@@ -484,6 +484,12 @@ describe("AgentFence", () => {
           expect(wrongVerStatus.backend).toBe("none");
           expect(wrongVerStatus.reason).toContain("version 99");
           expect(wrongVerStatus.reason).toContain(`version ${EXPECTED_FENCE_VERSION}`);
+          // A version 4 runner would hand fenced runs plaintext sign-ins instead of decoys.
+          expect(EXPECTED_FENCE_VERSION).toBe(5);
+          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=4\n");
+          const v4Status = yield* missingFence.status;
+          expect(v4Status.backend).toBe("none");
+          expect(v4Status.reason).toContain("version 4, but Avalon Flow needs version 5");
 
           // 3. Mismatched MCP port (ServerConfig.layerTest uses port 3773).
           NodeFS.writeFileSync(

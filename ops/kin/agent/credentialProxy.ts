@@ -8,6 +8,9 @@ import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
+import * as NodeZlib from "node:zlib";
 
 import {
   DENIED_RESOLVED_ADDRESSES,
@@ -15,14 +18,18 @@ import {
   decide,
   hostNamesForMachine,
 } from "./internetRule.ts";
+import type { AgentProviderId } from "./protocol.ts";
 import { PROVIDER_SECRETS } from "./providers.ts";
 
 export const DECOY_PREFIX = "kin-decoy-";
 export const GITHUB_HOSTS: ReadonlyArray<string> = ["github.com", "api.github.com"];
 export const GITHUB_SECRET_KEYS: ReadonlyArray<string> = ["GH_TOKEN", "GITHUB_TOKEN"];
 const REDACTED = "[redacted]";
-/** Where the proxy listens on the sandbox's own loopback; that loopback is private to the run. */
-const DEFAULT_PROXY_PORT = 47_823;
+/**
+ * Where the proxy listens on the sandbox's own loopback; that loopback is private to the run.
+ * Below Linux's default ephemeral range (32768-60999), so no outgoing connection takes it first.
+ */
+const DEFAULT_PROXY_PORT = 27_823;
 
 export interface SecretBinding {
   readonly envKey: string;
@@ -30,14 +37,31 @@ export interface SecretBinding {
   readonly realValue: string;
   readonly allowedHosts: ReadonlySet<string>;
   readonly headerNames: ReadonlySet<string>;
+  /** git signs in with Basic user:password; only GitHub tokens may be found inside one. */
+  readonly basicAuth: boolean;
 }
 
 export interface CredentialPlan {
+  /** Empty when the request carries no secret the proxy handles: then no proxy is started. */
   readonly bindings: ReadonlyArray<SecretBinding>;
   /** What the child gets in place of the request's own values: decoys and rewritten base URLs. */
   readonly childEnv: Readonly<Record<string, string>>;
   /** Request keys left out of the child's environment. */
   readonly withheldKeys: ReadonlySet<string>;
+}
+
+/**
+ * Sign-in keys a run of `provider` must never hold, even as a decoy: other providers' keys, and
+ * GitHub's unless the request asks for them. Used as is where there is no proxy (macOS).
+ */
+export function foreignSecretKeys(provider: AgentProviderId, github: boolean): Set<string> {
+  const keys = new Set<string>(github ? [] : GITHUB_SECRET_KEYS);
+  for (const family of PROVIDER_SECRETS) {
+    if (family.provider === provider) continue;
+    for (const key of Object.keys(family.keys)) keys.add(key);
+    keys.add(family.baseUrlKey);
+  }
+  return keys;
 }
 
 export function credentialProxyPort(mcpPort: number): number {
@@ -76,14 +100,15 @@ function parseUpstreamBaseUrl(
 }
 
 /**
- * Decides which request env values become decoys. Returns undefined when the request carries no
- * secret the proxy handles, so no proxy is started. GitHub tokens are proxied only when asked.
+ * Decides which request env values become decoys. Only the run's own provider's sign-ins are
+ * bound; every other provider's are withheld. GitHub tokens are proxied only when asked.
  */
 export function planCredentials(input: {
   readonly env: Readonly<Record<string, string>>;
+  readonly provider: AgentProviderId;
   readonly github: boolean;
   readonly proxyPort: number;
-}): CredentialPlan | undefined {
+}): CredentialPlan {
   const bindings: SecretBinding[] = [];
   const childEnv: Record<string, string> = {};
   const withheld = new Set<string>(GITHUB_SECRET_KEYS);
@@ -92,14 +117,18 @@ export function planCredentials(input: {
   for (const family of PROVIDER_SECRETS) {
     const present = Object.keys(family.keys).filter((key) => (input.env[key] ?? "") !== "");
     for (const key of Object.keys(family.keys)) withheld.add(key);
-    if (present.length === 0) continue;
+    const own = family.provider === input.provider;
+    if (!own) withheld.add(family.baseUrlKey);
+    if (!own || present.length === 0) continue;
+    withheld.add(family.baseUrlKey);
     const configured = input.env[family.baseUrlKey];
+    const custom = configured !== undefined && configured !== "";
     const upstream = parseUpstreamBaseUrl(
       family.baseUrlKey,
-      configured !== undefined && configured !== "" ? configured : family.defaultBaseUrl,
+      custom ? configured : family.defaultBaseUrl,
     );
-    const allowedHosts = new Set([...family.hosts, upstream.host]);
-    withheld.add(family.baseUrlKey);
+    // A configured gateway gets the key, and the vendor's own hosts no longer do.
+    const allowedHosts = new Set(custom ? [upstream.host] : [...family.hosts, upstream.host]);
     childEnv[family.baseUrlKey] = `${proxyOrigin}/p/${upstream.host}${upstream.path}`;
     for (const key of present) {
       const decoy = makeDecoy();
@@ -110,6 +139,7 @@ export function planCredentials(input: {
         realValue: input.env[key]!,
         allowedHosts,
         headerNames: new Set([family.keys[key]!]),
+        basicAuth: false,
       });
     }
   }
@@ -129,6 +159,7 @@ export function planCredentials(input: {
         realValue: value,
         allowedHosts,
         headerNames: new Set(["authorization"]),
+        basicAuth: true,
       });
     }
     if (gitDecoy !== undefined) {
@@ -143,7 +174,6 @@ export function planCredentials(input: {
     }
   }
 
-  if (bindings.length === 0) return undefined;
   return { bindings, childEnv, withheldKeys: withheld };
 }
 
@@ -153,8 +183,14 @@ const ALWAYS_DENIED = [
   "169.254.0.0/16",
   "224.0.0.0/4",
   "255.255.255.255/32",
-  "::/128",
+  // IPv4-compatible and IPv4-translated (SIIT) forms, which carry an IPv4 address inside.
+  "::/96",
   "::1/128",
+  "::ffff:0:0:0/96",
+  // 6to4, ORCHIDv1 and ORCHIDv2.
+  "2002::/16",
+  "2001:10::/28",
+  "2001:20::/28",
   "fe80::/10",
   "ff00::/8",
   "64:ff9b::/96",
@@ -185,6 +221,22 @@ export function isDeniedAddress(address: string): boolean {
   return BLOCK_LIST.check(address, family === 6 ? "ipv6" : "ipv4");
 }
 
+/** Any address on this machine's own interfaces, which a public name must never resolve to. */
+export function isHostInterfaceAddress(
+  address: string,
+  interfaces: ReturnType<typeof NodeOS.networkInterfaces>,
+): boolean {
+  const family = NodeNet.isIP(address);
+  if (family === 0) return true;
+  const own = new NodeNet.BlockList();
+  for (const entries of Object.values(interfaces)) {
+    for (const entry of entries ?? []) {
+      own.addAddress(entry.address, entry.family === "IPv6" ? "ipv6" : "ipv4");
+    }
+  }
+  return own.check(address, family === 6 ? "ipv6" : "ipv4");
+}
+
 export type ResolveHost = (
   host: string,
 ) => Promise<ReadonlyArray<{ readonly address: string; readonly family: number }>>;
@@ -201,9 +253,11 @@ export class SecretRedactor {
   private readonly secrets: ReadonlyArray<string>;
 
   constructor(secrets: ReadonlyArray<string>) {
-    this.secrets = secrets
+    // Longest first, so a secret inside a longer one never leaves the rest of the longer one.
+    this.secrets = [...new Set(secrets)]
       .filter((secret) => secret.length > 0)
-      .map((secret) => Buffer.from(secret, "utf8").toString("latin1"));
+      .map((secret) => Buffer.from(secret, "utf8").toString("latin1"))
+      .sort((a, b) => b.length - a.length);
   }
 
   redactText(text: string): string {
@@ -234,6 +288,56 @@ export class SecretRedactor {
   }
 }
 
+class RedactStream extends NodeStream.Transform {
+  private readonly redactor: SecretRedactor;
+
+  constructor(redactor: SecretRedactor) {
+    super();
+    this.redactor = redactor;
+  }
+
+  override _transform(
+    chunk: Buffer,
+    _encoding: BufferEncoding,
+    callback: NodeStream.TransformCallback,
+  ): void {
+    const out = this.redactor.push(chunk);
+    callback(null, out.length > 0 ? out : undefined);
+  }
+
+  override _flush(callback: NodeStream.TransformCallback): void {
+    const rest = this.redactor.end();
+    callback(null, rest.length > 0 ? rest : undefined);
+  }
+}
+
+const DECODERS: Readonly<Record<string, () => NodeStream.Transform>> = {
+  gzip: () => NodeZlib.createGunzip(),
+  "x-gzip": () => NodeZlib.createGunzip(),
+  deflate: () => NodeZlib.createInflate(),
+  br: () => NodeZlib.createBrotliDecompress(),
+};
+
+/**
+ * The decoders that undo a response's content-encoding, in the order to apply them, so the
+ * redactor sees plain bytes. Undefined for an encoding it can't read.
+ */
+export function responseDecoders(
+  contentEncoding: string | undefined,
+): Array<() => NodeStream.Transform> | undefined {
+  const codings = (contentEncoding ?? "")
+    .split(",")
+    .map((coding) => coding.trim().toLowerCase())
+    .filter((coding) => coding !== "" && coding !== "identity");
+  const decoders: Array<() => NodeStream.Transform> = [];
+  for (const coding of codings.reverse()) {
+    const decoder = DECODERS[coding];
+    if (decoder === undefined) return undefined;
+    decoders.push(decoder);
+  }
+  return decoders;
+}
+
 const HOP_BY_HOP = new Set([
   "connection",
   "keep-alive",
@@ -250,9 +354,11 @@ const HOP_BY_HOP = new Set([
 ]);
 
 export interface CredentialProxyOptions {
-  readonly socketPath: string;
+  /** The proxy makes its own 0700 folder here and listens on a socket inside it. */
+  readonly socketDir: string;
   readonly bindings: ReadonlyArray<SecretBinding>;
   readonly resolve?: ResolveHost | undefined;
+  readonly networkInterfaces?: (() => ReturnType<typeof NodeOS.networkInterfaces>) | undefined;
   readonly hostNames?: ReadonlySet<string> | undefined;
   /**
    * Tests only: connect over plain http to this loopback port instead of the vetted address on
@@ -267,7 +373,14 @@ export interface CredentialProxy {
   readonly close: () => Promise<void>;
 }
 
-type SwapResult = { readonly ok: true; readonly value: string } | { readonly ok: false };
+type SwapResult =
+  | {
+      readonly ok: true;
+      readonly value: string;
+      /** Encoded forms of real secrets this value now carries, for the response redactor. */
+      readonly wire: ReadonlyArray<string>;
+    }
+  | { readonly ok: false };
 
 function swapDecoys(
   bindings: ReadonlyArray<SecretBinding>,
@@ -275,29 +388,60 @@ function swapDecoys(
   value: string,
   host: string,
 ): SwapResult {
-  const swapIn = (text: string): SwapResult => {
+  const swapIn = (text: string, inBasic: boolean): SwapResult => {
     let out = text;
     for (const binding of bindings) {
       if (!out.includes(binding.decoy)) continue;
-      if (!binding.allowedHosts.has(host) || !binding.headerNames.has(headerName)) {
+      if (
+        !binding.allowedHosts.has(host) ||
+        !binding.headerNames.has(headerName) ||
+        (inBasic && !binding.basicAuth)
+      ) {
         return { ok: false };
       }
       out = out.split(binding.decoy).join(binding.realValue);
     }
-    return { ok: true, value: out };
+    return { ok: true, value: out, wire: [] };
   };
-  // git signs in with Basic: the decoy sits inside the base64 user:password pair.
-  const basic = /^basic\s+([A-Za-z0-9+/=]+)\s*$/i.exec(value);
+  // git signs in with Basic: a GitHub decoy sits inside the base64 user:password pair.
+  const basic =
+    headerName === "authorization" ? /^basic\s+([A-Za-z0-9+/=]+)\s*$/i.exec(value) : null;
   if (basic) {
     const decoded = Buffer.from(basic[1]!, "base64").toString("utf8");
     if (bindings.some((binding) => decoded.includes(binding.decoy))) {
-      const swapped = swapIn(decoded);
+      const swapped = swapIn(decoded, true);
       if (!swapped.ok) return swapped;
-      return { ok: true, value: `Basic ${Buffer.from(swapped.value, "utf8").toString("base64")}` };
+      const encoded = Buffer.from(swapped.value, "utf8").toString("base64");
+      return { ok: true, value: `Basic ${encoded}`, wire: [encoded] };
     }
   }
-  return swapIn(value);
+  return swapIn(value, false);
 }
+
+/** Every form of a real secret that a response might echo back. */
+function echoForms(realValue: string): string[] {
+  const encoded = encodeURIComponent(realValue);
+  return encoded === realValue ? [realValue] : [realValue, encoded];
+}
+
+type Resolved = ReadonlyArray<{ readonly address: string; readonly family: number }>;
+
+/** Connects only to the addresses checked before the request, never a second answer from DNS. */
+export function pinnedLookup(addresses: Resolved): NodeNet.LookupFunction {
+  return (_hostname, opts, callback) => {
+    if (opts.all === true) {
+      callback(
+        null,
+        addresses.map((entry) => ({ address: entry.address, family: entry.family })),
+      );
+      return;
+    }
+    const first = addresses[0]!;
+    callback(null, first.address, first.family);
+  };
+}
+
+const NO_BODY_STATUS = new Set([204, 304]);
 
 export async function startCredentialProxy(
   options: CredentialProxyOptions,
@@ -307,10 +451,14 @@ export async function startCredentialProxy(
   const reachable = new Set(bindings.flatMap((binding) => [...binding.allowedHosts]));
   const resolve = options.resolve ?? defaultResolve;
   const hostNames = options.hostNames ?? hostNamesForMachine(NodeOS.hostname());
+  const networkInterfaces = options.networkInterfaces ?? NodeOS.networkInterfaces;
+  const httpsAgent = new NodeHttps.Agent({ keepAlive: true });
+  const httpAgent = new NodeHttp.Agent({ keepAlive: true });
+  let closed = false;
 
   const refuse = (res: NodeHttp.ServerResponse, status: number, reason: string): void => {
     options.onRefused?.(reason);
-    if (res.headersSent) {
+    if (res.headersSent || res.destroyed) {
       res.destroy();
       return;
     }
@@ -322,8 +470,15 @@ export async function startCredentialProxy(
     req: NodeHttp.IncomingMessage,
     res: NodeHttp.ServerResponse,
   ): Promise<void> => {
+    let upstreamReq: NodeHttp.ClientRequest | undefined;
+    res.on("close", () => {
+      // Only a response cut short abandons the upstream call; a finished one leaves its socket
+      // to the agent for the next request.
+      if (!res.writableEnded) upstreamReq?.destroy();
+    });
+
     const match = /^\/p\/([^/?#]+)(.*)$/s.exec(req.url ?? "");
-    const host = match ? classifyHost(decodeURIComponent(match[1]!)) : undefined;
+    const host = match ? classifyHost(match[1]!) : undefined;
     if (!match || host?.kind !== "domain") {
       return refuse(res, 400, "use /p/<host>/<path>");
     }
@@ -333,6 +488,7 @@ export async function startCredentialProxy(
     if (!reachable.has(target)) return refuse(res, 403, `${target} is not a sign-in host`);
     const rest = match[2]!.startsWith("/") ? match[2]! : `/${match[2]!}`;
 
+    const wireSecrets = bindings.flatMap((binding) => echoForms(binding.realValue));
     const headers: Record<string, string | string[]> = {};
     for (const [name, values] of Object.entries(req.headersDistinct)) {
       if (values === undefined || HOP_BY_HOP.has(name)) continue;
@@ -343,6 +499,7 @@ export async function startCredentialProxy(
           return refuse(res, 403, `a sign-in may not be sent to ${target} in ${name}`);
         }
         out.push(swapped.value);
+        wireSecrets.push(...swapped.wire);
       }
       headers[name] = out.length === 1 ? out[0]! : out;
     }
@@ -352,95 +509,126 @@ export async function startCredentialProxy(
       headers["content-length"] = req.headers["content-length"];
     }
 
-    let addresses: ReadonlyArray<{ readonly address: string; readonly family: number }>;
+    let addresses: Resolved;
     try {
       addresses = await resolve(target);
     } catch {
       return refuse(res, 502, `${target} did not resolve`);
     }
-    if (addresses.length === 0 || addresses.some((entry) => isDeniedAddress(entry.address))) {
+    // The run may have ended, or its caller hung up, while the name resolved.
+    if (closed || req.destroyed || res.destroyed || req.socket.destroyed) {
+      res.destroy();
+      return;
+    }
+    const interfaces = networkInterfaces();
+    if (
+      addresses.length === 0 ||
+      addresses.some(
+        (entry) =>
+          isDeniedAddress(entry.address) || isHostInterfaceAddress(entry.address, interfaces),
+      )
+    ) {
       return refuse(res, 403, `${target} resolves to an address that is not reachable`);
     }
-    const vetted = addresses[0]!;
 
-    const redactor = new SecretRedactor(bindings.map((binding) => binding.realValue));
+    const redactor = new SecretRedactor(wireSecrets);
     const onResponse = (upstream: NodeHttp.IncomingMessage): void => {
+      const status = upstream.statusCode ?? 502;
+      const hasBody = req.method !== "HEAD" && !NO_BODY_STATUS.has(status);
+      const encoding = upstream.headers["content-encoding"];
+      const decoders = hasBody ? responseDecoders(encoding) : [];
+      if (decoders === undefined) {
+        upstream.destroy();
+        return refuse(res, 502, `${target} answered in an encoding the proxy can't read`);
+      }
       const outHeaders: Record<string, string | string[]> = {};
       for (const [name, values] of Object.entries(upstream.headersDistinct)) {
         if (values === undefined || HOP_BY_HOP.has(name)) continue;
+        if (name === "content-encoding") continue;
         const redacted = values.map((value) => redactor.redactText(value));
         outHeaders[name] = redacted.length === 1 ? redacted[0]! : redacted;
       }
-      res.writeHead(upstream.statusCode ?? 502, outHeaders);
-      upstream.on("data", (chunk: Buffer) => {
-        const out = redactor.push(chunk);
-        if (out.length > 0) res.write(out);
-      });
-      upstream.on("end", () => res.end(redactor.end()));
-      upstream.on("error", () => res.destroy());
+      res.writeHead(status, outHeaders);
+      // Streamed answers (server-sent events) must reach the agent without waiting for a body.
+      res.flushHeaders();
+      NodeStream.pipeline(
+        [upstream, ...decoders.map((make) => make()), new RedactStream(redactor), res],
+        (err) => {
+          if (err) res.destroy();
+        },
+      );
     };
 
-    const upstreamReq =
+    const request = {
+      method: req.method,
+      path: rest,
+      headers,
+    };
+    upstreamReq =
       options.testUpstreamPort !== undefined
         ? NodeHttp.request(
             {
+              ...request,
               host: "127.0.0.1",
               port: options.testUpstreamPort,
-              method: req.method,
-              path: rest,
-              headers,
+              agent: httpAgent,
             },
             onResponse,
           )
         : NodeHttps.request(
             {
+              ...request,
               host: target,
               servername: target,
               port: 443,
-              method: req.method,
-              path: rest,
-              headers,
-              // Connect to the address checked above, never a second answer from DNS.
-              lookup: (_hostname, _opts, callback) =>
-                callback(null, [{ address: vetted.address, family: vetted.family }]),
+              agent: httpsAgent,
+              lookup: pinnedLookup(addresses),
             },
             onResponse,
           );
-    upstreamReq.on("error", (err) => refuse(res, 502, `${target}: ${err.message}`));
-    res.on("close", () => upstreamReq.destroy());
-    req.pipe(upstreamReq);
+    const sent = upstreamReq;
+    sent.on("error", (err: NodeJS.ErrnoException) =>
+      refuse(res, 502, `${target}: ${err.code ?? "the connection failed"}`),
+    );
+    req.on("error", () => sent.destroy());
+    req.pipe(sent);
   };
 
+  // A private folder, so the socket is never reachable by anyone else even before its chmod.
+  const socketDir = NodeFS.mkdtempSync(NodePath.join(options.socketDir, "cred-"));
+  NodeFS.chmodSync(socketDir, 0o700);
+  const socketPath = NodePath.join(socketDir, "cred.sock");
   const server = NodeHttp.createServer((req, res) => {
-    handle(req, res).catch((err: unknown) =>
-      refuse(res, 500, err instanceof Error ? err.message : String(err)),
-    );
+    // A caller that hangs up mid-request must never take the runner down with it.
+    req.on("error", () => {});
+    res.on("error", () => {});
+    handle(req, res).catch((err: unknown) => {
+      // Never echo the error itself: it may carry a request's headers.
+      options.onRefused?.(`internal error (${err instanceof Error ? err.name : "unknown"})`);
+      refuse(res, 500, "internal error");
+    });
   });
-  try {
-    NodeFS.rmSync(options.socketPath, { force: true });
-  } catch {
-    // Nothing there.
-  }
   await new Promise<void>((resolveListen, reject) => {
     server.once("error", reject);
-    server.listen(options.socketPath, () => {
+    server.listen(socketPath, () => {
       server.off("error", reject);
       resolveListen();
     });
   });
-  NodeFS.chmodSync(options.socketPath, 0o600);
+  NodeFS.chmodSync(socketPath, 0o600);
 
-  let closed = false;
   return {
-    socketPath: options.socketPath,
+    socketPath,
     close: async () => {
       if (closed) return;
       closed = true;
       bindings.length = 0;
       reachable.clear();
       server.closeAllConnections();
+      httpsAgent.destroy();
+      httpAgent.destroy();
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
-      NodeFS.rmSync(options.socketPath, { force: true });
+      NodeFS.rmSync(socketDir, { recursive: true, force: true });
     },
   };
 }

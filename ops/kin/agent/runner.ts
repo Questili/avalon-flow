@@ -32,8 +32,8 @@ import {
   type RunnerFrame,
 } from "./protocol.ts";
 import {
-  GITHUB_SECRET_KEYS,
   credentialProxyPort,
+  foreignSecretKeys,
   planCredentials,
   startCredentialProxy,
 } from "./credentialProxy.ts";
@@ -1249,28 +1249,31 @@ export async function executeRequest(
       });
     }
 
-    // Linux only: the run's own loopback is private, so only this run reaches the proxy. A GitHub
-    // token is never passed on unless the request names it.
+    // Linux only: the run's own loopback is private, so only this run reaches the proxy. Elsewhere
+    // the run's own provider's sign-ins pass in as they are. Other providers' sign-ins never do,
+    // and a GitHub token only when the request names it.
     const credentialPort = isLinux ? credentialProxyPort(options.mcpPort) : 0;
     const credentialPlan = isLinux
       ? planCredentials({
           env: req.env,
+          provider: req.provider,
           github: req.credentials?.github === true,
           proxyPort: credentialPort,
         })
       : undefined;
-    const withheldKeys = new Set<string>(
-      credentialPlan?.withheldKeys ?? (req.credentials?.github === true ? [] : GITHUB_SECRET_KEYS),
-    );
-    const credentialSockPath = NodePath.join(runTmpDir, "cred.sock");
-    if (credentialPlan !== undefined) {
+    const withheldKeys =
+      credentialPlan?.withheldKeys ??
+      foreignSecretKeys(req.provider, req.credentials?.github === true);
+    let credentialSockPath: string | undefined;
+    if (credentialPlan !== undefined && credentialPlan.bindings.length > 0) {
       const proxy = await startCredentialProxy({
-        socketPath: credentialSockPath,
+        socketDir: runTmpDir,
         bindings: credentialPlan.bindings,
         onRefused: (reason) =>
           process.stderr.write(`[kin-agent] run=${req.run} credential proxy refused: ${reason}\n`),
       });
       atCleanUp("stop the credential proxy", () => proxy.close());
+      credentialSockPath = proxy.socketPath;
     }
     await stopIfAborted();
 
@@ -1372,7 +1375,7 @@ export async function executeRequest(
             `KIN_MCP_SOCK=${shellQuote(mcpSockPath)}`,
           ]
         : []),
-      ...(credentialPlan !== undefined
+      ...(credentialSockPath !== undefined
         ? [
             `KIN_CRED_PORT=${shellQuote(String(credentialPort))}`,
             `KIN_CRED_SOCK=${shellQuote(credentialSockPath)}`,

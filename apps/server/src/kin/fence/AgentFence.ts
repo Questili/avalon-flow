@@ -24,7 +24,7 @@ import * as ProcessRunner from "../../processRunner.ts";
 import { agentFenceSwitchedOn, agentFenceToggle } from "./switch.ts";
 import { SAFE_ID_PATTERN } from "../../../../../ops/kin/agent/protocol.ts";
 
-export const EXPECTED_FENCE_VERSION = 4;
+export const EXPECTED_FENCE_VERSION = 5;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
 const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";

@@ -11,6 +11,7 @@ export const PROVIDER_HOSTS: Readonly<Record<AgentProviderId, ReadonlyArray<stri
 };
 
 export interface ProviderSecretFamily {
+  readonly provider: AgentProviderId;
   /** Each sign-in variable and the request header that carries it. */
   readonly keys: Readonly<Record<string, string>>;
   readonly hosts: ReadonlyArray<string>;
@@ -21,6 +22,7 @@ export interface ProviderSecretFamily {
 // The sign-ins the credential proxy keeps to their provider's own hosts.
 export const PROVIDER_SECRETS: ReadonlyArray<ProviderSecretFamily> = [
   {
+    provider: "claude",
     keys: {
       ANTHROPIC_API_KEY: "x-api-key",
       ANTHROPIC_AUTH_TOKEN: "authorization",
@@ -31,6 +33,7 @@ export const PROVIDER_SECRETS: ReadonlyArray<ProviderSecretFamily> = [
     defaultBaseUrl: "https://api.anthropic.com",
   },
   {
+    provider: "codex",
     keys: { OPENAI_API_KEY: "authorization", CODEX_API_KEY: "authorization" },
     hosts: PROVIDER_HOSTS.codex,
     baseUrlKey: "OPENAI_BASE_URL",
