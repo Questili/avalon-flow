@@ -647,6 +647,26 @@ export function kinFilesUploadRefused(
 }
 
 /** Moving or copying into a folder: none into itself, below itself, or where it already is. */
+/** The picker's way to put it in the folder open there, naming that folder: "Move to Archive". */
+export const kinFilesPutLabel = (copy: boolean, folder: string, resolve: M = mFallback) =>
+  copy ? resolve(msg`Copy to ${{ folder }}`) : resolve(msg`Move to ${{ folder }}`);
+
+/**
+ * The host's refusal when the folder already holds that name ("…already on Avalon Flow's computer
+ * there…"), in plain words naming both; any other refusal as the host said it.
+ */
+export function kinFilesClashText(
+  refused: string,
+  folder: string,
+  name: string,
+  resolve: M = mFallback,
+): string {
+  if (!refused.startsWith("Something of that name is already")) return refused;
+  return resolve(
+    msg`${{ folder }} already has something called ${{ name }}, so nothing was changed.`,
+  );
+}
+
 export function kinFilesPickerProblem(
   moving: ReadonlyArray<Pick<KinFileItem, "id" | "parentId">>,
   target: { readonly id: KinFileItem["id"]; readonly path: ReadonlyArray<KinFileStep> },

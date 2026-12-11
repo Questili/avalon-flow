@@ -3519,6 +3519,14 @@
   ],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "88be4a699ebb59fb": ["Copy to ", ["folder"]],
+  "c932be3c932906ef": ["Move to ", ["folder"]],
+  "4aafa58c2d3cda42": [
+    ["folder"],
+    " already has something called ",
+    ["name"],
+    ", so nothing was changed."
+  ],
   "1e99e77e5f86c17d": [["name"], " agora gerencia este grupo."],
   "a183a5c6a43702c6": "Gerencia este grupo",
   "c52549b81a010227": "Menciona os dois",

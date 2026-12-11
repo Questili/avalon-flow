@@ -30,6 +30,8 @@ import {
   kinFilesSorted,
   kinFilesStemEnd,
   kinFilesUploadRefused,
+  kinFilesClashText,
+  kinFilesPutLabel,
   kinFilesTrail,
   kinFilesWhere,
   kinFilesWiderText,
@@ -294,6 +296,26 @@ describe("kinFilesTrail", () => {
         "Assets",
       ]),
     ).toBe("Files › … › Launch › Assets");
+  });
+});
+
+describe("the Move picker's words", () => {
+  it("names the folder it puts it in", () => {
+    expect(kinFilesPutLabel(false, "Archive")).toBe("Move to Archive");
+    expect(kinFilesPutLabel(true, "Archive")).toBe("Copy to Archive");
+  });
+
+  it("says the host's name clash in plain words, and leaves any other refusal as said", () => {
+    expect(
+      kinFilesClashText(
+        "Something of that name is already on Avalon Flow's computer there, so nothing was changed.",
+        "Archive",
+        "Assigning work.md",
+      ),
+    ).toBe("Archive already has something called Assigning work.md, so nothing was changed.");
+    expect(kinFilesClashText("Only owners can change that.", "Archive", "a.md")).toBe(
+      "Only owners can change that.",
+    );
   });
 });
 

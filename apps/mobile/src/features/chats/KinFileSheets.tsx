@@ -2,8 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_FILES,
+  kinFilesClashText,
   kinFilesNameTaken,
   kinFilesPickerProblem,
+  kinFilesPutLabel,
   kinFilesSorted,
   kinFilesStemEnd,
   kinFilesWidenLabel,
@@ -24,10 +26,12 @@ import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Pressable, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -81,7 +85,10 @@ function SheetFrame(props: {
   readonly onClose: () => void;
   readonly confirm?: React.ComponentProps<typeof AppBar>["confirm"];
   readonly children: React.ReactNode;
+  /** Held under the list, so it stays in reach however long the list is. */
+  readonly footer?: React.ReactNode;
 }) {
+  const insets = useSafeAreaInsets();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -100,6 +107,11 @@ function SheetFrame(props: {
           {props.children}
         </KinScrollView>
       </ScreenContent>
+      {props.footer === undefined ? null : (
+        <View className="px-4 pt-2" style={{ paddingBottom: insets.bottom + 12 }}>
+          {props.footer}
+        </View>
+      )}
     </View>
   );
 }
@@ -309,27 +321,40 @@ function KinFilePicker(
     if (outcome._tag === "wider")
       return Dialog.alert(kinFilesWiderTitle(outcome.gains, m), outcome.text, [
         { text: m(KIN_FILES.cancel), style: "cancel" },
-        { text: m(KIN_FILES.keepNarrow), onPress: () => void put(to, "keepNarrow") },
         {
           text: kinFilesWidenLabel(outcome.gains, m),
           onPress: () => void put(to, "widen", outcome.planId),
         },
+        // The safe choice is the main one: bold on iOS, filled as the last action on Android.
+        {
+          text: m(KIN_FILES.keepNarrow),
+          isPreferred: true,
+          onPress: () => void put(to, "keepNarrow"),
+        },
       ]);
-    setProblem(settleInSheet(target, outcome, close));
+    const refused = settleInSheet(target, outcome, close);
+    setProblem(refused === null ? null : kinFilesClashText(refused, hereName, moving.name, m));
   };
 
   return (
     <SheetFrame
       title={m(copy ? KIN_FILES.pickerCopyTitle : KIN_FILES.pickerTitle)}
       onClose={close}
-      confirm={{
-        label: m(copy ? KIN_FILES.copyHere : KIN_FILES.moveHere),
-        onPress: () => {
-          if (here !== null) void put({ id: here.id, name: here.name });
-        },
-        loading: busy,
-        disabled: busy || here === null || notHere !== null,
-      }}
+      footer={
+        <Button
+          tone="primary"
+          label={
+            here === null
+              ? m(copy ? KIN_FILES.copyHere : KIN_FILES.moveHere)
+              : kinFilesPutLabel(copy, hereName, m)
+          }
+          loading={busy}
+          disabled={busy || here === null || notHere !== null}
+          onPress={() => {
+            if (here !== null) void put({ id: here.id, name: here.name });
+          }}
+        />
+      }
     >
       <Text
         textRole="footnote"
@@ -362,7 +387,13 @@ function KinFilePicker(
           </Text>
         ) : (
           folders.map((one) => (
-            <PickerRow key={one.id} icon="folder" label={one.name} onPress={() => walk(one.id)} />
+            <PickerRow
+              key={one.id}
+              icon="folder"
+              label={one.name}
+              ownersOnly={one.narrower === true}
+              onPress={() => walk(one.id)}
+            />
           ))
         )}
       </ListSection>
@@ -386,12 +417,17 @@ function KinFilePicker(
 function PickerRow(props: {
   readonly icon: "folder" | "chevron.left";
   readonly label: string;
+  /** The mark Files' own rows carry, so a move into an owners-only folder is seen first. */
+  readonly ownersOnly?: boolean;
   readonly onPress: () => void;
 }) {
+  const m = useMessages();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.label}
+      accessibilityLabel={
+        props.ownersOnly === true ? `${props.label}, ${m(KIN_FILES.ownersOnly)}` : props.label
+      }
       onPress={props.onPress}
       className="min-h-12 flex-row items-center gap-3 bg-grouped-card px-4 py-2.5 active:opacity-60"
     >
@@ -401,9 +437,24 @@ function PickerRow(props: {
         tintColorClassName={props.icon === "folder" ? "accent-icon" : "text-foreground-muted"}
         type="monochrome"
       />
-      <Text textRole="body" className="min-w-0 flex-1 text-foreground">
-        {props.label}
-      </Text>
+      <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+        <Text textRole="body" className="min-w-0 shrink text-foreground">
+          {props.label}
+        </Text>
+        {props.ownersOnly === true ? (
+          <View className="flex-row items-center gap-1">
+            <SymbolView
+              name="lock"
+              size={11}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+            <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+              {m(KIN_FILES.ownersOnly)}
+            </Text>
+          </View>
+        ) : null}
+      </View>
       {props.icon === "folder" ? (
         <SymbolView
           name="chevron.right"

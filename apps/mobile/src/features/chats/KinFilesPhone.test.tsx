@@ -38,6 +38,8 @@ const { state } = vi.hoisted(() => ({
     done: null as unknown,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
+    moves: [] as Array<{ readonly to: string; readonly whenWider?: string }>,
+    moveSays: [] as Array<unknown>,
     doneSet: [] as Array<unknown>,
     alerts: [] as Array<{
       readonly title: string;
@@ -131,7 +133,10 @@ vi.mock("./state/useKinFiles", async () => {
     },
     kinFilesPick: async () => ({ drafts: [], error: null }),
     kinFilesReleaseUploads: async () => {},
-    kinFilesReportDone: () => null,
+    kinFilesReportDone: (
+      _target: unknown,
+      outcome: { readonly _tag: string; readonly text: string },
+    ) => (outcome._tag === "done" ? null : outcome.text),
     kinFilesUploadDrafts: async () => ({ _tag: "failed", text: "" }),
     useKinFileItem: () => held(state.item),
     useKinFileLines: () => held(state.lines),
@@ -150,6 +155,15 @@ vi.mock("./state/useKinFiles", async () => {
           };
         state.undone.push(batchId);
         return { _tag: "done", text: "", batchId: null };
+      },
+      moveOrCopy: async (
+        _mode: string,
+        _ids: unknown,
+        to: { readonly id: string },
+        whenWider?: string,
+      ) => {
+        state.moves.push({ to: to.id, ...(whenWider === undefined ? {} : { whenWider }) });
+        return state.moveSays.shift() ?? { _tag: "done", text: "", batchId: null };
       },
       bringBack: async (fileId: string, version: string) => {
         state.brought.push(`${fileId}:${version}`);
@@ -397,6 +411,7 @@ vi.mock("./components/KinWorkPieces", () => ({
 
 import { KinFileList } from "./components/KinFileList";
 import { KinTabContext } from "./components/KinTab";
+import { KinFileMoveScreen } from "./KinFileSheets";
 import { KinFileScreen } from "./KinFileScreen";
 import { KinFilesPage, KinFilesScreen } from "./KinFilesScreen";
 import { KinListsPage } from "./KinListsScreen";
@@ -465,6 +480,8 @@ afterEach(async () => {
   state.done = null;
   state.undoAsks = false;
   state.undoPlans = [];
+  state.moves = [];
+  state.moveSays = [];
   state.doneSet = [];
   state.alerts = [];
 });
@@ -1098,6 +1115,94 @@ describe("a picture opened on the phone", () => {
     await act(async () => (screen.querySelector("[data-picture]") as HTMLElement).click());
     expect(state.viewed).toEqual(["Floor plan.tiff"]);
     expect(state.shared).toEqual([]);
+  });
+});
+
+describe("Move to on the phone", () => {
+  const picker = () => {
+    state.list = {
+      folder: company,
+      path: [{ id: "F-0", name: "" }],
+      items: [
+        item({ id: "F-7", kind: "folder", name: "From mail", parentId: "F-1", narrower: true }),
+        item({ id: "F-8", kind: "folder", name: "Archive", parentId: "F-1" }),
+      ],
+    };
+    return render(
+      <KinFileMoveScreen
+        route={
+          {
+            params: {
+              environmentId: "env-1",
+              orgId: "org-1",
+              mode: "move",
+              id: "F-4",
+              name: "Assigning work.md",
+              parent: "F-9",
+            },
+          } as never
+        }
+      />,
+    );
+  };
+
+  // The iPhone critique: the picker dropped the Owners only mark Files shows on From mail.
+  it("marks an owners-only folder as Files does", async () => {
+    const screen = await picker();
+    const labels = [...screen.querySelectorAll("button[aria-label]")].map((one) =>
+      one.getAttribute("aria-label"),
+    );
+    expect(labels).toContain("From mail, Owners only");
+    expect(labels).toContain("Archive");
+  });
+
+  // The iPhone critique: the move was an unlabelled tick in the bar.
+  it("names the choice and the folder it puts it in", async () => {
+    const screen = await picker();
+    await click(screen, "Move to Company");
+    expect(state.moves).toEqual([{ to: "F-1" }]);
+  });
+
+  // The iPhone critique: Keep it owners only, Let them see it and Cancel looked the same.
+  it("makes keeping it owners only the main choice when more people would see it", async () => {
+    state.moveSays = [
+      {
+        _tag: "wider",
+        text: "Meera Iyer would see it.",
+        gains: [{ personId: "p-meera", name: "Meera Iyer" }],
+        planId: "plan-1",
+      },
+    ];
+    const screen = await picker();
+    await click(screen, "Move to Company");
+    const buttons = state.alerts[0]!.buttons as ReadonlyArray<{
+      readonly text: string;
+      readonly isPreferred?: boolean;
+      readonly onPress?: () => void;
+    }>;
+    expect(buttons.map((one) => [one.text, one.isPreferred === true])).toEqual([
+      ["Cancel", false],
+      ["Let them see it", false],
+      ["Keep it owners only", true],
+    ]);
+    await act(async () => buttons[2]!.onPress!());
+    expect(state.moves).toEqual([{ to: "F-1" }, { to: "F-1", whenWider: "keepNarrow" }]);
+  });
+
+  // The iPhone critique: "already on Avalon Flow's computer there".
+  it("says a name clash in plain words, naming the folder and the file", async () => {
+    state.moveSays = [
+      {
+        _tag: "refused",
+        text: "Something of that name is already on Avalon Flow's computer there, so nothing was changed.",
+      },
+    ];
+    const screen = await picker();
+    await click(screen, "Move to Company");
+    expect(screen.textContent).toContain(
+      "Company already has something called Assigning work.md, so nothing was changed.",
+    );
+    expect(screen.textContent).not.toContain("computer");
   });
 });
 
