@@ -758,7 +758,22 @@ function KinDraftBubbleBody(props: {
   readonly draftTextAtom?: Atom.Atom<string | null>;
 }) {
   const { row } = props;
-  const rawText = useAtomValue(props.draftTextAtom ?? noDraftTextAtom) ?? row.draft.text;
+  const liveText = useAtomValue(props.draftTextAtom ?? noDraftTextAtom);
+  const [lastLive, setLastLive] = useState<{
+    readonly draftId: string;
+    readonly text: string;
+  } | null>(null);
+  if (
+    props.draftTextAtom !== undefined &&
+    liveText !== null &&
+    (lastLive?.draftId !== row.draft.draftId || lastLive.text !== liveText)
+  ) {
+    setLastLive({ draftId: row.draft.draftId, text: liveText });
+  }
+  const rawText =
+    props.draftTextAtom === undefined
+      ? row.draft.text
+      : (liveText ?? (lastLive?.draftId === row.draft.draftId ? lastLive.text : row.draft.text));
   const text = kinDraftMarkdown(rawText);
   const page = kinPageShape(text) === "page" || text !== rawText;
   return (

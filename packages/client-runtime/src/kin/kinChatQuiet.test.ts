@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
-import { kinChatInbox, kinChatQuiet, kinInboxWorkingChats } from "./kinChatQuiet.ts";
+import { kinChatInbox, kinChatQuiet, kinChatTask, kinInboxWorkingChats } from "./kinChatQuiet.ts";
 import {
   applyKinChatEvent,
   applyKinInboxEvent,
@@ -18,6 +18,7 @@ import {
   KinWakeupId,
   type KinChatStreamEvent,
   type KinChatSummary,
+  type KinChatTaskRef,
   type KinMessage,
   type KinWaitingItem,
 } from "@t3tools/contracts";
@@ -198,6 +199,48 @@ describe("kinChatQuiet", () => {
     registry.set(source, null);
     expect(registry.get(kinChatQuiet(source).feed)).toBeNull();
   });
+
+  it("isolates kinChatTask from streaming draft tokens and wakes only on task changes", () => {
+    const registry = AtomRegistry.make();
+    const taskA: KinChatTaskRef = {
+      key: "K1",
+      title: "Ship mobile isolation",
+      state: "open",
+      dueAt: null,
+      dueAllDay: false,
+      late: false,
+      closedAt: null,
+      steps: { done: 1, total: 3 },
+      holderName: "Ada",
+      nextStep: "Run tests",
+    };
+    let state: KinChatState = { ...emptyKinChat, task: taskA };
+    const source = Atom.make<ChatResult>(synced(state, "2026-12-08T10:00:00.000Z"));
+    const taskAtom = kinChatTask(source);
+    let wakes = 0;
+    registry.subscribe(taskAtom, () => (wakes += 1));
+    expect(registry.get(taskAtom)).toEqual(taskA);
+
+    state = applyKinChatEvent(
+      state,
+      {
+        _tag: "draft",
+        draftId: "draft-1",
+        agentId: KinAgentId.make("agent-ada"),
+        sourceWakeupId: KinWakeupId.make("w-1"),
+        offset: 0,
+        text: "Streaming token",
+      },
+      "2026-12-08T10:00:01.000Z",
+    );
+    registry.set(source, synced({ ...state, task: { ...taskA } }, "2026-12-08T10:00:01.000Z"));
+    expect(wakes).toBe(0);
+
+    const taskB: KinChatTaskRef = { ...taskA, steps: { done: 2, total: 3 } };
+    registry.set(source, synced({ ...state, task: taskB }, "2026-12-08T10:00:02.000Z"));
+    expect(wakes).toBe(1);
+    expect(registry.get(taskAtom)?.steps).toEqual({ done: 2, total: 3 });
+  });
 });
 
 describe("kinChatInbox", () => {
@@ -269,8 +312,41 @@ describe("kinChatInbox", () => {
     };
     applyChat(makeSummary("chat-other", 2, { working: true }), "2026-12-08T10:00:01.000Z");
     expect(wakes).toBe(0);
-    applyChat(makeSummary("chat-other", 3), "2026-12-08T10:00:02.000Z");
+
+    // Reordering concurrently working chats in a snapshot keeps the sorted list equal.
+    registry.set(
+      inboxAtom,
+      syncedInbox(
+        {
+          chats: [
+            makeSummary("chat-b", 1, { working: true }),
+            makeSummary("chat-a", 1, { working: true }),
+          ],
+          waiting: [],
+        },
+        "2026-12-08T10:00:01.500Z",
+      ),
+    );
     expect(wakes).toBe(1);
+    expect(registry.get(workingAtom)).toEqual(["chat-a", "chat-b"]);
+
+    registry.set(
+      inboxAtom,
+      syncedInbox(
+        {
+          chats: [
+            makeSummary("chat-a", 2, { working: true }),
+            makeSummary("chat-b", 2, { working: true }),
+          ],
+          waiting: [],
+        },
+        "2026-12-08T10:00:01.800Z",
+      ),
+    );
+    expect(wakes).toBe(1);
+
+    applyChat(makeSummary("chat-other", 3), "2026-12-08T10:00:02.000Z");
+    expect(wakes).toBe(2);
     expect(registry.get(workingAtom)).toEqual([]);
   });
 });

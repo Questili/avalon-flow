@@ -1,3 +1,5 @@
+// Keep the vi.mock stubs below aligned with KinChatScreen's imports: any new hook or component
+// imported by the screen should be stubbed intentionally rather than falling through to `{}`.
 import { RegistryContext } from "@effect/atom-react";
 import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
 import {

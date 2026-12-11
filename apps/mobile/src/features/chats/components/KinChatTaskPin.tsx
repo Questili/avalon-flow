@@ -1,3 +1,4 @@
+import { kinChatInbox, kinChatTask } from "@t3tools/client-runtime/kin/kinChatQuiet";
 import { kinTaskPinView, kinTaskPinWords } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import type { KinPinZones } from "@t3tools/client-runtime/kin/kinPins";
 import { useAtomValue } from "@effect/atom-react";
@@ -9,7 +10,6 @@ import {
   type KinPersonId,
 } from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
@@ -18,7 +18,6 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { cn } from "../../../lib/cn";
 import { kinClient } from "../state/kinClient";
-import { kinChatStreamTask } from "../state/kinChatTaskApart";
 import { useKinPinZones } from "../state/useKinPins";
 import { useKinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
@@ -108,12 +107,13 @@ export function KinChatTaskPinLive(props: {
 }) {
   const { environmentId, chatId } = props;
   const navigation = useNavigation();
-  const streamed = useAtomValue(kinClient.chat({ environmentId, input: { chatId } }));
-  const inbox = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
-  const listed = AsyncResult.isSuccess(inbox)
-    ? inbox.value.value.chats.find((chat) => chat.chatId === chatId)?.task
-    : undefined;
-  const task = kinChatStreamTask(streamed) ?? listed ?? null;
+  const streamedTask = useAtomValue(
+    kinChatTask(kinClient.chat({ environmentId, input: { chatId } })),
+  );
+  const inboxSlice = useAtomValue(
+    kinChatInbox(kinClient.inbox({ environmentId, input: {} }), chatId, props.orgId),
+  );
+  const task = streamedTask ?? inboxSlice.summary?.task ?? null;
   const zones = useKinPinZones(
     { environmentId, orgId: KinOrgId.make(props.orgId) },
     props.personId,
