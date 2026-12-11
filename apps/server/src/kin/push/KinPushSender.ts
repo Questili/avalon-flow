@@ -236,25 +236,32 @@ export function kinPushFit(text: string, room: number): string {
 const kinRelayWords = (text: string) =>
   /^[^\n]+ asked [^\n]+:\n"([\s\S]*)"$/.exec(text)?.[1] ?? text;
 
-// Words Kin quoted in a code span (`kinCodeSpan`) are held out of the markup stripping below and
-// come back as written.
-const HELD = /\uE000(\d+)\uE001/g;
-/** A message as plain text for a banner, its line breaks kept; `sendTo` cuts it to fit. */
-const kinPushBody = (text: string) => {
-  const held: Array<string> = [];
-  return kinThreadLinksAsWords(text)
-    .replace(
-      KIN_CODE_SPAN,
-      (_, _fence: string, words: string) => `\uE000${held.push(words) - 1}\uE001`,
-    )
+/** Markup taken off a message for a banner; `fromLineStart` is false for a slice mid-line. */
+const kinPushPlain = (text: string, fromLineStart = true) => {
+  const lead = fromLineStart ? "" : "x";
+  return `${lead}${kinThreadLinksAsWords(text)}`
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
     .replace(/```[^\s`]*/g, "")
     .replace(/(\*\*|__|~~|`)/g, "")
     .replace(/[^\S\n]+/g, " ")
     .replace(/ ?\n[\s]*/g, "\n")
-    .trim()
-    .replace(HELD, (_, index: string) => held[Number(index)] ?? "");
+    .slice(lead.length);
+};
+/**
+ * A message as plain text for a banner, its line breaks kept; `sendTo` cuts it to fit. On a line
+ * Kin wrote (`quotedSpans`), words it quoted in a code span (`kinCodeSpan`) come back as written.
+ */
+const kinPushBody = (text: string, options: { readonly quotedSpans?: boolean } = {}) => {
+  if (options.quotedSpans !== true) return kinPushPlain(text).trim();
+  let out = "";
+  let at = 0;
+  for (const span of text.matchAll(KIN_CODE_SPAN)) {
+    out += kinPushPlain(text.slice(at, span.index), at === 0 || text[at - 1] === "\n");
+    out += span[2];
+    at = span.index + span[0].length;
+  }
+  return (out + kinPushPlain(text.slice(at), at === 0 || text[at - 1] === "\n")).trim();
 };
 
 /** What a card asks, in its own words: its message, else its question or title. */
@@ -799,6 +806,7 @@ const make = Effect.gen(function* () {
           : kinPageShape(row.body) === "page"
             ? kinPageGist(row.body)
             : kinPlainBody(row.body),
+      { quotedSpans: row.author_kind === "system" },
     );
     const own =
       row.client_message_id?.startsWith(TAKEN_CARD) === true
