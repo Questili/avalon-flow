@@ -141,7 +141,10 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   in the chat. Tapping an answer answers the agent; it is never an approval. An answer with a line
   under it, such as Mark W-4 “Set up the API” done, does exactly that when you tap it, with no
   wait for the agent. If what it names changed since, the card says nothing was done. A reaction
-  never runs the action.
+  never runs the action. If an agent hasn't got to your card tap within an hour—for example while
+  the agent or Avalon Flow is paused, or during a server trouble—Avalon Flow posts one running-late
+  notice in the chat naming the active pause or trouble and keeps your tap queued to run once
+  unblocked, so you don't need to tap again.
   On a phone, the notice of an agent's question with two answers lists them as 1 and 2; press
   and hold it (on Android, expand it) and tap **Answer 1** or **Answer 2** to answer without
   finding the chat. The phone
@@ -161,6 +164,12 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   Anyone can ask for one in their own chat with an agent, and it arrives there, at that time, for
   them alone. "Every weekday at 9, tell me what's late" sets a repeating one, shown as a card you can **Run
   now**, **Pause**, **Edit** or **Delete**. Only the owner and co-owners can set repeating ones.
+  If a scheduled run is still waiting 30 minutes past its time—for example while the agent is paused
+  or during a server trouble—Avalon Flow posts one running-late notice naming the active pause or
+  trouble and keeps it queued to run once unblocked. If the next occurrence of a repeating schedule
+  arrives while an earlier run is still waiting or running, Avalon Flow folds it into the waiting
+  run instead of stacking duplicates. One-time reminders, briefs and work held back by the daily
+  limit don't wait to run late: they still lapse at their deadlines.
 - **It passes things on.** Ask one agent about another's area and it hands it over and tells you
   so. The request shows in the other agent's chat as **Sent by** the first, and the answer comes back
   to the agent you asked, in your chat with it. Ask it to tell a teammate something and it arrives
@@ -187,7 +196,10 @@ and a way to message it.
   default and its page says so. The page also shows what the agent has spent this month.
 - **Character.** Read it, **Edit** it, open its **History** to bring an older one back, or **Ask it
   to rewrite itself**, which starts a message in its chat for you to finish.
-- **Pause** stops an agent taking turns until you **Resume** it; messages and check-ins wait.
+- **Pause** stops an agent taking turns until you **Resume** it; messages, check-ins, scheduled
+  runs and card taps wait. If a scheduled run (after 30 minutes) or a card tap (after an hour)
+  passes its deadline while the agent is paused, Avalon Flow posts one running-late notice naming
+  the pause and runs it once you **Resume** (no need to tap again).
   **Retire agent** removes it from Chats, and **Restore** brings it back with its history.
 - The page also shows its check-ins and quiet hours, who may message it, what it can reach, its
   playbooks in **Files**, and the tasks it has open.
@@ -754,9 +766,12 @@ now**. Or say it in a chat: "check in at 11 instead".
 **Settings → Company details → Daily limit** caps how much work your agents do each day when the host
 enables discretionary work limits (`KIN_AGENT_WORK_LIMITS=true`; they are off by default). Once
 agents reach that limit, only your urgent messages run, on the agent's usual model, until midnight.
+Unlike delayed scheduled runs and card taps (which stay queued to run late once unblocked),
+reminders, briefs and work held back by the daily limit still lapse at their deadlines.
 
 **Settings → Company details → Stop all agents** (owners and co-owners) stops every agent at once,
-for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
+for everyone: work in progress stops, scheduled work due while they are stopped is still skipped
+(rather than queued to run late), and
 nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the
 agents are stopped. If some work can't be stopped, Settings and those chats name what is still
 running until it ends; **Try again** stops it again. **Resume** starts them again.

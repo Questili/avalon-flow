@@ -281,6 +281,8 @@ The destination must be a mounted volume of its own: `backup.sh` refuses one on 
 
 The timer does nothing until that file exists. Each run records its outcome in `~/.t3/userdata/kin-backup-status.json`; when the last good backup is over 36 hours old, or there is none, Avalon Flow tells the owner in their Chief of staff chat, once a day. Run one by hand with `systemctl --user start kin-backup` and read the details with `journalctl --user -u kin-backup`.
 
+When the owner triggers **Back up now** in **Settings → Avalon Flow's computer**, Avalon Flow runs `systemctl --user start --wait kin-backup.service` and waits up to 2 hours for it to settle. If the 2-hour wait times out, Avalon Flow checks `systemctl --user is-active kin-backup.service` before failing the run: while the unit is still active, it leaves the slow backup running so `backup.sh` records its own outcome when it finishes. If the service could not be started or ended without `backup.sh` writing a newer record to `~/.t3/userdata/kin-backup-status.json`, Avalon Flow writes a failed record itself while preserving the last good backup timestamp. Whenever a **Back up now** run fails, Avalon Flow posts an immediate notice in the owner's private Chief of staff chat with the failure reason from `backup.sh` (or notes that it stopped before recording a result) and the last good backup time, even when a recent good backup exists.
+
 ### Continuous WAL replication (Litestream)
 
 For near-zero RPO on `statev2.sqlite` between nightly backups, install [Litestream](https://litestream.io/) **0.5+** and enable `kin-litestream.service`. Keep nightly `backup.sh` running alongside it: Litestream replicates only `statev2.sqlite`, not attachments, `secrets/`, recipes, or `service.env`.

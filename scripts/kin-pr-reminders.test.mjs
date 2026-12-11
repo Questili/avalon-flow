@@ -774,3 +774,86 @@ it("rejects a People-change none trailer for a screen diff unless it explains wh
     }).ok,
   ).toBe(true);
 });
+
+const docsOutOfSync = "docs-out-of-sync";
+
+it.each([
+  [
+    "host backup code without host README",
+    ["apps/server/src/kin/hostBackup.ts"],
+    [docsOutOfSync],
+    "apps/server/src/kin/hostBackup.ts -> ops/kin/host/README.md",
+  ],
+  [
+    "host care code without host README",
+    ["apps/server/src/kin/host/KinHostCare.ts"],
+    [docsOutOfSync],
+    "apps/server/src/kin/host/KinHostCare.ts -> ops/kin/host/README.md",
+  ],
+  [
+    "backup script without host README",
+    ["ops/kin/host/backup.sh"],
+    [docsOutOfSync],
+    "ops/kin/host/backup.sh -> ops/kin/host/README.md",
+  ],
+  [
+    "schedule delivery code without user guide",
+    ["apps/server/src/kin/lead/LeadDelivery.ts"],
+    [docsOutOfSync],
+    "apps/server/src/kin/lead/LeadDelivery.ts -> docs/user/kin.md",
+  ],
+  [
+    "scheduled task handler without user guide",
+    ["apps/server/src/kin/handler/kinds/nativeTask.ts"],
+    [docsOutOfSync],
+    "apps/server/src/kin/handler/kinds/nativeTask.ts -> docs/user/kin.md",
+  ],
+  [
+    "host backup code with host README",
+    ["apps/server/src/kin/hostBackup.ts", "ops/kin/host/README.md"],
+    [],
+  ],
+  [
+    "schedule delivery code with user guide",
+    ["apps/server/src/kin/lead/cardTapDeliveries.ts", "docs/user/kin.md"],
+    [],
+  ],
+  [
+    "both areas with only host README updated still flags user guide",
+    [
+      "apps/server/src/kin/hostBackup.ts",
+      "apps/server/src/kin/lead/LeadDelivery.ts",
+      "ops/kin/host/README.md",
+    ],
+    [docsOutOfSync],
+    "apps/server/src/kin/lead/LeadDelivery.ts -> docs/user/kin.md",
+  ],
+  [
+    "test files for host backup and schedule delivery do not fire",
+    ["apps/server/src/kin/hostBackup.test.ts", "apps/server/src/kin/lead/LeadDelivery.test.ts"],
+    [],
+  ],
+])("doc-sync reminder: %s", (_title, files, fired, info) => {
+  const result = run({
+    changes: files.map((file) => change(file)),
+    config: { ...config, kinOwned: [...config.kinOwned, "ops/kin/**", "docs/user/kin*"] },
+    pr: { body: "" },
+  });
+  expect(result.reminders.map(({ label }) => label)).toEqual(fired);
+  expect(result.ok).toBe(fired.length === 0);
+  if (info) expect(result.output).toContain(info);
+});
+
+it.each([
+  ["Docs checked: internal refactor with no user-visible change", [], true],
+  ["Docs checked:   \nreason on the next line", [], false],
+  ["Not a bypass: Docs checked: text", [], false],
+  ["", ["reminders-acknowledged"], true],
+])("doc-sync bypass %j bypasses: %s", (body, labels, bypassed) => {
+  const result = run({
+    changes: [change("apps/server/src/kin/lead/LeadDelivery.ts")],
+    pr: { body, labels },
+  });
+  expect(result.reminders).toEqual([{ label: docsOutOfSync, bypassed }]);
+  expect(result.ok).toBe(bypassed);
+});

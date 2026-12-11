@@ -34,6 +34,25 @@ const hasMedia = (body) =>
 
 const T3_GROWTH_LIMIT = 5;
 
+const docSyncRules = [
+  {
+    doc: "ops/kin/host/README.md",
+    matches: (file) =>
+      !nonProduct.test(file) &&
+      /^(?:apps\/server\/src\/kin\/(?:host\/(?:KinHostCare|backupCheck)\.ts|hostBackup\.ts)|ops\/kin\/host\/(?:backup\.sh|kin-backup\.(?:service|timer)))$/.test(
+        file,
+      ),
+  },
+  {
+    doc: "docs/user/kin.md",
+    matches: (file) =>
+      !nonProduct.test(file) &&
+      /^apps\/server\/src\/kin\/(?:lead\/(?:LeadDelivery|cardTapDeliveries)\.ts|handler\/(?:admit|kinds\/(?:nativeTask|task))\.ts)$/.test(
+        file,
+      ),
+  },
+];
+
 const dependencyPath = /(?:^|\/)(?:pnpm-lock|pnpm-workspace)\.yaml$|^patches\//;
 const packageManifest = /(?:^|\/)package\.json$/;
 const dependencyFields = [
@@ -469,6 +488,15 @@ export function remindersFor({
       visual.push(showPath(file));
   }
 
+  const changedFiles = new Set(changes.map(({ file }) => file));
+  const docsOutOfSync = [];
+  for (const { doc, matches } of docSyncRules) {
+    if (changedFiles.has(doc)) continue;
+    for (const { file } of changes) {
+      if (matches(file)) docsOutOfSync.push(`${showPath(file)} -> ${doc}`);
+    }
+  }
+
   const labels = new Set(pr?.labels);
   const acknowledged = labels.has("reminders-acknowledged");
   const noVisualChange =
@@ -481,6 +509,7 @@ export function remindersFor({
   const vendorNamed = /^Vendor name:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const regionNamed = /^Region:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const evalCompared = /^Eval comparison:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
+  const docsChecked = /^Docs checked:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const bodyReferences = repository ? otherRepositoryReferences(pr?.body ?? "", repository) : [];
   const commitReferences = repository
     ? commits.flatMap(([commit, message]) =>
@@ -572,6 +601,15 @@ export function remindersFor({
       fix: "Put what people can see or do differently in the last commit's People-change trailer.",
       bypass:
         "For a refactor that leaves rendering and interaction unchanged, write No visual change: <why>.",
+    },
+    {
+      label: "docs-out-of-sync",
+      files: docsOutOfSync,
+      bypassed: acknowledged || docsChecked,
+      why: "Host backup or schedule-delivery behavior changed without updating its matching operator or user guide.",
+      fix: "Update the matching guide listed above so operators and users see the current behavior.",
+      bypass:
+        "If no operator- or user-visible behavior changed, write Docs checked: <why> in the pull request description.",
     },
     ...lessonReminders({ pr, acknowledged, neutral }),
   ].filter(({ files }) => files.length > 0);
