@@ -102,12 +102,50 @@ const quotedFront = (text: string) => {
 };
 
 /** The item's text with no `quote` in its front matter, every other field as it was. */
-const withoutQuote = (text: string) => {
+export const withoutQuote = (text: string) => {
   const quoted = quotedFront(text);
   if (quoted === undefined) return text;
   quoted.doc.delete("quote");
   return `${quoted.open}${quoted.doc.toString().replace(/\r?\n$/, "")}${quoted.rest}`;
 };
+
+/**
+ * Extracts the `source` string from an item's YAML front matter if and only if the front matter
+ * carries a `quote` key. Used to check whether a version quotes a deleted chat message.
+ */
+export const quotedChatSource = (text: string): string | undefined => {
+  const quoted = quotedFront(text);
+  if (quoted === undefined) return undefined;
+  const source = quoted.doc.get("source");
+  if (typeof source !== "string" || !CHAT_SOURCE.test(source)) return undefined;
+  return source;
+};
+
+/**
+ * Given a set of `kin:chat:<chatId>:message:<messageId>` sources, returns the subset whose
+ * message is still present (not deleted) in `kin_messages`.
+ */
+export const presentChatSources = Effect.fn("KinMemory.presentChatSources")(function* (
+  orgId: KinOrgId,
+  sources: Iterable<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const cited = new Set<string>();
+  for (const source of sources) {
+    const messageId = CHAT_SOURCE.exec(source)?.[2];
+    if (messageId !== undefined) cited.add(messageId);
+  }
+  const present = new Set<string>();
+  for (const batch of Array.from({ length: Math.ceil(cited.size / 500) }, (_, index) =>
+    [...cited].slice(index * 500, index * 500 + 500),
+  ))
+    for (const row of yield* sql<{ chatId: string; messageId: string }>`SELECT chat_id AS "chatId",
+        message_id AS "messageId" FROM kin_messages
+      WHERE org_id = ${orgId} AND status <> 'deleted' AND message_id IN ${sql.in(batch)}
+      ORDER BY message_id`)
+      present.add(`kin:chat:${row.chatId}:message:${row.messageId}`);
+  return present;
+});
 
 /**
  * Memory files as `person` may read them with their own tools: each item keeps its quote only

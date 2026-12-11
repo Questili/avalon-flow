@@ -39,9 +39,21 @@ import {
   parseFrontMatter,
   reviewOverdueBy,
 } from "./frontMatter.ts";
+import {
+  discoverLegacyGitBranches,
+  readLegacyGitCommitFiles,
+  readLegacyPlainDirectoryFiles,
+} from "./legacyGitImport.ts";
+import {
+  type FolderHandle,
+  makeOwnerOnly,
+  openFolderBeneath,
+  openParentFolder,
+} from "./folderHandle.ts";
 import * as MemoryCache from "./MemoryCache.ts";
 import { MemoryConfig } from "./MemoryConfig.ts";
 import { leadOwner, readableFiles } from "./quoteAccess.ts";
+import { KinSecretScan } from "./secretScan.ts";
 import type { WriteEpisode } from "./writeFailure.ts";
 
 export class MemoryError extends Schema.TaggedError<MemoryError>()("MemoryError", {
@@ -229,6 +241,12 @@ export class Memory extends Context.Service<
       branch: string,
       previous: string,
       head: string,
+      meta?: {
+        readonly at?: number;
+        readonly subject?: string;
+        readonly coding?: boolean;
+        readonly paths?: ReadonlyArray<string>;
+      },
     ) => Effect.Effect<void, MemoryFailure>;
     readonly forgetBranch?: (orgId: KinOrgId, branch: string) => Effect.Effect<void, MemoryFailure>;
     readonly recover: (orgId: KinOrgId) => Effect.Effect<void, MemoryFailure>;
@@ -343,6 +361,21 @@ interface Snapshot extends MemorySyncSnapshot {
   index?: string;
 }
 
+export const MIGRATED_MARKER_BRANCH = "__migrated_v1";
+export const RULES_AUTHOR_BRANCH = "__rules_author";
+const COMMIT_LOG_CAP = 512;
+const SNAPSHOT_HEAD_CAP = 32;
+const HEX_SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+
+interface CommitRecord {
+  readonly previous: string;
+  readonly head: string;
+  readonly at: number;
+  readonly subject: string;
+  readonly coding: boolean;
+  readonly paths: ReadonlyArray<string>;
+}
+
 const make = Effect.gen(function* () {
   const config = yield* MemoryConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -351,6 +384,7 @@ const make = Effect.gen(function* () {
   const cache = yield* MemoryCache.MemoryCache;
   const syncHooks = yield* MemorySyncHooks;
   const refresh = yield* KinRefreshObserver;
+  const optionalScanner = yield* Effect.serviceOption(KinSecretScan);
   const mainBranch = config.defaultBranch ?? "main";
 
   const providedStore = yield* Effect.serviceOption(ScopedMemoryStore.ScopedMemoryStore);
@@ -384,8 +418,102 @@ const make = Effect.gen(function* () {
   const withWriterLock = lockIn(writerLocks);
 
   const snapshots = new Map<string, Snapshot>();
+  const snapshotsByHead = new Map<string, Map<string, Snapshot>>();
+  const commitLogs = new Map<string, Map<string, CommitRecord>>();
   const importedOrgs = new Set<KinOrgId>();
+  const setAside = new Set<string>();
   const snapshotKey = (orgId: KinOrgId, branch: string) => `${orgId}\0${branch}`;
+
+  const rememberHeadSnapshot = (orgId: KinOrgId, branch: string, snapshot: Snapshot) => {
+    const k = snapshotKey(orgId, branch);
+    let map = snapshotsByHead.get(k);
+    if (map === undefined) {
+      map = new Map();
+      snapshotsByHead.set(k, map);
+    }
+    map.delete(snapshot.head);
+    map.set(snapshot.head, snapshot);
+    while (map.size > SNAPSHOT_HEAD_CAP) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+      else break;
+    }
+  };
+
+  const recordCommitLog = (orgId: KinOrgId, branch: string, entry: CommitRecord) => {
+    const k = snapshotKey(orgId, branch);
+    let log = commitLogs.get(k);
+    if (log === undefined) {
+      log = new Map();
+      commitLogs.set(k, log);
+    }
+    log.delete(entry.head);
+    log.set(entry.head, entry);
+    while (log.size > COMMIT_LOG_CAP) {
+      const oldest = log.keys().next().value;
+      if (oldest !== undefined) log.delete(oldest);
+      else break;
+    }
+  };
+
+  const openFolder: (folder: string, parent: FolderHandle) => Effect.Effect<void> = Effect.fn(
+    "Memory.openFolder",
+  )(
+    function* (folder: string, parent: FolderHandle) {
+      const handle = yield* openFolderBeneath(parent, path.basename(folder));
+      yield* makeOwnerOnly(handle);
+      for (const entry of yield* fs.readDirectory(folder)) {
+        const info = yield* fs.lstat(path.join(folder, entry)).pipe(Effect.option);
+        if (Option.exists(info, ({ type }) => type === "Directory"))
+          yield* openFolder(path.join(folder, entry), handle);
+      }
+    },
+    (effect) => Effect.ignore(Effect.scoped(effect)),
+  );
+
+  const removeFolder = Effect.fn("Memory.removeFolder")(function* (target: string) {
+    yield* fs
+      .remove(target, { recursive: true, force: true })
+      .pipe(
+        Effect.catch(() =>
+          Effect.scoped(
+            openParentFolder(target).pipe(Effect.flatMap((parent) => openFolder(target, parent))),
+          ).pipe(
+            Effect.ignore,
+            Effect.andThen(fs.remove(target, { recursive: true, force: true })),
+          ),
+        ),
+      );
+  });
+
+  const discardFolder = Effect.fn("Memory.discardFolder")(
+    function* (orgId: KinOrgId, folder: string) {
+      const exists = yield* fs.lstat(folder).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!exists) return;
+      if (
+        yield* removeFolder(folder).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        )
+      )
+        return;
+      let aside = folder;
+      if (!path.basename(folder).startsWith("memory.aside-")) {
+        aside = yield* fs.makeTempDirectory({
+          directory: path.dirname(folder),
+          prefix: "memory.aside-",
+        });
+        yield* fs.rename(folder, aside);
+      }
+      if (setAside.has(aside)) return;
+      setAside.add(aside);
+      yield* Effect.logWarning("Kin memory set aside a folder it could not remove", { orgId });
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
 
   const fail = (orgId: KinOrgId, operation: string) => (cause: unknown) =>
     new MemoryError({ orgId, operation, cause });
@@ -436,98 +564,179 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Idempotent live-host upgrade helper: if `kin_memory_slots` is empty for `orgId` and a legacy
-   * local checkout exists on disk (`<baseDirectory>/<org>/memory` or `memory-read`), imports all
-   * valid markdown files into `ScopedMemoryStore` under `KIN_SCOPE_COMPANY` so zero items are lost.
+   * Crash-safe, atomic live-host upgrade helper: imports a legacy on-disk git repository
+   * (`<baseDirectory>/<org>/memory`, including `--no-checkout` plumbing commits on `main` and all
+   * `kin/shadow/*` branches) into `ScopedMemoryStore` in a single SQLite transaction, marks
+   * completion durably in `kin_memory_heads` (`__migrated_v1`), and retires the legacy folders.
    */
   const importLegacyCheckoutIfEmpty = Effect.fn("Memory.importLegacyCheckoutIfEmpty")(function* (
     orgId: KinOrgId,
   ) {
     if (importedOrgs.has(orgId)) return;
-    const hasSlots = yield* io(orgId, "importCheck", store.hasAnySlots(orgId));
-    if (hasSlots) {
-      importedOrgs.add(orgId);
-      return;
-    }
-    const paths = yield* pathsFor(orgId);
-    const candidates = [paths.writer, paths.read];
-    let sourceDir: string | undefined;
-    for (const candidate of candidates) {
-      const stat = yield* fs.lstat(candidate).pipe(Effect.orElseSucceed(() => undefined));
-      if (stat?.type === "Directory") {
-        sourceDir = candidate;
-        break;
-      }
-    }
-    if (sourceDir === undefined) {
-      importedOrgs.add(orgId);
-      return;
-    }
     const [orgRow] = yield* sql`SELECT 1 FROM kin_orgs WHERE org_id = ${orgId} LIMIT 1`.pipe(
-      Effect.orElseSucceed(() => []),
+      Effect.mapError(toPersistenceSqlError("Memory.importOrgCheck")),
+      Effect.mapError(fail(orgId, "importOrgCheck")),
     );
     if (orgRow === undefined) return;
-    const admitted = new Set<KinScopeId>([KIN_SCOPE_COMPANY]);
-    let imported = 0;
-    const walk: (dir: string, prefix: string) => Effect.Effect<void, MemoryFailure> = Effect.fn(
-      "Memory.importWalk",
-    )(function* (dir: string, prefix: string) {
-      const entries = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
-      for (const name of entries.toSorted()) {
-        if (name === ".git" || name.startsWith(".")) continue;
-        const full = path.join(dir, name);
-        const stat = yield* fs.lstat(full).pipe(Effect.orElseSucceed(() => undefined));
-        if (stat === undefined || stat.type === "SymbolicLink") continue;
-        const rel = prefix === "" ? name : `${prefix}/${name}`;
-        if (stat.type === "Directory") {
-          yield* walk(full, rel);
-          continue;
-        }
-        if (stat.type !== "File") continue;
-        const allowed =
-          rel === "MEMORY.md" ||
-          rel === "RULES.md" ||
-          ScopedMarkdownMemory.isAllowedMemoryPath(rel);
-        if (!allowed) continue;
-        const content = yield* fs.readFileString(full).pipe(Effect.orElseSucceed(() => undefined));
-        if (content === undefined) continue;
-        const wrote = yield* store
-          .write(
-            { orgId, scopeId: KIN_SCOPE_COMPANY, path: rel },
-            { content, by: "system", admitted },
-          )
-          .pipe(
-            Effect.as(true),
-            Effect.catch((error) =>
-              Effect.logWarning("Kin skipped invalid legacy memory file during import", {
-                orgId,
-                path: rel,
-                error: String(error),
-              }).pipe(Effect.as(false)),
-            ),
-          );
-        if (wrote) imported += 1;
+
+    const [marker] = yield* sql<{ head: string }>`SELECT head FROM kin_memory_heads
+      WHERE org_id = ${orgId} AND branch = ${MIGRATED_MARKER_BRANCH} LIMIT 1`.pipe(
+      Effect.mapError(toPersistenceSqlError("Memory.importMarkerCheck")),
+      Effect.mapError(fail(orgId, "importMarkerCheck")),
+    );
+    if (marker !== undefined) {
+      importedOrgs.add(orgId);
+      return;
+    }
+
+    const paths = yield* pathsFor(orgId);
+    const writerStat = yield* fs.lstat(paths.writer).pipe(Effect.orElseSucceed(() => undefined));
+    const readStat = yield* fs.lstat(paths.read).pipe(Effect.orElseSucceed(() => undefined));
+    const hasWriterDir = writerStat?.type === "Directory";
+    const hasReadDir = readStat?.type === "Directory";
+    if (!hasWriterDir && !hasReadDir) {
+      importedOrgs.add(orgId);
+      return;
+    }
+
+    const gitDirStat = hasWriterDir
+      ? yield* fs.lstat(path.join(paths.writer, ".git")).pipe(Effect.orElseSucceed(() => undefined))
+      : undefined;
+    const isGitRepo = gitDirStat?.type === "Directory";
+
+    const branchFiles = new Map<string, ReadonlyMap<string, string>>();
+    if (isGitRepo) {
+      const existingHeadRows = yield* sql<{
+        branch: string;
+        head: string;
+      }>`SELECT branch, head FROM kin_memory_heads
+        WHERE org_id = ${orgId} AND branch <> ${MIGRATED_MARKER_BRANCH} AND branch <> ${RULES_AUTHOR_BRANCH}`.pipe(
+        Effect.mapError(toPersistenceSqlError("Memory.importReadHeads")),
+        Effect.mapError(fail(orgId, "importReadHeads")),
+      );
+      const anchoredHeads = new Map(existingHeadRows.map((row) => [row.branch, row.head]));
+      const discovered = yield* discoverLegacyGitBranches(
+        paths.writer,
+        mainBranch,
+        anchoredHeads,
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.mapError(fail(orgId, "importDiscoverBranches")),
+      );
+      for (const [branch, commitSha] of discovered) {
+        const files = yield* readLegacyGitCommitFiles(paths.writer, commitSha, maxBlobBytes).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.mapError(fail(orgId, "importReadGitFiles")),
+        );
+        branchFiles.set(branch, files);
       }
-    });
-    yield* walk(sourceDir, "");
+    } else {
+      const sourceDir = hasWriterDir ? paths.writer : paths.read;
+      const plainFiles = yield* readLegacyPlainDirectoryFiles(sourceDir, maxBlobBytes).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.mapError(fail(orgId, "importReadPlainFiles")),
+      );
+      const validated = new Map<string, string>();
+      for (const [rel, content] of plainFiles) {
+        if (ScopedMarkdownMemory.isMemoryItemPath(rel)) {
+          const parsed = yield* parseFrontMatter(orgId, rel, content).pipe(Effect.result);
+          if (parsed._tag === "Failure") {
+            yield* Effect.logWarning("Kin skipped malformed legacy memory item during import", {
+              orgId,
+              path: rel,
+            });
+            continue;
+          }
+        }
+        validated.set(rel, content);
+      }
+      if (Option.isSome(optionalScanner) && validated.size > 0) {
+        const findings = yield* optionalScanner.value
+          .scan({
+            orgId,
+            files: [...validated].map(([rel, content]) => ({
+              path: rel,
+              content: Buffer.from(content, "utf8"),
+            })),
+          })
+          .pipe(Effect.mapError(fail(orgId, "importSecretScan")));
+        const blockedPaths = new Set(findings.map((finding) => finding.path));
+        for (const blocked of blockedPaths) {
+          validated.delete(blocked);
+          yield* Effect.logWarning("Kin skipped legacy memory file with secret during import", {
+            orgId,
+            path: blocked,
+          });
+        }
+      }
+      if (validated.size > 0) branchFiles.set(mainBranch, validated);
+    }
+
+    let imported = 0;
+    const orderedBranches = [...branchFiles.entries()].toSorted(([a], [b]) =>
+      a === mainBranch ? -1 : b === mainBranch ? 1 : a < b ? -1 : a > b ? 1 : 0,
+    );
+
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          for (const [branch, files] of orderedBranches) {
+            const scopeId = scopeForBranch(branch, mainBranch);
+            const admitted = new Set<KinScopeId>([scopeId]);
+            for (const [rel, content] of files) {
+              const wrote = yield* store
+                .write({ orgId, scopeId, path: rel }, { content, by: "system", admitted })
+                .pipe(
+                  Effect.as(true),
+                  Effect.catchTags({
+                    MarkdownInvalidSlotError: (error) =>
+                      Effect.logWarning("Kin skipped invalid legacy memory path during import", {
+                        orgId,
+                        branch,
+                        path: rel,
+                        error: error.message,
+                      }).pipe(Effect.as(false)),
+                    MarkdownSlotCapExceededError: (error) =>
+                      Effect.logWarning("Kin skipped oversized legacy memory file during import", {
+                        orgId,
+                        branch,
+                        path: rel,
+                        error: error.message,
+                      }).pipe(Effect.as(false)),
+                  }),
+                );
+              if (wrote) imported += 1;
+            }
+            const baseSlots = new Map(
+              yield* store.readScope(orgId, KIN_SCOPE_COMPANY, new Set([KIN_SCOPE_COMPANY])),
+            );
+            if (scopeId !== KIN_SCOPE_COMPANY) {
+              const overlay = yield* store.readScope(orgId, scopeId, admitted);
+              for (const [file, entry] of overlay) baseSlots.set(file, entry);
+            }
+            const head = computeScopeHead(baseSlots);
+            yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
+              VALUES (${orgId}, ${branch}, ${head})
+              ON CONFLICT (org_id, branch) DO UPDATE SET head = excluded.head`;
+          }
+          yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
+            VALUES (${orgId}, ${MIGRATED_MARKER_BRANCH}, 'done')
+            ON CONFLICT (org_id, branch) DO UPDATE SET head = excluded.head`;
+        }),
+      )
+      .pipe(Effect.mapError(fail(orgId, "importLegacyTransaction")));
+
     if (imported > 0) {
-      const slots = yield* io(
-        orgId,
-        "importHead",
-        store.readScope(orgId, KIN_SCOPE_COMPANY, admitted),
-      );
-      const head = computeScopeHead(slots);
-      yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
-        VALUES (${orgId}, ${mainBranch}, ${head})
-        ON CONFLICT (org_id, branch) DO UPDATE SET head = excluded.head`.pipe(
-        Effect.mapError(toPersistenceSqlError("Memory.importHead")),
-        Effect.mapError(fail(orgId, "importHead")),
-      );
       yield* Effect.logInfo("Kin imported legacy on-disk memory checkout into ScopedMemoryStore", {
         orgId,
         imported,
+        branches: orderedBranches.length,
       });
     }
+
+    // Retire legacy on-disk checkouts after durable commit so old unscrubbed quotes do not linger.
+    if (hasWriterDir) yield* discardFolder(orgId, paths.writer);
+    if (hasReadDir) yield* discardFolder(orgId, paths.read);
     importedOrgs.add(orgId);
   });
 
@@ -551,7 +760,8 @@ const make = Effect.gen(function* () {
     if (view !== undefined) {
       const owner = yield* leadOwner(orgId, view.lead).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.orElseSucceed(() => undefined),
+        Effect.mapError(toPersistenceSqlError("Memory.leadOwner")),
+        Effect.mapError(fail(orgId, "quoteFilter")),
       );
       const stripped = yield* readableFiles(
         orgId,
@@ -559,7 +769,8 @@ const make = Effect.gen(function* () {
         [...effectiveFiles.entries()].map(([file, text]) => ({ path: file, text })),
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.orElseSucceed(() => new Map<string, string>()),
+        Effect.mapError(toPersistenceSqlError("Memory.readableFiles")),
+        Effect.mapError(fail(orgId, "quoteFilter")),
       );
       for (const [file, text] of stripped) effectiveFiles.set(file, text);
     }
@@ -654,8 +865,11 @@ const make = Effect.gen(function* () {
       return cached;
     }
     const snapshot = yield* buildSnapshotFromSlots(orgId, branch, baseSlots, view);
-    snapshots.set(key, snapshot);
-    if (branch === mainBranch) {
+    if (view === undefined) {
+      snapshots.set(key, snapshot);
+      rememberHeadSnapshot(orgId, branch, snapshot);
+    }
+    if (branch === mainBranch && view === undefined) {
       const triggersSnapshot = yield* loadTriggersSnapshot(orgId);
       void triggersSnapshot;
     }
@@ -697,6 +911,12 @@ const make = Effect.gen(function* () {
     branch: string,
     previous: string,
     head: string,
+    meta?: {
+      readonly at?: number;
+      readonly subject?: string;
+      readonly coding?: boolean;
+      readonly paths?: ReadonlyArray<string>;
+    },
   ) {
     const [existing] = yield* sql<{ head: string }>`SELECT head FROM kin_memory_heads
       WHERE org_id = ${orgId} AND branch = ${branch}`.pipe(
@@ -716,6 +936,17 @@ const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("Memory.recordWrite")),
       Effect.mapError(fail(orgId, "record")),
     );
+    if (head !== previous) {
+      const at = meta?.at ?? (yield* Clock.currentTimeMillis);
+      recordCommitLog(orgId, branch, {
+        previous,
+        head,
+        at,
+        subject: meta?.subject ?? "",
+        coding: meta?.coding ?? false,
+        paths: meta?.paths ?? [],
+      });
+    }
     snapshots.delete(snapshotKey(orgId, branch));
     snapshots.delete(snapshotKey(orgId, "triggers"));
     yield* refresh.touch(orgId, "memory");
@@ -842,6 +1073,7 @@ const make = Effect.gen(function* () {
     const paths = yield* pathsFor(orgId);
     const readTarget = readDirFor(paths, view);
     if (turn?.files === true && !(yield* isSealed)) {
+      yield* discardFolder(orgId, readTarget);
       yield* io(orgId, "prepareWakeup", fs.makeDirectory(readTarget, { recursive: true }));
     }
     const now = yield* Clock.currentTimeMillis;
@@ -886,7 +1118,7 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       ));
     if (!keep) {
-      yield* io(orgId, "chatCheckout", fs.remove(folder, { recursive: true, force: true }));
+      yield* discardFolder(orgId, folder);
       yield* io(orgId, "chatCheckout", fs.makeDirectory(folder, { recursive: true }));
       yield* io(
         orgId,
@@ -915,8 +1147,8 @@ const make = Effect.gen(function* () {
     anchor: Effect.fn("Memory.anchorLocked")((orgId, branch, initial) =>
       locked(orgId, anchor(orgId, branch, initial)),
     ),
-    record: Effect.fn("Memory.recordLocked")((orgId, branch, previous, head) =>
-      locked(orgId, record(orgId, branch, previous, head)),
+    record: Effect.fn("Memory.recordLocked")((orgId, branch, previous, head, meta) =>
+      locked(orgId, record(orgId, branch, previous, head, meta)),
     ),
     forgetBranch: Effect.fn("Memory.forgetBranch")((orgId, branch) =>
       locked(
@@ -955,50 +1187,108 @@ const make = Effect.gen(function* () {
     chatCheckout: Effect.fn("Memory.chatCheckoutLocked")((orgId, lead, chat, options) =>
       locked(orgId, chatCheckout(orgId, lead, chat, options)),
     ),
-    readPromptSnapshot: Effect.fn("Memory.readPromptSnapshot")((orgId, _expectedHead, view) =>
+    changedItems: Effect.fn("Memory.changedItems")((orgId, from, to, options) =>
       locked(
         orgId,
         Effect.gen(function* () {
-          const snapshot = yield* load(orgId, false, view);
-          const mainSnapshot =
-            snapshot.branch === mainBranch ? snapshot : yield* load(orgId, false, undefined);
-          const now = yield* Clock.currentTimeMillis;
-          const reads = yield* cache.lastReads(orgId).pipe(Effect.orElseSucceed(() => ({})));
-          const ownerTimeZone = yield* cache.ownerTimeZone(orgId);
-          const index =
-            snapshot.index ??
-            buildIndex(
-              yield* withRuns(
-                orgId,
-                snapshot.items.map(({ head }) => head),
-              ).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.orElseSucceed(() => snapshot.items.map(({ head }) => head)),
-              ),
-              reads,
-              now,
-              ownerTimeZone,
-            );
-          const pinnedPrefix = yield* io(
-            orgId,
-            "promptSnapshot",
-            store.promptSnapshot(orgId, new Set([KIN_SCOPE_COMPANY])),
-          );
-          const rawRules = mainSnapshot.files.get("rules.md") ?? "";
-          const rules =
-            pinnedPrefix === ""
-              ? rawRules
-              : rawRules.trim() === ""
-                ? pinnedPrefix
-                : `${rawRules.trimEnd()}\n\n${pinnedPrefix}`;
-          return {
-            rules,
-            index,
-            items: snapshot.items.map(({ head }) => head),
-            bodies: new Map(snapshot.items.map(({ head, body }) => [head.path, body])),
-          };
+          if (!HEX_SHA.test(from) || !HEX_SHA.test(to)) {
+            return yield* new MemoryChangeHeadInvalid({ orgId });
+          }
+          if (from === to) return { items: [], overflow: 0 };
+          const log = commitLogs.get(snapshotKey(orgId, mainBranch));
+          if (log === undefined) return yield* new MemoryChangeHeadInvalid({ orgId });
+          const chain: Array<CommitRecord> = [];
+          const visited = new Set<string>();
+          let cursor = to;
+          let reached = false;
+          while (cursor !== from) {
+            if (visited.has(cursor)) break;
+            visited.add(cursor);
+            const entry = log.get(cursor);
+            if (entry === undefined) break;
+            chain.push(entry);
+            cursor = entry.previous;
+            if (cursor === from) {
+              reached = true;
+              break;
+            }
+          }
+          if (!reached) return yield* new MemoryChangeHeadInvalid({ orgId });
+          const snapshot = yield* load(orgId, false);
+          const headsByPath = new Map(snapshot.items.map((item) => [item.head.path, item.head]));
+          const seen = new Set<string>();
+          const items: Array<ChangedItem> = [];
+          let overflow = 0;
+          for (const commit of chain) {
+            if (options.excludeSubjects.has(commit.subject)) continue;
+            for (const file of commit.paths) {
+              if (!ScopedMarkdownMemory.isMemoryItemPath(file)) continue;
+              if (seen.has(file)) continue;
+              seen.add(file);
+              if (items.length < options.limit) {
+                const head = headsByPath.get(file);
+                items.push({
+                  path: file,
+                  at: commit.at,
+                  subject: commit.subject,
+                  coding: commit.coding,
+                  ...(head === undefined ? {} : { head }),
+                });
+              } else {
+                overflow += 1;
+              }
+            }
+          }
+          return { items, overflow };
         }),
       ),
+    ),
+    readPromptSnapshot: Effect.fn("Memory.readPromptSnapshot")(
+      (orgId, expectedHead, view, rulesHead) =>
+        locked(
+          orgId,
+          Effect.gen(function* () {
+            const current = yield* load(orgId, false, view);
+            const pinned =
+              view === undefined
+                ? snapshotsByHead.get(snapshotKey(orgId, current.branch))?.get(expectedHead)
+                : undefined;
+            const snapshot = current.head === expectedHead ? current : (pinned ?? current);
+            const mainCurrent =
+              current.branch === mainBranch ? current : yield* load(orgId, false, undefined);
+            const standing =
+              rulesHead === undefined
+                ? mainCurrent
+                : (snapshotsByHead.get(snapshotKey(orgId, mainBranch))?.get(rulesHead) ??
+                  mainCurrent);
+            const heads = snapshot.items.map(({ head }) => head);
+            const items = yield* withRuns(orgId, heads).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(
+                (cause) => new MemoryError({ orgId, operation: "promptSnapshot", cause }),
+              ),
+            );
+            const runsChanged = items.some((head, at) => head !== heads[at]);
+            const index = runsChanged
+              ? buildIndex(
+                  items,
+                  yield* cache
+                    .lastReads(orgId)
+                    .pipe(Effect.orElseSucceed(() => Object.fromEntries<number>([]))),
+                  yield* Clock.currentTimeMillis,
+                  yield* cache.ownerTimeZone(orgId),
+                )
+              : (snapshot.index ?? snapshot.files.get("INDEX.md") ?? "");
+            // Owner standing rules stay strictly separate from agent-writable pinned memory slots.
+            const rules = standing.files.get("rules.md") ?? "";
+            return {
+              rules,
+              index,
+              items,
+              bodies: new Map(snapshot.items.map(({ head, body }) => [head.path, body])),
+            };
+          }),
+        ),
     ),
     standingChange: Effect.fn("Memory.standingChange")((orgId, _head) =>
       locked(
@@ -1046,6 +1336,11 @@ const make = Effect.gen(function* () {
             store.history({ orgId, scopeId: KIN_SCOPE_COMPANY, path: "rules.md" }, admitted),
           );
           const latest = versions.at(-1);
+          const [authorRow] = yield* sql<{ head: string }>`SELECT head FROM kin_memory_heads
+            WHERE org_id = ${orgId} AND branch = ${RULES_AUTHOR_BRANCH} LIMIT 1`.pipe(
+            Effect.mapError(toPersistenceSqlError("Memory.readRulesAuthor")),
+            Effect.mapError(fail(orgId, "readRulesBook")),
+          );
           const now = yield* Clock.currentTimeMillis;
           return {
             present: text !== undefined,
@@ -1054,7 +1349,7 @@ const make = Effect.gen(function* () {
               revision: latest?.sha256 ?? null,
               changedAt:
                 latest === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(latest.at)),
-              changedBy: latest?.byKind ?? null,
+              changedBy: authorRow?.head ?? null,
               lastSyncedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
             },
           };

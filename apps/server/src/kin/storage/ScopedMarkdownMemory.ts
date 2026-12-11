@@ -28,7 +28,15 @@ export const MEMORY_ITEM_FOLDERS = [
 ] as const;
 
 // Lowercased: macOS and Windows resolve `agents.md` to `AGENTS.md`.
-const AGENT_CONFIG_NAMES = new Set(["agents.md", "agents.override.md", "agent.md", "skill.md"]);
+const AGENT_CONFIG_NAMES = new Set([
+  "agents.md",
+  "agents.override.md",
+  "agent.md",
+  "claude.md",
+  "claude.local.md",
+  "gemini.md",
+  "skill.md",
+]);
 // ASCII only: Windows splits on `\` and resolves `:` streams, and APFS opens `AGENTſ.md` as `AGENTS.md`.
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // Windows opens these as devices whatever the extension, so a write to `people/CON.md` never lands.

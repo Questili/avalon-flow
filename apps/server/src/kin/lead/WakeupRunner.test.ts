@@ -80,8 +80,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Budget from "./KinBudget.ts";
 import * as KinIdentity from "../chat/KinIdentity.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
+import { OWNER_CHAT_THREAD_PREFIX } from "./sessionAudience.ts";
 import { KinCacheSessions } from "../host/cacheSessions.ts";
 import * as Memory from "../memory/Memory.ts";
+import * as SecretScan from "../memory/secretScan.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -3394,6 +3396,149 @@ describe("WakeupRunner", () => {
         assert.strictEqual(reads[0], undefined);
       }).pipe(Effect.provide(carryHarness({ beforeTurn })), provideDeterministicTestRuntime);
     },
+  );
+
+  it.live("editor save: the wake completes and keeps the session (carried via changedItems)", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const outcomes = yield* Queue.unbounded<void>();
+      const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, {
+        notify: () => Effect.void,
+      });
+      const config = Layer.succeed(MemoryConfig.MemoryConfig, {
+        baseDirectory: root,
+        repositories: [{ orgId, repoUrl: "local", path: "fixture" }],
+      });
+      const memoryLayer = Memory.layer.pipe(Layer.provide(recovery));
+      let memory: Memory.Memory["Service"] | undefined;
+      let saver: Writer.MemoryWriter["Service"] | undefined;
+      let rules = "";
+      const writer = Layer.effect(
+        Writer.MemoryWriter,
+        Effect.gen(function* () {
+          const real = yield* Writer.MemoryWriter;
+          saver = real;
+          return {
+            ...real,
+            commitWakeup: (commitOrgId, wakeupId, outcome) =>
+              real
+                .commitWakeup(commitOrgId, wakeupId, outcome)
+                .pipe(Effect.tap(() => Queue.offer(outcomes, undefined))),
+          };
+        }),
+      ).pipe(
+        Layer.provide(Writer.layer),
+        Layer.provide(
+          Layer.succeed(Writer.MemoryWriterHooks, {
+            notify: () => Effect.void,
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(Writer.MemoryWriterAuthority, {
+            resolve: (authOrgId, wakeupId) =>
+              Effect.succeed({
+                orgId: authOrgId,
+                wakeupId,
+                agentId,
+                level: "L1",
+                timeZone: "UTC",
+                startedAt: "2026-11-08T00:00:00.000Z",
+                eventIds: [],
+                sources: new Map(),
+              }),
+          }),
+        ),
+        Layer.provide(
+          memoryLayer.pipe(
+            Layer.tap((context) =>
+              Effect.sync(() => {
+                memory = Context.get(context, Memory.Memory);
+              }),
+            ),
+          ),
+        ),
+        Layer.provide(recovery),
+        Layer.provide(SecretScan.layer),
+        Layer.provide(config),
+        Layer.provide(NodeServices.layer),
+      );
+      const reads: string[] = [];
+      yield* Effect.gen(function* () {
+        const sql = yield* seedCarry;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES ('private', ${orgId}, 'team_group', 'Dispatch', 0, '2026-11-26')`;
+        // Seed initial standing rules
+        const initialBook = yield* saver!.readRulesBook(orgId);
+        yield* saver!.saveRulesBook(
+          { orgId, revision: initialBook.revision, text: "Use the first ledger.\n" },
+          Effect.succeed("Rhea"),
+        );
+        for (const chat of ["direct", "private"]) {
+          yield* wake(`fixture-editor-${chat}-first`, chat);
+          yield* Queue.take(outcomes);
+        }
+        const book = yield* saver!.readRulesBook(orgId);
+        yield* saver!.saveRulesBook(
+          { orgId, revision: book.revision, text: "Use the editor's ledger." },
+          Effect.succeed("Rhea"),
+        );
+        for (const chat of ["direct", "private"]) {
+          yield* wake(`fixture-editor-${chat}-second`, chat);
+          yield* Queue.take(outcomes);
+        }
+        const rows = yield* carryRows;
+        assert.lengthOf(rows, 4);
+        for (const [first, second] of [
+          [0, 2],
+          [1, 3],
+        ] as const)
+          assert.deepInclude(rows[second], {
+            threadId: rows[first]!.threadId,
+            status: "completed",
+            sent: "carried",
+            reason: null,
+          });
+        assert.notStrictEqual(rows[0]!.threadId, rows[1]!.threadId);
+        for (const row of rows) assert.isTrue(row.threadId.startsWith(OWNER_CHAT_THREAD_PREFIX));
+        assert.lengthOf(reads, 2);
+        for (const note of reads) {
+          assert.match(
+            note,
+            /^# Standing rules changed since your previous turn\n\nThe owner's standing rules changed at /m,
+          );
+          assert.include(note, `They are now, in full: "Use the editor's ledger." This replaces`);
+          assert.notInclude(note, "Use the first ledger.");
+        }
+      }).pipe(
+        Effect.provide(
+          carryHarness({
+            writer,
+            prepare: (prepOrgId, wakeupId) =>
+              Effect.gen(function* () {
+                if (memory === undefined) return yield* Effect.die("No real memory service");
+                const pin = yield* memory.prepareWakeup(prepOrgId, wakeupId);
+                rules = (yield* memory.readPromptSnapshot(prepOrgId, pin.head)).rules;
+                return pin;
+              }),
+            memoryChanges: {
+              changedItems: (...args) =>
+                memory?.changedItems?.(...args) ?? Effect.die("No real memory service"),
+              standingChange: (...args) =>
+                memory?.standingChange(...args) ?? Effect.die("No real memory service"),
+            },
+            standingRules: () => rules,
+            beforeTurn: ({ threadId, runOrdinal }) =>
+              runOrdinal === 2
+                ? readCarryHook(threadId).pipe(
+                    Effect.tap((note) => Effect.sync(() => reads.push(note))),
+                    Effect.asVoid,
+                  )
+                : Effect.void,
+          }),
+        ),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped, provideDeterministicTestRuntime),
   );
 
   const longStanding = "Quote amounts with the currency code. ".repeat(140).trimEnd();

@@ -38,6 +38,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import { collectBlobGarbage } from "../storage/BlobRefs.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import { whyHealthState } from "../why/healthState.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
@@ -172,6 +174,7 @@ const memoryMaintenance = Effect.fn("KinMemory.maintenanceDue")(function* (
   writer: Option.Option<Writer.MemoryWriter["Service"]>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const blobs = yield* Effect.serviceOption(BlobStore.BlobStore);
   let due = 0;
   return Effect.gen(function* () {
     if (Option.isNone(writer)) return;
@@ -194,6 +197,17 @@ const memoryMaintenance = Effect.fn("KinMemory.maintenanceDue")(function* (
         ),
       { discard: true },
     );
+    if (Option.isSome(blobs)) {
+      yield* collectBlobGarbage({ minAgeMs: 0 }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(BlobStore.BlobStore, blobs.value),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin could not collect unreferenced memory blobs", {
+            cause: Cause.pretty(cause),
+          }),
+        ),
+      );
+    }
   });
 });
 

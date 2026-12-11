@@ -4,6 +4,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert } from "@effect/vitest";
 import {
+  KIN_SCOPE_COMPANY,
   KinAgentId,
   KinPersonId,
   NodeId,
@@ -13,6 +14,7 @@ import {
   RunId,
   ThreadId,
   type KinChatId,
+  type KinScopeId,
   type OrchestrationProjectShell,
   OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -82,7 +84,9 @@ import { MemoryConfig } from "../memory/MemoryConfig.ts";
 import * as MemoryWriter from "../memory/MemoryWriter.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { recordOutsideLabels } from "../memory/sensitivity.ts";
-import { fakeRepository } from "../memory/__fixtures__/repository.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
+import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
+import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
 import { webPage } from "../sales/read.ts";
 import { KinWebPages } from "../sales/webPage.ts";
@@ -306,19 +310,17 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
     return { orgId, agentId, threadId, chatId: direct.chatId };
   });
 
-  // In-memory git memory repository so Turn 1 memory_write -> Turn 2 LeadPrompt index is real.
+  // Real ScopedMemoryStore + Memory so Turn 1 memory_write -> Turn 2 LeadPrompt index is real.
   const memRoot = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "kin-adv-mem-" }));
-  const memoryRepo = fakeRepository(fs);
-  yield* fs.makeDirectory(`${memRoot}/memory/memory/.git/objects`, { recursive: true });
-  yield* fs.makeDirectory(`${memRoot}/memory/memory/.git/refs`, { recursive: true });
-  yield* fs.makeDirectory(`${memRoot}/memory/memory-read`, { recursive: true });
-  memoryRepo.files.set("rules.md", "No standing rules yet.\n");
-  memoryRepo.files.set("INDEX.md", "");
-  memoryRepo.commit();
-
+  const admittedCompany = new Set<KinScopeId>([KIN_SCOPE_COMPANY]);
+  const storageLayer = ScopedMemoryStore.layer.pipe(
+    Layer.provideMerge(ScopedMarkdownMemory.layer),
+    Layer.provideMerge(BlobStore.layer(`${memRoot}/blobs`)),
+    Layer.provide(Layer.succeedContext(services)),
+  );
   const memoryLayer = Memory.layer.pipe(
+    Layer.provideMerge(storageLayer),
     Layer.provideMerge(MemoryCache.layer),
-    Layer.provide(memoryRepo.layer),
     Layer.provide(Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void })),
     Layer.provide(
       Layer.succeed(MemoryConfig, {
@@ -330,13 +332,27 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
   );
   const memoryCtx = yield* Layer.build(memoryLayer);
   const memory = Context.get(memoryCtx, Memory.Memory);
-  yield* memory.anchor(orgId, "main", memoryRepo.head());
+  const memoryStore = Context.get(memoryCtx, ScopedMemoryStore.ScopedMemoryStore);
+  yield* memoryStore.write(
+    { orgId, scopeId: KIN_SCOPE_COMPANY, path: "rules.md" },
+    { content: "No standing rules yet.\n", by: "system", admitted: admittedCompany },
+  );
+  const initialSlots = yield* memoryStore.readScope(orgId, KIN_SCOPE_COMPANY, admittedCompany);
+  let currentMemoryHead = Memory.computeScopeHead(initialSlots);
+  const memoryRepo = { head: () => currentMemoryHead };
+  yield* memory.anchor(orgId, "main", currentMemoryHead);
   const rebuildMemoryIndex = Effect.fnUntraced(function* () {
-    const head = memoryRepo.commit();
-    const prev = yield* memory.anchor(orgId, "main");
-    yield* memory.record(orgId, "main", prev, head);
-    yield* memory.rebuildCache(orgId);
     yield* memory.rebuildIndex(orgId);
+    const nextSlots = yield* memoryStore
+      .readScope(orgId, KIN_SCOPE_COMPANY, admittedCompany)
+      .pipe(Effect.orDie);
+    const head = Memory.computeScopeHead(nextSlots);
+    const prev = yield* memory.anchor(orgId, "main");
+    if (prev !== head) {
+      yield* memory.record(orgId, "main", prev, head);
+    }
+    currentMemoryHead = head;
+    yield* memory.rebuildCache(orgId);
     return yield* memory.anchor(orgId, "main");
   });
 
@@ -347,7 +363,12 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
         const committed = item.content.includes("\nreview_by:")
           ? item.content
           : item.content.replace(/^---\n/, '---\nreview_by: "2026-12-27"\n');
-        memoryRepo.files.set(item.path, committed);
+        yield* memoryStore
+          .write(
+            { orgId: stageOrgId, scopeId: KIN_SCOPE_COMPANY, path: item.path },
+            { content: committed, by: "agent", admitted: admittedCompany },
+          )
+          .pipe(Effect.orDie);
         const parsed = yield* parseFrontMatter(stageOrgId, item.path, committed, true).pipe(
           Effect.orDie,
         );

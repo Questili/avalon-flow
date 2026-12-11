@@ -200,16 +200,35 @@ it.effect(
             text: "Always confirm before sending.\n",
             revision: initialRules.revision,
           },
-          Effect.succeed("Owner"),
+          Effect.succeed("Rhea"),
         );
         expect(saved.text).toBe("Always confirm before sending.\n");
+        expect(saved.changedBy).toBe("Rhea");
         const conflict = yield* writer
           .saveRulesBook(
             { orgId: orgA, text: "Stale write", revision: initialRules.revision },
-            Effect.succeed("Owner"),
+            Effect.succeed("Rhea"),
           )
           .pipe(Effect.flip);
         expect(conflict._tag).toBe("KinMemoryRulesChanged");
+        if (conflict._tag === "KinMemoryRulesChanged") {
+          expect(conflict.message).toBe("Standing rules changed since you opened them.");
+        }
+        // Secret scanning blocks credentials in standing rules with plain copy.
+        const secretBlocked = yield* writer
+          .saveRulesBook(
+            {
+              orgId: orgA,
+              text: "Use AWS key AKIA1234567890ABCDEF for deploys.\n",
+              revision: saved.revision,
+            },
+            Effect.succeed("Rhea"),
+          )
+          .pipe(Effect.flip);
+        expect(secretBlocked._tag).toBe("KinChatError");
+        if (secretBlocked._tag === "KinChatError") {
+          expect(secretBlocked.message).toBe("Standing rules can't contain credentials.");
+        }
       }),
     ),
 );
@@ -352,6 +371,223 @@ it.effect(
             new Set([dreamScope]),
           ),
         ).toBeUndefined();
+      }),
+    ),
+);
+
+it.effect(
+  "failed commitWakeup drops staged notes while keeping journal lines and cleans session",
+  () =>
+    withWriterEnv(({ memory, writer, store }) =>
+      Effect.gen(function* () {
+        yield* writer.stage(orgA, "w-fail", {
+          path: "claims/clm-drop.md",
+          content: claimMd({ id: "clm-drop", title: "Should not land" }),
+          sourceEventId: "ev-1",
+          createOnly: true,
+        });
+        yield* writer.appendJournal(orgA, "w-fail", ["Turn failed mid-way."]);
+        yield* writer.commitWakeup(orgA, "w-fail", "failed");
+
+        const missing = yield* memory
+          .readItem(orgA, KinMemoryItemId.make("clm-drop"))
+          .pipe(Effect.flip);
+        expect(missing._tag).toBe("MemoryNotFound");
+        expect(yield* writer.staged(orgA, "w-fail")).toBe(false);
+
+        const journal = yield* store.read(
+          { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "journal/2026/12-01.md" },
+          new Set([KIN_SCOPE_COMPANY]),
+        );
+        expect(journal).toContain("Turn failed mid-way.");
+      }),
+    ),
+);
+
+it.effect("detects concurrent writes between two wakeups and returns conflicts", () =>
+  withWriterEnv(({ memory, writer }) =>
+    Effect.gen(function* () {
+      // Seed initial item
+      yield* writer.stage(orgA, "w-seed", {
+        path: "claims/clm-race.md",
+        content: claimMd({ id: "clm-race", title: "Shared fact" }),
+        sourceEventId: "ev-1",
+        createOnly: true,
+      });
+      yield* writer.commitWakeup(orgA, "w-seed", "completed");
+
+      // Both wakeups stage updates to the same item concurrently
+      const doneContent = claimMd({ id: "clm-race", title: "Shared fact" }).replace(
+        "status: open",
+        "status: done",
+      );
+      const cancelledContent = claimMd({ id: "clm-race", title: "Shared fact" }).replace(
+        "status: open",
+        "status: cancelled",
+      );
+      yield* writer.stage(orgA, "w-lead-1", {
+        path: "claims/clm-race.md",
+        content: doneContent,
+        sourceEventId: "ev-1",
+      });
+      yield* writer.stage(orgA, "w-lead-2", {
+        path: "claims/clm-race.md",
+        content: cancelledContent,
+        sourceEventId: "ev-1",
+      });
+      yield* writer.stage(orgA, "w-lead-2", {
+        path: "claims/clm-other.md",
+        content: claimMd({ id: "clm-other", title: "Disjoint note" }),
+        sourceEventId: "ev-1",
+        createOnly: true,
+      });
+
+      const first = yield* writer.commitWakeup(orgA, "w-lead-1", "completed");
+      expect(first.conflicts).toBeUndefined();
+
+      const second = yield* writer.commitWakeup(orgA, "w-lead-2", "completed");
+      expect(second.conflicts).toEqual(["Shared fact"]);
+
+      // First writer's update stayed intact; second writer's disjoint note still landed.
+      expect((yield* memory.readItem(orgA, KinMemoryItemId.make("clm-race"))).head.status).toBe(
+        "done",
+      );
+      expect((yield* memory.readItem(orgA, KinMemoryItemId.make("clm-other"))).head.title).toBe(
+        "Disjoint note",
+      );
+    }),
+  ),
+);
+
+it.effect(
+  "undoChange enforces coding-agent refusal, per-file staleness, and created-item invalidation",
+  () =>
+    withWriterEnv(({ memory, writer }) =>
+      Effect.gen(function* () {
+        const base0 = yield* memory.anchor(orgA, "main");
+        yield* writer.stage(orgA, "w-create", {
+          path: "claims/clm-undo.md",
+          content: claimMd({ id: "clm-undo", title: "Undoable fact" }),
+          sourceEventId: "ev-1",
+          createOnly: true,
+        });
+        const { commit: createCommit } = yield* writer.commitWakeup(orgA, "w-create", "completed");
+
+        // Coding-agent key must be refused when undoing a newly created item.
+        const refused = yield* writer
+          .undoChange(orgA, {
+            agentId: leadA,
+            itemId: KinMemoryItemId.make("clm-undo"),
+            path: "claims/clm-undo.md",
+            branch: "main",
+            base: base0,
+            commit: createCommit,
+            codingAgent: { personId: ownerA, admit: () => Effect.void },
+          })
+          .pipe(Effect.flip);
+        expect(refused._tag).toBe("KinChatError");
+        if (refused._tag === "KinChatError") {
+          expect(refused.message).toBe("A coding agent's key never deletes or archives anything.");
+        }
+
+        // Writing an unrelated item must NOT make clm-undo stale (per-file staleness).
+        yield* writer.stage(orgA, "w-unrelated", {
+          path: "claims/clm-side.md",
+          content: claimMd({ id: "clm-side", title: "Unrelated fact" }),
+          sourceEventId: "ev-1",
+          createOnly: true,
+        });
+        yield* writer.commitWakeup(orgA, "w-unrelated", "completed");
+
+        // Owner undo of newly created item succeeds and marks invalid_at.
+        const undone = yield* writer.undoChange(orgA, {
+          agentId: leadA,
+          itemId: KinMemoryItemId.make("clm-undo"),
+          path: "claims/clm-undo.md",
+          branch: "main",
+          base: base0,
+          commit: createCommit,
+        });
+        expect(undone._tag).toBe("undone");
+        const afterUndo = yield* memory.readItem(orgA, KinMemoryItemId.make("clm-undo"));
+        expect(afterUndo.head.invalid_at).not.toBeNull();
+
+        // Re-undoing the same commit is now stale because the file changed.
+        const stale = yield* writer.undoChange(orgA, {
+          agentId: leadA,
+          itemId: KinMemoryItemId.make("clm-undo"),
+          path: "claims/clm-undo.md",
+          branch: "main",
+          base: base0,
+          commit: createCommit,
+        });
+        expect(stale._tag).toBe("stale");
+      }),
+    ),
+);
+
+it.effect(
+  "stripQuotes structurally erases YAML-wrapped & block-encoded quotes across versions and retired lead scopes",
+  () =>
+    withWriterEnv(({ memory, writer, store, blobs, sql }) =>
+      Effect.gen(function* () {
+        const retiredLead = KinAgentId.make("lead-retired");
+        const retiredScope = Memory.scopeForBranch(Memory.shadowBranch(retiredLead));
+        const blockQuoted = `---
+id: clm-yaml
+kind: claim
+title: Wrapped quote claim
+status: open
+due: null
+recorded_at: "2026-12-01T10:00:00.000Z"
+valid_from: "2026-12-01T10:00:00.000Z"
+invalid_at: null
+superseded_by: null
+review_by: null
+source: "kin:chat:c1:message:m-deleted"
+said_by: "${ownerA}"
+trust: owner
+quote: |
+  Line one of a multi-line block-encoded quote that wraps past
+  eighty columns in YAML front matter.
+links: []
+sensitive: true
+---
+Body mentioning Line one must stay untouched.\n`;
+
+        const admittedCompany = new Set<KinScopeId>([KIN_SCOPE_COMPANY]);
+        const admittedRetired = new Set<KinScopeId>([retiredScope]);
+        const v1 = yield* store.write(
+          { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/clm-yaml.md" },
+          { content: blockQuoted, by: "agent", admitted: admittedCompany },
+        );
+        // Also seed a retired lead's shadow scope (not in live kin_agents!).
+        const vRetired = yield* store.write(
+          { orgId: orgA, scopeId: retiredScope, path: "claims/clm-yaml.md" },
+          { content: blockQuoted, by: "agent", admitted: admittedRetired },
+        );
+
+        yield* writer.stripQuotes(orgA);
+
+        const cleanedMain = yield* memory.readItem(orgA, KinMemoryItemId.make("clm-yaml"));
+        expect(cleanedMain.head.quote).toBeUndefined();
+        expect(cleanedMain.body).toContain("Body mentioning Line one must stay untouched.");
+
+        const cleanedRetired = yield* store.read(
+          { orgId: orgA, scopeId: retiredScope, path: "claims/clm-yaml.md" },
+          admittedRetired,
+        );
+        expect(cleanedRetired).toBeDefined();
+        expect(cleanedRetired).not.toContain("eighty columns");
+        expect(cleanedRetired).toContain("Body mentioning Line one must stay untouched.");
+
+        // Blob GC removes the tainted blob completely.
+        yield* collectBlobGarbage({ minAgeMs: 0 }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(BlobStore.BlobStore, blobs),
+        );
+        expect(yield* blobs.has(v1.sha256)).toBe(false);
+        expect(yield* blobs.has(vRetired.sha256)).toBe(false);
       }),
     ),
 );

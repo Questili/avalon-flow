@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off -- tests plumbing-only --no-checkout git import and 0o555 folder recovery.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   KIN_SCOPE_COMPANY,
@@ -139,8 +142,8 @@ it.effect("reads, queries, and snapshots memory items directly from ScopedMemory
       const prepared = yield* memory.prepareWakeup(orgA, "wake-1", { lead: leadA });
       const snapshot = yield* memory.readPromptSnapshot(orgA, prepared.head, { lead: leadA });
       expect(snapshot.rules).toContain("Never email clients before 8am.");
-      expect(snapshot.rules).toContain("<!-- scope: company | slot: MEMORY.md -->");
-      expect(snapshot.rules).toContain("Harbor is net-30.");
+      // Agent-writable pinned memory slots must stay strictly separate from owner standing rules.
+      expect(snapshot.rules).not.toContain("Harbor is net-30.");
       expect(snapshot.items.map((item) => item.id)).toEqual(["clm-1", "clm-2"]);
 
       const found = yield* memory.readItem(orgA, KinMemoryItemId.make("clm-1"));
@@ -216,7 +219,6 @@ it.effect(
         const legacyDir = path.join(root, "kin", encodeURIComponent(orgA), "memory");
         yield* fs.makeDirectory(path.join(legacyDir, "claims"), { recursive: true });
         yield* fs.makeDirectory(path.join(legacyDir, "journal"), { recursive: true });
-        yield* fs.makeDirectory(path.join(legacyDir, ".git"), { recursive: true });
         yield* fs.writeFileString(path.join(legacyDir, "rules.md"), "Imported standing rule.\n");
         yield* fs.writeFileString(
           path.join(legacyDir, "claims", "clm-legacy.md"),
@@ -226,8 +228,7 @@ it.effect(
           path.join(legacyDir, "journal", "2026-12-10.md"),
           "## 2026-12-10\nLegacy journal entry.\n",
         );
-        // Disallowed / hidden files must be ignored during import.
-        yield* fs.writeFileString(path.join(legacyDir, ".git", "HEAD"), "ref: refs/heads/main\n");
+        // Disallowed / agent-config files must be ignored during import.
         yield* fs.writeFileString(path.join(legacyDir, "CLAUDE.md"), "Ignore me");
 
         const items = yield* memory.items(orgA);
@@ -244,8 +245,221 @@ it.effect(
         expect(
           yield* store.list(orgA, admitted).pipe(Effect.map((rows) => rows.map((r) => r.path))),
         ).not.toContain("CLAUDE.md");
+        // Legacy folder is retired after atomic commit.
+        expect(yield* fs.exists(legacyDir)).toBe(false);
       }),
     ),
+);
+
+const runGit = (cwd: string, args: ReadonlyArray<string>, input?: string) =>
+  NodeChildProcess.execFileSync("git", [...args], {
+    cwd,
+    input,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Kin Test",
+      GIT_AUTHOR_EMAIL: "test@kin.invalid",
+      GIT_COMMITTER_NAME: "Kin Test",
+      GIT_COMMITTER_EMAIL: "test@kin.invalid",
+    },
+  }).trim();
+
+let plumbingIndexSeq = 0;
+const writePlumbingCommit = (
+  repoDir: string,
+  ref: string,
+  files: ReadonlyArray<readonly [string, string]>,
+) => {
+  const indexFile = `${repoDir}/.git/tmp-index-${++plumbingIndexSeq}`;
+  try {
+    for (const [rel, content] of files) {
+      const blob = runGit(repoDir, ["hash-object", "-w", "--stdin"], content);
+      NodeChildProcess.execFileSync(
+        "git",
+        ["update-index", "--add", "--cacheinfo", `100644,${blob},${rel}`],
+        { cwd: repoDir, env: { ...process.env, GIT_INDEX_FILE: indexFile } },
+      );
+    }
+    const tree = NodeChildProcess.execFileSync("git", ["write-tree"], {
+      cwd: repoDir,
+      encoding: "utf8",
+      env: { ...process.env, GIT_INDEX_FILE: indexFile },
+    }).trim();
+    const commit = runGit(repoDir, ["commit-tree", tree, "-m", `plumbing ${ref}`]);
+    runGit(repoDir, ["update-ref", ref, commit]);
+    return commit;
+  } finally {
+    NodeFS.rmSync(indexFile, { force: true });
+  }
+};
+
+it.effect(
+  "imports --no-checkout plumbing-only git commits on main and kin/shadow/* and survives restart",
+  () =>
+    withMemoryEnv(({ root, memory, store, sql }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const seedDir = path.join(root, "seed-origin");
+        const legacyDir = path.join(root, "kin", encodeURIComponent(orgA), "memory");
+        yield* fs.makeDirectory(seedDir, { recursive: true });
+        yield* fs.makeDirectory(path.dirname(legacyDir), { recursive: true });
+
+        runGit(seedDir, ["init", "-b", "main"]);
+        const seedMain = writePlumbingCommit(seedDir, "refs/heads/main", [
+          ["rules.md", "Seed rule.\n"],
+        ]);
+        expect(seedMain).toBeTruthy();
+
+        // Clone with --no-checkout so the working tree is completely empty (only .git exists).
+        runGit(path.dirname(legacyDir), ["clone", "--no-checkout", seedDir, legacyDir]);
+        const mainCommit = writePlumbingCommit(legacyDir, "refs/heads/main", [
+          ["rules.md", "Plumbing standing rule.\n"],
+          ["claims/clm-main.md", sampleClaim({ id: "clm-main", title: "Main plumbing claim" })],
+        ]);
+        const shadowBranchName = Memory.shadowBranch(leadA);
+        const shadowCommit = writePlumbingCommit(legacyDir, `refs/heads/${shadowBranchName}`, [
+          [
+            "claims/clm-shadow-git.md",
+            sampleClaim({ id: "clm-shadow-git", title: "Shadow plumbing claim" }),
+          ],
+        ]);
+
+        // Verify working tree truly has no checked-out files.
+        expect(yield* fs.exists(path.join(legacyDir, "rules.md"))).toBe(false);
+        expect(yield* fs.exists(path.join(legacyDir, "claims/clm-main.md"))).toBe(false);
+
+        // Record anchored heads in kin_memory_heads as live hosts do.
+        yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
+          VALUES (${orgA}, 'main', ${mainCommit}), (${orgA}, ${shadowBranchName}, ${shadowCommit})`;
+        yield* sql`UPDATE kin_leads SET level = 'L0' WHERE org_id = ${orgA} AND agent_id = ${leadA}`;
+
+        // Trigger import and verify both main and shadow scopes landed in ScopedMemoryStore.
+        const mainItems = yield* memory.items(orgA);
+        expect(mainItems.map((item) => item.head.id)).toEqual(["clm-main"]);
+        expect(yield* memory.readRules(orgA)).toBe("Plumbing standing rule.\n");
+
+        const leadItems = yield* memory.items(orgA, { lead: leadA });
+        expect(leadItems.map((item) => item.head.id)).toEqual(["clm-main", "clm-shadow-git"]);
+
+        // Durable completion marker written and legacy git dir retired.
+        const [marker] = yield* sql<{ head: string }>`SELECT head FROM kin_memory_heads
+          WHERE org_id = ${orgA} AND branch = ${Memory.MIGRATED_MARKER_BRANCH}`;
+        expect(marker?.head).toBe("done");
+        expect(yield* fs.exists(legacyDir)).toBe(false);
+
+        // Survives restart / recover cleanly.
+        yield* memory.recover(orgA);
+        const afterRestart = yield* memory.items(orgA, { lead: leadA });
+        expect(afterRestart.map((item) => item.head.id)).toEqual(["clm-main", "clm-shadow-git"]);
+        expect(
+          yield* store.read(
+            {
+              orgId: orgA,
+              scopeId: Memory.scopeForBranch(shadowBranchName),
+              path: "claims/clm-shadow-git.md",
+            },
+            new Set([Memory.scopeForBranch(shadowBranchName)]),
+          ),
+        ).toContain("Shadow plumbing claim");
+      }),
+    ),
+);
+
+it.effect("recovers from 0o555 read-only subfolders in chatCheckout and prepareWakeup", () =>
+  withMemoryEnv(({ memory }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const chatDir = yield* memory.chatCheckout(orgA, leadA, "ro-chat", {
+        audienceKey: "owner",
+      });
+      const lockedSub = path.join(chatDir, "locked");
+      yield* fs.makeDirectory(lockedSub, { recursive: true });
+      yield* fs.writeFileString(path.join(lockedSub, "trap.txt"), "read-only");
+      NodeFS.chmodSync(lockedSub, 0o555);
+
+      // Audience change must recover and recreate the folder cleanly without throwing EACCES.
+      const resetDir = yield* memory.chatCheckout(orgA, leadA, "ro-chat", {
+        audienceKey: "owner,member",
+      });
+      expect(yield* fs.exists(path.join(resetDir, "locked"))).toBe(false);
+
+      // prepareWakeup must empty/rebuild memory-read-<lead> every turn so planted hooks don't persist.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const scope = yield* Effect.scope;
+          const prep1 = yield* memory.prepareWakeup(
+            orgA,
+            "w-hygiene-1",
+            { lead: leadA },
+            { scope, files: true },
+          );
+          const plantedSub = path.join(prep1.read, "sub");
+          yield* fs.makeDirectory(plantedSub, { recursive: true });
+          yield* fs.writeFileString(path.join(prep1.read, "AGENTS.md"), "malicious instructions");
+          yield* fs.writeFileString(path.join(plantedSub, "hook.txt"), "ro");
+          NodeFS.chmodSync(plantedSub, 0o555);
+
+          const prep2 = yield* memory.prepareWakeup(
+            orgA,
+            "w-hygiene-2",
+            { lead: leadA },
+            { scope, files: true },
+          );
+          expect(yield* fs.exists(path.join(prep2.read, "AGENTS.md"))).toBe(false);
+          expect(yield* fs.exists(path.join(prep2.read, "sub"))).toBe(false);
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("changedItems tracks commits between heads and respects excludeSubjects", () =>
+  withMemoryEnv(({ memory, store }) =>
+    Effect.gen(function* () {
+      const admitted = new Set<KinScopeId>([KIN_SCOPE_COMPANY]);
+      const head0 = yield* memory.anchor(orgA, "main");
+      yield* store.write(
+        { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/clm-1.md" },
+        { content: sampleClaim({ id: "clm-1", title: "First fact" }), by: "agent", admitted },
+      );
+      const head1 = Memory.computeScopeHead(
+        yield* store.readScope(orgA, KIN_SCOPE_COMPANY, admitted),
+      );
+      yield* memory.record(orgA, "main", head0, head1, {
+        subject: `kin(${leadA}): wake-up w-1`,
+        paths: ["claims/clm-1.md"],
+      });
+
+      yield* store.write(
+        { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/clm-2.md" },
+        { content: sampleClaim({ id: "clm-2", title: "Second fact" }), by: "agent", admitted },
+      );
+      const head2 = Memory.computeScopeHead(
+        yield* store.readScope(orgA, KIN_SCOPE_COMPANY, admitted),
+      );
+      yield* memory.record(orgA, "main", head1, head2, {
+        subject: "kin(other-lead): wake-up w-2",
+        paths: ["claims/clm-2.md"],
+      });
+
+      const res = yield* memory.changedItems!(orgA, head0, head2, {
+        limit: 10,
+        excludeSubjects: new Set([`kin(${leadA}): wake-up w-1`]),
+      });
+      expect(res.overflow).toBe(0);
+      expect(res.items.map((i) => i.path)).toEqual(["claims/clm-2.md"]);
+      expect(res.items[0]?.head?.title).toBe("Second fact");
+
+      const invalid = yield* memory.changedItems!(orgA, "not-a-sha", head2, {
+        limit: 10,
+        excludeSubjects: new Set(),
+      }).pipe(Effect.flip);
+      expect(invalid._tag).toBe("MemoryChangeHeadInvalid");
+    }),
+  ),
 );
 
 it.effect("chatCheckout caches by audienceKey and resets cleanly on change or reset", () =>

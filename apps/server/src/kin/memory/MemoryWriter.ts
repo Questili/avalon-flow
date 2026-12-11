@@ -50,12 +50,13 @@ import {
   MemoryQueryDecodeError,
   MemoryRecoveryHooks,
   MemorySyncConflict,
+  RULES_AUTHOR_BRANCH,
   scopeForBranch,
   shadowBranch,
 } from "./Memory.ts";
 import * as MemoryCache from "./MemoryCache.ts";
 import { MemoryConfig } from "./MemoryConfig.ts";
-import { deletedQuotes } from "./quoteAccess.ts";
+import { presentChatSources, quotedChatSource, withoutQuote } from "./quoteAccess.ts";
 import { KinSecretScan, KinSecretScanError } from "./secretScan.ts";
 import { recordOutsideLabels as persistOutsideLabels, retireLabels } from "./sensitivity.ts";
 import { observeMemoryWrite, type MemoryWriteOperation } from "./writeFailure.ts";
@@ -356,6 +357,37 @@ const make = Effect.gen(function* () {
   const finished = new Set<string>();
   const reconciledHeads = new Map<KinOrgId, string>();
   const dreamBaseShas = new Map<string, ReadonlyMap<string, string>>();
+  const undoRecords = new Map<
+    string,
+    { readonly writtenSha: string; readonly baseSha: string | null }
+  >();
+  const UNDO_RECORDS_CAP = 2_000;
+  const recordUndoSlot = (
+    orgId: KinOrgId,
+    branch: string,
+    commit: string,
+    file: string,
+    entry: { readonly writtenSha: string; readonly baseSha: string | null },
+  ) => {
+    const key = `${orgId}\0${branch}\0${commit}\0${file}`;
+    undoRecords.delete(key);
+    undoRecords.set(key, entry);
+    while (undoRecords.size > UNDO_RECORDS_CAP) {
+      const oldest = undoRecords.keys().next().value;
+      if (oldest !== undefined) undoRecords.delete(oldest);
+      else break;
+    }
+  };
+  const branchForScope = (scopeId: KinScopeId): string | undefined => {
+    if (scopeId === KIN_SCOPE_COMPANY) return mainBranch;
+    if (scopeId.startsWith("project:shadow:")) {
+      return shadowBranch(scopeId.slice("project:shadow:".length));
+    }
+    if (scopeId.startsWith("project:dream:")) {
+      return `dream/${scopeId.slice("project:dream:".length)}`;
+    }
+    return undefined;
+  };
   const serverStartedAt = yield* Clock.currentTimeMillis;
   const restartNotified = new Set<string>();
   const sessionKey = (orgId: KinOrgId, wakeupId: string) => `${orgId}\0${wakeupId}`;
@@ -507,6 +539,10 @@ const make = Effect.gen(function* () {
     options?: {
       readonly rebuildIndex?: boolean;
       readonly landed?: (commit: string) => Effect.Effect<void, Failure>;
+      readonly expectedSha256s?: ReadonlyMap<string, string | null>;
+      readonly subject?: string;
+      readonly coding?: boolean;
+      readonly rulesAuthor?: string;
     },
   ) {
     const scopeId = scopeForBranch(branch, mainBranch);
@@ -529,29 +565,72 @@ const make = Effect.gen(function* () {
     if (findings.length > 0) return yield* new MemorySecretBlocked({ orgId, findings });
 
     const s = yield* requireStore(orgId, "write");
-    for (const [file, content] of toWrite) {
-      yield* s
-        .write({ orgId, scopeId, path: file }, { content, by, admitted })
-        .pipe(Effect.mapError(failStore(orgId, "write")));
-    }
+    const writtenShas = new Map<
+      string,
+      { readonly writtenSha: string; readonly baseSha: string | null }
+    >();
+    const commit = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          for (const [file, content] of toWrite) {
+            const expectedSha256 = options?.expectedSha256s?.get(file);
+            const result = yield* s
+              .write(
+                { orgId, scopeId, path: file },
+                {
+                  content,
+                  by,
+                  admitted,
+                  ...(expectedSha256 === undefined ? {} : { expectedSha256 }),
+                },
+              )
+              .pipe(
+                Effect.mapError((error) =>
+                  error._tag === "MemorySlotConflict"
+                    ? new MemorySyncConflict({
+                        orgId,
+                        operation: "write",
+                        reason: error.message,
+                        path: file,
+                      })
+                    : failStore(orgId, "write")(error),
+                ),
+              );
+            writtenShas.set(file, {
+              writtenSha: result.sha256,
+              baseSha: result.previousSha256,
+            });
+          }
 
-    const nextSlots = yield* readBranchSlots(orgId, branch);
-    const commit = computeScopeHead(nextSlots);
+          if (options?.rulesAuthor !== undefined) {
+            yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
+              VALUES (${orgId}, ${RULES_AUTHOR_BRANCH}, ${options.rulesAuthor})
+              ON CONFLICT (org_id, branch) DO UPDATE SET head = excluded.head`.pipe(
+              Effect.mapError(toPersistenceSqlError("MemoryWriter.rulesAuthor")),
+            );
+          }
 
-    if (options?.landed !== undefined) {
-      yield* sql
-        .withTransaction(
-          memory
-            .record(orgId, branch, previousHead, commit)
-            .pipe(Effect.andThen(options.landed(commit))),
-        )
-        .pipe(
-          Effect.catchTags({
-            SqlError: (cause) => Effect.fail(toPersistenceSqlError("MemoryWriter.landed")(cause)),
-          }),
-        );
-    } else {
-      yield* memory.record(orgId, branch, previousHead, commit);
+          const nextSlots = yield* readBranchSlots(orgId, branch);
+          const nextCommit = computeScopeHead(nextSlots);
+          yield* memory.record(orgId, branch, previousHead, nextCommit, {
+            ...(options?.subject === undefined ? {} : { subject: options.subject }),
+            ...(options?.coding === undefined ? {} : { coding: options.coding }),
+            paths: [...changes.keys()],
+          });
+          if (options?.landed !== undefined) {
+            yield* options.landed(nextCommit);
+          }
+          return nextCommit;
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          SqlError: (cause) => Effect.fail(toPersistenceSqlError("MemoryWriter.writeTx")(cause)),
+        }),
+      );
+
+    for (const [file, entry] of writtenShas) {
+      recordUndoSlot(orgId, branch, commit, file, entry);
     }
 
     yield* memory.rebuildCache(orgId).pipe(
@@ -875,62 +954,107 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const { ctx, state } = yield* session(orgId, wakeupId);
             const key = sessionKey(orgId, wakeupId);
-            const branch = ctx.level === "L0" ? shadowBranch(ctx.agentId) : mainBranch;
-            const currentSlots = yield* readBranchSlots(orgId, branch);
+            return yield* Effect.gen(function* () {
+              const branch = ctx.level === "L0" ? shadowBranch(ctx.agentId) : mainBranch;
+              if (outcome === "failed") {
+                state.files.clear();
+                state.changes.clear();
+                state.supersessions.clear();
+              }
+              const currentSlots = yield* readBranchSlots(orgId, branch);
 
-            const toWrite = new Map<string, string>(state.files);
-            const retiredIds: Array<string> = [];
-            const outsideItems: Array<{
-              readonly itemId: string;
-              readonly outsideSource: string | null | undefined;
-              readonly supersedes?: string;
-            }> = [];
-
-            for (const [file, content] of state.files) {
-              if (!ScopedMarkdownMemory.isMemoryItemPath(file)) continue;
-              const parsed = yield* parseFrontMatter(orgId, file, content).pipe(Effect.result);
-              if (parsed._tag === "Success") {
-                const fm = parsed.success.frontMatter;
-                if (fm.invalid_at !== null || fm.superseded_by !== null) retiredIds.push(fm.id);
-                const meta = state.changes.get(file);
-                if (meta !== undefined) {
-                  outsideItems.push({
-                    itemId: fm.id,
-                    outsideSource: meta.change.outsideSource,
-                    ...(meta.change.supersedes === undefined
-                      ? {}
-                      : { supersedes: meta.change.supersedes }),
-                  });
+              const conflicts: Array<string> = [];
+              const droppedFiles = new Set<string>();
+              const expectedSha256s = new Map<string, string | null>();
+              for (const [changePath, meta] of state.changes) {
+                let conflicted = false;
+                for (const [file, recordedSha] of meta.versions) {
+                  const actualSha = currentSlots.get(file)?.sha256;
+                  if (actualSha !== recordedSha) {
+                    conflicted = true;
+                    break;
+                  }
+                }
+                if (conflicted) {
+                  conflicts.push(meta.title);
+                  droppedFiles.add(changePath);
+                  for (const file of meta.versions.keys()) droppedFiles.add(file);
+                } else {
+                  for (const [file, recordedSha] of meta.versions) {
+                    expectedSha256s.set(file, recordedSha ?? null);
+                  }
                 }
               }
-            }
 
-            const restarted = yield* lostOnRestart(orgId, wakeupId, ctx, state);
-            const journalLines = restarted ? [...state.lines, RESTART_JOURNAL_LINE] : state.lines;
-            if (journalLines.length > 0) {
-              const entry = yield* journalEntry(ctx, outcome, journalLines);
-              const existingJournal = currentSlots.get(entry.path)?.content ?? "";
-              toWrite.set(
-                entry.path,
-                existingJournal === ""
-                  ? entry.text
-                  : `${existingJournal.trimEnd()}\n\n${entry.text}`,
-              );
-            }
+              const toWrite = new Map<string, string>();
+              for (const [file, content] of state.files) {
+                if (!droppedFiles.has(file)) toWrite.set(file, content);
+              }
 
-            if (toWrite.size === 0) {
-              sessions.delete(key);
-              rememberFinished(key);
-              return { commit: yield* memory.anchor(orgId, branch) };
-            }
+              const retiredIds: Array<string> = [];
+              const outsideItems: Array<{
+                readonly itemId: string;
+                readonly outsideSource: string | null | undefined;
+                readonly supersedes?: string;
+              }> = [];
 
-            if (retiredIds.length > 0) yield* endSharing(orgId, retiredIds);
-            if (outsideItems.length > 0) yield* recordOutsideLabels(orgId, outsideItems);
+              for (const [file, content] of toWrite) {
+                if (!ScopedMarkdownMemory.isMemoryItemPath(file)) continue;
+                const parsed = yield* parseFrontMatter(orgId, file, content).pipe(Effect.result);
+                if (parsed._tag === "Success") {
+                  const fm = parsed.success.frontMatter;
+                  if (fm.invalid_at !== null || fm.superseded_by !== null) retiredIds.push(fm.id);
+                  const meta = state.changes.get(file);
+                  if (meta !== undefined) {
+                    outsideItems.push({
+                      itemId: fm.id,
+                      outsideSource: meta.change.outsideSource,
+                      ...(meta.change.supersedes === undefined
+                        ? {}
+                        : { supersedes: meta.change.supersedes }),
+                    });
+                  }
+                }
+              }
 
-            const commit = yield* writeFilesToScope(orgId, branch, toWrite, "agent");
-            sessions.delete(key);
-            rememberFinished(key);
-            return { commit };
+              const restarted = yield* lostOnRestart(orgId, wakeupId, ctx, state);
+              const journalLines = restarted ? [...state.lines, RESTART_JOURNAL_LINE] : state.lines;
+              if (journalLines.length > 0) {
+                const entry = yield* journalEntry(ctx, outcome, journalLines);
+                const existingJournal = currentSlots.get(entry.path)?.content ?? "";
+                toWrite.set(
+                  entry.path,
+                  existingJournal === ""
+                    ? entry.text
+                    : `${existingJournal.trimEnd()}\n\n${entry.text}`,
+                );
+              }
+
+              if (toWrite.size === 0) {
+                const commit = yield* memory.anchor(orgId, branch);
+                return conflicts.length > 0 ? { commit, conflicts } : { commit };
+              }
+
+              const commit = yield* writeFilesToScope(orgId, branch, toWrite, "agent", {
+                expectedSha256s,
+                subject: `kin(${ctx.agentId}): wake-up ${wakeupId}`,
+              });
+
+              if (branch === mainBranch && retiredIds.length > 0) {
+                yield* endSharing(orgId, retiredIds);
+              }
+              if (outsideItems.length > 0) {
+                yield* recordOutsideLabels(orgId, outsideItems);
+              }
+              return conflicts.length > 0 ? { commit, conflicts } : { commit };
+            }).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  sessions.delete(key);
+                  rememberFinished(key);
+                }),
+              ),
+            );
           }),
         ),
       ),
@@ -960,7 +1084,7 @@ const make = Effect.gen(function* () {
         input.orgId,
         "online-copy",
         Effect.gen(function* () {
-          yield* authenticate;
+          const author = yield* authenticate;
           const bytes = Buffer.byteLength(input.text, "utf8");
           const head = yield* memory.anchor(input.orgId, mainBranch);
           const { book: current } = yield* memory.readRulesBook(input.orgId, head);
@@ -974,8 +1098,18 @@ const make = Effect.gen(function* () {
           }
           if (input.revision !== current.revision) {
             return yield* new KinMemoryRulesChanged({
-              message: "Standing rules changed since they were loaded.",
+              message: "Standing rules changed since you opened them.",
               current,
+            });
+          }
+          const findings = yield* scanner.scan({
+            orgId: input.orgId,
+            files: [{ path: "rules.md", content: Buffer.from(input.text, "utf8") }],
+          });
+          if (findings.length > 0) {
+            return yield* new KinChatError({
+              reason: "invalid_state",
+              message: "Standing rules can't contain credentials.",
             });
           }
           const commit = yield* writeFilesToScope(
@@ -983,7 +1117,11 @@ const make = Effect.gen(function* () {
             mainBranch,
             new Map([["rules.md", input.text]]),
             "person",
-            { rebuildIndex: false },
+            {
+              rebuildIndex: false,
+              subject: "Update standing rules in Avalon Flow",
+              rulesAuthor: author,
+            },
           );
           const { book: updated } = yield* memory.readRulesBook(input.orgId, commit);
           return updated;
@@ -1081,9 +1219,25 @@ const make = Effect.gen(function* () {
               });
             }
           }
+          const now = yield* Clock.currentTimeMillis;
+          const ending: Array<string> = [];
+          for (const [file, text] of input.files) {
+            if (!folders.some((folder) => file.startsWith(`${folder}/`))) continue;
+            const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.result);
+            if (
+              parsed._tag === "Success" &&
+              (parsed.success.frontMatter.invalid_at !== null ||
+                parsed.success.frontMatter.superseded_by !== null ||
+                endedBy(parsed.success.frontMatter, now))
+            ) {
+              ending.push(parsed.success.frontMatter.id);
+            }
+          }
           const commit = yield* writeFilesToScope(orgId, mainBranch, input.files, "agent", {
             landed: input.landed,
+            subject: input.message.split("\n")[0] ?? "dream",
           });
+          if (ending.length > 0) yield* endSharing(orgId, ending);
           return { commit };
         }),
       ),
@@ -1094,13 +1248,20 @@ const make = Effect.gen(function* () {
         orgId,
         "undo",
         Effect.gen(function* () {
+          if (
+            !/^[a-zA-Z0-9_-]+$/.test(input.agentId) ||
+            (input.branch !== mainBranch && input.branch !== shadowBranch(input.agentId)) ||
+            !folders.some((folder) => input.path.startsWith(`${folder}/`))
+          ) {
+            return yield* new MemoryWriteRejected({ reason: "Invalid undo target" });
+          }
           const s = yield* requireStore(orgId, "undoRead");
           const scopeId = scopeForBranch(input.branch, mainBranch);
           const admitted = new Set<KinScopeId>([scopeId]);
-          const currentText = yield* s
-            .read({ orgId, scopeId, path: input.path }, admitted)
-            .pipe(Effect.mapError(failStore(orgId, "undoRead")));
-          if (currentText === undefined) return { _tag: "stale" as const };
+          const currentSlots = yield* readBranchSlots(orgId, input.branch);
+          const currentSlot = currentSlots.get(input.path);
+          if (currentSlot === undefined) return { _tag: "stale" as const };
+          const currentText = currentSlot.content;
           if (input.codingAgent !== undefined) {
             const parsed = yield* parseFrontMatter(orgId, input.path, currentText);
             yield* input.codingAgent.admit({
@@ -1108,14 +1269,22 @@ const make = Effect.gen(function* () {
               body: parsed.body,
             });
           }
-          const currentHead = yield* memory.anchor(orgId, input.branch);
-          if (currentHead !== input.commit) return { _tag: "stale" as const };
 
-          const versions = yield* s
-            .history({ orgId, scopeId, path: input.path }, admitted)
-            .pipe(Effect.mapError(failStore(orgId, "undoHistory")));
-          const latest = versions.at(-1);
-          const previousSha = latest?.previousSha256 ?? null;
+          const undoKey = `${orgId}\0${input.branch}\0${input.commit}\0${input.path}`;
+          const recorded = undoRecords.get(undoKey);
+          let previousSha: string | null;
+          if (recorded !== undefined) {
+            if (currentSlot.sha256 !== recorded.writtenSha) return { _tag: "stale" as const };
+            previousSha = recorded.baseSha;
+          } else {
+            const currentHead = yield* memory.anchor(orgId, input.branch);
+            if (currentHead !== input.commit) return { _tag: "stale" as const };
+            const versions = yield* s
+              .history({ orgId, scopeId, path: input.path }, admitted)
+              .pipe(Effect.mapError(failStore(orgId, "undoHistory")));
+            previousSha = versions.at(-1)?.previousSha256 ?? null;
+          }
+
           let restoredText: string;
           if (previousSha !== null) {
             restoredText = yield* s
@@ -1128,12 +1297,34 @@ const make = Effect.gen(function* () {
             );
             restoredText = render({ ...parsed.frontMatter, invalid_at: invalidAt }, parsed.body);
           }
+
+          const { frontMatter } = yield* parseFrontMatter(orgId, input.path, restoredText);
+          if (
+            input.codingAgent !== undefined &&
+            (previousSha === null ||
+              endedBy(frontMatter, yield* Clock.currentTimeMillis) ||
+              frontMatter.superseded_by !== null)
+          ) {
+            return yield* new KinChatError({
+              reason: "not_allowed",
+              message: "A coding agent's key never deletes or archives anything.",
+            });
+          }
+          if (frontMatter.id !== input.itemId) {
+            return yield* new MemoryWriteRejected({ reason: "Invalid undo target" });
+          }
+
           const commit = yield* writeFilesToScope(
             orgId,
             input.branch,
             new Map([[input.path, restoredText]]),
             "person",
+            {
+              subject: `kin(${input.agentId}): owner${input.codingAgent === undefined ? "" : " (coding agent)"} undo ${input.itemId}`,
+              coding: input.codingAgent !== undefined,
+            },
           );
+          yield* endSharing(orgId, [input.itemId]);
           return { _tag: "undone" as const, commit };
         }),
       ),
@@ -1293,7 +1484,12 @@ const make = Effect.gen(function* () {
           for (const [file, slot] of slots) {
             if (!folders.some((folder) => file.startsWith(`${folder}/`))) continue;
             const parsed = yield* parseFrontMatter(orgId, file, slot.content).pipe(Effect.result);
-            if (parsed._tag === "Success" && endedBy(parsed.success.frontMatter, now)) {
+            if (
+              parsed._tag === "Success" &&
+              (parsed.success.frontMatter.invalid_at !== null ||
+                parsed.success.frontMatter.superseded_by !== null ||
+                endedBy(parsed.success.frontMatter, now))
+            ) {
               ending.push(parsed.success.frontMatter.id);
             }
           }
@@ -1309,64 +1505,115 @@ const make = Effect.gen(function* () {
         "deleted-quotes",
         Effect.gen(function* () {
           const s = yield* requireStore(orgId, "stripQuotesRead");
-          const leads = yield* sql<{ agentId: KinAgentId }>`SELECT agent_id AS "agentId"
-            FROM kin_agents WHERE org_id = ${orgId} AND role = 'lead' AND retired_at IS NULL
-            ORDER BY agent_id`.pipe(
-            Effect.mapError(toPersistenceSqlError("MemoryWriter.stripQuotes")),
-          );
-          const branches = [mainBranch, ...leads.map((lead) => shadowBranch(lead.agentId))];
+          const scopeRows = yield* sql<{
+            scopeId: KinScopeId;
+          }>`SELECT DISTINCT scope_id AS "scopeId"
+            FROM kin_memory_slots WHERE org_id = ${orgId}
+            UNION
+            SELECT DISTINCT scope_id AS "scopeId" FROM kin_memory_slot_versions
+            WHERE org_id = ${orgId}
+            ORDER BY 1`.pipe(Effect.mapError(toPersistenceSqlError("MemoryWriter.stripQuotes")));
 
-          for (const branch of branches) {
-            const scopeId = scopeForBranch(branch, mainBranch);
-            const admitted = new Set<KinScopeId>([scopeId]);
-            const scopeSlots = yield* s
-              .readScope(orgId, scopeId, admitted)
-              .pipe(Effect.mapError(failStore(orgId, "stripQuotesRead")));
-            if (scopeSlots.size === 0) continue;
+          let anyChanged = false;
+          for (const { scopeId } of scopeRows) {
+            yield* Effect.gen(function* () {
+              const admitted = new Set<KinScopeId>([scopeId]);
+              const scopeSlots = yield* s
+                .readScope(orgId, scopeId, admitted)
+                .pipe(Effect.mapError(failStore(orgId, "stripQuotesRead")));
+              if (scopeSlots.size === 0) return;
 
-            const fileMap = new Map<string, string>();
-            for (const [file, slot] of scopeSlots) fileMap.set(file, slot.content);
+              const itemPaths = [...scopeSlots.keys()].filter((file) =>
+                ScopedMarkdownMemory.isMemoryItemPath(file),
+              );
+              if (itemPaths.length === 0) return;
 
-            const stripped = yield* deletedQuotes(orgId, fileMap).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.mapError(toPersistenceSqlError("MemoryWriter.stripQuotes")),
-            );
-            if (stripped.size === 0) continue;
-
-            // Real hard erasure: scrub the deleted quote from every version in `ScopedMemoryStore`
-            // so `collectBlobGarbage` reclaims the old blobs, then write the clean front matter.
-            for (const [file, cleanText] of stripped) {
-              const original = fileMap.get(file);
-              if (original !== undefined) {
-                const parsed = yield* parseFrontMatter(orgId, file, original, false, true).pipe(
-                  Effect.option,
-                );
-                const quote = parsed._tag === "Some" ? parsed.value.frontMatter.quote : undefined;
-                if (quote !== undefined && quote.length > 0) {
-                  yield* s
-                    .erase(
-                      { orgId, scopeId, path: file },
-                      { pattern: quote, by: "system", admitted },
-                    )
-                    .pipe(Effect.mapError(failStore(orgId, "stripQuotesErase")));
+              // Gather every chat source cited by a `quote` in either the current slot or any
+              // historical version, so we catch tainted quotes even in superseded versions.
+              const allCitedSources = new Set<string>();
+              const candidates = new Set<string>();
+              for (const file of itemPaths) {
+                const slot = scopeSlots.get(file)!;
+                const currentSource = quotedChatSource(slot.content);
+                if (currentSource !== undefined) {
+                  allCitedSources.add(currentSource);
+                  candidates.add(file);
+                }
+                const versions = yield* s
+                  .history({ orgId, scopeId, path: file }, admitted)
+                  .pipe(Effect.mapError(failStore(orgId, "stripQuotesHistory")));
+                const seenShas = new Set<string>([slot.sha256]);
+                for (const version of versions) {
+                  if (seenShas.has(version.sha256)) continue;
+                  seenShas.add(version.sha256);
+                  const oldText = yield* s
+                    .readVersion({ orgId, scopeId, path: file }, version.sha256, admitted)
+                    .pipe(Effect.mapError(failStore(orgId, "stripQuotesReadVersion")));
+                  const oldSource = quotedChatSource(oldText);
+                  if (oldSource !== undefined) {
+                    allCitedSources.add(oldSource);
+                    candidates.add(file);
+                  }
                 }
               }
-              yield* s
-                .write(
-                  { orgId, scopeId, path: file },
-                  { content: cleanText, by: "system", admitted },
-                )
-                .pipe(Effect.mapError(failStore(orgId, "stripQuotesWrite")));
-            }
+              if (allCitedSources.size === 0) return;
 
-            const previousHead = yield* memory.anchor(orgId, branch);
-            const nextSlots = yield* readBranchSlots(orgId, branch);
-            const nextHead = computeScopeHead(nextSlots);
-            if (nextHead !== previousHead) {
-              yield* memory.record(orgId, branch, previousHead, nextHead);
-            }
+              const present = yield* presentChatSources(orgId, allCitedSources).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(toPersistenceSqlError("MemoryWriter.stripQuotesPresent")),
+              );
+
+              let scopeChanged = false;
+              for (const file of candidates) {
+                const res = yield* s
+                  .eraseTransform(
+                    { orgId, scopeId, path: file },
+                    {
+                      by: "system",
+                      admitted,
+                      transform: (text) => {
+                        const source = quotedChatSource(text);
+                        if (source === undefined || present.has(source)) {
+                          return { changed: false, nextContent: text };
+                        }
+                        const next = withoutQuote(text);
+                        return { changed: next !== text, nextContent: next };
+                      },
+                    },
+                  )
+                  .pipe(Effect.mapError(failStore(orgId, "stripQuotesErase")));
+                if (res.erasedNow > 0 || res.droppedVersions > 0) {
+                  scopeChanged = true;
+                }
+              }
+
+              if (scopeChanged) {
+                anyChanged = true;
+                const branch = branchForScope(scopeId);
+                if (branch !== undefined) {
+                  const previousHead = yield* memory.anchor(orgId, branch);
+                  const nextSlots = yield* readBranchSlots(orgId, branch);
+                  const nextHead = computeScopeHead(nextSlots);
+                  if (nextHead !== previousHead) {
+                    yield* memory.record(orgId, branch, previousHead, nextHead, {
+                      subject: "kin: strip deleted quotes",
+                    });
+                  }
+                }
+              }
+            }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Kin could not strip deleted quotes in memory scope", {
+                  orgId,
+                  scopeId,
+                  cause: String(cause),
+                }),
+              ),
+            );
           }
-          yield* memory.rebuildCache(orgId).pipe(Effect.orElseSucceed(() => undefined));
+          if (anyChanged) {
+            yield* memory.rebuildCache(orgId).pipe(Effect.orElseSucceed(() => undefined));
+          }
         }),
       ),
     ),
