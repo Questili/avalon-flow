@@ -360,3 +360,20 @@ it.effect("collecting garbage while a turn takes in a file keeps that file's blo
     }),
   );
 });
+
+it.effect("fails closed when a turn has no people even with a non-null chatScopeId", () =>
+  withSandbox(({ root, attachments }) =>
+    Effect.gen(function* () {
+      const { sandbox, turn, orgId } = yield* company(attachments);
+      const result = yield* sandbox.materializeForTurn({
+        orgId,
+        actor: turn(),
+        chatScopeId: KIN_SCOPE_OWNERS,
+        targetDir: NodePath.join(root, "nobody"),
+      });
+      assert.deepStrictEqual(result.files, []);
+      assert.deepStrictEqual(result.skipped, []);
+      assert.isFalse(result.truncated);
+    }),
+  ),
+);

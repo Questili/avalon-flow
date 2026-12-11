@@ -156,6 +156,13 @@ export const layer = (attachmentsDir: string) =>
         // Everyone who reads the chat sees what the turn writes there, so Files' rule must pass for
         // them too, not just the people behind the turn. A chat with no readers gets nothing.
         let people = input.actor.people;
+        if (people.length === 0) {
+          const result = yield* materializer.materialize({
+            targetDir: input.targetDir,
+            entries: [],
+          });
+          return { ...empty, targetDir: result.targetDir };
+        }
         if (input.chatScopeId !== null) {
           const readers = yield* scopes.scopeReaders(input.orgId, input.chatScopeId);
           if (readers.size === 0) {
