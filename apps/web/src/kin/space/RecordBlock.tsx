@@ -6,13 +6,12 @@ import {
   type KinSpaceRecordBlock,
   type KinSpaceRow,
 } from "@t3tools/contracts";
-import { EllipsisIcon, XIcon } from "lucide-react";
+import { Trash2Icon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import {
   Select,
   SelectItem,
@@ -112,25 +111,15 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
             )}
           </div>
           {row.can.remove ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost-muted"
-                    className="mt-1.5"
-                    aria-label={`${m(KIN_SPACE_COPY.moreActions)}: ${title}`}
-                  >
-                    <EllipsisIcon />
-                  </Button>
-                }
-              />
-              <MenuPopup align="end">
-                <MenuItem variant="destructive" onClick={() => void remove()}>
-                  {m(KIN_SPACE_COPY.remove)}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              className="mt-2"
+              aria-label={`${m(KIN_SPACE_COPY.remove)}: ${title}`}
+              onClick={() => void remove()}
+            >
+              <Trash2Icon />
+            </Button>
           ) : null}
           {kit.close === undefined ? null : <CloseRecord kit={kit} />}
         </div>

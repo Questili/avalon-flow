@@ -9,7 +9,6 @@ import type {
 import { useMessages } from "gt-react";
 import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import type { Kit } from "./kit";
@@ -103,11 +102,28 @@ describe("RecordBlock", () => {
         open="P-1"
       />,
     );
-    await screen.getByRole("button", { name: "More actions: Tidewater Bakeries" }).click();
-    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await screen.getByRole("button", { name: "Remove: Tidewater Bakeries" }).click();
     await expect.element(screen.getByRole("table")).toBeVisible();
     await expect.element(screen.getByText("Marigold Tea House")).toBeVisible();
     await expect.element(screen.getByText("Tidewater Bakeries")).not.toBeInTheDocument();
+  });
+
+  it("offers Remove only where the row may be removed", async () => {
+    await using screen = await render(
+      <Space
+        rows={[
+          {
+            ...prospect("P-1", "Tidewater Bakeries", "Referral"),
+            can: { edit: true, remove: false },
+          },
+        ]}
+        open="P-1"
+      />,
+    );
+    await expect.element(screen.getByText("Came from")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Remove: Tidewater Bakeries" }))
+      .not.toBeInTheDocument();
   });
 
   it("can always be closed when its record isn't there", async () => {

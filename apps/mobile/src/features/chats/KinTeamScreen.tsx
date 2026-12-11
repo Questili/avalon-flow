@@ -165,7 +165,7 @@ function KinTeamBody(target: KinTeamTarget) {
               <KinLoadFailed title={KIN_TEAM_LOAD_FAILED} cause={null} onRetry={team.refresh} />
             ) : (
               <View
-                className="items-center py-12"
+                className="items-center py-6"
                 accessible
                 accessibilityRole="progressbar"
                 accessibilityLabel={KIN_TEAM_COPY.loading}

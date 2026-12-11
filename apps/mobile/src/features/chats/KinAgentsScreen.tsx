@@ -150,7 +150,7 @@ function KinAgentsBody(props: { readonly environmentId: EnvironmentId; readonly 
           />
         ) : (
           <View
-            className="items-center py-12"
+            className="items-center py-6"
             accessible
             accessibilityRole="progressbar"
             accessibilityLabel="Loading agents"

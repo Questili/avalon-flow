@@ -33,7 +33,7 @@ import { createPortal } from "react-dom";
 
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { kinDocFileId, kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { KinMarkdown } from "./KinMarkdown";
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -193,6 +193,55 @@ function AskItems(props: {
   );
 }
 
+/**
+ * The doc's one Change button in the page header (`kinDocChangeItem`): by hand straight to the
+ * section, or a pick of sections when there are several; else through an agent where there is one.
+ */
+function DocChangeButton(props: {
+  readonly onAsk: ((intent: KinDocAsk) => void) | null;
+  /** Null where this reader may not change it by hand. */
+  readonly sections: ReadonlyArray<{ readonly id: string; readonly title: string }> | null;
+  readonly onEdit: ((section: string) => void) | null;
+  readonly suggests: boolean;
+}) {
+  const { onAsk, sections, onEdit } = props;
+  const byHand = onEdit !== null && sections !== null && sections.length > 0;
+  const change = kinDocChangeItem({ byHand, ownerLevel: !props.suggests });
+  if (change.by === "agent") {
+    return onAsk === null ? null : (
+      <Button size="sm" variant="ghost" onClick={() => onAsk("change")}>
+        <PencilLineIcon />
+        {change.label}
+      </Button>
+    );
+  }
+  if (onEdit === null || sections === null) return null;
+  const only = sections.length === 1 ? sections[0] : undefined;
+  if (only !== undefined) {
+    return (
+      <Button size="sm" variant="ghost" onClick={() => onEdit(only.id)}>
+        <PencilLineIcon />
+        {change.label}
+      </Button>
+    );
+  }
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" variant="ghost" />}>
+        <PencilLineIcon />
+        {change.label}
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {sections.map((section) => (
+          <MenuItem key={section.id} onClick={() => onEdit(section.id)}>
+            {section.title}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 /** A doc as a document: its title, who last changed it and how, then everything the agent wrote. */
 export function KinDocReader(
   props: KinWorkTarget & {
@@ -255,6 +304,7 @@ export function KinDocReader(
     now,
   );
   const m = useMessages();
+  const gt = useGT();
   const old = doc.version.version !== doc.latest.version;
   const previous = kinDocPrevious(doc.version);
   const shell = useKinShell(props.environmentId);
@@ -336,6 +386,10 @@ export function KinDocReader(
 
   const point = (section: string | null) =>
     onPoint === null ? null : (intent: KinDocAsk) => onPoint(kinDocRef(doc, section), intent);
+  const exportMarkdown = () => {
+    const file = kinDocExport(doc);
+    downloadPlanAsTextFile(file.filename, file.text);
+  };
 
   return (
     <>
@@ -366,6 +420,12 @@ export function KinDocReader(
                   </MenuPopup>
                 </Menu>
               ) : null}
+              <DocChangeButton
+                onAsk={point(null)}
+                sections={onEdit === null ? null : sections}
+                onEdit={onEdit}
+                suggests={props.suggests === true}
+              />
               <Menu>
                 <MenuTrigger
                   render={<Button size="icon-sm" variant="ghost" aria-label="Doc actions" />}
@@ -373,54 +433,39 @@ export function KinDocReader(
                   <EllipsisIcon />
                 </MenuTrigger>
                 <MenuPopup align="end">
-                  <AskItems
-                    onAsk={point(null)}
-                    byHand={onEdit !== null && sections !== null && sections.length > 0}
-                    onEdit={sections?.length === 1 ? editSection(sections[0]!.id) : null}
-                    suggests={props.suggests === true}
-                    onCopyLink={() => props.onCopyLink(null)}
-                    onCopyText={() => props.onCopyText(doc.body)}
-                  />
-                  {onEdit === null || sections === null || sections.length < 2 ? null : (
-                    <MenuSub>
-                      <MenuSubTrigger>
-                        <PencilLineIcon />
-                        {KIN_DOCS.change}
-                      </MenuSubTrigger>
-                      <MenuSubPopup>
-                        {sections.map((section) => (
-                          <MenuItem key={section.id} onClick={() => onEdit(section.id)}>
-                            {section.title}
-                          </MenuItem>
-                        ))}
-                      </MenuSubPopup>
-                    </MenuSub>
+                  {point(null) === null ? null : (
+                    <MenuItem onClick={() => point(null)?.("ask")}>
+                      <MessageCircleQuestionIcon />
+                      {KIN_DOCS.ask}
+                    </MenuItem>
                   )}
-                  <MenuSeparator />
+                  <MenuItem onClick={() => props.onCopyLink(null)}>
+                    <LinkIcon />
+                    {KIN_DOCS.copyLink}
+                  </MenuItem>
                   <MenuItem onClick={props.onHistory}>
                     <HistoryIcon />
                     {KIN_DOCS.history}
                   </MenuItem>
-                  <MenuItem
-                    onClick={() => {
-                      const file = kinDocExport(doc);
-                      downloadPlanAsTextFile(file.filename, file.text);
-                    }}
-                  >
-                    <ShareIcon />
-                    {KIN_DOCS.export}
-                  </MenuItem>
-                  {props.onExportPdf === null ? null : (
-                    <MenuItem onClick={props.onExportPdf}>
-                      <FileDownIcon />
-                      {KIN_DOCS.exportPdf}
+                  {props.onExportPdf === null ? (
+                    <MenuItem onClick={exportMarkdown}>
+                      <ShareIcon />
+                      {KIN_DOCS.export}
                     </MenuItem>
-                  )}
-                  {label.action === null ? null : (
-                    <MenuItem onClick={label.ask}>
-                      {label.action.sensitive ? <LockIcon /> : <LockOpenIcon />}
-                      {label.action.label}
-                    </MenuItem>
+                  ) : (
+                    <MenuSub>
+                      <MenuSubTrigger>
+                        <ShareIcon />
+                        {gt({ context: "menu, saves a copy of the doc as a file" })`Export`}
+                      </MenuSubTrigger>
+                      <MenuSubPopup>
+                        <MenuItem onClick={exportMarkdown}>{KIN_DOCS.export}</MenuItem>
+                        <MenuItem onClick={props.onExportPdf}>
+                          <FileDownIcon />
+                          {KIN_DOCS.exportPdf}
+                        </MenuItem>
+                      </MenuSubPopup>
+                    </MenuSub>
                   )}
                   {props.onDelete === null ? null : (
                     <>
@@ -483,11 +528,21 @@ export function KinDocReader(
                 </AlertAction>
               </Alert>
             )}
-            {privacy === null ? null : (
-              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <LockIcon aria-hidden className="size-3.5 shrink-0" />
-                {privacy}
-              </p>
+            {privacy === null && label.action === null ? null : (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                {privacy === null ? null : (
+                  <p className="flex items-center gap-1.5">
+                    <LockIcon aria-hidden className="size-3.5 shrink-0" />
+                    {privacy}
+                  </p>
+                )}
+                {label.action === null ? null : (
+                  <Button size="xs" variant="ghost" onClick={label.ask}>
+                    {label.action.sensitive ? <LockIcon /> : <LockOpenIcon />}
+                    {label.action.label}
+                  </Button>
+                )}
+              </div>
             )}
             {old ? (
               <Alert variant="warning">

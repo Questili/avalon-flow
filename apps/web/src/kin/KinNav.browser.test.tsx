@@ -42,6 +42,18 @@ vi.mock(import("./kinPlacesAtom"), async (importOriginal) => {
   });
   return { ...(await importOriginal()), kinPlacesAtom: () => places };
 });
+// Scheduled is read by this session, so the nav has a page to fold under More.
+vi.mock(import("./useKinScheduled"), async (importOriginal) => {
+  const real = await importOriginal();
+  const allowed = Atom.make(true);
+  return {
+    ...real,
+    kinScheduled: {
+      ...real.kinScheduled,
+      listRead: { ...real.kinScheduled.listRead, permissionAtom: () => allowed },
+    },
+  } as never;
+});
 vi.mock(import("./kinListSwitch"), async (importOriginal) => ({
   ...(await importOriginal()),
   kinInboxUnreadAtom: Atom.family((_: EnvironmentId) => Atom.make(2)),
@@ -126,5 +138,47 @@ describe("KinNav in a narrow window", () => {
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe(placesPath("clients")),
     );
+  });
+});
+
+describe("KinNav's More", () => {
+  const draw = (place: string) =>
+    render(
+      <AppAtomRegistryProvider>
+        <SidebarProvider>
+          <Sidebar>
+            <KinNav />
+          </Sidebar>
+        </SidebarProvider>
+      </AppAtomRegistryProvider>,
+      { router: placesPath(place) },
+    );
+
+  it("folds the less used pages away until it is opened, and folds them again", async () => {
+    setup(true);
+    await page.viewport(1280, 800);
+    await using screen = await draw("tasks");
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    const more = nav.getByRole("button", { name: "More" });
+    await expect.element(more).toHaveAttribute("aria-expanded", "false");
+    await expect.element(nav.getByRole("link", { name: "Scheduled" })).not.toBeInTheDocument();
+    await userEvent.click(more);
+    await expect.element(more).toHaveAttribute("aria-expanded", "true");
+    await expect.element(nav.getByRole("link", { name: "Scheduled" })).toBeVisible();
+    await userEvent.click(more);
+    await expect.element(nav.getByRole("link", { name: "Scheduled" })).not.toBeInTheDocument();
+  });
+
+  it("stays open on one of its own pages, showing that page as current", async () => {
+    setup(true);
+    await page.viewport(1280, 800);
+    await using screen = await draw("scheduled");
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    await expect
+      .element(nav.getByRole("button", { name: "More" }))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(nav.getByRole("link", { name: "Scheduled" }))
+      .toHaveAttribute("aria-current", "page");
   });
 });

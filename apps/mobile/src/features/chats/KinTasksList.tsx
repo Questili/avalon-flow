@@ -554,7 +554,7 @@ export function KinTasksList(
                   <EmptyState variant="plain" {...kinWorkOffline("tasks")} />
                 ) : shown === "loading" ? (
                   <View
-                    className="items-center py-12"
+                    className="items-center py-6"
                     accessible
                     accessibilityRole="progressbar"
                     accessibilityLabel={gt`Loading tasks`}

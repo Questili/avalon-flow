@@ -5,11 +5,14 @@ import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { useState } from "react";
 import {
   BanknoteIcon,
   BriefcaseBusinessIcon,
   CalendarClockIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   FolderIcon,
   ListChecksIcon,
   ListIcon,
@@ -84,9 +87,17 @@ export function KinNav() {
 function KinNavList(props: KinWorkTarget) {
   const entries = useKinNavEntries(props);
   const shell = useKinShell(props.environmentId);
+  const gt = useGT();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const current = kinListShownAt(pathname) === "kin" ? kinDestinationAt(pathname) : null;
+  const more = useKinNavMore(props, {
+    money: entries.some((entry) => entry.destination === "money"),
+    pathname,
+  });
+  // Null follows the page: open while one of its pages is shown, folded otherwise.
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const expanded = toggled ?? more.active;
 
   const close = () => {
     if (isMobile) setOpenMobile(false);
@@ -124,152 +135,126 @@ function KinNavList(props: KinWorkTarget) {
               </SidebarMenuItem>
             );
           })}
-          <KinNavSpaces {...props} pathname={pathname} onOpen={close} />
-          <KinNavScheduled {...props} pathname={pathname} onOpen={close} />
-          <KinNavLists
-            {...props}
-            money={entries.some((entry) => entry.destination === "money")}
-            pathname={pathname}
-            onOpen={close}
-          />
-          <KinNavListSections {...props} pathname={pathname} onOpen={close} />
+          {more.links.length === 0 ? null : (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                aria-expanded={expanded}
+                data-kin-nav-more=""
+                onClick={() => setToggled(!expanded)}
+              >
+                {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                <span className="min-w-0 flex-1 truncate">
+                  {gt({ context: "sidebar, unfolds the less used pages" })`More`}
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
+          {expanded
+            ? more.links.map((link) => {
+                const Icon = link.icon;
+                return (
+                  <SidebarMenuItem key={link.key}>
+                    <SidebarMenuButton
+                      isActive={link.active}
+                      aria-current={link.active ? "page" : undefined}
+                      {...link.data}
+                      onClick={close}
+                      render={<Link {...link.to} />}
+                    >
+                      <Icon />
+                      <span className="min-w-0 flex-1 truncate">{link.name}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })
+            : null}
         </SidebarMenu>
       </nav>
     </SidebarGroup>
   );
 }
 
-/** The company's spaces this person can open, each under the name its definition gives it. */
-function KinNavSpaces(
-  props: KinWorkTarget & { readonly pathname: string; readonly onOpen: () => void },
-) {
-  const spaces = useKinSpaces(props);
-  const open = /^\/kin\/[^/]+\/[^/]+\/space\/([^/?#]+)/.exec(props.pathname)?.[1] ?? null;
-  return spaces
-    .filter((space) => space.dock)
-    .map((space) => {
-      const active = open === space.id;
-      return (
-        <SidebarMenuItem key={space.id}>
-          <SidebarMenuButton
-            isActive={active}
-            aria-current={active ? "page" : undefined}
-            data-kin-space={space.id}
-            onClick={props.onOpen}
-            render={
-              <Link
-                to="/kin/$environmentId/$orgId/space/$space"
-                params={{ environmentId: props.environmentId, orgId: props.orgId, space: space.id }}
-              />
-            }
-          >
-            <SquareKanbanIcon />
-            <span className="min-w-0 flex-1 truncate">{space.name}</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      );
-    });
-}
-
-/** Scheduled, for anyone whose session may read it: reminders and repeating runs set in chat. */
-function KinNavScheduled(
-  props: KinWorkTarget & { readonly pathname: string; readonly onOpen: () => void },
-) {
-  const m = useMessages();
-  const can = useAtomValue(kinScheduled.listRead.permissionAtom(props.environmentId));
-  if (!can) return null;
-  const active = /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(props.pathname);
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        isActive={active}
-        aria-current={active ? "page" : undefined}
-        data-kin-destination="scheduled"
-        onClick={props.onOpen}
-        render={
-          <Link
-            to="/kin/$environmentId/$orgId/scheduled"
-            params={{ environmentId: props.environmentId, orgId: props.orgId }}
-          />
-        }
-      >
-        <CalendarClockIcon />
-        <span className="min-w-0 flex-1 truncate">{m(KIN_SCHEDULED.title)}</span>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
-}
-
-/** Lists: every list the company keeps, for whoever may read them. */
-function KinNavLists(
-  props: KinWorkTarget & {
-    readonly money: boolean;
-    readonly pathname: string;
-    readonly onOpen: () => void;
-  },
-) {
-  const reach = useKinListsReach(props, props.money);
-  if (!reach) return null;
-  const active = /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(props.pathname);
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        isActive={active}
-        aria-current={active ? "page" : undefined}
-        data-kin-page="lists"
-        onClick={props.onOpen}
-        render={
-          <Link
-            to="/kin/$environmentId/$orgId/lists"
-            params={{ environmentId: props.environmentId, orgId: props.orgId }}
-          />
-        }
-      >
-        <ListIcon />
-        <span className="min-w-0 flex-1 truncate">{KIN_LISTS.title}</span>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
-}
-
 /**
- * The company's own lists shown as sections, after Kin's, in the shell's order: those that are on
- * and that the host says this person reaches, each under the list's own name once it is read.
+ * The less used pages folded under More: the company's docked spaces, Scheduled for whoever may
+ * read it, Lists for whoever reaches them, and the company's own lists shown as sections, in the
+ * shell's order, each under the list's own name once it is read.
  */
-function KinNavListSections(
-  props: KinWorkTarget & { readonly pathname: string; readonly onOpen: () => void },
+function useKinNavMore(
+  target: KinWorkTarget,
+  input: { readonly money: boolean; readonly pathname: string },
 ) {
-  const shell = useKinShell(props.environmentId);
+  const { environmentId, orgId } = target;
+  const { pathname } = input;
+  const m = useMessages();
+  const spaces = useKinSpaces(target).filter((space) => space.dock);
+  const scheduled = useAtomValue(kinScheduled.listRead.permissionAtom(environmentId));
+  const lists = useKinListsReach(target, input.money);
+  const shell = useKinShell(environmentId);
   const sections = kinListSections(shell).filter((section) => section.on);
-  const lists = useKinLists(props, { enabled: sections.length > 0 });
-  const names = new Map(kinListsOf(lists).map((def) => [def.list, def.name]));
-  const open = /^\/kin\/[^/]+\/[^/]+\/list\/([^/?#]+)/.exec(props.pathname)?.[1] ?? null;
-  return sections.map((section) => {
-    const name = names.get(section.list);
-    if (name === undefined) return null;
-    const active = open === section.list;
-    return (
-      <SidebarMenuItem key={section.id}>
-        <SidebarMenuButton
-          isActive={active}
-          aria-current={active ? "page" : undefined}
-          data-kin-list-section={section.list}
-          onClick={props.onOpen}
-          render={
-            <Link
-              to="/kin/$environmentId/$orgId/list/$list"
-              params={{
-                environmentId: props.environmentId,
-                orgId: props.orgId,
-                list: section.list,
-              }}
-            />
-          }
-        >
-          <ListIcon />
-          <span className="min-w-0 flex-1 truncate">{name}</span>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    );
-  });
+  const read = useKinLists(target, { enabled: sections.length > 0 });
+  const names = new Map(kinListsOf(read).map((def) => [def.list, def.name]));
+  const openSpace = /^\/kin\/[^/]+\/[^/]+\/space\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
+  const openList = /^\/kin\/[^/]+\/[^/]+\/list\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
+  const links = [
+    ...spaces.map((space) => ({
+      key: `space:${space.id}`,
+      icon: SquareKanbanIcon,
+      name: space.name,
+      active: openSpace === space.id,
+      data: { "data-kin-space": space.id },
+      to: {
+        to: "/kin/$environmentId/$orgId/space/$space",
+        params: { environmentId, orgId, space: space.id },
+      } as const,
+    })),
+    ...(scheduled
+      ? [
+          {
+            key: "scheduled",
+            icon: CalendarClockIcon,
+            name: m(KIN_SCHEDULED.title),
+            active: /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(pathname),
+            data: { "data-kin-destination": "scheduled" },
+            to: {
+              to: "/kin/$environmentId/$orgId/scheduled",
+              params: { environmentId, orgId },
+            } as const,
+          },
+        ]
+      : []),
+    ...(lists
+      ? [
+          {
+            key: "lists",
+            icon: ListIcon,
+            name: KIN_LISTS.title,
+            active: /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(pathname),
+            data: { "data-kin-page": "lists" },
+            to: {
+              to: "/kin/$environmentId/$orgId/lists",
+              params: { environmentId, orgId },
+            } as const,
+          },
+        ]
+      : []),
+    ...sections.flatMap((section) => {
+      const name = names.get(section.list);
+      return name === undefined
+        ? []
+        : [
+            {
+              key: `list:${section.id}`,
+              icon: ListIcon,
+              name,
+              active: openList === section.list,
+              data: { "data-kin-list-section": section.list },
+              to: {
+                to: "/kin/$environmentId/$orgId/list/$list",
+                params: { environmentId, orgId, list: section.list },
+              } as const,
+            },
+          ];
+    }),
+  ];
+  return { links, active: links.some((link) => link.active) };
 }

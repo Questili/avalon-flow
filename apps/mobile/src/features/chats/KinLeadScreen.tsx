@@ -276,7 +276,7 @@ function KinLeadBody(props: {
             </>
           ) : held === null && !AsyncResult.isFailure(result) ? (
             <View
-              className="items-center py-12"
+              className="items-center py-6"
               accessible
               accessibilityRole="progressbar"
               accessibilityLabel="Loading agent"

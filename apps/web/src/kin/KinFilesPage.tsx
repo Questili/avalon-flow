@@ -242,6 +242,9 @@ export function KinFilesPage(
       : null;
   const searching = !trash && found.searching;
   const canAdd = canChange && !trash && folder !== null;
+  // The empty state offers New folder and Upload itself, so the header doesn't repeat them.
+  const emptyFolder =
+    !searching && items.length === 0 && sellsStarter === null && busy === null && arriving === null;
 
   const refresh = () => appAtomRegistry.refresh(listAtom);
   const leave = () => {
@@ -486,24 +489,29 @@ export function KinFilesPage(
             <>
               {canAdd ? (
                 <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-label={m(KIN_FILES.newFolder)}
-                    onClick={() => setMaking(true)}
-                  >
-                    <FolderPlusIcon />
-                    <span className="hidden @2xl:inline">{m(KIN_FILES.newFolder)}</span>
-                  </Button>
-                  <Button
-                    size="sm"
-                    aria-label={m(KIN_FILES.upload)}
-                    disabled={busy !== null}
-                    onClick={() => fileInput.current?.click()}
-                  >
-                    <UploadIcon />
-                    <span className="hidden @2xl:inline">{m(KIN_FILES.upload)}</span>
-                  </Button>
+                  {emptyFolder ? null : (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={m(KIN_FILES.newFolder)}
+                        onClick={() => setMaking(true)}
+                      >
+                        <FolderPlusIcon />
+                        <span className="hidden @2xl:inline">{m(KIN_FILES.newFolder)}</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="default"
+                        aria-label={m(KIN_FILES.upload)}
+                        disabled={busy !== null}
+                        onClick={() => fileInput.current?.click()}
+                      >
+                        <UploadIcon />
+                        <span className="hidden @2xl:inline">{m(KIN_FILES.upload)}</span>
+                      </Button>
+                    </>
+                  )}
                   <input
                     ref={fileInput}
                     type="file"
@@ -517,10 +525,6 @@ export function KinFilesPage(
                   />
                 </>
               ) : null}
-              <Button size="sm" variant="ghost" aria-label={m(KIN_FILES.trash)} onClick={openTrash}>
-                <Trash2Icon />
-                <span className="hidden @2xl:inline">{m(KIN_FILES.trash)}</span>
-              </Button>
             </>
           )}
         </div>
@@ -617,11 +621,11 @@ export function KinFilesPage(
         {canAdd ? (
           <EmptyContent>
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => setMaking(true)}>
+              <Button size="sm" variant="ghost" onClick={() => setMaking(true)}>
                 <FolderPlusIcon />
                 {m(KIN_FILES.newFolder)}
               </Button>
-              <Button size="sm" onClick={() => fileInput.current?.click()}>
+              <Button size="sm" variant="default" onClick={() => fileInput.current?.click()}>
                 <UploadIcon />
                 {m(KIN_FILES.upload)}
               </Button>
@@ -747,6 +751,14 @@ export function KinFilesPage(
           </p>
         )}
         {body}
+        {trash || gone || listed === null ? null : (
+          <div className="mx-auto mt-auto flex w-full max-w-4xl px-4 pt-2 pb-3">
+            <Button size="xs" variant="ghost-muted" onClick={openTrash}>
+              <Trash2Icon />
+              {m(KIN_FILES.trash)}
+            </Button>
+          </div>
+        )}
         {over ? (
           <p className="pointer-events-none sticky bottom-4 mx-auto mt-auto rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground shadow-sm">
             {m(KIN_FILES.dropHere)}
@@ -944,7 +956,10 @@ function FileRow(props: {
   const { item } = props;
   const row = kinFileRow(item, props.names, props.now, m);
   const Icon = ICON[row.icon];
-  const actions = kinFileActions(item).filter((one) => one.action === "open" || props.canChange);
+  // Clicking the row opens it, so its menu holds only the changes.
+  const actions = props.canChange
+    ? kinFileActions(item).filter((one) => one.action !== "open")
+    : [];
   const inTrash = item.trashed !== undefined;
   const label = (action: KinFileAction) => kinFileActionLabel(action, item, "open", m);
   const offReason = actions.find((one) => one.off !== null)?.off ?? undefined;
@@ -991,7 +1006,7 @@ function FileRow(props: {
         >
           {m(KIN_FILES.restore)}
         </Button>
-      ) : inTrash ? null : (
+      ) : inTrash || (actions.length === 0 && sight === null) ? null : (
         <Menu>
           <MenuTrigger
             render={

@@ -624,7 +624,7 @@ function KinWithdrawnRow(props: {
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="mx-auto flex max-w-3xl flex-col items-center gap-1 px-8 py-1">
+    <div className="mx-auto flex max-w-3xl flex-col items-center gap-1 px-4 py-1">
       <div className="flex flex-wrap items-center justify-center gap-2">
         <p className="text-center text-xs text-muted-foreground">{props.line}</p>
         {props.said === null ? null : (
@@ -676,7 +676,7 @@ export function KinSystemRow(props: {
   const onOpenAgents = props.onOpenAgents ?? null;
   if (title !== null)
     return (
-      <div className="mx-auto w-full max-w-3xl px-8 py-2">
+      <div className="mx-auto w-full max-w-3xl px-4 py-2">
         <div className="flex flex-col items-start gap-3 rounded-lg border border-border bg-card p-4">
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium text-foreground">{title}</p>
@@ -691,7 +691,7 @@ export function KinSystemRow(props: {
       </div>
     );
   return (
-    <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 px-8 py-1">
+    <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 px-4 py-1">
       <p className="text-center text-xs text-muted-foreground">
         {kinNoteParts(props.body).map((part, index) =>
           part.href === null ? (
