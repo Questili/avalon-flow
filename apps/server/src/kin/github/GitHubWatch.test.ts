@@ -56,6 +56,7 @@ import {
   setRepo,
   setTriage,
   triageStates,
+  watchRow,
   watchSummary,
   withGuards,
 } from "./githubWatchStore.ts";
@@ -3060,6 +3061,180 @@ describe("protecting a watched repo's default branch from Kin's App", () => {
           touch: (_org, topic) => Effect.sync(() => void told.push(topic)),
         }),
       );
+    },
+  );
+});
+
+describe("REST 512 KB output cap handling", () => {
+  it.effect("refreshRepos falls back to per_page=10 when a per_page=30 page exceeds 512 KB", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* seed;
+      // 35 repos × 20 KB each = ~600 KB on page 1 at per_page=30 (>512 KB), ~200 KB at per_page=10.
+      const largeDescription = "r".repeat(20 * 1024);
+      for (let index = 0; index < 35; index++) {
+        const name = `invented-co/repo-${String(index).padStart(2, "0")}`;
+        github.addRepo({ full_name: name, private: false });
+        github.world.repos.find((entry) => entry.full_name === name)!.description =
+          largeDescription;
+      }
+      yield* look(github);
+      const repos = yield* knownRepos(orgId);
+      const names = new Set(repos.map((entry) => entry.repo));
+      assert.isTrue(names.has("invented-co/repo-00"));
+      assert.isTrue(names.has("invented-co/repo-34"));
+      assert.isAtLeast(repos.length, 36);
+      assert.isNull((yield* watchRow(orgId))?.problem);
+      assert.isAtLeast(
+        github.world.calls.filter((call) => call === "GET user/repos").length,
+        5,
+        "expected per_page=30 truncation plus 4 per_page=10 fallback pages for 36 repos",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "user events polling paginates per_page=10 sub-pages when per_page=30 truncates so item #15 is not lost",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: false,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Trigger past first 10 events",
+        });
+        yield* start(github, { triage: false });
+        github.tick(MINUTE);
+        // Owner's own comment appears only in users/<login>/events.
+        github.comment({
+          repo: REPO,
+          number,
+          author: "invented-owner",
+          association: "OWNER",
+          body: "/kin please handle this",
+        });
+        // 14 newer 40 KB events on an unwatched repo push the owner trigger to position #15:
+        // per_page=30 (~560 KB) truncates, and only per_page=10 page 2 reaches item #15.
+        const hugeEventBody = "e".repeat(40 * 1024);
+        for (let index = 0; index < 14; index++)
+          github.world.events.unshift({
+            id: `pad-${index}`,
+            type: "IssueCommentEvent",
+            repo: "invented-co/unwatched",
+            number: 9000 + index,
+            created_at: T0 + MINUTE,
+            body: hugeEventBody,
+          });
+        github.world.eventsVersion += 1;
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some((wake) => wake.number === number && wake.author === "invented-owner"),
+          "expected owner trigger at position #15 to wake agent via per_page=10 page 2",
+        );
+        assert.isAtLeast(
+          github.world.calls.filter((call) => call === "GET users/invented-owner/events").length,
+          3,
+          "expected per_page=30 truncation plus multiple per_page=10 fallback pages",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "user events polling paginates beyond 30 small events so offline backlog up to 100 is not lost",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: false,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Trigger past 30 events",
+        });
+        yield* start(github, { triage: false });
+        github.tick(MINUTE);
+        github.comment({
+          repo: REPO,
+          number,
+          author: "invented-owner",
+          association: "OWNER",
+          body: "/kin handle offline backlog",
+        });
+        for (let index = 0; index < 35; index++)
+          github.world.events.unshift({
+            id: `small-${index}`,
+            type: "IssueCommentEvent",
+            repo: "invented-co/unwatched",
+            number: 7000 + index,
+            created_at: T0 + MINUTE,
+          });
+        github.world.eventsVersion += 1;
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some((wake) => wake.number === number && wake.author === "invented-owner"),
+          "expected owner trigger at position #36 to wake agent via per_page=30 page 2",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "user events polling holds since_at and events_etag when even fallback page truncates so a later poll still catches the trigger",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: false,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Trigger survives temporary giant event",
+        });
+        yield* start(github, { triage: false });
+        const before = yield* watchRow(orgId);
+        assert.strictEqual(before?.eventsEtag, '"v0"');
+        github.tick(MINUTE);
+        github.comment({
+          repo: REPO,
+          number,
+          author: "invented-owner",
+          association: "OWNER",
+          body: "/kin do not drop me",
+        });
+        const giantBody = "g".repeat(60 * 1024);
+        for (let index = 0; index < 10; index++)
+          github.world.events.unshift({
+            id: `giant-${index}`,
+            type: "IssueCommentEvent",
+            repo: "invented-co/unwatched",
+            number: 8000 + index,
+            created_at: T0 + MINUTE,
+            body: giantBody,
+          });
+        github.world.eventsVersion += 1;
+        // Poll 1: even per_page=10 truncates (>600 KB). Both since_at and events_etag must stay put.
+        yield* look(github, 1);
+        const afterTruncated = yield* watchRow(orgId);
+        assert.strictEqual(afterTruncated?.eventsEtag, before?.eventsEtag);
+        assert.strictEqual(afterTruncated?.sinceAt, before?.sinceAt);
+        assert.isFalse((yield* events).some((wake) => wake.number === number));
+
+        // 6 minutes later (past the 5-minute overlap), giant events are gone; next poll catches the trigger.
+        github.tick(6 * MINUTE);
+        github.world.events = github.world.events.filter((entry) => !entry.id.startsWith("giant-"));
+        github.world.eventsVersion += 1;
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some((wake) => wake.number === number && wake.author === "invented-owner"),
+          "expected owner trigger to be caught once truncation clears because since_at stayed put",
+        );
+      }).pipe(Effect.provide(layer));
     },
   );
 });

@@ -51,6 +51,8 @@ export interface FakeRepo {
   id?: number;
   /** Renamed: GitHub answers this name with a 301 to the new one. */
   movedTo?: string;
+  /** Optional description included in `user/repos` JSON to simulate realistic repo payload sizes. */
+  description?: string;
 }
 export interface FakeRuleset {
   id: number;
@@ -217,7 +219,14 @@ export interface FakeWorld {
     { context: string; state: "success" | "failure" | "error" | "pending" }[]
   >;
   notifications: { id: string; repo: string; number: number; reason: string; updated_at: number }[];
-  events: { id: string; type: string; repo: string; number: number; created_at: number }[];
+  events: {
+    id: string;
+    type: string;
+    repo: string;
+    number: number;
+    created_at: number;
+    body?: string;
+  }[];
   modified: number;
   eventsVersion: number;
   calls: string[];
@@ -1216,14 +1225,17 @@ export class FakeGitHub {
       if (headers["if-none-match"] === etag)
         return { status: 304, headers: { etag, "x-poll-interval": this.interval() }, body: null };
       return ok(
-        this.world.events.slice(0, 100).map((event) => ({
+        this.paged(this.world.events, url.searchParams).map((event) => ({
           id: event.id,
           type: event.type,
           actor: { login: this.world.user },
           repo: { name: event.repo },
           created_at: iso(event.created_at),
           payload: {
-            issue: { number: event.number },
+            issue: {
+              number: event.number,
+              ...(event.body === undefined ? {} : { body: event.body }),
+            },
             pull_request: { number: event.number },
             number: event.number,
           },
@@ -1233,7 +1245,7 @@ export class FakeGitHub {
     }
     if (method === "GET" && path === "user/repos")
       return ok(
-        this.world.repos.map((repo) => ({
+        this.paged(this.world.repos, url.searchParams).map((repo) => ({
           full_name: repo.full_name,
           private: repo.private,
           fork: repo.fork,
@@ -1243,6 +1255,7 @@ export class FakeGitHub {
           ),
           default_branch: repo.default_branch ?? "main",
           permissions: { push: repo.push, admin: repo.admin !== false },
+          ...(repo.description === undefined ? {} : { description: repo.description }),
         })),
       );
     const conversion = /^app-manifests\/([^/]+)\/conversions$/.exec(path);
