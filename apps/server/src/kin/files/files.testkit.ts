@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests look at the real tree Kin writes, in a fresh temp folder.
+// @effect-diagnostics nodeBuiltinImport:off -- the tests keep Files' stores in a fresh temp folder.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -20,10 +20,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { diskSettled } from "./core.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import { type FilesActor, make } from "./KinFiles.ts";
 
-// Invented company, people and files only; every tree lives in a fresh temp folder.
+// Invented company, people and files only; every store lives in a fresh temp folder.
 export const orgId = KinOrgId.make("tidewater");
 export const rhea = KinPersonId.make("rhea");
 export const ravi = KinPersonId.make("ravi");
@@ -105,11 +105,7 @@ export const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 export const setup = Effect.gen(function* () {
   const stateDir = yield* Effect.acquireRelease(Effect.sync(temp), (dir) =>
-    diskSettled.pipe(
-      Effect.andThen(
-        Effect.promise(() => NodeFS.promises.rm(dir, { recursive: true, force: true })),
-      ),
-    ),
+    Effect.promise(() => NodeFS.promises.rm(dir, { recursive: true, force: true })),
   );
   const attachmentsDir = NodePath.join(stateDir, "attachments");
   const pendingDir = NodePath.join(stateDir, "pending");
@@ -123,8 +119,9 @@ export const setup = Effect.gen(function* () {
       (${ravi}, ${orgId}, 'ravi', 'Ravi', '2026-11-01T00:00:00Z', 'co_owner', NULL),
       (${meera}, ${orgId}, 'meera', 'Meera', '2026-11-01T00:00:00Z', 'member', NULL),
       (${kai}, ${orgId}, 'kai', 'Kai', '2026-11-01T00:00:00Z', 'member', '2026-11-02T00:00:00Z')`;
+  const blobs = BlobStore.layer(BlobStore.hostBlobsDir(stateDir));
   const files = yield* make({ stateDir, attachmentsDir }).pipe(
-    Effect.provide(fakeStore(attachmentsDir, pendingDir)),
+    Effect.provide(Layer.merge(fakeStore(attachmentsDir, pendingDir), blobs)),
   );
   let n = 0;
   const pending = (name: string, text: string): KinAttachment => {
@@ -143,14 +140,32 @@ export const setup = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND role = ${role} AND trashed_at IS NULL`;
     return row!.id;
   });
-  const onDisk = (...parts: Array<string>) => NodePath.join(files.rootDir(orgId), ...parts);
   const widen = (actor: FilesActor, ids: ReadonlyArray<string>, toId: string) =>
     confirm((plan) =>
       plan === undefined
         ? files.move(orgId, actor, ids, toId)
         : files.move(orgId, actor, ids, toId, "widen", plan),
     );
-  return { sql, files, stateDir, upload, roleOf, onDisk, widen };
+  /** A file's bytes as Files serves them, as text. */
+  const textOf = (id: string) =>
+    files
+      .bytesFor(orgId, owner, id)
+      .pipe(
+        Effect.map((stored) =>
+          stored === undefined
+            ? undefined
+            : "data" in stored
+              ? new TextDecoder().decode(stored.data)
+              : NodeFS.readFileSync(stored.path, "utf8"),
+        ),
+      );
+  /** The text of the live file at this path, as the owner opens it; undefined if none is there. */
+  const textAt = (path: string) =>
+    files.get(orgId, owner, { path }).pipe(
+      Effect.flatMap(({ item }) => textOf(item.id)),
+      Effect.catchTags({ KinChatError: () => Effect.undefined }),
+    );
+  return { sql, files, stateDir, blobs, upload, roleOf, textOf, textAt, widen };
 });
 
 export const makeFilesTestLayer = () =>
