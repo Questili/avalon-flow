@@ -2177,18 +2177,17 @@ function KinComposer(props: {
     const typed = appAtomRegistry.get(atom);
     const took = typed.startsWith(drafted);
     if (took) appAtomRegistry.set(atom, typed.slice(drafted.length));
-    let kept = false;
-    try {
-      kept = await onSend(
-        body,
-        settled.attachments,
-        settled.images,
-        held === null ? [] : [held.ref],
-      );
-    } finally {
-      if (!kept && took) appAtomRegistry.set(atom, drafted + appAtomRegistry.get(atom));
+    // A rejection counts as not kept (`send` drops it anyway); React Compiler can't take `finally`.
+    const kept = await onSend(
+      body,
+      settled.attachments,
+      settled.images,
+      held === null ? [] : [held.ref],
+    ).catch(() => false);
+    if (!kept) {
+      if (took) appAtomRegistry.set(atom, drafted + appAtomRegistry.get(atom));
+      return;
     }
-    if (!kept) return;
     if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
     files.clear();
   };
