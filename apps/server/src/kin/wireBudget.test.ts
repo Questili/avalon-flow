@@ -38,6 +38,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import { scopesNamed } from "./access/KinScopes.testkit.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -997,6 +998,7 @@ const chatBudget = Effect.fn("KinWireBudget.chat")(function* () {
     (${chatOrg}, 'kin-record-hiring', 'goals', 'G-1', 'Juniper Cold Chain hires',
       'person', ${owner.personId}, 'pin-hiring', 'person', ${NOW}, ${NOW},
       '{"measure":"manual","target":"100","current":"62","unit":"hires"}', NULL, 0, 0, NULL)`;
+  yield* scopesNamed(chatOrg);
   const pinInput = { orgId: chatOrg, chatId: room.chatId };
   for (const key of ["W-142", "P-3", "G-1"]) yield* pins.pin([owner], { ...pinInput, key });
   const measured: Record<string, number> = {};

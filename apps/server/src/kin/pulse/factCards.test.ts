@@ -19,6 +19,7 @@ import {
   ThreadId,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -101,6 +102,7 @@ const seed = Effect.fn("FactCardsTest.seed")(function* (services: Context.Contex
       sees_clients) VALUES (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${stamp}, 'member', 1),
       (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${stamp}, 'member', 1),
       (${meeraId}, ${orgId}, 'meera', 'Meera', ${stamp}, 'co_owner', 1)`;
+  yield* scopesNamed(orgId);
   for (const person of [zoyaId, arjunId]) {
     yield* sql`INSERT INTO kin_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
       VALUES (${orgId}, ${chief}, ${person}, ${owner.personId}, 0)`;
@@ -1188,9 +1190,11 @@ const contract = (
     });
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.email',
         'sam@tidewater.example') WHERE org_id = ${orgId} AND record_id = ${sam.row.recordId}`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.renewsOn',
         ${renewsOn}, '$.noticeDays', '60')
       WHERE org_id = ${orgId} AND record_id = ${project.row.recordId}`;
+    yield* scopesNamed(orgId);
     return { client: client.row.key, contact: sam.row.key, project: project.row.key };
   });
 /** Sales, a selling lead Zoya and Arjun may message; W-1 and W-2 done, so only notice days stand. */
