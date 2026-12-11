@@ -1,7 +1,12 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { KIN_DROP_STEPS, kinDropCompanies, type KinDropStep } from "./kinCompanyDrop";
+import {
+  KIN_DROP_STEPS,
+  kinDropCompanies,
+  kinDropOutboxThenCache,
+  type KinDropStep,
+} from "./kinCompanyDrop";
 
 const a = "env-a" as EnvironmentId;
 const b = "env-b" as EnvironmentId;
@@ -9,13 +14,32 @@ const b = "env-b" as EnvironmentId;
 describe("kinDropCompanies", () => {
   it("drops everything the phone holds of the company", () => {
     expect(KIN_DROP_STEPS.map((step) => step.name)).toEqual([
-      "outbox",
+      "outbox then cache",
       "waiting",
-      "cache",
       "drafts",
       "files",
       "notifications",
     ]);
+  });
+
+  it("clears the cache only once the outbox is gone, and keeps it when the outbox stays", async () => {
+    const done: string[] = [];
+    await kinDropOutboxThenCache(a, {
+      outbox: async () => void done.push("outbox"),
+      cache: async () => void done.push("cache"),
+    });
+    expect(done).toEqual(["outbox", "cache"]);
+
+    // A failed outbox write: the cache, which notices a different person joining, must stay, or
+    // after a restart the next person would adopt and send the queued message.
+    const kept: string[] = [];
+    await expect(
+      kinDropOutboxThenCache(a, {
+        outbox: () => Promise.reject(new Error("disk full")),
+        cache: async () => void kept.push("cache"),
+      }),
+    ).rejects.toThrow("disk full");
+    expect(kept).toEqual([]);
   });
 
   it("clears two companies that end together, side by side", async () => {

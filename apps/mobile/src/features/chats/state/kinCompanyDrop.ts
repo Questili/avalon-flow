@@ -1,5 +1,21 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 
+/**
+ * The unsent messages, then the cache. The cache remembers who was signed in, which is what makes
+ * a different person's later join drop what is left in the outbox; so it goes only once the outbox
+ * is gone. If the outbox can't be written, the cache stays and the drop runs again on next launch.
+ */
+export async function kinDropOutboxThenCache(
+  environmentId: EnvironmentId,
+  clear: {
+    readonly outbox: (environmentId: EnvironmentId) => Promise<void>;
+    readonly cache: (environmentId: EnvironmentId) => Promise<void>;
+  },
+): Promise<void> {
+  await clear.outbox(environmentId);
+  await clear.cache(environmentId);
+}
+
 /** One thing this phone holds of a company, and how it goes. */
 export interface KinDropStep {
   readonly name: string;
@@ -14,19 +30,19 @@ export interface KinDropStep {
 export const KIN_DROP_STEPS: ReadonlyArray<KinDropStep> = [
   {
     // A later join by someone else must never send or show what was queued here.
-    name: "outbox",
+    name: "outbox then cache",
     run: (environmentId) =>
-      import("./kinOutboxRemoval").then((kin) => kin.clearKinOutboxEnvironment(environmentId)),
+      import("./kinOutboxRemoval").then((kin) =>
+        kinDropOutboxThenCache(environmentId, {
+          outbox: kin.clearKinOutboxEnvironment,
+          cache: kin.clearKinCacheEnvironment,
+        }),
+      ),
   },
   {
     name: "waiting",
     run: (environmentId) =>
       import("./kinOutboxRemoval").then((kin) => kin.clearKinWaitingEnvironment(environmentId)),
-  },
-  {
-    name: "cache",
-    run: (environmentId) =>
-      import("./kinOutboxRemoval").then((kin) => kin.clearKinCacheEnvironment(environmentId)),
   },
   {
     // Kin's drafts and their attachment files, as when the host is removed from the phone.
