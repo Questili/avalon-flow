@@ -133,6 +133,7 @@ export const KIN_FILES = {
   filedUnderEmpty: msg("No files here yet."),
   filedUnderFailed: msg("Couldn't read these files."),
   whatWeSell: msg("What we sell"),
+  whatWeSellUnwritten: msg("Not written yet"),
   allInFiles: msg("See all in Files"),
 } as const;
 

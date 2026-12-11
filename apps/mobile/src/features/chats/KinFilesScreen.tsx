@@ -501,12 +501,15 @@ export function KinFilesPage(
           ? { onBack: () => navigation.goBack() }
           : kinTabBar(atTop ? tab : null, {
               onBack: () => navigation.goBack(),
+              // Under the title at every level, so search and + stay put and nothing covers the last row.
               search: {
                 value: found.query,
                 onChangeText: found.setQuery,
                 placeholder: m(KIN_FILES.search),
                 closeAccessibilityLabel: "Close search",
                 clearAccessibilityLabel: "Clear search",
+                compactToolbar: false,
+                placement: "top",
               },
             }))}
       />
@@ -742,48 +745,70 @@ const WAY_ICON: Record<KinWhatWeSellWay, "arrow.right" | "doc.text" | "bubble.le
   talk: "bubble.left",
 };
 
-/** No What we sell yet: three ways in, each starting it and opening the sales agent's chat. */
+/**
+ * No What we sell yet: one row where it will sit, whose menu holds the three ways in, each starting
+ * it and opening the sales agent's chat. A row, not a card, so the folder's files stay in view.
+ */
 function KinWhatWeSellEmpty(props: {
   readonly agent: string;
   readonly start: (draft: string) => Promise<boolean>;
 }) {
+  const m = useMessages();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const ways = kinWhatWeSellWays(props.agent);
+  const start = async (id: string) => {
+    const way = ways.find((one) => one.way === id);
+    if (way === undefined || busy) return;
+    setBusy(true);
+    setFailed(false);
+    const started = await props.start(way.draft);
+    setBusy(false);
+    setFailed(!started);
+  };
   return (
-    <View className="mx-4 mt-2 gap-2 rounded-2xl bg-grouped-card px-4 py-3.5">
-      <Text textRole="body" accessibilityRole="header" className="font-t3-medium text-foreground">
-        {KIN_WHAT_WE_SELL.empty.title}
-      </Text>
-      <Text textRole="footnote" className="text-foreground-muted">
-        {KIN_WHAT_WE_SELL.empty.detail}
-      </Text>
-      {kinWhatWeSellWays(props.agent).map((way) => (
-        <Pressable
-          key={way.way}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy, busy }}
-          disabled={busy}
-          onPress={async () => {
-            setBusy(true);
-            setFailed(false);
-            const started = await props.start(way.draft);
-            setBusy(false);
-            setFailed(!started);
-          }}
-          className="min-h-11 flex-row items-center gap-3 active:opacity-60"
-        >
+    <View>
+      <Menu
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${m(KIN_FILES.whatWeSell)}, ${m(KIN_FILES.whatWeSellUnwritten)}`}
+        title={KIN_WHAT_WE_SELL.empty.title}
+        actions={ways.map((way) => ({
+          id: way.way,
+          title: way.label,
+          image: WAY_ICON[way.way],
+          attributes: { disabled: busy },
+        }))}
+        onPressAction={({ nativeEvent: { event } }) => void start(event)}
+      >
+        <View className="min-h-16 flex-row items-center gap-3 py-3 pr-4 pl-5">
           <SymbolView
-            name={WAY_ICON[way.way]}
-            size={16}
+            name="doc.text"
+            size={20}
             tintColorClassName="accent-icon-muted"
             type="monochrome"
           />
-          <Text textRole="body" className="text-foreground">
-            {way.label}
-          </Text>
-        </Pressable>
-      ))}
-      {failed ? <Notice tone="danger" message={KIN_WHAT_WE_SELL.startFailed} /> : null}
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Text textRole="body" className="text-foreground">
+              {m(KIN_FILES.whatWeSell)}
+            </Text>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {busy ? m(KIN_FILES.opening) : m(KIN_FILES.whatWeSellUnwritten)}
+            </Text>
+          </View>
+          {busy ? <AppActivityIndicator /> : null}
+        </View>
+      </Menu>
+      <View className="ml-5 h-px bg-border-subtle" />
+      {failed ? (
+        <View className="px-4 pt-2">
+          <Notice
+            tone="danger"
+            message={KIN_WHAT_WE_SELL.startFailed}
+            onDismiss={() => setFailed(false)}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

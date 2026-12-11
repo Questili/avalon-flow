@@ -206,7 +206,15 @@ vi.mock("../../lib/attachmentDownload", () => ({ nativeViewerErrorMessage: () =>
 vi.mock("../../native/NativeScrollViewMarker", () => ({ NativeScrollView: () => null }));
 vi.mock("../../components/ui/AppBar", () => ({
   AppBar: (props: Props) => (
-    <header data-back={props.onBack === undefined ? "no" : "yes"}>
+    <header
+      data-back={props.onBack === undefined ? "no" : "yes"}
+      data-search={
+        props.search === undefined
+          ? "none"
+          : `${String((props.search as Props).placement)}/${String((props.search as Props).compactToolbar)}`
+      }
+      data-menus={((props.menus ?? []) as ReadonlyArray<Props>).length}
+    >
       <h1>{String(props.title)}</h1>
       {((props.actions ?? []) as ReadonlyArray<Props>).map((one) => (
         <button key={String(one.accessibilityLabel)} type="button" onClick={press(one)}>
@@ -278,7 +286,27 @@ vi.mock("../../components/ui/ListSection", () => ({
     </section>
   ),
 }));
-vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: (props: Props) =>
+    props.title === "Tell Avalon Flow what you sell" ? (
+      <div data-menu="">
+        {props.children}
+        {(props.actions as ReadonlyArray<{ readonly id: string; readonly title: string }>).map(
+          (one) => (
+            <button
+              key={one.id}
+              type="button"
+              onClick={() =>
+                (props.onPressAction as (e: unknown) => void)({ nativeEvent: { event: one.id } })
+              }
+            >
+              {one.title}
+            </button>
+          ),
+        )}
+      </div>
+    ) : null,
+}));
 vi.mock("../../components/ui/Notice", () => ({
   Notice: ({ message, action }: Props) => (
     <>
@@ -485,13 +513,42 @@ describe("Files on the phone", () => {
     ]);
   });
 
-  it("offers What we sell's three ways in Company while it has none", async () => {
+  it("offers What we sell's three ways in Company while it has none, from one row and not a card", async () => {
     state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
-    state.starter = { agent: "Sales", start: async () => true };
+    const started: Array<string> = [];
+    state.starter = {
+      agent: "Sales",
+      start: async (draft: string) => {
+        started.push(draft);
+        return true;
+      },
+    };
     const screen = await render(
       <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
     );
-    expect(screen.textContent).toContain("Sales");
+    const row = screen.querySelector("[data-menu]");
+    expect(row?.textContent).toContain("What we sell");
+    expect(row?.textContent).toContain("Not written yet");
+    expect(screen.textContent).not.toContain("Your agents read this");
+    await click(screen, "Tell Sales about it");
+    expect(started).toEqual([expect.stringContaining("Let's write What we sell")]);
+  });
+
+  it("keeps search under the title and + in the bar at every level, so nothing floats over the last row", async () => {
+    state.list = { path: [], items: [company] };
+    const top = await render(
+      <KinTabContext value={tab as never}>
+        <KinFilesPage {...target} folderId={null} trash={false} />
+      </KinTabContext>,
+    );
+    expect(top.querySelector("header")?.dataset.search).toBe("top/false");
+    await unmount?.();
+    state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+    const inside = await render(
+      <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    expect(inside.querySelector("header")?.dataset.search).toBe("top/false");
+    expect(inside.querySelector("header")?.dataset.menus).toBe("1");
   });
 });
 
