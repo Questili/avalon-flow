@@ -1,9 +1,10 @@
 import type { KinDocDetail } from "@t3tools/contracts";
 
+import * as Dialog from "../../../components/ui/Dialog";
 import { useKinDocLabelAction } from "./useKinDocs";
 import type { KinWorkTarget } from "./useKinWork";
 
-/** Raising or lowering a doc's private label from its menu directly, and any refusal. */
+/** Raising a doc's private label runs directly; lowering it asks first, and reports any refusal. */
 export function useKinDocLabel(target: KinWorkTarget, doc: KinDocDetail) {
   const { action, problem, dismiss, apply } = useKinDocLabelAction(target, doc);
   return {
@@ -11,7 +12,17 @@ export function useKinDocLabel(target: KinWorkTarget, doc: KinDocDetail) {
     problem,
     dismiss,
     ask: () => {
-      if (action !== null) void apply();
+      if (action === null) return undefined;
+      if (action.sensitive) {
+        void apply();
+        return undefined;
+      }
+      return Dialog.confirm({
+        title: action.title,
+        message: action.detail,
+        confirmText: action.label,
+        onConfirm: () => void apply(),
+      });
     },
   };
 }

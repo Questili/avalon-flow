@@ -313,8 +313,6 @@ function KinWorkItemBody(props: ItemTarget) {
   const openLinked = useKinOpenLinked(props);
   const itemAtom = kinClient.workItem({ environmentId, input: { orgId, key: itemKey } });
   const { state: changed, changes } = useKinWorkChanges(props);
-  const handBackCmd = useAtomCommand(kinClient.workHandBack, { reportFailure: false });
-  const [handingBack, setHandingBack] = useState(false);
   const [stepDraft, setStepDraft] = useState("");
   const state = kinWorkItemState(useAtomValue(itemAtom), useKinWorkAnswer(props, itemKey));
   useKinWorkItemWatch(
@@ -499,11 +497,18 @@ function KinWorkItemBody(props: ItemTarget) {
   const askUnlink = (link: KinWorkLinkView) => {
     const { removeUrl } = link;
     if (removeUrl === undefined) return;
-    void removeLink({ environmentId, input: { orgId, key: itemKey, url: removeUrl } }).then(
-      (outcome) => {
-        if (!linkFailed(outcome, KIN_TASK_LINK.notRemoved)) appAtomRegistry.refresh(itemAtom);
-      },
-    );
+    Dialog.confirm({
+      title: KIN_TASK_LINK.removeTitle,
+      message: link.label,
+      confirmText: KIN_TASK_LINK.removeConfirm,
+      destructive: true,
+      onConfirm: () =>
+        void removeLink({ environmentId, input: { orgId, key: itemKey, url: removeUrl } }).then(
+          (outcome) => {
+            if (!linkFailed(outcome, KIN_TASK_LINK.notRemoved)) appAtomRegistry.refresh(itemAtom);
+          },
+        ),
+    });
   };
   const linkedSection = (
     detail: KinRecordDetail,
@@ -584,22 +589,13 @@ function KinWorkItemBody(props: ItemTarget) {
   });
   const giveTo = () =>
     navigation.navigate("KinWorkAssign", { environmentId, orgId, task: itemKey });
-  const handBack = () => {
-    if (handingBack) return;
-    setHandingBack(true);
-    void handBackCmd({
+  const handBack = () =>
+    navigation.navigate("KinWorkHandBack", {
       environmentId,
-      input: { orgId, key: itemKey },
-    }).then((outcome) => {
-      setHandingBack(false);
-      if (AsyncResult.isFailure(outcome)) {
-        Dialog.alert(KIN_WORK_HAND_BACK.failed);
-        return;
-      }
-      appAtomRegistry.refresh(itemAtom);
-      navigation.goBack();
+      orgId,
+      task: itemKey,
+      to: view.handBackTo ?? "",
     });
-  };
   const step = kinNextStep({ item: shown, view, names, now, change: act !== null, give: canGive });
   const brief = kinTaskBrief({
     view,

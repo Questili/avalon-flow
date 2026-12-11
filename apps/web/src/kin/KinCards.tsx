@@ -889,7 +889,7 @@ function KinChoiceCard(props: {
   }, [editorOpen]);
   const edited = kinSendEditedLine(choice, props.viewerPersonId);
   const decided = kinChoiceDecidedLine(choice, props.viewerPersonId);
-  // A mail's Cancel is asked first, then waits a few seconds for Undo before it is sent.
+  // A mail's Cancel waits a few seconds for Undo before it is sent.
   const [held, setHeld] = useState<string | null>(null);
   const sendHeld = useEffectEvent(() => {
     const optionId = held;

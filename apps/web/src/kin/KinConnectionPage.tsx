@@ -43,7 +43,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -88,7 +88,7 @@ export function KinConnectionPage(props: {
   readonly connection: KinConnection;
   readonly actions: KinConnectionActions;
   readonly signInAddress: string;
-  /** Opened from Connections' Needs attention notice: the sign-in confirmation opens at once. */
+  /** Opened from Connections' Needs attention notice: starts sign-in immediately on mount. */
   readonly askSignIn?: boolean;
   readonly onRemoved: () => void;
   /** A company mailbox's Rules open one rule's page. */
@@ -170,6 +170,16 @@ export function KinConnectionPage(props: {
       opened: popup !== null,
     });
   };
+  const startSignInOnMount = useEffectEvent(() => {
+    void signInAgain();
+  });
+  const askedOnMount = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens OAuth sign-in immediately when navigated here from Needs attention's "Sign in again" button
+  useEffect(() => {
+    if (!props.askSignIn || askedOnMount.current) return;
+    askedOnMount.current = true;
+    startSignInOnMount();
+  }, [props.askSignIn]);
   const markTool = (row: KinToolRow, mode: KinConnectionToolMode) =>
     run("tools", `tool:${row.name}`, "change that tool", () =>
       setModes({ environmentId, input: { ...ref, modes: kinToolMark(row, mode) } }),

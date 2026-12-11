@@ -640,7 +640,13 @@ function BudgetForm(props: KinWorkTarget & { readonly budget: KinMoneyBudget | n
   const remove = () => {
     const input = budget === null ? null : kinBudgetRemoval(props.orgId, budget, `${requestId}:rm`);
     if (input === null) return;
-    void setter.set(input).then((ok) => (ok ? close() : undefined));
+    Dialog.confirm({
+      title: KIN_BUDGETS.removeTitle,
+      message: KIN_BUDGETS.removeDetail,
+      confirmText: KIN_BUDGETS.remove,
+      destructive: true,
+      onConfirm: () => void setter.set(input).then((ok) => (ok ? close() : undefined)),
+    });
   };
   const shownProblem = problem ?? setter.problem;
   const ANY = "__any__";

@@ -124,6 +124,7 @@ function KinChatTaskLine(
         <KinTasksUndoToast
           key={pinToggle.notice.id}
           text={pinToggle.notice.text}
+          tone={pinToggle.notice.kind === "failed" ? "error" : "success"}
           onUndo={pinToggle.notice.undo}
           onDismiss={pinToggle.dismiss}
         />

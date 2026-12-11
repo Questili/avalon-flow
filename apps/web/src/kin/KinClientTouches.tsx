@@ -40,6 +40,7 @@ import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
+import { KinConfirm } from "./KinConfirm";
 import { KinWorkSection } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
 import { useKinFormDiscard } from "./KinFormDiscard";
@@ -65,6 +66,7 @@ export function KinClientContact(
   const [showing, setShowing] = useState(false);
   const remove = useAtomCommand(kinClient.workTouchRemove, { reportFailure: false });
   const pending = useKinPendingGuard();
+  const [confirming, setConfirming] = useState<KinTouchView | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const take = (id: string) =>
     pending.runKey(id, async () => {
@@ -139,7 +141,7 @@ export function KinClientContact(
                         variant="ghost"
                         aria-label={`${KIN_CLIENTS.touchRemove}: ${touch.title}, ${touch.when}`}
                         disabled={pending.isBusy(touch.id)}
-                        onClick={() => void take(touch.id)}
+                        onClick={() => setConfirming(touch)}
                       >
                         <XIcon />
                       </Button>
@@ -164,6 +166,22 @@ export function KinClientContact(
           </div>
         </SheetPopup>
       </Sheet>
+      <KinConfirm
+        ask={
+          confirming === null
+            ? null
+            : {
+                title: KIN_CLIENTS.touchRemoveTitle,
+                detail: `${confirming.title}, ${confirming.when}`,
+                action: KIN_CLIENTS.touchRemove,
+                destructive: true,
+              }
+        }
+        onConfirm={() => {
+          if (confirming !== null) void take(confirming.id);
+        }}
+        onClose={() => setConfirming(null)}
+      />
       {adding ? (
         <TouchDialog
           {...props}

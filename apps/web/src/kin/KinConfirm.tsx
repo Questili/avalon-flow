@@ -3,7 +3,7 @@ import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import type { KinDocDetail, KinRecordDetail } from "@t3tools/contracts";
 import { RotateCcwIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -69,17 +69,30 @@ export function KinConfirm(props: {
   );
 }
 
-/** Raising or lowering a doc's private label from its menu directly, and any refusal. */
+/** Raising a doc's private label runs directly; lowering it asks first via KinConfirm. */
 export function useKinDocLabel(target: KinWorkTarget, doc: KinDocDetail) {
   const { action, problem, dismiss, apply } = useKinDocLabelAction(target, doc);
+  const [asking, setAsking] = useState(false);
   return {
     action,
     problem,
     dismiss,
     ask: () => {
-      if (action !== null) void apply();
+      if (action === null) return;
+      if (action.sensitive) void apply();
+      else setAsking(true);
     },
-    dialog: null as ReactNode,
+    dialog: (
+      <KinConfirm
+        ask={
+          asking && action !== null && !action.sensitive
+            ? { ...action, action: action.label }
+            : null
+        }
+        onConfirm={() => void apply()}
+        onClose={() => setAsking(false)}
+      />
+    ),
   };
 }
 

@@ -10,6 +10,7 @@ import {
   kinDeviceLinkLeft,
   kinDeviceLinkProblem,
   kinDeviceRemovable,
+  kinLetBackInTitle,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
@@ -288,6 +289,7 @@ function useLetBackIn(props: KinDevicesTarget) {
   const may = useAtomValue(kinClient.deviceLetBackIn.permissionAtom(props.environmentId));
   const letBackIn = useAtomCommand(kinClient.deviceLetBackIn, { reportFailure: false });
   const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState<KinPersonDevice | null>(null);
   const [said, setSaid] = useState<{ readonly text: string; readonly failed: boolean } | null>(
     null,
   );
@@ -338,8 +340,24 @@ function useLetBackIn(props: KinDevicesTarget) {
     may,
     busy,
     said,
-    ask: (device: KinPersonDevice) => void letIn(device),
-    confirm: null,
+    ask: setAsked,
+    confirm: (
+      <KinConfirm
+        ask={
+          asked === null
+            ? null
+            : {
+                title: kinLetBackInTitle(asked, m),
+                detail: m(KIN_DEVICE_BACK_IN.confirm),
+                action: m(KIN_DEVICE_BACK_IN.action),
+              }
+        }
+        onConfirm={() => {
+          if (asked !== null) void letIn(asked);
+        }}
+        onClose={() => setAsked(null)}
+      />
+    ),
   };
 }
 

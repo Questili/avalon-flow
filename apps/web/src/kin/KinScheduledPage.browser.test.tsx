@@ -179,7 +179,7 @@ describe("Scheduled, list", () => {
 });
 
 describe("Scheduled, an item", () => {
-  it("shows only the actions its can allows, pauses and deletes on one tap", async () => {
+  it("shows only the actions its can allows, pauses on one tap and deletes after asking", async () => {
     const lastRun = {
       at: "2026-12-04T09:00:00.000Z",
       outcome: "could_not_run",
@@ -228,7 +228,8 @@ describe("Scheduled, an item", () => {
     await expect.element(page.getByText("Paused", { exact: true })).not.toBeInTheDocument();
 
     await userEvent.click(sheet.getByRole("button", { name: "Delete" }));
-    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Delete it?")).toBeVisible();
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
     await expect.element(page.getByText("Deleted")).toBeVisible();
     expect(state.calls).toEqual([
       { name: "pause", input: { orgId: "org-1", id: "s-1" } },

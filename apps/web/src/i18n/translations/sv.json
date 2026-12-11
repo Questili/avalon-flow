@@ -3736,6 +3736,8 @@
   "9f1a3dbf02522a3e": "Den kan logga in igen nu: parkoppla den som vanligt.",
   "ebe693ffebc71f82": "Den är inte utestängd, så den kan redan parkoppla som vanligt.",
   "c2faeebc86764708": "Det gick inte att släppa in den enheten igen.",
+  "5164e7412788d28e": "Den kan länkas igen med en ny enhetslänk. Om den fortfarande är inloggad på ditt T3 Connect-konto kan den också logga in igen där direkt, utan länk.",
+  "03c57ccdc5349ded": ["Släppa in ", ["name"], " igen?"],
   "a4518f47f78ddd8f": ["Loggar ut ", ["date"], " om den inte används"],
   "e80ac53c256085a3": "Filer",
   "009ee38d93a5b3b0": "Filer är inte tillgängliga för dig än",

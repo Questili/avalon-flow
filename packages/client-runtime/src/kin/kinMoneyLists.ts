@@ -7,7 +7,6 @@ import {
   type KinListDefinition,
   type KinListPartyTotals,
   type KinListStateCounts,
-  type KinMoney,
   type KinPersonId,
   type KinRecord,
   type KinRecordKey,
@@ -30,6 +29,7 @@ import {
   type KinListChip,
   type KinListContext,
   type KinListFilter,
+  type KinRowPayable,
 } from "./kinLists.ts";
 import { kinIsBankRegister } from "./kinShell.ts";
 import { kinMoneyListChips } from "./kinMoney.ts";
@@ -163,8 +163,8 @@ export interface KinMoneyListRowView {
   readonly about: string | null;
   readonly state: KinRecordState;
   readonly closed: boolean;
-  /** Remaining unpaid balance on an open payable entry for 1-click Mark Paid; null otherwise. */
-  readonly payable: KinMoney | null;
+  /** How an open payable entry can be marked paid in one tap, or null when not 1-tap payable. */
+  readonly payable: KinRowPayable | null;
   readonly accessibilityLabel: string;
 }
 

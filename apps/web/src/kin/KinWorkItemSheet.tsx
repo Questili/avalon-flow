@@ -92,6 +92,15 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog";
+import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -148,7 +157,6 @@ import {
   SheetTitle,
 } from "../components/ui/sheet";
 import { Switch } from "../components/ui/switch";
-import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
 import { Textarea } from "../components/ui/textarea";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -463,6 +471,82 @@ export function KinWorkItemSheet(
     </div>
   );
 }
+/** The holder gives the task back to whoever gave it, saying why if they like. */
+function KinWorkHandBack(
+  props: KinWorkTarget & {
+    readonly itemKey: KinRecordKey;
+    readonly to: string;
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => void;
+    readonly onDone: () => void;
+  },
+) {
+  const { environmentId, orgId, itemKey } = props;
+  const handBack = useAtomCommand(kinClient.workHandBack, { reportFailure: false });
+  const [note, setNote] = useState("");
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const noteId = useId();
+  return (
+    <AlertDialog
+      open={props.open}
+      onOpenChange={(next) => {
+        if (!pending) props.onOpenChange(next);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{KIN_WORK_HAND_BACK.title}</AlertDialogTitle>
+          <AlertDialogDescription>{KIN_WORK_HAND_BACK.detail(props.to)}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="flex flex-col gap-1.5 px-6">
+          <Label htmlFor={noteId}>{KIN_WORK_HAND_BACK.reasonLabel}</Label>
+          <Textarea
+            id={noteId}
+            value={note}
+            maxLength={280}
+            onChange={(event) => setNote(event.target.value)}
+          />
+          {failed ? (
+            <p role="alert" className="text-xs text-destructive-foreground">
+              {KIN_WORK_HAND_BACK.failed}
+            </p>
+          ) : null}
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" disabled={pending} />}>
+            {KIN_WORK_COPY.cancel}
+          </AlertDialogClose>
+          <Button
+            disabled={pending}
+            onClick={() => {
+              setPending(true);
+              setFailed(false);
+              const trimmed = note.trim();
+              void handBack({
+                environmentId,
+                input: { orgId, key: itemKey, ...(trimmed === "" ? {} : { note: trimmed }) },
+              }).then((outcome) => {
+                setPending(false);
+                if (AsyncResult.isFailure(outcome)) {
+                  setFailed(true);
+                  return;
+                }
+                props.onOpenChange(false);
+                appAtomRegistry.refresh(
+                  kinClient.workItem({ environmentId, input: { orgId, key: itemKey } }),
+                );
+                props.onDone();
+              });
+            }}
+          >
+            {KIN_WORK_HAND_BACK.confirm}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
 
 /** What just happened to the task: said quietly when it worked, plainly when it didn't. */
 function KinWorkNoticeLine(props: {
@@ -672,27 +756,7 @@ function KinWorkItem(
   const projectsAllowed = kinTaskProjectsAllowed(
     useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)),
   );
-  const handBackCmd = useAtomCommand(kinClient.workHandBack, { reportFailure: false });
   const [handingBack, setHandingBack] = useState(false);
-  const handBackNow = () => {
-    if (handingBack) return;
-    setHandingBack(true);
-    void handBackCmd({
-      environmentId,
-      input: { orgId, key: view.key },
-    }).then((outcome) => {
-      setHandingBack(false);
-      if (AsyncResult.isFailure(outcome)) {
-        toastManager.add({ type: "error", title: KIN_WORK_HAND_BACK.failed });
-        return;
-      }
-      appAtomRegistry.refresh(
-        kinClient.workItem({ environmentId, input: { orgId, key: view.key } }),
-      );
-      toastManager.add({ type: "success", title: KIN_WORK_HAND_BACK.button });
-      props.onClose();
-    });
-  };
   const activityRef = useRef<HTMLDivElement>(null);
   const [pinning, setPinning] = useState(false);
   const pinActions = useKinPinActions({ environmentId, orgId });
@@ -904,7 +968,7 @@ function KinWorkItem(
                       </MenuItem>
                     )}
                     {!controls.menu.handBack ? null : (
-                      <MenuItem disabled={handingBack} onClick={handBackNow}>
+                      <MenuItem onClick={() => setHandingBack(true)}>
                         <Undo2Icon />
                         {KIN_WORK_HAND_BACK.button}
                       </MenuItem>
@@ -1128,8 +1192,8 @@ function KinWorkItem(
                         key={act.id}
                         size="sm"
                         variant={variant}
-                        disabled={saving || handingBack}
-                        onClick={handBackNow}
+                        disabled={saving}
+                        onClick={() => setHandingBack(true)}
                       >
                         <Undo2Icon />
                         {act.label}
@@ -1426,6 +1490,17 @@ function KinWorkItem(
           recordTitle={view.title}
         />
       ) : null}
+      {view.handBackTo === null || change === null ? null : (
+        <KinWorkHandBack
+          environmentId={environmentId}
+          orgId={orgId}
+          itemKey={view.key}
+          to={view.handBackTo}
+          open={handingBack}
+          onOpenChange={setHandingBack}
+          onDone={props.onClose}
+        />
+      )}
     </>
   );
 }

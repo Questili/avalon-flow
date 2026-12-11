@@ -8361,6 +8361,8 @@
   "9f1a3dbf02522a3e": "Ele já pode entrar de novo: pareie como sempre.",
   "ebe693ffebc71f82": "Ele não está bloqueado, então já pode parear como sempre.",
   "c2faeebc86764708": "Não foi possível permitir a volta desse dispositivo.",
+  "5164e7412788d28e": "Ele poderá ser vinculado de novo com um novo link de dispositivo. Se ainda estiver conectado à sua conta do T3 Connect, também poderá entrar de novo por lá na hora, sem link.",
+  "03c57ccdc5349ded": ["Permitir a volta de ", ["name"], "?"],
   "a4518f47f78ddd8f": ["Desconecta em ", ["date"], " se não for usado"],
   "009ee38d93a5b3b0": "Os arquivos ainda não estão disponíveis para você",
   "720bfb9de982ef26": "Por enquanto, só a pessoa que administra este espaço de trabalho pode lê-los.",

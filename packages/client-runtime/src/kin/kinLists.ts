@@ -1241,8 +1241,8 @@ export interface KinListRowView {
   readonly amount: string | null;
   /** "₹60,000.00 still owed" on a part-paid entry. */
   readonly owed: string | null;
-  /** Remaining unpaid balance on an open payable entry for 1-click Mark Paid; null otherwise. */
-  readonly payable: KinMoney | null;
+  /** How an open payable entry can be marked paid in one tap, or null when not 1-tap payable. */
+  readonly payable: KinRowPayable | null;
   /** "EXP-3 · Travel · 4 Nov · Acme". */
   readonly line: string;
   readonly accessibilityLabel: string;
@@ -1297,39 +1297,68 @@ export function kinListColumns(
   ];
 }
 
+/** How an open list row is marked paid in one tap, matching `KinWorkEntry`'s `finish` rule. */
+export type KinRowPayable =
+  | { readonly kind: "payment"; readonly amount: KinMoney }
+  | { readonly kind: "state"; readonly rev: number; readonly from: KinRecordState };
+
 /**
- * Remaining unpaid balance on an open payable entry that can be marked paid in one tap, or null
- * for closed, suggested, draft invoice, quote, credit note, bank register, or zero-balance rows.
+ * How an open payable entry can be marked paid in one tap, or null for closed, suggested, invoice,
+ * quote, credit note, bank register, or zero-balance rows.
+ * Invoices are paid only through Record payment (covering TDS and partial payments).
  */
 export function kinRowPayable(
-  record: Pick<KinRecord, "state" | "confirmed" | "list" | "fields" | "balance">,
-  def: Pick<KinListDefinition, "list" | "states" | "numbering"> | null,
-): KinMoney | null {
+  record: Pick<KinRecord, "state" | "confirmed" | "list" | "balance" | "rev" | "can">,
+  def: Pick<KinListDefinition, "list" | "states"> | null,
+): KinRowPayable | null {
   if (kinWorkClosed(record.state) || kinSuggestion(record)) return null;
   if (def !== null && (!def.states.includes("done") || kinIsBankRegister(def))) return null;
-  if (record.list === "quotes" || record.list === "credit_notes") return null;
-  if (record.list === "invoices") {
-    const number = typeof record.fields?.number === "string" ? record.fields.number.trim() : "";
-    if (record.state === "open" && number === "" && def?.numbering !== undefined) return null;
+  if (record.list === "invoices" || record.list === "quotes" || record.list === "credit_notes")
+    return null;
+  if (record.balance !== undefined) {
+    return record.balance.minor > 0 ? { kind: "payment", amount: record.balance } : null;
   }
-  if (record.balance === undefined || record.balance.minor <= 0) return null;
-  return record.balance;
+  if (record.list === "expenses") {
+    if (record.can !== undefined && !record.can.states.includes("done")) return null;
+    return { kind: "state", rev: record.rev, from: record.state };
+  }
+  return null;
 }
 
-/** Finds the newly recorded payment id on a detail returned by `workPaymentRecord`. */
+/**
+ * Finds the newly recorded payment id on a detail returned by `workPaymentRecord`.
+ * Excludes any prior payment ids when known, and among multiple live matches on the same day and
+ * amount returns only a strictly newest `recordedAt` (or null if ambiguous, so Undo never voids
+ * an earlier payment).
+ */
 export function kinRecordedPaymentId(
   detail: Pick<KinRecordDetail, "payments">,
   paidOn: string,
   amount: KinMoney,
+  priorPaymentIds?: ReadonlySet<string>,
 ): string | null {
-  const match = (detail.payments ?? []).find(
+  const matches = (detail.payments ?? []).filter(
     (payment) =>
       payment.voidedAt === null &&
       payment.paidOn === paidOn &&
       payment.amount.minor === amount.minor &&
-      payment.amount.currency === amount.currency,
+      payment.amount.currency === amount.currency &&
+      (priorPaymentIds === undefined || !priorPaymentIds.has(payment.paymentId)),
   );
-  return match?.paymentId ?? null;
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0]!.paymentId;
+  let newest = matches[0]!;
+  let tied = false;
+  for (let i = 1; i < matches.length; i++) {
+    const candidate = matches[i]!;
+    if (candidate.recordedAt > newest.recordedAt) {
+      newest = candidate;
+      tied = false;
+    } else if (candidate.recordedAt === newest.recordedAt) {
+      tied = true;
+    }
+  }
+  return tied ? null : newest.paymentId;
 }
 
 /** A day phrase, "Due Sun, Nov 8", that wraps as one piece on a narrow row. */

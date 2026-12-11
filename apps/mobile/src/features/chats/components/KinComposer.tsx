@@ -356,9 +356,9 @@ export function KinComposer({
           now,
         });
   const stopRefusal =
-    props.stop === null || asking === null
+    props.stop === null
       ? null
-      : props.stop.refused || props.stop.refusedByRule
+      : props.stop.refused || (asking !== null && props.stop.refusedByRule)
         ? stopCopy.cannotStopHere
         : null;
   // Once what it stopped has gone, the sheet has nothing left to say.
@@ -735,21 +735,21 @@ export function KinComposer({
       </ComposerSurface>
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
       <VideoPreviewModal source={previewVideo} onRequestClose={() => setPreviewVideo(null)} />
-      {props.stop === null || asking === null ? null : (
+      {props.stop === null || (asking === null && stopRefusal === null) ? null : (
         <KinStopSheet
           view={stopView}
           refused={stopRefusal}
           agentNames={props.stop.agentNames}
           onStop={(wakeupId) => {
             props.stop?.onStop(wakeupId);
-            setAsking({ ...asking, sent: true });
+            if (asking !== null) setAsking({ ...asking, sent: true });
           }}
           onStopAll={(wakeupIds) => {
             const stop = props.stop;
             if (stop === null) return;
             if (stop.onStopAll === null) for (const wakeupId of wakeupIds) stop.onStop(wakeupId);
             else stop.onStopAll(wakeupIds);
-            setAsking({ ...asking, sent: true });
+            if (asking !== null) setAsking({ ...asking, sent: true });
           }}
           onClose={() => {
             props.stop?.forgetRefused();

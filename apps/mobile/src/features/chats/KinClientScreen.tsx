@@ -46,6 +46,7 @@ import { View } from "react-native";
 import { Chip } from "../../components/ui/Chip";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
@@ -58,6 +59,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoading } from "./components/KinScreenState";
 import { KinDetailSkeleton } from "./components/KinSkeletons";
+import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import {
   KinFoldSection,
   KinMissingLink,
@@ -231,22 +233,39 @@ function KinClientBody(
   const now = new Date(useNowMinuteMs());
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [closedNotice, setClosedNotice] = useState<{
+    readonly id: number;
+    readonly rev: number;
+    readonly text: string;
+  } | null>(null);
   const [unopened, setUnopened] = useState<string | null>(null);
   const history = useKinWorkHistory(target, props.clientKey, page.seq);
   const removeTouch = useAtomCommand(kinClient.workTouchRemove, { reportFailure: false });
   const [refused, setRefused] = useState<string | null>(null);
   const [allContacts, setAllContacts] = useState(false);
   const grows = useKinTextGrows();
-  // A logged contact taken back directly; what Kin read from its records stays.
+  // A logged contact taken back, after a plain confirm; what Kin read from its records stays.
   const askRemoveTouch = (touch: KinTouchView) =>
-    // A teammate removes only what they logged; the host says so for anyone else's.
-    void removeTouch({ environmentId, input: { orgId, touchId: touch.id } }).then((result) => {
-      setRefused(
-        result._tag === "Success"
-          ? null
-          : kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed, undefined, m),
-      );
-      props.onRefresh();
+    Dialog.confirm({
+      title: KIN_CLIENTS.touchRemoveTitle,
+      message: `${touch.title}, ${touch.when}`,
+      confirmText: KIN_CLIENTS.touchRemove,
+      destructive: true,
+      // A teammate removes only what they logged; the host says so for anyone else's.
+      onConfirm: () =>
+        void removeTouch({ environmentId, input: { orgId, touchId: touch.id } }).then((result) => {
+          setRefused(
+            result._tag === "Success"
+              ? null
+              : kinFailureText(
+                  squashAtomCommandFailure(result),
+                  KIN_CLIENTS.touchFailed,
+                  undefined,
+                  m,
+                ),
+          );
+          props.onRefresh();
+        }),
     });
 
   const applied = (records: ReadonlyArray<KinRecord>) =>
@@ -404,6 +423,33 @@ function KinClientBody(
       online: () => kinHostConnected(environmentId),
       send: () =>
         update({ environmentId, input: { orgId, key: view.key, rev: view.rev, ...input } }),
+      noun: "client",
+      name: view.name,
+      own: view.key,
+    });
+    setBusy(false);
+    if (outcome.ok) {
+      props.onRefresh();
+      if (input.active === false) {
+        setClosedNotice({
+          id: outcome.value.rev,
+          rev: outcome.value.rev,
+          text: `${KIN_CLIENTS.close}: ${view.name}`,
+        });
+      }
+    } else {
+      setProblem(outcome.problem);
+      if (outcome.problem.kind === "conflict") props.onRefresh();
+    }
+  };
+  const undoClose = async (rev: number) => {
+    setClosedNotice(null);
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    const outcome = await kinWorkSend({
+      online: () => kinHostConnected(environmentId),
+      send: () => update({ environmentId, input: { orgId, key: view.key, rev, active: true } }),
       noun: "client",
       name: view.name,
       own: view.key,
@@ -987,6 +1033,15 @@ function KinClientBody(
           </KinFoldSection>
         )}
       </View>
+      {closedNotice === null ? null : (
+        <KinTasksUndoToast
+          key={closedNotice.id}
+          text={closedNotice.text}
+          bottom={null}
+          onUndo={() => void undoClose(closedNotice.rev)}
+          onDismiss={() => setClosedNotice(null)}
+        />
+      )}
     </KinWorkFrame>
   );
 }

@@ -129,15 +129,24 @@ describe("Settings → Daily limit", () => {
     expect(page.getByText(OFF).elements()).toHaveLength(0);
   });
 
-  it("sets No limit directly, keeps today's use in view, and sets a limit again at once", async () => {
+  it("asks once before No limit, keeps today's use in view, and sets a limit again at once", async () => {
     setup();
     await using _screen = await render(setting());
     const trigger = page.getByRole("combobox", { name: "Daily limit" });
     await expect.element(trigger).toHaveTextContent("The usual (5M units a day)");
 
     await pick("No limit");
+    const ask = page.getByRole("alertdialog");
+    await expect
+      .element(ask.getByText(/^With no limit, Avalon Flow never pauses agents for cost\./))
+      .toBeVisible();
+    await userEvent.click(ask.getByRole("button", { name: "Cancel" }));
+    await expect.element(ask).not.toBeInTheDocument();
+    expect(host.calls).toEqual([]);
+
+    await pick("No limit");
+    await userEvent.click(page.getByRole("button", { name: "Set no limit" }));
     await expect.element(trigger).toHaveTextContent("No limit");
-    expect(page.getByRole("alertdialog").elements()).toHaveLength(0);
     expect(host.calls).toEqual([{ leadUnits: null, workerUnits: null, teammateUnits: null }]);
     await expect
       .element(page.getByText("Used today: agents 2.5M units, tasks they started 40k units"))

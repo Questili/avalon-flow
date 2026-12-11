@@ -8236,6 +8236,8 @@
   "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
   "ebe693ffebc71f82": "It isn't kept out, so it can already pair the usual way.",
   "c2faeebc86764708": "Couldn't let that device back in.",
+  "5164e7412788d28e": "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+  "03c57ccdc5349ded": ["Let ", ["name"], " back in?"],
   "a4518f47f78ddd8f": ["Signs out ", ["date"], " if unused"],
   "009ee38d93a5b3b0": "Files aren't available to you yet",
   "720bfb9de982ef26": "For now only the person who runs this workspace can read them.",

@@ -19,11 +19,9 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { kinFailure } from "../kinAnswers.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
-import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
 import type { KinClient } from "../kinClient.ts";
 import { kinSectionNamed, kinSectionOn } from "../kinShell.ts";
@@ -31,8 +29,10 @@ import { kinHostLink, type KinRouteHost } from "../kinHost.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinInvitedPeople, kinOpenCountsFollower } from "../kinTeam.ts";
 import {
+  kinWorkClosed,
   kinWorkNames,
   kinWorkScreenState,
+  kinWorkSettled,
   kinWorkAnswerKept,
   kinWorkAnswerOf,
   type KinWorkAnswers,
@@ -692,7 +692,6 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
   }
 
   const noItemAtom: ReturnType<KinClient["workItem"]> = Atom.make(AsyncResult.initial());
-  let taskPinNoticeSeq = 0;
 
   /**
    * Inline done/reopen tick for a task chat's pinned task strip: reads the task's `can.states` and
@@ -710,36 +709,50 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     );
     const update = app.useAtomCommand(kinClient.workUpdate, { reportFailure: false });
     const [busy, setBusy] = useState(false);
+    const busyRef = useRef(false);
+    const seqRef = useRef(0);
     const [notice, setNotice] = useState<{
       readonly id: number;
+      readonly kind: "saved" | "failed";
       readonly text: string;
       readonly undo: (() => void) | null;
     } | null>(null);
     const item = AsyncResult.isSuccess(itemResult) ? itemResult.value : null;
-    const nextState: "done" | "open" = task.state === "done" ? "open" : "done";
-    const allowed = mayUpdate && item !== null && (item.can?.states.includes(nextState) ?? true);
+    // Derive nextState from the same workItem that supplies rev, matching kinWorkStatusOffer
+    // (closed tasks — both done and dropped — offer Reopen, never Mark done).
+    const closed = item !== null && kinWorkClosed(item.state);
+    const nextState: "done" | "open" = closed ? "open" : "done";
+    const allowed =
+      mayUpdate && item !== null && item.can !== undefined && item.can.states.includes(nextState);
     const label = nextState === "done" ? KIN_WORK_COPY.done : KIN_WORK_COPY.reopen;
     const run = async (rev: number, targetState: KinRecordState, undoTo: KinRecordState | null) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
-      const outcome = await update({
-        environmentId,
-        input: { orgId, key: task.key as KinRecordKey, rev, state: targetState },
-      });
+      const settled = kinWorkSettled(
+        await update({
+          environmentId,
+          input: { orgId, key: task.key as KinRecordKey, rev, state: targetState },
+        }),
+      );
+      busyRef.current = false;
       setBusy(false);
       registry.refresh(
         kinClient.workItem({ environmentId, input: { orgId, key: task.key as KinRecordKey } }),
       );
-      if (!AsyncResult.isSuccess(outcome)) {
+      if (!settled.ok) {
         setNotice({
-          id: ++taskPinNoticeSeq,
-          text: kinFailure(squashAtomCommandFailure(outcome), "Couldn't save that change.").text,
+          id: ++seqRef.current,
+          kind: "failed",
+          text: settled.problem,
           undo: null,
         });
         return;
       }
-      const nextRev = outcome.value.rev;
+      const nextRev = settled.item.rev;
       setNotice({
-        id: ++taskPinNoticeSeq,
+        id: ++seqRef.current,
+        kind: "saved",
         text:
           targetState === "done"
             ? `${KIN_WORK_COPY.done}: ${task.title}`
@@ -753,8 +766,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       label,
       notice,
       toggle: () => {
-        if (!allowed || busy || item === null) return;
-        void run(item.rev, nextState, task.state as KinRecordState);
+        if (!allowed || busyRef.current || item === null) return;
+        void run(item.rev, nextState, item.state);
       },
       dismiss: () => setNotice(null),
     };

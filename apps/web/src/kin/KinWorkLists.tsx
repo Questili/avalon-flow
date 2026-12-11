@@ -556,7 +556,7 @@ function KinListEntries(
                     facts={facts.get(row.key)}
                     saving={inlinePay.busyKey === row.key}
                     onMarkPaid={
-                      inlinePay.canPay && row.payable !== null
+                      inlinePay.canMark(row.payable)
                         ? () => void inlinePay.markPaid(row, now)
                         : undefined
                     }
@@ -613,6 +613,7 @@ function KinListEntries(
         <KinTasksUndoToast
           key={inlinePay.notice.id}
           text={inlinePay.notice.text}
+          tone={inlinePay.notice.kind === "failed" ? "error" : "success"}
           onUndo={inlinePay.notice.undo}
           onDismiss={inlinePay.dismiss}
         />

@@ -8377,6 +8377,8 @@
   "9f1a3dbf02522a3e": "Es kann sich jetzt wieder anmelden: Kopple es wie gewohnt.",
   "ebe693ffebc71f82": "Es ist nicht ausgesperrt und kann sich schon wie gewohnt koppeln.",
   "c2faeebc86764708": "Das Gerät konnte nicht wieder zugelassen werden.",
+  "5164e7412788d28e": "Mit einem neuen Gerätelink lässt es sich wieder verknüpfen. Ist es noch in deinem T3 Connect-Konto angemeldet, kann es sich dort auch sofort ohne Link wieder anmelden.",
+  "03c57ccdc5349ded": [["name"], " wieder zulassen?"],
   "a4518f47f78ddd8f": ["Meldet am ", ["date"], " bei Nichtnutzung ab"],
   "009ee38d93a5b3b0": "Dateien sind für dich noch nicht verfügbar",
   "720bfb9de982ef26": "Vorerst kann nur die Person, die diesen Arbeitsbereich führt, sie lesen.",

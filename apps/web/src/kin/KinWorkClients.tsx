@@ -947,10 +947,27 @@ function ClientPage(
             children: KIN_WORK_COPY.undo,
             onClick: () => {
               toastManager.close(toast);
-              void update({
-                environmentId,
-                input: { orgId, key: view.key, rev: nextRev, active: true },
-              }).then(() => props.onRefresh());
+              void (async () => {
+                setBusy(true);
+                setProblem(null);
+                const reopened = await kinWorkSend({
+                  online: () => kinHostConnected(environmentId),
+                  send: () =>
+                    update({
+                      environmentId,
+                      input: { orgId, key: view.key, rev: nextRev, active: true },
+                    }),
+                  noun: "client",
+                  name: view.name,
+                  own: view.key,
+                });
+                setBusy(false);
+                if (reopened.ok) props.onRefresh();
+                else {
+                  setProblem(reopened.problem);
+                  if (reopened.problem.kind === "conflict") props.onRefresh();
+                }
+              })();
             },
           },
         });

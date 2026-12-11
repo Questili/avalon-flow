@@ -13,13 +13,14 @@ import type {
   KinMoneySummary,
   KinRecord,
   KinRecordKey,
+  KinRecordState,
   KinWorkFile,
   KinWorkListInput,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, type M } from "gt-i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { KinBillSenderAction } from "../kinBillSenders.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
@@ -39,6 +40,7 @@ import {
   type KinAmountAsk,
   type KinListContext,
   type KinListFilter,
+  type KinRowPayable,
 } from "../kinLists.ts";
 import { kinWorkDayOf } from "../kinWork.ts";
 import { KIN_LIST_NEW } from "../kinListNew.ts";
@@ -56,7 +58,6 @@ import type { KinHookApp, KinUseMoneyLive, KinUseOpenChat } from "./kinHookApp.t
 import { runKinCommand } from "../kinRunCommand.ts";
 
 const ALL_ENTRIES = { ...KIN_LIST_DEFAULT_FILTER, show: "all" as const };
-let inlinePaySeq = 0;
 
 /** The app's own hooks and atoms Money's hooks read through. */
 export interface KinMoneyUses {
@@ -467,15 +468,24 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     options?: { readonly onChanged?: () => void },
   ) {
     const canPay = useAtomValue(kinClient.workPaymentRecord.permissionAtom(environmentId));
+    const canUpdate = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
     const pay = useAtomCommand(kinClient.workPaymentRecord, { reportFailure: false });
     const takeBack = useAtomCommand(kinClient.workPaymentVoid, { reportFailure: false });
+    const update = useAtomCommand(kinClient.workUpdate, { reportFailure: false });
     const [busyKey, setBusyKey] = useState<KinRecordKey | null>(null);
+    const busyRef = useRef(false);
+    const seqRef = useRef(0);
     const [notice, setNotice] = useState<{
       readonly id: number;
+      readonly kind: "saved" | "failed";
       readonly text: string;
       readonly undo: (() => void) | null;
     } | null>(null);
-    const undo = async (key: KinRecordKey, title: string, paymentId: string) => {
+    const canMark = (payable: KinRowPayable | null) =>
+      payable !== null && (payable.kind === "payment" ? canPay : canUpdate);
+    const undoPayment = async (key: KinRecordKey, title: string, paymentId: string) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusyKey(key);
       const outcome = await kinReads.sendEntryChange(
         { environmentId, orgId },
@@ -483,10 +493,37 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
         () => kinHostConnected(environmentId),
         () => takeBack({ environmentId, input: { orgId, key, paymentId } }),
       );
+      busyRef.current = false;
       setBusyKey(null);
       options?.onChanged?.();
       setNotice({
-        id: Date.now(),
+        id: ++seqRef.current,
+        kind: outcome.ok ? "saved" : "failed",
+        text: outcome.ok ? KIN_LISTS.entry.paymentUndone(title) : outcome.problem,
+        undo: null,
+      });
+    };
+    const undoState = async (
+      key: KinRecordKey,
+      title: string,
+      rev: number,
+      from: KinRecordState,
+    ) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusyKey(key);
+      const outcome = await kinReads.sendEntryChange(
+        { environmentId, orgId },
+        key,
+        () => kinHostConnected(environmentId),
+        () => update({ environmentId, input: { orgId, key, rev, state: from } }),
+      );
+      busyRef.current = false;
+      setBusyKey(null);
+      options?.onChanged?.();
+      setNotice({
+        id: ++seqRef.current,
+        kind: outcome.ok ? "saved" : "failed",
         text: outcome.ok ? KIN_LISTS.entry.paymentUndone(title) : outcome.problem,
         undo: null,
       });
@@ -495,15 +532,44 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
       row: {
         readonly key: KinRecordKey;
         readonly title: string;
-        readonly payable: KinMoney | null;
+        readonly payable: KinRowPayable | null;
       },
       now: number,
     ) => {
-      if (!canPay || row.payable === null || busyKey !== null) return;
-      const amount = row.payable;
-      const paidOn = kinWorkDayOf(new Date(now));
-      const clientRequestId = `inline-pay:${row.key}:${Date.now()}:${++inlinePaySeq}`;
+      const { payable } = row;
+      if (payable === null || !canMark(payable) || busyRef.current) return;
+      busyRef.current = true;
       setBusyKey(row.key);
+      if (payable.kind === "state") {
+        const outcome = await kinReads.sendEntryChange(
+          { environmentId, orgId },
+          row.key,
+          () => kinHostConnected(environmentId),
+          () =>
+            update({
+              environmentId,
+              input: { orgId, key: row.key, rev: payable.rev, state: "done" },
+            }),
+        );
+        busyRef.current = false;
+        setBusyKey(null);
+        options?.onChanged?.();
+        if (!outcome.ok) {
+          setNotice({ id: ++seqRef.current, kind: "failed", text: outcome.problem, undo: null });
+          return;
+        }
+        const nextRev = outcome.value.rev;
+        setNotice({
+          id: ++seqRef.current,
+          kind: "saved",
+          text: KIN_LISTS.entry.markedPaid(row.title),
+          undo: () => void undoState(row.key, row.title, nextRev, payable.from),
+        });
+        return;
+      }
+      const { amount } = payable;
+      const paidOn = kinWorkDayOf(new Date(now));
+      const clientRequestId = `inline-pay:${row.key}:${Date.now()}:${++seqRef.current}`;
       const outcome = await kinReads.sendEntryChange(
         { environmentId, orgId },
         row.key,
@@ -514,21 +580,24 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
             input: { orgId, key: row.key, amount, paidOn, clientRequestId },
           }),
       );
+      busyRef.current = false;
       setBusyKey(null);
       options?.onChanged?.();
       if (!outcome.ok) {
-        setNotice({ id: Date.now(), text: outcome.problem, undo: null });
+        setNotice({ id: ++seqRef.current, kind: "failed", text: outcome.problem, undo: null });
         return;
       }
       const paymentId = kinRecordedPaymentId(outcome.value, paidOn, amount);
       setNotice({
-        id: Date.now(),
+        id: ++seqRef.current,
+        kind: "saved",
         text: KIN_LISTS.entry.markedPaid(row.title),
-        undo: paymentId === null ? null : () => void undo(row.key, row.title, paymentId),
+        undo: paymentId === null ? null : () => void undoPayment(row.key, row.title, paymentId),
       });
     };
     return {
       canPay,
+      canMark,
       busyKey,
       notice,
       markPaid,

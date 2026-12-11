@@ -26,6 +26,7 @@ import { Switch } from "../components/ui/switch";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { toastManager } from "../components/ui/toast";
+import { KinConfirm } from "./KinConfirm";
 import { KinSettingsDialog } from "./settings/KinSettingsControls";
 import { kinPreviewUrl } from "./KinInvoice";
 import { kinClient } from "./kinClient";
@@ -65,6 +66,7 @@ export function KinTemplatesSection(props: KinWorkTarget) {
   const label = useAtomCommand(kinClient.labelRecipe, { reportFailure: false });
   const setDefault = useAtomCommand(kinClient.setDefaultRecipe, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
+  const [askingClear, setAskingClear] = useState<KinTemplateView | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [shown, setShown] = useState<{
@@ -267,16 +269,29 @@ export function KinTemplatesSection(props: KinWorkTarget) {
               id={privateId}
               checked={open.template.alwaysPrivate || open.template.labelled}
               disabled={busy || !canLabel || open.template.alwaysPrivate}
-              onCheckedChange={() =>
-                void confirm({
-                  kind: open.template.labelled ? "clear" : "set",
-                  template: open.template,
-                })
-              }
+              onCheckedChange={() => {
+                if (open.template.labelled) setAskingClear(open.template);
+                else void confirm({ kind: "set", template: open.template });
+              }}
             />
           </div>
         </KinSettingsDialog>
       )}
+      <KinConfirm
+        ask={
+          askingClear === null
+            ? null
+            : {
+                title: KIN_TEMPLATES.clearTitle,
+                detail: KIN_TEMPLATES.clearDetail,
+                action: KIN_TEMPLATES.clearPrivate,
+              }
+        }
+        onConfirm={() => {
+          if (askingClear !== null) void confirm({ kind: "clear", template: askingClear });
+        }}
+        onClose={() => setAskingClear(null)}
+      />
       <Dialog
         open={shown !== null}
         onOpenChange={(next) => {

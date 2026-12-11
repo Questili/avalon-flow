@@ -79,6 +79,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   const profilesResult = useKinProfiles(environmentId, orgId);
 
   const [adding, setAdding] = useState<KinBankSenderDraft | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<{
     readonly decision: KinBankSenderDecision;
     readonly row: KinBankSenderRowView;
@@ -219,12 +220,30 @@ export function KinBankSendersSection(props: KinWorkTarget) {
               ]}
               busy={removing !== null}
               onDecide={(decision) => setDeciding({ decision, row })}
-              onRemove={() => void remove(row.address)}
+              onRemove={() => setConfirmRemove(row.address)}
               onAddAgain={() => openAdd({ address: row.address, bankName: row.bankName })}
             />
           ))
         )}
       </KinSettingsSection>
+      <KinConfirm
+        ask={
+          confirmRemove === null
+            ? null
+            : {
+                title: KIN_BANK_SENDERS.removeTitle(confirmRemove),
+                detail: KIN_BANK_SENDERS.removeDetail,
+                action: KIN_BANK_SENDERS.removeConfirm,
+                destructive: true,
+              }
+        }
+        onConfirm={() => {
+          const target = confirmRemove;
+          setConfirmRemove(null);
+          if (target !== null) void remove(target);
+        }}
+        onClose={() => setConfirmRemove(null)}
+      />
       <KinConfirm
         ask={
           deciding === null

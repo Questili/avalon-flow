@@ -44,6 +44,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Menu, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { KinConfirm } from "./KinConfirm";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
@@ -454,6 +455,7 @@ export function KinTaskLinkRemove(
   const m = useMessages();
   const remove = useAtomCommand(kinClient.workLinkRemove, { reportFailure: false });
   const pending = useKinPendingGuard();
+  const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const run = () =>
     pending.run(async () => {
@@ -476,7 +478,7 @@ export function KinTaskLinkRemove(
         disabled={pending.busy}
         aria-busy={pending.busy}
         aria-label={failed ?? KIN_TASK_LINK.remove(props.label)}
-        onClick={() => void run()}
+        onClick={() => setConfirming(true)}
       >
         <XIcon />
       </Button>
@@ -485,6 +487,20 @@ export function KinTaskLinkRemove(
           {failed}
         </span>
       )}
+      <KinConfirm
+        ask={
+          confirming
+            ? {
+                title: KIN_TASK_LINK.removeTitle,
+                detail: props.label,
+                action: KIN_TASK_LINK.removeConfirm,
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() => void run()}
+        onClose={() => setConfirming(false)}
+      />
     </>
   );
 }
