@@ -1,35 +1,27 @@
-/** What the last send took from the chat's box, and when. */
+/** What the last send took from the chat's box, when, and the field's text still holding it. */
 export interface KinSentWords {
   readonly text: string;
+  /** The Send tap; the watch ends `KIN_SENT_CLEAR_MS` after it, however often it trims. */
   readonly at: number;
+  /** What the field last reported with the sent words still in it. */
+  readonly seen: string;
 }
 
 /** How soon after a send Android's field still reports the words whose clearing it dropped. */
 export const KIN_SENT_CLEAR_MS = 500;
 
-/**
- * What the chat's field holds past a send whose clearing it dropped: the words typed after it.
- * Only Android's field drops a clearing, and only in the next key just after the send; later, or
- * on iOS, text that starts with the sent words (a pasted or suggested word) is typing anew.
- */
-export function kinUnsentText(
-  text: string,
-  sent: KinSentWords | null,
-  now: number,
-  android: boolean,
-): string {
-  if (!android || sent === null || now - sent.at >= KIN_SENT_CLEAR_MS) return text;
-  return text.length > sent.text.length && text.startsWith(sent.text)
-    ? text.slice(sent.text.length)
-    : text;
-}
-
 /** The words a send just took from the box, stamped now. */
-export const kinSentWords = (text: string): KinSentWords => ({ text, at: performance.now() });
+export const kinSentWords = (text: string): KinSentWords => ({
+  text,
+  at: performance.now(),
+  seen: text,
+});
 
 /**
- * One change in the box after a send: what it keeps, and the sent words still to watch for. The
- * field may drop the trimmed value too, so while changes still carry them, the watch goes on.
+ * One change in the box after a send: what it keeps, and what to watch for next. Only Android's
+ * field drops a clearing, and only just after the send: a change that extends what the field last
+ * reported with the sent words in it is that, and loses the sent words. Anything else, later, or
+ * on iOS, is typing anew (a paste or suggested word that starts like the sent words included).
  */
 export function kinUnsentChange(
   text: string,
@@ -37,9 +29,13 @@ export function kinUnsentChange(
   android: boolean,
   now = performance.now(),
 ): { readonly text: string; readonly sent: KinSentWords | null } {
-  const unsent = kinUnsentText(text, sent, now, android);
-  return {
-    text: unsent,
-    sent: sent !== null && unsent !== text ? { text: sent.text, at: now } : null,
-  };
+  const dropped =
+    android &&
+    sent !== null &&
+    now - sent.at < KIN_SENT_CLEAR_MS &&
+    text.length > sent.seen.length &&
+    text.startsWith(sent.seen);
+  if (!dropped) return { text, sent: null };
+  // The field may drop this trimmed value as well, so its next report is watched in turn.
+  return { text: text.slice(sent.text.length), sent: { ...sent, seen: text } };
 }

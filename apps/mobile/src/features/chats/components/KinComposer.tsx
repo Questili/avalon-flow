@@ -222,8 +222,13 @@ export function KinComposer({
     Math.ceil(Math.min(maxContentHeight, contentHeight)) + 2 * EDITOR_INSET,
   );
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
+  // What the last send took from the box, until the field shows it gone: Android's field drops a
+  // value set while it holds newer keys, so its next change may still start with the sent words.
+  const sentPrefix = useRef<KinSentWords | null>(null);
   // Text and caret land in one render, so the native editor never keeps a caret at 0.
   const write = (text: string, caret: number) => {
+    // Words the app puts in the box are no field's leftover.
+    sentPrefix.current = null;
     setComposerDraftText(draftKey, text);
     setSelection({ start: caret, end: caret });
     editorRef.current?.focus();
@@ -274,9 +279,6 @@ export function KinComposer({
     useAtomValue(kinClient.send.permissionAtom(props.environmentId)) && serverConfig !== null;
   const [sending, setSending] = useState(false);
   const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
-  // What the last send took from the box, until the field shows it gone: Android's field drops a
-  // value set while it holds newer keys, so its next change may still start with the sent words.
-  const sentPrefix = useRef<KinSentWords | null>(null);
   // The text a wait was refused for, and why: said until the box changes.
   const [refused, setRefused] = useState<{ readonly text: string; readonly why: string } | null>(
     null,
@@ -503,6 +505,7 @@ export function KinComposer({
     });
     if (outcome !== "sent" && wordsOnly) {
       // Not sent: its words go back in the box, ahead of anything typed since.
+      sentPrefix.current = null;
       const restored = restoredDraft(draftKey, snapshot.text);
       setComposerDraftText(draftKey, restored);
     }
