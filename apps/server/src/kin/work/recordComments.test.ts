@@ -559,10 +559,10 @@ it.effect(
           [late.key, "needsYou", null],
           [urgent.key, "needsYou", null],
           [soon.key, "needsYou", null],
-          [undated.key, "needsYou", "noDate"],
           [waits.key, "waiting", null],
           [later.key, "needsYou", "comingUp"],
           [farOff.key, "needsYou", "comingUp"],
+          [undated.key, "needsYou", "noDate"],
           [hersAlone.key, "rest", null],
         ],
       );
