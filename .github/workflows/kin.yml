@@ -187,3 +187,25 @@ jobs:
         env:
           KIN_WIRE_ENTRIES: "20000"
         run: node apps/server/scripts/kin-wire-scaled.ts
+
+  fork-audit:
+    name: Kin fork footprint and branding audit
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Full history: git diff compares HEAD against upstreamBase in scripts/kin-t3-footprint.json.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+
+      - name: Fork footprint and branding audit
+        continue-on-error: true
+        run: node scripts/kin-fork-audit.ts
