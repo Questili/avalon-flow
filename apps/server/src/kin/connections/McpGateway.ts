@@ -1,7 +1,6 @@
 import { McpClient, McpClientError, McpProtocol, McpSchema } from "effect/ai";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -10,6 +9,7 @@ import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { EgressRefused } from "./EgressGuard.ts";
@@ -213,10 +213,6 @@ const stale = (error: McpClientError.McpClientError) =>
   error.reason._tag === "ClosedError" && error.reason.sessionExpired === true;
 
 type Open = { readonly scope: Scope.Closeable; readonly client: McpClient.McpClient };
-type Opening = {
-  readonly deferred: Deferred.Deferred<McpClient.McpClient, McpClientError.McpClientError>;
-  invalidated: boolean;
-};
 
 const encodeTool = Schema.encodeSync(McpSchema.Tool);
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -273,25 +269,34 @@ const asSent = Effect.fnUntraced(function* (
 
 const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
-  const gatewayScope = yield* Effect.scope;
   const open = new Map<string, Open>();
-  const inFlight = new Map<string, Opening>();
-  let closed = false;
-  const closedError = () =>
-    new McpClientError.McpClientError({ reason: new McpClientError.ClosedError({}) });
+  const opening = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();
+  const withOpeningLock = <A, E, R>(
+    connectionId: string,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R> =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        let entry = opening.get(connectionId);
+        if (entry === undefined) {
+          entry = { semaphore: Semaphore.makeUnsafe(1), users: 0 };
+          opening.set(connectionId, entry);
+        }
+        entry.users++;
+        return entry;
+      }),
+      ({ semaphore }) => semaphore.withPermits(1)(effect),
+      (entry) =>
+        Effect.sync(() => {
+          entry.users--;
+          if (entry.users === 0 && opening.get(connectionId) === entry) {
+            opening.delete(connectionId);
+          }
+        }),
+    );
   yield* Effect.addFinalizer(() =>
-    Effect.suspend(() => {
-      closed = true;
-      for (const active of inFlight.values()) {
-        active.invalidated = true;
-        Deferred.doneUnsafe(active.deferred, Exit.fail(closedError()));
-      }
-      inFlight.clear();
-      const entries = [...open.values()];
-      open.clear();
-      return Effect.forEach(entries, (entry) => Scope.close(entry.scope, Exit.void), {
-        discard: true,
-      });
+    Effect.forEach([...open.values()], (entry) => Scope.close(entry.scope, Exit.void), {
+      discard: true,
     }),
   );
 
@@ -346,78 +351,30 @@ const make = Effect.gen(function* () {
 
   // Untraced: the call's own span covers it, and ends with Kin's error, never the client's.
   const client = Effect.fnUntraced(function* (target: GatewayTarget) {
-    const outcome = yield* Effect.uninterruptible(
+    const held = open.get(target.connectionId);
+    if (held !== undefined) return held.client;
+    return yield* withOpeningLock(
+      target.connectionId,
       Effect.gen(function* () {
-        const held = open.get(target.connectionId);
-        if (held !== undefined) return { _tag: "open" as const, client: held.client };
-        const existing = inFlight.get(target.connectionId);
-        if (existing !== undefined)
-          return { _tag: "opening" as const, deferred: existing.deferred };
-        if (closed) return yield* closedError();
-
-        const entry: Opening = {
-          deferred: Deferred.makeUnsafe<McpClient.McpClient, McpClientError.McpClientError>(),
-          invalidated: false,
-        };
-        inFlight.set(target.connectionId, entry);
-
-        const openTask = Effect.uninterruptibleMask((restore) =>
-          restore(connect(target)).pipe(
-            Effect.matchCauseEffect({
-              onFailure: (cause) =>
-                Effect.sync(() => {
-                  if (inFlight.get(target.connectionId) === entry) {
-                    inFlight.delete(target.connectionId);
-                  }
-                  Deferred.doneUnsafe(entry.deferred, Exit.failCause(cause));
-                }),
-              onSuccess: (created) =>
-                Effect.suspend(() => {
-                  if (inFlight.get(target.connectionId) === entry) {
-                    inFlight.delete(target.connectionId);
-                  }
-                  if (entry.invalidated || closed) {
-                    Deferred.doneUnsafe(entry.deferred, Exit.fail(closedError()));
-                    return Scope.close(created.scope, Exit.void);
-                  }
-                  const previous = open.get(target.connectionId);
-                  open.set(target.connectionId, created);
-                  Deferred.doneUnsafe(entry.deferred, Exit.succeed(created.client));
-                  return previous !== undefined
-                    ? Scope.close(previous.scope, Exit.void)
-                    : Effect.void;
-                }),
-            }),
-          ),
-        ).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              if (inFlight.get(target.connectionId) === entry) {
-                inFlight.delete(target.connectionId);
-              }
-              Deferred.doneUnsafe(entry.deferred, Exit.fail(closedError()));
-            }),
-          ),
-        );
-
-        yield* openTask.pipe(Effect.forkIn(gatewayScope));
-        return { _tag: "opening" as const, deferred: entry.deferred };
+        const again = open.get(target.connectionId);
+        if (again !== undefined) return again.client;
+        const entry = yield* connect(target);
+        open.set(target.connectionId, entry);
+        return entry.client;
       }),
     );
-    if (outcome._tag === "open") return outcome.client;
-    return yield* Deferred.await(outcome.deferred);
   });
 
-  // Non-blocking: drops any open client and marks an in-flight opening to close on arrival.
+  // Behind an opening in flight for the same connection: a session that began with the old credential is dropped too.
   const invalidate = Effect.fn("KinMcpGateway.invalidate")(function* (connectionId: string) {
-    const held = open.get(connectionId);
-    open.delete(connectionId);
-    const active = inFlight.get(connectionId);
-    if (active !== undefined) {
-      active.invalidated = true;
-      inFlight.delete(connectionId);
-      Deferred.doneUnsafe(active.deferred, Exit.fail(closedError()));
-    }
+    const held = yield* withOpeningLock(
+      connectionId,
+      Effect.sync(() => {
+        const entry = open.get(connectionId);
+        open.delete(connectionId);
+        return entry;
+      }),
+    );
     if (held !== undefined) yield* Scope.close(held.scope, Exit.void);
   });
 
