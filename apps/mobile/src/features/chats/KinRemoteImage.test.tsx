@@ -73,7 +73,11 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   }),
 }));
 vi.mock("../../components/ui/Menu", () => ({ Menu: ({ children }: Props) => children }));
-vi.mock("../../components/ui/Dialog", () => ({}));
+vi.mock("../../components/ui/Dialog", () => ({
+  alert: (title: string, message: string, buttons: ReadonlyArray<AlertButton>) => {
+    phone.alerts.push({ title, message, buttons });
+  },
+}));
 vi.mock("../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
 vi.mock("../../lib/composerContextClipboard", () => ({ attachComposerContextClipboard: () => {} }));
 vi.mock("../../lib/clipboardWriteObserver", () => ({ notifyClipboardWriteStart: () => {} }));
