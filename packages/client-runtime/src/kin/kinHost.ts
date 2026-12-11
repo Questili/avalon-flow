@@ -194,11 +194,7 @@ export function resolveKinHost(input: {
         probe: kinOfflineProbe(input.cachedOrgs?.(saved.environmentId) ?? null),
       };
     }
-    const probe = kinLiveProbe(
-      input.probe(saved.environmentId),
-      input.cachedOrgs,
-      saved.environmentId,
-    );
+    const probe = input.probe(saved.environmentId);
     const host: KinHost = {
       _tag: "host",
       environmentId: saved.environmentId,
@@ -246,11 +242,7 @@ export function resolveKinHostAt(input: {
       probe: kinOfflineProbe(input.cachedOrgs?.(candidate.environmentId) ?? null),
     };
   }
-  const probe = kinLiveProbe(
-    input.probe(candidate.environmentId),
-    input.cachedOrgs,
-    candidate.environmentId,
-  );
+  const probe = input.probe(candidate.environmentId);
   if (probe._tag === "notKin") return { _tag: "none" };
   return { _tag: "host", environmentId: candidate.environmentId, connected: true, probe };
 }
@@ -279,17 +271,6 @@ export function kinHostSignedOut(host: KinHost, signedOut: ReadonlyArray<Environ
   if (host._tag === "host") return !host.connected && signedOut.includes(host.environmentId);
   return host._tag === "none" && signedOut.length > 0;
 }
-
-/**
- * A connected host's answer, or its saved directory until the first answer comes: on a cold start
- * the socket connects before `kin.orgs.list` answers, and rows drawn in that gap had no names.
- */
-const kinLiveProbe = (
-  probe: KinProbe,
-  cachedOrgs: ((environmentId: EnvironmentId) => KinOrgsListResult | null) | undefined,
-  environmentId: EnvironmentId,
-): KinProbe =>
-  probe._tag === "pending" ? kinOfflineProbe(cachedOrgs?.(environmentId) ?? null) : probe;
 
 /**
  * An offline host's probe, from the directory saved at its last answer, so its cache still knows

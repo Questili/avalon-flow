@@ -133,9 +133,6 @@ function KinHomeWithWork(props: {
     props.session === null || !places.answered ? null : kinDockPlaces(places.destinations, shell);
   const cachedResult = useAtomValue(kinCachedDockAtom(environmentId));
   const cached = AsyncResult.getOrElse(cachedResult, () => null);
-  // Until the saved or the live dock is known, a home drawn with Chats alone sprouts its tabs a
-  // moment later and the page under them starts over.
-  const dockUnknown = live === null && cachedResult._tag === "Initial";
   const dock = kinDockShown({ live, cached });
   const save = useAtomSet(saveKinDockAtom);
   const liveKey = live?.join(",") ?? null;
@@ -165,7 +162,6 @@ function KinHomeWithWork(props: {
     // The company's word for Clients ("Patients"), as every screen says it.
     ...(kinSectionRenamed(shell) ? [["clients", kinSectionName(shell, "clients")]] : []),
   ]);
-  if (dockUnknown) return <View className="flex-1 bg-screen" />;
   return (
     <KinHomeTabs
       tabs={tabs}

@@ -164,21 +164,6 @@ describe("resolveKinHost", () => {
     });
   });
 
-  it("names from the saved directory once connected, until the host first answers", () => {
-    expect(resolve({ [c]: pending }, { savedHostId: c, cached: { [c]: withIdentity } })).toEqual({
-      _tag: "host",
-      environmentId: c,
-      connected: true,
-      probe: ready,
-    });
-    // The live answer wins as soon as it comes, and nothing saved means still waiting.
-    const live: KinProbe = { _tag: "ready", orgs: { ...withIdentity, orgs: [] } };
-    expect(resolve({ [c]: live }, { savedHostId: c, cached: { [c]: withIdentity } })).toMatchObject(
-      { probe: live },
-    );
-    expect(resolve({ [c]: pending }, { savedHostId: c })).toMatchObject({ probe: pending });
-  });
-
   it.each([
     ["connecting for the first time", { phase: "connecting", error: null }, "connecting"],
     ["reconnecting before any attempt failed", { phase: "reconnecting", error: null }, "offline"],
@@ -429,8 +414,6 @@ describe("resolveKinHostAt", () => {
   it("tells an unpaired route environment from one that isn't Kin", () => {
     expect(at(EnvironmentId.make("gone"), { [a]: ready })).toEqual({ _tag: "unpaired" });
     expect(at(b, { [a]: ready })).toEqual({ _tag: "none" });
-    // Waiting on a live answer, a route host names from its saved directory.
-    expect(at(a, { [a]: pending })).toMatchObject({ environmentId: a, probe: ready });
-    expect(at(b, { [b]: pending })).toMatchObject({ environmentId: b, probe: pending });
+    expect(at(a, { [a]: pending })).toMatchObject({ environmentId: a, probe: pending });
   });
 });
