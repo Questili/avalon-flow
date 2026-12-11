@@ -25,6 +25,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { AtomCommandResult } from "../state/runtime.ts";
 import { KIN_LIST_DEFAULT_FILTER, kinListQuery, kinListSameFilter } from "./kinLists.ts";
 import { kinListBeside, kinListBesideFor, type KinListBeside } from "./kinMoneyLists.ts";
+import { createKinSessionEnds } from "./kinSessionEnd.ts";
 import { KIN_WORK_DEFAULT_FILTER, type KinWorkAssignee } from "./kinWork.ts";
 import {
   KIN_PICKER_COPY,
@@ -417,6 +418,50 @@ describe("createKinWorkList", () => {
     keeper.hide(orphan);
     expect(keeper.take("orphan", () => harness().list, "rhea")).not.toBe(orphan);
     expect(keeper.take("orphan", () => harness().list, null)).not.toBe(orphan);
+  });
+
+  it("evicts kept and active lists on destructive SessionEvictor ends while keeping session_lapsed", async () => {
+    let clock = 0;
+    const sessionEnds = createKinSessionEnds();
+    const envA = EnvironmentId.make("env-a");
+    const envB = EnvironmentId.make("env-b");
+    const keeper = createKinListKeeper<KinWorkList, KinWorkListState>(() => clock, {
+      name: "test-keeper",
+      sessionEnds,
+    });
+
+    const keyA = JSON.stringify([envA, "org-1", "clients"]);
+    const keyB = JSON.stringify([envB, "org-2", "clients"]);
+    const hA = harness();
+    const hB = harness();
+    const entryA = keeper.take(keyA, () => hA.list, "rhea:owner:11:", envA);
+    const entryB = keeper.take(keyB, () => hB.list, "rhea:owner:11:", envB);
+    keeper.show(entryA, () => {});
+    keeper.show(entryB, () => {});
+    hA.list.start();
+    hB.list.start();
+    await hA.answer(page(1, 2, 2, 1));
+    await hB.answer(page(1, 2, 2, 1));
+    keeper.hide(entryA);
+    keeper.hide(entryB);
+
+    // Non-destructive session_lapsed preserves kept lists for the same person's return.
+    await sessionEnds.end(envA, "session_lapsed");
+    expect(keeper.take(keyA, () => harness().list, "rhea:owner:11:", envA)).toBe(entryA);
+
+    // Destructive removal on envA purges envA's kept entry without touching envB.
+    const report = await sessionEnds.end(envA, "removed");
+    expect(report.results.some((r) => r.name === "test-keeper" && r.outcome === "done")).toBe(true);
+    expect(entryA.evicted).toBe(true);
+    expect(keeper.take(keyA, () => harness().list, "rhea:owner:11:", envA)).not.toBe(entryA);
+    expect(keeper.take(keyB, () => harness().list, "rhea:owner:11:", envB)).toBe(entryB);
+
+    // KinScopes change for the same person never reuses the old scope's entry, and showing replaces it.
+    const downgraded = keeper.take(keyB, () => harness().list, "rhea:member:01:", envB);
+    expect(downgraded).not.toBe(entryB);
+    keeper.show(downgraded, () => {});
+    expect(entryB.evicted).toBe(true);
+    keeper.dispose();
   });
 });
 

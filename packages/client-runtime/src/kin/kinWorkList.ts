@@ -42,6 +42,7 @@ import {
 import { kinFailure } from "./kinAnswers.ts";
 import { kinNowMs } from "./kinNow.ts";
 import type { KinLink } from "./kinHost.ts";
+import { kinSessionEnds, type KinSessionEnds } from "./kinSessionEnd.ts";
 import { kinWorkRefOf } from "./kinWorkClients.ts";
 
 export const KIN_WORK_PAGE = 50;
@@ -510,10 +511,28 @@ export function createKinListEntries<Filter extends { readonly text: string }>(o
 const KIN_LIST_KEPT_MS = 5 * 60_000;
 const KIN_LISTS_KEPT = 4;
 
+/** Best-effort environment id extraction for keeper keys that encode `[environmentId, ...]` or `environmentId\0...`. */
+function environmentIdFromKey(key: string): EnvironmentId | null {
+  if (key.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(key);
+      if (Array.isArray(parsed) && typeof parsed[0] === "string" && parsed[0].length > 0) {
+        return parsed[0] as EnvironmentId;
+      }
+    } catch {
+      // Fall through to delimiter check.
+    }
+  }
+  const nul = key.indexOf("\u0000");
+  if (nul > 0) return key.slice(0, nul) as EnvironmentId;
+  return null;
+}
+
 /**
  * Lists kept while their screen is away, so coming back shows what was held: caught up from the
  * stream when recent, else read again with the rows still up, which stay if that read can't be
- * made. One screen holds a list at a time; a few are kept.
+ * made. One screen holds a list at a time; a few are kept. Registered with `SessionEvictor`
+ * (`kinSessionEnds`) so destructive session ends purge kept entries immediately.
  */
 export function createKinListKeeper<
   List extends {
@@ -522,19 +541,67 @@ export function createKinListKeeper<
     readonly refresh: () => void;
   },
   State,
->(now: () => number) {
+>(
+  now: () => number,
+  options?: {
+    readonly name?: string;
+    readonly sessionEnds?: Pick<KinSessionEnds, "register" | "onEnd">;
+  },
+) {
   type Kept = {
     readonly key: string;
-    /** Who it was read for; null until known, and never handed back while null. */
+    readonly environmentId: EnvironmentId | null;
+    /** Who it was read for (including scope/reach); null until known, and never handed back while null. */
     viewer: string | null;
     readonly list: List;
     /** Where the list's changes go: the screen showing it now. */
     readonly sink: { current: (state: State) => void };
     shown: boolean;
+    evicted: boolean;
     at: number;
   };
   const kept = new Map<string, Kept>();
+  const active = new Set<Kept>();
+  const evictEntry = (entry: Kept) => {
+    entry.evicted = true;
+    entry.shown = false;
+    entry.sink.current = () => {};
+    entry.list.dispose();
+    active.delete(entry);
+    if (kept.get(entry.key) === entry) kept.delete(entry.key);
+  };
+  const evict = (environmentId?: EnvironmentId) => {
+    for (const entry of new Set([...kept.values(), ...active])) {
+      if (
+        environmentId === undefined ||
+        entry.environmentId === null ||
+        entry.environmentId === environmentId
+      ) {
+        evictEntry(entry);
+      }
+    }
+  };
+  const evictKey = (key: string) => {
+    const held = kept.get(key);
+    if (held !== undefined) evictEntry(held);
+    for (const entry of active) {
+      if (entry.key === key) evictEntry(entry);
+    }
+  };
+  const sessionEnds = options?.sessionEnds ?? kinSessionEnds;
+  const offEnd = sessionEnds.onEnd(({ orgId, reason }) => {
+    if (reason !== "session_lapsed") evict(orgId);
+  });
+  const unregister = sessionEnds.register({
+    name: options?.name ?? "list-keeper",
+    evict: ({ orgId, reason }) => {
+      if (reason !== "session_lapsed") evict(orgId);
+    },
+  });
   const keepEntry = (entry: Kept) => {
+    if (entry.evicted) return;
+    const replaced = kept.get(entry.key);
+    if (replaced !== undefined && replaced !== entry) evictEntry(replaced);
     kept.delete(entry.key);
     kept.set(entry.key, entry);
     for (const old of kept.values()) {
@@ -548,25 +615,34 @@ export function createKinListKeeper<
       key: string,
       make: (onChange: (state: State) => void) => List,
       viewer: string | null,
+      environmentId: EnvironmentId | null = environmentIdFromKey(key),
     ): Kept => {
       const held = kept.get(key);
-      if (held !== undefined && !held.shown && viewer !== null && held.viewer === viewer)
+      if (
+        held !== undefined &&
+        !held.shown &&
+        !held.evicted &&
+        viewer !== null &&
+        held.viewer === viewer
+      )
         return held;
       const sink = { current: (_state: State) => {} };
       return {
         key,
+        environmentId,
         viewer,
         list: make((state) => sink.current(state)),
         sink,
         shown: false,
+        evicted: false,
         at: now(),
       };
     },
     /** Associates a `null`-viewer entry once identity resolves: reuses a hidden kept entry for `viewer`, else stamps `viewer`. */
     adopt: (entry: Kept, viewer: string): { readonly entry: Kept; readonly resumed: boolean } => {
-      if (entry.viewer !== null) return { entry, resumed: false };
+      if (entry.evicted || entry.viewer !== null) return { entry, resumed: false };
       const held = kept.get(entry.key);
-      if (held !== undefined && !held.shown && held.viewer === viewer)
+      if (held !== undefined && !held.shown && !held.evicted && held.viewer === viewer)
         return { entry: held, resumed: true };
       entry.viewer = viewer;
       if (entry.shown) keepEntry(entry);
@@ -574,8 +650,10 @@ export function createKinListKeeper<
     },
     /** A screen shows it; its changes go to `onChange`. */
     show: (entry: Kept, onChange: (state: State) => void) => {
+      if (entry.evicted) return;
       entry.shown = true;
       entry.sink.current = onChange;
+      active.add(entry);
       if (entry.viewer === null) return;
       keepEntry(entry);
     },
@@ -588,9 +666,20 @@ export function createKinListKeeper<
       entry.shown = false;
       entry.at = now();
       entry.sink.current = () => {};
+      active.delete(entry);
     },
     /** Whether `take` handed back a list held from before, which `resume`s instead of starting. */
-    wasKept: (entry: Kept) => kept.get(entry.key) === entry,
+    wasKept: (entry: Kept) => !entry.evicted && kept.get(entry.key) === entry,
+    /** Purges kept and active entries for `environmentId` (or all environments when omitted). */
+    evict,
+    /** Purges any kept or active entry stored under `key`. */
+    evictKey,
+    /** Unregisters from `SessionEvictor` and clears all kept entries. */
+    dispose: () => {
+      offEnd();
+      unregister();
+      evict();
+    },
   };
 }
 

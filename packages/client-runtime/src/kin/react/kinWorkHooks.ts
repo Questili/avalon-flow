@@ -2,6 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
+  KinAccessMeResult,
   KinOrgId,
   KinOwnerTimeZone,
   KinPartyPage,
@@ -21,6 +22,8 @@ import { useEffect, useState } from "react";
 
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
+import { kinViewerReachKey } from "../kinJoin.ts";
+import { kinSessionEnds, type KinSessionEnds } from "../kinSessionEnd.ts";
 import { kinSectionNamed, kinSectionOn } from "../kinShell.ts";
 import { kinHostLink, type KinRouteHost } from "../kinHost.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
@@ -102,12 +105,36 @@ const noProfilesAtom: Atom.Atom<AsyncResult.AsyncResult<KinPeopleProfilesResult,
 const noInvitesAtom: Atom.Atom<AsyncResult.AsyncResult<KinPeopleListInvitesResult, unknown>> =
   Atom.make(AsyncResult.initial());
 
-/** Who is signed in to this host, by person id; null until the host says. */
+/**
+ * Viewer identity + KinScopes reach token (`personId:access:places:leads`). Changes whenever the
+ * signed-in person changes OR their access level, places, or led projects are revoked/changed.
+ */
+export function kinViewerScopeKey(me: KinAccessMeResult | null): string | null {
+  if (me === null) return null;
+  return `${me.personId}:${kinViewerReachKey(me)}`;
+}
+
+/** Who is signed in to this host and their current KinScopes reach; null until the host says. */
 export function useKinViewer<R, ER>(
   runtime: KinHookApp<R, ER>["runtime"],
   environmentId: EnvironmentId,
 ): string | null {
-  return useAtomValue(kinAccessMeAtom(runtime, environmentId))?.personId ?? null;
+  return kinViewerScopeKey(useAtomValue(kinAccessMeAtom(runtime, environmentId)));
+}
+
+/** Current destructive-session-end epoch for `environmentId` (`SessionEvictor` / `kinSessionEnds`). */
+export function useKinSessionEpoch(
+  environmentId: EnvironmentId,
+  sessionEnds: Pick<KinSessionEnds, "namespaceOf" | "onEnd"> = kinSessionEnds,
+): string {
+  const [, setEpoch] = useState(() => sessionEnds.namespaceOf(environmentId).sessionId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to SessionEvictor onEnd listener so destructive session ends re-render this hook
+  useEffect(() => {
+    return sessionEnds.onEnd(({ orgId }) => {
+      if (orgId === environmentId) setEpoch(sessionEnds.namespaceOf(environmentId).sessionId);
+    });
+  }, [environmentId, sessionEnds]);
+  return sessionEnds.namespaceOf(environmentId).sessionId;
 }
 
 export const kinSchedule = (run: () => void, ms: number) => {
@@ -124,10 +151,12 @@ export type KinPagedKeeper<Filter extends { readonly text: string }, Row> = Retu
   typeof createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>
 >;
 
-export const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
-  Filter,
-  Row
-> => createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>(Date.now);
+export const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(
+  options?: Parameters<
+    typeof createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>
+  >[1],
+): KinPagedKeeper<Filter, Row> =>
+  createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>(Date.now, options);
 
 const noTeamProfilesAtom = Atom.make(null);
 
@@ -148,9 +177,11 @@ const noChoicesAtom: Atom.Atom<
 export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUses) {
   const { kinClient, registry, kinHostConnected } = app;
   const { useKinHostAt, catalogValueAtom } = uses;
-  const clientLists = kinPagedKeeper<KinClientsFilter, KinPartyRow>();
-  const projectLists = kinPagedKeeper<KinProjectsFilter, KinProjectRow>();
-  const workHistoryLists = kinPagedKeeper<typeof NO_WORDS, KinWorkHistoryItem>();
+  const clientLists = kinPagedKeeper<KinClientsFilter, KinPartyRow>({ name: "client-lists" });
+  const projectLists = kinPagedKeeper<KinProjectsFilter, KinProjectRow>({ name: "project-lists" });
+  const workHistoryLists = kinPagedKeeper<typeof NO_WORDS, KinWorkHistoryItem>({
+    name: "work-history-lists",
+  });
   const kinWorkLiveAtom = ({ environmentId, orgId }: KinScreenTarget) =>
     kinClient.workLive({ environmentId, input: { orgId } });
 
@@ -348,14 +379,18 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     keep?: {
       readonly keeper: KinPagedKeeper<Filter, Row>;
       readonly key: string;
-      /** The signed-in person (`useKinViewer`): another's kept list is never shown. */
+      /** The signed-in person and KinScopes reach (`useKinViewer`): another's or a revoked scope's kept list is never shown. */
       readonly viewer: string | null;
+      readonly environmentId?: EnvironmentId;
     },
     /** False until the viewer may read this list: nothing is asked of the host before then. */
     active = true,
   ) {
     const [slot, setSlot] = useState(() => {
-      const kept = keep === undefined ? null : keep.keeper.take(keep.key, make, keep.viewer);
+      const kept =
+        keep === undefined
+          ? null
+          : keep.keeper.take(keep.key, make, keep.viewer, keep.environmentId);
       return {
         kept,
         resumed: kept !== null && keep !== undefined && keep.keeper.wasKept(kept),
@@ -372,11 +407,39 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     const list = kept?.list ?? fallbackList!;
     const keeper = keep?.keeper ?? null;
     const viewer = keep?.viewer ?? null;
-    if (keeper !== null && kept !== null && kept.viewer === null && viewer !== null) {
-      const adopted = keeper.adopt(kept, viewer);
-      if (adopted.entry !== kept) {
-        setState(adopted.entry.list.getState());
-        setSlot({ kept: adopted.entry, resumed: adopted.resumed });
+    const environmentId = keep?.environmentId;
+    // Subscribe to destructive session ends when an environmentId is known so a mounted list wipes immediately.
+    const [, setSessionEpoch] = useState(() =>
+      environmentId === undefined ? "" : kinSessionEnds.namespaceOf(environmentId).sessionId,
+    );
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears a mounted kept list when SessionEvictor ends this host's session
+    useEffect(() => {
+      if (environmentId === undefined) return;
+      return kinSessionEnds.onEnd(({ orgId }) => {
+        if (orgId === environmentId) {
+          setSessionEpoch(kinSessionEnds.namespaceOf(environmentId).sessionId);
+        }
+      });
+    }, [environmentId]);
+    if (keeper !== null && kept !== null && keep !== undefined) {
+      if (!active && (kept.list.getState().seq !== null || keeper.wasKept(kept))) {
+        keeper.evictKey(kept.key);
+        const fresh = keeper.take(keep.key, make, viewer, environmentId);
+        setState(kinPagedListInitial<Filter, Row>(initial));
+        setSlot({ kept: fresh, resumed: false });
+      } else if (kept.evicted || (kept.viewer !== null && viewer !== kept.viewer)) {
+        // Session evicted, viewer switched, or KinScopes reach changed: drop cached rows immediately.
+        keeper.evictKey(kept.key);
+        const fresh = keeper.take(keep.key, make, viewer, environmentId);
+        const freshResumed = keeper.wasKept(fresh);
+        setState(freshResumed ? fresh.list.getState() : kinPagedListInitial<Filter, Row>(initial));
+        setSlot({ kept: fresh, resumed: freshResumed });
+      } else if (kept.viewer === null && viewer !== null) {
+        const adopted = keeper.adopt(kept, viewer);
+        if (adopted.entry !== kept) {
+          setState(adopted.entry.list.getState());
+          setSlot({ kept: adopted.entry, resumed: adopted.resumed });
+        }
       }
     }
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list's reads from the host when it shows (or catches a kept one up), and abandons what is in flight when it leaves
@@ -430,6 +493,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
         keeper: clientLists,
         key: JSON.stringify([environmentId, orgId, initial, elsewhere.prospectsElsewhere === true]),
         viewer: useKinViewer(app.runtime, environmentId),
+        environmentId,
       },
     );
   }
@@ -467,6 +531,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
         keeper: projectLists,
         key: JSON.stringify([environmentId, orgId, view, party?.key ?? null]),
         viewer: useKinViewer(app.runtime, environmentId),
+        environmentId,
       },
       active,
     );
@@ -501,6 +566,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
         keeper: workHistoryLists,
         key: JSON.stringify([environmentId, orgId, key]),
         viewer: useKinViewer(app.runtime, environmentId),
+        environmentId,
       },
     );
   }

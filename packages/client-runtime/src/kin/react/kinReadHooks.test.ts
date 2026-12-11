@@ -161,6 +161,7 @@ import { makeKinClient } from "../kinClient.ts";
 import { KIN_LIST_DEFAULT_FILTER } from "../kinLists.ts";
 import { noteKinDirectoryOrgs } from "../kinRefresh.ts";
 import { makeKinScreenReads } from "../kinScreenReads.ts";
+import { kinSessionEnds } from "../kinSessionEnd.ts";
 import { createKinPagedList } from "../kinWorkList.ts";
 import { makeKinBillsHooks } from "./kinBillsHooks.ts";
 import { makeKinDocsHooks } from "./kinDocsHooks.ts";
@@ -217,16 +218,21 @@ function mountHook<Props, Result>(
         activeInstance = prev;
         inst.rendering = false;
       }
-      // Flush pending effects in declaration order.
-      for (const slot of inst.effects) {
-        if (slot.pending !== undefined) {
-          const fn = slot.pending;
-          slot.pending = undefined;
-          slot.cleanup?.();
-          slot.cleanup = undefined;
-          const cleanup = fn();
-          slot.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+      // Flush pending effects in declaration order without synchronous re-entrant renders.
+      inst.rendering = true;
+      try {
+        for (const slot of inst.effects) {
+          if (slot.pending !== undefined) {
+            const fn = slot.pending;
+            slot.pending = undefined;
+            slot.cleanup?.();
+            slot.cleanup = undefined;
+            const cleanup = fn();
+            slot.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+          }
         }
+      } finally {
+        inst.rendering = false;
       }
       if (inst.dirty && inst.mounted) {
         inst.render();
@@ -266,6 +272,12 @@ const createHarness = Effect.fn("KinReadHooksTest.createHarness")(function* (ans
           personId: KinPersonId.make("person-rhea"),
           access: "owner",
         });
+      }
+      if (
+        (tag === "kin.work.subscribe" || tag === "kin.refreshes.subscribe") &&
+        answers[tag] === undefined
+      ) {
+        return Stream.never;
       }
       calls.push({ tag, input });
       return answers[tag]?.(input) ?? Effect.never;
@@ -343,9 +355,11 @@ const createHarness = Effect.fn("KinReadHooksTest.createHarness")(function* (ans
     kinWorkLiveAtom: workHooks.kinWorkLiveAtom,
     kinWorkChoicesAtom: workHooks.kinWorkChoicesAtom,
   });
+  const setViewerMe = (me: KinAccessMeResult | null) => {
+    registry.set(viewerAtom, me);
+  };
   const setViewer = (personId: string | null) => {
-    registry.set(
-      viewerAtom,
+    setViewerMe(
       personId === null
         ? null
         : ({
@@ -354,7 +368,17 @@ const createHarness = Effect.fn("KinReadHooksTest.createHarness")(function* (ans
           } as unknown as KinAccessMeResult),
     );
   };
-  return { calls, registry, kinClient, workHooks, docsHooks, billsHooks, moneyHooks, setViewer };
+  return {
+    calls,
+    registry,
+    kinClient,
+    workHooks,
+    docsHooks,
+    billsHooks,
+    moneyHooks,
+    setViewer,
+    setViewerMe,
+  };
 });
 
 const makeRecord = (n: number, key = `INV-${n}`): KinRecord => ({
@@ -739,7 +763,7 @@ describe("query-atom-backed Dates, Calendar, and WorkFiles hooks", () => {
   );
 
   it.live(
-    "gates useKinCalendar on `on`, caches across remounts, revalidates after 30s, and passes fresh: true on retry",
+    "gates useKinCalendar on `on`, reads live on every mount (never kept), and passes fresh: true on retry",
     () =>
       Effect.gen(function* () {
         vi.useFakeTimers({ now: Date.parse("2026-11-11T08:00:00.000Z") });
@@ -764,7 +788,7 @@ describe("query-atom-backed Dates, Calendar, and WorkFiles hooks", () => {
         expect(h.calls).toHaveLength(0);
         off.unmount();
 
-        // on === true loads and caches.
+        // on === true reads live from the host.
         const first = mountHook(
           h.registry,
           () => h.moneyHooks.useKinCalendar(target, windowA, true),
@@ -782,30 +806,18 @@ describe("query-atom-backed Dates, Calendar, and WorkFiles hooks", () => {
         expect((h.calls[1]?.input as { fresh?: boolean } | undefined)?.fresh).toBe(true);
         first.unmount();
 
-        // Remount within 30s serves cached result with zero new RPCs.
-        vi.advanceTimersByTime(10_000);
+        // Remount immediately does NOT serve a cached copy: calendar is read live, never kept.
         const second = mountHook(
           h.registry,
           () => h.moneyHooks.useKinCalendar(target, windowA, true),
           undefined,
         );
-        expect(second.current.state._tag).toBe("ready");
-        expect(h.calls).toHaveLength(2);
-        second.unmount();
-
-        // Remount after 31s revalidates in background without fresh: true.
-        vi.advanceTimersByTime(31_000);
-        const third = mountHook(
-          h.registry,
-          () => h.moneyHooks.useKinCalendar(target, windowA, true),
-          undefined,
-        );
-        expect(third.current.state._tag).toBe("ready");
-        vi.advanceTimersByTime(0);
+        expect(second.current.state._tag).toBe("loading");
         yield* flush;
+        expect(second.current.state).toMatchObject({ _tag: "ready", calendar: calendarResult });
         expect(h.calls).toHaveLength(3);
         expect((h.calls[2]?.input as { fresh?: boolean } | undefined)?.fresh).toBeUndefined();
-        third.unmount();
+        second.unmount();
       }),
   );
 
@@ -873,6 +885,241 @@ describe("query-atom-backed Dates, Calendar, and WorkFiles hooks", () => {
         yield* flush;
         expect(h.calls).toHaveLength(3);
         third.unmount();
+      }),
+  );
+
+  it.live(
+    "evicts kept lists and cached queries on destructive SessionEvictor ends while preserving session_lapsed",
+    () =>
+      Effect.gen(function* () {
+        const listId = KinListId.make("invoices");
+        const record = makeRecord(1);
+        const file = {
+          attachmentId: "att-1",
+          name: "receipt.pdf",
+          mimeType: "application/pdf",
+          sentAt: "2026-11-11T08:00:00.000Z",
+        } as KinWorkFile;
+        const dateRow = {
+          record,
+          listName: "Invoices",
+          stateLabel: "Open",
+          kind: "due",
+          label: "Due",
+          at: "2026-11-15T00:00:00.000Z",
+          allDay: true,
+        } as KinDateRow;
+        let removed = false;
+        const h = yield* createHarness({
+          "kin.work.list": () =>
+            Effect.succeed({
+              records: removed ? [] : [record],
+              total: removed ? 0 : 1,
+              nextCursor: null,
+              seq: 1,
+              asOf: "2026-11-11T08:00:00.000Z",
+            } satisfies KinWorkListResult),
+          "kin.work.dates": () =>
+            Effect.succeed({ rows: removed ? [] : [dateRow], nextCursor: null }),
+          "kin.work.files": () =>
+            Effect.succeed({ files: removed ? [] : [file], nextCursor: null }),
+        });
+        h.setViewer("person-rhea");
+
+        const listFirst = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinListEntries(target, listId, KIN_LIST_DEFAULT_FILTER, 1),
+          undefined,
+        );
+        const datesFirst = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinDates(target, windowA, true, 1),
+          undefined,
+        );
+        const filesFirst = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinWorkFiles(target, ""),
+          undefined,
+        );
+        const readCalls = () =>
+          h.calls.filter(
+            (c) =>
+              c.tag === "kin.work.list" || c.tag === "kin.work.dates" || c.tag === "kin.work.files",
+          );
+        yield* flush;
+        expect(listFirst.current.state.records).toHaveLength(1);
+        expect(datesFirst.current.state._tag).toBe("ready");
+        expect(filesFirst.current.state._tag).toBe("ready");
+        expect(readCalls().map((c) => c.tag)).toEqual([
+          "kin.work.list",
+          "kin.work.dates",
+          "kin.work.files",
+        ]);
+        listFirst.unmount();
+        datesFirst.unmount();
+        filesFirst.unmount();
+
+        // session_lapsed keeps cached state for the same person's return.
+        yield* Effect.promise(() => kinSessionEnds.end(env, "session_lapsed"));
+        const listLapsed = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinListEntries(target, listId, KIN_LIST_DEFAULT_FILTER, 1),
+          undefined,
+        );
+        const datesLapsed = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinDates(target, windowA, true, 1),
+          undefined,
+        );
+        const filesLapsed = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinWorkFiles(target, ""),
+          undefined,
+        );
+        expect(listLapsed.current.state.records).toHaveLength(1);
+        expect(datesLapsed.current.state._tag).toBe("ready");
+        expect(filesLapsed.current.state._tag).toBe("ready");
+        expect(readCalls()).toHaveLength(3);
+        listLapsed.unmount();
+        datesLapsed.unmount();
+        filesLapsed.unmount();
+
+        // Destructive SessionEvictor removal purges all kept lists and invalidates query atoms.
+        removed = true;
+        yield* Effect.promise(() => kinSessionEnds.end(env, "removed"));
+        const listAfter = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinListEntries(target, listId, KIN_LIST_DEFAULT_FILTER, 1),
+          undefined,
+        );
+        const datesAfter = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinDates(target, windowA, true, 1),
+          undefined,
+        );
+        const filesAfter = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinWorkFiles(target, ""),
+          undefined,
+        );
+        expect(listAfter.current.state.loading).toBe(true);
+        expect(listAfter.current.state.records).toEqual([]);
+        expect(
+          datesAfter.current.state._tag === "ready" ? datesAfter.current.state.rows : [],
+        ).toEqual([]);
+        expect(
+          filesAfter.current.state._tag === "ready" ? filesAfter.current.state.files : [],
+        ).toEqual([]);
+        yield* flush;
+        expect(readCalls()).toHaveLength(6);
+        listAfter.unmount();
+        datesAfter.unmount();
+        filesAfter.unmount();
+      }),
+  );
+
+  it.live(
+    "evicts kept lists and invalidates query atoms when KinScopes reach is revoked for the same viewer",
+    () =>
+      Effect.gen(function* () {
+        const listId = KinListId.make("invoices");
+        const record = makeRecord(1);
+        const dateRow = {
+          record,
+          listName: "Invoices",
+          stateLabel: "Open",
+          kind: "due",
+          label: "Due",
+          at: "2026-11-15T00:00:00.000Z",
+          allDay: true,
+        } as KinDateRow;
+        const file = {
+          attachmentId: "att-1",
+          name: "secret.pdf",
+          mimeType: "application/pdf",
+          sentAt: "2026-11-11T08:00:00.000Z",
+        } as KinWorkFile;
+        let revoked = false;
+        const h = yield* createHarness({
+          "kin.work.list": () =>
+            Effect.succeed({
+              records: revoked ? [] : [record],
+              total: revoked ? 0 : 1,
+              nextCursor: null,
+              seq: 1,
+              asOf: "2026-11-11T08:00:00.000Z",
+            } satisfies KinWorkListResult),
+          "kin.work.dates": () =>
+            Effect.succeed({ rows: revoked ? [] : [dateRow], nextCursor: null }),
+          "kin.work.files": () =>
+            Effect.succeed({ files: revoked ? [] : [file], nextCursor: null }),
+        });
+        h.setViewerMe({
+          personId: KinPersonId.make("person-rhea"),
+          access: "co_owner",
+          places: { money: true, clients: true },
+          leads: [],
+        } as unknown as KinAccessMeResult);
+
+        const listMount = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinListEntries(target, listId, KIN_LIST_DEFAULT_FILTER, 1),
+          undefined,
+        );
+        const datesMount = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinDates(target, windowA, true, 1),
+          undefined,
+        );
+        const filesMount = mountHook(
+          h.registry,
+          () => h.moneyHooks.useKinWorkFiles(target, ""),
+          undefined,
+        );
+        const readCalls = () =>
+          h.calls.filter(
+            (c) =>
+              c.tag === "kin.work.list" || c.tag === "kin.work.dates" || c.tag === "kin.work.files",
+          );
+        yield* flush;
+        expect(listMount.current.state.records).toHaveLength(1);
+        expect(datesMount.current.state._tag).toBe("ready");
+        expect(filesMount.current.state._tag).toBe("ready");
+        expect(readCalls()).toHaveLength(3);
+
+        // Revoke Money place & downgrade access for the SAME personId while mounted.
+        revoked = true;
+        h.setViewerMe({
+          personId: KinPersonId.make("person-rhea"),
+          access: "member",
+          places: { money: false, clients: true },
+          leads: [],
+        } as unknown as KinAccessMeResult);
+
+        // Mounted views drop revoked cached rows immediately and re-query under the new scope.
+        expect(listMount.current.state.loading).toBe(true);
+        expect(listMount.current.state.records).toEqual([]);
+        expect(
+          datesMount.current.state._tag === "ready" ? datesMount.current.state.rows : [],
+        ).toEqual([]);
+        expect(
+          filesMount.current.state._tag === "ready" ? filesMount.current.state.files : [],
+        ).toEqual([]);
+        yield* flush;
+        expect(listMount.current.state.records).toEqual([]);
+        expect(readCalls().filter((c) => c.tag === "kin.work.list").length).toBeGreaterThanOrEqual(
+          2,
+        );
+        expect(readCalls().filter((c) => c.tag === "kin.work.dates").length).toBeGreaterThanOrEqual(
+          2,
+        );
+        expect(readCalls().filter((c) => c.tag === "kin.work.files").length).toBeGreaterThanOrEqual(
+          2,
+        );
+
+        listMount.unmount();
+        datesMount.unmount();
+        filesMount.unmount();
       }),
   );
 });

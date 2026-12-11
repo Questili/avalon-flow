@@ -60,7 +60,9 @@ export type KinBillTap = "keep" | "drop" | "addAnyway" | "dismiss" | "readAgain"
 /** Bills added in bulk on one app's client: the batches, one batch's bills, its taps, and adding. */
 export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsUses) {
   const { kinClient, registry, useAtomCommand, kinHostConnected, newId } = app;
-  const billBatchesLists = kinPagedKeeper<typeof ALL_BATCHES, KinBillBatchSummary>();
+  const billBatchesLists = kinPagedKeeper<typeof ALL_BATCHES, KinBillBatchSummary>({
+    name: "bill-batches-lists",
+  });
   const batchesAtom = ({ environmentId, orgId }: KinScreenTarget) =>
     kinClient.bills({ environmentId, input: { orgId } });
   const refreshBatches = (target: KinScreenTarget) => registry.refresh(batchesAtom(target));
@@ -96,6 +98,7 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
         keeper: billBatchesLists,
         key: JSON.stringify([environmentId, orgId]),
         viewer: useKinViewer(app.runtime, environmentId),
+        environmentId,
       },
       allowed,
     );

@@ -11,7 +11,6 @@ import type {
   KinListId,
   KinListTotals,
   KinListsResult,
-  KinMineCalendarResult,
   KinMoney,
   KinMoneySummary,
   KinRecord,
@@ -20,7 +19,6 @@ import type {
   KinWorkFilesResult,
   KinWorkListInput,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, type M } from "gt-i18n";
@@ -30,9 +28,8 @@ import type { KinBillSenderAction } from "../kinBillSenders.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
 import type { KinClient } from "../kinClient.ts";
 import { kinRatesOf, type KinRates } from "../kinCurrency.ts";
-import type { KinCalendarState } from "../kinCalendar.ts";
+import { kinCalendarHeld, kinCalendarState, type KinCalendarHeld } from "../kinCalendar.ts";
 import type { KinDatesRead, KinDatesWindow } from "../kinDates.ts";
-import { kinHostLacksCall } from "../kinHost.ts";
 import { KIN_INVOICES, kinIssueNotice, kinReceiptNotice } from "../kinInvoices.ts";
 import {
   KIN_LIST_DEFAULT_FILTER,
@@ -56,9 +53,10 @@ import {
   kinPagedListInitial,
   type KinPagedListState,
 } from "../kinWorkList.ts";
+import { kinSessionEnds } from "../kinSessionEnd.ts";
 import type { KinHookApp, KinUseMoneyLive, KinUseOpenChat } from "./kinHookApp.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
-import { useKinViewer } from "./kinWorkHooks.ts";
+import { useKinSessionEpoch, useKinViewer } from "./kinWorkHooks.ts";
 
 const ALL_ENTRIES = { ...KIN_LIST_DEFAULT_FILTER, show: "all" as const };
 
@@ -101,23 +99,25 @@ const noDatesAtom: Atom.Atom<
   >
 > = Atom.make(AsyncResult.initial());
 
-const noCalendarAtom: Atom.Atom<AsyncResult.AsyncResult<KinMineCalendarResult, unknown>> =
-  Atom.make(AsyncResult.initial());
-
 const noWorkFilesAtom: Atom.Atom<AsyncResult.AsyncResult<KinWorkFilesResult, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
 
 let nextAnonymousViewerKey = 0;
 
-/** Viewer-scoped query key: a resolved personId is shared across remounts; null gets an isolated per-mount key. */
+/**
+ * Session- and KinScopes-scoped query key: a resolved viewer+reach token is shared across remounts
+ * within the same session epoch; null gets an isolated per-mount key. Any destructive session end
+ * (`SessionEvictor`) or KinScopes reach change advances the key immediately.
+ */
 function useKinViewerQueryKey<R, ER>(
   runtime: KinHookApp<R, ER>["runtime"],
   environmentId: EnvironmentId,
 ): string {
+  const epoch = useKinSessionEpoch(environmentId);
   const viewer = useKinViewer(runtime, environmentId);
   const [anonKey] = useState(() => `null:${++nextAnonymousViewerKey}`);
-  return viewer === null ? anonKey : `person:${viewer}`;
+  return viewer === null ? `epoch:${epoch}:${anonKey}` : `epoch:${epoch}:person:${viewer}`;
 }
 
 type KinListTotalsHeld = {
@@ -174,8 +174,24 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     uses;
   const listEntriesKeeper = createKinListKeeper<KinListEntriesController, KinListEntriesSnapshot>(
     Date.now,
+    { name: "money-list-entries" },
   );
   const lastDatesSeq = new Map<string, number>();
+  const clearDatesSeqFor = (environmentId: EnvironmentId) => {
+    const prefix = `${environmentId}:`;
+    for (const key of lastDatesSeq.keys()) {
+      if (key.startsWith(prefix)) lastDatesSeq.delete(key);
+    }
+  };
+  kinSessionEnds.onEnd(({ orgId, reason }) => {
+    if (reason !== "session_lapsed") clearDatesSeqFor(orgId);
+  });
+  kinSessionEnds.register({
+    name: "money-dates-seq",
+    evict: ({ orgId, reason }) => {
+      if (reason !== "session_lapsed") clearDatesSeqFor(orgId);
+    },
+  });
   /**
    * Keep or decline money an agent suggested, with the same Keep and Not needed a suggested task
    * has. The host refuses anyone below a co-owner; `allowed` hides the taps where it would.
@@ -329,7 +345,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
       };
     };
     const [slot, setSlot] = useState(() => {
-      const kept = listEntriesKeeper.take(key, make, viewer);
+      const kept = listEntriesKeeper.take(key, make, viewer, environmentId);
       return { kept, resumed: listEntriesKeeper.wasKept(kept) };
     });
     const [snapshot, setSnapshot] = useState<KinListEntriesSnapshot>(() =>
@@ -337,10 +353,21 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
         ? slot.kept.list.getSnapshot()
         : { state: kinPagedListInitial(initial), totals: null, beside: null },
     );
+    useKinSessionEpoch(environmentId);
     const kept = slot.kept;
     const resumed = slot.resumed;
     const entries = kept.list;
-    if (kept.viewer === null && viewer !== null) {
+    if (kept.evicted || (kept.viewer !== null && viewer !== kept.viewer)) {
+      listEntriesKeeper.evictKey(kept.key);
+      const fresh = listEntriesKeeper.take(key, make, viewer, environmentId);
+      const freshResumed = listEntriesKeeper.wasKept(fresh);
+      setSnapshot(
+        freshResumed
+          ? fresh.list.getSnapshot()
+          : { state: kinPagedListInitial(initial), totals: null, beside: null },
+      );
+      setSlot({ kept: fresh, resumed: freshResumed });
+    } else if (kept.viewer === null && viewer !== null) {
       const adopted = listEntriesKeeper.adopt(kept, viewer);
       if (adopted.entry !== kept) {
         setSnapshot(adopted.entry.list.getSnapshot());
@@ -496,73 +523,39 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
   /**
    * The viewer's calendar events in a window, apart from Dates so Work's changes never read every
    * calendar again. `on` is this device's switch, null until known; off or unknown, nothing is asked.
+   * Calendar data is read live from the host and never kept in a client cache.
    */
   function useKinCalendar(
     { environmentId, orgId }: KinScreenTarget,
     window: KinDatesWindow | null,
     on: boolean | null,
   ) {
-    const viewerKey = useKinViewerQueryKey(runtime, environmentId);
-    const scope = `${environmentId}:${orgId}:${viewerKey}`;
+    const [held, setHeld] = useState<KinCalendarHeld | null>(null);
+    const [retried, setRetried] = useState({ window: "", count: 0 });
+    const scope = `${environmentId}:${orgId}`;
     const from = on === true ? (window?.from ?? null) : null;
     const to = on === true ? (window?.to ?? null) : null;
-    const target =
-      from === null || to === null
-        ? null
-        : {
-            environmentId,
-            input: { orgId, from, to, viewer: viewerKey },
-          };
-    const calendarAtom = target === null ? null : kinClient.myCalendarQuery(target);
-    const result = useAtomValue(calendarAtom ?? noCalendarAtom);
-    const [lastReady, setLastReady] = useState<{
-      readonly scope: string;
-      readonly calendar: KinMineCalendarResult;
-    } | null>(null);
-    if (
-      AsyncResult.isSuccess(result) &&
-      (lastReady?.scope !== scope || lastReady.calendar !== result.value)
-    ) {
-      setLastReady({ scope, calendar: result.value });
-    } else if (
-      AsyncResult.isFailure(result) &&
-      Cause.isCause(result.cause) &&
-      kinHostLacksCall(result.cause) &&
-      lastReady !== null
-    ) {
-      setLastReady(null);
-    }
-    let state: KinCalendarState;
-    if (on === false) {
-      state = { _tag: "off" };
-    } else if (calendarAtom === null) {
-      state = { _tag: "loading" };
-    } else if (AsyncResult.isSuccess(result)) {
-      state = { _tag: "ready", calendar: result.value, refreshing: result.waiting };
-    } else if (AsyncResult.isFailure(result)) {
-      if (Cause.isCause(result.cause) && kinHostLacksCall(result.cause)) {
-        state = { _tag: "unavailable" };
-      } else if (result.waiting && Option.isSome(result.previousSuccess)) {
-        state = {
-          _tag: "ready",
-          calendar: result.previousSuccess.value.value,
-          refreshing: true,
-        };
-      } else {
-        state = { _tag: "failed" };
-      }
-    } else if (lastReady !== null && lastReady.scope === scope) {
-      state = { _tag: "ready", calendar: lastReady.calendar, refreshing: true };
-    } else {
-      state = { _tag: "loading" };
-    }
+    const asked = `${scope}:${from}:${to}`;
+    // Try again skips the host's short-lived copy for this window only.
+    const fresh = retried.window === asked;
+    const request = from === null ? null : `${asked}:${fresh ? retried.count : 0}`;
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the window's events from the host's calendars, again when the window changes or Try again is pressed
+    useEffect(() => {
+      if (from === null || to === null || request === null) return;
+      let current = true;
+      void runKinCommand(registry, kinClient.myCalendar, {
+        environmentId,
+        input: { orgId, from, to, ...(fresh ? { fresh: true } : {}) },
+      }).then((result) => {
+        if (current) setHeld(kinCalendarHeld(scope, request, result));
+      });
+      return () => {
+        current = false;
+      };
+    }, [environmentId, orgId, from, to, fresh, scope, request]);
     return {
-      state,
-      retry: () => {
-        if (target === null || calendarAtom === null) return;
-        kinClient.markMyCalendarFresh(target);
-        registry.refresh(calendarAtom);
-      },
+      state: kinCalendarState({ on, held, scope, request }),
+      retry: () => setRetried((before) => ({ window: asked, count: before.count + 1 })),
     };
   }
 

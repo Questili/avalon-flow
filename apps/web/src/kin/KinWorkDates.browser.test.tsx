@@ -8,13 +8,20 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock(import("./kinClient"), async (importOriginal) => {
+  const { commandRun } = await import("../../test/commandRun");
   const real = await importOriginal();
+  const Cause = await import("effect/Cause");
   const Effect = await import("effect/Effect");
-  const { Atom } = await import("effect/reactivity");
+  const { AsyncResult, Atom } = await import("effect/reactivity");
   const allowed = Atom.make(true);
-  const freshKeys = new Set<string>();
-  const calendarKey = (input: Record<string, unknown>) =>
-    JSON.stringify([input.orgId, input.from, input.to, input.viewer]);
+  const command = (label: string, run: (input: Record<string, unknown>) => unknown) => ({
+    label,
+    permissionAtom: () => allowed,
+    run: commandRun(
+      async (_registry: never, { input }: { readonly input: Record<string, unknown> }) =>
+        run(input),
+    ),
+  });
   const workDatesAtomFamily = Atom.family(() =>
     Atom.make(() =>
       Effect.succeed({
@@ -54,41 +61,6 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       }),
     ),
   );
-  const myCalendarAtomFamily = Atom.family((serialized: string) => {
-    const input = JSON.parse(serialized) as Record<string, unknown>;
-    return Atom.make(() => {
-      const fresh = freshKeys.delete(calendarKey(input));
-      const { viewer: _viewer, ...rpcInput } = input;
-      host.calendarAsked.push({ ...rpcInput, ...(fresh ? { fresh: true } : {}) });
-      return host.calendarFails
-        ? Effect.die(new Error("socket closed"))
-        : Effect.succeed({
-            sources: [
-              {
-                connectionId: "conn-google-rhea",
-                service: "google",
-                account: "rhea@tidewater.example",
-                company: false,
-                status: "ok",
-              },
-            ],
-            events: [
-              {
-                connectionId: "conn-google-rhea",
-                id: "evt-1",
-                title: "Tidewater Freight review",
-                start: "2026-11-27",
-                end: "2026-11-28",
-                allDay: true,
-                zone: null,
-                link: "https://calendar.google.com/calendar/event?eid=abc123",
-                repeats: false,
-              },
-            ],
-            more: false,
-          });
-    });
-  });
   return {
     ...real,
     kinClient: {
@@ -96,11 +68,36 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       workDates: { ...real.kinClient.workDates, permissionAtom: () => allowed },
       workDatesQuery: ({ input }: { readonly input: Record<string, unknown> }) =>
         workDatesAtomFamily(JSON.stringify(input)),
-      myCalendarQuery: ({ input }: { readonly input: Record<string, unknown> }) =>
-        myCalendarAtomFamily(JSON.stringify(input)),
-      markMyCalendarFresh: ({ input }: { readonly input: Record<string, unknown> }) => {
-        freshKeys.add(calendarKey(input));
-      },
+      myCalendar: command("test:calendar", (input) => {
+        host.calendarAsked.push(input);
+        return host.calendarFails
+          ? AsyncResult.failure(Cause.die(new Error("socket closed")))
+          : AsyncResult.success({
+              sources: [
+                {
+                  connectionId: "conn-google-rhea",
+                  service: "google",
+                  account: "rhea@tidewater.example",
+                  company: false,
+                  status: "ok",
+                },
+              ],
+              events: [
+                {
+                  connectionId: "conn-google-rhea",
+                  id: "evt-1",
+                  title: "Tidewater Freight review",
+                  start: "2026-11-27",
+                  end: "2026-11-28",
+                  allDay: true,
+                  zone: null,
+                  link: "https://calendar.google.com/calendar/event?eid=abc123",
+                  repeats: false,
+                },
+              ],
+              more: false,
+            });
+      }),
     } as never,
   };
 });

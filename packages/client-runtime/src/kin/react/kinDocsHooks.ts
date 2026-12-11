@@ -50,7 +50,9 @@ const NO_WORDS = { text: "" };
 export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUses) {
   const { kinClient, kinReads, registry, useAtomCommand, kinHostConnected } = app;
   const { useKinOpenChat, useKinPagedList, files } = uses;
-  const docHistoryLists = kinPagedKeeper<typeof NO_WORDS, KinDocVersion>();
+  const docHistoryLists = kinPagedKeeper<typeof NO_WORDS, KinDocVersion>({
+    name: "doc-history-lists",
+  });
 
   /** Files' change key for this company, which moves whenever a doc this viewer sees changes. */
   const useFilesRev = ({ environmentId, orgId }: KinScreenTarget) =>
@@ -181,6 +183,7 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
         keeper: docHistoryLists,
         key: JSON.stringify([environmentId, orgId, key]),
         viewer: useKinViewer(app.runtime, environmentId),
+        environmentId,
       },
     );
   }

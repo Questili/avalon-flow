@@ -69,7 +69,6 @@ import {
   type KinDealPageInput,
   type KinDealStagesInput,
   type KinImportRunsInput,
-  type KinMineCalendarInput,
   type KinWorkFilesInput,
   type KinWorkGetInput,
   type KinWorkSubscribeInput,
@@ -504,19 +503,6 @@ export function makeKinClient<R, ER>(
     label: "kin:my-calendar:read",
     tag: "kin.connections.mineCalendar",
   });
-  const readMyCalendar = kinGuardedRead(myCalendarRead);
-  const myCalendarFreshKeys = new Set<string>();
-  const myCalendarFreshKey = (target: {
-    readonly environmentId: EnvironmentId;
-    readonly input: Omit<KinMineCalendarInput, "fresh"> & { readonly viewer: string };
-  }) =>
-    JSON.stringify([
-      target.environmentId,
-      target.input.orgId,
-      target.input.from,
-      target.input.to,
-      target.input.viewer,
-    ]);
   const companyProfileRead = createKinRpcCommand(runtime, {
     label: "kin:company:read",
     tag: "kin.work.companyProfile",
@@ -2376,7 +2362,7 @@ export function makeKinClient<R, ER>(
     }),
     /** One page of everything dated in a window; the Dates view decides when. */
     workDates: workDatesRead,
-    /** Dated rows for a window, paged up to the cap and cached per viewer for 5 minutes with 30s SWR. */
+    /** Dated rows for a window, paged up to the cap and cached per viewer/session for 5 minutes with 30s SWR. */
     workDatesQuery: createKinQueryAtomFamily(runtime, {
       label: "kin:work:dates",
       execute: Effect.fn("KinClient.workDates")(function* (
@@ -2398,30 +2384,10 @@ export function makeKinClient<R, ER>(
       }),
       idleTtlMs: KIN_QUERY_IDLE_TTL_MS,
       staleTimeMs: 30_000,
+      refreshTrigger: kinWorkRefreshOn("any", kinRefreshOn("people")),
     }),
-    /** The viewer's calendar events in a window, beside Dates. */
+    /** The viewer's calendar events in a window, beside Dates. Read live, never kept. */
     myCalendar: myCalendarRead,
-    /** Cached calendar events for a window per viewer (5-minute idle TTL, 30s SWR). */
-    myCalendarQuery: createKinQueryAtomFamily(runtime, {
-      label: "kin:my-calendar",
-      execute: Effect.fn("KinClient.myCalendar")(function* (
-        input: Omit<KinMineCalendarInput, "fresh"> & { readonly viewer: string },
-      ) {
-        const environmentId = yield* currentEnvironmentId;
-        const fresh = myCalendarFreshKeys.delete(myCalendarFreshKey({ environmentId, input }));
-        const { viewer: _viewer, ...rpcInput } = input;
-        return yield* readMyCalendar({ ...rpcInput, ...(fresh ? { fresh: true } : {}) });
-      }),
-      idleTtlMs: KIN_QUERY_IDLE_TTL_MS,
-      staleTimeMs: 30_000,
-    }),
-    /** Marks the next read of this calendar window to pass `fresh: true` to bypass host cache. */
-    markMyCalendarFresh: (target: {
-      readonly environmentId: EnvironmentId;
-      readonly input: Omit<KinMineCalendarInput, "fresh"> & { readonly viewer: string };
-    }) => {
-      myCalendarFreshKeys.add(myCalendarFreshKey(target));
-    },
     workListUpdate: createKinRpcCommand(runtime, {
       label: "kin:work:list:update",
       tag: "kin.work.updateList",
@@ -2459,7 +2425,7 @@ export function makeKinClient<R, ER>(
     }),
     /** One page of the files in the owner's chats, for keeping one on an entry. */
     workFiles: workFilesRead,
-    /** Cached chat files matching a search per viewer (5-minute idle TTL, 30s SWR). */
+    /** Cached chat files matching a search per viewer/session (5-minute idle TTL, 30s SWR). */
     workFilesQuery: createKinQueryAtomFamily(runtime, {
       label: "kin:work:files",
       execute: Effect.fn("KinClient.workFiles")(function* (
@@ -2470,6 +2436,7 @@ export function makeKinClient<R, ER>(
       }),
       idleTtlMs: KIN_QUERY_IDLE_TTL_MS,
       staleTimeMs: 30_000,
+      refreshTrigger: kinWorkRefreshOn("any", kinRefreshOn("people")),
     }),
     /** Its `permissionAtom` says whether this session may read company details at all. */
     companyRead: companyProfileRead,
