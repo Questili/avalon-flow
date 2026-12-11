@@ -243,7 +243,7 @@ import { useKinReconnect } from "./state/useKinReconnect";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
 import { useKinPauseNow, useKinStopLine } from "./state/useKinStop";
-import { kinChatStateWhilePaused } from "./state/kinPausedPresence";
+import { kinChatStateWhilePaused, kinPausedLineAgent } from "./state/kinPausedPresence";
 import { kinChatFeedShown } from "./state/kinChatEnded";
 import { KinPausedLine } from "./components/KinPausedLine";
 import { kinMemberNames, type KinMentionCandidate } from "@t3tools/client-runtime/kin/kinGroups";
@@ -420,26 +420,14 @@ function KinLiveChat(props: {
   const state = kinChatStateWhilePaused(streamedState, pauseNow);
   // A chat with one paused agent says its messages wait, with Resume where allowed; a company
   // stop has its own line.
-  const directAgent =
-    summary?.kind === "direct"
-      ? summary.members.find(
-          (member) => member.leftAt === null && member.principal._tag === "agent",
-        )
-      : undefined;
-  const pausedAgentId =
-    directAgent?.principal._tag === "agent" ? directAgent.principal.agentId : null;
+  const pausedAgent = kinPausedLineAgent({ summary, pause: pauseNow, name: screen.agentName });
   const pausedLine =
-    environmentId === null ||
-    summary === undefined ||
-    pausedAgentId === null ||
-    pauseNow === null ||
-    pauseNow.orgPaused ||
-    !pauseNow.pausedAgents.has(pausedAgentId) ? null : (
+    environmentId === null || summary === undefined || pausedAgent === null ? null : (
       <KinPausedLine
         environmentId={environmentId}
         orgId={summary.orgId}
-        agentId={pausedAgentId}
-        name={screen.agentName ?? ""}
+        agentId={pausedAgent.agentId}
+        name={pausedAgent.name}
       />
     );
   const group = screen.isGroup;

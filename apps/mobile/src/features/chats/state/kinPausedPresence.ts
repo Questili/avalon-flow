@@ -1,5 +1,5 @@
 import type { KinChatScreenState } from "@t3tools/client-runtime/kin/kinChatFeed";
-import type { KinPresence } from "@t3tools/contracts";
+import type { KinAgentId, KinChatSummary, KinPresence } from "@t3tools/contracts";
 
 /** What is stopped right now: the company switch, what it couldn't stop, and agents paused alone. */
 export interface KinPauseNow {
@@ -37,4 +37,23 @@ export function kinChatStateWhilePaused(
   return presence === state.chat.value.presence
     ? state
     : { ...state, chat: { ...state.chat, value: { ...state.chat.value, presence } } };
+}
+
+/**
+ * Which agent a direct chat's paused line names, or null for none: a group, a company stop (it
+ * has its own line), an agent that isn't paused, or one whose name isn't known yet.
+ */
+export function kinPausedLineAgent(input: {
+  readonly summary: Pick<KinChatSummary, "kind" | "members"> | undefined;
+  readonly pause: KinPauseNow | null;
+  readonly name: string | null;
+}): { readonly agentId: KinAgentId; readonly name: string } | null {
+  const { summary, pause, name } = input;
+  if (summary?.kind !== "direct" || pause === null || pause.orgPaused || name === null) return null;
+  const agent = summary.members.find(
+    (member) => member.leftAt === null && member.principal._tag === "agent",
+  );
+  if (agent?.principal._tag !== "agent" || !pause.pausedAgents.has(agent.principal.agentId))
+    return null;
+  return { agentId: agent.principal.agentId, name };
 }
