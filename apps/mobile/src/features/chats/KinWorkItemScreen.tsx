@@ -145,7 +145,7 @@ import { KinListEntryBody } from "./KinListEntry";
 import { kinListsOf, useKinLists } from "./state/useKinMoney";
 import { KinMakeDocumentStep } from "./KinInvoice";
 import type { KinMakeStep } from "./kinMakeStep";
-import { kinTaskPageTyped } from "./kinTaskPageTyped";
+import { kinTaskPageFields, kinTaskPageTyped } from "./kinTaskPageTyped";
 import {
   KIN_URGENT_SYMBOL,
   KinWorkFieldBox,
@@ -329,14 +329,11 @@ function KinWorkItemBody(props: ItemTarget) {
   // Leaving with a title, brief or step typed and not saved asks first, as the app's forms do.
   // Native Back and the iOS swipe stay: the stack holds them while this guard is on.
   const leaveUnasked = useKinAskBeforeDiscard(
-    kinTaskPageTyped(changed.edit, stepDraft, {
-      // "Add a step" is drawn only where this reader may still change the task's steps.
-      stepShown:
-        canChange &&
-        state._tag === "ready" &&
-        state.item.list === undefined &&
-        state.item.can?.edit === true,
-    }),
+    kinTaskPageTyped(
+      changed.edit,
+      stepDraft,
+      kinTaskPageFields(state._tag === "ready" ? state.item : null, canChange),
+    ),
   );
   const canDiscuss = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
   const chatsLive = useKinTaskChatsLive(environmentId);
