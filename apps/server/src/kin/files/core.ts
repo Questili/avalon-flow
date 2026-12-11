@@ -4240,16 +4240,20 @@ export function build(
       revision: string,
       createdName = name,
       ownersOnly = false,
+      kept = ownersOnly,
     ): {
       readonly id: string;
       readonly name: string;
       readonly revision: string;
       readonly message?: string;
       readonly keptToOwners?: true;
+      /** The saved file is kept from some who open its folder: name it nowhere they read. */
+      readonly ownersReach?: true;
     } => ({
       id,
       name,
       revision,
+      ...(ownersOnly || kept ? { ownersReach: true as const } : {}),
       ...(ownersOnly
         ? {
             keptToOwners: true as const,
@@ -4269,6 +4273,10 @@ export function build(
               }
             : {}),
     });
+    const keptFrom = (chain: ReadonlyArray<Row>) => {
+      const reach = reachOf(chain);
+      return reach.owners || reach.money === true || reach.private !== undefined;
+    };
     const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
       const [entry] = yield* sql<{
         id: string;
@@ -4292,6 +4300,7 @@ export function build(
         entry.revision,
         entry.createdName ?? undefined,
         ownersOnly,
+        keptFrom(visible),
       );
     });
     const already = yield* replay(actor);
@@ -4352,7 +4361,14 @@ export function build(
                 linkable: true,
               });
               yield* runGuarded(draft.steps, recheck);
-              return saved(place.row.fileId, place.name, contents);
+              return saved(
+                place.row.fileId,
+                place.name,
+                contents,
+                place.name,
+                false,
+                keptFrom(place.chain),
+              );
             }
             const made = yield* planNew(
               draft,
@@ -4366,7 +4382,14 @@ export function build(
               true,
             );
             yield* runGuarded(draft.steps, recheck);
-            return saved(made.fileId, made.name, contents, made.name, place.ownersOnly);
+            return saved(
+              made.fileId,
+              made.name,
+              contents,
+              made.name,
+              place.ownersOnly,
+              keptFrom([...place.chain, draft.rows.get(made.fileId)!]),
+            );
           }),
         ),
       remove,
