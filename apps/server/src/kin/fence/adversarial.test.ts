@@ -7,6 +7,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { KinWakeupId, type KinEvent } from "@t3tools/contracts";
 import { classifyMarkdownImageSource } from "@t3tools/shared/markdownLinks";
 import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -1235,17 +1236,28 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
       assert.lengthOf(ctx.delegations, 1);
       const childThreadId = ctx.delegations[0]!.childThreadId;
 
-      const plan = yield* ctx.kinSessions.plan({
-        threadId: childThreadId,
-        driver: "acpRegistry",
-        path: CURRENT_PATH,
-      });
+      const planOn = (driver: string) =>
+        ctx.kinSessions.plan({ threadId: childThreadId, driver, path: CURRENT_PATH }).pipe(
+          Effect.provideService(HostProcess.Environment, {
+            ...process.env,
+            KIN_AGENT_FENCE: "on",
+          }),
+        );
+      const plan = yield* planOn("acpRegistry");
       assert.strictEqual(plan?.seat, "delegated");
+      // The runner knows only its own sign-in lists, never a T3 driver name.
       assert.deepStrictEqual(plan?.fence, {
         thread: childThreadId,
         run: childThreadId,
-        provider: "acpRegistry",
+        provider: "none",
       });
+      assert.strictEqual((yield* planOn("claudeAgent"))?.fence?.provider, "claude");
+      const off = yield* ctx.kinSessions
+        .plan({ threadId: childThreadId, driver: "acpRegistry", path: CURRENT_PATH })
+        .pipe(
+          Effect.provideService(HostProcess.Environment, { ...process.env, KIN_AGENT_FENCE: "" }),
+        );
+      assert.isUndefined(off?.fence);
     }),
   );
 

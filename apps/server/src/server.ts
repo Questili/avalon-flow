@@ -919,7 +919,6 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
-  Layer.provideMerge(Kin.safeGit),
   Layer.provide(NetService.layer),
 );
 
@@ -1417,5 +1416,7 @@ export const runServer = Layer.launch(
   // For the layers above whose spawner requirement is not met by one of them.
   layerMakeServer.pipe(
     Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(layerSpawner))),
+    // Outermost, so every memoized Git runner (VcsProcess, GitVcsDriver) is built with it.
+    Layer.provide(Kin.safeGit),
   ),
 );

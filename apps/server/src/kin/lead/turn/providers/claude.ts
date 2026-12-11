@@ -33,10 +33,12 @@ import * as SessionContext from "../sessionContext.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
 import { shellOutsideRead } from "../shellOutsideRead.ts";
-import { KinSessionFence } from "../../../fence/scope.ts";
+import { isKinUnfencedLaunch, KinUnfencedLaunch, launchInFence } from "../../../fence/scope.ts";
 import type { KinProvider } from "./provider.ts";
 
 const DRIVER = "claudeAgent";
+/** The entries ClaudeAdapterV2 runs through node instead of its agent scope. */
+const CLAUDE_SCRIPT_ENTRY = /\.(?:[cm]?js|tsx?|jsx)$/;
 
 /** Claude Code's built-ins by what they do (`claude-agent-sdk`). */
 const capabilities = {
@@ -479,6 +481,7 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
 /** Kin wouldn't open the session: its own words, not the SDK's generic failure. */
 class ClaudeKinSessionRefused extends ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError {
   override get message() {
+    if (isKinUnfencedLaunch(this.cause)) return this.cause.message;
     return Predicate.isTagged(this.cause, "KinEndedThread")
       ? ENDED_THREAD_MESSAGE
       : GITHUB_GUARD_UNAVAILABLE_MESSAGE;
@@ -589,22 +592,36 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
                     ...(ttl === "5m" || ttl === "1h" ? { ttl } : {}),
                   },
                 };
+          // The adapter scopes only a native binary; a script entry or the SDK's own would run unfenced.
+          const binary = options.pathToClaudeCodeExecutable;
+          if (
+            plan.fence !== undefined &&
+            (binary === undefined || CLAUDE_SCRIPT_ENTRY.test(binary))
+          )
+            return yield* new ClaudeKinSessionRefused({
+              method: "open",
+              cause: new KinUnfencedLaunch({
+                reason: "Claude Code isn't set up as an installed program the fence can start.",
+              }),
+            });
           const open = (options: Options) => {
             const makePromptMapper = cachedOpeningPrompt(block, options.resume);
-            return runner
-              .open({
+            return launchInFence(
+              plan.fence,
+              runner.open({
                 ...input,
                 options,
                 ...(makePromptMapper === undefined ? {} : { makePromptMapper }),
-              })
-              .pipe(
-                // The fence's sign-in list knows this CLI as `claude`.
-                Effect.provideService(
-                  KinSessionFence,
-                  plan.fence && { ...plan.fence, provider: "claude" },
-                ),
-                Effect.map((query) => ({ query, options })),
-              );
+              }),
+              (query) => query.close.pipe(Effect.ignore),
+            ).pipe(
+              Effect.mapError((cause) =>
+                isKinUnfencedLaunch(cause)
+                  ? new ClaudeKinSessionRefused({ method: "open", cause })
+                  : cause,
+              ),
+              Effect.map((query) => ({ query, options })),
+            );
           };
           // Opened again for the same turn, a copy resumes the session it made, so the turn goes as
           // it would to the owner chat's warm session; it is never re-sent as a fresh briefing.

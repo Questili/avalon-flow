@@ -1,6 +1,6 @@
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
-import { type OrchestrationV2Subagent, ThreadId } from "@t3tools/contracts";
+import { KIN_TASK_BRIEF_MAX, type OrchestrationV2Subagent, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -33,10 +33,8 @@ const titleOf = (task: OrchestrationV2Subagent) =>
     120,
   );
 
-/** Bounded so a long brief can't swell every chat read that carries the card. */
-const BRIEF_LIMIT = 2_000;
 const briefOf = (task: OrchestrationV2Subagent) =>
-  capText(task.prompt.replaceAll("\0", ""), BRIEF_LIMIT);
+  capText(task.prompt.replaceAll("\0", ""), KIN_TASK_BRIEF_MAX);
 
 /**
  * A task an agent hands to T3 (`delegate_task`) gets a card in the chat its reply lands in

@@ -1,4 +1,5 @@
 import type { AgentFenceRequest } from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import {
@@ -58,6 +59,8 @@ import { TOOL_DISCOVERY_NOTE, withCatalog } from "../toolCatalog.ts";
 import { instructionVersion, renderInstructions } from "../instructions.ts";
 import { instructionPlacement, type InstructionPlacement } from "./providers/provider.ts";
 import { KinAgentSessionPolicy, workOfId } from "../sessionPolicy.ts";
+import { agentFenceProvider } from "../../fence/scope.ts";
+import { agentFenceSwitchedOn } from "../../fence/switch.ts";
 import { isLeadTool } from "../SharedTools.ts";
 import { isT3Tool } from "../t3Calls.ts";
 
@@ -95,8 +98,9 @@ export interface KinSessionPlan {
   readonly instructions: KinInstructions | undefined;
   readonly shell: KinShell | undefined;
   /**
-   * The agent fence a delegated task's process starts in: another user and its own folder, once
-   * the owner switches the fence on (`fence/scope.ts`). `provider` is the session's driver.
+   * The agent fence a delegated task's process must start in (another user and its own folder),
+   * set only once the owner switches the fence on. A provider that can't launch inside it refuses
+   * the session instead (`fence/scope.ts`).
    */
   readonly fence?: AgentFenceRequest | undefined;
   readonly recordRefusal?:
@@ -577,7 +581,9 @@ export class KinSessions extends Context.Service<
             abilities: "shellAndFiles",
             instructions: undefined,
             shell: yield* shellOf(policy.value, thread, input.path),
-            fence: { thread, run: thread, provider: input.driver },
+            fence: agentFenceSwitchedOn(yield* HostProcess.Environment)
+              ? { thread, run: thread, provider: agentFenceProvider(input.driver) }
+              : undefined,
             refusal: policy.value.refusal(thread),
             webSearch: policy.value.refusal(thread),
             webRead: (host) => policy.value.webSearch(thread, host),

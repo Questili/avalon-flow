@@ -10,10 +10,16 @@ export interface AgentFenceInternetPolicy {
   readonly trusted: ReadonlyArray<string>;
 }
 
+/** The sign-in a fenced run may carry; the runner refuses any other (`ops/kin/agent/providers.ts`). */
+export type AgentFenceProviderId = "claude" | "codex" | "none";
+
+export const isAgentFenceProviderId = (value: unknown): value is AgentFenceProviderId =>
+  value === "claude" || value === "codex" || value === "none";
+
 export interface AgentFenceRequest {
   readonly thread: string;
   readonly run: string;
-  readonly provider: string;
+  readonly provider: AgentFenceProviderId;
   readonly internet?: AgentFenceInternetPolicy | undefined;
 }
 

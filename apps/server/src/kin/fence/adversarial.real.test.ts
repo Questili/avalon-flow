@@ -21,7 +21,7 @@ import * as Layer from "effect/Layer";
 import * as ServerConfig from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { AgentFence, make as makeAgentFence } from "./AgentFence.ts";
-import { fencedScope, KinSessionFence } from "./scope.ts";
+import { agentFenceProvider, fencedScope, launchInFence } from "./scope.ts";
 
 const RUNNER_SOCKET = process.env.KIN_FENCE_TEST_SOCKET ?? "/run/kin-agent/runner.sock";
 const VERSION_PATH = process.env.KIN_FENCE_TEST_VERSION ?? "/etc/kin-agent/version";
@@ -329,20 +329,17 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
           const thread = `delegated-real12-${NodeCrypto.randomBytes(4).toString("hex")}`;
           // The server's scope with the owner's switch on, given the fence a delegated plan carries.
           const scope = fencedScope(AgentScope.defaultValue(), fence, true);
-          const launch = yield* scope
-            .wrap({
+          // As an ACP session's plan names it: the runner refuses T3's driver names.
+          const launch = yield* launchInFence(
+            { thread, run: thread, provider: agentFenceProvider("acpRegistry") },
+            scope.wrap({
               command: "/bin/sh",
               args: ["-c", 'echo "UID=$(id -u)"; echo "PWD=$(pwd)"'],
               name: "acp",
               threadId: thread,
-            })
-            .pipe(
-              Effect.provideService(KinSessionFence, {
-                thread,
-                run: thread,
-                provider: "acpRegistry",
-              }),
-            );
+            }),
+            () => Effect.void,
+          );
 
           const out = spawnWrapped(launch.command, launch.args);
           assert.strictEqual(out.status, 0, out.stderr);

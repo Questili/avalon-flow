@@ -5,9 +5,11 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Exit from "effect/Exit";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
+import * as Scope from "effect/Scope";
 import * as AcpErrors from "effect-acp/errors";
 import type { AcpRequestHandler } from "effect-acp/protocol";
 import type * as AcpSchema from "effect-acp/compat";
@@ -22,7 +24,7 @@ import {
   KinSessions,
   OTHER_SERVER_REFUSAL,
 } from "../session.ts";
-import { KinSessionFence } from "../../../fence/scope.ts";
+import { type KinUnfencedLaunch, launchInFence } from "../../../fence/scope.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
 import type { KinProvider } from "./provider.ts";
 
@@ -521,6 +523,12 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                       ),
                     );
             if (plan === undefined) return yield* make(input);
+            const unfenced = Effect.fn("KinAcp.unfenced")(function* (cause: KinUnfencedLaunch) {
+              yield* plan.recordRefusal?.("session/new", cause.message) ?? Effect.void;
+              return yield* AcpErrors.AcpRequestError.invalidRequest(cause.message, {
+                method: "session/new",
+              });
+            });
             // Any seat on a driver that keeps the user's own servers, rules and skills runs without them.
             const seat = { ...companyServers(input), isolatedProfile: true };
             if (plan.seat === "dream")
@@ -530,7 +538,7 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                 (why) => plan.recordRefusal?.("session/new", why) ?? Effect.void,
               );
             const confined = plan.seat === "confined";
-            const runtime = yield* make({
+            const opened = make({
               ...seat,
               ...(isAntigravity && plan.instructions !== undefined
                 ? { sessionSystemPromptAppend: plan.instructions.text }
@@ -553,7 +561,15 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                     terminal: false,
                   }
                 : input.clientCapabilities,
-            }).pipe(Effect.provideService(KinSessionFence, plan.fence));
+            });
+            // Its own scope, so a launch that went around the fence (a cgroup-contained or shell
+            // launch skips the agent scope) is stopped before it is refused.
+            const launched = yield* Scope.fork(yield* Scope.Scope);
+            const runtime = yield* launchInFence(
+              plan.fence,
+              opened.pipe(Effect.provideService(Scope.Scope, launched)),
+              () => Scope.close(launched, Exit.void),
+            ).pipe(Effect.catchTags({ KinUnfencedLaunch: unfenced }));
             return shaped(runtime, plan, isAntigravity, input.runtimePolicy.cwd ?? cwd);
           });
       };

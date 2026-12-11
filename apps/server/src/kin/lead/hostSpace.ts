@@ -11,10 +11,16 @@ import { ServerConfig } from "../../config.ts";
 /** Where the agent fence keeps its runs; each thread works only in `work/<its folder>`. */
 const FENCE_ROOT = "/var/lib/kin-agent";
 
+/** Where the agent fence's runner is installed. */
+const RUNNER_ROOT = "/opt/kin-agent";
+/** The person's sign-ins and settings in their home folder, which no company clone may land in. */
+const HOME_SECRETS = [".ssh", ".claude", ".codex", ".config"];
+
 /**
  * Whether a folder a company turn names (a clone's destination) lies in Avalon Flow's own space:
- * the server's data and state, either app's home folder, or the fence's root outside the
- * caller's own work folder. Links are followed as far as the folder exists. Undecidable answers yes.
+ * the server's data and state, either app's home folder, the fence's root outside the caller's own
+ * work folder, the runner's install, or the person's sign-ins. Links are followed as far as the
+ * folder exists, and names compare without case where the disk ignores it. Undecidable answers yes.
  */
 export const inHostSpace = Effect.fn("KinHostSpace.inHostSpace")(
   function* (caller: string | undefined, folder: unknown) {
@@ -38,21 +44,36 @@ export const inHostSpace = Effect.fn("KinHostSpace.inHostSpace")(
       }
       return target;
     });
+    const environment = yield* HostProcess.Environment;
     const roots = [
       config?.stateDir,
       config?.baseDir,
       path.join(home, ".t3"),
       path.join(home, ".kin"),
+      environment.KIN_HOME?.trim() || undefined,
+      environment.T3CODE_HOME?.trim() || undefined,
       FENCE_ROOT,
-    ].filter((root) => root !== undefined);
-    const own =
+      RUNNER_ROOT,
+      ...HOME_SECRETS.map((name) => path.join(home, name)),
+    ].flatMap((root) => (root === undefined ? [] : [path.resolve(expandHomePath(root, home))]));
+    const ownFolder =
       caller === undefined
         ? undefined
         : path.join(FENCE_ROOT, "work", agentFenceFolderId(caller, "t"));
-    const within = (target: string, root: string) =>
-      target === root || target.startsWith(root.endsWith(path.sep) ? root : `${root}${path.sep}`);
+    const own = ownFolder === undefined ? [] : [ownFolder, yield* real(ownFolder)];
+    // macOS and Windows disks ignore case by default: `~/.T3` is `~/.t3`.
+    const platform = yield* HostProcess.Platform;
+    const fold = (folder: string) =>
+      platform === "darwin" || platform === "win32" ? folder.toLowerCase() : folder;
+    const within = (target: string, root: string) => {
+      const [inside, outer] = [fold(target), fold(root)];
+      return (
+        inside === outer ||
+        inside.startsWith(outer.endsWith(path.sep) ? outer : `${outer}${path.sep}`)
+      );
+    };
     for (const target of new Set([asked, yield* real(asked)])) {
-      if (own !== undefined && within(target, own)) continue;
+      if (own.some((folder) => within(target, folder))) continue;
       for (const root of roots)
         if (within(target, root) || within(target, yield* real(root))) return true;
     }

@@ -1550,7 +1550,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         for (const name of limits?.off ?? []) {
           Object.assign(env, gitConfigEnv(env, `hook.${name}.enabled`, "false", hostPlatform));
         }
-        Object.assign(env, yield* safeGit.env(commandInput, env, hostPlatform, executeRaw));
+        Object.assign(env, yield* safeGit.driverEnv(commandInput, env, hostPlatform, executeRaw));
         // On the command line, which every Git reads and which wins over all other configuration.
         const spawnArgs =
           limits === undefined
