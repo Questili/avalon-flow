@@ -207,6 +207,21 @@ card, and typing "yes" in the chat doesn't count:
 - recording money received for a receipt that has no payment yet;
 - changing the company details.
 
+### Outside pictures, video, audio and link icons
+
+Outside pictures, video, audio and link icons in chat messages never load straight from the
+outside website to your browser or phone. Your team's Avalon Flow server fetches them for you from
+public `https://` addresses (never private or local network addresses), checks that the file
+actually is a picture, video or audio clip, and sends it to your app from your own server.
+
+When an agent writes an outside address in a turn after reading outside content (or when its
+source can't be verified as a person's own words), Avalon Flow does not fetch it on its own. You
+see a button — **Load picture**, **Load video** or **Load audio** — and the server fetches it only
+when you tap. That tap loads it only for you, not for anyone else in the chat.
+
+Outside chat messages — in Files and Docs or in coding threads — outside pictures, video and audio
+are shown as plain links and are never loaded inline, and links keep a plain link icon.
+
 ## Messaging a teammate or an agent
 
 Anyone can message anyone else on the team: **New → Message someone**, or **Message** on their

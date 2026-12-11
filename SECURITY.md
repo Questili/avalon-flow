@@ -91,13 +91,19 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   it can reach these addresses.
 - `access-control-allow-origin: *` on the environment API. Auth is a bearer
   header, so the wildcard grants nothing a caller without a token lacks.
-- Rendered Markdown loads remote images and media from the host its author
-  names, so that host learns the reader's network address and when the content
-  was shown. A page in a preview tab can likewise start a download, as it can
-  in a browser. It is a finding when the request carries a credential or names
-  the environment it was rendered in, when it is made where the product says
-  none is made, or when the app does for the content what the content could
-  not do from where it runs (see 7 and 8).
+- Web and mobile clients never fetch remote images, video, audio, or site icons
+  directly from outside hosts. Chat messages load outside media through the
+  server proxy `GET /api/kin/outside-media/*` using session-bound HMAC tokens,
+  egress guards (public HTTPS on port 443 with DNS/IP private-network refusal
+  and own-host blocking), magic-byte sniffing, sandbox CSP headers
+  (`default-src 'none'; sandbox`), and per-viewer tap gating for agent-composed
+  addresses after outside reads; non-chat screens (such as Docs and coding
+  threads) render outside media as links and never fetch it inline. A page in a
+  preview tab can still start a download, as it can in a browser. It is a
+  finding when a client fetches outside media directly from a remote host, when
+  a request carries a credential or names the environment it was rendered in,
+  when it is made where the product says none is made, or when the app does for
+  the content what the content could not do from where it runs (see 7 and 8).
 - A full-access agent can do whatever the user can. Prompt injection that stays
   within the agent's mode is the provider's concern; one that lets it act above
   that mode is in scope (see 3).
@@ -137,6 +143,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - MCP: [`auth/McpOAuth.ts`](apps/server/src/auth/McpOAuth.ts), [`mcp/McpToolAccess.ts`](apps/server/src/mcp/McpToolAccess.ts), [`mcp/threadAccess.ts`](apps/server/src/mcp/threadAccess.ts), [`mcp/linkOrigin.ts`](apps/server/src/mcp/linkOrigin.ts)
 - Guest links: [`guest/GuestShareService.ts`](apps/server/src/guest/GuestShareService.ts)
 - Files and assets: [`workspace/WorkspaceFileSystem.ts`](apps/server/src/workspace/WorkspaceFileSystem.ts), [`assets/AssetAccess.ts`](apps/server/src/assets/AssetAccess.ts)
+- Outside media proxy and egress: [`kin/media/http.ts`](apps/server/src/kin/media/http.ts), [`kin/media/KinOutsideMedia.ts`](apps/server/src/kin/media/KinOutsideMedia.ts), [`kin/media/messageMedia.ts`](apps/server/src/kin/media/messageMedia.ts), [`kin/media/tokens.ts`](apps/server/src/kin/media/tokens.ts), [`kin/connections/EgressGuard.ts`](apps/server/src/kin/connections/EgressGuard.ts)
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
   enforces Avalon Flow's built-in restrictions when Avalon Flow is enabled. An installed policy can add restrictions.
 - T3 Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)
