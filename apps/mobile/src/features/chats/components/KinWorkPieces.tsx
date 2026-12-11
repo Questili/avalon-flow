@@ -280,8 +280,8 @@ export function KinWorkPrivateMark(props: { readonly label?: string }) {
 const TICK_LABEL = { done: KIN_WORK_COPY.done, reopen: KIN_WORK_COPY.reopen } as const;
 
 function kinTick(onAct: (action: KinWorkAction) => void, tick: keyof typeof TICK_LABEL) {
-  if (tick === "done") kinHaptics.success();
-  else kinHaptics.selection();
+  // The change is sent without waiting for its answer, so a tick never buzzes success.
+  kinHaptics.selection();
   onAct({ type: "state", state: tick === "done" ? "done" : "open" });
 }
 
@@ -1086,13 +1086,7 @@ export function KinFoldSection(props: {
         accessibilityRole="button"
         accessibilityLabel={[props.title, props.summary].filter((part) => part !== null).join(". ")}
         {...(onOpen === undefined ? { accessibilityState: { expanded: open } } : {})}
-        onPress={
-          onOpen ??
-          (() => {
-            kinHaptics.selection();
-            setOpen(!open);
-          })
-        }
+        onPress={onOpen ?? (() => setOpen(!open))}
         className="bg-grouped-card"
       >
         <ListRowLayout

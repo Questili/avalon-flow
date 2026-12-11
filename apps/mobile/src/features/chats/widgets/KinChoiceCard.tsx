@@ -1347,11 +1347,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 disabled={files === "uploading"}
                 opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
                 onTap={(button) => {
-                  if (button.id === wordsOnTap?.button.id) {
-                    kinHaptics.selection();
-                    setWordsOpen((open) => !open);
-                    return;
-                  }
+                  if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
                   if (button.main) kinHaptics.confirm();
                   else kinHaptics.selection();
                   void tapAsk(blocks, button);
@@ -1365,10 +1361,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                     onChange={(value) =>
                       setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
                     }
-                    onCancel={() => {
-                      kinHaptics.selection();
-                      setWordsOpen(false);
-                    }}
+                    onCancel={() => setWordsOpen(false)}
                     onSend={() => {
                       kinHaptics.confirm();
                       void tapAsk(blocks, wordsOnTap.button);
@@ -1384,10 +1377,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                     fullWidth
                     loading={dismissing}
                     disabled={pending !== null && !dismissing}
-                    onPress={() => {
-                      kinHaptics.selection();
-                      void dismiss();
-                    }}
+                    onPress={() => void dismiss()}
                   />
                 ) : null}
               </KinAskButtons>
@@ -1433,10 +1423,9 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 size="compact"
                 fullWidth
                 disabled={switching}
-                onPress={() => {
-                  kinHaptics.selection();
-                  setEditing(kinSendEditHeld(heldKey) ?? kinSendEditStart(choice, ack));
-                }}
+                onPress={() =>
+                  setEditing(kinSendEditHeld(heldKey) ?? kinSendEditStart(choice, ack))
+                }
               />
             ) : null}
             {dismissible ? (
@@ -1448,10 +1437,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 fullWidth
                 loading={dismissing}
                 disabled={(pending !== null && !dismissing) || switching}
-                onPress={() => {
-                  kinHaptics.selection();
-                  void dismiss();
-                }}
+                onPress={() => void dismiss()}
               />
             ) : null}
             {/* What each button does, under them all: between them it pushed the last off screen. */}

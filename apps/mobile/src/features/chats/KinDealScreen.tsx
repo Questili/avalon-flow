@@ -162,14 +162,14 @@ function KinDealBody(
 
   const move = async (to: KinDealMove) => {
     if (busy) return;
-    if (to._tag === "won") kinHaptics.success();
-    else if (to._tag === "lost") kinHaptics.warning();
-    else kinHaptics.selection();
+    if (to._tag !== "won" && to._tag !== "lost") kinHaptics.selection();
     setBusy(true);
     setProblem(null);
     const outcome = await send.move(deal, to);
     setBusy(false);
     if (!outcome.ok) return setProblem(outcome.problem);
+    if (to._tag === "won") kinHaptics.success();
+    else if (to._tag === "lost") kinHaptics.warning();
     if (outcome.value.becameClient === true) setBecameClient(true);
   };
   // The reason is required: an empty answer asks again.

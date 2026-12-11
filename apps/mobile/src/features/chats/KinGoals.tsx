@@ -219,8 +219,6 @@ function GoalForm(props: {
     /^\d{4}-\d{2}-\d{2}$/.test(draft.dueOn);
   const send = async (state?: "done" | "dropped") => {
     if (saving || !canSave) return;
-    if (state === "done") kinHaptics.success();
-    else if (state === "dropped") kinHaptics.warning();
     setSaving(true);
     setProblem(null);
     const current = Number(draft.current);
@@ -237,8 +235,10 @@ function GoalForm(props: {
       clientRequestId: requestId,
     });
     setSaving(false);
-    if (failed === null) navigation.goBack();
-    else setProblem(failed);
+    if (failed !== null) return setProblem(failed);
+    if (state === "done") kinHaptics.success();
+    else if (state === "dropped") kinHaptics.warning();
+    navigation.goBack();
   };
   return (
     <FormShell

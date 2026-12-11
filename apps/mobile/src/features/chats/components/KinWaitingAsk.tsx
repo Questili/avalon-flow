@@ -188,10 +188,7 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
             size="compact"
             loading={pending === KIN_CHOICE_DISMISS_ACTION}
             disabled={pending !== null}
-            onPress={() => {
-              kinHaptics.selection();
-              void press(KIN_CHOICE_DISMISS_ACTION);
-            }}
+            onPress={() => void press(KIN_CHOICE_DISMISS_ACTION)}
           />
         </View>
       ) : null}
