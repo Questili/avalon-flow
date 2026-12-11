@@ -27,6 +27,7 @@ jobs:
     name: Open PR limit
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
@@ -53,6 +54,7 @@ jobs:
     name: Conflict and close windows
     if: github.event_name != 'pull_request_target'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write

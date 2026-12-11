@@ -32,6 +32,7 @@ jobs:
     name: Native fingerprint diff
     if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
     env:

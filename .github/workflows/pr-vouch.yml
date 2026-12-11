@@ -2,7 +2,7 @@ name: PR Vouch
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+    types: [opened, reopened, ready_for_review, converted_to_draft]
   issue_comment:
     types: [created]
   push:
@@ -27,87 +27,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  collect-targets:
-    name: Collect PR targets
+  label:
+    name: Label PRs by author trust
     # Most comments are not recheck commands; skip them before a runner starts.
     if: >-
-      github.event_name != 'issue_comment' ||
-      (github.event.issue.pull_request && contains(github.event.comment.body, '/recheck-vouch'))
+      !startsWith(github.head_ref, 'kin/worker/') && (
+        github.event_name != 'issue_comment' ||
+        (github.event.issue.pull_request && contains(github.event.comment.body, '/recheck-vouch'))
+      )
     runs-on: ubuntu-24.04
-    permissions:
-      pull-requests: read
-    outputs:
-      targets: ${{ steps.collect.outputs.targets }}
-    steps:
-      - id: collect
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
-        with:
-          script: |
-            if (context.eventName === "pull_request_target") {
-              const pr = context.payload.pull_request;
-              core.setOutput("targets", JSON.stringify([{ number: pr.number, user: pr.user.login }]));
-              return;
-            }
-
-            if (context.eventName === "issue_comment") {
-              const issue = context.payload.issue;
-              const body = context.payload.comment?.body ?? "";
-              if (!issue?.pull_request || !body.includes("/recheck-vouch")) {
-                core.setOutput("targets", "[]");
-                return;
-              }
-
-              core.setOutput(
-                "targets",
-                JSON.stringify([{ number: issue.number, user: issue.user.login }]),
-              );
-              return;
-            }
-
-            const pulls = await github.paginate(github.rest.pulls.list, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: "open",
-              per_page: 100,
-            });
-
-            const targets = pulls.map((pull) => ({
-              number: pull.number,
-              user: pull.user.login,
-            }));
-            core.setOutput("targets", JSON.stringify(targets));
-
-  label:
-    name: Label PR ${{ matrix.target.number }}
-    needs: collect-targets
-    if: ${{ !startsWith(github.head_ref, 'kin/worker/') && (needs.collect-targets.outputs.targets != '[]') }}
-    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ${{ fromJson(needs.collect-targets.outputs.targets) }}
     steps:
-      - id: vouch
-        name: Check PR author trust
-        uses: mitchellh/vouch/action/check-user@d66fa29a64600490892131ad87597c30c91fcac4 # v1.5.0
-        with:
-          user: ${{ matrix.target.user }}
-          allow-fail: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Sync PR labels
+      - name: Sync PR vouch labels
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
-        env:
-          PR_NUMBER: ${{ matrix.target.number }}
-          VOUCH_STATUS: ${{ steps.vouch.outputs.status }}
         with:
           script: |
-            const issueNumber = Number(process.env.PR_NUMBER);
-            const status = process.env.VOUCH_STATUS;
+            const { owner, repo } = context.repo;
             const managedLabels = [
               {
                 name: "vouch:trusted",
@@ -125,14 +63,58 @@ jobs:
                 description: "Author is explicitly blocked by the VOUCHED list.",
               },
             ];
-
             const managedLabelNames = new Set(managedLabels.map((label) => label.name));
+
+            let targets = [];
+            if (context.eventName === "pull_request_target") {
+              const pr = context.payload.pull_request;
+              targets = [{ number: pr.number, user: pr.user.login, userType: pr.user.type, labels: pr.labels }];
+            } else if (context.eventName === "issue_comment") {
+              const issue = context.payload.issue;
+              const body = context.payload.comment?.body ?? "";
+              if (!issue?.pull_request || !body.includes("/recheck-vouch")) {
+                return;
+              }
+              targets = [{ number: issue.number, user: issue.user.login, userType: issue.user.type, labels: issue.labels }];
+            } else {
+              const pulls = await github.paginate(github.rest.pulls.list, {
+                owner,
+                repo,
+                state: "open",
+                per_page: 100,
+              });
+              targets = pulls.map((pull) => ({
+                number: pull.number,
+                user: pull.user.login,
+                userType: pull.user.type,
+                labels: pull.labels,
+              }));
+            }
+
+            if (targets.length === 0) {
+              return;
+            }
+
+            const { data: file } = await github.rest.repos.getContent({
+              owner,
+              repo,
+              path: ".github/VOUCHED.td",
+              ref: context.payload.repository.default_branch,
+            });
+            const statusByUser = new Map();
+            for (const raw of Buffer.from(file.content, "base64").toString("utf8").split("\n")) {
+              const match = /^(-?)github:(\S+)/.exec(raw.trim());
+              if (!match) continue;
+              const login = match[2].toLowerCase();
+              const status = match[1] ? "denounced" : "vouched";
+              statusByUser.set(login, status);
+            }
 
             for (const label of managedLabels) {
               try {
                 const { data: existing } = await github.rest.issues.getLabel({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
+                  owner,
+                  repo,
                   name: label.name,
                 });
 
@@ -141,8 +123,8 @@ jobs:
                   (existing.description ?? "") !== label.description
                 ) {
                   await github.rest.issues.updateLabel({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
+                    owner,
+                    repo,
                     name: label.name,
                     color: label.color,
                     description: label.description,
@@ -155,8 +137,8 @@ jobs:
 
                 try {
                   await github.rest.issues.createLabel({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
+                    owner,
+                    repo,
                     name: label.name,
                     color: label.color,
                     description: label.description,
@@ -169,46 +151,83 @@ jobs:
               }
             }
 
-            const nextLabelName =
-              status === "denounced"
-                ? "vouch:denounced"
-                : ["bot", "collaborator", "vouched"].includes(status)
-                  ? "vouch:trusted"
-                  : "vouch:unvouched";
-
-            const { data: currentLabels } = await github.rest.issues.listLabelsOnIssue({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issueNumber,
-              per_page: 100,
-            });
-
-            for (const label of currentLabels) {
-              if (!managedLabelNames.has(label.name) || label.name === nextLabelName) {
-                continue;
+            const collaboratorPermissions = new Map();
+            const resolveStatus = async (target) => {
+              if (target.userType === "Bot") {
+                return "bot";
               }
+              const login = target.user.toLowerCase();
+              const listed = statusByUser.get(login);
+              if (listed === "denounced" || listed === "vouched") {
+                return listed;
+              }
+              let permission = collaboratorPermissions.get(login);
+              if (permission === undefined) {
+                try {
+                  const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
+                    owner,
+                    repo,
+                    username: target.user,
+                  });
+                  permission = access.permission;
+                } catch (error) {
+                  if (error.status !== 404) {
+                    throw error;
+                  }
+                  permission = "none";
+                }
+                collaboratorPermissions.set(login, permission);
+              }
+              return ["admin", "maintain", "write"].includes(permission) ? "collaborator" : "unvouched";
+            };
 
-              try {
-                await github.rest.issues.removeLabel({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: issueNumber,
-                  name: label.name,
-                });
-              } catch (removeError) {
-                if (removeError.status !== 404) {
-                  throw removeError;
+            for (const target of targets) {
+              const status = await resolveStatus(target);
+              const nextLabelName =
+                status === "denounced"
+                  ? "vouch:denounced"
+                  : ["bot", "collaborator", "vouched"].includes(status)
+                    ? "vouch:trusted"
+                    : "vouch:unvouched";
+
+              const currentLabels = Array.isArray(target.labels)
+                ? target.labels
+                : (
+                    await github.rest.issues.listLabelsOnIssue({
+                      owner,
+                      repo,
+                      issue_number: target.number,
+                      per_page: 100,
+                    })
+                  ).data;
+
+              for (const label of currentLabels) {
+                if (!managedLabelNames.has(label.name) || label.name === nextLabelName) {
+                  continue;
+                }
+
+                try {
+                  await github.rest.issues.removeLabel({
+                    owner,
+                    repo,
+                    issue_number: target.number,
+                    name: label.name,
+                  });
+                } catch (removeError) {
+                  if (removeError.status !== 404) {
+                    throw removeError;
+                  }
                 }
               }
-            }
 
-            if (!currentLabels.some((label) => label.name === nextLabelName)) {
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issueNumber,
-                labels: [nextLabelName],
-              });
-            }
+              if (!currentLabels.some((label) => label.name === nextLabelName)) {
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: target.number,
+                  labels: [nextLabelName],
+                });
+              }
 
-            core.info(`PR #${issueNumber}: ${status} -> ${nextLabelName}`);
+              core.info(`PR #${target.number} (${target.user}): ${status} -> ${nextLabelName}`);
+            }

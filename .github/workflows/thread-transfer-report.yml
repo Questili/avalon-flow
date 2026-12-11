@@ -13,6 +13,7 @@ jobs:
     name: Publish PR comment
     if: ${{ !startsWith(github.event.workflow_run.head_branch, 'kin/worker/') && (github.event.workflow_run.event == 'pull_request') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read

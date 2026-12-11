@@ -32,6 +32,7 @@ jobs:
       github.event.label.name == '🚀 Mobile Continuous Deployment'
       )
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
@@ -126,6 +127,7 @@ jobs:
     needs: request
     if: needs.request.outputs.sha != ''
     runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 25
     environment:
       name: mobile-preview-fork
     concurrency:
@@ -327,6 +329,9 @@ jobs:
     if: needs.preview.outputs.build == 'true'
     runs-on: blacksmith-32vcpu-ubuntu-2404
     timeout-minutes: 60
+    concurrency:
+      group: mobile-eas-preview-fork-android-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     environment:
       name: mobile-preview-fork
     permissions:
@@ -406,6 +411,9 @@ jobs:
     if: needs.preview.outputs.ios_build == 'true'
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 60
+    concurrency:
+      group: mobile-eas-preview-fork-ios-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     environment:
       name: mobile-preview-fork
     permissions:
@@ -482,6 +490,7 @@ jobs:
     needs: [request, preview, android-build, ios-build]
     if: always() && !cancelled() && needs.preview.result == 'success'
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
     concurrency:
       group: mobile-preview-comment-${{ github.event.pull_request.number }}
       cancel-in-progress: false
