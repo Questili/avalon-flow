@@ -1,7 +1,9 @@
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 
 import { MobileDatabase } from "../../../persistence/mobile-database";
@@ -71,6 +73,50 @@ describe("Kin cache", () => {
       // The next answer, as on the next launch, still sees a change and sweeps again.
       yield* sync(true);
       expect(sweeps).toEqual([true, true]);
+      expect(JSON.parse(rows.get("kin|index") ?? "")).toEqual({ identity: "p2", keys: [] });
+    }),
+  );
+
+  it.effect("serializes concurrent identity switches across sweep and index commit", () =>
+    Effect.gen(function* () {
+      const rows = new Map([
+        ["kin|index", JSON.stringify({ identity: "p1", keys: ["inbox"] })],
+        ["kin|v1:inbox", "p1's inbox"],
+      ]);
+      const base = fakeDatabase(rows);
+      const writingNewIdentity = yield* Deferred.make<void>();
+      const releaseWrite = yield* Deferred.make<void>();
+      const database = {
+        ...base,
+        saveCache: ((...args: Parameters<MobileDatabase["Service"]["saveCache"]>) =>
+          Effect.gen(function* () {
+            const [, , key, , payload] = args;
+            if (key === "index" && payload.includes('"p2"')) {
+              yield* Deferred.succeed(writingNewIdentity, undefined);
+              yield* Deferred.await(releaseWrite);
+            }
+            yield* base.saveCache(...args);
+          })) satisfies MobileDatabase["Service"]["saveCache"],
+      } as unknown as MobileDatabase["Service"];
+
+      const sweeps: Array<boolean> = [];
+      const sync = () =>
+        syncKinCacheIdentity(environmentId, "p2", (changed) =>
+          Effect.sync(() => {
+            sweeps.push(changed);
+            return true;
+          }),
+        ).pipe(Effect.provideService(MobileDatabase, database));
+
+      const first = yield* Effect.forkChild(sync());
+      // Wait until the first call finished sweep(true) and is mid-commit writing "p2".
+      yield* Deferred.await(writingNewIdentity);
+      const second = yield* Effect.forkChild(sync());
+      yield* Deferred.succeed(releaseWrite, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+
+      expect(sweeps).toEqual([true, false]);
       expect(JSON.parse(rows.get("kin|index") ?? "")).toEqual({ identity: "p2", keys: [] });
     }),
   );

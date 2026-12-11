@@ -438,8 +438,18 @@ export function kinInboxStream(
         readonly keepCache: boolean;
       }>((queue) =>
         Effect.acquireRelease(
-          Effect.sync(() =>
-            sessionEnds.onEnd((end) => {
+          Effect.sync(() => {
+            if (sessionGone()) {
+              gone = true;
+              saver.discard();
+              Queue.offerUnsafe(queue, {
+                request: undefined,
+                event: { _tag: "ended" },
+                keepCache: true,
+              });
+              return () => {};
+            }
+            return sessionEnds.onEnd((end) => {
               if (end.orgId !== environmentId) return;
               gone = true;
               saver.discard();
@@ -448,8 +458,8 @@ export function kinInboxStream(
                 event: { _tag: "ended" },
                 keepCache: end.successor !== undefined,
               });
-            }),
-          ),
+            });
+          }),
           (unsubscribe) => Effect.sync(unsubscribe),
         ),
       );
@@ -462,7 +472,7 @@ export function kinInboxStream(
         ),
         Stream.map(({ request, event }): ReadonlyArray<KinSynced<KinInboxState>> => {
           if (event._tag === "ended") return [kinEndedView(emptyKinInbox)];
-          if (gone) return [];
+          if (gone || sessionGone()) return [];
           // An old socket may have queued another event before the new one took its cursor.
           if (request !== undefined && request !== attempt) return [];
 

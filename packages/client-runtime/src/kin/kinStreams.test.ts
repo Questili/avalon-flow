@@ -928,6 +928,46 @@ describe("Kin streams", () => {
     }),
   );
 
+  it.effect("ends the inbox stream when the session ends between cached load and subscribe", () =>
+    Effect.gen(function* () {
+      const saved = JSON.stringify({
+        inbox: { chats: [summary("c1")], waiting: [] },
+        savedAt: "2026-04-01T00:00:00.000Z",
+      });
+      const rows = new Map<string, string>([[inboxRowKey, saved]]);
+      const ends = createKinSessionEnds();
+      const provide = yield* provider(
+        yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+          Option.some(
+            fakeSession({
+              chat: () => Stream.never,
+              inbox: Stream.never,
+            }),
+          ),
+        ),
+        rows,
+      );
+      const seen: Array<KinSynced<KinInboxState>> = [];
+      yield* kinInboxStream({}, ends).pipe(
+        Stream.tap((view) =>
+          Effect.sync(() => {
+            seen.push(view);
+            // Fire the end right after the cached view emits, before the live updates stream subscribes.
+            if (seen.length === 1) void ends.end(environmentId, "sign_out", "p-ben");
+          }),
+        ),
+        Stream.runDrain,
+        provide,
+        Effect.orDie,
+      );
+      expect(seen).toMatchObject([
+        { live: false, value: { chats: [summary("c1")], waiting: [] } },
+        { access: "ended", value: { chats: [], waiting: [] } },
+      ]);
+      expect(rows.get(inboxRowKey)).toBe(saved);
+    }),
+  );
+
   it.effect("never flushes an ended session's inbox when the screen closes right after", () =>
     Effect.gen(function* () {
       for (const successor of [undefined, "p-ben"]) {
