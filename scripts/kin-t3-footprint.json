@@ -17,6 +17,7 @@
     "scripts/kin*",
     "scripts/check-changed.kin.ts",
     "scripts/check-changed.kin.test.ts",
+    "scripts/i18n-catalog-*",
     "scripts/kin*/**",
     "scripts/lib/kin*",
     "branding/**",

@@ -1,0 +1,14 @@
+{
+  "0031097ff37faa37": {
+    "text": "Avalon Flow",
+    "reason": "Product brand name kept identical across locales."
+  },
+  "05d5d32d5a866e9e": {
+    "text": "Tailscale HTTPS",
+    "reason": "Product and protocol name kept identical across locales."
+  },
+  "c62674929e46b540": {
+    "text": "MesloLGS NF",
+    "reason": "Monospace font family name kept identical across locales."
+  }
+}
