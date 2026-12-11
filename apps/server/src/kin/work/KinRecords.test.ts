@@ -10336,6 +10336,7 @@ it.effect(
           (${AsksKit.orgId},'e2','expenses','EXP-2','Old spent','person',${ownerId},'system','e2',${now - 40 * day},${now - 40 * day},1,'done',20000,'INR',${now - 40 * day},NULL),
           (${AsksKit.orgId},'e3','expenses','EXP-3','Open late','person',${ownerId},'system','e3',${past},${past},1,'open',5000,'INR',${past},${past}),
           (${AsksKit.orgId},'e4','expenses','EXP-4','Void kept','person',${ownerId},'system','e4',${now},${now},1,'dropped',5000,'INR',${now},NULL)`;
+      yield* scopesNamed(AsksKit.orgId);
 
       const checkOneSql = <A>(effect: Effect.Effect<A, KinChatError>) =>
         Effect.gen(function* () {
@@ -10378,6 +10379,30 @@ it.effect(
           invStoredTeam.late,
           invStoredTeam.byState.get("waiting"),
           invStoredTeam.byState.get("dropped"),
+        ],
+        [2, 1, 2, 1],
+      );
+      const teamTotal = (narrow: {
+        readonly states?: ["waiting" | "dropped"];
+        readonly late?: true;
+      }) =>
+        records
+          .query(AsksKit.orgId, {
+            list: "invoices",
+            kept: true,
+            invoiceDue: "stored",
+            team: mateId,
+            at: now,
+            limit: 1,
+            ...narrow,
+          })
+          .pipe(Effect.map((page) => page.total));
+      assert.deepStrictEqual(
+        [
+          yield* teamTotal({}),
+          yield* teamTotal({ late: true }),
+          yield* teamTotal({ states: ["waiting"] }),
+          yield* teamTotal({ states: ["dropped"] }),
         ],
         [2, 1, 2, 1],
       );

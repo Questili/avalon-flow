@@ -447,6 +447,7 @@ describe("Money's lists, second review", () => {
           (${orgId},'inv-draft','invoices','INV-4','Draft past due','person',${ownerId},'system','inv-draft',${issued},${issued},1,'open',10000,'INR','client',${issued},${past},1),
           (${orgId},'inv-paid','invoices','INV-5','Paid invoice','person',${ownerId},'system','inv-paid',${issued},${issued},1,'done',10000,'INR','client',${issued},${past},1),
           (${orgId},'inv-void','invoices','INV-6','Void kept invoice','person',${ownerId},'system','inv-void',${issued},${issued},1,'dropped',10000,'INR','client',${issued},${past},1)`;
+      yield* scopesNamed(orgId);
       const ownerPage = yield* OwnerWork.list([owner], {
         orgId,
         list: "invoices",
