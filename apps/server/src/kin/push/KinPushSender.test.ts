@@ -19,6 +19,7 @@ import {
   type KinPushToken,
   type KinPushTopic,
   kinPeopleChatTeamId,
+  kinCodeSpan,
   KIN_DEVICE_LINKED_NOTICE,
 } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
@@ -797,6 +798,22 @@ describe("KinPushSender", () => {
       yield* notify({ _tag: "message", orgId, messageId });
       assert.isAbove(apns.sent.length, 0);
       for (const alert of alerts(apns.sent)) assert.strictEqual(alert?.body, "Two tasks are late.");
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("rings words Kin quoted as written, with none of their markup taken away", () => {
+    const apns = makeApns();
+    const hostile = "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)";
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      const messageId = yield* postMessage(sql, { agentMemberId: "m_fin" }, "posted", {
+        body: `Reminder: “${kinCodeSpan(hostile)}”`,
+      });
+      yield* sql`UPDATE kin_messages SET chat_id = 'chat_dm' WHERE message_id = ${messageId}`;
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.isAbove(apns.sent.length, 0);
+      for (const alert of alerts(apns.sent))
+        assert.strictEqual(alert?.body, `Reminder: “${hostile}”`);
     }).pipe(Effect.provide(build(apns)));
   });
 

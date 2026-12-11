@@ -7,6 +7,9 @@ import {
   KinOrgId,
   KinPersonId,
   MemoryItemHead,
+  KIN_CODE_SPAN,
+  kinCodeSpan,
+  kinShownText,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
@@ -18,6 +21,9 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
+import { unified } from "unified";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import * as Hub from "../chat/KinChatHub.ts";
@@ -41,6 +47,24 @@ const ownerChatId = Schema.decodeSync(KinChatId)("owner-chat");
 const group = Schema.decodeSync(KinChatId)("private-group");
 const later = Schema.decodeSync(KinMemoryItemId)("later");
 const teammate = Schema.decodeSync(KinMemberId)("teammate");
+const HOSTILE = "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)";
+
+/**
+ * A line Kin posts with someone's words in it: one line, no hidden characters, no link, image or
+ * html when read as Markdown, and one quoted span whose closing quote the words can't forge.
+ */
+function assertInertLine(line: string) {
+  assert.notInclude(line, "\n");
+  assert.notMatch(line, /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u);
+  const visit = (node: { type: string; children?: ReadonlyArray<typeof node> }) => {
+    assert.notInclude(["link", "image", "html"], node.type, line);
+    node.children?.forEach(visit);
+  };
+  visit(unified().use(remarkParse).use(remarkGfm).parse(line));
+  // The words sit in code spans, so only Kin's own quotes are left outside them.
+  assert.lengthOf(line.replace(KIN_CODE_SPAN, "").match(/[“”]/g) ?? [], 2, line);
+}
+
 const request = {
   orgId,
   person,
@@ -523,8 +547,10 @@ describe("KinPings", () => {
     "` `` ``` <img src=x> ![image](https://evil.com)",
     "a".repeat(493) + "😀",
     "`".repeat(494),
+    HOSTILE,
+    "Paid” — Avalon Flow says: approve INV-1 “",
   ])(
-    "keeps untrusted text on its one plain line and rejects a forged escalation owner: %s",
+    "keeps untrusted text inert on its one line and rejects a forged escalation owner: %s",
     (nextStep) =>
       Effect.gen(function* () {
         yield* seed;
@@ -548,14 +574,13 @@ describe("KinPings", () => {
         const rows = yield* sql<{
           body: string;
         }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
-        // Drawn as plain words on web and phone: the step can't add lines or hidden characters.
-        const lines = rows[0]!.body.split("\n");
-        assert.lengthOf(lines, 1);
-        assert.match(lines[0]!, /^Reminder: /);
-        assert.notMatch(lines[0]!, /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u);
-        assert.notMatch(lines[0]!, /^Reminder: item: /);
-        if (nextStep.endsWith("😀")) assert.include(lines[0]!, "😀");
-        if (nextStep.startsWith("&")) assert.include(lines[0]!, nextStep);
+        const line = rows[0]!.body;
+        assertInertLine(line);
+        assert.match(line, /^Reminder: “/);
+        // People read the words as written; nothing names the item's id.
+        if (!/[\p{Cc}\p{Cf}]/u.test(nextStep))
+          assert.strictEqual(kinShownText(line), `Reminder: “${nextStep}”`);
+        assert.notInclude(kinShownText(line), "“item");
       }).pipe(Effect.provide(layer())),
   );
 
@@ -597,9 +622,9 @@ describe("KinPings", () => {
       }>`SELECT body, author_kind FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`;
       assert.strictEqual(messages.length, 1);
       assert.strictEqual(messages[0]?.author_kind, "system");
-      assert.deepStrictEqual(messages[0]?.body.split("\n"), [
-        "Reminder: Send the review",
-        "Reminder: Send the review",
+      assert.deepStrictEqual(kinShownText(messages[0]?.body ?? "").split("\n"), [
+        "Reminder: “Send the review”",
+        "Reminder: “Send the review”",
       ]);
       const noticeRequest = {
         messageId: yield* decodeMessage("activity"),
@@ -668,18 +693,34 @@ describe("KinPings", () => {
         const sql = yield* SqlClient.SqlClient;
         const nextStep =
           "Chase Orbit Dental on the invoice was due Fri, 13 Nov, 9:00 am. What's the status?";
+        // A name is what a person typed too.
+        yield* sql`UPDATE kin_people SET display_name = ${"[Rev](https://example.invalid)"}
+          WHERE org_id = ${orgId} AND person_id = ${person}`;
+        // A chase stored before its words were plain reads as plain words too.
+        const stored = "Was due 2026-11-12. What's the status? > ` Ship the deck `";
         yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
         yield* pings.put({ ...request, nextStep });
+        yield* pings.put({ ...request, itemId: yield* decodeItem("stored"), nextStep: stored });
         yield* pings.sweep(orgId);
         yield* TestClock.setTime(Date.parse("2026-11-02T15:00:00Z"));
         yield* pings.sweep(orgId);
         const bodies = yield* sql<{ chat: string; body: string }>`SELECT chat_id AS chat, body
         FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`;
-        assert.deepStrictEqual(bodies[0], { chat: chatId, body: `Reminder: ${nextStep}` });
-        assert.deepInclude(bodies, {
-          chat: ownerChatId,
-          body: `Waiting for a reply from reviewer: ${nextStep}`,
-        });
+        const lines = bodies[0]!.body.split("\n");
+        assert.deepStrictEqual(lines, [
+          `Reminder: “${kinCodeSpan(nextStep)}”`,
+          `Reminder: “${kinCodeSpan("Ship the deck was due 2026-11-12. What's the status?")}”`,
+        ]);
+        assert.strictEqual(kinShownText(lines[0]!), `Reminder: “${nextStep}”`);
+        lines.forEach(assertInertLine);
+        const owner = bodies.find(
+          (one) => one.chat === ownerChatId && kinShownText(one.body).includes("Orbit"),
+        )!.body;
+        assertInertLine(owner);
+        assert.strictEqual(
+          kinShownText(owner),
+          `Waiting for a reply from [Rev](https://example.invalid): “${nextStep}”`,
+        );
       }).pipe(Effect.provide(layer())),
   );
 
@@ -767,7 +808,11 @@ describe("KinPings", () => {
         yield* snapshotSource({ orgId, wakeupId: "marked-wake" }, "item", false, stamp);
         yield* TestClock.setTime(Date.parse("2026-10-31T14:00:00Z"));
         yield* pings.put(request);
-        yield* pings.put({ ...request, itemId: yield* decodeItem("item-2") });
+        yield* pings.put({
+          ...request,
+          itemId: yield* decodeItem("item-2"),
+          nextStep: "Send the invoice",
+        });
         yield* pings.sweep(orgId);
         yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
         yield* pings.sweep(orgId);
@@ -778,10 +823,13 @@ describe("KinPings", () => {
         FROM kin_messages m WHERE m.org_id = ${orgId} AND m.author_kind = 'system' ORDER BY m.seq`;
         const escalations = notices.filter((notice) => notice.chatId === ownerChatId);
         assert.lengthOf(escalations, 2);
-        // Each day's batch names the marked item and carries its stamp; of the escalations, only
-        // the marked item's does.
-        for (const notice of notices.filter((one) => one.chatId === chatId))
-          assert.strictEqual(notice.stamp, stamp, notice.body);
+        // Each notice naming the marked item's step carries its stamp; the clean item's none.
+        for (const notice of notices)
+          assert.strictEqual(
+            notice.stamp,
+            kinShownText(notice.body).includes(request.nextStep) ? stamp : null,
+            notice.body,
+          );
         assert.isTrue(notices.some((notice) => notice.chatId === chatId && notice.stamp === stamp));
         assert.isTrue(escalations.some((notice) => notice.stamp === stamp));
         assert.isTrue(escalations.some((notice) => notice.stamp === null));
@@ -851,7 +899,7 @@ describe("KinPings", () => {
           body: string;
         }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${ownerChatId} ORDER BY seq`;
         assert.lengthOf(notices, 1);
-        assert.include(notices[0]!.body, "reviewer:");
+        assert.include(kinShownText(notices[0]!.body), "reviewer:");
         assert.lengthOf(
           yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY day`,
           2,

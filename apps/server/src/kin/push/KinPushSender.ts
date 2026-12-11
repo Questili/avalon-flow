@@ -39,6 +39,7 @@ import {
   kinPageGist,
   kinPageShape,
   kinPlainBody,
+  KIN_CODE_SPAN,
   kinThreadLinksAsWords,
   kinWhenParts,
 } from "@t3tools/contracts";
@@ -235,16 +236,26 @@ export function kinPushFit(text: string, room: number): string {
 const kinRelayWords = (text: string) =>
   /^[^\n]+ asked [^\n]+:\n"([\s\S]*)"$/.exec(text)?.[1] ?? text;
 
+// Words Kin quoted in a code span (`kinCodeSpan`) are held out of the markup stripping below and
+// come back as written.
+const HELD = /\uE000(\d+)\uE001/g;
 /** A message as plain text for a banner, its line breaks kept; `sendTo` cuts it to fit. */
-const kinPushBody = (text: string) =>
-  kinThreadLinksAsWords(text)
+const kinPushBody = (text: string) => {
+  const held: Array<string> = [];
+  return kinThreadLinksAsWords(text)
+    .replace(
+      KIN_CODE_SPAN,
+      (_, _fence: string, words: string) => `\uE000${held.push(words) - 1}\uE001`,
+    )
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
     .replace(/```[^\s`]*/g, "")
     .replace(/(\*\*|__|~~|`)/g, "")
     .replace(/[^\S\n]+/g, " ")
     .replace(/ ?\n[\s]*/g, "\n")
-    .trim();
+    .trim()
+    .replace(HELD, (_, index: string) => held[Number(index)] ?? "");
+};
 
 /** What a card asks, in its own words: its message, else its question or title. */
 const kinCardWords = (body: string, state: unknown) => {

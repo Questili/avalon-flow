@@ -52,6 +52,7 @@ import { kinOutbox } from "./kinOutbox";
 import { openKinProfile } from "./KinProfileSheet";
 import {
   kinPageShape,
+  kinShownText,
   KIN_REACTION_EMOJI,
   KinOrgId,
   type EnvironmentId,
@@ -687,7 +688,7 @@ export function KinSystemRow(props: {
   return (
     <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 px-8 py-1">
       {linked === null ? (
-        <p className="text-center text-xs text-muted-foreground">{props.body}</p>
+        <p className="text-center text-xs text-muted-foreground">{kinShownText(props.body)}</p>
       ) : (
         <KinMarkdown
           text={linked}

@@ -6,7 +6,13 @@ import type {
   KinPresence,
   KinWidget,
 } from "@t3tools/contracts";
-import { KinChatError, KinMemberId, KinWakeupId, KinWidgetId } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinMemberId,
+  KinWakeupId,
+  KinWidgetId,
+  kinCodeSpan,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -826,6 +832,21 @@ describe("rows", () => {
     expect(
       systemRows([asked, notice(5, "kin-retrying:w1"), failure, agentMessage(9)]),
     ).toMatchObject([{ key: failure.messageId, retry }]);
+  });
+
+  it("shows words Kin quoted as written, never as a link, beside Kin's own address", () => {
+    const hostile = "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)";
+    const line = `Reminder: “${kinCodeSpan(hostile)}” See https://t3.codes.`;
+    expect(kinNoteParts(line)).toEqual([
+      { text: `Reminder: “${hostile}” See `, href: null },
+      { text: "https://t3.codes", href: "https://t3.codes/" },
+      { text: ".", href: null },
+    ]);
+    expect(kinNoteParts(`Reminder: “${kinCodeSpan(hostile)}”`)).toEqual([
+      { text: `Reminder: “${hostile}”`, href: null },
+    ]);
+    // Web draws a line with an address as Markdown: the quoted words stay text there too.
+    expect(kinNoteMarkdown(line)).not.toMatch(/\]\(https:\/\/example/);
   });
 
   it("finds the web addresses in one of Kin's own notes, to open as links", () => {

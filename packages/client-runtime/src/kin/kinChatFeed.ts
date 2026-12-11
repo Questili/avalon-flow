@@ -22,6 +22,7 @@ import {
   kinIsBrief,
   kinThreadLinksAsWords,
   kinPlainTables,
+  KIN_CODE_SPAN,
   kinWhenFormat,
   scanKinDocFences,
 } from "@t3tools/contracts";
@@ -1125,21 +1126,39 @@ export function kinLinkToOpen(href: string): string | null {
 
 const NOTE_URL = /https:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g;
 
-/** One of Kin's own notes as words and the web addresses in them, each to open as a link. */
+/**
+ * One of Kin's own notes as words and the web addresses in them, each to open as a link. Words Kin
+ * quoted in a code span (`kinCodeSpan`) show as written and never link.
+ */
 export function kinNoteParts(
   text: string,
 ): ReadonlyArray<{ readonly text: string; readonly href: string | null }> {
   const parts: Array<{ text: string; href: string | null }> = [];
+  const words = (value: string) => {
+    if (value === "") return;
+    const last = parts.at(-1);
+    if (last !== undefined && last.href === null) last.text += value;
+    else parts.push({ text: value, href: null });
+  };
+  const linked = (value: string) => {
+    let at = 0;
+    for (const match of value.matchAll(NOTE_URL)) {
+      const href = kinLinkToOpen(match[0]);
+      if (href === null) continue;
+      words(value.slice(at, match.index));
+      parts.push({ text: match[0], href });
+      at = match.index + match[0].length;
+    }
+    words(value.slice(at));
+  };
   let at = 0;
-  for (const match of text.matchAll(NOTE_URL)) {
-    const href = kinLinkToOpen(match[0]);
-    if (href === null) continue;
-    if (match.index > at) parts.push({ text: text.slice(at, match.index), href: null });
-    parts.push({ text: match[0], href });
-    at = match.index + match[0].length;
+  for (const span of text.matchAll(KIN_CODE_SPAN)) {
+    linked(text.slice(at, span.index));
+    words(span[2]!);
+    at = span.index + span[0].length;
   }
-  if (at < text.length || parts.length === 0) parts.push({ text: text.slice(at), href: null });
-  return parts;
+  linked(text.slice(at));
+  return parts.length === 0 ? [{ text: "", href: null }] : parts;
 }
 
 const escapeNoteText = (text: string) => text.replace(/[\\`*_[\]{}()#+.!|~<>&-]/g, "\\$&");
