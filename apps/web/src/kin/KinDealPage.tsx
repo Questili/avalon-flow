@@ -15,6 +15,9 @@ import {
   kinDealWhen,
   kinDealChangeWhen,
 } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_MILESTONES } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
+import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { kinSectionOffLine } from "@t3tools/client-runtime/kin/kinShell";
 import { kinMoneyText } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_PROMISES, kinDealPromises } from "@t3tools/client-runtime/kin/kinPromises";
@@ -42,6 +45,7 @@ import {
   TrophyIcon,
   XIcon,
 } from "lucide-react";
+import { useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -68,6 +72,8 @@ import { randomUUID } from "../lib/utils";
 import { KinAsideNote } from "./KinAttention";
 import { KinWatchLine } from "./KinWatchLine";
 import { kinClient } from "./kinClient";
+import "./kinMilestones.css";
+import { toastKinUndo } from "./kinUndoToast";
 import { KinDealNextLine } from "./KinDealRow";
 import { KinDealLostDialog, KinDealMoveMenu } from "./KinDeals";
 import { Field, FormShell, oneParagraph, PrivateSwitch } from "./KinWorkForms";
@@ -183,6 +189,8 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const [editing, setEditing] = useState(false);
   const [becameClient, setBecameClient] = useState(false);
   const [requestId] = useState(randomUUID);
+  const m = useMessages();
+  const wonBeat = useKinMilestoneBeat(deal.state === "won", { key: deal.key });
 
   const move = async (to: KinDealMove) => {
     setBusy(true);
@@ -193,6 +201,18 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
     if (outcome.value.becameClient === true) setBecameClient(true);
     setLosing(false);
     props.onMoved?.(outcome.value.deal, to);
+    if (props.onMoved === undefined && to._tag === "won") {
+      const wonDeal = outcome.value.deal;
+      toastKinUndo({
+        title: m(KIN_MILESTONES.dealWonToast(wonDeal.title)),
+        timeout: KIN_UNDO_MS,
+        undone: m(KIN_MILESTONES.dealReopened),
+        undo: async () => {
+          const reopened = await send.move(wonDeal, { _tag: "reopen" });
+          return reopened.ok ? null : reopened.problem;
+        },
+      });
+    }
   };
   const change = async (input: Omit<KinDealUpdateInput, "orgId">) => {
     setBusy(true);
@@ -212,7 +232,15 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
     <div className="flex flex-col gap-5 p-4 pe-12">
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
-          <Badge variant={PILL[deal.state]}>{kinDealPill(deal, stages)}</Badge>
+          <span
+            className="inline-flex"
+            data-kin-milestone={deal.state === "won" && wonBeat ? "pop" : undefined}
+          >
+            <Badge variant={PILL[deal.state]}>
+              {deal.state === "won" ? <TrophyIcon aria-hidden /> : null}
+              {kinDealPill(deal, stages)}
+            </Badge>
+          </span>
           <span className="text-xs text-muted-foreground">{deal.key}</span>
           {deal.sensitive ? <KinWorkPrivateMark /> : null}
         </div>
@@ -336,41 +364,59 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
       ) : null}
 
       {deal.state === "won" &&
-      (props.onStartProject !== null || (canInvoice && deal.quote !== undefined)) ? (
+      (props.onStartProject !== null ||
+        (canInvoice && deal.quote !== undefined) ||
+        becameClient) ? (
         <section
           aria-label={KIN_DEALS.won}
-          className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
+          className="flex flex-col gap-3 rounded-xl border border-success/25 bg-success/5 p-4"
         >
-          <p className="text-sm text-foreground">
-            {becameClient ? `${KIN_DEALS.becameClient(deal.party.title)} ` : ""}
-            {KIN_DEALS.whatNext}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {props.onStartProject === null ? null : (
-              <Button
-                size="sm"
-                onClick={() =>
-                  props.onStartProject?.({ key: deal.party.key, title: deal.party.title })
-                }
-              >
-                <PlusIcon />
-                {KIN_DEALS.startProject}
-              </Button>
-            )}
-            {!canInvoice || deal.quote === undefined ? null : (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={invoice.busy}
-                aria-busy={invoice.busy}
-                onClick={() => {
-                  if (deal.quote !== undefined) void invoice.make(deal.quote.key, requestId);
-                }}
-              >
-                {KIN_DEALS.invoiceFrom(deal.quote.title)}
-              </Button>
-            )}
+          <div className="flex items-start gap-2.5">
+            <span
+              className="mt-0.5 inline-flex shrink-0 text-success-foreground"
+              data-kin-milestone={wonBeat ? "pop" : undefined}
+            >
+              <TrophyIcon aria-hidden className="size-4" />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="text-sm font-medium text-success-foreground">
+                {m(KIN_MILESTONES.dealWonHeadline)}
+              </p>
+              <p className="text-sm text-foreground">
+                {becameClient
+                  ? m(KIN_MILESTONES.dealWonBecameClient(deal.party.title))
+                  : m(KIN_MILESTONES.dealWonWhatNext)}
+              </p>
+            </div>
           </div>
+          {props.onStartProject !== null || (canInvoice && deal.quote !== undefined) ? (
+            <div className="flex flex-wrap gap-2">
+              {props.onStartProject === null ? null : (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    props.onStartProject?.({ key: deal.party.key, title: deal.party.title })
+                  }
+                >
+                  <PlusIcon />
+                  {KIN_DEALS.startProject}
+                </Button>
+              )}
+              {!canInvoice || deal.quote === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={invoice.busy}
+                  aria-busy={invoice.busy}
+                  onClick={() => {
+                    if (deal.quote !== undefined) void invoice.make(deal.quote.key, requestId);
+                  }}
+                >
+                  {KIN_DEALS.invoiceFrom(deal.quote.title)}
+                </Button>
+              )}
+            </div>
+          ) : null}
           {invoice.problem === null ? null : (
             <Alert variant="error">
               <AlertDescription>{invoice.problem}</AlertDescription>

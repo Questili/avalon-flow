@@ -101,6 +101,7 @@ import {
   KinInvoiceSent,
   KinInvoicePayments,
   KinMoneyActionNotice,
+  KinPaidInFullBadge,
 } from "./KinInvoice";
 import { KinCreditNoteActions, KinCreditNoteDraftForm } from "./KinCreditNote";
 import type { KinMakeStep } from "./kinMakeStep";
@@ -870,7 +871,7 @@ export function KinListEntryBody(
               rates={rates}
               settled={invoice.settled}
             />
-            {due === null ? <KinInvoiceFigures invoice={invoice} /> : null}
+            {due === null ? <KinInvoiceFigures invoice={invoice} badgeKey={item.key} /> : null}
             {draftNote === null ? null : (
               <Text textRole="footnote" className="text-foreground-muted">
                 {KIN_INVOICE_PAGE.issueLine(invoice.prefix)}
@@ -884,9 +885,13 @@ export function KinListEntryBody(
               <Text textRole="footnote" className="text-foreground-muted">
                 {KIN_LISTS.entry.left}
               </Text>
-              <Text textRole="body" selectable className="tabular-nums text-foreground">
-                {entry.balance.settled ? KIN_LISTS.entry.paidInFull : entry.balance.leftText}
-              </Text>
+              {entry.balance.settled ? (
+                <KinPaidInFullBadge settled badgeKey={item.key} />
+              ) : (
+                <Text textRole="body" selectable className="tabular-nums text-foreground">
+                  {entry.balance.leftText}
+                </Text>
+              )}
             </View>
             <View className="gap-0.5">
               <Text textRole="footnote" className="text-foreground-muted">

@@ -22,6 +22,8 @@ import {
 } from "@t3tools/client-runtime/kin/kinTasksList";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import type { KinTaskStepStatus } from "@t3tools/client-runtime/kin/kinTaskSteps";
+import { KIN_MILESTONES, KIN_TASK_PULSE_MS } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
 import { KIN_WORK_COPY, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import type { KinWorkTimelineLine } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
@@ -33,6 +35,7 @@ import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import type { EnvironmentId, KinOrgId, KinRecordKey } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
+import { useMessages } from "gt-react-native";
 import { type ComponentRef, createContext, use, useEffect, useRef, useState } from "react";
 import { Dimensions, Keyboard, Platform, Pressable, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
@@ -63,6 +66,7 @@ import { retryKinAccess } from "../state/kinClient";
 import { useKinHost, useKinHostAt } from "../state/useKinHost";
 import { useKinShell } from "../state/useKinShell";
 import { KinLoadFailed } from "./KinLoadFailed";
+import { KinMilestoneBeat } from "./KinMilestoneBeat";
 import { KinAvatar } from "./KinAvatar";
 import { KinUnreadButton } from "./KinUnreadPill";
 import type { KinTaskRowChat } from "./KinTaskDiscuss";
@@ -310,6 +314,15 @@ export function KinWorkTaskRow(props: {
   const discussion = props.discussion ?? null;
   const tick = onAct === null ? null : row.tick;
   const grows = useKinTextGrows();
+  const donePulse = useKinMilestoneBeat(row.state === "done", {
+    key: row.key,
+    durationMs: KIN_TASK_PULSE_MS,
+  });
+  const symbol = (
+    <KinMilestoneBeat active={donePulse} kind="pulse">
+      <KinWorkStateSymbol state={row.state} />
+    </KinMilestoneBeat>
+  );
   return (
     <>
       <View className={cn("flex-row items-start", props.saving && "opacity-60")}>
@@ -318,7 +331,7 @@ export function KinWorkTaskRow(props: {
             className="items-center justify-center pl-2"
             style={{ width: KIN_TICK_COLUMN, height: KIN_TICK_COLUMN }}
           >
-            <KinWorkStateSymbol state={row.state} />
+            {symbol}
           </View>
         ) : (
           <KinTick
@@ -327,7 +340,7 @@ export function KinWorkTaskRow(props: {
             onPress={() => kinTick(onAct, tick)}
             className="justify-center pl-2"
           >
-            <KinWorkStateSymbol state={row.state} />
+            {symbol}
           </KinTick>
         )}
         <Pressable
@@ -517,7 +530,15 @@ export function KinTaskRow(props: {
   const tick = onAct === null ? null : row.tick;
   const grows = useKinTextGrows();
   const busy = status?.kind === "busy";
-  const symbol = <KinWorkStateSymbol state={row.state} />;
+  const donePulse = useKinMilestoneBeat(row.state === "done" || props.ticked === true, {
+    key: row.key,
+    durationMs: KIN_TASK_PULSE_MS,
+  });
+  const symbol = (
+    <KinMilestoneBeat active={donePulse} kind="pulse">
+      <KinWorkStateSymbol state={row.state} />
+    </KinMilestoneBeat>
+  );
   return (
     <View
       className="mx-4 overflow-hidden border-continuous bg-grouped-card"
@@ -799,19 +820,27 @@ function KinTaskStepButtons(props: {
 }
 
 /** Nothing needs the reader: said in a card where Needs you's rows would be. */
-export function KinTasksAllClear() {
+export function KinTasksAllClear(props: { readonly beat?: boolean }) {
+  const m = useMessages();
   return (
     <View
       className="mx-4 flex-row items-start gap-3.5 border-continuous bg-grouped-card px-4 py-5"
       style={{ borderRadius: groupRadius }}
     >
-      <SymbolView name="checkmark.circle" size={22} tintColorClassName="accent-icon-muted" />
+      <KinMilestoneBeat active={props.beat === true} kind="clear">
+        <SymbolView
+          name="checkmark.circle.fill"
+          size={22}
+          tintColorClassName="accent-adaptive-emerald-700-300"
+          type="monochrome"
+        />
+      </KinMilestoneBeat>
       <View className="min-w-0 flex-1 gap-0.5">
         <Text textRole="body" className="font-t3-medium text-foreground">
-          {KIN_TASKS.clearTitle}
+          {m(KIN_MILESTONES.tasksClearTitle)}
         </Text>
         <Text textRole="footnote" className="text-foreground-muted">
-          {KIN_TASKS.clearDetail}
+          {m(KIN_MILESTONES.tasksClearDetail)}
         </Text>
       </View>
     </View>

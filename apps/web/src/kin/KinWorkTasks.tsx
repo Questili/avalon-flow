@@ -80,6 +80,9 @@ import {
   kinWorkOwnerSelected,
 } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
+import { KIN_MILESTONES, KIN_TASK_PULSE_MS } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { KinRecordKey, type KinRecord } from "@t3tools/contracts";
 import { LegendList } from "@legendapp/list/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -100,6 +103,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { useKinSectionNamed, useKinSectionOn } from "./useKinShell";
+import "./kinMilestones.css";
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -337,6 +341,10 @@ export function KinWorkTaskList(
     shown !== "rows"
       ? []
       : kinTasksWithTicked(listed, held, (record) => kinWorkApplied(record, changed));
+  const tasksClearBeat = useKinMilestoneBeat(
+    items.some((entry) => entry.type === "clear"),
+    { key: shown === "rows" ? "rows" : "loading" },
+  );
   const steps = useKinTaskSteps({ environmentId, orgId });
   const answers = useKinAttentionHandle({ environmentId, orgId });
   const act = (key: KinRecordKey, action: KinWorkAction) => {
@@ -509,24 +517,7 @@ export function KinWorkTaskList(
                 </div>
               );
             case "clear":
-              return (
-                <div className="mx-auto w-full max-w-3xl px-4 pt-2">
-                  <div
-                    className={cn("flex items-start gap-3 rounded-xl px-4 py-3.5", SPACE_RAISED)}
-                  >
-                    <CircleCheckIcon
-                      aria-hidden
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                    />
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-sm font-medium text-foreground">
-                        {KIN_TASKS.clearTitle}
-                      </span>
-                      <span className="text-xs text-muted-foreground">{KIN_TASKS.clearDetail}</span>
-                    </span>
-                  </div>
-                </div>
-              );
+              return <KinTasksClearCard beat={tasksClearBeat} />;
             case "done":
               return (
                 <div className="mx-auto w-full max-w-3xl px-4 pt-6">
@@ -680,13 +671,42 @@ export function KinTasksUndoToast(props: {
         },
       },
     });
-    const timer = setTimeout(onDismiss, KIN_UNDO_MS);
+    const cancel = scheduleKinBounded({ delayMs: KIN_UNDO_MS, maxRuns: 1 }, () => onDismiss());
     return () => {
-      clearTimeout(timer);
+      cancel();
       toastManager.close(toast);
     };
   }, [text, onUndo, onDismiss]);
   return null;
+}
+
+function KinTasksClearCard(props: { readonly beat: boolean }) {
+  const m = useMessages();
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 pt-2">
+      <div
+        className={cn(
+          "flex items-start gap-3 rounded-xl border border-success/20 bg-success/5 px-4 py-3.5",
+          SPACE_RAISED,
+        )}
+      >
+        <span
+          className="mt-0.5 inline-flex shrink-0 text-success-foreground"
+          data-kin-milestone={props.beat ? "clear" : undefined}
+        >
+          <CircleCheckIcon aria-hidden className="size-4" />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-sm font-medium text-foreground">
+            {m(KIN_MILESTONES.tasksClearTitle)}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {m(KIN_MILESTONES.tasksClearDetail)}
+          </span>
+        </span>
+      </div>
+    </div>
+  );
 }
 
 const TICK_LABEL = { done: KIN_WORK_COPY.done, reopen: KIN_WORK_COPY.reopen } as const;
@@ -725,10 +745,17 @@ function KinTaskRow(props: {
   const { row, line, step, status, onAct } = props;
   const tick = onAct === null ? null : row.tick;
   const tail = line.lead !== null || line.rest !== "";
+  const donePulse = useKinMilestoneBeat(row.state === "done" || props.ticked, {
+    key: row.key,
+    durationMs: KIN_TASK_PULSE_MS,
+  });
   return (
     <div className="flex items-start gap-1 py-1" aria-busy={props.saving}>
       {tick === null || onAct === null ? (
-        <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
+        <span
+          className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6"
+          data-kin-milestone={donePulse ? "pulse" : undefined}
+        >
           <KinWorkStateIcon state={row.state} />
         </span>
       ) : (
@@ -746,7 +773,9 @@ function KinTaskRow(props: {
                 : onAct({ type: "state", state: tick === "done" ? "done" : "open" })
             }
           >
-            <KinWorkStateIcon state={row.state} />
+            <span className="inline-flex" data-kin-milestone={donePulse ? "pulse" : undefined}>
+              <KinWorkStateIcon state={row.state} />
+            </span>
           </Button>
         </span>
       )}
@@ -1233,10 +1262,17 @@ export function KinWorkRow(props: {
   const { row, onAct } = props;
   const tick = onAct === null ? null : row.tick;
   const discussion = row.discussion?.chatId == null ? undefined : row.discussion;
+  const donePulse = useKinMilestoneBeat(row.state === "done", {
+    key: row.key,
+    durationMs: KIN_TASK_PULSE_MS,
+  });
   return (
     <div className="flex items-start gap-1 py-1" aria-busy={props.saving}>
       {tick === null || onAct === null ? (
-        <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
+        <span
+          className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6"
+          data-kin-milestone={donePulse ? "pulse" : undefined}
+        >
           <KinWorkStateIcon state={row.state} />
         </span>
       ) : (
@@ -1254,7 +1290,9 @@ export function KinWorkRow(props: {
                 : onAct({ type: "state", state: tick === "done" ? "done" : "open" })
             }
           >
-            <KinWorkStateIcon state={row.state} />
+            <span className="inline-flex" data-kin-milestone={donePulse ? "pulse" : undefined}>
+              <KinWorkStateIcon state={row.state} />
+            </span>
           </Button>
         </span>
       )}

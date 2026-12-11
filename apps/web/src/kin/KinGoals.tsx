@@ -5,7 +5,10 @@ import {
   kinGoalView,
   kinGoalsSummary,
   type KinGoalDraft,
+  type KinGoalView,
 } from "@t3tools/client-runtime/kin/kinAttention";
+import { KIN_MILESTONES } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
 import { KIN_PINS_COPY, kinGoalPinnable } from "@t3tools/client-runtime/kin/kinPins";
 import {
   type EnvironmentId,
@@ -14,7 +17,8 @@ import {
   type KinGoalMeasure,
   type KinOrgId,
 } from "@t3tools/contracts";
-import { PinIcon, PlusIcon } from "lucide-react";
+import { useMessages } from "gt-react";
+import { CircleCheckIcon, PinIcon, PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button } from "../components/ui/button";
@@ -28,6 +32,7 @@ import {
 } from "../components/ui/select";
 import { cn, randomUUID } from "../lib/utils";
 import { KinCountryFirstField } from "./KinCountryFirst";
+import "./kinMilestones.css";
 import { KinPinToChatDialog } from "./KinPinToChatDialog";
 import { Field, FormShell } from "./KinWorkForms";
 import { KinWorkSection } from "./KinWorkParts";
@@ -42,14 +47,18 @@ type Goals = ReturnType<typeof useKinGoals>;
 function GoalBar(props: {
   readonly progress: number;
   readonly pace: number;
-  readonly behind: boolean;
+  readonly status: KinGoalView["status"];
 }) {
   return (
     <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
       <div
         className={cn(
-          "absolute inset-y-0 start-0 rounded-full",
-          props.behind ? "bg-warning" : "bg-primary",
+          "absolute inset-y-0 start-0 rounded-full transition-[width,background-color] duration-500 ease-out motion-reduce:transition-none",
+          props.status === "reached"
+            ? "bg-success"
+            : props.status === "behind"
+              ? "bg-warning"
+              : "bg-primary",
         )}
         style={{ width: `${props.progress * 100}%` }}
       />
@@ -60,6 +69,54 @@ function GoalBar(props: {
         />
       ) : null}
     </div>
+  );
+}
+
+function GoalRowContent(props: { readonly view: KinGoalView }) {
+  const { view } = props;
+  const m = useMessages();
+  const reachedBeat = useKinMilestoneBeat(view.status === "reached", { key: view.key });
+  const statusText =
+    view.status === "behind"
+      ? KIN_GOALS.behind
+      : view.status === "reached"
+        ? m(KIN_MILESTONES.goalReached)
+        : null;
+  const line = [statusText, view.detail || null].filter((part) => part !== null).join(" · ");
+  return (
+    <>
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="truncate text-sm text-foreground">{view.title}</span>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{view.figure}</span>
+      </span>
+      <GoalBar progress={view.progress} pace={view.pace} status={view.status} />
+      <span
+        className={cn(
+          "flex items-center gap-1 text-xs",
+          view.status === "reached"
+            ? "font-medium text-success-foreground"
+            : view.status === "behind"
+              ? "text-warning-foreground"
+              : "text-muted-foreground",
+        )}
+      >
+        {view.status === "reached" ? (
+          <span
+            className="inline-flex shrink-0"
+            data-kin-milestone={reachedBeat ? "pulse" : undefined}
+          >
+            <CircleCheckIcon aria-hidden className="size-3.5" />
+          </span>
+        ) : null}
+        <span>{line}</span>
+      </span>
+      {view.notCounted === null ? null : (
+        <span className="text-xs text-muted-foreground">{view.notCounted}</span>
+      )}
+      {view.about === null ? null : (
+        <span className="text-xs text-muted-foreground">{view.about}</span>
+      )}
+    </>
   );
 }
 
@@ -103,44 +160,7 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
         {list.map((goal) => {
           const view = kinGoalView(goal, now);
           const canPinGoal = pinActions.canPin && kinGoalPinnable(goal);
-          const body = (
-            <>
-              <span className="flex items-baseline justify-between gap-3">
-                <span className="truncate text-sm text-foreground">{view.title}</span>
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {view.figure}
-                </span>
-              </span>
-              <GoalBar
-                progress={view.progress}
-                pace={view.pace}
-                behind={view.status === "behind"}
-              />
-              <span
-                className={cn(
-                  "text-xs",
-                  view.status === "behind" ? "text-warning-foreground" : "text-muted-foreground",
-                )}
-              >
-                {[
-                  view.status === "behind"
-                    ? KIN_GOALS.behind
-                    : view.status === "reached"
-                      ? KIN_GOALS.reachedLabel
-                      : null,
-                  view.detail || null,
-                ]
-                  .filter((part) => part !== null)
-                  .join(" · ")}
-              </span>
-              {view.notCounted === null ? null : (
-                <span className="text-xs text-muted-foreground">{view.notCounted}</span>
-              )}
-              {view.about === null ? null : (
-                <span className="text-xs text-muted-foreground">{view.about}</span>
-              )}
-            </>
-          );
+          const body = <GoalRowContent view={view} />;
           return (
             <li key={goal.key} className="flex flex-col gap-1">
               {goals.canSave ? (

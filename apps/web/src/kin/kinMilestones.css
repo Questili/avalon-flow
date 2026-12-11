@@ -1,0 +1,76 @@
+/*
+ * Bounded milestone celebration beats across Kin web surfaces.
+ * Transform and opacity only (compositor-friendly, single-run, non-blocking),
+ * disabled completely when the user prefers reduced motion.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes kin-milestone-pop {
+    0% {
+      transform: scale(1);
+    }
+    38% {
+      transform: scale(1.14);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes kin-milestone-settle {
+    0% {
+      opacity: 0.72;
+      transform: scale(0.94);
+    }
+    55% {
+      opacity: 1;
+      transform: scale(1.04);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes kin-milestone-pulse {
+    0% {
+      transform: scale(1);
+    }
+    40% {
+      transform: scale(1.2);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes kin-milestone-clear {
+    0% {
+      opacity: 0.65;
+      transform: scale(0.9);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.1);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  [data-kin-milestone="pop"] {
+    animation: kin-milestone-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  [data-kin-milestone="settle"] {
+    animation: kin-milestone-settle 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  [data-kin-milestone="pulse"] {
+    animation: kin-milestone-pulse 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  [data-kin-milestone="clear"] {
+    animation: kin-milestone-clear 400ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  }
+}

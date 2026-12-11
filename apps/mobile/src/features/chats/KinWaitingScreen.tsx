@@ -1,16 +1,21 @@
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
+import { KIN_MILESTONES } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
 import { useNavigation } from "@react-navigation/native";
 import { kinApprovalActionIdOf } from "@t3tools/contracts";
-import { View } from "react-native";
+import { useMessages } from "gt-react-native";
+import { Platform, View } from "react-native";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { EmptyState } from "../../components/ui/EmptyState";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
+import { MOBILE_SHAPE } from "../../lib/designTokens";
 import { KinInboxPage } from "./components/KinScreenState";
+import { KinMilestoneBeat } from "./components/KinMilestoneBeat";
 import { KIN_WAITING_TITLE, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
   formatKinTime,
@@ -48,6 +53,11 @@ export function KinWaitingScreen() {
   );
   const { agentNames } = kinDirectory(host);
   const nowMs = useNowMinuteMs();
+  const readyInbox = state._tag === "ready" ? selectKinInboxView(state.inbox.value) : null;
+  const clearBeat = useKinMilestoneBeat(readyInbox !== null && readyInbox.waiting.length === 0, {
+    key: state._tag === "ready" ? (orgId ?? "ready") : "loading",
+  });
+  const m = useMessages();
   return (
     <KinInboxPage title={KIN_WAITING_TITLE} state={state} onRetry={retry}>
       {(ready) => {
@@ -74,11 +84,32 @@ export function KinWaitingScreen() {
         if (view.waiting.length === 0) {
           return (
             <>
-              <EmptyState
-                variant="plain"
-                title="Nothing is waiting on you."
-                detail="Approvals and questions from your agents show up here."
-              />
+              <View
+                className="mx-4 mt-2 flex-row items-start gap-3.5 border-continuous bg-grouped-card px-4 py-5"
+                style={{
+                  borderRadius: Platform.select({
+                    android: MOBILE_SHAPE.group.android,
+                    default: MOBILE_SHAPE.group.ios,
+                  }),
+                }}
+              >
+                <KinMilestoneBeat active={clearBeat} kind="clear">
+                  <SymbolView
+                    name="checkmark.circle.fill"
+                    size={22}
+                    tintColorClassName="accent-adaptive-emerald-700-300"
+                    type="monochrome"
+                  />
+                </KinMilestoneBeat>
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text textRole="body" className="font-t3-medium text-foreground">
+                    {m(KIN_MILESTONES.waitingClearTitle)}
+                  </Text>
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {m(KIN_MILESTONES.waitingClearDetail)}
+                  </Text>
+                </View>
+              </View>
               {others}
             </>
           );

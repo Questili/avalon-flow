@@ -45,7 +45,10 @@ import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { useAtomCommand } from "../state/use-atom-command";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { KIN_MILESTONES } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
 import { kinClient } from "./kinClient";
+import "./kinMilestones.css";
 import { cn } from "../lib/utils";
 import {
   KinAttentionHandled,
@@ -365,10 +368,13 @@ function KinNeedsBlock(
     },
 ) {
   const { environmentId, orgId, handler, total } = props;
+  const m = useMessages();
   const navigate = useNavigate();
   const [ask, setAsk] = useState<KinAskId | null>(null);
   const rows: ReadonlyArray<KinNeedsYouRow> = props.needs;
   const attentionRows: ReadonlyArray<KinAttentionRow> = props.attention;
+  const allClear = rows.length === 0 && attentionRows.length === 0 && total === 0;
+  const clearBeat = useKinMilestoneBeat(allClear);
   const openAttention = (to: KinAttentionOpen) => {
     if (to.type === "record") props.onOpenTask(to.key);
     else if (to.type === "money") props.onOpenMoney();
@@ -434,11 +440,27 @@ function KinNeedsBlock(
   };
   return (
     <>
-      {shown.length === 0 && shownAttention.length === 0 && total === 0 ? (
+      {allClear ? (
         props.empty === null ? null : (
-          <p className={cn("rounded-xl px-4 py-3 text-sm text-muted-foreground", SPACE_RAISED)}>
-            {props.empty}
-          </p>
+          <div
+            className={cn(
+              "flex items-start gap-3 rounded-xl border border-success/20 bg-success/5 px-4 py-3.5",
+              SPACE_RAISED,
+            )}
+          >
+            <span
+              className="mt-0.5 inline-flex shrink-0 text-success-foreground"
+              data-kin-milestone={clearBeat ? "clear" : undefined}
+            >
+              <CircleCheckIcon aria-hidden className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-sm font-medium text-foreground">
+                {m(KIN_MILESTONES.allClearTitle)}
+              </span>
+              <span className="text-xs text-muted-foreground">{props.empty}</span>
+            </span>
+          </div>
         )
       ) : (
         <ul className={cn("flex flex-col gap-0.5 rounded-xl p-1", SPACE_RAISED)}>

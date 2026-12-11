@@ -14,6 +14,8 @@ import {
   kinDealWhen,
   kinDealChangeWhen,
 } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_MILESTONES } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
 import { kinMoneyText } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_PROMISES, kinDealPromises } from "@t3tools/client-runtime/kin/kinPromises";
 import { kinSectionOffLine } from "@t3tools/client-runtime/kin/kinShell";
@@ -34,10 +36,12 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -55,6 +59,8 @@ import { KinAsideNote } from "./KinAttention";
 import { KinDayField } from "./components/KinDayField";
 import { KinDealOwnerRow, KinDealQuoteRow } from "./components/KinDealPicks";
 import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinMilestoneBeat } from "./components/KinMilestoneBeat";
+import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import {
   KinWorkFrame,
   KinWorkLoading,
@@ -123,7 +129,7 @@ function KinDealStates(props: DealTarget) {
 
 const PILL_TONE = {
   open: "text-primary-text",
-  won: "text-success-foreground",
+  won: "text-adaptive-emerald-700-300",
   lost: "text-danger-foreground",
 } as const;
 
@@ -156,8 +162,11 @@ function KinDealBody(
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [becameClient, setBecameClient] = useState(false);
+  const [wonUndoDeal, setWonUndoDeal] = useState<KinDealRow | null>(null);
   // One id for the page's life: a retried invoice never makes a second.
   const [requestId] = useState(uuidv4);
+  const m = useMessages();
+  const wonBeat = useKinMilestoneBeat(deal.state === "won", { key: deal.key });
 
   const move = async (to: KinDealMove) => {
     if (busy) return;
@@ -167,6 +176,8 @@ function KinDealBody(
     setBusy(false);
     if (!outcome.ok) return setProblem(outcome.problem);
     if (outcome.value.becameClient === true) setBecameClient(true);
+    if (to._tag === "won") setWonUndoDeal(outcome.value.deal);
+    else setWonUndoDeal(null);
   };
   // The reason is required: an empty answer asks again.
   const askLost = () =>
@@ -216,6 +227,28 @@ function KinDealBody(
       onBack={() => navigation.goBack()}
       refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
       {...(deal.can.move ? { menus: [moveMenu] } : {})}
+      {...(wonUndoDeal === null
+        ? {}
+        : {
+            footer: {
+              bottomInset: 0,
+              node: (
+                <KinTasksUndoToast
+                  key={wonUndoDeal.rev}
+                  text={m(KIN_MILESTONES.dealWonToast(wonUndoDeal.title))}
+                  bottom={null}
+                  onUndo={() => {
+                    const targetDeal = wonUndoDeal;
+                    setWonUndoDeal(null);
+                    void send.move(targetDeal, { _tag: "reopen" }).then((out) => {
+                      if (!out.ok) setProblem(out.problem);
+                    });
+                  }}
+                  onDismiss={() => setWonUndoDeal(null)}
+                />
+              ),
+            },
+          })}
     >
       {offLine === null ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
@@ -224,11 +257,26 @@ function KinDealBody(
       )}
       <View className="gap-1 px-2">
         <View className="flex-row items-center gap-2">
-          <View className="rounded-full bg-subtle px-2 py-0.5">
-            <Text textRole="footnote" className={cn("font-t3-medium", PILL_TONE[deal.state])}>
-              {kinDealPill(deal, stages)}
-            </Text>
-          </View>
+          <KinMilestoneBeat active={deal.state === "won" && wonBeat} kind="pop">
+            <View
+              className={cn(
+                "flex-row items-center gap-1 rounded-full px-2 py-0.5",
+                deal.state === "won" ? "bg-adaptive-emerald-500-a12-a16" : "bg-subtle",
+              )}
+            >
+              {deal.state === "won" ? (
+                <SymbolView
+                  name="star.fill"
+                  size={12}
+                  tintColorClassName="accent-adaptive-emerald-700-300"
+                  type="monochrome"
+                />
+              ) : null}
+              <Text textRole="footnote" className={cn("font-t3-medium", PILL_TONE[deal.state])}>
+                {kinDealPill(deal, stages)}
+              </Text>
+            </View>
+          </KinMilestoneBeat>
           <Text textRole="footnote" className="text-foreground-muted">
             {deal.key}
           </Text>
@@ -341,43 +389,63 @@ function KinDealBody(
         </ListSection>
       ) : null}
 
-      {deal.state === "won" && (offersProject || offersInvoice) ? (
+      {deal.state === "won" && (offersProject || offersInvoice || becameClient) ? (
         <ListSection>
           <View className="gap-3 bg-grouped-card px-4 py-3">
-            <Text textRole="body" className="text-foreground">
-              {becameClient ? `${KIN_DEALS.becameClient(deal.party.title)} ` : ""}
-              {KIN_DEALS.whatNext}
-            </Text>
-            <View className="flex-row flex-wrap gap-2">
-              {!offersProject ? null : (
-                <Button
-                  size="compact"
-                  tone="primary"
-                  icon="plus"
-                  label={KIN_DEALS.startProject}
-                  onPress={() =>
-                    navigation.navigate("KinProjectForm", {
-                      environmentId,
-                      orgId,
-                      party: deal.party.key,
-                      partyName: deal.party.title,
-                    })
-                  }
-                />
-              )}
-              {!offersInvoice || deal.quote === undefined ? null : (
-                <Button
-                  size="compact"
-                  tone="outline"
-                  label={KIN_DEALS.invoiceFrom(deal.quote.title)}
-                  loading={invoice.busy}
-                  disabled={invoice.busy}
-                  onPress={() => {
-                    if (deal.quote !== undefined) void invoice.make(deal.quote.key, requestId);
-                  }}
-                />
-              )}
+            <View className="flex-row items-start gap-2.5">
+              <KinMilestoneBeat active={wonBeat} kind="pop">
+                <View className="pt-0.5">
+                  <SymbolView
+                    name="star.fill"
+                    size={16}
+                    tintColorClassName="accent-adaptive-emerald-700-300"
+                    type="monochrome"
+                  />
+                </View>
+              </KinMilestoneBeat>
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text textRole="body" className="font-t3-medium text-adaptive-emerald-700-300">
+                  {m(KIN_MILESTONES.dealWonHeadline)}
+                </Text>
+                <Text textRole="body" className="text-foreground">
+                  {becameClient
+                    ? m(KIN_MILESTONES.dealWonBecameClient(deal.party.title))
+                    : m(KIN_MILESTONES.dealWonWhatNext)}
+                </Text>
+              </View>
             </View>
+            {offersProject || offersInvoice ? (
+              <View className="flex-row flex-wrap gap-2">
+                {!offersProject ? null : (
+                  <Button
+                    size="compact"
+                    tone="primary"
+                    icon="plus"
+                    label={KIN_DEALS.startProject}
+                    onPress={() =>
+                      navigation.navigate("KinProjectForm", {
+                        environmentId,
+                        orgId,
+                        party: deal.party.key,
+                        partyName: deal.party.title,
+                      })
+                    }
+                  />
+                )}
+                {!offersInvoice || deal.quote === undefined ? null : (
+                  <Button
+                    size="compact"
+                    tone="outline"
+                    label={KIN_DEALS.invoiceFrom(deal.quote.title)}
+                    loading={invoice.busy}
+                    disabled={invoice.busy}
+                    onPress={() => {
+                      if (deal.quote !== undefined) void invoice.make(deal.quote.key, requestId);
+                    }}
+                  />
+                )}
+              </View>
+            ) : null}
             {invoice.problem === null ? null : (
               <Text textRole="footnote" className="text-danger-foreground">
                 {invoice.problem}
@@ -394,8 +462,6 @@ function KinDealBody(
             />
           )}
         </ListSection>
-      ) : becameClient ? (
-        <Notice message={KIN_DEALS.becameClient(deal.party.title)} />
       ) : null}
 
       {deal.state === "lost" && deal.lostReason !== undefined ? (

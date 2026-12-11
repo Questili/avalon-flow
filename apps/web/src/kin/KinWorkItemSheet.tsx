@@ -176,6 +176,9 @@ import { KinPeoplePickerMenu } from "./KinPeoplePicker";
 import { KinWorkAudienceRow } from "./KinWorkShareRow";
 import { KinTasksUndoToast, KinWorkRow } from "./KinWorkTasks";
 import { KinWorkSection as Section } from "./KinWorkParts";
+import { KIN_TASK_PULSE_MS } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
+import "./kinMilestones.css";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { KinAskRecord } from "./KinAskRecord";
 import { KinPinToChatDialog } from "./KinPinToChatDialog";
@@ -545,6 +548,24 @@ function KinWorkHandBack(
   );
 }
 
+/** Status chip that plays a brief pulse when the task transitions live to done. */
+function KinTaskSheetStatusChip(props: {
+  readonly recordKey: KinRecordKey;
+  readonly done: boolean;
+  readonly tone: Parameters<typeof KinRecordChip>[0]["tone"];
+  readonly label: string;
+}) {
+  const pulse = useKinMilestoneBeat(props.done, {
+    key: props.recordKey,
+    durationMs: KIN_TASK_PULSE_MS,
+  });
+  return (
+    <span className="inline-flex" data-kin-milestone={pulse ? "pulse" : undefined}>
+      <KinRecordChip tone={props.tone} label={props.label} />
+    </span>
+  );
+}
+
 /** What just happened to the task: said quietly when it worked, plainly when it didn't. */
 function KinWorkNoticeLine(props: {
   readonly notice: KinWorkNotice;
@@ -875,7 +896,12 @@ function KinWorkItem(
         <div className="flex flex-col gap-2 pe-8 wrap-break-word">
           <div className="flex flex-wrap items-center gap-2">
             {status === null || change === null ? (
-              <KinRecordChip tone={chip.tone} label={chip.label} />
+              <KinTaskSheetStatusChip
+                recordKey={view.key}
+                done={props.shown.state === "done"}
+                tone={chip.tone}
+                label={chip.label}
+              />
             ) : (
               <Menu>
                 <MenuTrigger
@@ -888,7 +914,12 @@ function KinWorkItem(
                     />
                   }
                 >
-                  <KinRecordChip tone={chip.tone} label={chip.label} />
+                  <KinTaskSheetStatusChip
+                    recordKey={view.key}
+                    done={props.shown.state === "done"}
+                    tone={chip.tone}
+                    label={chip.label}
+                  />
                   <ChevronDownIcon aria-hidden className="size-3.5" />
                 </MenuTrigger>
                 <MenuPopup align="start">

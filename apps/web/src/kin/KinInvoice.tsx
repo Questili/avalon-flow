@@ -30,6 +30,10 @@ import {
   kinLineTax,
 } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_TEMPLATES, kinDefaultTemplate } from "@t3tools/client-runtime/kin/kinTemplates";
+import { Badge } from "../components/ui/badge";
+import { KIN_MILESTONES } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
+import "./kinMilestones.css";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import type {
   EnvironmentId,
@@ -41,10 +45,12 @@ import type {
   KinRecordKey,
   KinRecordState,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import {
   BanIcon,
   CheckIcon,
   ChevronLeftIcon,
+  CircleCheckIcon,
   DownloadIcon,
   EllipsisIcon,
   EyeIcon,
@@ -695,8 +701,29 @@ export function KinInvoiceSent(props: { readonly invoice: KinInvoiceView }) {
   );
 }
 
+/** Paid-in-full semantic stamp with a subtle settle beat on live transition to settled. */
+export function KinPaidInFullBadge(props: {
+  readonly settled: boolean;
+  readonly badgeKey?: string | null;
+}) {
+  const m = useMessages();
+  const beat = useKinMilestoneBeat(props.settled, { key: props.badgeKey ?? null });
+  if (!props.settled) return null;
+  return (
+    <span className="inline-flex pt-0.5" data-kin-milestone={beat ? "settle" : undefined}>
+      <Badge variant="success">
+        <CircleCheckIcon aria-hidden />
+        {m(KIN_MILESTONES.paidInFull)}
+      </Badge>
+    </span>
+  );
+}
+
 /** Total, what came in and what is left; a void invoice says so instead of owing. */
-export function KinInvoiceFigures(props: { readonly invoice: KinInvoiceView }) {
+export function KinInvoiceFigures(props: {
+  readonly invoice: KinInvoiceView;
+  readonly badgeKey?: string | null;
+}) {
   const { invoice } = props;
   if (invoice.void) return <p className="text-sm text-muted-foreground">{KIN_INVOICES.voidNote}</p>;
   if (
@@ -712,7 +739,11 @@ export function KinInvoiceFigures(props: { readonly invoice: KinInvoiceView }) {
         <div className="flex flex-col">
           <dt className="text-xs text-muted-foreground">{KIN_INVOICES.balance}</dt>
           <dd className="text-foreground tabular-nums">
-            {invoice.settled ? KIN_INVOICES.paidInFull : invoice.balance}
+            {invoice.settled ? (
+              <KinPaidInFullBadge settled badgeKey={props.badgeKey ?? invoice.number ?? null} />
+            ) : (
+              invoice.balance
+            )}
           </dd>
         </div>
       )}

@@ -5,22 +5,35 @@ import {
   kinGoalView,
   kinGoalsSummary,
   type KinGoalDraft,
+  type KinGoalView,
 } from "@t3tools/client-runtime/kin/kinAttention";
+import { KIN_MILESTONES } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
 import { KIN_PINS_COPY, kinGoalPinnable } from "@t3tools/client-runtime/kin/kinPins";
 import { KIN_GOAL_MEASURES, type KinGoal } from "@t3tools/contracts";
-import { Fragment, useState } from "react";
+import { useMessages } from "gt-react-native";
+import { Fragment, useEffect, useState } from "react";
 import { View } from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
+import { useReduceMotionEnabled } from "../../lib/appState";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
 import { KinCountryFirstField } from "./components/KinCountryFirst";
 import { KinDayField } from "./components/KinDayField";
+import { KinMilestoneBeat } from "./components/KinMilestoneBeat";
 import { KinPinToChatSheet } from "./components/KinPinToChatSheet";
 import { KinFoldSection, KinWorkLoading, KinWorkTextField } from "./components/KinWorkPieces";
 import { FormMessage, FormShell, NO_LINK, keyParam, targetOf } from "./KinWorkFormScreens";
@@ -32,16 +45,35 @@ import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
 function GoalBar(props: {
   readonly progress: number;
   readonly pace: number;
-  readonly behind: boolean;
+  readonly status: KinGoalView["status"];
 }) {
+  const reduceMotion = useReduceMotionEnabled();
+  const fill = useSharedValue(props.progress * 100);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates goal bar fill smoothly when motion is enabled
+  useEffect(() => {
+    const next = props.progress * 100;
+    fill.value = reduceMotion
+      ? next
+      : withTiming(next, { duration: 480, easing: Easing.out(Easing.cubic) });
+  }, [fill, props.progress, reduceMotion]);
+
+  const fillStyle = useAnimatedStyle(() => ({
+    width: `${fill.value}%`,
+  }));
+
   return (
     <View className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
-      <View
+      <Animated.View
         className={cn(
           "absolute inset-y-0 left-0 rounded-full",
-          props.behind ? "bg-warning-foreground" : "bg-primary",
+          props.status === "reached"
+            ? "bg-adaptive-emerald-600-400"
+            : props.status === "behind"
+              ? "bg-warning-foreground"
+              : "bg-primary",
         )}
-        style={{ width: `${props.progress * 100}%` }}
+        style={fillStyle}
       />
       {props.pace > 0 && props.pace < 1 ? (
         <View
@@ -49,6 +81,45 @@ function GoalBar(props: {
           style={{ left: `${props.pace * 100}%` }}
         />
       ) : null}
+    </View>
+  );
+}
+
+function GoalStatusRow(props: { readonly view: KinGoalView }) {
+  const { view } = props;
+  const m = useMessages();
+  const reachedBeat = useKinMilestoneBeat(view.status === "reached", { key: view.key });
+  const status =
+    view.status === "behind"
+      ? KIN_GOALS.behind
+      : view.status === "reached"
+        ? m(KIN_MILESTONES.goalReached)
+        : null;
+  const line = [status, view.detail || null].filter((part) => part !== null).join(" · ");
+  return (
+    <View className="flex-row items-center gap-1">
+      {view.status === "reached" ? (
+        <KinMilestoneBeat active={reachedBeat} kind="pulse">
+          <SymbolView
+            name="checkmark.circle.fill"
+            size={13}
+            tintColorClassName="accent-adaptive-emerald-700-300"
+            type="monochrome"
+          />
+        </KinMilestoneBeat>
+      ) : null}
+      <Text
+        textRole="footnote"
+        className={
+          view.status === "reached"
+            ? "font-t3-medium text-adaptive-emerald-700-300"
+            : view.status === "behind"
+              ? "text-warning-foreground"
+              : "text-foreground-muted"
+        }
+      >
+        {line}
+      </Text>
     </View>
   );
 }
@@ -106,19 +177,8 @@ export function KinGoals(props: KinWorkTarget & { readonly seq: number | null })
                       {view.figure}
                     </Text>
                   </View>
-                  <GoalBar
-                    progress={view.progress}
-                    pace={view.pace}
-                    behind={view.status === "behind"}
-                  />
-                  <Text
-                    textRole="footnote"
-                    className={
-                      view.status === "behind" ? "text-warning-foreground" : "text-foreground-muted"
-                    }
-                  >
-                    {[status, view.detail || null].filter((part) => part !== null).join(" · ")}
-                  </Text>
+                  <GoalBar progress={view.progress} pace={view.pace} status={view.status} />
+                  <GoalStatusRow view={view} />
                   {view.notCounted === null ? null : (
                     <Text textRole="footnote" className="text-foreground-muted">
                       {view.notCounted}

@@ -86,6 +86,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
@@ -326,6 +327,10 @@ export function KinTasksList(
     shown !== "rows"
       ? []
       : kinTasksWithTicked(listed, held, (record) => kinWorkApplied(record, changed));
+  const tasksClearBeat = useKinMilestoneBeat(
+    items.some((entry) => entry.type === "clear"),
+    { key: shown === "rows" ? "rows" : "loading" },
+  );
   const act = (key: KinRecordKey, action: KinWorkAction) => {
     const shown = items.find((item) => item.type === "task" && item.key === key);
     if (shown?.type !== "task") return;
@@ -628,7 +633,7 @@ export function KinTasksList(
                   />
                 );
               case "clear":
-                return <KinTasksAllClear />;
+                return <KinTasksAllClear beat={tasksClearBeat} />;
               case "done":
                 return (
                   <KinTasksDoneRow

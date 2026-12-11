@@ -33,6 +33,8 @@ import {
   kinLineTax,
 } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { kinDefaultTemplate, KIN_TEMPLATES } from "@t3tools/client-runtime/kin/kinTemplates";
+import { KIN_MILESTONES } from "@t3tools/client-runtime/kin/kinMilestones";
+import { useKinMilestoneBeat } from "@t3tools/client-runtime/kin/react/kinMilestoneBeat";
 import { kinWorkDayOf, kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
 import {
   EnvironmentId,
@@ -48,9 +50,11 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { type ComponentProps, useEffect, useState } from "react";
 import { View } from "react-native";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -58,6 +62,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { KinLoadFailed, KinLoadFailedRow } from "./components/KinLoadFailed";
+import { KinMilestoneBeat } from "./components/KinMilestoneBeat";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
@@ -273,7 +278,35 @@ export function KinInvoiceSent(props: { readonly invoice: KinInvoiceView }) {
   );
 }
 
-export function KinInvoiceFigures(props: { readonly invoice: KinInvoiceView }) {
+/** Paid-in-full semantic pill with a subtle settle beat on live transition to settled. */
+export function KinPaidInFullBadge(props: {
+  readonly settled: boolean;
+  readonly badgeKey?: string | null;
+}) {
+  const m = useMessages();
+  const beat = useKinMilestoneBeat(props.settled, { key: props.badgeKey ?? null });
+  if (!props.settled) return null;
+  return (
+    <KinMilestoneBeat active={beat} kind="settle">
+      <View className="mt-0.5 flex-row items-center gap-1 self-start rounded-full bg-adaptive-emerald-500-a12-a16 px-2 py-0.5">
+        <SymbolView
+          name="checkmark.circle.fill"
+          size={13}
+          tintColorClassName="accent-adaptive-emerald-700-300"
+          type="monochrome"
+        />
+        <Text textRole="footnote" className="font-t3-medium text-adaptive-emerald-700-300">
+          {m(KIN_MILESTONES.paidInFull)}
+        </Text>
+      </View>
+    </KinMilestoneBeat>
+  );
+}
+
+export function KinInvoiceFigures(props: {
+  readonly invoice: KinInvoiceView;
+  readonly badgeKey?: string | null;
+}) {
   const { invoice } = props;
   if (invoice.void)
     return (
@@ -295,9 +328,13 @@ export function KinInvoiceFigures(props: { readonly invoice: KinInvoiceView }) {
           <Text textRole="footnote" className="text-foreground-muted">
             {KIN_INVOICES.balance}
           </Text>
-          <Text textRole="body" selectable className="tabular-nums text-foreground">
-            {invoice.settled ? KIN_INVOICES.paidInFull : invoice.balance}
-          </Text>
+          {invoice.settled ? (
+            <KinPaidInFullBadge settled badgeKey={props.badgeKey ?? invoice.number ?? null} />
+          ) : (
+            <Text textRole="body" selectable className="tabular-nums text-foreground">
+              {invoice.balance}
+            </Text>
+          )}
         </View>
       )}
       {invoice.received === null ? null : (

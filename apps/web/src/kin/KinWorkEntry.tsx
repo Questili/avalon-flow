@@ -110,6 +110,7 @@ import {
   KinInvoiceSent,
   KinInvoicePayments,
   KinMoneyActionNotice,
+  KinPaidInFullBadge,
 } from "./KinInvoice";
 import { KinCreditNoteActions, KinCreditNoteDraftForm } from "./KinCreditNote";
 import { KinSuggestionKeep } from "./KinMoneySuggested";
@@ -1089,7 +1090,7 @@ export function KinListEntry(
           {invoice !== null ? (
             <>
               <KinInvoiceCurrency {...props} item={item} rates={rates} settled={invoice.settled} />
-              {due === null ? <KinInvoiceFigures invoice={invoice} /> : null}
+              {due === null ? <KinInvoiceFigures invoice={invoice} badgeKey={item.key} /> : null}
               <KinInvoiceSent invoice={invoice} />
               <KinInvoiceCreditOffer
                 {...props}
@@ -1104,7 +1105,11 @@ export function KinListEntry(
               <div className="flex flex-col">
                 <dt className="text-xs text-muted-foreground">{KIN_LISTS.entry.left}</dt>
                 <dd className="text-foreground tabular-nums">
-                  {entry.balance.settled ? KIN_LISTS.entry.paidInFull : entry.balance.leftText}
+                  {entry.balance.settled ? (
+                    <KinPaidInFullBadge settled badgeKey={item.key} />
+                  ) : (
+                    entry.balance.leftText
+                  )}
                 </dd>
               </div>
               <div className="flex flex-col">
