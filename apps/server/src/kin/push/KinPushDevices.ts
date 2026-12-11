@@ -91,7 +91,10 @@ export class KinPushDevices extends Context.Service<
      * Returns how many.
      */
     readonly reconcileSessions: () => Effect.Effect<number, KinPushError>;
-    /** Whether `device` is still registered as it was and its session can still sign in. */
+    /**
+     * Whether `device`'s token is still its person's and its session, perhaps a newer one it
+     * registered under since, can still sign in.
+     */
     readonly stillUsable: (device: KinPushDevice) => Effect.Effect<boolean>;
   }
 >()("t3/kin/push/KinPushDevices") {}
@@ -143,8 +146,7 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const rows = yield* sql`SELECT 1 FROM kin_push_devices
         WHERE org_id = ${device.orgId} AND token = ${device.token}
-          AND person_id = ${device.personId} AND session_id = ${device.sessionId}
-          AND NOT ${unusable(now)}`;
+          AND person_id = ${device.personId} AND NOT ${unusable(now)}`;
       return rows.length > 0;
     },
     // Unknown is no: a retry that can't be checked isn't sent.

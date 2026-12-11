@@ -2382,8 +2382,8 @@ describe("KinPushSender", () => {
       }),
     };
     return Effect.gen(function* () {
-      const { sender, sql } = yield* seed;
-      const sendOnce = (expire: boolean) =>
+      const { sender, sql, devices } = yield* seed;
+      const sendOnce = (during: "nothing" | "moves" | "expires") =>
         Effect.gen(function* () {
           sent.length = 0;
           tried = Deferred.makeUnsafe<void>();
@@ -2396,16 +2396,32 @@ describe("KinPushSender", () => {
           );
           const sending = yield* sender.notify({ _tag: "message", orgId, messageId });
           yield* Deferred.await(tried);
-          if (expire)
+          if (during === "moves") {
+            yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,
+                expires_at)
+              VALUES ('sess-member-2', 'x', '[]', 'bearer-access-token', ${T},
+                '2026-12-07T00:00:00.000Z')`;
+            yield* devices.register(caller("sess-member-2", member), {
+              orgId,
+              token: memberPhone,
+              platform: "ios",
+              apsEnvironment: "development",
+            });
             yield* sql`UPDATE auth_sessions SET expires_at = ${T} WHERE session_id = 'sess-member'`;
+          }
+          if (during === "expires")
+            yield* sql`UPDATE auth_sessions SET expires_at = ${T}
+              WHERE session_id IN ('sess-member', 'sess-member-2')`;
           yield* TestClock.adjust("1 minute");
           yield* Fiber.join(sending);
           return sent.map((push) => push.token);
         });
       // Signed in throughout: the retry goes.
-      assert.deepStrictEqual(yield* sendOnce(false), [memberPhone, memberPhone]);
+      assert.deepStrictEqual(yield* sendOnce("nothing"), [memberPhone, memberPhone]);
+      // Reconnected under a new session during the wait, as the same person: the retry goes.
+      assert.deepStrictEqual(yield* sendOnce("moves"), [memberPhone, memberPhone]);
       // Signed out during the wait: only the first try ever went.
-      assert.deepStrictEqual(yield* sendOnce(true), [memberPhone]);
+      assert.deepStrictEqual(yield* sendOnce("expires"), [memberPhone]);
     }).pipe(Effect.provide(build(apns)));
   });
 
