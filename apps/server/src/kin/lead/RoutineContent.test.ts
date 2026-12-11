@@ -96,7 +96,7 @@ function layerFor(files: ReadonlyArray<readonly [string, string]>, options: Fixt
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-    for (const dir of ["memory/.git/objects", "memory/.git/refs", "memory-read"])
+    for (const dir of ["memory", "memory-read"])
       yield* fs.makeDirectory(`${root}/org/${dir}`, { recursive: true });
     const repository = fakeRepository(fs);
     for (const [filePath, text] of files) {
@@ -395,7 +395,7 @@ it.effect("morning keeps the four-day-old commitment beside the live company mai
         Effect.provideService(Statement.CurrentTransformer, transformer),
         Effect.provideService(Statement.SpanPropagationEnabled, true),
       );
-      assert.lengthOf(statements, 22);
+      assert.lengthOf(statements, 23);
       assert.include(facts.dueToday[0], {
         title: "Rhea to sign in to the Accounts mailbox",
         written: "Thu 5 Nov, 4 days ago",
@@ -703,7 +703,7 @@ it.effect("a company with nothing linked reads GitHub only for its reviews and a
         statements.filter((statement) => statement.includes("kin_connections")),
         1,
       );
-      assert.lengthOf(statements, 14);
+      assert.lengthOf(statements, 15);
     }),
     {
       linkReader: {

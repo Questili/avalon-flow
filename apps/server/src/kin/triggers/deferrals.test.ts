@@ -2585,7 +2585,7 @@ it.effect("chases through the real memory lock without reading memory inside the
     const fs = yield* FileSystem.FileSystem;
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
     const repository = fakeRepository(fs);
-    for (const dir of ["memory/.git/objects", "memory/.git/refs", "memory-read"])
+    for (const dir of ["memory", "memory-read"])
       yield* fs.makeDirectory(`${root}/a/${dir}`, { recursive: true });
     const memoryItem = (id: string, due: string, onDue: string) =>
       fixtureItem({

@@ -39,6 +39,7 @@ import { journalEntry, MemoryJournalError, type JournalContext } from "./journal
 import { quoteMatches } from "./keeping.ts";
 import { kinShapeFailure } from "./lint.ts";
 import {
+  computeBranchHeadInTx,
   computeScopeHead,
   maxBlobBytes,
   Memory,
@@ -50,9 +51,10 @@ import {
   MemoryQueryDecodeError,
   MemoryRecoveryHooks,
   MemorySyncConflict,
-  RULES_AUTHOR_BRANCH,
+  recordBranchHeadInTx,
   scopeForBranch,
   shadowBranch,
+  writeRulesAuthorInTx,
 } from "./Memory.ts";
 import * as MemoryCache from "./MemoryCache.ts";
 import { MemoryConfig } from "./MemoryConfig.ts";
@@ -490,25 +492,36 @@ const make = Effect.gen(function* () {
     return Effect.void;
   };
 
-  const readBranchSlots = Effect.fn("MemoryWriter.readBranchSlots")(function* (
+  const readBranchSlotLayers = Effect.fn("MemoryWriter.readBranchSlotLayers")(function* (
     orgId: KinOrgId,
     branch: string,
   ) {
     yield* memory.anchor(orgId, mainBranch);
     const s = yield* requireStore(orgId, "readScope");
     const scopeId = scopeForBranch(branch, mainBranch);
-    const base = new Map(
+    const main = new Map(
       yield* s
         .readScope(orgId, KIN_SCOPE_COMPANY, new Set([KIN_SCOPE_COMPANY]))
         .pipe(Effect.mapError(failStore(orgId, "readScope"))),
     );
-    if (scopeId !== KIN_SCOPE_COMPANY) {
-      const overlay = yield* s
-        .readScope(orgId, scopeId, new Set([scopeId]))
-        .pipe(Effect.mapError(failStore(orgId, "readScope")));
-      for (const [file, entry] of overlay) base.set(file, entry);
+    if (scopeId === KIN_SCOPE_COMPANY) {
+      return { combined: main, main, own: main };
     }
-    return base;
+    const own = new Map(
+      yield* s
+        .readScope(orgId, scopeId, new Set([scopeId]))
+        .pipe(Effect.mapError(failStore(orgId, "readScope"))),
+    );
+    const combined = new Map(main);
+    for (const [file, entry] of own) combined.set(file, entry);
+    return { combined, main, own };
+  });
+
+  const readBranchSlots = Effect.fn("MemoryWriter.readBranchSlots")(function* (
+    orgId: KinOrgId,
+    branch: string,
+  ) {
+    return (yield* readBranchSlotLayers(orgId, branch)).combined;
   });
 
   const indexFor = Effect.fn("MemoryWriter.indexFor")(function* (
@@ -540,6 +553,7 @@ const make = Effect.gen(function* () {
       readonly rebuildIndex?: boolean;
       readonly landed?: (commit: string) => Effect.Effect<void, Failure>;
       readonly expectedSha256s?: ReadonlyMap<string, string | null>;
+      readonly expectedMainSha256s?: ReadonlyMap<string, string | null>;
       readonly subject?: string;
       readonly coding?: boolean;
       readonly rulesAuthor?: string;
@@ -565,72 +579,98 @@ const make = Effect.gen(function* () {
     if (findings.length > 0) return yield* new MemorySecretBlocked({ orgId, findings });
 
     const s = yield* requireStore(orgId, "write");
-    const writtenShas = new Map<
-      string,
-      { readonly writtenSha: string; readonly baseSha: string | null }
-    >();
-    const commit = yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          for (const [file, content] of toWrite) {
-            const expectedSha256 = options?.expectedSha256s?.get(file);
-            const result = yield* s
-              .write(
-                { orgId, scopeId, path: file },
-                {
-                  content,
-                  by,
-                  admitted,
-                  ...(expectedSha256 === undefined ? {} : { expectedSha256 }),
-                },
-              )
-              .pipe(
-                Effect.mapError((error) =>
-                  error._tag === "MemorySlotConflict"
-                    ? new MemorySyncConflict({
-                        orgId,
-                        operation: "write",
-                        reason: error.message,
-                        path: file,
-                      })
-                    : failStore(orgId, "write")(error),
-                ),
+    const batchItems = [...toWrite.entries()].map(([file, content]) => {
+      const expectedSha256 = options?.expectedSha256s?.get(file);
+      return {
+        slot: { orgId, scopeId, path: file },
+        content,
+        by,
+        ...(expectedSha256 === undefined ? {} : { expectedSha256 }),
+      };
+    });
+
+    const { results, extra: commit } = yield* s
+      .writeBatch(batchItems, {
+        admitted,
+        afterWritesInTx: Effect.fn("MemoryWriter.afterWritesInTx")(function* () {
+          if (options?.expectedMainSha256s !== undefined && scopeId !== KIN_SCOPE_COMPANY) {
+            for (const [file, expectedMainSha] of options.expectedMainSha256s) {
+              const [row] = yield* sql<{ sha256: string }>`SELECT sha256 FROM kin_memory_slots
+                WHERE org_id = ${orgId} AND scope_id = ${KIN_SCOPE_COMPANY} AND path = ${file}`.pipe(
+                Effect.mapError(toPersistenceSqlError("MemoryWriter.checkMainSha")),
               );
-            writtenShas.set(file, {
-              writtenSha: result.sha256,
-              baseSha: result.previousSha256,
-            });
+              const actualMainSha = row?.sha256 ?? null;
+              if (actualMainSha !== expectedMainSha) {
+                return yield* new MemorySyncConflict({
+                  orgId,
+                  operation: "write",
+                  reason: `Memory slot '${file}' on main changed since it was read.`,
+                  path: file,
+                });
+              }
+            }
           }
 
           if (options?.rulesAuthor !== undefined) {
-            yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
-              VALUES (${orgId}, ${RULES_AUTHOR_BRANCH}, ${options.rulesAuthor})
-              ON CONFLICT (org_id, branch) DO UPDATE SET head = excluded.head`.pipe(
-              Effect.mapError(toPersistenceSqlError("MemoryWriter.rulesAuthor")),
-            );
+            yield* writeRulesAuthorInTx(sql, orgId, options.rulesAuthor);
           }
 
-          const nextSlots = yield* readBranchSlots(orgId, branch);
-          const nextCommit = computeScopeHead(nextSlots);
-          yield* memory.record(orgId, branch, previousHead, nextCommit, {
-            ...(options?.subject === undefined ? {} : { subject: options.subject }),
-            ...(options?.coding === undefined ? {} : { coding: options.coding }),
-            paths: [...changes.keys()],
-          });
+          const nextCommit = yield* computeBranchHeadInTx(sql, orgId, scopeId);
+          yield* recordBranchHeadInTx(sql, orgId, branch, previousHead, nextCommit);
           if (options?.landed !== undefined) {
             yield* options.landed(nextCommit);
           }
           return nextCommit;
         }),
-      )
+      })
       .pipe(
-        Effect.catchTags({
-          SqlError: (cause) => Effect.fail(toPersistenceSqlError("MemoryWriter.writeTx")(cause)),
+        Effect.mapError((error): Failure => {
+          if (error._tag === "MemorySlotConflict") {
+            return new MemorySyncConflict({
+              orgId,
+              operation: "write",
+              reason: error.message,
+              path: error.path,
+            });
+          }
+          if (
+            error._tag === "MemoryError" ||
+            error._tag === "MemoryCheckoutInvalid" ||
+            error._tag === "MemoryConfigError" ||
+            error._tag === "MemorySyncConflict" ||
+            error._tag === "MemoryQueryDecodeError" ||
+            error._tag === "MemoryNotFound" ||
+            error._tag === "MemoryDuplicateId" ||
+            error._tag === "MemoryItemError" ||
+            error._tag === "MemoryWriteRejected" ||
+            error._tag === "MemoryConflict" ||
+            error._tag === "MemorySecretBlocked" ||
+            error._tag === "KinSecretScanError" ||
+            error._tag === "MemoryJournalError" ||
+            error._tag === "PersistenceSqlError"
+          ) {
+            return error;
+          }
+          if (error._tag === "SqlError") {
+            return toPersistenceSqlError("MemoryWriter.writeTx")(error);
+          }
+          return failStore(orgId, "write")(error);
         }),
       );
 
-    for (const [file, entry] of writtenShas) {
-      recordUndoSlot(orgId, branch, commit, file, entry);
+    if (memory.notifyRecorded !== undefined) {
+      yield* memory.notifyRecorded(orgId, branch, previousHead, commit, {
+        ...(options?.subject === undefined ? {} : { subject: options.subject }),
+        ...(options?.coding === undefined ? {} : { coding: options.coding }),
+        paths: [...changes.keys()],
+      });
+    }
+
+    for (const { slot, result } of results) {
+      recordUndoSlot(orgId, branch, commit, slot.path, {
+        writtenSha: result.sha256,
+        baseSha: result.previousSha256,
+      });
     }
 
     yield* memory.rebuildCache(orgId).pipe(
@@ -961,11 +1001,16 @@ const make = Effect.gen(function* () {
                 state.changes.clear();
                 state.supersessions.clear();
               }
-              const currentSlots = yield* readBranchSlots(orgId, branch);
+              const { combined: currentSlots, own: ownSlots } = yield* readBranchSlotLayers(
+                orgId,
+                branch,
+              );
+              const isShadow = scopeForBranch(branch, mainBranch) !== KIN_SCOPE_COMPANY;
 
               const conflicts: Array<string> = [];
               const droppedFiles = new Set<string>();
               const expectedSha256s = new Map<string, string | null>();
+              const expectedMainSha256s = new Map<string, string | null>();
               for (const [changePath, meta] of state.changes) {
                 let conflicted = false;
                 for (const [file, recordedSha] of meta.versions) {
@@ -981,7 +1026,15 @@ const make = Effect.gen(function* () {
                   for (const file of meta.versions.keys()) droppedFiles.add(file);
                 } else {
                   for (const [file, recordedSha] of meta.versions) {
-                    expectedSha256s.set(file, recordedSha ?? null);
+                    if (isShadow) {
+                      const ownSha = ownSlots.get(file)?.sha256 ?? null;
+                      expectedSha256s.set(file, ownSha);
+                      if (ownSha === null) {
+                        expectedMainSha256s.set(file, recordedSha ?? null);
+                      }
+                    } else {
+                      expectedSha256s.set(file, recordedSha ?? null);
+                    }
                   }
                 }
               }
@@ -1037,6 +1090,7 @@ const make = Effect.gen(function* () {
 
               const commit = yield* writeFilesToScope(orgId, branch, toWrite, "agent", {
                 expectedSha256s,
+                ...(expectedMainSha256s.size > 0 ? { expectedMainSha256s } : {}),
                 subject: `kin(${ctx.agentId}): wake-up ${wakeupId}`,
               });
 
@@ -1539,15 +1593,15 @@ const make = Effect.gen(function* () {
                   allCitedSources.add(currentSource);
                   candidates.add(file);
                 }
-                const versions = yield* s
-                  .history({ orgId, scopeId, path: file }, admitted)
+                const versionShas = yield* s
+                  .versionShas({ orgId, scopeId, path: file }, admitted)
                   .pipe(Effect.mapError(failStore(orgId, "stripQuotesHistory")));
                 const seenShas = new Set<string>([slot.sha256]);
-                for (const version of versions) {
-                  if (seenShas.has(version.sha256)) continue;
-                  seenShas.add(version.sha256);
+                for (const sha256 of versionShas) {
+                  if (seenShas.has(sha256)) continue;
+                  seenShas.add(sha256);
                   const oldText = yield* s
-                    .readVersion({ orgId, scopeId, path: file }, version.sha256, admitted)
+                    .readVersion({ orgId, scopeId, path: file }, sha256, admitted)
                     .pipe(Effect.mapError(failStore(orgId, "stripQuotesReadVersion")));
                   const oldSource = quotedChatSource(oldText);
                   if (oldSource !== undefined) {

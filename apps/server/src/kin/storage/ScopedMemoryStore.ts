@@ -3,12 +3,10 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { ServerConfig } from "../../config.ts";
 import { withBlobRefGuard } from "./BlobRefs.ts";
 import * as BlobStore from "./BlobStore.ts";
 import * as ScopedMarkdownMemory from "./ScopedMarkdownMemory.ts";
@@ -67,6 +65,21 @@ export interface MemoryWriteResult {
   readonly changed: boolean;
 }
 
+export interface MemoryBatchWriteItem {
+  readonly slot: MemorySlotRef;
+  readonly content: string;
+  readonly by: MemoryWriterKind;
+  readonly expectedSha256?: string | null;
+}
+
+export interface MemoryBatchWriteResult<A = void> {
+  readonly results: ReadonlyArray<{
+    readonly slot: MemorySlotRef;
+    readonly result: MemoryWriteResult;
+  }>;
+  readonly extra: A;
+}
+
 type Admitted = ReadonlySet<KinScopeId>;
 
 const notFound = new KinChatError({ reason: "not_found", message: "No such memory." });
@@ -118,6 +131,29 @@ export class ScopedMemoryStore extends Context.Service<
         readonly expectedSha256?: string | null;
       },
     ) => Effect.Effect<MemoryWriteResult, StoreError>;
+    /**
+     * Writes multiple slots under one outer `withBlobRefGuard` followed by one `sql.withTransaction`,
+     * preserving the strict lock order (`withBlobRefGuard` -> `sql.withTransaction`) against
+     * `collectBlobGarbage`.
+     */
+    readonly writeBatch: <A = void, E = never>(
+      items: ReadonlyArray<MemoryBatchWriteItem>,
+      options: {
+        readonly admitted: Admitted;
+        readonly onInvalidItem?: (
+          item: MemoryBatchWriteItem,
+          error:
+            | ScopedMarkdownMemory.MarkdownInvalidSlotError
+            | ScopedMarkdownMemory.MarkdownSlotCapExceededError,
+        ) => Effect.Effect<void>;
+        readonly afterWritesInTx?: (
+          results: ReadonlyArray<{
+            readonly slot: MemorySlotRef;
+            readonly result: MemoryWriteResult;
+          }>,
+        ) => Effect.Effect<A, E>;
+      },
+    ) => Effect.Effect<MemoryBatchWriteResult<A>, StoreError | E>;
     readonly read: (
       slot: MemorySlotRef,
       admitted: Admitted,
@@ -147,6 +183,11 @@ export class ScopedMemoryStore extends Context.Service<
       slot: MemorySlotRef,
       admitted: Admitted,
     ) => Effect.Effect<ReadonlyArray<MemorySlotVersion>, StoreError>;
+    /** All distinct blob hashes ever held by this slot (unbounded by `history`'s 200-row cap). */
+    readonly versionShas: (
+      slot: MemorySlotRef,
+      admitted: Admitted,
+    ) => Effect.Effect<ReadonlyArray<string>, StoreError>;
     /**
      * Puts back a version this slot still holds in its history, as a new version.
      * `expectedSha256` guards it like `write`.
@@ -256,6 +297,45 @@ const make = Effect.gen(function* () {
     blobs.get(sha256, { verify: true }).pipe(Effect.map((bytes) => decoder.decode(bytes)));
 
   // The slot row, its version and its sections change together, after the text is stored.
+  // Caller must already be inside `sql.withTransaction` (and outside-guarded by `withBlobRefGuard`).
+  const commitInTx = Effect.fn("ScopedMemoryStore.commitInTx")(function* (
+    slot: MemorySlotRef,
+    stored: ScopedMarkdownMemory.PutMarkdownResult,
+    by: MemoryWriterKind,
+    expectedSha256: string | null | undefined,
+    stillHeld?: string,
+  ) {
+    if (stillHeld !== undefined && !(yield* holds(slot, stillHeld))) return yield* notFound;
+    const previous = yield* currentSha(slot);
+    if (expectedSha256 !== undefined && expectedSha256 !== previous)
+      return yield* new MemorySlotConflict({
+        scopeId: slot.scopeId,
+        path: slot.path,
+        expectedSha256,
+        actualSha256: previous,
+      });
+    if (previous === stored.sha256)
+      return { sha256: stored.sha256, previousSha256: previous, changed: false };
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`INSERT INTO kin_memory_slots (org_id, scope_id, path, sha256, bytes, updated_at)
+      VALUES (${slot.orgId}, ${slot.scopeId}, ${slot.path}, ${stored.sha256}, ${stored.bytes},
+        ${now})
+      ON CONFLICT (org_id, scope_id, path) DO UPDATE SET sha256 = excluded.sha256,
+        bytes = excluded.bytes, updated_at = excluded.updated_at`;
+    yield* sql`INSERT INTO kin_memory_slot_versions (org_id, scope_id, path, sha256,
+        previous_sha256, at, by_kind)
+      VALUES (${slot.orgId}, ${slot.scopeId}, ${slot.path}, ${stored.sha256}, ${previous},
+        ${now}, ${by})`;
+    yield* sql`DELETE FROM kin_memory_chunks WHERE org_id = ${slot.orgId}
+      AND scope_id = ${slot.scopeId} AND path = ${slot.path}`;
+    for (const [ordinal, chunk] of stored.chunks.entries())
+      yield* sql`INSERT INTO kin_memory_chunks (org_id, scope_id, path, ordinal, heading, text,
+          chunk_hash)
+        VALUES (${slot.orgId}, ${slot.scopeId}, ${slot.path}, ${ordinal}, ${chunk.heading},
+          ${chunk.text}, ${chunk.chunkHash})`;
+    return { sha256: stored.sha256, previousSha256: previous, changed: true };
+  });
+
   const commit = Effect.fn("ScopedMemoryStore.commit")(function* (
     slot: MemorySlotRef,
     stored: ScopedMarkdownMemory.PutMarkdownResult,
@@ -263,39 +343,7 @@ const make = Effect.gen(function* () {
     expectedSha256: string | null | undefined,
     stillHeld?: string,
   ) {
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        if (stillHeld !== undefined && !(yield* holds(slot, stillHeld))) return yield* notFound;
-        const previous = yield* currentSha(slot);
-        if (expectedSha256 !== undefined && expectedSha256 !== previous)
-          return yield* new MemorySlotConflict({
-            scopeId: slot.scopeId,
-            path: slot.path,
-            expectedSha256,
-            actualSha256: previous,
-          });
-        if (previous === stored.sha256)
-          return { sha256: stored.sha256, previousSha256: previous, changed: false };
-        const now = yield* Clock.currentTimeMillis;
-        yield* sql`INSERT INTO kin_memory_slots (org_id, scope_id, path, sha256, bytes, updated_at)
-          VALUES (${slot.orgId}, ${slot.scopeId}, ${slot.path}, ${stored.sha256}, ${stored.bytes},
-            ${now})
-          ON CONFLICT (org_id, scope_id, path) DO UPDATE SET sha256 = excluded.sha256,
-            bytes = excluded.bytes, updated_at = excluded.updated_at`;
-        yield* sql`INSERT INTO kin_memory_slot_versions (org_id, scope_id, path, sha256,
-            previous_sha256, at, by_kind)
-          VALUES (${slot.orgId}, ${slot.scopeId}, ${slot.path}, ${stored.sha256}, ${previous},
-            ${now}, ${by})`;
-        yield* sql`DELETE FROM kin_memory_chunks WHERE org_id = ${slot.orgId}
-          AND scope_id = ${slot.scopeId} AND path = ${slot.path}`;
-        for (const [ordinal, chunk] of stored.chunks.entries())
-          yield* sql`INSERT INTO kin_memory_chunks (org_id, scope_id, path, ordinal, heading, text,
-              chunk_hash)
-            VALUES (${slot.orgId}, ${slot.scopeId}, ${slot.path}, ${ordinal}, ${chunk.heading},
-              ${chunk.text}, ${chunk.chunkHash})`;
-        return { sha256: stored.sha256, previousSha256: previous, changed: true };
-      }),
-    );
+    return yield* sql.withTransaction(commitInTx(slot, stored, by, expectedSha256, stillHeld));
   });
 
   // Each blob put and the row naming it run under one `withBlobRefGuard`, so a collection that
@@ -315,6 +363,83 @@ const make = Effect.gen(function* () {
       );
     },
   );
+
+  const writeBatch: ScopedMemoryStore["Service"]["writeBatch"] = Effect.fn(
+    "ScopedMemoryStore.writeBatch",
+  )(function* <A = void, E = never>(
+    items: ReadonlyArray<MemoryBatchWriteItem>,
+    options: {
+      readonly admitted: Admitted;
+      readonly onInvalidItem?: (
+        item: MemoryBatchWriteItem,
+        error:
+          | ScopedMarkdownMemory.MarkdownInvalidSlotError
+          | ScopedMarkdownMemory.MarkdownSlotCapExceededError,
+      ) => Effect.Effect<void>;
+      readonly afterWritesInTx?: (
+        results: ReadonlyArray<{
+          readonly slot: MemorySlotRef;
+          readonly result: MemoryWriteResult;
+        }>,
+      ) => Effect.Effect<A, E>;
+    },
+  ): Effect.fn.Return<MemoryBatchWriteResult<A>, StoreError | E> {
+    for (const item of items) {
+      yield* admit(item.slot.scopeId, options.admitted);
+    }
+    return yield* withBlobRefGuard(
+      Effect.gen(function* () {
+        const prepared: Array<{
+          readonly item: MemoryBatchWriteItem;
+          readonly stored: ScopedMarkdownMemory.PutMarkdownResult;
+        }> = [];
+        for (const item of items) {
+          const stored = yield* markdown
+            .putMarkdown({
+              scopeId: item.slot.scopeId,
+              path: item.slot.path,
+              content: item.content,
+            })
+            .pipe(
+              Effect.matchEffect({
+                onSuccess: (value) =>
+                  Effect.succeed<ScopedMarkdownMemory.PutMarkdownResult | undefined>(value),
+                onFailure: (error) => {
+                  if (
+                    options.onInvalidItem !== undefined &&
+                    (error._tag === "MarkdownInvalidSlotError" ||
+                      error._tag === "MarkdownSlotCapExceededError")
+                  ) {
+                    return options.onInvalidItem(item, error).pipe(Effect.as(undefined));
+                  }
+                  return Effect.fail(error);
+                },
+              }),
+            );
+          if (stored !== undefined) {
+            prepared.push({ item, stored });
+          }
+        }
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const results: Array<{
+              readonly slot: MemorySlotRef;
+              readonly result: MemoryWriteResult;
+            }> = [];
+            for (const { item, stored } of prepared) {
+              const result = yield* commitInTx(item.slot, stored, item.by, item.expectedSha256);
+              results.push({ slot: item.slot, result });
+            }
+            const extra =
+              options.afterWritesInTx === undefined
+                ? (undefined as A)
+                : yield* options.afterWritesInTx(results);
+            return { results, extra };
+          }),
+        );
+      }),
+    );
+  });
 
   const read: ScopedMemoryStore["Service"]["read"] = Effect.fn("ScopedMemoryStore.read")(
     function* (slot, admitted) {
@@ -385,6 +510,26 @@ const make = Effect.gen(function* () {
       return latest.toReversed();
     },
   );
+
+  const versionShas: ScopedMemoryStore["Service"]["versionShas"] = Effect.fn(
+    "ScopedMemoryStore.versionShas",
+  )(function* (slot, admitted) {
+    yield* admit(slot.scopeId, admitted);
+    const shas: Array<string> = [];
+    let after = "";
+    let more = true;
+    while (more) {
+      const page = yield* sql<{ sha256: string }>`SELECT DISTINCT sha256
+        FROM kin_memory_slot_versions
+        WHERE org_id = ${slot.orgId} AND scope_id = ${slot.scopeId} AND path = ${slot.path}
+          AND sha256 > ${after}
+        ORDER BY sha256 LIMIT ${PAGE}`;
+      for (const { sha256 } of page) shas.push(sha256);
+      more = page.length === PAGE;
+      after = page.at(-1)?.sha256 ?? after;
+    }
+    return shas;
+  });
 
   const restore: ScopedMemoryStore["Service"]["restore"] = Effect.fn("ScopedMemoryStore.restore")(
     function* (slot, input) {
@@ -466,7 +611,7 @@ const make = Effect.gen(function* () {
                 yield* sql`DELETE FROM kin_memory_slot_versions
                   WHERE ${where} AND sha256 IN ${sql.in(chunk)}`;
               }
-              if (stored !== undefined) yield* commit(slot, stored, input.by, current);
+              if (stored !== undefined) yield* commitInTx(slot, stored, input.by, current);
               // A kept version must not point at text that is gone.
               for (const chunk of chunksOf([...purge]))
                 yield* sql`UPDATE kin_memory_slot_versions SET previous_sha256 = NULL
@@ -536,7 +681,7 @@ const make = Effect.gen(function* () {
               yield* sql`DELETE FROM kin_memory_slot_versions
                 WHERE ${where} AND sha256 IN ${sql.in(chunk)}`;
             }
-            if (stored !== undefined) yield* commit(slot, stored, input.by, current);
+            if (stored !== undefined) yield* commitInTx(slot, stored, input.by, current);
             for (const chunk of chunksOf([...purge]))
               yield* sql`UPDATE kin_memory_slot_versions SET previous_sha256 = NULL
                 WHERE ${where} AND previous_sha256 IN ${sql.in(chunk)}`;
@@ -605,12 +750,14 @@ const make = Effect.gen(function* () {
 
   return ScopedMemoryStore.of({
     write,
+    writeBatch,
     read,
     readVersion,
     list,
     promptSnapshot,
     index,
     history,
+    versionShas,
     restore,
     erase,
     eraseTransform,
@@ -624,11 +771,7 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(ScopedMemoryStore, make);
 
 /** Live Kin memory storage stack backed by `<stateDir>/kin/blobs` and SQLite. */
-export const liveLayer = Layer.unwrap(
-  Effect.gen(function* () {
-    const config = yield* ServerConfig;
-    const path = yield* Path.Path;
-    const blobs = BlobStore.layer(path.join(config.stateDir, "kin", "blobs"));
-    return layer.pipe(Layer.provideMerge(ScopedMarkdownMemory.layer), Layer.provideMerge(blobs));
-  }),
+export const liveLayer = layer.pipe(
+  Layer.provideMerge(ScopedMarkdownMemory.layer),
+  Layer.provideMerge(BlobStore.hostLayer),
 );

@@ -69,9 +69,11 @@ const withWriterEnv = <A, E>(
     readonly blobs: BlobStore.BlobStore["Service"];
     readonly sql: SqlClient.SqlClient;
   }) => Effect.Effect<A, E>,
+  options?: { readonly level?: "L0" | "L1" },
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
+      const level = options?.level ?? "L1";
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "kin-writer-test-" });
@@ -91,7 +93,7 @@ const withWriterEnv = <A, E>(
             orgId,
             wakeupId,
             agentId: leadA,
-            level: "L1" as const,
+            level,
             startedAt: "2026-12-01T10:00:00.000Z",
             timeZone: "UTC",
             eventIds: ["ev-1"],
@@ -133,7 +135,7 @@ const withWriterEnv = <A, E>(
         yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, title, created_at, last_seq)
           VALUES ('chat-1', ${orgA}, 'direct', ${`${ownerA}:${leadA}`}, 'Owner', '2026-12-01T00:00:00.000Z', 0)`;
         yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, models_json, worker_projects_json, owner_chat_id)
-          VALUES (${leadA}, ${orgA}, 'Chief', 'L1', '2026-12-01T00:00:00.000Z', '{}', '[]', 'chat-1')`;
+          VALUES (${leadA}, ${orgA}, 'Chief', ${level}, '2026-12-01T00:00:00.000Z', '{}', '[]', 'chat-1')`;
         const memory = yield* Memory.Memory;
         const writer = yield* MemoryWriter.MemoryWriter;
         const store = yield* ScopedMemoryStore.ScopedMemoryStore;
@@ -590,4 +592,112 @@ Body mentioning Line one must stay untouched.\n`;
         expect(yield* blobs.has(vRetired.sha256)).toBe(false);
       }),
     ),
+);
+
+it.effect("multi-file writeFilesToScope racing collectBlobGarbage never deadlocks", () =>
+  withWriterEnv(({ memory, writer, blobs, sql }) =>
+    Effect.gen(function* () {
+      const gc = collectBlobGarbage({ minAgeMs: 0 }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(BlobStore.BlobStore, blobs),
+      );
+      const commits = Array.from({ length: 8 }, (_, round) =>
+        Effect.gen(function* () {
+          const wakeupId = `w-gc-${round}`;
+          for (let i = 0; i < 4; i += 1) {
+            const id = `clm-gc-${round}-${i}`;
+            yield* writer.stage(orgA, wakeupId, {
+              path: `claims/${id}.md`,
+              content: claimMd({ id, title: `GC race claim ${round}-${i}` }),
+              sourceEventId: "ev-1",
+            });
+          }
+          yield* writer.appendJournal(orgA, wakeupId, [`Round ${round}`]);
+          return yield* writer.commitWakeup(orgA, wakeupId, "completed");
+        }),
+      );
+      const gcs = Array.from({ length: 16 }, () => Effect.yieldNow.pipe(Effect.andThen(gc)));
+      yield* Effect.all([...commits, ...gcs], { concurrency: "unbounded" });
+      const items = yield* memory.query(orgA, {});
+      expect(items.length).toBe(32);
+    }),
+  ),
+);
+
+it.effect("25 concurrent recordDecision calls racing 200 memory.query calls never deadlocks", () =>
+  withWriterEnv(({ memory, writer }) =>
+    Effect.gen(function* () {
+      const writes = Array.from({ length: 25 }, (_, i) =>
+        writer.recordDecision(orgA, {
+          itemId: KinMemoryItemId.make(`dec-race-${i}`),
+          title: `Decision ${i}`,
+          body: `Recorded decision ${i}`,
+          chat: KinChatId.make("chat-1"),
+          source: `kin:chat:c1:message:dec-${i}`,
+          saidBy: ownerA,
+          trust: "owner",
+          link: `kin://decision/${i}`,
+        }),
+      );
+      const reads = Array.from({ length: 200 }, () => memory.query(orgA, {}));
+      const [writeResults, readResults] = yield* Effect.all(
+        [
+          Effect.all(writes, { concurrency: "unbounded" }),
+          Effect.all(reads, { concurrency: "unbounded" }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      expect(writeResults.every((r) => r.recorded)).toBe(true);
+      expect(readResults.length).toBe(200);
+      const finalItems = yield* memory.query(orgA, {});
+      expect(finalItems.length).toBe(25);
+    }),
+  ),
+);
+
+it.effect("L0 lead updates an existing item from main into its shadow scope without conflict", () =>
+  withWriterEnv(
+    ({ memory, writer, store }) =>
+      Effect.gen(function* () {
+        const admittedMain = new Set<KinScopeId>([KIN_SCOPE_COMPANY]);
+        const original = claimMd({
+          id: "clm-main-1",
+          title: "Main claim",
+          body: "Shared body on main.\n",
+        });
+        yield* store.write(
+          { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "claims/clm-main-1.md" },
+          { content: original, by: "person", admitted: admittedMain },
+        );
+        const shadow = Memory.shadowBranch(leadA);
+        const headBefore = yield* memory.anchor(orgA, shadow);
+
+        // L0 lead marks the existing main item done (closing it) in its shadow scope.
+        const updated = original.replace("status: open", "status: done");
+        yield* writer.stage(orgA, "w-l0-update", {
+          path: "claims/clm-main-1.md",
+          content: updated,
+          sourceEventId: "ev-1",
+        });
+        yield* writer.appendJournal(orgA, "w-l0-update", ["Closed clm-main-1 in shadow"]);
+        const result = yield* writer.commitWakeup(orgA, "w-l0-update", "completed");
+        expect(result.conflicts).toBeUndefined();
+
+        // Main remains unchanged while the L0 lead's view sees the updated status.
+        const mainItem = yield* memory.readItem(orgA, KinMemoryItemId.make("clm-main-1"));
+        expect(mainItem.head.status).toBe("open");
+        const l0Item = yield* memory.readItem(orgA, KinMemoryItemId.make("clm-main-1"), {
+          lead: leadA,
+        });
+        expect(l0Item.head.status).toBe("done");
+
+        // changedItems also resolves across the L0 shadow branch commits.
+        const changed = yield* memory.changedItems!(orgA, headBefore, result.commit, {
+          limit: 10,
+          excludeSubjects: new Set(),
+        });
+        expect(changed.items.map((item) => item.path)).toContain("claims/clm-main-1.md");
+      }),
+    { level: "L0" },
+  ),
 );
