@@ -79,6 +79,11 @@ describe("resolveKinFeedFollow", () => {
     expect(kinRepinsEnd(run([left, landed]), false)).toBe(false);
   });
 
+  it("leaves the end to a finger or a moving keyboard, which carry the list there themselves", () => {
+    expect(kinRepinsEnd(run([left]), false, true)).toBe(false);
+    expect(kinRepinsEnd(run([left]), false, false)).toBe(true);
+  });
+
   it("arrives on entering the room a hiding control makes, and stays there until it goes", () => {
     const list = (distanceFromEnd: number, contentLength = 1000) => ({
       isAtEnd: distanceFromEnd === 0,

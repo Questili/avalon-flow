@@ -39,9 +39,13 @@ export const initialKinFeedFollow = (latestSeq: number): KinFeedFollow => ({
 
 export const kinFollowsEnd = (state: KinFeedFollow) => state.following && !state.holding;
 
-/** Following, and the list reads off its end: re-pin, since the list skips it during its opening scroll. */
-export const kinRepinsEnd = (state: KinFeedFollow, isAtEnd: boolean) =>
-  !isAtEnd && kinFollowsEnd(state);
+/**
+ * Following, and the list reads off its end: re-pin, since the list skips it during its opening
+ * scroll. Not while a finger or the keyboard is `moving` the list: mid-animation the list still
+ * counts the keyboard's inset, so a re-pin would throw it back up to where the keyboard ended.
+ */
+export const kinRepinsEnd = (state: KinFeedFollow, isAtEnd: boolean, moving = false) =>
+  !isAtEnd && !moving && kinFollowsEnd(state);
 
 /**
  * Whether the reader is at the end. A control that hides there (the round button, "New messages")
