@@ -278,6 +278,9 @@ if [ "$(uname -s)" = Linux ]; then
   fi
   [ ! -L /etc/t3code ] || refuse "/etc/t3code is a symlink."
   [ ! -L /etc/t3code/policy.json ] || refuse "/etc/t3code/policy.json is a symlink."
+  [ ! -L /etc/kin-litestream ] || refuse "/etc/kin-litestream is a symlink."
+  [ ! -L /etc/kin-litestream/litestream.yml ] || refuse "/etc/kin-litestream/litestream.yml is a symlink."
+  [ ! -L /etc/kin-litestream/litestream.env ] || refuse "/etc/kin-litestream/litestream.env is a symlink."
 fi
 case "$CHECKOUT" in
   "$KIN_HOME"/*) ;;
@@ -845,7 +848,7 @@ else
 fi
 
 UNIT_CHANGED=0
-for unit in kin-server.service kin-backup.service kin-backup.timer kin-temp-clean.service kin-temp-clean.timer; do
+for unit in kin-server.service kin-backup.service kin-backup.timer kin-temp-clean.service kin-temp-clean.timer kin-litestream.service; do
   if kin_file_matches "$SCRIPT_DIR/$unit" "$UNIT_DIR/$unit"; then
     say "$unit is current."
   else
@@ -910,6 +913,17 @@ run as_kin systemctl --user daemon-reload
 run as_kin systemctl --user enable kin-server.service
 run as_kin systemctl --user enable --now kin-backup.timer
 run as_kin systemctl --user enable --now kin-temp-clean.timer
+
+LITESTREAM_CONFIG=/etc/kin-litestream/litestream.yml
+LITESTREAM_ENV=/etc/kin-litestream/litestream.env
+has_litestream_bin=0
+if command -v litestream >/dev/null 2>&1; then
+  has_litestream_bin=1
+fi
+if [ "$has_litestream_bin" -eq 1 ] && [ -f "$LITESTREAM_CONFIG" ] && [ -f "$LITESTREAM_ENV" ]; then
+  run as_kin systemctl --user enable kin-litestream.service
+  run as_kin systemctl --user restart kin-litestream.service
+fi
 has_current_build=0
 if [ "$DRY_RUN" -eq 0 ]; then
   if run_as_user "$KIN_USER" test -f "$CURRENT/apps/server/dist/bin.mjs" 2>/dev/null; then
@@ -966,6 +980,23 @@ check "backup timer enabled" as_kin systemctl --user is-enabled kin-backup.timer
 check "hourly temp clean enabled" as_kin systemctl --user is-enabled kin-temp-clean.timer
 check "temp folder on the main disk ($KIN_TMP)" as_kin test -d "$KIN_TMP"
 check "backup destination set (~/.config/kin/backup.env)" as_kin test -f "$CONFIG_DIR/backup.env"
+if [ "$has_litestream_bin" -eq 1 ] && [ -f "$LITESTREAM_CONFIG" ] && [ -f "$LITESTREAM_ENV" ]; then
+  check "litestream binary installed" command -v litestream
+  check "litestream config readable ($LITESTREAM_CONFIG)" as_kin test -r "$LITESTREAM_CONFIG"
+  check "litestream env readable ($LITESTREAM_ENV)" as_kin test -r "$LITESTREAM_ENV"
+  check "kin-litestream enabled" as_kin systemctl --user is-enabled kin-litestream.service
+  check "kin-litestream running" as_kin systemctl --user is-active kin-litestream.service
+else
+  litestream_missing=()
+  [ "$has_litestream_bin" -eq 1 ] || litestream_missing+=("litestream not installed")
+  [ -f "$LITESTREAM_CONFIG" ] || litestream_missing+=("$LITESTREAM_CONFIG absent")
+  [ -f "$LITESTREAM_ENV" ] || litestream_missing+=("$LITESTREAM_ENV absent")
+  litestream_note=""
+  for item in "${litestream_missing[@]}"; do
+    litestream_note="${litestream_note:+${litestream_note}, }${item}"
+  done
+  printf '  – litestream WAL replication (optional): %s — see ops/kin/host/README.md\n' "$litestream_note"
+fi
 check "T3 policy installed ($POLICY_FILE)" cmp -s "$SCRIPT_DIR/policy.json" "$POLICY_FILE"
 
 check_agent_user() {
