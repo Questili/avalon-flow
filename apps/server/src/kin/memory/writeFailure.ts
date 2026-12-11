@@ -3,13 +3,6 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
-import {
-  QUOTE_MISSING,
-  QUOTE_NO_WORDS,
-  QUOTE_NOT_SAID,
-  QUOTE_TOO_LONG,
-  QUOTE_TOO_SHORT,
-} from "./keeping.ts";
 
 export const MEMORY_WRITE_FAILURE_WORDS = {
   checkout:
@@ -136,11 +129,13 @@ const rejectionReasons: Readonly<Record<string, MemoryWriteFailure>> = {
   "Supersession requires the same source and kind": "different-source-or-type",
   "besides names only open items of the same kind that share a link with it": "unrelated-notes",
   "Cannot replace a different item": "different-item",
-  [QUOTE_MISSING]: "quote-missing",
-  [QUOTE_TOO_LONG]: "quote-too-long",
-  [QUOTE_NO_WORDS]: "quote-no-words",
-  [QUOTE_NOT_SAID]: "quote-not-said",
-  [QUOTE_TOO_SHORT]: "quote-too-short",
+  "this says what someone said, so pass quote: their exact words from that message that say it, at most 400 characters; quote it exactly or don't save it":
+    "quote-missing",
+  "a quote is at most 400 characters; quote only the words that say it": "quote-too-long",
+  "that event has no words to quote; cite the person's own message that says it": "quote-no-words",
+  "that quote isn't in the message; quote it exactly or don't save it": "quote-not-said",
+  "that quote is too short to show where this came from; quote the words that say it":
+    "quote-too-short",
   "Different wake-up retry": "retry-different",
   "Invalid dream branch": "dream-location",
   "INDEX.md is built by code": "index-generated",

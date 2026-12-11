@@ -71,6 +71,7 @@ import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { KIN_SETTINGS_SECTION_ICONS } from "../../kin/kinSettingsSearch";
 import { useKinSettingsNavGroups } from "../../kin/useKinSettingsNavGroups";
+import { KinSettingsBackRow } from "../../kin/KinSettingsBackRow";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -417,6 +418,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     </SidebarMenuItem>
                   </SidebarMenu>
                 )}
+                <KinSettingsBackRow rail={!compactSearchOpen} />
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
                   {navGroups.map((group, index) => (
                     <div

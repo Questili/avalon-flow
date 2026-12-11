@@ -57,7 +57,7 @@ export const personPushMode = Effect.fn("KinPush.personMode")(function* (
   return row === undefined ? undefined : row.kind === urgentKind() ? "urgent" : "later";
 });
 
-export const tellWhenNotified = Effect.fn("KinPush.tellWhenNotified")(function* (
+const tellWhenNotified = Effect.fn("KinPush.tellWhenNotified")(function* (
   input: Omit<Recipient, "chatId"> & {
     readonly senderId: KinPersonId;
     readonly sourceChatId?: KinChatId;

@@ -1,0 +1,27 @@
+# Optional continuous SQLite WAL replication for the Kin server (Litestream).
+# Installed by setup.sh into ~kin/.config/systemd/user/. See ops/kin/host/README.md.
+# Runs as the `kin` user once /etc/kin-litestream/litestream.yml and
+# /etc/kin-litestream/litestream.env exist (both 0640 root:kin).
+[Unit]
+Description=Avalon Flow SQLite WAL replication (Litestream)
+Documentation=https://github.com/Questili/avalon-flow/tree/main/ops/kin/host
+After=kin-server.service
+ConditionPathExists=/etc/kin-litestream/litestream.yml
+ConditionPathExists=/etc/kin-litestream/litestream.env
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+EnvironmentFile=/etc/kin-litestream/litestream.env
+ExecStart=/usr/bin/env litestream replicate -config /etc/kin-litestream/litestream.yml
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

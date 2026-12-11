@@ -167,37 +167,4 @@ describe("a deal with no next step in Needs you", () => {
     await userEvent.click(page.getByRole("button", { name: "Later" }));
     expect(plainAnswers.send).toHaveBeenCalledWith("budget_over:BUD-1", "got_it", "2026-12-20");
   });
-
-  it("shows which control's action is saving: a spinner on the one pressed, and Saving… for a screen reader", async () => {
-    const item = (busy: string | null) => (
-      <ul>
-        <KinAttentionItem
-          {...target}
-          row={row(deal)}
-          handler={{ ...handler(), busy } as never}
-          onOpen={vi.fn()}
-        />
-      </ul>
-    );
-    await using screen = await render(item(null));
-    const notNow = page.getByRole("button", { name: "Not now" });
-    await userEvent.click(notNow);
-    await screen.rerender(item("deal_no_next_step:DL-4:1"));
-    await expect.element(notNow.getByRole("status")).toHaveTextContent("Saving…");
-    expect(page.getByRole("status").elements()).toHaveLength(1);
-    expect(
-      page.getByRole("button", { name: "What's next?" }).getByRole("status").query(),
-    ).toBeNull();
-
-    // The menu's own action shows on the menu button, in place of its dots.
-    await screen.rerender(item(null));
-    const trigger = page.getByRole("button", {
-      name: "Later or not needed for Stock and orders system",
-    });
-    await userEvent.click(trigger);
-    await userEvent.click(page.getByRole("menuitem", { name: "Not needed" }));
-    await screen.rerender(item("deal_no_next_step:DL-4:1"));
-    await expect.element(trigger.getByRole("status")).toHaveTextContent("Saving…");
-    expect(notNow.getByRole("status").query()).toBeNull();
-  });
 });

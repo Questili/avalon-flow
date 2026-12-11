@@ -152,6 +152,12 @@ export function kinSignOutExits<Id extends string>(
     .map((one) => one.environmentId);
 }
 
+/** Every computer the phone `held` is in `left`: the phone has no team now and starts over at Welcome. */
+export const kinLeftEverything = <Id extends string>(
+  held: ReadonlyArray<Id>,
+  left: ReadonlyArray<Id>,
+) => held.every((id) => left.includes(id));
+
 /**
  * What one "Sign out of <team>" leaves: every computer this phone holds for that team, the pressed
  * one first. Leaving only that one would hand its Sign out to the next copy of the team.

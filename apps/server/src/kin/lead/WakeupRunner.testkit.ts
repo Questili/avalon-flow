@@ -56,6 +56,7 @@ import * as Memory from "../memory/Memory.ts";
 import * as Budget from "./KinBudget.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Hub from "../chat/KinChatHub.ts";
+import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { fingerprintPrompt } from "./sessionCarry.ts";
 import * as KinStop from "./KinStop.ts";
@@ -887,17 +888,23 @@ function parts(options: HarnessOptions, database: Database) {
               queue.steer(input).pipe(Effect.tap(() => options.afterSteerClaim ?? Effect.void)),
           })),
         ).pipe(Layer.provide(KinEventQueue.layer));
+  const refreshHub = RefreshHub.layer;
   const kin = Layer.mergeAll(
     queueLayer,
     // As in production, the runner reads chats and cards (`WakeupRunner.staleStart`).
     KinChatRepository.layer,
+    // The real refresh hub, as in production, so tests read the revision clients follow.
     KinStop.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           KinEventQueue.layer,
           Hub.layer.pipe(Layer.provideMerge(KinChatRepository.layer)),
+          refreshHub,
         ),
       ),
+    ),
+    Layer.effect(RefreshHub.KinRefreshHub, Effect.service(RefreshHub.KinRefreshHub)).pipe(
+      Layer.provide(refreshHub),
     ),
     Budget.layer.pipe(
       Layer.provide(
@@ -1049,8 +1056,6 @@ Tidewater Freight`
       // (`/private/tmp` exists only on macOS).
       chatCheckout: options.chatCheckout ?? (() => Effect.sync(() => NodeOS.tmpdir())),
       checkoutPaths: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
-      ensureCheckouts: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
-      rememberPublished: () => Effect.die("Unused"),
       readRulesBook: () => Effect.die("Unused"),
       readRules: () => Effect.sync(() => options.standingRules?.() ?? "invented standing"),
       standingChange:

@@ -23,6 +23,8 @@ export type Entry = Readonly<{
   qualified: boolean;
   kind: "file" | "folder";
   label: Label;
+  /** Kin's own owners-only mark (Money's folders, From mail), apart from a person's label. */
+  kin?: boolean;
   text: string | null;
   trashGate: "team" | "owners" | null;
 }>;
@@ -42,11 +44,12 @@ const starting = [
   folder("root", null, "", "team"),
   folder("company", "root", "Company", "team"),
   folder("clients", "root", "Clients", "team"),
-  folder("money", "root", "Money", "owners"),
-  folder("money.invoices", "money", "Invoices", "owners"),
-  folder("money.quotes", "money", "Quotes", "owners"),
-  folder("money.bills", "money", "Bills and receipts", "owners"),
-  folder("mail", "root", "From mail", "owners"),
+  // Money's folders carry Kin's mark alone; From mail carries an "owners only" label too.
+  { ...folder("money", "root", "Money", null), kin: true },
+  { ...folder("money.invoices", "money", "Invoices", null), kin: true },
+  { ...folder("money.quotes", "money", "Quotes", null), kin: true },
+  { ...folder("money.bills", "money", "Bills and receipts", null), kin: true },
+  { ...folder("mail", "root", "From mail", "owners"), kin: true },
   folder("unfiled", "root", "Unfiled", "team"),
   {
     ...folder("brief", "company", "Brief.md", null),
@@ -80,7 +83,6 @@ export function pairedRenames(command: Extract<Command, { op: "overlap" }>) {
 type Inverse = Readonly<{ before: Entry; after: Entry; used?: true }>;
 export class FilesModel {
   readonly entries = new Map(starting.map((entry) => [entry.id, entry]));
-  readonly versions = new Set(["First draft"]);
   docVersion = 1;
   readonly renames = new Map<Ref, Inverse>();
 
@@ -95,7 +97,7 @@ export class FilesModel {
 
   reach(entry: Entry): "owners" | "team" {
     return this.ancestry(entry).some(
-      (part) => part.label === "owners" || part.trashGate === "owners",
+      (part) => part.label === "owners" || part.kin === true || part.trashGate === "owners",
     )
       ? "owners"
       : "team";
@@ -153,7 +155,6 @@ export class FilesModel {
         const made = folder(step, command.parent, name!, null);
         if (command.op === "upload") {
           this.place({ ...made, kind: "file", text: command.text }, actor, true);
-          this.versions.add(command.text);
         } else if (!this.place(made, actor)) {
           return "invalid_state";
         }
@@ -186,7 +187,6 @@ export class FilesModel {
       case "replace": {
         const brief = this.entries.get("brief")!;
         this.docVersion++;
-        this.versions.add(command.text);
         this.entries.set(brief.id, { ...brief, text: command.text });
         break;
       }

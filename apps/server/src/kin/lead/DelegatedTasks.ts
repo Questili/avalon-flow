@@ -1,10 +1,11 @@
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
-import { type OrchestrationV2Subagent, ThreadId } from "@t3tools/contracts";
+import { KIN_TASK_BRIEF_MAX, type OrchestrationV2Subagent, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -31,6 +32,9 @@ const titleOf = (task: OrchestrationV2Subagent) =>
     (task.title ?? task.prompt.split("\n").find((line) => line.trim() !== "") ?? "Task").trim(),
     120,
   );
+
+const briefOf = (task: OrchestrationV2Subagent) =>
+  capText(task.prompt.replaceAll("\0", ""), KIN_TASK_BRIEF_MAX);
 
 /**
  * A task an agent hands to T3 (`delegate_task`) gets a card in the chat its reply lands in
@@ -91,6 +95,7 @@ export const make = Effect.gen(function* () {
           taskId: task.id,
           title: titleOf(task),
           model: task.model,
+          brief: briefOf(task),
         })
         .pipe(services);
       carded.add(child);
@@ -126,7 +131,20 @@ export const layer = Layer.effectDiscard(
     yield* threads.streamDomainEvents.pipe(
       Stream.runForEach((event) =>
         event.type === "subagent.updated"
-          ? tasks.observe(event.payload).pipe(Effect.ignoreCause({ log: true }))
+          ? tasks.observe(event.payload).pipe(
+              // Carding and charging are safe to repeat; an end missed here is never sent again.
+              Effect.sandbox,
+              Effect.retry({ schedule: Schedule.exponential("1 second"), times: 2 }),
+              Effect.catch((cause) =>
+                Effect.logWarning("Kin couldn't card or charge a delegated task", {
+                  threadId: event.payload.threadId,
+                  childThreadId: event.payload.childThreadId,
+                  taskId: event.payload.id,
+                  status: event.payload.status,
+                  cause,
+                }),
+              ),
+            )
           : Effect.void,
       ),
       reconnect("delegated task"),

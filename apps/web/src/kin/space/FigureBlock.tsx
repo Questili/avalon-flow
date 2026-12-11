@@ -15,7 +15,8 @@ import {
 
 import { cn } from "../../lib/utils";
 import { ShapeMenu } from "./BlockHeader";
-import { groupName, reads, type Kit } from "./kit";
+import { groupName, reads, summaryOf, type Kit } from "./kit";
+import { useUnreadWords } from "./UnreadNote";
 import { SpaceSurface } from "./surfaces";
 import { Amount, choiceTone, NoValue, ToneDot } from "./values";
 
@@ -30,6 +31,7 @@ export function FigureBlock(props: {
   readonly framed?: boolean;
 }) {
   const { block, kit } = props;
+  const unread = useUnreadWords(kit, block.source.list);
   const framed = props.framed !== false;
   const title = kinSpaceBlockTitle(block);
   const Frame = framed ? SpaceSurface : "div";
@@ -44,32 +46,48 @@ export function FigureBlock(props: {
     return (
       <Frame className={frame} data-kin-block={block.id} data-kin-unread>
         {head}
-        <p className="mt-1 text-sm text-muted-foreground">{kit.m(KIN_SPACE_COPY.notYours)}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{unread}</p>
       </Frame>
     );
   const { fields, rows } = kinSpaceListView(kit.view, block.source.list);
-  const context = { me: kit.view.me, now: kit.now, param: kit.param };
-  const kept = kinSpaceSourceRows(block.source, fields, rows, context);
+  const context = { me: kit.view.me, now: kit.now, param: kit.param, zone: kit.view.zone };
+  const serverSummary = summaryOf(kit, block.id);
+  const kept =
+    serverSummary !== undefined ? [] : kinSpaceSourceRows(block.source, fields, rows, context);
   const summed =
     block.agg.op === "count"
       ? undefined
       : fields.find((field) => field.name === (block.agg as { field: string }).field);
   // An empty group is the block's own currency's zero, never a bare 0.
-  const currency = kinSpaceCurrencyOf(block.agg, kept);
+  const currency =
+    serverSummary !== undefined
+      ? (serverSummary.currency ?? null)
+      : kinSpaceCurrencyOf(block.agg, kept);
   const values = (some: ReadonlyArray<KinSpaceRow>) => kinSpaceAggregate(block.agg, some, currency);
   /** Rows whose summed values this reader can't see: their sum is unknown, not zero. */
   const unseen = (some: ReadonlyArray<KinSpaceRow>) =>
     summed !== undefined &&
     some.length > 0 &&
     some.every((row) => kinSpaceValueKey(row.values[summed.name]) === null);
-  const big = values(kept);
+  const totalCount = serverSummary !== undefined ? serverSummary.count : kept.length;
+  const big = serverSummary?.sums ?? values(kept);
   const whole = big.length === 1 ? big[0]!.amount : 0;
   const groupField =
     block.groupBy === undefined ? undefined : fields.find((field) => field.name === block.groupBy);
-  const groups =
+  const groupLines =
     block.groupBy === undefined
       ? []
-      : kinSpaceGroups(block.source, fields, kept, block.groupBy, context);
+      : serverSummary?.groups !== undefined
+        ? serverSummary.groups.map((group) => ({
+            value: group.value,
+            line: group.sums ?? [{ amount: group.count, currency: null }],
+            hidden: group.unseen === true,
+          }))
+        : kinSpaceGroups(block.source, fields, kept, block.groupBy, context).map((group) => ({
+            value: group.value,
+            line: values(group.rows),
+            hidden: unseen(group.rows),
+          }));
   return (
     <Frame className={frame} data-kin-block={block.id} data-kin-layout="figure">
       {head}
@@ -93,12 +111,12 @@ export function FigureBlock(props: {
         <p className="mt-0.5 text-xs text-muted-foreground">{summed.note}</p>
       )}
       {/* With nothing to break down, a breakdown is only noise. */}
-      {groups.length === 0 || kept.length === 0 ? null : (
+      {groupLines.length === 0 || totalCount === 0 ? null : (
         <div className="mt-3 flex flex-col gap-2.5">
           {whole > 0 ? (
             <div aria-hidden className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
-              {groups.map((group) => {
-                const share = values(group.rows)[0]?.amount ?? 0;
+              {groupLines.map((group) => {
+                const share = group.line[0]?.amount ?? 0;
                 if (share <= 0) return null;
                 const tone = choiceTone(groupField, group.value);
                 return (
@@ -124,10 +142,8 @@ export function FigureBlock(props: {
             </div>
           ) : null}
           <dl className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
-            {groups.map((group) => {
-              const line = values(group.rows);
-              const hidden = unseen(group.rows);
-              const zero = hidden || line.every((one) => one.amount === 0);
+            {groupLines.map((group) => {
+              const zero = group.hidden || group.line.every((one) => one.amount === 0);
               return (
                 <div key={group.value ?? ""} className="flex min-w-0 items-center gap-1.5">
                   <ToneDot tone={choiceTone(groupField, group.value)} />
@@ -135,12 +151,14 @@ export function FigureBlock(props: {
                     {groupName(kit, groupField, group.value)}
                   </dt>
                   <dd className={cn("shrink-0", !zero && "font-semibold text-foreground")}>
-                    {hidden ? (
+                    {group.hidden ? (
                       <NoValue label={kit.m(KIN_SPACE_COPY.none)} />
                     ) : (
                       <Amount
                         quiet={zero}
-                        text={line.map((one) => kit.amount(one.amount, one.currency)).join(" + ")}
+                        text={group.line
+                          .map((one) => kit.amount(one.amount, one.currency))
+                          .join(" + ")}
                       />
                     )}
                   </dd>

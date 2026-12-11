@@ -228,5 +228,23 @@ export const checkFor = (
     );
   const extra = Object.keys(input.fields ?? {}).filter((key) => !def.fields.includes(key));
   if (extra.length > 0) return invalid(`${withArticle(def.noun, "A")} has no ${extra.join(", ")}.`);
+  // Sight reads these with `json_each`, which takes one text value as one person.
+  for (const [key, who] of PEOPLE_FIELDS) {
+    const value = input.fields?.[key];
+    if (
+      value !== undefined &&
+      value !== null &&
+      (!Array.isArray(value) ||
+        value.some((text) => typeof text !== "string" || !PRINCIPAL_TEXT.test(text)))
+    )
+      return invalid(`${who} is a list of person:<id> and agent:<id>.`);
+  }
   return undefined;
 };
+
+/** Fields that say who sees an entry: each a list of `person:<id>` and `agent:<id>`. */
+const PEOPLE_FIELDS = [
+  ["members", "Who is on a project"],
+  ["attendees", "Who is at a meeting"],
+] as const;
+const PRINCIPAL_TEXT = /^(person|agent):[^\s:]+$/;

@@ -1,7 +1,10 @@
-import { KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
+import { KIN_SCOPE_OWNERS, KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { liveScopes } from "../access/liveScopes.ts";
+import { typedSql } from "../chat/keySent.ts";
+import { ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { outsideTriage } from "./outsideTriage.ts";
 import { outsideReview } from "./outsideReview.ts";
@@ -33,26 +36,32 @@ export const CHAT_ANSWER_TAGS = [
 ];
 
 /**
- * A chat's people, for the owner tier: `others`, those in it now who are not owner-level, and
- * `formerOthers`, everyone who ever was. A chat someone else could once read stays below it.
+ * Active non-owner-level people currently in the chat (`kin_chats.shared_at` is left unused).
+ * Task chats stay always shared, and so does a chat a person moved to a scope others read; group
+ * chats return to owner-tier access when the last non-owner-level member leaves.
  */
 interface ChatPeople {
   readonly others: number;
-  readonly formerOthers: number;
-  readonly sharedAt: number | null;
+  readonly taskRecordId: string | null;
+  readonly wide: number;
 }
 const ownerTierChat = (row: ChatPeople) =>
-  row.others === 0 && (row.sharedAt === null || row.formerOthers === 0);
-const othersIn = (sql: SqlClient.SqlClient, current: boolean, agentId: string) =>
+  row.others === 0 && row.taskRecordId === null && row.wide === 0;
+const othersIn = (sql: SqlClient.SqlClient, agentId: string) =>
   sql`(SELECT COUNT(*) FROM kin_chat_members m
     WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
-      ${sql.literal(current ? "AND m.left_at IS NULL" : "")}
+      AND m.left_at IS NULL
       AND m.person_id IS NOT (SELECT a.owner_person_id FROM kin_agents a
         WHERE a.org_id = c.org_id AND a.agent_id = ${agentId})
       AND NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})`;
+// A chat moved to a scope others read (`kin.scopes.transfer`) is theirs before any of them joins.
+const chatPeople = (sql: SqlClient.SqlClient, agentId: string) =>
+  sql`${othersIn(sql, agentId)} AS others, c.task_record_id AS "taskRecordId",
+    (c.scope_id IS NOT NULL AND c.scope_id <> ${KIN_SCOPE_OWNERS}
+      AND c.scope_id NOT LIKE 'private:%') AS wide`;
 
 /**
- * `owner_only` when only owner-level people can read the reply: no one else is or ever was in a
+ * `owner_only` when only owner-level people can read the reply: no one else is currently in a
  * chat it answers or was asked from, and every stored author, reactor and asker is owner-level.
  * From stored rows only, never model text.
  */
@@ -145,8 +154,7 @@ export const turnAudience = Effect.fn("KinAudience.turnAudience")(
     }
     if (!answersChat) chats.add(lead.ownerChatId);
     const rows = yield* sql<ChatPeople>`
-      SELECT ${othersIn(sql, true, input.agentId)} AS others,
-        ${othersIn(sql, false, input.agentId)} AS "formerOthers", c.shared_at AS "sharedAt"
+      SELECT ${chatPeople(sql, input.agentId)}
       FROM kin_chats c WHERE c.org_id = ${input.orgId} AND c.chat_id IN ${sql.in([...chats])}
       ORDER BY c.chat_id`;
     return rows.length === chats.size && rows.every(ownerTierChat)
@@ -226,6 +234,7 @@ export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (tur
     readers: new Set([...members.map((row) => KinPersonId.make(row.personId)), ...joiners]),
     askers,
     level: (yield* ownerLevelPeople(turn.orgId)).add(lead.owner),
+    chats: [...chats].toSorted(),
   };
 });
 
@@ -234,14 +243,37 @@ export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (tur
  * and which of them asked. Empty means the owner alone.
  */
 export const turnPeople = Effect.fn("KinAudience.turnPeople")(function* (turn: Turn) {
+  const reach = yield* turnReach(turn);
+  if (reach === undefined) return undefined;
+  return {
+    people: reach.people,
+    askers: reach.people.filter((person) => reach.askers.has(person)),
+    owner: reach.owner,
+  };
+});
+
+/**
+ * A chat is read by everyone in its scope, not only who has opened it: a task's discussion by
+ * whoever reads the task. So the people a turn reads for are the ones behind it and, with them,
+ * everyone below the owner level in the scope of a chat it answers: nothing it says there tells
+ * one of them what they could not read themselves.
+ */
+const turnReach = Effect.fn("KinAudience.turnReach")(function* (turn: Turn) {
   const behind = yield* peopleBehind(turn);
   if (behind === undefined) return undefined;
-  const people = [...new Set([...behind.readers, ...behind.askers])]
-    .filter((person) => !behind.level.has(person))
-    .toSorted();
+  const members = [...new Set([...behind.readers, ...behind.askers])].filter(
+    (person) => !behind.level.has(person),
+  );
+  const reach = yield* liveScopes(yield* SqlClient.SqlClient).turnReach(turn.orgId, {
+    people: members,
+    chatIds: behind.chats,
+  });
   return {
-    people,
-    askers: people.filter((person) => behind.askers.has(person)),
+    // The owner speaking first in a task's discussion still answers where its readers read.
+    people: [
+      ...new Set([...members, ...reach.readers.filter((person) => !behind.level.has(person))]),
+    ].toSorted(),
+    askers: behind.askers,
     owner: behind.owner,
   };
 });
@@ -251,6 +283,259 @@ export const turnAsker = Effect.fn("KinAudience.turnAsker")(function* (turn: Tur
   const askers = [...((yield* peopleBehind(turn))?.askers ?? [])];
   return askers.length === 1 ? (askers[0] ?? null) : null;
 });
+
+/** People among these who are still in the company. */
+const stillHere = Effect.fn("KinAudience.stillHere")(function* (
+  orgId: string,
+  people: ReadonlyArray<string>,
+) {
+  if (people.length === 0) return [];
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ personId: string }>`SELECT a.person_id AS "personId"
+    FROM kin_people a WHERE a.org_id = ${orgId} AND a.person_id IN ${sql.in([...people])}
+      AND a.removed_at IS NULL ORDER BY a.person_id`;
+  return rows.map((row) => row.personId);
+});
+
+/** Everyone who typed a message or tapped a card in the wake-up that source event `source` began. */
+const sourceTypists = Effect.fnUntraced(function* (orgId: string, source: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const typists = yield* sql<{ personId: string }>`SELECT DISTINCT m.author_person_id AS "personId"
+    FROM kin_events src
+    JOIN kin_events e ON e.org_id = src.org_id AND e.agent_id = src.agent_id
+      AND e.wakeup_id = src.wakeup_id AND e.tag IN ('chat.message', 'widget.action')
+    JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND ${sql.literal(typedSql("m"))}
+      AND m.author_person_id IS NOT NULL
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
+    WHERE src.org_id = ${orgId} AND src.event_id = ${source}
+      AND src.tag IN ('chat.message', 'widget.action') AND src.wakeup_id IS NOT NULL
+    ORDER BY m.author_person_id`;
+  return typists.map((row) => row.personId);
+});
+
+/** A due item's setter by the one rule, and `also`: people its words may be from, never its asker. */
+type DueSetter = { readonly setter: string | null; readonly also: ReadonlyArray<string> };
+const nobody: DueSetter = { setter: null, also: [] };
+
+/**
+ * Who set a reminder, follow-up or routine kept in memory: the item still stands, its setter is the person
+ * bound to its setup (or its owner-level owner), and it came from that person's own typed message
+ * or card tap, the only one in that wake-up. Otherwise nobody, with whoever typed there `also`.
+ */
+const memorySetter = Effect.fn("KinAudience.memorySetter")(function* (
+  orgId: KinOrgId,
+  type: string,
+  itemId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  // A reminder and a follow-up are both a one-time deferral run, set up the same way.
+  const reminder = type === "reminder" || type === "deferral";
+  const control = reminder ? `deferral:${itemId}:due` : `schedule:${itemId}`;
+  const deleted = sql`EXISTS (SELECT 1 FROM kin_scheduled_control x WHERE x.org_id = ${orgId}
+    AND x.id = ${control} AND x.deleted_at IS NOT NULL)`;
+  const setupKey = `personal-schedule:${itemId}:`;
+  const sources = reminder
+    ? yield* sql<{ source: string | null }>`SELECT CASE WHEN json_valid(d.snapshot_json)
+          THEN COALESCE(json_extract(d.snapshot_json, '$.source.sourceEvent'),
+            json_extract(d.snapshot_json, '$.setFrom')) END AS source
+        FROM kin_deferral_runs d WHERE d.org_id = ${orgId} AND d.item_id = ${itemId}
+          AND d.state NOT IN ('disarmed', 'undone') AND NOT ${deleted}`
+    : yield* sql<{ source: string | null }>`SELECT DISTINCT
+          substr(c.call_key, ${setupKey.length + 1}) AS source
+        FROM kin_scheduled_tasks t JOIN kin_lead_tool_calls c ON c.org_id = t.org_id
+          AND substr(c.call_key, 1, ${setupKey.length}) = ${setupKey}
+        WHERE t.org_id = ${orgId} AND t.item_id = ${itemId} AND t.state = 'active'
+          AND NOT ${deleted}`;
+  const [only] = sources;
+  const source = sources.length === 1 ? only?.source : null;
+  if (source === null || source === undefined) return nobody;
+  const bound = yield* personalSetter(
+    sql,
+    orgId,
+    itemId,
+    reminder ? "deferral" : "schedule",
+    source,
+  );
+  const [kept] =
+    bound === undefined
+      ? yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId"
+          FROM kin_scheduled_memory WHERE org_id = ${orgId} AND item_id = ${itemId}
+          ORDER BY id LIMIT 1`
+      : [];
+  const setter =
+    bound ??
+    (kept !== undefined && (yield* ownerRoutineSetter(sql, orgId, kept.personId))
+      ? kept.personId
+      : undefined);
+  if (setter === undefined) return nobody;
+  const typists = yield* sourceTypists(orgId, source);
+  if (typists.length !== 1 || typists[0] !== setter) return { setter: null, also: typists };
+  // The item must come from that person's own message, not another event of the wake-up.
+  const [own] = yield* sql`SELECT 1 FROM kin_events src
+    JOIN kin_messages m ON m.org_id = src.org_id
+      AND m.message_id = json_extract(src.json, '$.messageId')
+      AND m.chat_id = json_extract(src.json, '$.chatId')
+    WHERE src.org_id = ${orgId} AND src.event_id = ${source}
+      AND m.author_person_id = ${setter}`;
+  return own === undefined ? { setter: null, also: [setter] } : { setter, also: [] };
+});
+
+/**
+ * Who set each schedule, routine and reminder due in a turn, the rule `chatAsker` and `turnActors`
+ * share: a live schedule's setter, with the others who typed where it was set `also`, or
+ * `memorySetter`'s; only when the run's origin agrees. Otherwise nobody, with the setter `also`.
+ */
+const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
+  const sql = yield* SqlClient.SqlClient;
+  const due = yield* sql<{
+    itemId: string | null;
+    type: string;
+    origin: string | null;
+    native: number;
+    saidBy: string | null;
+    source: string | null;
+    deleted: number;
+    chat: string | null;
+  }>`
+    SELECT json_extract(e.json, '$.subject.itemId') AS "itemId",
+      json_extract(e.json, '$.subject.type') AS type,
+      json_extract(e.json, '$.origin.personId') AS origin,
+      -- The chat the turn answers: an event in the lead's own chat names none, as in peopleBehind.
+      COALESCE(json_extract(e.json, '$.origin.chatId'), json_extract(e.json, '$.chatId'),
+        l.owner_chat_id) AS chat,
+      s.schedule_id IS NOT NULL AS native, s.said_by AS "saidBy", s.source_event AS source,
+      COALESCE(s.deleted_at IS NOT NULL, 0) AS deleted
+    FROM kin_events e
+    LEFT JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
+    LEFT JOIN kin_schedules s ON s.org_id = e.org_id AND s.agent_id = e.agent_id
+      AND s.schedule_id = json_extract(e.json, '$.subject.itemId')
+    WHERE e.org_id = ${turn.orgId}
+      AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId}
+      AND e.tag = 'deferral.due'
+      AND json_extract(e.json, '$.subject.type') IN ('scheduled_task', 'reminder', 'deferral')
+    ORDER BY e.event_id`;
+  return yield* Effect.forEach(due, (one) =>
+    Effect.gen(function* () {
+      if (one.itemId === null) return nobody;
+      // A schedule row decides for its own runs, even once deleted: then nobody asked.
+      const found: DueSetter =
+        one.native === 1
+          ? one.deleted === 1 || one.saidBy === null
+            ? { setter: null, also: one.saidBy === null ? [] : [one.saidBy] }
+            : {
+                setter: one.saidBy,
+                also:
+                  one.source === null
+                    ? []
+                    : (yield* sourceTypists(turn.orgId, one.source)).filter(
+                        (person) => person !== one.saidBy,
+                      ),
+              }
+          : yield* memorySetter(turn.orgId, one.type, one.itemId);
+      if (found.setter === null) return found;
+      // An owner-level setter's run carries no person in its origin; anyone else's names them.
+      // Any setter counts only while still in the chat the turn answers, an owner-level one also
+      // owner level now: the same test as `ownerInChatSql`.
+      const named = one.origin === null || one.origin === found.setter;
+      const [level] = yield* sql<{ owner: number; inChat: number }>`SELECT ${sql.literal(
+        ownerLevelSql("p.org_id", "p.person_id"),
+      )} AS owner, ${
+        one.chat === null
+          ? sql`0`
+          : sql`EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.org_id = p.org_id
+              AND cm.chat_id = ${one.chat} AND cm.principal_kind = 'person'
+              AND cm.person_id = p.person_id AND cm.left_at IS NULL)`
+      } AS "inChat" FROM kin_people p WHERE p.org_id = ${turn.orgId}
+        AND p.person_id = ${found.setter} AND p.removed_at IS NULL`;
+      const agrees =
+        named &&
+        level !== undefined &&
+        (one.origin === null ? level.owner === 1 : true) &&
+        level.inChat === 1;
+      return agrees ? found : { setter: null, also: [...found.also, found.setter] };
+    }),
+  );
+});
+
+/**
+ * The one person still here who asked in this turn: the sole typed author, or the setter behind a
+ * due reminder or routine (a live schedule's, or the one typist whose message a memory item came
+ * from). Reactions, record changes and forwarded origins never count.
+ */
+export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Turn) {
+  if (yield* aborted(turn)) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const typed = yield* sql<{ personId: string }>`
+    SELECT DISTINCT m.author_person_id AS "personId"
+    FROM kin_events e
+    JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND ${sql.literal(typedSql("m"))}
+      AND m.author_person_id IS NOT NULL
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
+    WHERE e.org_id = ${turn.orgId}
+      AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId}
+      AND e.tag IN ('chat.message', 'widget.action')
+    ORDER BY m.author_person_id`;
+  const askers = new Set(typed.map((row) => row.personId));
+  for (const one of yield* dueSetters(turn)) if (one.setter !== null) askers.add(one.setter);
+  const here = yield* stillHere(turn.orgId, [...askers]);
+  return here.length === 1 ? KinPersonId.make(here[0]!) : null;
+});
+
+/**
+ * Who a turn acts for: the people who asked in it, the setters of the schedules, routines and
+ * reminders that woke it (`dueSetters`), and anyone whose words those may be (`also`); `unowned`
+ * when one of them names no setter. Wider than `chatAsker` on purpose: more people only holds more.
+ */
+const turnActors = Effect.fnUntraced(function* (turn: Turn) {
+  const behind = yield* peopleBehind(turn);
+  if (behind === undefined) return undefined;
+  const actors = new Set<string>(behind.askers);
+  let unowned = false;
+  for (const one of yield* dueSetters(turn)) {
+    if (one.setter === null) unowned = true;
+    else actors.add(one.setter);
+    for (const person of one.also) actors.add(person);
+  }
+  return { actors, unowned, level: behind.level };
+});
+
+/** The people below owner level a turn acts for, askers and schedule setters alike, sorted. */
+export const turnHeldAskers = Effect.fn("KinAudience.turnHeldAskers")(function* (turn: Turn) {
+  const of = yield* turnActors(turn);
+  if (of === undefined) return [];
+  return [...of.actors].filter((person) => !of.level.has(person)).toSorted();
+});
+
+/**
+ * Whether the person(s) this turn is acting for are owner-level: decided by who asked (in any
+ * chat, including groups with teammates) or, for a schedule/routine/reminder with no human asker,
+ * the person who set it up.
+ */
+export const turnAskerIsOwnerLevel = Effect.fn("KinAudience.turnAskerIsOwnerLevel")(
+  function* (turn: Turn) {
+    if (yield* aborted(turn)) return false;
+    if ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined)
+      return false;
+    const of = yield* turnActors(turn);
+    if (of === undefined) return false;
+    if (of.unowned && (yield* effectiveAudience(turn)) !== "owner_only") return false;
+    if (of.actors.size > 0) return [...of.actors].every((person) => of.level.has(person));
+    return (yield* effectiveAudience(turn)) === "owner_only";
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin turn asker level unavailable; treating as non-owner", { cause }).pipe(
+      Effect.as(false),
+    ),
+  ),
+);
 
 /** Whether anyone besides the lead's owner reads or asks, including in the source chat. */
 export const ownerAlone = Effect.fn("KinAudience.ownerAlone")(function* (turn: Turn) {
@@ -386,8 +671,8 @@ export const mayReadChat = Effect.fn("KinAudience.mayReadChat")(function* (
 });
 
 /**
- * Everyone who is or ever was in the chat is owner-level; none is, in a chat that isn't this
- * org's. A chat someone else could once read stays out of owner-tier reach.
+ * Everyone currently in the chat is owner-level (active members only) and its scope is read by
+ * no one else; none is, in a chat that isn't this org's.
  */
 export const ownerOnlyChat = Effect.fn("KinAudience.ownerOnlyChat")(function* (
   turn: Pick<Turn, "orgId" | "agentId">,
@@ -395,8 +680,7 @@ export const ownerOnlyChat = Effect.fn("KinAudience.ownerOnlyChat")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<ChatPeople>`
-    SELECT ${othersIn(sql, true, turn.agentId)} AS others,
-      ${othersIn(sql, false, turn.agentId)} AS "formerOthers", c.shared_at AS "sharedAt"
+    SELECT ${chatPeople(sql, turn.agentId)}
     FROM kin_chats c WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chatId}
     ORDER BY c.chat_id`;
   return rows.every(ownerTierChat);
@@ -421,7 +705,8 @@ export const aborted = Effect.fn("KinAudience.aborted")(function* (turn: Turn) {
 export const abortChatTurns = Effect.fn("KinAudience.abortChatTurns")(function* (input: {
   readonly orgId: KinOrgId;
   readonly chatId: string;
-  readonly personId: string;
+  /** The one who joined; `null` when the chat's scope widened, which spares no lead's turns. */
+  readonly personId: string | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
@@ -429,8 +714,12 @@ export const abortChatTurns = Effect.fn("KinAudience.abortChatTurns")(function* 
     UPDATE kin_wakeups AS w SET aborted_at = ${now}, shared_since = COALESCE(shared_since, ${now})
     WHERE w.org_id = ${input.orgId} AND w.status = 'running' AND w.aborted_at IS NULL
       AND w.settled_at IS NULL
-      AND EXISTS (SELECT 1 FROM kin_agents a WHERE a.org_id = w.org_id
-        AND a.agent_id = w.agent_id AND a.owner_person_id IS NOT ${input.personId})
+      AND ${
+        input.personId === null
+          ? sql`TRUE`
+          : sql`EXISTS (SELECT 1 FROM kin_agents a WHERE a.org_id = w.org_id
+        AND a.agent_id = w.agent_id AND a.owner_person_id IS NOT ${input.personId})`
+      }
       AND (EXISTS (SELECT 1 FROM kin_events e
           WHERE e.org_id = w.org_id AND e.agent_id = w.agent_id AND e.wakeup_id = w.wakeup_id
             AND ((e.tag IN ${sql.in(CHAT_ANSWER_TAGS)}

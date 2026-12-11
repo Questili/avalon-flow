@@ -1,22 +1,12 @@
 /**
- * The Team room's rules, as plain code over a discussion's stored state: who speaks next, the
- * caps, widening once, one objection, and how every discussion ends. No model decides any of it.
+ * The Team room's rules, as plain code over a discussion's stored state: who speaks next,
+ * widening once, one objection, and how every discussion ends. No model decides any of it.
+ * A discussion ends when its agents end it, or when a person stops it (`KinTeam`).
  * `verification/kin/discussion` model-checks the same rules.
  */
 
-import { DAY_MS } from "../durations.ts";
-
-export const TEAM_MAX_MESSAGES = 16;
-/** About 33,000 units per warm owner-seat turn, so the cap lets the designed messages run. */
-export const TEAM_UNITS_CAP = TEAM_MAX_MESSAGES * 33_000;
-export const TEAM_IDLE_MS = DAY_MS;
-export const TEAM_MAX_NAMED = 2;
-/** How often one agent may be offered a pitch-in in one discussion, unless it is named. */
-const TEAM_PITCH_OFFERS = 2;
-/** Messages after an objection before the Chief of staff closes it. */
-const TEAM_AFTER_OBJECTION = 2;
-export const TEAM_AGENT_STARTED_PER_DAY = 6;
-export const TEAM_OPEN_AT_ONCE = 2;
+/** About 33,000 units per warm owner-seat turn, for 16 of them. */
+export const TEAM_UNITS_CAP = 16 * 33_000;
 /** The share of the agents' daily budget Team-room turns may spend. */
 export const TEAM_DAILY_SHARE = 0.3;
 
@@ -40,10 +30,8 @@ export interface Discussion {
   readonly units: number;
   readonly widened: boolean;
   readonly objectionUsed: boolean;
-  readonly afterObjection: number | null;
   readonly pending: ReadonlyArray<Turn>;
   readonly turn: Turn | null;
-  readonly offers: Readonly<Record<string, number>>;
   /** Who wrote each message, oldest first. */
   readonly speakers: ReadonlyArray<string>;
   readonly chaired: boolean;
@@ -76,56 +64,36 @@ export const opened = (input: {
   units: 0,
   widened: false,
   objectionUsed: false,
-  afterObjection: null,
   pending: [],
   turn: { agentId: input.openedBy, kind: "named" },
-  offers: {},
   speakers: [],
   chaired: false,
 });
 
 /**
  * A person's message named the agents: the first-named holds the first turn, in the opener's seat,
- * and up to two more are asked after it. Nobody has said anything yet.
+ * and every other one named is asked after it. Nobody has said anything yet.
  */
-export const askedByPerson = (
-  input: {
-    readonly first: string;
-    readonly asked: ReadonlyArray<string>;
-    readonly decider: string;
-    readonly chair: string;
-  },
-  limited = true,
-): Discussion => {
-  const others = [...new Set(input.asked)].filter((agentId) => agentId !== input.first);
-  return {
-    ...opened({ openedBy: input.first, decider: input.decider, chair: input.chair }),
-    pending: (limited ? others.slice(0, TEAM_MAX_NAMED) : others).map((agentId) => ({
-      agentId,
-      kind: "named",
-    })),
-  };
-};
+export const askedByPerson = (input: {
+  readonly first: string;
+  readonly asked: ReadonlyArray<string>;
+  readonly decider: string;
+  readonly chair: string;
+}): Discussion => ({
+  ...opened({ openedBy: input.first, decider: input.decider, chair: input.chair }),
+  pending: [...new Set(input.asked)]
+    .filter((agentId) => agentId !== input.first)
+    .map((agentId) => ({ agentId, kind: "named" })),
+});
 
-/** Whether another discussion may open: agents start at most 6 a day and 2 at once. */
+/** Whether another discussion may open: only spending past its budget share stops an agent's. */
 export const openRefusal = (
-  input: {
-    readonly byOwner: boolean;
-    readonly agentStartedToday: number;
-    readonly openNow: number;
-    readonly overShare: boolean;
-  },
+  input: { readonly byOwner: boolean; readonly overShare: boolean },
   limited = true,
-) => {
-  if (input.byOwner || !limited) return null;
-  if (input.overShare)
-    return "Team-room talk has used its share of today's budget; only discussions the owner asks for open until tomorrow.";
-  if (input.agentStartedToday >= TEAM_AGENT_STARTED_PER_DAY)
-    return `Agents have started ${TEAM_AGENT_STARTED_PER_DAY} discussions today, the most in a day.`;
-  if (input.openNow >= TEAM_OPEN_AT_ONCE)
-    return `${TEAM_OPEN_AT_ONCE} discussions are open already; add to one of them or wait for one to end.`;
-  return null;
-};
+) =>
+  !input.byOwner && limited && input.overShare
+    ? "Team-room talk has used its share of today's budget; only discussions the owner asks for open until tomorrow."
+    : null;
 
 /** Why this message can't be said now, in words for the agent, or null when it can. */
 export const sayRefusal = (d: Discussion, said: Said): string | null => {
@@ -173,25 +141,21 @@ const answerer = (d: Discussion, speaker: string) => {
 };
 
 /** The next turns after a message, the first of them now. */
-const nextTurns = (d: Discussion, said: Said, limited = true): Discussion => {
-  const unique = [...new Set(said.to)].filter((agentId) => agentId !== said.agentId);
-  const named = limited ? unique.slice(0, TEAM_MAX_NAMED) : unique;
+const nextTurns = (d: Discussion, said: Said): Discussion => {
+  const named = [...new Set(said.to)].filter((agentId) => agentId !== said.agentId);
   const asked = named.length > 0 ? named : [answerer(d, said.agentId)].filter((id) => id !== null);
   const base: Array<Turn> = asked.map((agentId) => ({
     agentId,
     kind: named.length === 0 && agentId === d.decider ? "decider" : "named",
   }));
   const recent = new Set(d.speakers.slice(-2));
-  const offers = { ...d.offers };
   const pitch = said.stakes.find(
     (agentId) =>
       agentId !== said.agentId &&
       agentId !== d.chair &&
       !base.some((turn) => turn.agentId === agentId) &&
-      !recent.has(agentId) &&
-      (!limited || (offers[agentId] ?? 0) < TEAM_PITCH_OFFERS),
+      !recent.has(agentId),
   );
-  if (pitch !== undefined) offers[pitch] = (offers[pitch] ?? 0) + 1;
   // The uninvited agent speaks right after the message it reacts to; turns still owed from
   // earlier messages follow. A stale pitch-in or chair check is not carried.
   const turns: Array<Turn> = [];
@@ -203,7 +167,7 @@ const nextTurns = (d: Discussion, said: Said, limited = true): Discussion => {
     if (turn.agentId !== said.agentId && !turns.some((held) => held.agentId === turn.agentId))
       turns.push(turn);
   const [turn, ...pending] = turns;
-  const next = { ...d, offers, pending };
+  const next = { ...d, pending };
   return turn === undefined ? closing(next) : { ...next, turn };
 };
 
@@ -221,8 +185,7 @@ export const afterSay = (d: Discussion, said: Said, limited = true): Discussion 
   if (said.end === "decide") {
     // The one objection: offered to someone the matter touches who isn't the decider.
     const objector =
-      // At the message limit a decision stands: an objection would run past it.
-      wasClosing || d.objectionUsed || (limited && base.messages >= TEAM_MAX_MESSAGES)
+      wasClosing || d.objectionUsed
         ? undefined
         : [...said.stakes, ...base.speakers.toReversed()].find(
             (agentId) => agentId !== said.agentId && agentId !== d.chair,
@@ -230,26 +193,13 @@ export const afterSay = (d: Discussion, said: Said, limited = true): Discussion 
     if (objector === undefined) return finished(base, "decided");
     return { ...base, state: "decided", pending: [], turn: { agentId: objector, kind: "object" } };
   }
-  if (d.turn?.kind === "object") {
-    const reopened: Discussion = {
-      ...base,
-      state: "open",
-      objectionUsed: true,
-      afterObjection: limited ? TEAM_AFTER_OBJECTION : null,
-    };
-    return limited && reopened.messages >= TEAM_MAX_MESSAGES
-      ? closing(reopened)
-      : nextTurns(reopened, { ...said, to: said.to.length > 0 ? said.to : [d.decider] }, limited);
-  }
-  const afterObjection = base.afterObjection === null ? null : base.afterObjection - 1;
-  const counted = { ...base, afterObjection };
-  if (
-    (limited && afterObjection !== null && afterObjection <= 0) ||
-    (limited && counted.messages >= TEAM_MAX_MESSAGES) ||
-    (limited && counted.units >= TEAM_UNITS_CAP)
-  )
-    return closing(counted);
-  return nextTurns(counted, said, limited);
+  if (d.turn?.kind === "object")
+    return nextTurns(
+      { ...base, state: "open", objectionUsed: true },
+      { ...said, to: said.to.length > 0 ? said.to : [d.decider] },
+    );
+  if (limited && base.units >= TEAM_UNITS_CAP) return closing(base);
+  return nextTurns(base, said);
 };
 
 /**
@@ -273,6 +223,5 @@ export const afterUnits = (d: Discussion, units: number, limited = true): Discus
     : next;
 };
 
-/** A day with no message: the Chief of staff closes it, and an unanswered close parks it. */
-export const afterIdle = (d: Discussion): Discussion =>
-  d.final ? d : d.state === "closing" ? finished(d, "parked") : closing(d);
+/** A person stopped it: it ends where it stands, parked. */
+export const afterStop = (d: Discussion): Discussion => (d.final ? d : finished(d, "parked"));

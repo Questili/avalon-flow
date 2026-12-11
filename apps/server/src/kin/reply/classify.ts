@@ -254,6 +254,8 @@ export const PHASE_LABELS = {
   queued: "Finishing something else",
   held: "Waiting until tomorrow",
   preparing: "Catching up",
+  // Its agent is paused: the message waits for Resume, with no timer and no Stop.
+  paused: "Waiting until it's resumed",
   thinking: "Thinking",
   writing: "Writing a reply",
   tool: "Working",
@@ -353,7 +355,7 @@ const CONNECTION_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 const TYPE_LABELS: Partial<Record<OrchestrationV2TurnItem["type"], string>> = {
   file_search: "Checking my notes",
-  command_execution: "Working in a terminal",
+  command_execution: "Running a step",
   file_change: "Editing files",
   web_search: "Searching the web",
 };

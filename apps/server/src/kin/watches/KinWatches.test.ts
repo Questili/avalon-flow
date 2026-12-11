@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -57,10 +58,12 @@ const seed = Effect.gen(function* () {
     ] as const)
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${org}, ${id}, ${id}, ${prefix}, 1, 0)`;
+    yield* scopesNamed(orgId);
   }
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
     VALUES (${rhea}, ${orgId}, 'rhea', 'Rhea', ${stamp}, 'owner'),
       (${meera}, ${orgId}, 'meera', 'Meera', ${stamp}, 'member')`;
+  yield* scopesNamed(orgId);
   for (const [agent, domain] of [
     ["chief", "chief-of-staff"],
     ["finance", "finance"],
@@ -88,6 +91,7 @@ const seed = Effect.gen(function* () {
       updated_at, fields_json)
     VALUES (${orgId}, 'r-C-1', 'clients', 'C-1', 'Brightwell Labs', 'open', 'person', ${rhea},
       'ours', 1, 'person', ${rhea}, 'origin-c1', 0, 0, '{}')`;
+  yield* scopesNamed(orgId);
   yield* record(orgId, "INV-11", "invoices", { number: "INV/26/011" });
   yield* record(otherOrg, "INV-1", "invoices", {});
   // What the pulse stored: INV-11 is overdue.
@@ -491,6 +495,24 @@ describe("Kin watches", () => {
         (yield* looks).map((one) => one.why),
         ["routine", "asked", "asked"],
       );
+      // Stopped again, it stays listed past 30 days until its subject closes.
+      yield* KinWatches.stop(orgId, owner, watch!.watchId);
+      yield* TestClock.setTime(T0 + 45 * DAY);
+      assert.isTrue(
+        (yield* WatchReads.list(orgId, owner, {})).watches.some(
+          (one) => one.watchId === watch!.watchId && one.state === "stopped",
+        ),
+      );
+      assert.deepInclude(yield* WatchReads.lineOn(orgId, owner, "r-INV-11"), {
+        watchId: watch!.watchId,
+        state: "stopped",
+      });
+      yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+      assert.isFalse(
+        (yield* WatchReads.list(orgId, owner, {})).watches.some(
+          (one) => one.watchId === watch!.watchId,
+        ),
+      );
     }).pipe(Effect.provide(layer)),
   );
 
@@ -514,6 +536,33 @@ describe("Kin watches", () => {
         ["nothing_new"],
       );
       assert.isNull((yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.aside);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the watch list pages past 500, saying how many more there are", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* runAt(T0);
+      yield* sql`CREATE TEMP TABLE copies AS
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 504)
+        SELECT w.* FROM kin_watches w JOIN n WHERE w.org_id = ${orgId}
+          AND w.watch_id = (SELECT MIN(watch_id) FROM kin_watches WHERE org_id = ${orgId})`;
+      yield* sql`UPDATE copies SET watch_id = watch_id || '-' || rowid,
+        source_key = source_key || '-' || rowid`;
+      const [{ n } = { n: 0 }] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_watches`;
+      assert.strictEqual(n, 1);
+      yield* sql`INSERT INTO kin_watches SELECT * FROM copies`;
+      const first = yield* WatchReads.list(orgId, owner, {});
+      assert.strictEqual(first.watches.length, 500);
+      assert.strictEqual(first.more, 5);
+      const rest = yield* WatchReads.list(orgId, owner, { offset: 500 });
+      assert.strictEqual(rest.watches.length, 5);
+      assert.strictEqual(rest.more, 0);
+      assert.strictEqual(
+        new Set([...first.watches, ...rest.watches].map((one) => one.watchId)).size,
+        505,
+      );
     }).pipe(Effect.provide(layer)),
   );
 
@@ -560,6 +609,7 @@ describe("Kin watches", () => {
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES (${coOwnerId}, ${orgId}, 'dev', 'Dev', ${stamp}, 'co_owner'),
                  (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${stamp}, 'member')`;
+        yield* scopesNamed(orgId);
         // Team-visible task W-1 (both Meera and Zoya see it) and private task W-2 (only Zoya/owner see it).
         yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
             owner_id, side, confirmed, team_shared, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
@@ -567,6 +617,7 @@ describe("Kin watches", () => {
             'ours', 1, 1, 'person', ${zoyaId}, 'origin-w1', 0, 0, '{}'),
                  (${orgId}, 'r-W-2', 'work', 'W-2', 'Invented private task', 'open', 'person', ${zoyaId},
             'ours', 1, 0, 'person', ${zoyaId}, 'origin-w2', 0, 0, '{}')`;
+        yield* scopesNamed(orgId);
         yield* sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, record_id,
             subject_ref, about, closes_when, agent_id, audience, why, set_by_kind, set_by_id,
             for_person_id, next_look_at, interval_ms, state, created_at, updated_at)

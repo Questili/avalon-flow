@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
 import {
+  AuthAccessWriteScope,
   AuthClientMetadataDeviceType,
   AuthKinChatScope,
   EnvironmentAuthorizationError,
@@ -30,6 +31,7 @@ import {
 import { KinCountryCode, KinMonthNumber } from "./kinFinance.ts";
 import { KinCurrency, KinDay } from "./kinMoney.ts";
 import { TimeOfDay, TimeZone } from "./kinTime.ts";
+import { KinScopeTransferInput, KinScopeTransferResult } from "./kinScopes.ts";
 import { KinRecordRef } from "./kinWork.ts";
 
 export const KinInviteId = kinEntityId("KinInviteId");
@@ -53,6 +55,7 @@ export type KinPeopleListInput = typeof KinPeopleListInput.Type;
 /** The places a person sees beyond Chats and Tasks. Owner-level people see every place. */
 export const KinPersonPlaceSwitches = Schema.Struct({
   clients: Schema.Boolean,
+  /** Always true from a host where Files is everyone's; older apps still read it. */
   docs: Schema.Boolean,
   money: Schema.Boolean,
 });
@@ -69,6 +72,9 @@ export const KinPeopleListResult = Schema.Struct({
   people: Schema.Array(KinPerson),
   // The people with a device that still opens Kin; the rest need a new invite link.
   joined: Schema.Array(KinPersonId),
+  // For a teammate: who an owner keeps them from messaging, so pickers leave them out. Absent
+  // for the owner level and from an older host.
+  apart: Schema.optional(Schema.Array(KinPersonId)),
   // Absent from a host older than places.
   places: Schema.optional(Schema.Array(KinPersonPlaces)),
   // Whose access was removed, for the owner and co-owners; `access`, the owner's alone, is the
@@ -146,6 +152,13 @@ export const KinPersonDevice = Schema.Struct({
   removable: Schema.optional(Schema.Boolean),
   /** Live coding-agent keys made on this device; removing it ends them. Absent from older hosts. */
   keysMade: Schema.optional(NonNegativeInt),
+  /** Signed out on purpose and kept out: it can't pair again until the owner lets it back in. */
+  blocked: Schema.optional(Schema.Boolean),
+  /**
+   * When the sign-out keeping it out was made (epoch ms). Let back in names it, so a row shown
+   * for one sign-out never lifts a later one. Absent for one made before hosts recorded it.
+   */
+  keptOutSince: Schema.optional(NonNegativeInt),
 });
 export type KinPersonDevice = typeof KinPersonDevice.Type;
 
@@ -168,6 +181,20 @@ export type KinPeopleRevokeDeviceInput = typeof KinPeopleRevokeDeviceInput.Type;
 export const KinPeopleRevokeDeviceResult = Schema.Struct({ revoked: Schema.Boolean });
 export type KinPeopleRevokeDeviceResult = typeof KinPeopleRevokeDeviceResult.Type;
 
+/**
+ * An owner lets a device that was signed out on purpose pair again; it still has to pair.
+ * `keptOutSince` is the row's own, as listed: absent when the row had none.
+ */
+export const KinPeopleLetDeviceBackInInput = Schema.Struct({
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  sessionId: AuthSessionId,
+  keptOutSince: Schema.optional(NonNegativeInt),
+});
+export type KinPeopleLetDeviceBackInInput = typeof KinPeopleLetDeviceBackInInput.Type;
+export const KinPeopleLetDeviceBackInResult = Schema.Struct({ letBackIn: Schema.Boolean });
+export type KinPeopleLetDeviceBackInResult = typeof KinPeopleLetDeviceBackInResult.Type;
+
 /** A person links one more of their own devices: a link, good once, briefly. */
 export const KinPeopleLinkDeviceInput = Schema.Struct({ orgId: KinOrgId });
 export type KinPeopleLinkDeviceInput = typeof KinPeopleLinkDeviceInput.Type;
@@ -189,8 +216,6 @@ export function kinDeviceLinkedOwnerNotice(displayName: string): string {
 export function kinDeviceRemovedNotice(removedDevice: string, fromDevice: string): string {
   return `You signed out ${removedDevice} from ${fromDevice}. If that wasn't you, check Your devices.`;
 }
-/** Devices one person may have signed in at once. */
-export const KIN_DEVICE_LIMIT = 10;
 
 /** Signs a person out everywhere and cancels their unused invite links. They stay a person. */
 export const KinPeopleRemoveAccessInput = Schema.Struct({
@@ -220,7 +245,6 @@ export const KinPeopleSetPlacesInput = Schema.Struct({
   orgId: KinOrgId,
   personId: KinPersonId,
   clients: Schema.optional(Schema.Boolean),
-  docs: Schema.optional(Schema.Boolean),
   money: Schema.optional(Schema.Boolean),
 });
 export type KinPeopleSetPlacesInput = typeof KinPeopleSetPlacesInput.Type;
@@ -236,8 +260,9 @@ export const KinAccessMeResult = Schema.Struct({
   places: Schema.optional(KinPersonPlaceSwitches),
   leads: Schema.optional(Schema.Array(KinRecordRef)),
   /**
-   * The places this host refuses the caller, by the check Money and Docs refuse with. Work is never
-   * refused to a caller this answers. Absent from an older host.
+   * The places this host refuses the caller, by the check Money refuses with; `docs` is never
+   * refused now that Files is everyone's. Work is never refused to a caller this answers. Absent
+   * from an older host.
    */
   refused: Schema.optional(Schema.Struct({ money: Schema.Boolean, docs: Schema.Boolean })),
   /** The company's home currency, which every member's forms start amounts in; absent from an older host. */
@@ -411,11 +436,13 @@ export const KIN_PEOPLE_WS_METHODS = {
   peopleCreateInvite: "kin.people.createInvite",
   peopleListDevices: "kin.people.listDevices",
   peopleRevokeDevice: "kin.people.revokeDevice",
+  peopleLetDeviceBackIn: "kin.people.letDeviceBackIn",
   peopleLinkDevice: "kin.people.linkDevice",
   peopleRemoveAccess: "kin.people.removeAccess",
   peopleSetGithubLogin: "kin.people.setGithubLogin",
   peopleSetAccess: "kin.people.setAccess",
   peopleSetPlaces: "kin.people.setPlaces",
+  scopeTransfer: "kin.scopes.transfer",
   accessMe: "kin.access.me",
   peopleProfiles: "kin.people.profiles",
   peopleUpdateProfile: "kin.people.updateProfile",
@@ -456,6 +483,11 @@ export const KinPeopleRpcs = [
     success: KinPeopleRevokeDeviceResult,
     error: KinPeopleError,
   }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.peopleLetDeviceBackIn, {
+    payload: KinPeopleLetDeviceBackInInput,
+    success: KinPeopleLetDeviceBackInResult,
+    error: KinPeopleError,
+  }),
   Rpc.make(KIN_PEOPLE_WS_METHODS.peopleLinkDevice, {
     payload: KinPeopleLinkDeviceInput,
     success: KinPeopleLinkDeviceResult,
@@ -479,6 +511,11 @@ export const KinPeopleRpcs = [
   Rpc.make(KIN_PEOPLE_WS_METHODS.peopleSetPlaces, {
     payload: KinPeopleSetPlacesInput,
     success: KinPersonPlaces,
+    error: KinPeopleError,
+  }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.scopeTransfer, {
+    payload: KinScopeTransferInput,
+    success: KinScopeTransferResult,
     error: KinPeopleError,
   }),
   Rpc.make(KIN_PEOPLE_WS_METHODS.accessMe, {
@@ -516,11 +553,15 @@ export const KIN_PEOPLE_RPC_SCOPES = {
   [KIN_PEOPLE_WS_METHODS.peopleCreateInvite]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleListDevices]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleRevokeDevice]: AuthKinChatScope,
+  // Lifting a block lets a device sign in again: only a session that manages access.
+  [KIN_PEOPLE_WS_METHODS.peopleLetDeviceBackIn]: AuthAccessWriteScope,
   [KIN_PEOPLE_WS_METHODS.peopleLinkDevice]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleRemoveAccess]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleSetGithubLogin]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleSetAccess]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleSetPlaces]: AuthKinChatScope,
+  // The service lets only who runs the chat's scope move it, and only to a scope they are in.
+  [KIN_PEOPLE_WS_METHODS.scopeTransfer]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.accessMe]: AuthKinChatScope,
   // Everyone in the org reads profiles; the service checks who may edit whose.
   [KIN_PEOPLE_WS_METHODS.peopleProfiles]: AuthKinChatScope,

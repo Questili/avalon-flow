@@ -176,7 +176,7 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
         </View>
       );
     case "unknown":
-      return view.text === null ? null : (
+      return (
         <View className="rounded-[20px] border border-border bg-card-alt px-4 py-3">
           <Text textRole="footnote" className="text-foreground">
             {view.text}

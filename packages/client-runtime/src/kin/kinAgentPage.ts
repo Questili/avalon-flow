@@ -9,7 +9,6 @@ import {
   type ModelSelection,
   type ProviderOptionDescriptor,
   type ServerProviderModel,
-  formatKinBudgetUnits,
   formatKinWhen,
   kinCharacterSeat,
   KIN_PROVIDER_FACTS,
@@ -101,7 +100,7 @@ export const KIN_AGENT_PAGE = {
   playbooks: "Playbooks it follows",
   playbooksNone: "No playbooks yet.",
   playbooksDetail:
-    "Playbooks are how this agent does a kind of work. Open one to read it; the owner or a co-owner changes them in Docs.",
+    "Playbooks are how this agent does a kind of work. Open one to read it; the owner or a co-owner changes them in Files.",
   activity: "In hand",
   activityNone: "Nothing right now. Reminders, follow-ups and work it starts show up here.",
   pause: "Pause",
@@ -195,7 +194,7 @@ export function kinAgentReadyCharacterLine(draft: {
 export const KIN_AGENT_EFFORT = {
   recommended: "Recommended",
   advice:
-    "Medium or High is recommended. Low is too shallow; anything above High tends to over-think, whichever model you pick.",
+    "Medium or High suits most work. Low can miss things, and anything above High is slower without doing better, whichever model you pick.",
 } as const;
 const RECOMMENDED_EFFORTS: ReadonlyArray<string> = ["medium", "high"];
 
@@ -277,12 +276,10 @@ export function kinAgentModelLine(
   return typeof effort === "string" && effort !== "default" ? `${name}, ${effort} effort` : name;
 }
 
-/** This month's use in a line: replies and a rounded token count, or that it hasn't run. */
+/** This month's use in a line: its replies, or that it hasn't run. Token counts mean nothing to a person. */
 export function kinAgentUsageLine(used: KinAgentPage["usedThisMonth"]): string {
   if (used.turns === 0) return "No replies yet this month.";
-  const replies = `${used.turns} ${used.turns === 1 ? "reply" : "replies"} this month`;
-  if (used.tokens === 0) return `${replies}.`;
-  return `${replies}, about ${formatKinBudgetUnits(used.tokens)} tokens.`;
+  return `${used.turns} ${used.turns === 1 ? "reply" : "replies"} this month.`;
 }
 
 /** The company's quiet hours: messages still arrive right away, alerts stay silent. */

@@ -95,14 +95,28 @@ export const KIN_JOIN_UNREACHABLE =
 export const kinAccessEndedCopy = (device: "browser" | "phone", left = false) =>
   left
     ? ({
-        title: "You left this team",
-        detail: `This ${device} is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.`,
-        action: "Join with a new link",
+        title: msg("You left this team"),
+        detail:
+          device === "phone"
+            ? msg(
+                "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+              )
+            : msg(
+                "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+              ),
+        action: msg("Join with a new link"),
       } as const)
     : ({
-        title: "Your access to Avalon Flow has ended",
-        detail: `Whoever runs your team's Avalon Flow removed your access or signed this ${device} out. Ask them for a new join link: opening it brings you back with your chats and tasks.`,
-        action: "Join with a new link",
+        title: msg("Your access to Avalon Flow has ended"),
+        detail:
+          device === "phone"
+            ? msg(
+                "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+              )
+            : msg(
+                "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+              ),
+        action: msg("Join with a new link"),
       } as const);
 export const KIN_JOIN_UPDATE_APP =
   "Update this app to join your team's Avalon Flow, then try again.";
@@ -231,7 +245,6 @@ export function kinPlaceReach(
   return {
     money: kinSectionOn(me.shell, "money") && (me.places.money || lead),
     clients: kinSectionOn(me.shell, "clients") && (me.places.clients || lead),
-    docs: me.places.docs || lead,
   };
 }
 
@@ -244,8 +257,7 @@ export function kinViewerReachKey(me: {
   readonly places?: KinDockRefused | undefined;
   readonly leads?: ReadonlyArray<{ readonly recordId: string }> | undefined;
 }): string {
-  const places =
-    me.places === undefined ? "" : `${+me.places.money}${+me.places.clients}${+me.places.docs}`;
+  const places = me.places === undefined ? "" : `${+me.places.money}${+me.places.clients}`;
   const leads = (me.leads ?? []).map((lead) => lead.recordId).sort();
   return `${me.access ?? ""}:${places}:${leads.join(",")}`;
 }

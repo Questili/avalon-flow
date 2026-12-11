@@ -528,9 +528,9 @@ export const makePicture = leadTool("KinPictures.make", (lead: Lead, input: Pict
     const next =
       made.length === 1
         ? placedIn === "reply"
-          ? `The picture shows under your reply and is in Docs as ${first.doc}, version ${first.version}.`
-          : `The picture is posted in the chat and is in Docs as ${first.doc}, version ${first.version}.`
-        : `The ${made.length} pictures show ${where} and are in Docs as ${made
+          ? `The picture shows under your reply and is in Files as ${first.doc}, version ${first.version}.`
+          : `The picture is posted in the chat and is in Files as ${first.doc}, version ${first.version}.`
+        : `The ${made.length} pictures show ${where} and are in Files as ${made
             .map((one) => one.doc)
             .join(", ")}.`;
     return {

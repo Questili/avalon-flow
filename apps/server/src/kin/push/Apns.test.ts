@@ -13,6 +13,7 @@ import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 
 import { assertSignedJwt } from "../signJwt.testkit.ts";
+import { withRetryWaits } from "./pushClock.testkit.ts";
 import {
   apnsProviderToken,
   apnsRequestHeaders,
@@ -181,40 +182,51 @@ const credentials = {
   key: NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey,
 };
 
-it.effect("retries once on a new connection after no answer or a 5xx, never after a 429", () =>
-  Effect.gen(function* () {
-    const apns = yield* fakeApns([
-      "hang",
-      { status: 200 },
-      { status: 500 },
-      { status: 200 },
-      { status: 503 },
-      { status: 503 },
-      { status: 429, body: { reason: "TooManyRequests" } },
-      { status: 200 },
-    ]);
-    const transport = yield* makeApnsTransport(credentials, () => apns.origin);
+it.effect(
+  "tries twice more, after a wait, on no answer, a 5xx or a 429; a 5xx's connection is replaced",
+  () =>
+    Effect.gen(function* () {
+      const apns = yield* fakeApns([
+        "hang",
+        { status: 200 },
+        { status: 500 },
+        { status: 503 },
+        { status: 503 },
+        { status: 429, body: { reason: "TooManyRequests" } },
+        { status: 200 },
+        { status: 400, body: { reason: "BadDeviceToken" } },
+        { status: 200 },
+      ]);
+      const transport = yield* makeApnsTransport(credentials, () => apns.origin);
 
-    // The first connection takes the request and never answers; the retry opens a new one.
-    const stalled = yield* Effect.forkChild(transport.send(push));
-    yield* Effect.promise(() => apns.hung);
-    yield* TestClock.adjust("10 seconds");
-    assert.deepStrictEqual(yield* Fiber.join(stalled), { status: 200, reason: undefined });
-    assert.deepStrictEqual(yield* transport.send(push), { status: 200, reason: undefined });
-    // Only one retry: a second 503 is the answer.
-    assert.deepStrictEqual(yield* transport.send(push), { status: 503, reason: undefined });
-    assert.deepStrictEqual(yield* transport.send(push), {
-      status: 429,
-      reason: "TooManyRequests",
-    });
-    // A connection that answered 5xx is dropped too, and one idle five minutes is replaced.
-    yield* TestClock.adjust("5 minutes");
-    yield* transport.send(push);
-    assert.deepStrictEqual(
-      apns.seen.map((request) => request.session),
-      [0, 1, 1, 2, 2, 3, 4, 5],
-    );
-  }).pipe(Effect.scoped),
+      // The first connection takes the request and never answers; a second later, a new one does.
+      const stalled = yield* Effect.forkChild(transport.send(push));
+      yield* Effect.promise(() => apns.hung);
+      yield* TestClock.adjust("11 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(stalled), { status: 200, reason: undefined });
+      // Three tries at most, a second then four apart: the third 5xx is the answer.
+      assert.deepStrictEqual(yield* withRetryWaits(transport.send(push), 2), {
+        result: { status: 503, reason: undefined },
+        waits: [1000, 4000],
+      });
+      // APNs throttling this phone: tried again a second later, on the same connection.
+      assert.deepStrictEqual(yield* withRetryWaits(transport.send(push), 1), {
+        result: { status: 200, reason: undefined },
+        waits: [1000],
+      });
+      // A token APNs calls bad is never tried again.
+      assert.deepStrictEqual(yield* transport.send(push), {
+        status: 400,
+        reason: "BadDeviceToken",
+      });
+      // A connection that answered 5xx is dropped too, and one idle five minutes is replaced.
+      yield* TestClock.adjust("5 minutes");
+      yield* transport.send(push);
+      assert.deepStrictEqual(
+        apns.seen.map((request) => request.session),
+        [0, 1, 1, 2, 3, 4, 4, 4, 5],
+      );
+    }).pipe(Effect.scoped),
 );
 
 it.effect("renews an expired provider token at most every 20 minutes and keeps a refused one", () =>

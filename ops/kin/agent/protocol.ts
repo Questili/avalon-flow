@@ -5,6 +5,22 @@ export const SAFE_ID_PATTERN = /^[a-z0-9-]{1,64}$/;
 export const SAFE_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const DEFAULT_RUNNER_SOCKET = "/run/kin-agent/runner.sock";
 export const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";
+/** A protocol bound against a malformed request (one file is written per argument), not a limit. */
+export const MAX_ARGV_ENTRIES = 65_536;
+
+/**
+ * A launcher (the Claude SDK, for one) appends its own arguments after the wrapped command, so
+ * everything after the wrapper's `--` belongs at the end of the agent's argv.
+ */
+export function splitTrailingArgs(args: ReadonlyArray<string>): {
+  readonly own: ReadonlyArray<string>;
+  readonly trailing: ReadonlyArray<string>;
+} {
+  const at = args.indexOf("--");
+  return at === -1
+    ? { own: args, trailing: [] }
+    : { own: args.slice(0, at), trailing: args.slice(at + 1) };
+}
 
 export type InternetMode = "full" | "trusted" | "none";
 
@@ -23,6 +39,11 @@ export interface SelftestRequestOptions {
   readonly skipOnline?: boolean | undefined;
 }
 
+/** Sign-ins beyond the provider's own that a run asks for by name. */
+export interface RunCredentials {
+  readonly github?: boolean | undefined;
+}
+
 export interface RunRequest {
   readonly type: "request";
   readonly kind: "run" | "selftest";
@@ -33,6 +54,7 @@ export interface RunRequest {
   readonly env: Readonly<Record<string, string>>;
   readonly internet: InternetPolicy;
   readonly provider: AgentProviderId;
+  readonly credentials?: RunCredentials | undefined;
   readonly selftest?: SelftestRequestOptions | undefined;
 }
 

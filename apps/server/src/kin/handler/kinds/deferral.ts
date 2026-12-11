@@ -23,6 +23,8 @@ import {
   decisionActions,
   deferralFingerprint,
   deferralLead,
+  RESTARTER_LEFT,
+  stopIfRestarterLeft,
   deferralOpen,
   memoryCloseReason,
   startsAtLevel,
@@ -134,7 +136,18 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
           countsAsFailure: true,
         } as const;
       }
-      const lead = yield* deferralLead(sql, orgId, item);
+      if (
+        yield* stopIfRestarterLeft(sql, cards, {
+          orgId,
+          itemId,
+          dueAt,
+          from: run.state,
+          restartedBy: snapshot.restartedBy,
+          now,
+        })
+      )
+        return { outcome: "skipped", reason: RESTARTER_LEFT, countsAsFailure: false } as const;
+      const lead = yield* deferralLead(sql, orgId, item, snapshot.restartedBy);
       // A tap's start needs the item's chat and source event, which the run keeps from here on.
       const startable = item !== undefined && lead !== undefined;
       // What the card is drawn from: the links just checked and the committed work, which a
@@ -175,7 +188,8 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
         return yield* cards.write({ orgId, itemId, state, chatId, now, saidBy: item?.said_by });
       });
       const ask = Effect.fn("KinHandler.ask")(function* (why: ReadonlyArray<string>) {
-        const copy = askCopy({ dueAt, now, clock, startable, why });
+        // Started again past its due: how late is counted from the due it was meant for.
+        const copy = askCopy({ dueAt: snapshot.wasDue ?? dueAt, now, clock, startable, why });
         const posted = yield* post({ ...card("asked", copy.text), ...copy });
         yield* setState("asked");
         return posted ? ({ outcome: "posted" } as const) : skipped;

@@ -251,12 +251,19 @@ const coverLine = (body: string) => {
   return line === undefined ? "" : Array.from(line).slice(0, LINE_MAX).join("");
 };
 
-/** One line per live playbook for an owner-only prompt: key, title, what it covers. */
+/**
+ * One line per live playbook for an owner-only prompt (key, title, what it covers), the first
+ * `INDEX_MAX` of them, and how many more there are.
+ */
 export const playbookIndex = Effect.fn("KinPlaybooks.index")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* livePlaybooks(sql, orgId);
-  return rows.slice(0, INDEX_MAX).map((row) => {
+  const shown = rows.slice(0, INDEX_MAX).map((row) => {
     const covers = coverLine(row.body);
     return `${row.key} ${row.title}${row.partyId === null ? "" : " (one client's)"}${covers === "" ? "" : `: ${covers}`}`;
   });
+  return { shown, more: rows.length - shown.length };
 });
+
+export const playbooksNotListed = (more: number) =>
+  `${more} more ${more === 1 ? "playbook" : "playbooks"} not listed: docs_search with kinds ["docs"] finds one by what it covers.`;

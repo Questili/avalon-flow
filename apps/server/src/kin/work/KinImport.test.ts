@@ -3,6 +3,7 @@ import "../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { KinAttachment, KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -86,6 +87,7 @@ const seed = Effect.gen(function* () {
   // The import CLI runs only as the org's owner, whose word makes what it writes kept.
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
     VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', ${at}, 'owner')`;
+  yield* scopesNamed(orgId);
 });
 
 const header = {
@@ -488,6 +490,7 @@ describe("KinImport", () => {
       const imports = yield* KinImport.KinImport;
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('meera', ${orgId}, 'meera', 'Meera', 0)`;
+      yield* scopesNamed(orgId);
       const lists = header.lists.map((one) =>
         one.list === "expenses"
           ? {
@@ -951,6 +954,7 @@ describe("KinImport", () => {
       const records = yield* KinRecords.KinRecords;
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('meera', ${orgId}, 'meera', 'Meera', 0)`;
+      yield* scopesNamed(orgId);
       const spend = (source: string, amount: string, fields = {}) => ({
         entry: {
           source,
@@ -1127,6 +1131,7 @@ describe("KinImport", () => {
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, removed_at)
         VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', 0, NULL),
         ('removed', ${orgId}, 'removed', 'Former teammate', 0, 1)`;
+        yield* scopesNamed(orgId);
         const imports = yield* KinImport.KinImport;
         const records = yield* KinRecords.KinRecords;
         const absent = "unknown".repeat(10);
@@ -1194,6 +1199,7 @@ describe("KinImport", () => {
       yield* sql`UPDATE kin_registers SET definition_json = json_set(definition_json,
           '$.fields[0].type', 'number', '$.fields[1].type', 'yesno')
         WHERE org_id = ${orgId} AND register_id = 'stock'`;
+      yield* scopesNamed(orgId);
       const mugs = (yield* recordOf("s0"))!;
       const report = yield* imports.apply(
         orgId,
@@ -1554,6 +1560,7 @@ describe("KinImport", () => {
       yield* sql`UPDATE kin_registers SET definition_json = json_remove(definition_json,
         '$.fields[7]', '$.fields[6]', '$.fields[5]', '$.fields[4]', '$.fields[3]')
         WHERE org_id = ${orgId} AND register_id IN ('invoices', 'quotes')`;
+      yield* scopesNamed(orgId);
       const fields = {
         billToName: "Asha Rao",
         billToAddress: "9 Invented Road",
@@ -2052,13 +2059,14 @@ describe("KinImport", () => {
       assert.deepStrictEqual([seen.length, seen.at(-1)], [Math.ceil((count + 1) / 100), count]);
       assert.strictEqual(yield* countOf("kin_records"), 0);
       const chunks = Math.ceil((count + 1) / 100);
-      assert.isAtMost(planning, 15 * chunks + 8);
+      // Two of each chunk's statements name its entries' scopes: their facts read, and the write.
+      assert.isAtMost(planning, 17 * chunks + 8);
       const { result: applied, statements: applying } = yield* countStatements(
         imports.apply(orgId, ownerId, many()),
       );
       assert.strictEqual(applied.entries.create, count);
       assert.strictEqual(yield* countOf("kin_records"), count);
-      assert.isAtMost(applying, 13 * chunks + 10);
+      assert.isAtMost(applying, 15 * chunks + 10);
       const { result: again, statements: retrying } = yield* countStatements(
         imports.apply(orgId, ownerId, many()),
       );
@@ -2099,7 +2107,7 @@ describe("KinImport", () => {
       );
       assert.deepStrictEqual([applied.entries.create, applied.problems.length], [count, 0]);
       assert.isAtMost(reads, 2);
-      assert.isAtMost(statements, 13 * Math.ceil((count + 1) / 100) + 15);
+      assert.isAtMost(statements, 15 * Math.ceil((count + 1) / 100) + 15);
     }).pipe(Effect.provide(layer)),
   );
 

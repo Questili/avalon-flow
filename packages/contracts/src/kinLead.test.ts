@@ -199,7 +199,18 @@ const samples = {
   KinBudgetSetInput: { schema: Kin.KinBudgetSetInput, values: [{ orgId: "org-1", limits }] },
   KinOrgState: {
     schema: Kin.KinOrgState,
-    values: [state, { ...state, paused: true, pausedAt: at, pausedBy: "person-1", reason: "Stop" }],
+    values: [
+      state,
+      { ...state, paused: true, pausedAt: at, pausedBy: "person-1", reason: "Stop" },
+      {
+        ...state,
+        paused: true,
+        pausedAt: at,
+        pausedBy: "person-1",
+        reason: null,
+        stillRunning: { agents: ["agent-1"], other: true },
+      },
+    ],
   },
   KinOrgPauseInput: {
     schema: Kin.KinOrgPauseInput,

@@ -5,7 +5,6 @@ import {
   AuthKinChatScope,
   EnvironmentAuthorizationError,
   KinChatError,
-  KinFilesRpcs,
   KinRpcs,
   WsRpcGroup,
   kinOwnerLevel,
@@ -40,10 +39,9 @@ import { makeKinChatHandlers } from "./chat/rpcHandlers.ts";
 import { makeKinConnectionHandlers } from "./connections/rpcHandlers.ts";
 import { makeKinSocialHandlers } from "./social/rpcHandlers.ts";
 import { makeKinPicturesHandlers } from "./pictures/rpcHandlers.ts";
+import { makeKinOutsideMediaHandlers } from "./media/rpcHandlers.ts";
 import { makeKinMemoryHandlers } from "./memory/rpcHandlers.ts";
 import { KinServer, type Services } from "./KinServer.ts";
-import { KinFiles } from "./files/KinFiles.ts";
-import { filesSwitch } from "./files/switch.ts";
 import { accessOf } from "./people/KinAccess.ts";
 import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
@@ -177,26 +175,9 @@ export const forPerson =
         )
       : Effect.fail(error);
 
-const withoutFileRefs = (payload: unknown) => {
-  if (typeof payload !== "object" || payload === null || !("fileRefs" in payload)) return payload;
-  const { fileRefs: _dark, ...rest } = payload;
-  return rest;
-};
-const FILES_METHODS: ReadonlySet<string> = new Set(KinFilesRpcs.map((rpc) => rpc._tag));
-/**
- * The socket's group as the host serves it: with Files dark, its methods are not in it at all, so
- * the server answers each exactly as any method it doesn't have, before any middleware runs.
- */
-export const servedGroup = <R extends Rpc.Any>(
-  wire: RpcGroup.RpcGroup<R>,
-  filesOn: boolean,
-): RpcGroup.RpcGroup<R> =>
-  filesOn
-    ? wire
-    : (wire.omit(...(FILES_METHODS as ReadonlySet<never>)) as unknown as RpcGroup.RpcGroup<R>);
-
 const wsWireGroup = decodeKinAfterAccess(WsRpcGroup).middleware(RpcInstrumentation);
-export const servedWsRpcGroup = Effect.map(filesSwitch, (on) => servedGroup(wsWireGroup, on));
+/** The socket's group as the host serves it. */
+export const servedWsRpcGroup = Effect.succeed(wsWireGroup);
 
 export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
   session: AuthenticatedSession,
@@ -227,6 +208,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinMailRuleHandlers(session)),
     ...(yield* makeKinSocialHandlers(session)),
     ...(yield* makeKinPicturesHandlers(session)),
+    ...(yield* makeKinOutsideMediaHandlers(session)),
     ...(yield* makeKinRecommendHandlers(session)),
     ...(yield* makeKinBankSenderHandlers(session)),
     ...(yield* makeKinBillSenderHandlers(session)),
@@ -239,33 +221,17 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
   // Read once per connection: a host restart, which reconnects every socket, applies a new minimum.
   const gated = gateFor(app) === "tooOld";
   const personSees = forPerson(session, services);
-  // Files lands dark: off, each of its methods answers exactly as a method the host doesn't have,
-  // before any check or decode, so no answer tells that it is there.
-  const filesOn = Option.exists(services, (context) => Context.get(context, KinFiles).on);
   const guarded: Record<string, unknown> = {};
   for (const [tag, handler] of Object.entries(handlers)) {
     const rpc = group.requests.get(tag) as Rpc.AnyWithProps | undefined;
     if (!rpc) throw new Error(`no Kin rpc ${tag}`);
-    if (!filesOn && FILES_METHODS.has(tag)) {
-      const unknown = `Unknown request tag: ${tag}`;
-      guarded[tag] = RpcSchema.isStreamSchema(rpc.successSchema)
-        ? () => Stream.die(unknown)
-        : () => Effect.die(unknown);
-      continue;
-    }
     const check = (
       gated && !NEVER_GATED.has(tag)
         ? Effect.fail(tooOld)
         : admits(session, services, kinRpcAccess(tag), tag)
     ).pipe(Effect.andThen(touchMemberSession));
     const reads = KIN_READ_RPCS.has(tag);
-    const decoder = payloadDecoder(rpc);
-    // Dark, a send's file mentions are a field this host doesn't have: gone before the decode,
-    // so the send is read, and refused, exactly as on a host without Files.
-    const decode =
-      !filesOn && tag === "kin.messages.send"
-        ? (payload: unknown, options: unknown) => decoder(withoutFileRefs(payload), options)
-        : decoder;
+    const decode = payloadDecoder(rpc);
     const handle = (payload: unknown, options: unknown): unknown =>
       Reflect.apply(handler, undefined, [payload, options]);
     guarded[tag] = RpcSchema.isStreamSchema(rpc.successSchema)

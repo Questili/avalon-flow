@@ -36,6 +36,7 @@ import {
 import * as RpcSession from "../rpc/session.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
+import { kinRefusal } from "../kin/kinRefusedSession.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 import {
@@ -1649,6 +1650,20 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     ),
   );
 
+  // A session the host refused stays refused when no other route is left, so coming to the
+  // front or a network change don't try it again: a person's retry, new credentials or a new
+  // pairing do.
+  const waitForAsked = dropReplacement.pipe(
+    Effect.andThen(Queue.take(signals)),
+    Effect.repeat({
+      while: (next) =>
+        (next._tag === "Wakeup" && next.reason !== "credentials-changed") ||
+        next._tag === "NetworkChanged" ||
+        next._tag === "BetterRouteAvailable",
+    }),
+    Effect.as(false),
+  );
+
   const run = Effect.fnUntraced(function* () {
     let failureCount = 0;
     // Approval waits count as attempts but not toward backoff, so a later outage starts low.
@@ -1746,6 +1761,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       }
       if (error._tag === "ConnectionBlockedError") {
         const blockedIntent = yield* Ref.get(intent);
+        const refusal = kinRefusal(error, yield* Ref.get(currentEntry));
+        if (!outcome.established) latestFailure = refusal;
         yield* setState({
           desired: blockedIntent.desired,
           network: blockedIntent.network,
@@ -1753,11 +1770,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           stage: null,
           attempt,
           generation,
-          lastFailure: error,
+          lastFailure: refusal,
           retryAt: null,
           refusedRouteIds: NO_REFUSED_ROUTES,
         });
-        const applicationActivated = yield* waitForSignal;
+        const applicationActivated = yield* refusal.sessionCredentialRejected === true
+          ? waitForAsked
+          : waitForSignal;
         if (applicationActivated) {
           resetRetryLadder();
         }

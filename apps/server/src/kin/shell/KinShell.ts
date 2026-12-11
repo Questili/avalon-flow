@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { liveScopes } from "../access/liveScopes.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 
@@ -75,7 +76,7 @@ export const sectionName = (shell: Shell, id: SectionId) =>
     deals: "Deals",
     money: "Money",
     invoices: "Invoices and quotes",
-    docs: "Docs",
+    docs: "Files",
   }[id];
 
 // One line of plain text: no line breaks, controls, or direction and other format marks.
@@ -299,8 +300,12 @@ const save = Effect.fn("KinShell.save")(function* (
   yield* refresh.touch(orgId, "shell");
   // The open attention stream has its own counter, even though the sensed rows haven't moved.
   yield* refresh.touch(orgId, "pulse");
-  if (BUILT_INS.some((id) => sectionOn(before, id) !== sectionOn(after, id)))
+  if (BUILT_INS.some((id) => sectionOn(before, id) !== sectionOn(after, id))) {
+    // A section off closes its team lists and the promises on its deals: their entries are
+    // where that leaves them before Work reads again.
+    yield* liveScopes(sql).followListFacts(orgId);
     yield* refreshWork(orgId);
+  }
   // Deals or Clients off hides promises on deals: their task chats drop whoever no longer sees them.
   if (HIDES_PROMISES.some((id) => sectionOn(before, id) && !sectionOn(after, id))) {
     const { pruneTaskChatsForLostAccess } = yield* Effect.promise(

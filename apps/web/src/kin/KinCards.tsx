@@ -2,6 +2,7 @@ import { kinSentences } from "@t3tools/client-runtime/kin/kinScreenState";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -56,10 +57,12 @@ import {
   kinSendEditUnsaved,
   kinSendEditWarned,
   kinSendCheckPending,
+  kinSendTapOwner,
   kinSendTicked,
   KIN_SEND_CHECKED,
   KIN_SEND_EDIT_COPY,
   KIN_SEND_CALL_COPY,
+  KIN_SEND_TAP_OWNER_COPY,
   KIN_CHOICE_DRAFT_COPY,
   KIN_CHOICE_OPEN_LABEL,
   type KinChoiceDraftView,
@@ -128,6 +131,7 @@ import {
   type EnvironmentId,
   type KinChatId,
   type KinChatMembersResult,
+  type KinOrgId,
   type KinPersonId,
   KinRecordKey,
   type KinSendTry,
@@ -135,6 +139,8 @@ import {
 } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { KinMarkdown } from "./KinMarkdown";
+import { KinFoldText } from "./KinFold";
+import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
@@ -378,7 +384,7 @@ export const KinCard = memo(function KinCard(props: {
         </CardFrame>
       );
     case "unknown":
-      return view.text === null ? null : (
+      return (
         <CardFrame>
           <p>{view.text}</p>
         </CardFrame>
@@ -569,7 +575,7 @@ function KinDocCard(props: {
           variant="outline"
           render={
             <Link
-              to="/kin/$environmentId/$orgId/docs"
+              to="/kin/$environmentId/$orgId/files"
               params={params}
               search={
                 draft?.long === undefined
@@ -577,7 +583,7 @@ function KinDocCard(props: {
                   : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
               }
               onClick={(event) => {
-                // A made file (an invoice's PDF) opens over the chat; a draft's words go to Docs.
+                // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
                 if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
                 event.preventDefault();
                 void openKinDoc(
@@ -585,7 +591,7 @@ function KinDocCard(props: {
                   KinRecordKey.make(doc.key),
                   () =>
                     void navigate({
-                      to: "/kin/$environmentId/$orgId/docs",
+                      to: "/kin/$environmentId/$orgId/files",
                       params,
                       search: { doc: doc.key },
                     }),
@@ -602,7 +608,7 @@ function KinDocCard(props: {
             variant="ghost"
             render={
               <Link
-                to="/kin/$environmentId/$orgId/docs"
+                to="/kin/$environmentId/$orgId/files"
                 params={params}
                 search={{ doc: doc.key, changes: doc.version, from: doc.previousVersion }}
               />
@@ -828,8 +834,13 @@ function KinChoiceCard(props: {
       ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
       : null);
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
+  const cardFold = kinCardFold(answered === null && phase === "open");
+  const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
   const editable =
-    answered === null && pending === null && kinSendEditOffered(choice, phase, canAct && canEdit);
+    sendTapOwner === null &&
+    answered === null &&
+    pending === null &&
+    kinSendEditOffered(choice, phase, canAct && canEdit);
   const shownEdit = kinSendEditShown(editing, editable) ? editing : null;
   const undone = kinChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
   const undoLineId = useId();
@@ -946,7 +957,8 @@ function KinChoiceCard(props: {
     );
     props.onTapped?.();
   };
-  const dismissible = canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
+  const dismissible =
+    sendTapOwner === null && canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
   // An open ask's status sits under its buttons; a settled one's after what became of it.
   const openAsk = blocks !== null && answered === null && phase !== "expired" && canAct;
@@ -1081,7 +1093,7 @@ function KinChoiceCard(props: {
       )}
       <p className="font-medium text-foreground">{choice.question}</p>
       {blocks !== null ? (
-        <KinAskShows show={blocks.show} environmentId={environmentId} />
+        <KinAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
       ) : choice.send !== null && shownEdit !== null ? (
         <KinSendEditor
           send={choice.send}
@@ -1106,20 +1118,29 @@ function KinChoiceCard(props: {
           send={choice.send}
           edited={edited}
           pickFrom={
-            phase === "open" && canAct && answered === null && choice.send.fromChoices.length > 1
+            sendTapOwner === null &&
+            phase === "open" &&
+            canAct &&
+            answered === null &&
+            choice.send.fromChoices.length > 1
               ? { busy: switching, problem: switchProblem, pick: (id) => void pickFrom(id) }
               : null
           }
         />
       ) : choice.draft !== null ? (
-        <KinChoiceDraft draft={choice.draft} environmentId={environmentId} orgId={choice.orgId} />
+        <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
       ) : choice.detail === null ? null : (
-        <p className="whitespace-pre-line text-xs text-muted-foreground">{choice.detail}</p>
+        <KinFoldText text={choice.detail} fold={cardFold}>
+          {(shown) => <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>}
+        </KinFoldText>
       )}
       {choice.image === null ? null : (
         <KinChoiceImage environmentId={environmentId} image={choice.image} />
       )}
-      {warnedView.send?.mayHaveGone == null || answered !== null || phase !== "open" ? null : (
+      {sendTapOwner !== null ||
+      warnedView.send?.mayHaveGone == null ||
+      answered !== null ||
+      phase !== "open" ? null : (
         <KinSendMayHaveGone
           line={warnedView.send.mayHaveGone.line}
           checked={checked}
@@ -1148,6 +1169,12 @@ function KinChoiceCard(props: {
             {kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))}
           </p>
         </>
+      ) : sendTapOwner !== null ? (
+        <KinSendTapOwnerLine
+          personId={sendTapOwner}
+          environmentId={environmentId}
+          orgId={choice.orgId}
+        />
       ) : !canAct ? (
         <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
       ) : shownEdit !== null ? null : held !== null ? (
@@ -1248,7 +1275,8 @@ function KinChoiceCard(props: {
             {(status?.behind === true ? [] : stopOptions).map((option) => (
               <div key={option.id} className="flex flex-col gap-0.5">
                 <Button
-                  variant="outline"
+                  // The yes of a yes/no pair, a send card's Confirm, is the card's one main action.
+                  variant={option.kind === "yes" ? "default" : "outline"}
                   size="sm-multiline"
                   aria-busy={pending === option.id}
                   disabled={
@@ -1306,6 +1334,30 @@ function KinChoiceCard(props: {
   );
 }
 
+/** Plain line shown to an owner reading a teammate's open email-approval card in a shared chat. */
+function KinSendTapOwnerLine(props: {
+  readonly personId: KinPersonId;
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+}) {
+  const m = useMessages();
+  const people = useAtomValue(
+    kinClient.people({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
+  );
+  const name = Option.getOrNull(AsyncResult.value(people))?.people.find(
+    (person) => person.personId === props.personId,
+  )?.displayName;
+  return (
+    <p role="status" className="text-xs font-medium text-muted-foreground">
+      {m(
+        name !== undefined
+          ? KIN_SEND_TAP_OWNER_COPY.onlyPerson(name)
+          : KIN_SEND_TAP_OWNER_COPY.onlyMailboxOwner,
+      )}
+    </p>
+  );
+}
+
 /** An ended ask's question on one line; a press shows the whole of it. */
 function KinAskEndedQuestion(props: { readonly text: string }) {
   const [whole, setWhole] = useState(false);
@@ -1324,6 +1376,10 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
   );
 }
 
+/**
+ * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
+ * before Confirm sits behind Show more; a settled long one shows its opening.
+ */
 /** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
 function KinAskEndedOutcome(props: { readonly text: string }) {
   const [whole, setWhole] = useState(false);
@@ -1529,7 +1585,7 @@ function KinSendLines(props: {
       {props.lines.map((line) => (
         <div key={line.label} className="contents">
           <dt className="text-muted-foreground">{line.label}</dt>
-          <dd className="flex min-w-0 items-start justify-between gap-2">
+          <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
             <span className="min-w-0 break-words text-foreground">
               <AddressPieces value={line.value} />
             </span>
@@ -1552,6 +1608,9 @@ function KinSendCallHead(props: { readonly call: KinSendCallView }) {
   const { call } = props;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs">
+      {call.askedBy === null ? null : (
+        <p className="min-w-0 wrap-break-word text-muted-foreground">{call.askedBy}</p>
+      )}
       <p className="min-w-0 wrap-anywhere text-muted-foreground">
         {call.service} ·{" "}
         <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-foreground">
@@ -1751,7 +1810,7 @@ function KinSendDetail(props: {
                 render={
                   <Button
                     size="xs"
-                    variant="ghost"
+                    variant="link"
                     aria-busy={pickFrom.busy}
                     disabled={pickFrom.busy}
                   />
@@ -1831,6 +1890,16 @@ function KinSendDetail(props: {
           {send.outcome.text}
         </p>
       )}
+      {send.answer === null ? null : (
+        <p
+          className={cn(
+            "text-xs",
+            send.answer.warn ? "text-warning-foreground" : "text-muted-foreground",
+          )}
+        >
+          {send.answer.text}
+        </p>
+      )}
     </div>
   );
 }
@@ -1839,7 +1908,7 @@ function KinSendDetail(props: {
  * The card's picture, such as a logo to confirm, at a bounded size on a mid grey that a white
  * logo and a black one both stand out on. Its bytes load from the viewer's signed asset URL.
  */
-/** Opens what a tap made where it lives: a list in Money, Clients or Docs. */
+/** Opens what a tap made where it lives: a list in Money, Clients or its own page. */
 function KinChoiceOpenLink(props: {
   readonly open: KinChoiceOpen;
   readonly environmentId: EnvironmentId;
@@ -1858,8 +1927,13 @@ function KinChoiceOpenLink(props: {
           <Link to="/kin/$environmentId/$orgId/money" params={params} search={search} />
         ) : open.place === "clients" ? (
           <Link to="/kin/$environmentId/$orgId/clients" params={params} search={search} />
+        ) : open.subscriptions === true ? (
+          <Link to="/kin/$environmentId/$orgId/money" params={params} search={search} />
         ) : (
-          <Link to="/kin/$environmentId/$orgId/docs" params={params} search={search} />
+          <Link
+            to="/kin/$environmentId/$orgId/list/$list"
+            params={{ ...params, list: open.list }}
+          />
         )
       }
     >
@@ -1872,7 +1946,7 @@ function KinChoiceOpenLink(props: {
 function KinChoiceDraft(props: {
   readonly draft: KinChoiceDraftView;
   readonly environmentId: EnvironmentId;
-  readonly orgId: string;
+  readonly choice: KinChoiceCardView;
 }) {
   const { draft } = props;
   const [open, setOpen] = useState(false);
@@ -1888,6 +1962,7 @@ function KinChoiceDraft(props: {
           text={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
           cwd={undefined}
           environmentId={props.environmentId}
+          outsideMedia={kinMessageOutsideMedia(props.choice)}
         />
         {draft.folds ? (
           <Button size="xs" variant="ghost" onClick={() => setOpen(!open)}>
@@ -1903,8 +1978,8 @@ function KinChoiceDraft(props: {
             variant="outline"
             render={
               <Link
-                to="/kin/$environmentId/$orgId/docs"
-                params={{ environmentId: props.environmentId, orgId: props.orgId }}
+                to="/kin/$environmentId/$orgId/files"
+                params={{ environmentId: props.environmentId, orgId: props.choice.orgId }}
                 search={{ doc: draft.open.key, v: draft.open.version }}
               />
             }
@@ -1986,7 +2061,7 @@ function KinDeferralCard(props: {
     setLastStatus(kinCardStatusAfter(outcome, actionId, revision, deferral.agent));
   };
 
-  // A settled card has nothing left to press, so it shrinks to how it ended and what it was.
+  // A settled card shrinks to how it ended and what it was, keeping Start again on stopped ones.
   if (deferral.summary !== undefined)
     return (
       <CardFrame label={deferral.accessibilityLabel}>
@@ -1996,6 +2071,23 @@ function KinDeferralCard(props: {
           </p>
         ))}
         <CardNotice notice={status?.notice} />
+        {deferral.actions.length === 0 || !canAct ? null : (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {deferral.actions.map((action) => (
+              <Button
+                key={action.id}
+                variant="outline"
+                size="sm"
+                aria-label={action.accessibilityLabel}
+                aria-busy={pending === action.id}
+                disabled={status?.holding === true || pending !== null}
+                onClick={() => void press(action.id)}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        )}
       </CardFrame>
     );
 
@@ -2018,7 +2110,8 @@ function KinDeferralCard(props: {
           {actionRows.grid.map((action) => (
             <Button
               key={action.id}
-              variant="outline"
+              // A due reminder's Done is its one main action, as Confirm is a send card's.
+              variant={action.id === "done" ? "default" : "outline"}
               size="sm"
               aria-label={action.accessibilityLabel}
               aria-busy={pending === action.id}

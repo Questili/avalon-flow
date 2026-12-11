@@ -327,8 +327,13 @@ export function createKinPagedList<
         return;
       }
       shownFor = null;
-      state = emptyState(filter);
-      options.onChange(state);
+      // The rows shown stay up until the new filter's first page replaces them, so switching
+      // Mine and Team never draws a blank list; a failed read drops them (`refused`).
+      if (state.seq !== null) set({ filter, refreshing: true, loadingMore: false });
+      else {
+        state = emptyState(filter);
+        options.onChange(state);
+      }
       void load(KIN_WORK_PAGE);
     },
     changed,

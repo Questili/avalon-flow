@@ -61,14 +61,16 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
             void navigate({ to: "/kin/$environmentId/$orgId/tasks", params, search: { task } })
           }
           onOpenList={(open) =>
-            void navigate({
-              to:
-                kinPlaceOfRecord({ list: open.list }) === "money"
-                  ? "/kin/$environmentId/$orgId/money"
-                  : "/kin/$environmentId/$orgId/docs",
-              params,
-              search: { list: open.list },
-            })
+            kinPlaceOfRecord({ list: open.list }) === "money"
+              ? void navigate({
+                  to: "/kin/$environmentId/$orgId/money",
+                  params,
+                  search: { list: open.list },
+                })
+              : void navigate({
+                  to: "/kin/$environmentId/$orgId/list/$list",
+                  params: { ...params, list: open.list },
+                })
           }
           onOpenMoney={() => void navigate({ to: "/kin/$environmentId/$orgId/money", params })}
         />

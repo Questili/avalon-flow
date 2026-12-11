@@ -26,6 +26,7 @@ import {
   kinNamesakeHandle,
   kinOpenCountsFollower,
   kinPickLine,
+  kinPickablePeople,
   kinRemovedNamesake,
   kinTeamEntrySummary,
   kinTeamSearch,
@@ -169,7 +170,7 @@ describe("kinTeamView", () => {
     );
     expect(withRole?.line).toBe("Co-owner · Design");
     expect(KIN_TEAM_GROUPS.seesDefault(KIN_NEW_TEAMMATE_SEES)).toBe(
-      "Member · can also see Clients and Docs",
+      "Member · can also see Clients",
     );
     expect(kinTeammateActions(coOwner!, "co_owner").remove).toBe(false);
     expect(kinTeammateActions(coOwner!, "owner").remove).toBe(true);
@@ -491,5 +492,24 @@ describe("kinOpenCountsFollower", () => {
       ["a", 2, true], // the stream started over
     ];
     expect(steps.map(([key, seq]) => follow(key, seq))).toEqual(steps.map(([, , read]) => read));
+  });
+});
+
+describe("kinPickablePeople", () => {
+  it("leaves out whoever the host says the viewer is kept apart from", () => {
+    const [zoya, arjun, meera] = ["zoya", "arjun", "meera"].map((id) => ({
+      personId: KinPersonId.make(id),
+    }));
+    const joined = [zoya!.personId, arjun!.personId];
+    const pick = (apart?: ReadonlyArray<KinPersonId>) =>
+      kinPickablePeople([zoya!, arjun!, meera!], joined, [meera!.personId], apart).map(
+        ({ person, invited }) => [person.personId, invited],
+      );
+    expect(pick()).toEqual([
+      ["zoya", false],
+      ["arjun", false],
+      ["meera", true],
+    ]);
+    expect(pick([arjun!.personId, meera!.personId])).toEqual([["zoya", false]]);
   });
 });

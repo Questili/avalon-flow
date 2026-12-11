@@ -16,6 +16,7 @@ import {
   type KinWorkDiscussResult,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
+import type * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,7 +29,7 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { isKeySent } from "../chat/keySent.ts";
 import { actingPeopleForAgent, taskChatRoleFor } from "../chat/memberAccess.ts";
-import { readableFrom, visibleToPeople } from "../chat/sharing.ts";
+import { readableFrom, taskViewerFloor, visibleToPeople } from "../chat/sharing.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { shortHash } from "../shortHash.ts";
@@ -49,6 +50,9 @@ const taskChatIdFor = (orgId: KinOrgId, recordId: string) =>
 const taskMemberIdFor = (orgId: KinOrgId, chatId: KinChatId, personId: KinPersonId) =>
   KinMemberId.make(`tcm-${shortHash(`${orgId}:${chatId}:p:${personId}`, 24)}`);
 
+/** Open Tasks views learn of the new chat on their next change or reload; the log says which. */
+const rereadFailed = (orgId: KinOrgId, recordId: string) => (cause: Cause.Cause<unknown>) =>
+  Effect.logWarning("Kin couldn't tell Tasks a task's chat opened", { orgId, recordId, cause });
 const chatTitleOf = (row: Pick<RecordRow, "title" | "key">) =>
   row.title.trim().slice(0, 120) || row.key;
 
@@ -137,8 +141,32 @@ const personAgentChat = Effect.fn("KinTaskDiscuss.personAgentChat")(function* (
 });
 
 /**
- * Ensures `personId` is an active member of `chat` with `preserveHistory: true` (seeing earlier
- * messages). Returns the member row if newly added or rejoined, else undefined.
+ * Someone on the task reads its chat from the task chat's floor (`taskViewerFloor`), not from
+ * when they were added: owner level from 0, anyone else from `shared_from_seq`.
+ */
+export const syncTaskChatHistoryFloor = Effect.fn("KinTaskDiscuss.syncHistoryFloor")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: KinChatId;
+    readonly memberId: KinMemberId;
+    readonly personId: KinPersonId;
+  },
+) {
+  const isOwner = yield* ownerLevel(input.orgId, input.personId).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
+  yield* sql`UPDATE kin_chat_members SET joined_seq = ${
+    isOwner
+      ? sql`0`
+      : sql`COALESCE((SELECT shared_from_seq FROM kin_chats
+          WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}), 1)`
+  } WHERE org_id = ${input.orgId} AND member_id = ${input.memberId}`;
+});
+
+/**
+ * Ensures `personId` is an active member of `chat` reading from the task chat's floor
+ * (`syncTaskChatHistoryFloor`). Returns the member row if newly added or rejoined, else undefined.
  */
 const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* (
   repo: KinChatRepository["Service"],
@@ -146,11 +174,20 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
   personId: KinPersonId,
   joinedAt: string,
 ) {
+  const sql = yield* SqlClient.SqlClient;
   const members = yield* repo.listMembers(chat);
   const existing = members.find(
     (m) => m.principal._tag === "person" && m.principal.personId === personId,
   );
-  if (existing !== undefined && existing.leftAt === null) return undefined;
+  if (existing !== undefined && existing.leftAt === null) {
+    yield* syncTaskChatHistoryFloor(sql, {
+      orgId: chat.orgId,
+      chatId: chat.chatId,
+      memberId: existing.memberId,
+      personId,
+    });
+    return undefined;
+  }
   // Whoever opened the chat doesn't matter: its one owner is the first owner-level person in it,
   // so a teammate is a member like the rest and leaves it as the task moves on.
   const role = yield* taskChatRoleFor(chat.orgId, members, personId);
@@ -164,6 +201,12 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
     leftAt: null,
     mutedUntil: existing?.mutedUntil ?? null,
     preserveHistory: true,
+  });
+  yield* syncTaskChatHistoryFloor(sql, {
+    orgId: chat.orgId,
+    chatId: chat.chatId,
+    memberId: member.memberId,
+    personId,
   });
   return member;
 });
@@ -402,7 +445,9 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
 
   if (result.created) {
     yield* hub.publish({ type: "chat.created", orgId, chat: result.chat });
-    yield* records.announce(orgId, [row.recordId]).pipe(Effect.ignore);
+    yield* records
+      .announce(orgId, [row.recordId])
+      .pipe(Effect.catchCause(rereadFailed(orgId, row.recordId)));
   } else {
     for (const member of result.addedMembers) {
       yield* hub.publish({
@@ -532,7 +577,11 @@ export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(fun
       yield* migrateTaskCommentsForRecord(orgId, row.recordId, target.chatId);
       chat = Option.getOrElse(yield* repo.getChat({ orgId, chatId: target.chatId }), () => target);
       yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat }));
-      yield* sql.afterCommit(records.announce(orgId, [row.recordId]).pipe(Effect.ignore));
+      yield* sql.afterCommit(
+        records
+          .announce(orgId, [row.recordId])
+          .pipe(Effect.catchCause(rereadFailed(orgId, row.recordId))),
+      );
     }
 
     // The agent joins so it can post, without becoming the chat's lead.
@@ -850,11 +899,7 @@ export const lastHolderMessageByTask = Effect.fn("KinTaskDiscuss.lastHolderMessa
         AND c.archived_at IS NULL
         AND m.status = 'posted' AND m.kind = 'text' AND m.body <> ''
         AND ${visibleToPeople(sql, "m")}
-        AND m.seq >= COALESCE((
-          SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
-          WHERE vm.org_id = m.org_id AND vm.chat_id = m.chat_id
-            AND vm.principal_kind = 'person' AND vm.person_id = ${personId}
-        ), 0)
+        AND m.seq >= ${taskViewerFloor(sql, sql`m.org_id`, sql`m.chat_id`, personId)}
         AND (
           (r.owner_kind = 'person' AND m.author_kind = 'human' AND m.author_person_id = r.owner_id)
           OR (r.owner_kind = 'agent' AND m.author_kind = 'agent' AND m.author_agent_id = r.owner_id)
@@ -992,11 +1037,7 @@ export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(fun
           WHERE m2.org_id = m.org_id AND m2.chat_id = m.chat_id
             AND m2.status = 'posted' AND m2.kind = 'text'
             AND ${visibleToPeople(sql, "m2")}
-            AND m2.seq >= COALESCE((
-              SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
-              WHERE vm.org_id = m2.org_id AND vm.chat_id = m2.chat_id
-                AND vm.principal_kind = 'person' AND vm.person_id = ${personId}
-            ), 0)
+            AND m2.seq >= ${taskViewerFloor(sql, sql`m2.org_id`, sql`m2.chat_id`, personId)}
         )`;
     const decodeAttachmentNames = Schema.decodeUnknownOption(
       Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.optional(Schema.String) }))),

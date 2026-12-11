@@ -20,6 +20,7 @@ import {
   type KinWorkRows,
   type KinWorkSummary,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -289,6 +290,7 @@ const install = (w: World, extra: ReadonlyArray<Row> = []) =>
       };
     });
     if (Arr.isArrayNonEmpty(rows)) yield* sql`INSERT INTO kin_records ${sql.insert(rows)}`;
+    yield* scopesNamed(orgId);
     if (yield* searchIndexed()) yield* indexWhere(sql, sql`r.org_id = ${orgId}`);
   });
 
@@ -344,8 +346,9 @@ layer(testLayer)("negated document visibility", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const zoya = KinPersonId.make("zoya");
       const viewer = viewerOfPeople([zoya]);
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-        VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', '2026-11-11', 'member')`;
+      // With Files on, so what decides each doc below is its own inputs.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+          sees_docs) VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', '2026-11-11', 'member', 1)`;
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
           created_at, definition_json) VALUES (${orgId}, 'renewals', 'Renewals', 'R', 0, ${at},
           '{"team":true,"teamSince":0,"sensitive":false,"fields":[{"key":"number","sensitive":true}]}')`;
@@ -397,6 +400,7 @@ layer(testLayer)("negated document visibility", (it) => {
       yield* sql`INSERT INTO kin_picture_images (org_id, record_id, version, attachment_id)
         VALUES (${orgId}, 'D-6', 1, 'tidewater-first'), (${orgId}, 'D-6', 2, 'tidewater-second')`;
 
+      yield* scopesNamed(orgId);
       const actual = yield* sql`SELECT r.key, pv.version,
           NOT (${seenBy(sql, viewer)}) AS hidden,
           NOT (${listNumberSeenBy(sql, viewer)}) AS "numberHidden",
@@ -828,11 +832,40 @@ layer(testLayer)("what a teammate sees and is told", (it) => {
           KinPersonId.make("ben"),
         ),
       );
+      // No asker below the owner level is the owner level asking: every hidden sum counts.
+      assert.strictEqual(
+        yield* unreadableBy(orgId, KinPersonId.make("ana"), "Is it 987654?", []),
+        yield* to("ana", "Is it 987654?"),
+      );
+      assert.isDefined(yield* to("ana", "Is it 987654?"));
       // Her own figure is lifted out of what is held against her; an entry key's number never is.
       assert.strictEqual(
         withoutOwnFigures("INV-3 for 3 seats at 2,50,000", "3 seats at 250000"),
         "INV-3 for  seats at ",
       );
+    }),
+  );
+
+  it.effect("an entry key with a long or numbered list prefix is held like any other", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* install(emptyWorld, [
+        {
+          ...rowsOf(emptyWorld)[0]!,
+          id: "hidden",
+          list: "invoices",
+          sensitive: true,
+          project: "p2",
+        },
+      ]);
+      // List prefixes run to six letters and digits (`KinListDefinition.prefix`).
+      for (const key of ["PROJEC-41", "BK9-7", "TAS12-3"]) {
+        yield* sql`UPDATE kin_records SET key = ${key} WHERE record_id = 'hidden'`;
+        assert.isDefined(
+          yield* unreadableBy(orgId, KinPersonId.make("ana"), `Chase ${key} today`),
+          key,
+        );
+      }
     }),
   );
 
@@ -1443,6 +1476,8 @@ const streamCase = ([w, ops]: readonly [World, ReadonlyArray<Step>]) =>
         sql.withTransaction(
           Effect.gen(function* () {
             yield* change;
+            // As `KinPeople` does in the same write: who is in which scope follows the change.
+            yield* scopesNamed(orgId);
             yield* records.peopleMoved(orgId, [who]);
           }),
         );
@@ -1691,6 +1726,7 @@ layer(testLayer.pipe(withFixtureClock(streamStart)))("Work's live stream", (it) 
         yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor,
           currency, paid_on, origin_key, created_at, created_by_kind) VALUES
           (${orgId}, 'invented-payment', 'inv1', 100, 'INR', '2026-11-11', 'test-payment', ${at}, 'person')`;
+        yield* scopesNamed(orgId);
         const records = yield* KinRecords.KinRecords;
         const ana = peopleOf("ana");
         const receipt = KinRecordKey.make("RCT-1");

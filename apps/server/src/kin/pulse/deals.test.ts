@@ -9,6 +9,7 @@ import {
   kinPageSections,
   type KinPulseFact,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -76,6 +77,7 @@ const insert = Effect.fn("test.insert")(function* (entry: Entry) {
       ${entry.dueAt ?? null}, ${entry.dueAt === undefined ? 0 : 1}, 'person', ${rhea},
       ${entry.origin ?? `origin-${entry.id}`}, ${created}, ${created},
       ${entry.list === "deals" ? '{"stage":"new"}' : "{}"}, ${entry.closedAt ?? null})`;
+  yield* scopesNamed(orgId);
 });
 
 /** A follow-up of ours on the deal's client, linked to the deal. */
@@ -105,6 +107,7 @@ const seed = Effect.gen(function* () {
       (${zoya}, ${orgId}, 'zoya', 'Zoya', 'member', 1, ${stamp}),
       (${arjun}, ${orgId}, 'arjun', 'Arjun', 'member', 1, ${stamp}),
       (${dev}, ${orgId}, 'dev', 'Dev', 'member', 0, ${stamp})`;
+  yield* scopesNamed(orgId);
   for (const [agent, domain] of [
     [chief, "chief-of-staff"],
     [growth, "growth"],
@@ -321,9 +324,11 @@ describe("deal senses", () => {
           assert.lengthOf((yield* read(at, { _tag: "people", people: [person] })).facts, 0);
         // Her Clients switch off: she no longer hears it.
         yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoya}`;
+        yield* scopesNamed(orgId);
         assert.lengthOf((yield* asZoya(at)).facts, 0);
         // Gone from the company: the owner hears it.
         yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = ${zoya}`;
+        yield* scopesNamed(orgId);
         assert.deepStrictEqual(actorOf((yield* read(at)).facts, "DL-1"), { _tag: "owner" });
       }).pipe(Effect.provide(chatLayer)),
   );
@@ -1070,6 +1075,7 @@ describe("the morning page's Money lines", () => {
         ${entry.dueAt ?? null}, ${entry.minor}, ${entry.currency}, 'person', ${rhea},
         ${`origin-${entry.id}`}, ${entry.sentAt}, ${entry.sentAt},
         ${JSON.stringify(entry.number === undefined ? {} : { number: entry.number })})`;
+    yield* scopesNamed(orgId);
   });
   const lists = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -1146,6 +1152,7 @@ describe("the morning page's Money lines", () => {
       assert.deepStrictEqual(yield* lines(), on);
       // A teammate who may not see Money hears none of it; one who may, the same lines.
       yield* sql`UPDATE kin_records SET team_shared = 1 WHERE register_id IN ('invoices', 'quotes')`;
+      yield* scopesNamed(orgId);
       // The agent named the quote by its title, as an unnumbered one shows: Kin says it once.
       assert.deepStrictEqual(
         yield* lines(KIN_OWNER_LEVEL, "Still chasing the Work for QT-1 quote."),
@@ -1155,6 +1162,7 @@ describe("the morning page's Money lines", () => {
         ],
       );
       yield* sql`UPDATE kin_records SET fields_json = '{}' WHERE record_id = 'r-QT-1'`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual(
         yield* lines(KIN_OWNER_LEVEL, "Still chasing the Work for QT-1 quote."),
         [
@@ -1162,8 +1170,10 @@ describe("the morning page's Money lines", () => {
         ],
       );
       yield* sql`UPDATE kin_records SET fields_json = '{"number":"CQ/7"}' WHERE record_id = 'r-QT-1'`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* lines(viewerOfPeople([zoya])), []);
       yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${zoya}`;
+      yield* scopesNamed(orgId);
       assert.lengthOf(yield* lines(viewerOfPeople([zoya])), 2);
       // Paid in full, and the quote answered: nothing is left to say.
       yield* sql`INSERT INTO kin_record_payments (payment_id, org_id, record_id, amount_minor,
@@ -1188,6 +1198,7 @@ describe("the morning page's Money lines", () => {
       yield* insert({ id: "P-1", list: "contacts", title: "Sam", partyId: "C-1" });
       yield* sql`UPDATE kin_records SET fields_json = '{"email":"sam@corran.example"}'
         WHERE record_id = 'r-P-1'`;
+      yield* scopesNamed(orgId);
       const due = B + 6 * DAY + 12 * HOUR;
       yield* money({
         id: "INV-1",
@@ -1269,7 +1280,9 @@ describe("the morning page's Money lines", () => {
       ]);
       // A teammate who sees Money can't open the owner's chat: they hear only what was sent.
       yield* sql`UPDATE kin_records SET team_shared = 1 WHERE register_id IN ('invoices', 'quotes')`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${zoya}`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual(yield* lines(viewerOfPeople([zoya])), sent);
     }).pipe(Effect.provide(chatLayer)),
   );
@@ -1397,6 +1410,7 @@ describe("the morning page's Money lines", () => {
       yield* lists;
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${zoya}`;
+      yield* scopesNamed(orgId);
       yield* money({
         id: "INV-1",
         list: "invoices",
@@ -1406,6 +1420,7 @@ describe("the morning page's Money lines", () => {
         sentAt: B - 9 * DAY,
       });
       yield* sql`UPDATE kin_records SET team_shared = 1 WHERE register_id = 'invoices'`;
+      yield* scopesNamed(orgId);
       yield* tickAt(MONDAY - MINUTE);
       yield* tickAt(MONDAY);
       yield* tickAt(MONDAY + DAY);

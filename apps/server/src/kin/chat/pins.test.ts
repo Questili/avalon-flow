@@ -1,15 +1,28 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the guard reads TypeScript files outside an Effect.
 import { assert, it } from "@effect/vitest";
-import { KinAgentId, KinPersonId } from "@t3tools/contracts";
+import {
+  KIN_SCOPE_COMPANY,
+  KIN_SCOPE_OWNERS,
+  KinAgentId,
+  KinPersonId,
+  KinRecordId,
+  kinDeptScopeId,
+  kinPrivateScopeId,
+  kinProjectScopeId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Tracer from "effect/Tracer";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { undoBatch } from "../work/importUndo.ts";
+import { teamVisible } from "../work/teamView.ts";
+import * as OwnerClients from "../work/ownerClients.ts";
 import * as Chat from "./layer.ts";
 import { KinIdentity } from "./KinIdentity.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
@@ -47,6 +60,7 @@ const setup = Effect.gen(function* () {
       createdAt,
     });
     yield* sql`UPDATE kin_people SET access = ${access} WHERE person_id = ${personId}`;
+    yield* scopesNamed(orgId);
     return { ...rhea, personId };
   });
   const meera = yield* member("Meera", "co_owner");
@@ -96,6 +110,113 @@ const setup = Effect.gen(function* () {
   return { sql, rhea, meera, zoya, chats, pins, input, project, addZoya, task, create };
 });
 
+it.effect("an entry and a chat are in their scope as they are made, with no later pass", () =>
+  Effect.gen(function* () {
+    const { sql, rhea, zoya, input, project, task, create, addZoya } = yield* setup;
+    const { orgId } = input;
+    const kept = yield* task("kin-scope-kept");
+    const shared = yield* create({
+      list: "work",
+      title: "Sweep the loading bay",
+      owner: { _tag: "person", personId: rhea.personId },
+      originKey: "kin-scope-shared",
+      team: true,
+    });
+    const inProject = yield* create({
+      list: "work",
+      title: "Label the cold-chain crates",
+      owner: { _tag: "person", personId: rhea.personId },
+      originKey: "kin-scope-project-task",
+      projectId: project.recordId,
+    });
+    const client = yield* create({
+      list: "clients",
+      title: "Juniper Cold Chain",
+      owner: { _tag: "person", personId: rhea.personId },
+      originKey: "kin-scope-client",
+    });
+    const projectScope = kinProjectScopeId(KinRecordId.make(project.recordId));
+    const scopes = new Map(
+      (yield* sql<{ id: string; scope: string | null }>`SELECT record_id AS id, scope_id AS scope
+        FROM kin_records WHERE org_id = ${orgId}`).map((row) => [row.id, row.scope]),
+    );
+    assert.deepStrictEqual(
+      [kept, shared, inProject, client, project].map((row) => scopes.get(row.recordId)),
+      [KIN_SCOPE_OWNERS, KIN_SCOPE_COMPANY, projectScope, kinDeptScopeId("sales"), projectScope],
+    );
+    // A project is a scope from its first write: its lead runs it.
+    assert.deepStrictEqual(
+      yield* sql`SELECT person_id AS person, derived_role AS role FROM kin_scope_members
+        WHERE org_id = ${orgId} AND scope_id = ${projectScope}
+          AND person_id = ${rhea.personId}`,
+      [{ person: rhea.personId, role: "admin" }],
+    );
+    // One person's chat with an agent is theirs alone; a group is the owners' until moved.
+    assert.deepStrictEqual(
+      yield* sql`SELECT kind, scope_id AS scope FROM kin_chats WHERE org_id = ${orgId}
+        ORDER BY kind`,
+      [
+        { kind: "direct", scope: kinPrivateScopeId(rhea.personId) },
+        { kind: "team_group", scope: KIN_SCOPE_OWNERS },
+      ],
+    );
+    // What the team shares is Zoya's to read at once, and nothing else is.
+    yield* addZoya;
+    assert.deepStrictEqual(
+      [
+        ...(yield* teamVisible(
+          orgId,
+          zoya.personId,
+          [kept, shared, inProject, client].map((row) => row.recordId),
+        )),
+      ],
+      [shared.recordId],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("reads any number of pins in the same number of statements", () =>
+  Effect.gen(function* () {
+    const { sql, rhea, zoya, pins, input, task, addZoya } = yield* setup;
+    yield* addZoya;
+    const statementsOf = Effect.fn("test.statementsOf")(function* (
+      who: Parameters<typeof pins.list>[0],
+    ) {
+      let count = 0;
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (endTime, exit) => {
+            end(endTime, exit);
+            if (typeof span.attributes.get("db.query.text") === "string") count += 1;
+          };
+          return span;
+        },
+      });
+      const read = yield* pins.list(who, input).pipe(Effect.withTracer(tracer));
+      return { count, pins: read.pins.length };
+    });
+    const pinNew = Effect.fn("test.pinNew")(function* (from: number, to: number) {
+      for (let at = from; at < to; at += 1) {
+        const row = yield* task(`import:pin-count:${at}`);
+        yield* sql`INSERT INTO kin_chat_pins (org_id, chat_id, record_id, pinned_by_person_id,
+            pinned_at, pin_id)
+          VALUES (${input.orgId}, ${input.chatId}, ${row.recordId}, ${rhea.personId}, ${at},
+            ${`pin-count-${at}`})`;
+      }
+    });
+    yield* pinNew(0, 3);
+    const few = { owner: yield* statementsOf([rhea]), member: yield* statementsOf([zoya]) };
+    yield* pinNew(3, 200);
+    const many = { owner: yield* statementsOf([rhea]), member: yield* statementsOf([zoya]) };
+    assert.strictEqual(many.owner.pins, 200);
+    assert.strictEqual(many.member.pins, 200);
+    assert.strictEqual(many.owner.count, few.owner.count);
+    assert.strictEqual(many.member.count, few.member.count);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("refuses a project a group member cannot open", () =>
   Effect.gen(function* () {
     const { rhea, pins, input, project, addZoya } = yield* setup;
@@ -127,6 +248,7 @@ it.effect("withholds private source bytes after a demotion, a join, and hard del
     } = yield* pins.pin([meera], { ...input, key: open.key });
     if (visible?._tag !== "task") return assert.fail("Expected a task pin");
     yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera.personId}`;
+    yield* scopesNamed(input.orgId);
     const hidden = { _tag: "hidden", pinId: pinned.pinId } as const;
     const demoted = yield* pins.list([meera], input);
     assert.deepStrictEqual(demoted.pins, [{ _tag: "hidden", pinId: visible.pinId }, hidden]);
@@ -168,6 +290,7 @@ it.effect("counts only a viewer's own project tasks and recalculates after a Wor
     yield* sql`UPDATE kin_records SET fields_json = ${JSON.stringify({
       members: [`person:${zoya.personId}`],
     })} WHERE record_id = ${project.recordId}`;
+    yield* scopesNamed(input.orgId);
     const owner = { _tag: "person" as const, personId: rhea.personId };
     const open = yield* create({
       list: "work",
@@ -228,41 +351,44 @@ it.effect("keeps a dropped task shown and an undone import gone", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("deduplicates, caps, removes and clears pins, while refusing a guest's writes", () =>
-  Effect.gen(function* () {
-    const { sql, rhea, meera, chats, pins, input, task } = yield* setup;
-    const [a, b, c, d] = yield* Effect.forEach(["a", "b", "c", "d"], (id) =>
-      task(`kin-task-${id}`),
-    );
-    const {
-      pins: [first],
-    } = yield* pins.pin([rhea], { ...input, key: a!.key });
-    assert.isDefined(first);
-    yield* pins.pin([rhea], { ...input, key: b!.key });
-    yield* pins.pin([rhea], { ...input, key: c!.key });
-    const repeat = yield* pins.pin([rhea], { ...input, key: a!.key });
-    assert.deepInclude(repeat.pins, first);
-    assert.lengthOf(repeat.pins, 3);
-    const fourth = yield* Effect.flip(pins.pin([rhea], { ...input, key: d!.key }));
-    assert.strictEqual(fourth.message, "This chat has three pins. Unpin one first.");
-    yield* sql`UPDATE kin_chat_members SET role = 'guest'
+it.effect(
+  "deduplicates, keeps any number of, removes and clears pins, while refusing a guest's writes",
+  () =>
+    Effect.gen(function* () {
+      const { sql, rhea, meera, chats, pins, input, task } = yield* setup;
+      const [a, b, c, d] = yield* Effect.forEach(["a", "b", "c", "d"], (id) =>
+        task(`kin-task-${id}`),
+      );
+      const {
+        pins: [first],
+      } = yield* pins.pin([rhea], { ...input, key: a!.key });
+      assert.isDefined(first);
+      yield* pins.pin([rhea], { ...input, key: b!.key });
+      yield* pins.pin([rhea], { ...input, key: c!.key });
+      const repeat = yield* pins.pin([rhea], { ...input, key: a!.key });
+      assert.deepInclude(repeat.pins, first);
+      assert.lengthOf(repeat.pins, 3);
+      // A fourth pin, past the three once refused, is kept beside them.
+      const fourth = yield* pins.pin([rhea], { ...input, key: d!.key });
+      assert.lengthOf(fourth.pins, 4);
+      yield* sql`UPDATE kin_chat_members SET role = 'guest'
       WHERE chat_id = ${input.chatId} AND person_id = ${meera.personId}`;
-    assert.strictEqual(
-      (yield* Effect.flip(pins.pin([meera], { ...input, key: a!.key }))).reason,
-      "not_allowed",
-    );
-    assert.strictEqual(
-      (yield* Effect.flip(pins.unpin([meera], { ...input, pinId: first.pinId }))).reason,
-      "not_allowed",
-    );
-    yield* sql`UPDATE kin_chat_members SET role = 'member'
+      assert.strictEqual(
+        (yield* Effect.flip(pins.pin([meera], { ...input, key: a!.key }))).reason,
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* Effect.flip(pins.unpin([meera], { ...input, pinId: first.pinId }))).reason,
+        "not_allowed",
+      );
+      yield* sql`UPDATE kin_chat_members SET role = 'member'
       WHERE chat_id = ${input.chatId} AND person_id = ${meera.personId}`;
-    assert.lengthOf((yield* pins.unpin([meera], { ...input, pinId: first.pinId })).pins, 2);
-    yield* chats.clear([rhea], { ...input, preview: true });
-    assert.lengthOf((yield* pins.list([rhea], input)).pins, 2);
-    yield* chats.clear([rhea], input);
-    assert.deepStrictEqual((yield* pins.list([rhea], input)).pins, []);
-  }).pipe(Effect.provide(layer)),
+      assert.lengthOf((yield* pins.unpin([meera], { ...input, pinId: first.pinId })).pins, 3);
+      yield* chats.clear([rhea], { ...input, preview: true });
+      assert.lengthOf((yield* pins.list([rhea], input)).pins, 3);
+      yield* chats.clear([rhea], input);
+      assert.deepStrictEqual((yield* pins.list([rhea], input)).pins, []);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("refuses Money goals and Money-shaped targets", () =>
@@ -312,7 +438,7 @@ it.effect("admits and reads a source only through its own screen's gates, as the
       pins.list([zoya], input).pipe(Effect.map(({ pins }) => pins.map((pin) => pin._tag)));
     const members = (people: ReadonlyArray<string>) =>
       sql`UPDATE kin_records SET fields_json = ${JSON.stringify({ members: people })}
-        WHERE record_id = ${project.recordId}`;
+        WHERE record_id = ${project.recordId}`.pipe(Effect.andThen(scopesNamed(input.orgId)));
     yield* members([`person:${zoya.personId}`]);
     yield* pins.pin([rhea], { ...input, key: project.key });
     assert.deepStrictEqual(yield* shown(), ["project"]);
@@ -347,6 +473,50 @@ it.effect("admits and reads a source only through its own screen's gates, as the
       (yield* pins.list([rhea], input)).pins.map((pin) => pin._tag),
       ["task", "project"],
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("shows a pinned project to exactly the people its own page opens for", () =>
+  Effect.gen(function* () {
+    const { sql, rhea, zoya, pins, input, project, addZoya } = yield* setup;
+    yield* addZoya;
+    const state = (one: {
+      readonly inIt: boolean;
+      readonly clients: boolean;
+      readonly made: boolean;
+      readonly sensitive: boolean;
+    }) =>
+      Effect.gen(function* () {
+        yield* sql`UPDATE kin_people SET sees_clients = ${one.clients ? 1 : 0}
+          WHERE person_id = ${zoya.personId}`;
+        yield* sql`UPDATE kin_records SET sensitive = ${one.sensitive ? 1 : 0},
+            fields_json = ${JSON.stringify({ members: one.inIt ? [`person:${zoya.personId}`] : [] })},
+            created_by_kind = 'person',
+            created_by_id = ${one.made ? zoya.personId : rhea.personId}
+          WHERE record_id = ${project.recordId}`;
+        yield* scopesNamed(input.orgId);
+      });
+    yield* state({ inIt: true, clients: false, made: false, sensitive: false });
+    yield* pins.pin([rhea], { ...input, key: project.key });
+    const outcomes: Array<boolean> = [];
+    for (const inIt of [false, true])
+      for (const clients of [false, true])
+        for (const made of [false, true])
+          for (const sensitive of [false, true]) {
+            const one = { inIt, clients, made, sensitive };
+            yield* state(one);
+            const page = yield* Effect.exit(
+              OwnerClients.project([zoya], { orgId: input.orgId, key: project.key }),
+            );
+            const [pin] = (yield* pins.list([zoya], input)).pins;
+            assert.strictEqual(
+              pin?._tag === "project",
+              page._tag === "Success",
+              JSON.stringify(one),
+            );
+            outcomes.push(page._tag === "Success");
+          }
+    assert.isTrue(outcomes.includes(true) && outcomes.includes(false));
   }).pipe(Effect.provide(layer)),
 );
 
@@ -396,6 +566,7 @@ it.effect("counts a milestone's steps by each reader's own tasks", () =>
     yield* sql`UPDATE kin_records SET fields_json = ${JSON.stringify({
       members: [`person:${zoya.personId}`],
     })} WHERE record_id = ${project.recordId}`;
+    yield* scopesNamed(input.orgId);
     const milestone = yield* create({
       list: "milestones",
       title: "Cold room ready",

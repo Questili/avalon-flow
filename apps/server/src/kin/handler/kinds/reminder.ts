@@ -58,6 +58,8 @@ import {
   ownerDateTime,
   deferralFingerprint,
   deferralLead,
+  RESTARTER_LEFT,
+  stopIfRestarterLeft,
   promiserLead,
   makeDeferralCards,
   hex,
@@ -223,6 +225,8 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     readonly title: string;
     readonly fire: KinTriggerFired;
     readonly fireAt: number;
+    /** When it was due: earlier than `fireAt` once started again past its due (`wasDue`). */
+    readonly dueWas: number;
     readonly now: number;
     readonly clock: TextClock;
     readonly fixed: boolean;
@@ -262,7 +266,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
       status: "due",
     } as const satisfies KinReminderCard;
     const widgetId = KinWidgetId.make(kinReminderWidgetId(orgId, itemId, fireAt));
-    const reminder = `Reminder: ${title}.${lateNote(fireAt, now, input.clock)}`;
+    const reminder = `Reminder: ${title}.${lateNote(input.dueWas, now, input.clock)}`;
     const fallbackBody = input.fixed
       ? reminder
       : `${reminder} (${input.leadName ?? "Your agent"} couldn't write this one, so Avalon Flow sent it.)`;
@@ -312,8 +316,8 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           provenance: { _tag: "system" },
           dedupeKey,
           subject: { type: "reminder", itemId },
-          lateByMs: Math.max(0, now - fireAt),
-          origin: { agentId: input.lead.agentId, chatId },
+          lateByMs: Math.max(0, now - input.dueWas),
+          origin: input.lead.origin ?? { agentId: input.lead.agentId, chatId },
           chatId,
         });
         yield* deliveries.handOff(event, {
@@ -373,7 +377,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
         provenance: { _tag: "system" },
         dedupeKey,
         subject: { type: "reminder", itemId },
-        lateByMs: Math.max(0, now - fireAt),
+        lateByMs: Math.max(0, now - input.dueWas),
         ...(input.lead.origin === undefined ? {} : { origin: input.lead.origin }),
       });
       yield* deliveries.handOff(event, {
@@ -522,7 +526,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     const forPerson = item !== undefined && (yield* reminderPerson(sql, item)) !== undefined;
     const selfLead =
       !forPerson && item !== undefined && skippedRecord === undefined
-        ? yield* deferralLead(sql, orgId, item)
+        ? yield* deferralLead(sql, orgId, item, snapshot.restartedBy)
         : undefined;
     const chatOwn =
       forPerson && skippedRecord === undefined ? yield* sharedChatOf(sql, orgId, item) : undefined;
@@ -535,12 +539,23 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     const reminderLead =
       forPerson && skippedRecord === undefined && ownChat === undefined
         ? chatOwn === undefined
-          ? yield* deferralLead(sql, orgId, item)
+          ? yield* deferralLead(sql, orgId, item, snapshot.restartedBy)
           : inChat?.moved === undefined &&
               inChat?.bare === undefined &&
               inChat?.owner === undefined &&
               chatOwn.lead !== undefined
-            ? { agentId: chatOwn.agentId, ...chatOwn.lead, origin: undefined }
+            ? {
+                agentId: chatOwn.agentId,
+                ...chatOwn.lead,
+                origin:
+                  snapshot.restartedBy === undefined
+                    ? undefined
+                    : {
+                        agentId: chatOwn.agentId,
+                        chatId: chatOwn.chatId,
+                        personId: snapshot.restartedBy,
+                      },
+              }
             : undefined
         : undefined;
     return Effect.gen(function* () {
@@ -554,6 +569,17 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           countsAsFailure: true,
         } as const;
       }
+      if (
+        yield* stopIfRestarterLeft(sql, cards, {
+          orgId,
+          itemId,
+          dueAt,
+          from: run.state,
+          restartedBy: snapshot.restartedBy,
+          now,
+        })
+      )
+        return { outcome: "skipped", reason: RESTARTER_LEFT, countsAsFailure: false } as const;
       const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
       const personal = yield* personalSetter(sql, orgId, itemId, "deferral", item?.source_event);
       if (
@@ -595,7 +621,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           provenance: { _tag: "system" },
           dedupeKey: fire.fireId,
           subject: { type: "deferral", itemId, phase: "due" },
-          lateByMs: Math.max(0, now - fireAt),
+          lateByMs: Math.max(0, now - (fireAt === dueAt ? (snapshot.wasDue ?? fireAt) : fireAt)),
           ...(selfLead.origin === undefined ? {} : { origin: selfLead.origin }),
         });
         yield* queue.enqueue(queued);
@@ -617,6 +643,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           title,
           fire,
           fireAt,
+          dueWas: fireAt === dueAt ? (snapshot.wasDue ?? fireAt) : fireAt,
           now,
           clock,
           fixed,
@@ -736,7 +763,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
   return {
     prepare,
     giveUp,
-    failureMessage: "Kin deferral fire processing failed",
+    failureMessage: "Kin reminder fire processing failed",
     matches: (payload: KinTriggerFired["payload"]) =>
       payload.kind === "time" && payload.subject.type === "deferral",
   };

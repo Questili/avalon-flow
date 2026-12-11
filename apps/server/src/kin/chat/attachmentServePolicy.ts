@@ -6,10 +6,11 @@ import {
 import {
   KIN_VISUAL_LIBRARIES,
   KIN_VISUAL_LIBRARY_ROUTE,
-  KIN_VISUAL_OUTER_DOCUMENT,
   KIN_VISUAL_PAGE_QUERY,
+  KIN_VISUAL_TAP_QUERY,
   kinVisualContentSecurityPolicy,
   kinVisualFileReferences,
+  kinVisualOuterDocument,
   kinVisualPageDocument,
   resolveKinVisualFileReferences,
 } from "@t3tools/shared/kinVisual";
@@ -32,8 +33,12 @@ import * as AttachmentAccess from "./attachmentAccess.ts";
 import { attachmentTile } from "./attachmentTile.ts";
 import { isKinAttachmentId } from "./attachmentIds.ts";
 import { KIN_MAIL_FILE_OWNER } from "./KinAttachmentStore.ts";
+import { visualTapHolds } from "./visualTap.ts";
 
-type VisualSource = AttachmentAccess.KinVisualSources & { readonly reader: AuthSessionId };
+type VisualSource = AttachmentAccess.KinVisualSources & {
+  readonly reader: AuthSessionId;
+  readonly attachmentId: string;
+};
 type MediaFileStatError = Effect.Error<ReturnType<typeof statMediaFile>>;
 type AttachmentClaim = Extract<AssetAccess.AssetClaims, { kind: "attachment" }>;
 
@@ -75,7 +80,11 @@ export const present = Effect.fnUntraced(function* (
   }
   // Every inline chat HTML file is sealed, even when the URL asks for an MCP render.
   if (claim.download || !/\.html?$/i.test(path)) return { noStore: true };
-  const sources = { ...(yield* AttachmentAccess.kinVisualSources(claim.attachmentId)), reader };
+  const sources = {
+    ...(yield* AttachmentAccess.kinVisualSources(claim.attachmentId)),
+    reader,
+    attachmentId: claim.attachmentId,
+  };
   const policyResponse: AttachmentPolicyResponse = (url, request) =>
     kinVisualResponse(path, sources, url, request);
   return { noStore: true, policyResponse };
@@ -146,8 +155,12 @@ const readKinVisualPage = Effect.fn("AssetAccess.readKinVisualPage")(function* (
   }
   return kinVisualPageDocument(resolveKinVisualFileReferences(html, urls), visual.hosts, {
     brand: visual.brand,
+    framed: true,
   });
 });
+
+/** What a frame asking for a page that waits gets instead of it. */
+const WAITING_PAGE = "<!doctype html><title>Waiting</title>";
 
 const KIN_VISUAL_PERMISSIONS_POLICY =
   "camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), bluetooth=(), payment=()";
@@ -158,10 +171,28 @@ const kinVisualResponse = Effect.fn("kinVisualResponse")(function* (
   url: URL,
   request: HttpServerRequest.HttpServerRequest,
 ) {
-  // Only a frame may ask for the page: opened on its own, nothing would hold its navigation.
+  // A frame asks for the page. Browsers send no Sec-Fetch-Dest to a plain-http host (a phone on
+  // the LAN), so none reads as a frame's; a page opened on its own there writes nothing, since it
+  // draws only inside a frame (`framed`), where the outer document holds its navigation.
   const page =
-    url.searchParams.has(KIN_VISUAL_PAGE_QUERY) && request.headers["sec-fetch-dest"] === "iframe";
-  const body = page ? yield* readKinVisualPage(filePath, sources) : KIN_VISUAL_OUTER_DOCUMENT;
+    url.searchParams.has(KIN_VISUAL_PAGE_QUERY) &&
+    (request.headers["sec-fetch-dest"] ?? "iframe") === "iframe";
+  // A waiting page loads from outside only for a viewer whose own tap this URL carries; another
+  // session's tap, or none, serves it closed: not even the owner's allowed hosts.
+  const closed =
+    sources.waits &&
+    !(yield* visualTapHolds(
+      yield* AssetSigner.AssetSigner,
+      url.searchParams.get(KIN_VISUAL_TAP_QUERY),
+      sources,
+    ));
+  const served = closed ? { ...sources, hosts: [] } : sources;
+  // Closed, the page itself is never sent: not a byte of it runs before this viewer's tap.
+  const body = !page
+    ? kinVisualOuterDocument(closed)
+    : closed
+      ? WAITING_PAGE
+      : yield* readKinVisualPage(filePath, served);
   if (body === null)
     return HttpServerResponse.text("This page is too large to show.", { status: 413 });
   const bytes = new TextEncoder().encode(body);
@@ -170,7 +201,7 @@ const kinVisualResponse = Effect.fn("kinVisualResponse")(function* (
     "Content-Length": String(bytes.byteLength),
     "Content-Security-Policy": kinVisualContentSecurityPolicy(
       page ? "page" : "outer",
-      sources.hosts,
+      served.hosts,
     ),
     "Cache-Control": "private, no-store",
     "Referrer-Policy": "no-referrer",
