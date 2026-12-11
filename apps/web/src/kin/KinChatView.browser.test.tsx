@@ -581,7 +581,7 @@ describe("sending from a chat", () => {
 
   it("empties the box as the send starts, and puts the words back if it isn't kept", async () => {
     setup(null);
-    await using _screen = await screen("chat-a");
+    await using _screen = await screen("chat-full");
     const held = Promise.withResolvers<Awaited<ReturnType<typeof kinOutbox.enqueue>>>();
     using _enqueue = vi.spyOn(kinOutbox, "enqueue").mockReturnValue(held.promise);
     const box = page.getByRole("textbox");
@@ -590,6 +590,21 @@ describe("sending from a chat", () => {
 
     await expect.element(box).toHaveValue("");
     held.resolve({ _tag: "full" });
+    await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
+  });
+
+  it("keeps the words, and anything typed during the send, when the send throws", async () => {
+    setup(null);
+    await using _screen = await screen("chat-throw");
+    const held = Promise.withResolvers<Awaited<ReturnType<typeof kinOutbox.enqueue>>>();
+    using _enqueue = vi.spyOn(kinOutbox, "enqueue").mockReturnValue(held.promise);
+    const box = page.getByRole("textbox");
+    await userEvent.type(box, "Invented: the van is booked");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(box).toHaveValue("");
+    await userEvent.type(box, " for Saturday");
+
+    held.reject(new Error("Invented: storage unavailable"));
     await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
   });
 
