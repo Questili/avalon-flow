@@ -50,6 +50,7 @@ import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import { previewRow } from "./chat/chatRowPreview.ts";
+import { compactInboxSnapshot } from "./chat/inboxGroupRows.ts";
 import * as ChatHub from "./chat/KinChatHub.ts";
 import * as ChatRepository from "./chat/KinChatRepository.ts";
 import * as ChatService from "./chat/KinChatService.ts";
@@ -502,16 +503,20 @@ const chatList = () => {
     });
   const chats = Array.from({ length: 300 }, (_, i) => chat(i));
   const measured: Record<string, number> = {};
-  for (const [name, row] of [
-    ["whole", (summary: KinChatSummary) => summary],
-    ["preview", (summary: KinChatSummary) => previewRow(summary, () => false)],
+  for (const [name, row, compact] of [
+    ["whole", (summary: KinChatSummary) => summary, false],
+    ["preview", (summary: KinChatSummary) => previewRow(summary, () => false), true],
   ] as const) {
-    measured[`chatList.${name}.snapshotBytes`] = wireBytes(KinChatListEvent, {
-      _tag: "snapshot",
+    const snapshot = {
+      _tag: "snapshot" as const,
       cursor: null,
       chats: chats.map(row),
       waiting: [],
-    });
+    };
+    measured[`chatList.${name}.snapshotBytes`] = wireBytes(
+      KinChatListEvent,
+      compact ? compactInboxSnapshot(snapshot, () => {}, { extended: true }) : snapshot,
+    );
     measured[`chatList.${name}.chatBytes`] = wireBytes(KinChatListEvent, {
       _tag: "chat",
       cursor: null,

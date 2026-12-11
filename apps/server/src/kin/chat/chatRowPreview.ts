@@ -24,13 +24,15 @@ const cut = (body: string) => {
 export const previewRow = (
   chat: KinChatSummary,
   waitedOn: (messageId: KinMessageId) => boolean,
+  fullBodyLength?: number,
 ): KinChatSummary => {
   const last = chat.lastMessage;
   if (last === null || waitedOn(last.messageId)) return chat;
   if (last.body.trim() === "") return chat;
   const text = last.body.trimStart();
   const body = cut(text);
-  if (body.length === text.length) return chat;
+  const fullTextLength = (fullBodyLength ?? last.body.length) - (last.body.length - text.length);
+  if (body.length === fullTextLength) return chat;
   const { embeds: _embeds, turnChanges: _turnChanges, ...message } = last;
   if (kinMessageShape(last) === "bubble") return { ...chat, lastMessage: { ...message, body } };
   const gist = cut(kinPageGist(last.body));

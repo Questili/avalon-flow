@@ -719,3 +719,123 @@ describe("kin streaming reply", () => {
     expect(state).toMatchObject({ drafts: [], presence: [] });
   });
 });
+
+describe("extended compact inbox group expansion", () => {
+  it("expands direct, agent-authored, and lastPreview compact rows preserving members, lastPreview, lastLine, and faces", () => {
+    const since = Date.parse(at(0));
+    const state = applyKinInboxEvent(emptyKinInbox, {
+      _tag: "snapshot",
+      cursor: null,
+      chats: [],
+      waiting: [],
+      groups: [
+        {
+          orgId: "org" as KinChatSummary["orgId"],
+          personId: "owner" as KinWaitingItem["personId"],
+          role: "owner",
+          kind: "direct",
+          agentId: "agent-finance" as KinAgentId,
+          since,
+          rows: [
+            [
+              "direct-1" as KinChatId,
+              "mem-p-1" as KinChatMember["memberId"],
+              null,
+              0,
+              60_000,
+              400,
+              2,
+              "Approve **the** venue deposit",
+              0,
+              "mem-a-1" as KinChatMember["memberId"],
+              false,
+            ],
+            [
+              "direct-2" as KinChatId,
+              "mem-p-2" as KinChatMember["memberId"],
+              null,
+              0,
+              120_000,
+              12,
+              0,
+              "Sounds good",
+              null,
+              "mem-a-2" as KinChatMember["memberId"],
+            ],
+          ],
+        },
+        {
+          orgId: "org" as KinChatSummary["orgId"],
+          personId: "owner" as KinWaitingItem["personId"],
+          role: "owner",
+          kind: "project_group",
+          agentId: "agent-finance" as KinAgentId,
+          leadAgentId: "agent-finance" as KinAgentId,
+          since,
+          rows: [
+            [
+              "group-1" as KinChatId,
+              "mem-g-1" as KinChatMember["memberId"],
+              "Launch",
+              0,
+              180_000,
+              30,
+              1,
+              "Two invoices paid",
+              0,
+              null,
+              true,
+            ],
+          ],
+          principals: [
+            { _tag: "agent", agentId: "agent-finance" as KinAgentId },
+            { _tag: "person", personId: "owner" as KinWaitingItem["personId"] },
+          ],
+          faces: [[2, 0, 1]],
+        },
+      ],
+    });
+
+    expect(state.chats).toHaveLength(3);
+    const direct1 = state.chats.find((c) => c.chatId === "direct-1");
+    expect(direct1).toMatchObject({
+      kind: "direct",
+      title: null,
+      lastSeq: 400,
+      unread: 2,
+      lastMessage: null,
+      lastPreview: { gist: "Approve **the** venue deposit", brief: false },
+      lastLine: { text: "Approve the venue deposit", agentId: "agent-finance" },
+    });
+    expect(direct1?.members).toHaveLength(2);
+    expect(direct1?.members[0]?.principal).toEqual({ _tag: "person", personId: "owner" });
+    expect(direct1?.members[1]).toMatchObject({
+      memberId: "mem-a-1",
+      role: "member",
+      principal: { _tag: "agent", agentId: "agent-finance" },
+    });
+
+    const direct2 = state.chats.find((c) => c.chatId === "direct-2");
+    expect(direct2?.lastPreview).toBeUndefined();
+    expect(direct2?.lastLine).toEqual({ text: "Sounds good", personId: "owner" });
+    expect(direct2?.members).toHaveLength(2);
+
+    const group1 = state.chats.find((c) => c.chatId === "group-1");
+    expect(group1).toMatchObject({
+      kind: "project_group",
+      title: "Launch",
+      leadAgentId: "agent-finance",
+      lastPreview: { gist: "Two invoices paid", brief: true },
+      faces: {
+        shown: [
+          { _tag: "agent", agentId: "agent-finance" },
+          { _tag: "person", personId: "owner" },
+        ],
+        count: 2,
+      },
+    });
+    expect(group1?.lastLine?.agentId).toBe("agent-finance");
+    expect(group1?.lastLine?.text).toContain("Two invoices paid");
+    expect(kinBadgeCount(state)).toBe(3);
+  });
+});

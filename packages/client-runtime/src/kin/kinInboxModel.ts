@@ -9,6 +9,7 @@ import {
   KinWaitingItem,
   KinWidget,
   kinInboxGroupFaces,
+  kinPreviewText,
   type KinChatId,
   type KinChatListEvent,
   type KinInboxGroup,
@@ -28,6 +29,7 @@ import {
   settleKinDrafts,
 } from "./kinLive.ts";
 import { applyKinReaction, mergeKinReactions } from "./kinReactions.ts";
+import { kinBriefHead } from "./kinMessagePage.ts";
 import { KIN_TYPING_TTL_MS } from "./kinSeenBy.ts";
 
 export const KIN_CACHED_MESSAGE_LIMIT = 50;
@@ -74,41 +76,91 @@ export function kinInboxSettledSince(before: KinInboxState, after: KinInboxState
 }
 
 function inboxGroupRows(group: KinInboxGroup) {
-  const { orgId, kind, role, personId, since, rows } = group;
+  const { orgId, kind, role, personId, agentId, agentRole, leadAgentId, since, rows } = group;
   return rows.map(
     (
-      [chatId, memberId, title, created, activity, lastSeq, unread, text, author],
+      [
+        chatId,
+        memberId,
+        title,
+        created,
+        activity,
+        lastSeq,
+        unread,
+        text,
+        author,
+        otherMemberId,
+        brief,
+      ],
       index,
     ): KinChatSummary => {
       const createdAt = new Date(since + created).toISOString();
+      const lastMessageAt = new Date(since + activity).toISOString();
       const faces = kinInboxGroupFaces(group, index);
+      const lastPreview = brief === undefined ? undefined : { gist: text, brief };
+      const lineText =
+        lastPreview === undefined
+          ? text
+          : kinPreviewText(
+              lastPreview.brief
+                ? `${kinBriefHead(lastMessageAt, null).greeting} · ${lastPreview.gist}`
+                : lastPreview.gist,
+            );
+      const lineAuthor =
+        author === undefined || author === null
+          ? { personId }
+          : typeof author === "object"
+            ? { personId: author[0] }
+            : author === 0
+              ? agentId === undefined
+                ? {}
+                : { agentId }
+              : { agentId: author };
+      const authorName = author != null && typeof author === "object" ? author[1] : null;
+      const viewerMember = {
+        orgId,
+        chatId,
+        memberId,
+        role,
+        principal: { _tag: "person" as const, personId },
+        joinedAt: createdAt,
+        leftAt: null,
+        mutedUntil: null,
+      };
+      const members =
+        kind === "direct" && agentId !== undefined && otherMemberId != null
+          ? [
+              viewerMember,
+              {
+                orgId,
+                chatId,
+                memberId: otherMemberId,
+                role: agentRole ?? "member",
+                principal: { _tag: "agent" as const, agentId },
+                joinedAt: createdAt,
+                leftAt: null,
+                mutedUntil: null,
+              },
+            ]
+          : [viewerMember];
       return {
         chatId,
         orgId,
         title,
         kind,
         createdAt,
-        lastMessageAt: new Date(since + activity).toISOString(),
+        lastMessageAt,
         lastSeq,
         unread,
         archivedAt: null,
         teamId: null,
+        ...(leadAgentId === undefined ? {} : { leadAgentId }),
         lastMessage: null,
-        lastLine: { text, personId: author?.[0] ?? personId },
-        ...(author?.[1] == null ? {} : { lastAuthorName: author[1] }),
+        lastLine: { text: lineText, ...lineAuthor },
+        ...(lastPreview === undefined ? {} : { lastPreview }),
+        ...(authorName == null ? {} : { lastAuthorName: authorName }),
         ...(faces === undefined ? {} : { faces }),
-        members: [
-          {
-            orgId,
-            chatId,
-            memberId,
-            role,
-            principal: { _tag: "person", personId },
-            joinedAt: createdAt,
-            leftAt: null,
-            mutedUntil: null,
-          },
-        ],
+        members,
       };
     },
   );

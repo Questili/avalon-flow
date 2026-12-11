@@ -2968,6 +2968,10 @@ const make = Effect.gen(function* () {
       readonly member: KinChatMember;
       readonly unread: number;
     }>,
+    preview?: {
+      readonly fullMessageIds?: ReadonlySet<KinMessageId>;
+      readonly bodyLengths?: Map<KinMessageId, number>;
+    },
   ) {
     if (entries.length === 0) return [];
     const { orgId, personId } = identity;
@@ -2996,28 +3000,45 @@ const make = Effect.gen(function* () {
       return preview === undefined ? [] : [preview.messageId];
     });
     const messages =
-      messageIds.length === 0 ? [] : yield* repo.previewMessages({ orgId, personId, messageIds });
+      messageIds.length === 0
+        ? []
+        : yield* repo.previewMessages({
+            orgId,
+            personId,
+            messageIds,
+            ...(preview === undefined ? {} : { preview }),
+          });
     const viewed = yield* redactForViewer(orgId, identity, { messages, widgets: [] });
     const lastByChat = new Map(viewed.messages.map((message) => [message.chatId, message]));
     if (viewed.messages.length < messages.length) {
-      const missingChats = entries.filter(
-        ({ chat }) =>
-          !lastByChat.has(chat.chatId) && (historyByChat.get(chat.chatId)?.length ?? 0) > 1,
-      );
-      for (const { chat } of missingChats) {
+      const missingFallbacks = entries.flatMap(({ chat }) => {
+        if (lastByChat.has(chat.chatId) || (historyByChat.get(chat.chatId)?.length ?? 0) <= 1)
+          return [];
         const candidates = (historyByChat.get(chat.chatId) ?? []).filter(
           (message) => message.status !== "dismissed" && !isBookkeeping(message, byWidgetId),
         );
         const fallbackIds = candidates.slice(1).map((message) => message.messageId);
-        if (fallbackIds.length === 0) continue;
-        const loaded = yield* repo.previewMessages({ orgId, personId, messageIds: fallbackIds });
+        return fallbackIds.length === 0 ? [] : [{ chatId: chat.chatId, fallbackIds }];
+      });
+      const allFallbackIds = [
+        ...new Set(missingFallbacks.flatMap(({ fallbackIds }) => fallbackIds)),
+      ];
+      if (allFallbackIds.length > 0) {
+        const loaded = yield* repo.previewMessages({
+          orgId,
+          personId,
+          messageIds: allFallbackIds,
+          ...(preview === undefined ? {} : { preview }),
+        });
         const byId = new Map(
           (yield* redactForViewer(orgId, identity, { messages: loaded, widgets: [] })).messages.map(
             (message) => [message.messageId, message],
           ),
         );
-        const found = fallbackIds.map((id) => byId.get(id)).find((m) => m !== undefined);
-        if (found !== undefined) lastByChat.set(chat.chatId, found);
+        for (const { chatId, fallbackIds } of missingFallbacks) {
+          const found = fallbackIds.map((id) => byId.get(id)).find((m) => m !== undefined);
+          if (found !== undefined) lastByChat.set(chatId, found);
+        }
       }
     }
     const memberChatIds = entries.flatMap(({ chat }) =>
@@ -3124,9 +3145,15 @@ const make = Effect.gen(function* () {
     (effect) => transaction(effect).pipe(NodeSqliteClient.readOnly),
   );
   const snapshot = Effect.fn("KinChatService.snapshot")(
-    function* (identities: ReadonlyArray<PersonIdentity>, others: boolean, resumable: boolean) {
+    function* (
+      identities: ReadonlyArray<PersonIdentity>,
+      others: boolean,
+      resumable: boolean,
+      preview = false,
+    ) {
       const chats: Array<KinChatSummary> = [];
       const waiting: Array<KinWaitingItem> = [];
+      const bodyLengths = preview ? new Map<KinMessageId, number>() : undefined;
       // Those of `identities` that see others' rows, read in the same transaction as the rows.
       const seeing = new Set<PersonIdentity>();
       const grants = [];
@@ -3154,9 +3181,26 @@ const make = Effect.gen(function* () {
           if (!visibleChats.has(chat.chatId)) continue;
           entries.push({ chat, member, unread: unread.get(chat.chatId) ?? 0 });
         }
-        chats.push(...(yield* linkRows(identity, yield* unlinkedRows(identity, entries))));
         const sees = others && (yield* repo.seesOwnersWaiting(identity));
         if (sees) seeing.add(identity);
+        const identityWaiting = yield* waitingFor(identity, { others: sees }).pipe(
+          Effect.provideService(Repository.KinChatRepository, repo),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        waiting.push(...identityWaiting);
+        const previewOptions = preview
+          ? {
+              fullMessageIds: new Set(
+                identityWaiting.flatMap((item) =>
+                  item.resolvedAt === null && item.messageId !== null ? [item.messageId] : [],
+                ),
+              ),
+              ...(bodyLengths === undefined ? {} : { bodyLengths }),
+            }
+          : undefined;
+        chats.push(
+          ...(yield* linkRows(identity, yield* unlinkedRows(identity, entries, previewOptions))),
+        );
         if (resumable) {
           const links = yield* linkAccessStamp(identity.orgId, identity.personId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
@@ -3164,14 +3208,8 @@ const make = Effect.gen(function* () {
           );
           grants.push([identity.orgId, identity.personId, sees, links] as const);
         }
-        waiting.push(
-          ...(yield* waitingFor(identity, { others: sees }).pipe(
-            Effect.provideService(Repository.KinChatRepository, repo),
-            Effect.provideService(SqlClient.SqlClient, sql),
-          )),
-        );
       }
-      return { list: { _tag: "snapshot" as const, chats, waiting }, seeing, grants };
+      return { list: { _tag: "snapshot" as const, chats, waiting }, seeing, grants, bodyLengths };
     },
     (effect) => transaction(effect).pipe(NodeSqliteClient.readOnly),
   );
@@ -4398,16 +4436,28 @@ const make = Effect.gen(function* () {
               const since = yield* Stream.runHead(peopleChanges(viewer));
               if (Option.isSome(since)) revisions.set(viewer.orgId, since.value);
             }
-          const { list: initial, seeing, grants } = yield* snapshot(viewers, others, resumable);
+          const {
+            list: initial,
+            seeing,
+            grants,
+            bodyLengths,
+          } = yield* snapshot(viewers, others, resumable, input.acceptPreview === true);
           // With `acceptPreview`: the open waiting items' messages, and the rows sent short.
           const open = new Map<string, string>();
           const short = new Map<string, KinMessageId>();
           const keyOf = (chat: { orgId: KinOrgId; chatId: KinChatId }) =>
             `${chat.orgId}:${chat.chatId}`;
-          const rowFor = (chat: KinChatSummary) => {
+          const rowFor = (
+            chat: KinChatSummary,
+            waited: ReadonlySet<string> = new Set(open.values()),
+            fullBodyLength?: number,
+          ) => {
             if (input.acceptPreview !== true) return chat;
-            const waited = new Set(open.values());
-            const row = previewRow(chat, (messageId) => waited.has(`${chat.orgId}:${messageId}`));
+            const row = previewRow(
+              chat,
+              (messageId) => waited.has(`${chat.orgId}:${messageId}`),
+              fullBodyLength,
+            );
             if (row !== chat && row.lastMessage !== null)
               short.set(keyOf(row), row.lastMessage.messageId);
             else short.delete(keyOf(row));
@@ -4492,16 +4542,33 @@ const make = Effect.gen(function* () {
             }),
             { concurrency: "unbounded" },
           );
-          const first = { ...initial, chats: initial.chats.map(rowFor), cursor: null };
+          const waited = new Set(open.values());
+          const first = {
+            ...initial,
+            chats: initial.chats.map((chat) =>
+              rowFor(
+                chat,
+                waited,
+                chat.lastMessage === null
+                  ? undefined
+                  : bodyLengths?.get(chat.lastMessage.messageId),
+              ),
+            ),
+            cursor: null,
+          };
           const summaries = new Map(first.chats.map((chat) => [keyOf(chat), JSON.stringify(chat)]));
           const sent =
             wire !== undefined
-              ? compactInboxSnapshot(first, (chat, messageId) => {
-                  // Waiting on a message the compact list omitted must send its full row.
-                  const key = keyOf(chat);
-                  short.set(key, messageId);
-                  summaries.delete(key);
-                })
+              ? compactInboxSnapshot(
+                  first,
+                  (chat, messageId) => {
+                    // Waiting on a message the compact list omitted must send its full row.
+                    const key = keyOf(chat);
+                    short.set(key, messageId);
+                    summaries.delete(key);
+                  },
+                  { extended: input.acceptCompact === true },
+                )
               : first;
           const resumed =
             wire !== undefined
@@ -4513,6 +4580,7 @@ const make = Effect.gen(function* () {
                   others,
                   first,
                   sent,
+                  input.acceptCompact === true,
                 )
               : undefined;
           const live = Stream.mergeAll(streams, { concurrency: "unbounded" }).pipe(

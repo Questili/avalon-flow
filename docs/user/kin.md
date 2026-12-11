@@ -12,7 +12,9 @@ working, so there is no need to add it again under the new name.
 Avalon Flow has five places: **Chats**, **Tasks**, **Money**, **Clients** and **Files**. On the phone they
 are the dock; on the web and the desktop app they sit at the top of the sidebar, which in a narrow
 window slides in from the menu button at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux)
-open them.
+open them. On the web and the desktop app, docked **Spaces** such as **Prospects** sit below them
+in the sidebar, and every space you can reach also opens from the command palette; see
+[Spaces](#spaces).
 **Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
 the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
 where you were. What you see in each depends on your place in the team; see
@@ -137,11 +139,16 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   or illustrated picture, an owner or co-owner first connects a picture service under **Settings →
   Connections → Pictures** with the company's own key and a monthly limit; each generated picture
   counts toward it, whoever asked. Designed pictures need no key and count toward nothing.
+- **Charts and pages an agent builds.** A chart made after the agent read something from outside
+  waits until you tap **Load outside content**. That tap opens it for you alone, not for anyone
+  else in the chat. See [Charts](#charts) for keeping charts off the internet.
 - **It asks with cards.** A question with choices, a chart, or something to confirm comes as a card
   in the chat. Tapping an answer answers the agent; it is never an approval. An answer with a line
   under it, such as Mark W-4 “Set up the API” done, does exactly that when you tap it, with no
   wait for the agent. If what it names changed since, the card says nothing was done. A reaction
-  never runs the action.
+  never runs the action. If the agent hasn't got to your tap within an hour, for example while it
+  or Avalon Flow is paused or the server has trouble, the chat says it is running late and why;
+  your tap stays queued and runs once the agent can, so there is no need to tap again.
   On a phone, the notice of an agent's question with two answers lists them as 1 and 2; press
   and hold it (on Android, expand it) and tap **Answer 1** or **Answer 2** to answer without
   finding the chat. The phone
@@ -157,10 +164,14 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   done from the first answer stands.
 - **It remembers.** Ask it to remember something and it keeps it. "Keep this between us" keeps it
   for the owner alone.
-- **It comes back later.** "Remind me Friday at 10" or "check on this in two hours" sets a reminder.
-  Anyone can ask for one in their own chat with an agent, and it arrives there, at that time, for
-  them alone. "Every weekday at 9, tell me what's late" sets a repeating one, shown as a card you can **Run
-  now**, **Pause**, **Edit** or **Delete**. Only the owner and co-owners can set repeating ones.
+- **It comes back later.** "Remind me Friday at 10" or "check on this in two hours" sets a reminder,
+  and "every weekday at 9, tell me what's late" sets a repeating one, shown as a card you can **Run
+  now**, **Pause**, **Edit** or **Delete**. Anyone can set either in their own direct chat with an
+  agent, and it arrives there, at that time, for them alone.
+  If a scheduled run is still waiting 30 minutes after its time, for example while the agent is
+  paused, the chat says it is running late and why, and it still runs once it can. A repeating
+  one never piles up: a time that comes round while the last run is still waiting joins that run.
+  Reminders, briefs and work held back by the daily limit don't run late; they lapse instead.
 - **It passes things on.** Ask one agent about another's area and it hands it over and tells you
   so. The request shows in the other agent's chat as **Sent by** the first, and the answer comes back
   to the agent you asked, in your chat with it. Ask it to tell a teammate something and it arrives
@@ -187,7 +198,8 @@ and a way to message it.
   default and its page says so. The page also shows what the agent has spent this month.
 - **Character.** Read it, **Edit** it, open its **History** to bring an older one back, or **Ask it
   to rewrite itself**, which starts a message in its chat for you to finish.
-- **Pause** stops an agent taking turns until you **Resume** it; messages and check-ins wait.
+- **Pause** stops an agent taking turns until you **Resume** it; messages, check-ins, scheduled
+  runs and card taps wait, and scheduled runs and card taps still happen once you resume.
   **Retire agent** removes it from Chats, and **Restore** brings it back with its history.
 - The page also shows its check-ins and quiet hours, who may message it, what it can reach, its
   playbooks in **Files**, and the tasks it has open.
@@ -200,12 +212,29 @@ me** and the Chief of staff drafts one with you.
 An agent prepares; a person decides. These wait for the owner's or a co-owner's **Confirm** on a
 card, and typing "yes" in the chat doesn't count:
 
-- sending or replying to an email, or saving a calendar invite;
+- sending or replying to an email, or saving a calendar event with another guest, on a shared
+  calendar, or on one whose sharing can't be read (an event with no other guest on a calendar only
+  you use goes ahead when its tool is set to **Allowed**);
 - posting on any social account, the company's own included, or commenting publicly on someone
   else's repository;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing the company details.
+
+### Outside pictures, video, audio and link icons
+
+Pictures, video, audio and link icons from other websites in chat messages never load straight
+from that website to your browser or phone. Your team's Avalon Flow server fetches them for you,
+only from public `https://` addresses, checks that each one really is a picture, video or audio
+clip, and passes it on.
+
+When an agent writes an outside address after reading something from outside, or when Avalon Flow
+can't tell whose words it came from, nothing is fetched on its own. You see **Load picture**,
+**Load video** or **Load audio** instead, and the server fetches it only when you tap. Your tap
+loads it for you alone, not for anyone else in the chat.
+
+Everywhere else, such as Files and coding threads, outside pictures, video and audio show as plain
+links and never load in place.
 
 ## Messaging a teammate or an agent
 
@@ -225,7 +254,11 @@ restricted.
 
 ## Group chats and the company chat
 
-A group is one chat with any mix of agents and people (owner and co-owners: **New → New group**).
+A group is one chat with any mix of agents and people (**New → New group**). Anyone can start a
+plain group and run the one they started (shown as **Runs this group**). A teammate can add only
+people and agents they may message, and never a pair the owner or a co-owner restricted from
+messaging each other. A teammate who runs a group can clear it only when no owner or co-owner is
+in it and no Confirm card is waiting, and can delete it only when no owner or co-owner is in it.
 The first agent you pick answers when a message names nobody; write `@` and a name to ask another.
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
 People in a group can ask its agents to talk things through; only the owner and co-owners can have an agent
@@ -292,10 +325,10 @@ handling one. When nothing needs attention, the section isn't there.
   When someone asked an agent to give it to you, that person gave it ("Zoya gave this to you, via
   Chief of staff"), and it goes back to them.
 - **Who can see this** says who can see a task. **People on it and the project** is the usual.
-  **Only me** makes it private: it hides the task from other teammates, not from the owner and
-  co-owners. Only they and whoever has it see it, and it stays out of every list, count and search
-  for anyone else. A project lead who marks one can undo it; others see whose it is, as
-  **Only Dev Malhotra**. Members can't change it.
+  **Owners and people on it** makes it private: it hides the task from other teammates, while the
+  owner and co-owners always see every task. Only they and whoever has it see it, and it stays out
+  of every list, count and search for anyone else. A project lead who marks one can undo it;
+  others see whose it is, as **Only Dev Malhotra**. Members can't change it.
 - **Add a link** under **Linked** keeps a web page with a task, such as its design file, with a
   name if you like. Whoever can change the task adds or removes one; everyone who sees it opens it.
 
@@ -360,8 +393,13 @@ keys were tied to a device has ended; make a new one.
 
 ## Clients and projects
 
-Clients has three lists: Clients, Deals and Projects. Clients lists each client and prospect, with
-when you last spoke to them and what's next.
+On the web and the desktop app, Clients has two tabs, **Clients** and **Projects**; deals live in the
+**Prospects** space (see [Spaces](#spaces)), and old links to Deals or a deal open there. On the
+phone, Clients has three lists: **Clients**, **Deals** and **Projects**.
+
+The Clients list shows each client and prospect, with when you last spoke to them and what's next.
+On the web and the desktop app, while **Prospects** is in your sidebar, the open Clients list leaves
+prospects out so they don't show in both places; filter to prospects to see them there anyway.
 On a client, add contacts and **Log contact** after a call or meeting. If nothing is logged for a
 while, the client shows up under Needs attention.
 
@@ -373,10 +411,12 @@ owner, co-owners and the project's lead add milestones;
 everyone on the project sees them. The owner or a co-owner sets the lead under **Project lead**.
 
 **People** on a project's page lists who's on it. The owner, co-owners and the project's lead choose
-**Add people** to put teammates and agents on it, and take someone off from the same list. The owner
-can also do this from a teammate's page under **Team**, and choose people when making a project.
-Whoever is added or made lead gets a message in their chat with a link to the project. Taken off,
-its tasks leave their list straight away. A member can't add themselves.
+**Add people** to put teammates and agents on it, and take someone off from the same list. A
+teammate can add only people and agents they may message, and never a pair the owner or a co-owner
+restricted from messaging each other. The owner can also do this from a teammate's page under
+**Team**, and choose people when making a project. Whoever is added or made lead gets a message in
+their chat with a link to the project. Taken off, its tasks leave their list straight away. A
+member can't add themselves.
 
 **Note for every task** on a project's page is one note its tasks show at the top of their
 Activity, as **From the project**: the brand colours, the client's working hours. The owner and
@@ -384,8 +424,10 @@ co-owners write, change or clear it there; clearing it takes it off every task a
 who can see the project read it on a task.
 
 A member sees client names and contacts only when the owner turns on **Can see Clients**, and never
-what a client is charged or owes. With it on, they also find the projects they're on, under their
-clients.
+what a client is charged or owes. With it on, they also find the projects they're on under their
+clients, can add clients, prospects and vendors they look after and manage their contacts, and can
+start projects they lead on clients they see. Terms, tax details, address, marking a client
+private, whether it is active, and who looks after it stay with the owner and co-owners.
 
 When you open a project, Avalon Flow says what changed since you last opened it; tap the line for its history.
 
@@ -403,11 +445,11 @@ with nothing done on it, unless you change that) and when it's past its expected
 kept per currency and never converted.
 
 The owner and co-owners set the stages and the quiet days in **Settings → Deals**; removing a stage
-moves its open deals to the stage you pick. A member reaches Deals only with **Can see Clients**
-on. They see every deal except private ones and those under a private client, add deals on the
-clients they see, and change the deals they look after. Only the owner and co-owners mark a deal
-private. A deal is handed on only to someone who can see it, and the open next steps its keeper
-held go with it.
+moves its open deals to the stage you pick. A member reaches Deals and the **Prospects** space only
+with **Can see Clients** on. They see every deal except private ones and those under a private
+client, add deals on the clients they see, and change the deals they look after. Only the owner
+and co-owners mark a deal private. A deal is handed on only to someone who can see it, and the
+open next steps its keeper held go with it.
 
 To bring deals in from a spreadsheet or another CRM, the owner or a co-owner uses **Import a file**
 in Clients.
@@ -416,9 +458,10 @@ in Clients.
 
 When a prospect raises a worry, such as price or timing, an agent notes it on the deal as a short
 label with the words it heard, and the deal lists it under **Concerns raised**. **What we hear**, in
-Deals, counts how many deals raised each concern and how many of those are still open, won or lost,
-so you can see which worries cost you sales. Open a concern to see the deals that raised it. Counts
-cover only the deals you can see.
+**Prospects** on the web and the desktop app and in Deals on the phone, counts how many deals
+raised each concern and how many of those are still open, won or lost, so you can see which
+worries cost you sales. Open a concern to see the deals that raised it. Counts cover only the
+deals you can see.
 
 ### Campaigns and marketing lists
 
@@ -431,6 +474,24 @@ clients it shows. A list is worked out again each time you open it, so it's neve
 **Export list** saves it as a CSV file for your mail tool. Lists and results hold only what you can
 see in Clients. Tag lists and campaign results need **Can see Clients**; a project's lead without it
 lists and exports their clients' contacts by name only, with no emails, phone numbers or tags.
+
+## Spaces
+
+On the web and the desktop app, a **space** is a page built over the records you can see. Docked
+spaces sit in the sidebar below the five places, and every space you can reach also opens from the
+command palette. Each part of a space shows only what your access allows.
+
+You can switch how a list shows (such as Board, List or Table), or ask an agent to change how a
+space looks. Only you see your layout; **Undo** takes back the last change and **Back to the
+starter layout** puts the original back.
+
+### Prospects
+
+**Prospects** is the space for sales: your open pipeline, won and lost deals, how deals are going,
+what prospects worry about, and the prospects themselves, with **New prospect** and **New deal** at
+the top. **Looked after by** narrows its deals to one person's for the moment, without changing
+your layout. It appears in your sidebar once you can see a prospect or a deal, or once you change
+its layout; a member also needs **Can see Clients**.
 
 ## Money
 
@@ -518,8 +579,9 @@ any of them and it opens in place, beside the folder on a wide window or over it
 **Back** returns to the folder where you were. Names in chats, invoices and tasks open the same way.
 
 Ask an agent to write or change a doc and it edits only the sections that change. Every version
-is kept: open **History** to see what changed and, as owner or co-owner, restore an older one. When
-you open a doc, Avalon Flow says what changed since you last opened it. A file's **Versions** shows
+is kept: open **History** to see what changed and restore an older one: the owner and co-owners
+on any doc, and a project's lead on the non-money docs of projects they lead, for versions they can
+see. When you open a doc, Avalon Flow says what changed since you last opened it. A file's **Versions** shows
 who saved each version, a person or an agent working for someone; **Bring this back** works on any
 earlier version whose copy Files still keeps (for 30 days, or longer while a change names it) and
 saves it as a new version. An agent that saves over a file saves its next version, so nothing is
@@ -595,6 +657,37 @@ mail, then tick **I've checked the sent mail** to Confirm. For Outlook, an uncer
 leave an unsent copy in the mailbox's **Drafts** folder—the card warns when that may have
 happened, so check **Drafts** and delete any stray draft there so it doesn't go out by mistake.
 From Tasks, open the card with **Review**.
+
+### Company connections and teammate access
+
+Each company connection under **Settings → Connections**, other than mail, has a **Teammates can
+use this connection** switch, on to start with.
+
+- **On:** teammates can use it through the company's agents, following each tool's settings below.
+- **Off:** only the owner and co-owners can use it. It is also hidden in every chat teammates can
+  read, such as groups and the company chat, even when an owner or co-owner asks there; ask in a
+  chat only owners read instead.
+
+For each tool on a company connection, the owner and co-owners set **When asked**:
+
+- **Off:** agents can't use it.
+- **Allowed:** agents use it when they need to.
+- **Waits for your tap:** nothing happens until an owner or co-owner taps **Confirm** on a card
+  showing exactly what it will do.
+
+While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
+this** or **Owner level only**. Tools that change who has access or delete something for good start
+as **Owner level only**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell,
+still waits for an owner or co-owner to **Confirm** when a teammate asks, and when anyone asks in a
+chat teammates can read.
+
+### Charts
+
+A chart an agent builds can load maps, pictures and data from any website by default, and that
+website can see what the chart shows. To stop that, an owner or co-owner turns on **Seal charts**
+under **Settings → Connections → Charts**. Sealed charts load only from the websites listed under
+**Websites charts can load from**; with none listed, they stay offline. When either changes, open
+charts reload under the new rule.
 
 ### GitHub
 
@@ -764,8 +857,9 @@ under **Needs you** in Tasks. They change its time and days, or turn it off, und
 → Briefs**. A change counts from the next time its time comes, so a page already sent today, or a
 time already past, starts tomorrow.
 
-Owners and co-owners manage them under **Settings → Check-ins**: add one, turn one off, or **Run
-now**. Or say it in a chat: "check in at 11 instead".
+Owners and co-owners manage company check-ins under **Settings → Check-ins**: add one, turn one
+off, or **Run now**. Or say it in a chat: "check in at 11 instead". Teammates can also have their
+own check-ins, covering what they can see, in their own chat on their own time zone and quiet hours.
 
 **Settings → Company details → Daily limit** caps how much work your agents do each day when the host
 enables discretionary work limits (`KIN_AGENT_WORK_LIMITS=true`; they are off by default). Once
@@ -862,23 +956,24 @@ same box: they find the money entries the Money place shows them and never what 
 A project lead is a member who leads one or more projects. They see what a member sees, plus more
 on the projects they lead.
 
-| What                                                 | Owner and co-owners                                   | Member                                                                                                                                                      | Project lead, on top                                 |
-| ---------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Chat with agents                                     | All of them                                           | All of them, unless the owner or a co-owner restricts one                                                                                                   |                                                      |
-| Message someone                                      | Yes                                                   | Yes                                                                                                                                                         |                                                      |
-| Start a group, create an agent, add a teammate       | Yes                                                   | No                                                                                                                                                          |                                                      |
-| Tasks                                                | All, including tasks marked private                   | What they hold, made or gave, their projects' and the team's                                                                                                |                                                      |
-| Mark a task **Only me**                              | Yes                                                   | No                                                                                                                                                          | Yes                                                  |
-| Hand back a task                                     | Not needed                                            | Yes                                                                                                                                                         |                                                      |
-| Money                                                | All                                                   | Nothing, or read-only shared figures with **Can see Money**                                                                                                 | The money filed under their projects                 |
-| Record payments, make PDFs and receipts, set budgets | Yes                                                   | No                                                                                                                                                          |                                                      |
-| Clients                                              | All, with what they owe                               | Names, contacts and their projects with **Can see Clients**; never what they owe                                                                            | Their projects' clients, without **Can see Clients** |
-| Add a milestone                                      | Yes                                                   | No; they see milestones                                                                                                                                     | On their projects                                    |
-| Add or take people off a project                     | Yes                                                   | No                                                                                                                                                          | On their projects                                    |
-| Files                                                | All, except mail someone saved from their own mailbox | Everything in Files except what is kept to the owners or marked private, money files without **Can see Money**, and mail saved from a mailbox not their own | As a member                                          |
-| Restore an older version of a doc                    | Yes                                                   | No                                                                                                                                                          |                                                      |
-| Confirm an email, statement or receipt               | Yes                                                   | No                                                                                                                                                          |                                                      |
-| Settings, Check-ins, Connections, Memory, Team       | Yes                                                   | Their own profile, What Avalon Flow checked (their own things), Connections (their own mailbox), and Deals to read with **Can see Clients**                 |                                                      |
+| What                                                 | Owner and co-owners                                   | Member                                                                                                                                                                                                           | Project lead, on top                                      |
+| ---------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Chat with agents                                     | All of them                                           | All of them, unless the owner or a co-owner restricts one                                                                                                                                                        |                                                           |
+| Message someone                                      | Yes                                                   | Yes                                                                                                                                                                                                              |                                                           |
+| Start a group                                        | Yes                                                   | Plain groups they run, with people and agents they may message                                                                                                                                                   |                                                           |
+| Create an agent, add a teammate                      | Yes                                                   | No                                                                                                                                                                                                               |                                                           |
+| Tasks                                                | All, including tasks marked private                   | What they hold, made or gave, their projects' and the team's                                                                                                                                                     |                                                           |
+| Mark a task **Owners and people on it**              | Yes                                                   | No                                                                                                                                                                                                               | Yes                                                       |
+| Hand back a task                                     | Not needed                                            | Yes                                                                                                                                                                                                              |                                                           |
+| Money                                                | All                                                   | Nothing, or read-only shared figures with **Can see Money**                                                                                                                                                      | The money filed under their projects                      |
+| Record payments, make PDFs and receipts, set budgets | Yes                                                   | No                                                                                                                                                                                                               |                                                           |
+| Clients                                              | All, with what they owe                               | Names, contacts, their projects, the **Prospects** space, and adding clients and the projects they lead, with **Can see Clients**; never what they owe                                                           | Their projects' clients, without **Can see Clients**      |
+| Add a milestone                                      | Yes                                                   | No; they see milestones                                                                                                                                                                                          | On their projects                                         |
+| Add or take people off a project                     | Yes                                                   | No                                                                                                                                                                                                               | On their projects                                         |
+| Files                                                | All, except mail someone saved from their own mailbox | Everything in Files except what is kept to the owners or marked private, money files without **Can see Money**, and mail saved from a mailbox not their own                                                      | As a member                                               |
+| Restore an older version of a doc                    | Yes                                                   | No                                                                                                                                                                                                               | Versions they can see on non-money docs on their projects |
+| Confirm an email, statement or receipt               | Yes                                                   | No                                                                                                                                                                                                               |                                                           |
+| Settings, Check-ins, Connections, Memory, Team       | Yes                                                   | Their own profile and check-ins, What Avalon Flow checked (their own things), Connections (their own mailbox, and company connections through agents as each allows), and Deals to read with **Can see Clients** |                                                           |
 
 The owner and co-owners edit a member's profile. Only the owner himself edits a co-owner's
 profile, manages co-owners, and sees his own private chats. Agents act with the authority of
