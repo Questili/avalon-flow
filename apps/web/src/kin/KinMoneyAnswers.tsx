@@ -690,7 +690,10 @@ export function KinBudgetsSection(props: Section & { readonly lists: KinListsHan
   return (
     <KinWorkSection
       title={KIN_BUDGETS.title}
-      fold={{ summary: views.length === 0 ? null : kinBudgetsSummary(views) }}
+      // With none set, open, so the way to set the first one isn't folded away.
+      {...(state._tag === "ready" && views.length === 0
+        ? {}
+        : { fold: { summary: views.length === 0 ? null : kinBudgetsSummary(views) } })}
       action={
         <div className="flex items-center gap-1">
           {views.length > PEEK ? (

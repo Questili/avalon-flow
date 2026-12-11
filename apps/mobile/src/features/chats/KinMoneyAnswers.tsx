@@ -568,6 +568,13 @@ export function KinBudgetsSection(
       orgId: String(props.orgId),
       ...(budget === null ? {} : { budget: JSON.stringify(budget) }),
     });
+  // With none yet, only the way to set the first one.
+  if (state._tag === "ready" && views.length === 0)
+    return (
+      <ListSection title={KIN_BUDGETS.title}>
+        <ListActionRow icon="plus" label={KIN_BUDGETS.add} onPress={() => edit(null)} />
+      </ListSection>
+    );
   return (
     <KinFoldSection
       title={KIN_BUDGETS.title}
@@ -596,7 +603,7 @@ export function KinBudgetsSection(
         <ListActionRow label={all ? "Show less" : KIN_QUOTES.seeAll} onPress={() => setAll(!all)} />
       ) : null}
       {canChange && expenses !== null ? (
-        <ListActionRow label={KIN_BUDGETS.add} onPress={() => edit(null)} />
+        <ListActionRow icon="plus" label={KIN_BUDGETS.add} onPress={() => edit(null)} />
       ) : null}
     </KinFoldSection>
   );

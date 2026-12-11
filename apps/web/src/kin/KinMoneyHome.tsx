@@ -46,6 +46,7 @@ import { useNowMinuteMs } from "./useKinClock";
 import { useKinHostAt } from "./useKinHost";
 import { useKinAskAgent, useKinRates } from "./useKinMoney";
 import { useKinCash, useKinOutlook } from "./useKinMoneyAnswers";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 import { SPACE_RAISED, SPACE_ROW_STATES } from "./space/surfaces";
 import { Amount } from "./space/values";
@@ -403,10 +404,12 @@ export function KinMoneyOwed(props: {
 /** Who is owed and who holds company money; absent when everyone is even. */
 export function KinMoneyPartners(props: KinWorkTarget & { readonly onOpenPage: KinOpenMoneyPage }) {
   const now = new Date(useNowMinuteMs());
-  const cash = useKinCash(props, true).state;
-  const outlook = useKinOutlook(props, true).state;
+  // Cash and the outlook are the owner level's, as the host has it: never asked for by anyone else.
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const cash = useKinCash(props, ownerLevel).state;
+  const outlook = useKinOutlook(props, ownerLevel).state;
   const rates = useKinRates(props);
-  const rows = cash._tag === "ready" ? kinPartnerRows(cash.value) : [];
+  const rows = ownerLevel && cash._tag === "ready" ? kinPartnerRows(cash.value) : [];
   const toName = outlook._tag === "ready" ? kinOutlookView(outlook.value, rates, now) : null;
   const unnamed = toName === null ? 0 : toName.partners.length + toName.unsaid.length;
   if (rows.length + unnamed === 0) return null;

@@ -96,6 +96,7 @@ function AreaFrame(props: {
   readonly target: KinWorkTarget;
   readonly stale: boolean;
   readonly onRefresh: () => void;
+  readonly refreshing: boolean;
   /** While the company's country is not chosen, only a goal is offered: nothing that records money. */
   readonly waiting?: boolean;
   /** When the figures shown were read, said while Kin isn't answering. */
@@ -274,7 +275,7 @@ function AreaFrame(props: {
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           // Pull to read the figures again; the bar keeps no Refresh button.
-          refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} />}
+          refreshControl={<RefreshControl refreshing={props.refreshing} onRefresh={refresh} />}
           contentContainerStyle={{
             paddingTop: 8,
             paddingBottom: kinTabFoot(tab?.bottomClearance ?? 0),
@@ -394,6 +395,7 @@ export function KinMoneyArea(props: Shared) {
       money.refresh();
       lists.refresh();
     },
+    refreshing: state._tag === "ready" && (money.waiting || lists.waiting),
   };
   const upcoming = (summary: KinMoneySummary) =>
     summary.upcomingTotal === 0 ? null : datesAllowed ? (

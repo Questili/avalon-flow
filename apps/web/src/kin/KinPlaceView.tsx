@@ -1132,11 +1132,11 @@ export function KinPlaceView({
               retryKinAccess(props.environmentId);
               appAtomRegistry.refresh(kinWorkLiveAtom(props));
             }}
-            className="mx-auto w-full max-w-3xl p-4"
+            className="mx-auto w-full max-w-5xl p-4"
           />
         ) : state._tag === "loading" ? (
           <div
-            className="mx-auto w-full max-w-3xl p-4"
+            className="mx-auto w-full max-w-5xl p-4"
             role="status"
             aria-label={gt`Loading ${{ place: title }}`}
           >
@@ -1177,7 +1177,7 @@ export function KinPlaceView({
                 <KinLazy
                   fallback={
                     SPACED_PLACES.has(place) ? (
-                      <div className="mx-auto w-full max-w-3xl p-4">
+                      <div className="mx-auto w-full max-w-5xl p-4">
                         <SpaceRowSkeletons />
                       </div>
                     ) : (

@@ -97,7 +97,7 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
           </Button>
         }
       >
-        {null}
+        {sheet}
       </KinWorkSection>
     );
   return (

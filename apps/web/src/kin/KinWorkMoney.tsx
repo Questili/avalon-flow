@@ -299,9 +299,10 @@ export function KinMoneyActions(
   const { state } = useKinMoneySummary(props, { enabled: true, use: "screen" });
   const agent = useKinAskAgent(props);
   const statementAgent = useKinAskAgent(props, "money");
-  const cash = useKinCash(props, true).state;
-  const needed = useKinCountryNeeded(props);
   const ownerLevel = useKinOwnerLevel(props.environmentId);
+  // Bank figures and statements are the owner level's; a teammate never asks for them.
+  const cash = useKinCash(props, ownerLevel).state;
+  const needed = useKinCountryNeeded(props);
   const reach = useKinPlaceReach(props.environmentId);
   const waiting = needed && (ownerLevel || reach?.money === true);
   const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(props.environmentId));
@@ -346,7 +347,11 @@ export function KinMoneyActions(
   };
   const anything = records && (canReceipt || canInvoice || canExpense || canBills);
   const statement =
-    records && statementAgent !== null && cash._tag !== "refused" && cash._tag !== "gone"
+    records &&
+    ownerLevel &&
+    statementAgent !== null &&
+    cash._tag !== "refused" &&
+    cash._tag !== "gone"
       ? statementAgent
       : null;
   const setup = records && (canAlerts || statement !== null || canRates);

@@ -18,6 +18,8 @@ const host = vi.hoisted(() => ({
   opened: [] as Array<unknown>,
   asked: [] as Array<string>,
   cash: { _tag: "loading" } as unknown,
+  /** Whether each `useKinCash` asked the host, render by render. */
+  cashOn: [] as Array<boolean>,
   summaryStale: false,
   summaryRefused: false,
   summaryLoading: false,
@@ -89,7 +91,10 @@ vi.mock(import("./useKinMoney"), async (importOriginal) => {
 });
 vi.mock(import("./useKinMoneyAnswers"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinCash: (() => ({ state: host.cash, refresh: () => {} })) as never,
+  useKinCash: ((_target: unknown, enabled: boolean) => {
+    host.cashOn.push(enabled);
+    return { state: host.cash, refresh: () => {} };
+  }) as never,
   useKinOutlook: (() => ({ state: { _tag: "loading" }, refresh: () => {} })) as never,
 }));
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
@@ -330,6 +335,7 @@ function setup(over: Partial<typeof host> = {}) {
   host.summaryRefused = false;
   host.summaryLoading = false;
   host.ownerLevel = true;
+  host.cashOn = [];
   host.reach = null;
   host.agent = false;
   host.only = null;
@@ -467,6 +473,8 @@ describe("Money's home", () => {
     expect(bank().elements()).toHaveLength(0);
     expect(screen.container.textContent).not.toContain("In the bank");
     expect(screen.container.textContent).not.toContain("Next 30 days");
+    // The bank's figures are the owner level's: a lead never asks the host for them.
+    expect(host.cashOn).not.toContain(true);
   });
 
   it("tells a teammate without Money at once, before the host has answered", async () => {
