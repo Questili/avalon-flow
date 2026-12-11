@@ -393,11 +393,21 @@ export const redoOf = Effect.fn("KinQuestions.redoOf")(function* (
       (redraft.partyId == null || its === null || its === redraft.partyId)
     );
   };
+  // Someone removed since reads nothing by scope: their draft is still theirs here, so raising
+  // it again answers that they are no longer here rather than passing for no draft at all.
+  const gone = new Set(
+    (yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM kin_people
+      WHERE org_id = ${turn.orgId} AND removed_at IS NOT NULL ORDER BY person_id`).map(
+      (row) => row.personId,
+    ),
+  );
   const matching = <A extends Row>(rows: ReadonlyArray<A>) =>
     Effect.filter(rows.filter(isIt), (row) =>
-      Effect.forEach(seen, (id) => viewVisible(turn.orgId, [row.forPersonId], id)).pipe(
-        Effect.map((each) => each.every(Boolean)),
-      ),
+      gone.has(row.forPersonId)
+        ? Effect.succeed(true)
+        : Effect.forEach(seen, (id) => viewVisible(turn.orgId, [row.forPersonId], id)).pipe(
+            Effect.map((each) => each.every(Boolean)),
+          ),
     );
   const found = yield* matching(yield* waitingRedrafts(turn, chatId));
   const onCard = found.length > 0 ? [] : yield* matching(yield* draftsOnHerCard(turn, chatId));

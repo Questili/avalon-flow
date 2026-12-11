@@ -1,6 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a file's bytes are read back from the folder Files wrote.
-import * as NodeFS from "node:fs";
-
 import { assert, describe } from "@effect/vitest";
 import { KinRecordKey, KinRpcs, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -21,6 +18,7 @@ const owner = tap(rhea);
 const asPerson = (personId: KinPersonId) => [{ _tag: "person" as const, orgId, personId }];
 const key = (k: string) => KinRecordKey.make(k);
 
+/** A doc's file as Files holds it, read straight from its row: nobody opened Files first. */
 const itemOf = Effect.fn("test.itemOf")(function* (docKey: string) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
@@ -141,6 +139,146 @@ describe("The one-time move", () => {
   );
 });
 
+describe("A doc's write files it before it returns", () => {
+  flowTest(
+    "a refile, a delete and a private label in Docs reach Files with no one reading first",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const sql = yield* SqlClient.SqlClient;
+        const nora = asPerson(people.memberNoClients);
+        const writer = {
+          actor: { _tag: "person" as const, personId: rhea },
+          via: "owner" as const,
+          askedBy: rhea,
+        };
+        const handbook = (yield* itemOf("D-1")).fileId;
+        assert.strictEqual((yield* OwnerDocs.get(nora, { orgId, key: key("D-1") })).key, "D-1");
+        yield* files.get(orgId, agentOn("memberNoClients"), { id: handbook });
+        // To a client labelled the owners': her doc page, her Files and her turns lose it at once.
+        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
+        WHERE org_id = ${orgId} AND record_id = 'c1'`;
+        yield* Docs.move(orgId, writer, { key: "D-1" }, { partyId: "c1" });
+        assert.strictEqual(yield* folderOf("D-1"), "Clients › Harbourline");
+        assert.strictEqual(
+          (yield* failure(OwnerDocs.get(nora, { orgId, key: key("D-1") }))).reason,
+          "not_found",
+        );
+        for (const actor of [tap(people.memberNoClients), agentOn("memberNoClients")])
+          assert.strictEqual(
+            (yield* failure(files.get(orgId, actor, { id: handbook }))).reason,
+            "not_found",
+          );
+        // Filed by hand from its project into Company: kept to the owners there, at once.
+        yield* Docs.fileByHand(
+          orgId,
+          rhea,
+          { personId: rhea },
+          { key: "D-4" },
+          { _tag: "company" },
+        );
+        assert.strictEqual((yield* itemOf("D-4")).audience, "owners");
+        assert.strictEqual(
+          (yield* failure(OwnerDocs.get(asPerson(people.lead), { orgId, key: key("D-4") }))).reason,
+          "not_found",
+        );
+        // Deleted by hand: in Trash before anyone looks, for a teammate's turn too.
+        const notes = (yield* itemOf("D-2")).fileId;
+        yield* Docs.deleteByHand(orgId, rhea, { personId: rhea }, { key: "D-2" }, true);
+        assert.isNotNull((yield* itemOf("D-2")).trashedAt);
+        assert.isDefined((yield* files.get(orgId, agentOn("member"), { id: notes })).item.trashed);
+        // Labelled private to the owners: no teammate reads it, in Docs or Files.
+        yield* Docs.move(orgId, writer, { key: "D-3" }, { sensitive: true });
+        const brief = (yield* itemOf("D-3")).fileId;
+        assert.strictEqual(
+          (yield* failure(OwnerDocs.get(asPerson(people.member), { orgId, key: key("D-3") })))
+            .reason,
+          "not_found",
+        );
+        assert.strictEqual(
+          (yield* failure(files.get(orgId, tap(people.member), { id: brief }))).reason,
+          "not_found",
+        );
+        const [behind] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_files f
+        JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        WHERE f.org_id = ${orgId} AND (f.trashed_at IS NOT NULL) <> (r.state = 'dropped')`;
+        assert.strictEqual(behind!.n, 0);
+        assert.strictEqual(yield* files.syncDocs(orgId), 0);
+      }),
+  );
+
+  flowTest(
+    "a doc changed in Files is the person's own change, in their batch, which Undo reverses",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const sql = yield* SqlClient.SqlClient;
+        const [{ mark }] = (yield* sql<{ mark: number }>`SELECT COALESCE(MAX(seq), 0) AS mark
+        FROM kin_file_changes`) as [{ mark: number }];
+        const changesIn = (batchId: string) =>
+          sql<{ actorKind: string; actorId: string | null; batchId: string }>`SELECT
+            actor_kind AS "actorKind", actor_id AS "actorId", batch_id AS "batchId"
+          FROM kin_file_changes WHERE org_id = ${orgId} AND seq > ${mark}
+            AND (batch_id = ${batchId} OR source_key IN ('doc:' || (SELECT record_id FROM kin_records
+              WHERE org_id = ${orgId} AND key = 'D-1'), 'doc:' || (SELECT record_id FROM kin_records
+              WHERE org_id = ${orgId} AND key = 'D-4')))
+            AND undone_in IS NULL`;
+        const theirs = Effect.fn("test.theirs")(function* (personId: string, batchId: string) {
+          const rows = yield* changesIn(batchId);
+          assert.isNotEmpty(rows);
+          for (const row of rows)
+            assert.deepStrictEqual(
+              [row.actorKind, row.actorId, row.batchId],
+              ["person", personId, batchId],
+            );
+        });
+        const renamed = yield* DocItems.rename(
+          orgId,
+          owner,
+          (yield* itemOf("D-1")).fileId,
+          "Staff handbook.md",
+        );
+        if (renamed._tag !== "changed") return assert.fail("renamed");
+        yield* theirs(rhea, renamed.batchId);
+        yield* DocItems.undo(orgId, owner, renamed.batchId);
+        assert.strictEqual((yield* itemOf("D-1")).name, "Company handbook.md");
+
+        const d4 = (yield* itemOf("D-4")).fileId;
+        const lead = tap(people.lead);
+        const trashed = yield* DocItems.trash(orgId, lead, [d4]);
+        if (trashed._tag !== "changed") return assert.fail("trashed");
+        const trashRows = yield* sql<{ actorKind: string; actorId: string; batchId: string }>`SELECT
+          actor_kind AS "actorKind", actor_id AS "actorId", batch_id AS "batchId"
+        FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${d4} AND op = 'trash'`;
+        assert.deepStrictEqual(
+          trashRows.map((row) => [row.actorKind, row.actorId, row.batchId]),
+          [["person", people.lead, trashed.batchId]],
+        );
+        yield* DocItems.undo(orgId, lead, trashed.batchId);
+        assert.isNull((yield* itemOf("D-4")).trashedAt);
+
+        yield* DocItems.trash(orgId, lead, [d4]);
+        const restored = yield* DocItems.restore(orgId, lead, [d4]);
+        if (restored._tag !== "changed") return assert.fail("restored");
+        const restoreRows = yield* sql<{ actorKind: string; actorId: string }>`SELECT
+          actor_kind AS "actorKind", actor_id AS "actorId" FROM kin_file_changes
+        WHERE org_id = ${orgId} AND batch_id = ${restored.batchId}`;
+        assert.deepStrictEqual(
+          restoreRows.map((row) => [row.actorKind, row.actorId]),
+          [["person", people.lead]],
+        );
+        // Nothing Kin filed on its own took a part of these changes from them.
+        const system = yield* sql`SELECT 1 FROM kin_file_changes
+        WHERE org_id = ${orgId} AND seq > ${mark} AND file_id = ${d4} AND actor_kind = 'system'`;
+        assert.isEmpty(system);
+        yield* DocItems.undo(orgId, lead, restored.batchId);
+        assert.isNotNull((yield* itemOf("D-4")).trashedAt);
+      }),
+  );
+});
+
 describe("A written doc's versions through Files", () => {
   flowTest(
     "a project's lead edits, reads its history and restores; once kept to the owners, none can",
@@ -162,7 +300,7 @@ describe("A written doc's versions through Files", () => {
         assert.strictEqual((yield* itemOf("D-4")).docVersion, 2);
         const read = yield* files.bytesFor(orgId, tap(people.lead), (yield* itemOf("D-4")).fileId);
         assert.include(
-          read?._tag === "bytes" ? NodeFS.readFileSync(read.path, "utf8") : "",
+          read === undefined ? "" : "data" in read ? new TextDecoder().decode(read.data) : "",
           "Measured twice.",
         );
         const history = yield* OwnerDocs.history(lead, { orgId, key: key("D-4") });
@@ -180,7 +318,9 @@ describe("A written doc's versions through Files", () => {
         assert.strictEqual((yield* itemOf("D-4")).docVersion, 3);
         const back = yield* files.bytesFor(orgId, tap(people.lead), (yield* itemOf("D-4")).fileId);
         assert.notInclude(
-          back?._tag === "bytes" ? NodeFS.readFileSync(back.path, "utf8") : "Measured twice.",
+          back === undefined || !("data" in back)
+            ? "Measured twice."
+            : new TextDecoder().decode(back.data),
           "Measured twice.",
         );
         // Everyone reads a project's doc now, Nora too, until the owner keeps it to the owners.

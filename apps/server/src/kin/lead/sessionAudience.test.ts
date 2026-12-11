@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -21,6 +22,7 @@ const seed = (members: number) =>
     yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Fixture', ${created})`;
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_money)
       VALUES ('owner', ${orgId}, 'owner', 'Owner', ${created}, 'owner', 1)`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
       VALUES ('chat', ${orgId}, 'project_group', 0, ${created})`;
     yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
@@ -28,22 +30,26 @@ const seed = (members: number) =>
     for (let i = 0; i < members; i++) {
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_money)
         VALUES (${`mate-${i}`}, ${orgId}, ${`mate${i}`}, ${`Mate ${i}`}, ${created}, 'member', 1)`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES (${`mate-member-${i}`}, ${orgId}, 'chat', 'person', ${`mate-${i}`}, 'member', ${created})`;
     }
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, definition_json, created_at)
       VALUES (${orgId}, 'rentals', 'Rentals', 'REN', 0, '{"sensitive":false}', 0),
         (${orgId}, 'bookings', 'Bookings', 'BK', 0, '{"sensitive":false,"team":true,"teamSince":0}', 0)`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
       VALUES (${orgId}, ${JSON.stringify([
         { id: "list:rentals", on: true, dock: false },
         { id: "list:bookings", on: true, dock: false },
       ])}, 1, 'owner', 0)`;
+    yield* scopesNamed(orgId);
     for (let i = 0; i < 20; i++)
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
           created_at, updated_at, created_by_kind, created_by_id, origin_key)
         VALUES (${orgId}, ${`rental-${i}`}, 'rentals', ${`REN-${i}`}, 'Flat', 'person', 'owner', 0, 0,
           'person', 'owner', ${`rental-${i}`})`;
+    yield* scopesNamed(orgId);
   });
 
 const statementsFor = (members: number) =>
@@ -73,7 +79,9 @@ it.effect("each viewer's shell read together is the shell read alone", () =>
     yield* seed(2);
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mate-1'`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_records SET team_shared = 1 WHERE record_id = 'rental-3'`;
+    yield* scopesNamed(orgId);
     const viewers = [
       KIN_OWNER_LEVEL,
       viewerOfPeople([KinPersonId.make("mate-0")]),
@@ -102,7 +110,9 @@ it.effect("a chat of hundreds reads the same sections as each member alone", () 
     yield* seed(400);
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_records SET team_shared = 1 WHERE record_id = 'rental-3'`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mate-399'`;
+    yield* scopesNamed(orgId);
     const viewers = [
       KIN_OWNER_LEVEL,
       ...Array.from({ length: 400 }, (_, i) => viewerOfPeople([KinPersonId.make(`mate-${i}`)])),

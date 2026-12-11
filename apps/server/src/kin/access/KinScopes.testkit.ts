@@ -12,6 +12,19 @@ export const scopesLayer = Scopes.layer.pipe(
   Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 
+/**
+ * For a test that writes people, entries or chats with its own SQL. Kin's writers name scopes
+ * inside their own writes; a row put in by hand has none, and a level or place set by hand is in
+ * no scope, so each reads as nothing below the owner level until this runs: scopes as those
+ * writers would have left them.
+ */
+export const scopesNamed = Effect.fn("KinScopes.testNamed")(function* (orgId: KinOrgId) {
+  const scopes = Scopes.scopesOver(yield* SqlClient.SqlClient);
+  yield* scopes.syncMemberships(orgId);
+  yield* scopes.backfillEntityScopes(orgId);
+  yield* scopes.followListFacts(orgId);
+});
+
 const AT = 1_800_000_000_000;
 const CREATED = "2027-01-15T00:00:00.000Z";
 
