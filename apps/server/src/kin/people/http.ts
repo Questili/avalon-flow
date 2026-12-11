@@ -82,10 +82,7 @@ export const layer = Layer.effectDiscard(
         const kin = yield* KinServer;
         if (Option.isNone(kin.services)) return HttpServerResponse.empty({ status: 503 });
         const input = yield* request.json.pipe(Effect.flatMap(decodeAccept));
-        const session = yield* auth.getSessionState(request).pipe(
-          Effect.map(Option.some),
-          Effect.orElseSucceed(() => Option.none()),
-        );
+        const session = yield* auth.getSessionState(request).pipe(Effect.option);
         if (Option.isNone(session)) return HttpServerResponse.empty({ status: 500 });
         if (
           session.value.authenticated &&

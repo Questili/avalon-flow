@@ -187,7 +187,6 @@ it.effect(
       const ownerBrowser = yield* sessions.issue({
         subject: "owner-browser",
         method: "browser-session-cookie",
-        role: "owner",
         scopes: AuthStandardClientScopes,
       });
 
