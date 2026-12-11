@@ -936,7 +936,6 @@ function KinChatFeed(props: {
   /** Said over the composer of a group whose answering agent is retired. */
   readonly groupNotice: string | null;
 }) {
-  const m = useMessages();
   const router = useRouter();
   const listRef = useRef<LegendListRef | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1058,7 +1057,7 @@ function KinChatFeed(props: {
     kinClient.retryReply,
     appAtomRegistry,
     props.environmentId,
-    m,
+    lineWords,
   );
   const canReactHere = useAtomValue(kinClient.react.permissionAtom(props.environmentId));
   const react = useAtomCommand(kinClient.react, "react");
@@ -1067,13 +1066,12 @@ function KinChatFeed(props: {
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
   const membersById = indexKinMembersById(props.members);
-  const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
     const member = membersById.get(memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
-      ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
-      : (props.viewer.memberNames?.get(memberId) ?? reactorWords(msg("Member")));
+      ? (props.viewer.agentNames.get(member.principal.agentId) ?? lineWords(msg("Agent")))
+      : (props.viewer.memberNames?.get(memberId) ?? lineWords(msg("Member")));
   };
   const { landOn } = props;
   const landed = useRef<string | null>(null);
@@ -1632,7 +1630,7 @@ function KinChatFeed(props: {
             <AlertDescription>{props.error}</AlertDescription>
           </Alert>
           <Button size="sm" variant="outline" onClick={props.onRetry}>
-            {m(KIN_RETRY)}
+            {lineWords(KIN_RETRY)}
           </Button>
         </div>
       )}

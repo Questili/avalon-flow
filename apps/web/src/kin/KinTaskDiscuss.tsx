@@ -80,7 +80,6 @@ export function KinTaskDiscussCard(
     readonly teammates: Parameters<typeof KinPeoplePickerMenu>[0]["choices"];
   },
 ) {
-  const m = useMessages();
   const { environmentId, item, names } = props;
   const gt = useGT();
   const orgId = KinOrgId.make(props.orgId);
@@ -119,7 +118,9 @@ export function KinTaskDiscussCard(
     });
     setBusy(false);
     if (AsyncResult.isFailure(outcome))
-      return setProblem(kinFailureText(squashAtomCommandFailure(outcome), failed, undefined, m));
+      return setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), failed, undefined, messages),
+      );
     const opened = outcome.value;
     if (opened._tag === "chat") return openTaskChat(opened.chat.chatId, task);
     // Only the reader is on it: their chat with their agent, the task named in its box.

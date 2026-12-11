@@ -286,7 +286,7 @@ function KinVisualBlockedHost(props: {
     if (AsyncResult.isSuccess(result)) props.onAllowed();
     else
       setProblem(
-        kinFailure(squashAtomCommandFailure(result), KIN_VISUAL_HOSTS.allowFailed, undefined, m),
+        kinFailure(squashAtomCommandFailure(result), m(KIN_VISUAL_HOSTS.allowFailed), undefined, m),
       );
   };
   return (
