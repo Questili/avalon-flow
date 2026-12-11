@@ -187,6 +187,8 @@ export interface FakeWorld {
   down: number | null;
   /** Paths that answer 502 while listed, as GitHub does in a short outage. */
   failing?: string[];
+  /** GraphQL errors returned on `POST graphql` while set (HTTP 200 with an `errors` array). */
+  graphqlErrors?: ReadonlyArray<{ readonly message: string; readonly type?: string }>;
   /** Paths GitHub refuses while listed (422, as for a body too long), having done nothing. */
   refusing?: string[];
   /**
@@ -1077,6 +1079,85 @@ export class FakeGitHub {
     const since = url.searchParams.get("since");
     const sinceMs = since === null ? 0 : Date.parse(since);
     if (method === "GET" && path === "user") return ok({ login: this.world.user });
+    if (method === "POST" && path === "graphql") {
+      if ((this.world.graphqlErrors?.length ?? 0) > 0)
+        return {
+          status: 200,
+          headers: {},
+          body: { data: { repository: null }, errors: this.world.graphqlErrors },
+        };
+      const query = typeof body.query === "string" ? body.query : "";
+      const variables =
+        typeof body.variables === "object" && body.variables !== null
+          ? (body.variables as Record<string, unknown>)
+          : {};
+      if (query.includes("pullRequests")) {
+        const owner = typeof variables.owner === "string" ? variables.owner : "";
+        const name = typeof variables.name === "string" ? variables.name : "";
+        const fullName = `${owner}/${name}`;
+        const repo = this.world.repos.find(
+          (entry) => entry.full_name.toLowerCase() === fullName.toLowerCase(),
+        );
+        if (repo === undefined)
+          return {
+            status: 200,
+            headers: {},
+            body: {
+              data: { repository: null },
+              errors: [
+                {
+                  type: "NOT_FOUND",
+                  message: `Could not resolve to a Repository with the name '${fullName}'.`,
+                },
+              ],
+            },
+          };
+        const first =
+          typeof variables.first === "number" && Number.isFinite(variables.first)
+            ? Math.max(0, Math.floor(variables.first))
+            : 100;
+        const byUpdated = query.includes("UPDATED_AT");
+        const open = this.world.items
+          .filter(
+            (item) =>
+              item.pull &&
+              item.state === "open" &&
+              item.repo.toLowerCase() === fullName.toLowerCase(),
+          )
+          .toSorted((a, b) => {
+            const diff = byUpdated
+              ? (b.updated_at ?? b.created_at) - (a.updated_at ?? a.created_at)
+              : b.created_at - a.created_at;
+            return diff !== 0 ? diff : b.number - a.number;
+          });
+        const page = open.slice(0, first);
+        return {
+          status: 200,
+          headers: {},
+          body: {
+            data: {
+              repository: {
+                pullRequests: {
+                  pageInfo: { hasNextPage: open.length > first },
+                  nodes: page.map((item) => ({
+                    number: item.number,
+                    isDraft: item.draft,
+                    updatedAt: iso(item.updated_at ?? item.created_at),
+                    headRefOid: item.head_sha,
+                    author: { login: item.user },
+                  })),
+                },
+              },
+            },
+          },
+        };
+      }
+      return {
+        status: 200,
+        headers: {},
+        body: { data: null, errors: [{ message: "Unsupported GraphQL query in fakeGitHub" }] },
+      };
+    }
     if (method === "GET" && path === "search/issues") {
       const query = url.searchParams.get("q") ?? "";
       const scope = /^repo:(\S+) in:title (.+)$/.exec(query);
