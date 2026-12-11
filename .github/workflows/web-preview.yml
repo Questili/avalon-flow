@@ -22,10 +22,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: web-preview-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   deploy:
     name: Deploy web preview
@@ -38,6 +34,9 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'preview:web') &&
       (github.event.action != 'labeled' || github.event.label.name == 'preview:web')
       )
+    concurrency:
+      group: web-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -88,17 +87,18 @@ jobs:
             vp dlx vercel@53.1.1 deploy \
               --archive=tgz \
               --yes \
+              --format=json \
               --token "$VERCEL_TOKEN" \
               --scope "$vercel_scope" \
               --build-env "VITE_RELEASE_CHANNEL=preview"
           )"
           printf '%s\n' "$deployment_output"
-          # Vercel can print lockfile warnings to stdout before the deployment URL.
-          deployment_url="$(printf '%s\n' "$deployment_output" | grep -E '^https://[[:alnum:].-]+\.vercel\.app$')"
-          if [[ "$deployment_url" == *$'\n'* ]]; then
-            echo "Vercel returned multiple deployment URLs." >&2
-            exit 1
-          fi
+          # Vercel can print lockfile warnings to stdout before the JSON payload.
+          deployment_url="$(
+            printf '%s\n' "$deployment_output" \
+              | sed -n '/^{/,$p' \
+              | jq -ser 'if length == 1 then (.[0].url // .[0].deployment.url) | select(type == "string" and test("^https://[A-Za-z0-9.-]+\\.vercel\\.app$")) else error("Expected a single JSON object") end'
+          )"
 
           echo "Deployed $deployment_url"
           echo "deployment_url=$deployment_url" >> "$GITHUB_OUTPUT"
@@ -122,13 +122,15 @@ jobs:
               "code under Settings → Connections.",
             ].join("\n");
 
-            const { data: comments } = await github.rest.issues.listComments({
+            const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.payload.pull_request.number,
               per_page: 100,
             });
-            const existing = comments.find((comment) => comment.body?.includes(marker));
+            const existing = comments.find(
+              (comment) => comment.user?.login === "github-actions[bot]" && comment.body?.includes(marker),
+            );
 
             if (existing) {
               await github.rest.issues.updateComment({

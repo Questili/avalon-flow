@@ -12,18 +12,20 @@ permissions:
   contents: read
   pull-requests: read
 
-concurrency:
-  group: relay-preview-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
-
 jobs:
   deploy_preview:
     name: Deploy relay preview
     if: >-
       !startsWith(github.head_ref, 'kin/worker/') && (
       github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(github.event.pull_request.labels.*.name, 'relay:preview')
+      contains(github.event.pull_request.labels.*.name, 'relay:preview') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'relay:preview')
       )
+    # Job-level so skipped events never take the group's pending slot and evict
+    # a queued teardown in relay-preview-cleanup.yml.
+    concurrency:
+      group: relay-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:

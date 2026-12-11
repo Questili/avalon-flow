@@ -330,11 +330,11 @@ jobs:
     if: ${{ !startsWith(github.event.workflow_run.head_branch, 'kin/worker/') && (needs.resolve.outputs.eligible == 'true' && needs.build.result == 'success') }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 10
-    # Its own group, so a publish never cancels a newer commit's signing job
-    # (they would share the build group) and is never cancelled mid-upload.
-    # preview_eligible's head check keeps a superseded publish from landing.
+    # Serialized with cleanup on a shared state group (separate from build) so a
+    # publish never cancels a newer commit's signing job, is never cancelled
+    # mid-upload, and never races with cleanup over the PR comment or DMG asset.
     concurrency:
-      group: desktop-macos-preview-${{ needs.resolve.outputs.pr_number }}-publish
+      group: desktop-macos-preview-${{ needs.resolve.outputs.pr_number }}-state
       cancel-in-progress: false
     permissions:
       contents: write
@@ -508,10 +508,10 @@ jobs:
     # Runs on every PR close and usually finds nothing. Keep it cheap.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Cleanup runs must complete: a close event right after an unlabel queues
-    # behind the running cleanup instead of canceling it mid-delete.
+    # Serialized with publish on the shared state group so cleanup runs
+    # complete without racing a late publish over the PR comment or DMG asset.
     concurrency:
-      group: desktop-macos-preview-${{ github.event.pull_request.number }}-cleanup
+      group: desktop-macos-preview-${{ github.event.pull_request.number }}-state
       cancel-in-progress: false
     permissions:
       contents: write

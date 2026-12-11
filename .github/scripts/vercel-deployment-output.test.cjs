@@ -9,14 +9,16 @@ const release = readFileSync(join(__dirname, "../workflows/release.yml"), "utf8"
 const preview = readFileSync(join(__dirname, "../workflows/web-preview.yml"), "utf8");
 const stepPattern =
   /        name: (?:Build staged deployment|Deploy preview)\n        shell: bash\n(?:        env:\n(?:          .*\n)+)?        run: \|\n((?:          .*\n|\n)+)/g;
-const steps = [
-  ...Array.from(release.matchAll(stepPattern), (match, index) => [
-    index === 0 ? "hosted web" : "marketing",
-    match[1],
-  ]),
-  ...Array.from(preview.matchAll(stepPattern), (match) => ["web preview", match[1]]),
-];
-assert.equal(steps.length, 3, "Expected both release steps and the preview step");
+const releaseSteps = Array.from(release.matchAll(stepPattern), (match, index) => [
+  index === 0 ? "hosted web" : "marketing",
+  match[1],
+]);
+const previewSteps = Array.from(preview.matchAll(stepPattern), (match) => [
+  "web preview",
+  match[1],
+]);
+assert.equal(releaseSteps.length, 2, "Expected both release steps");
+assert.equal(previewSteps.length, 1, "Expected the web preview step");
 
 const url = "https://t3code-fixture-pinglabs.vercel.app";
 const warning = 'Error while parsing config file: "/runner/t3code/pnpm-lock.yaml"';
@@ -56,7 +58,7 @@ function runStep(script, stdout, exitCode = 0) {
   }
 }
 
-for (const [name, script] of steps) {
+for (const [name, script] of releaseSteps) {
   for (const [label, stdout] of [
     ["plain URL", url],
     ["lockfile warning", `${warning}\n${url}`],
@@ -71,4 +73,42 @@ for (const [name, script] of steps) {
       );
     });
   }
+}
+
+const [, previewScript] = previewSteps[0];
+
+test("web preview: invokes vercel deploy with --format=json and no stdout grep", () => {
+  assert.match(previewScript, /--format=json/);
+  assert.doesNotMatch(previewScript, /\bgrep\b/);
+});
+
+for (const [label, stdout] of [
+  ["plain JSON payload", JSON.stringify({ id: "dpl_1", url, readyState: "READY" }, null, 2)],
+  [
+    "lockfile warning before JSON payload",
+    `${warning}\n${JSON.stringify({ id: "dpl_1", url, readyState: "READY" }, null, 2)}`,
+  ],
+  [
+    "non-interactive nested deployment JSON",
+    JSON.stringify({ status: "ok", deployment: { id: "dpl_1", url, readyState: "READY" } }, null, 2),
+  ],
+]) {
+  test(`web preview: saves one deployment URL from ${label}`, () => {
+    const result = runStep(previewScript, stdout);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.output.split("\n"), [`deployment_url=${url}`, ""]);
+  });
+}
+
+for (const [label, stdout] of [
+  ["non-vercel URL", JSON.stringify({ url: "https://evil.example.com" })],
+  ["missing URL", JSON.stringify({ id: "dpl_1" })],
+  ["multiple JSON objects", `${JSON.stringify({ url })}\n${JSON.stringify({ url })}`],
+  ["plain non-JSON stdout", `${warning}\n${url}`],
+]) {
+  test(`web preview: rejects ${label}`, () => {
+    const result = runStep(previewScript, stdout);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.output, "");
+  });
 }
