@@ -155,3 +155,59 @@ flowTest("a place already the owners' takes a private turn's file as it always d
     );
   }),
 );
+
+flowTest("a turn a teammate is behind that read something private is refused, as before", () =>
+  Effect.gen(function* () {
+    const { files } = yield* seedFlow;
+    const folder = yield* files.folderFor(orgId, "project:p1");
+    const sql = yield* SqlClient.SqlClient;
+    const memberTurn = { ...agentOn("member"), forPerson: people.member };
+    yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, ${memberTurn.wakeupId}, 1)`;
+    const refused = yield* Effect.flip(
+      files.saveForAgent(
+        orgId,
+        Effect.succeed(memberTurn),
+        { parentId: folder, name: "Notes.md" },
+        "member",
+        () => Effect.die("Refuse before rendering"),
+      ),
+    );
+    assert.strictEqual(refused.reason, "not_allowed");
+    assert.strictEqual(
+      refused.message,
+      "This turn saw private information and can't save a file here.",
+    );
+    // The owner with a teammate behind the same turn is refused too.
+    const shared = { ...chief, people: [people.owner, people.member] };
+    yield* sensitiveTurn;
+    assert.strictEqual(
+      (yield* Effect.flip(
+        files.saveForAgent(
+          orgId,
+          Effect.succeed(shared),
+          { parentId: folder, name: "Notes.md" },
+          "shared",
+          () => Effect.die("Refuse before rendering"),
+        ),
+      )).reason,
+      "not_allowed",
+    );
+    // A co-owner's turn saves, kept to the owners.
+    const coOwnerTurn = { ...agentOn("coOwner"), forPerson: people.coOwner };
+    yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, ${coOwnerTurn.wakeupId}, 1)`;
+    const saved = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(coOwnerTurn),
+      { parentId: folder, name: "Notes.md" },
+      "co-owner",
+      words("Co-owner's notes."),
+    );
+    assert.isTrue(saved.keptToOwners);
+    assert.strictEqual(
+      (yield* files.get(orgId, tap(people.coOwner), { id: saved.id })).item.audience,
+      "owners",
+    );
+  }),
+);

@@ -4185,6 +4185,10 @@ export function build(
     // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
     // Elsewhere the save is a new file kept to the owners, beside any file it would replace.
     const ownersOnly = !reach.owners && (yield* turnSensitive(orgId, actor.wakeupId));
+    // Kept to the owners only for a turn the owner level alone is behind: anyone else couldn't
+    // open what it saved.
+    if (ownersOnly && !viewer.all)
+      return yield* refused("This turn saw private information and can't save a file here.");
     const over = ownersOnly ? undefined : keptOver;
     const beside = "id" in target && (uncopied || ownersOnly);
     const folder = beside ? chain.slice(0, -1) : chain;
