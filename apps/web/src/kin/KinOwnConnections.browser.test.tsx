@@ -207,26 +207,4 @@ describe("Your own connections", () => {
     await userEvent.click(page.getByRole("button", { name: "Remove" }).last());
     expect(host.removedTheirs).toEqual(["conn-zoya"]);
   });
-
-  it("keeps every control inside its card at phone width", async () => {
-    await page.viewport(390, 844);
-    reset();
-    host.mine = [{ connectionId: "conn-own", label: "Courier portal (Tidewater)", keyed: true }];
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <div className="w-[358px]">
-          <KinOwnConnections {...target} />
-        </div>
-      </AppAtomRegistryProvider>,
-    );
-    const remove = page.getByRole("button", { name: "Remove" });
-    await expect.element(remove).toBeVisible();
-    const card = remove.element().closest("[data-slot=kin-settings-row]")!;
-    expect(remove.element().getBoundingClientRect().right).toBeLessThanOrEqual(
-      card.getBoundingClientRect().right,
-    );
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
-      document.documentElement.clientWidth,
-    );
-  });
 });

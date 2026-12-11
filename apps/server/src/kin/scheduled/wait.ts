@@ -1,5 +1,6 @@
 import { KinScheduledId, type KinOrgId, type KinTriggerFired } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 
@@ -7,6 +8,17 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 export const scheduledMoved = Effect.fn("KinScheduled.moved")(function* (orgId: KinOrgId) {
   yield* (yield* KinRefreshObserver).touch(orgId, "scheduled");
 });
+
+/** A one-time run still to come: Stop, Cancel and a delete from Scheduled stop only these. */
+export const LIVE_RUN_STATES = ["armed", "heads_up", "asked", "grace", "snoozed"];
+
+/** The follow-up lists read a run's stop and its hiding; they move when either changes. */
+export const followUpsMoved = (orgId: KinOrgId) =>
+  Effect.serviceOption(KinRefreshObserver).pipe(
+    Effect.flatMap(
+      Option.match({ onNone: () => Effect.void, onSome: (obs) => obs.touch(orgId, "watches") }),
+    ),
+  );
 
 export const scheduledId = (kind: "native" | "memory" | "once", itemId: string) =>
   KinScheduledId.make(

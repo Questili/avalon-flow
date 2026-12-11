@@ -191,6 +191,9 @@ export const subscribeRefreshes = (
               workLists: lists,
               ...(connections === undefined ? {} : { connections }),
               stop: now.stop,
+              // Only a signal: open charts load again under the owner's new rule. The list itself
+              // stays the owner level's read.
+              visualHosts: now.visualHosts,
               // Moves say "read again"; the reads show a teammate only their own watches.
               watches: now.watches,
               pins: now.pins,

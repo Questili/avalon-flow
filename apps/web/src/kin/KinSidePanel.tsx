@@ -10,7 +10,6 @@ import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 
-import { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
 import { RightPanelTabs } from "../components/RightPanelTabs";
 import { Button } from "../components/ui/button";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
@@ -36,6 +35,7 @@ import {
   kinSideSurface,
   type KinSideItem,
 } from "./kinSidePanelState";
+import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
 import { kinSideStore, openKinSide } from "./kinSideStore";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import {
@@ -299,13 +299,13 @@ export function KinSidePanel(props: {
   );
 }
 
-/** A tab's body: a made file in T3's previewer, or the panes the Tasks, Money and Docs places show. */
+/** A tab's body: a made file in T3's previewer, or the panes the Tasks, Money and Files places show. */
 function KinSideBody(props: KinWorkTarget & { readonly item: KinSideItem }) {
   const { item } = props;
   const side = useKinSide(props);
   if (item.kind !== "file") return <KinSideWork {...props} item={item} />;
   return (
-    <AttachmentFilePreview
+    <LazyAttachmentFilePreview
       name={item.file.name}
       mimeType={item.file.mimeType}
       sizeBytes={item.file.sizeBytes}
@@ -387,7 +387,7 @@ function KinSideWork(
           new URL(
             router.history.createHref(
               router.buildLocation({
-                to: KIN_PLACE_PATH.docs,
+                to: KIN_PLACE_PATH.files,
                 params,
                 search: { doc: item.key, ...(section === null ? {} : { section }) },
               }).href,

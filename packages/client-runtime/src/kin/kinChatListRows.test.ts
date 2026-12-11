@@ -244,7 +244,7 @@ describe("kinChatListRows", () => {
       }),
     ];
     expect(list(notices, [{ messageId }] as never)[0]?.preview).toMatch(/^No agent is running/);
-    expect(list(notices)[0]?.preview).toBe("Agents are working.");
+    expect(list(notices)[0]?.preview).toBe("Agents are on.");
   });
 
   it("never says agents are working over a closed notice while a newer one is open", () => {
@@ -268,12 +268,12 @@ describe("kinChatListRows", () => {
     const elsewhere = [{ orgId: "other", messageId: "kin-no-lead:other:since:2" }];
     expect(
       list([notice("notices", "kin-no-lead:org:since:1")], elsewhere as never)[0]?.preview,
-    ).toBe("Agents are working.");
+    ).toBe("Agents are on.");
     // Companies match by their ids, not by reading them out of a notice's id.
     const colon = [{ orgId: "a:b", messageId: "kin-no-lead:a:b:since:2" }];
     expect(
       list([notice("notices", "kin-no-lead:a:since:1", "a")], colon as never)[0]?.preview,
-    ).toBe("Agents are working.");
+    ).toBe("Agents are on.");
   });
 
   it("says Paused, and shows no agent working, while every agent is paused", () => {
@@ -297,20 +297,23 @@ describe("kinChatListRows", () => {
     expect(all.find((item) => item.chat.chatId === "notices")?.preview).toBe("Paused");
     expect(all.filter((item) => item.working)).toEqual([]);
     const some = paused(["lead"], false);
-    expect(some.find((item) => item.chat.chatId === "notices")?.preview).toBe(
-      "Agents are working.",
-    );
+    expect(some.find((item) => item.chat.chatId === "notices")?.preview).toBe("Agents are on.");
     expect(some.filter((item) => item.working).map((item) => item.chat.chatId)).toEqual([
       "books",
       "group",
     ]);
+    // The paused agent's own chat says so; a group with it, or another agent's chat, doesn't.
+    const pausedIds = some.filter((item) => item.paused).map((item) => item.chat.chatId);
+    expect(pausedIds).toContain("chief");
+    expect(pausedIds).not.toContain("books");
+    expect(pausedIds).not.toContain("group");
     const elsewhere = kinChatListRows(
       { rows: [closed, chief, books, group], waiting: [] } as unknown as KinInboxView,
       directory,
       { orgId: "another-company", agents: new Set(["lead", "books"]), every: true },
     );
     expect(elsewhere.find((item) => item.chat.chatId === "notices")?.preview).toBe(
-      "Agents are working.",
+      "Agents are on.",
     );
     expect(elsewhere.filter((item) => item.working)).toHaveLength(3);
   });
@@ -638,7 +641,7 @@ describe("kinChatListFold", () => {
     expect(kinChatListRowLabel(pinnedRow!, () => "9:30")).toMatch(/Pinned\.$/);
   });
 
-  it("settles read and done task chats immediately unless pinned or written to after closing", () => {
+  it("keeps a read open task chat up while recent and settles done ones unless written to after", () => {
     const recentAt = "2026-11-20T11:55:00.000Z";
     const closedAt = "2026-11-20T11:30:00.000Z";
     const beforeCloseAt = "2026-11-20T11:00:00.000Z";
@@ -659,6 +662,16 @@ describe("kinChatListFold", () => {
         {
           kind: "team_group",
           lastMessageAt: recentAt,
+          unread: 0,
+          task: taskRef("open"),
+        },
+      ),
+      row(
+        "task-read-old",
+        { body: "Earlier", createdAt: "2026-11-08T08:00:00.000Z" },
+        {
+          kind: "team_group",
+          lastMessageAt: "2026-11-08T08:00:00.000Z",
           unread: 0,
           task: taskRef("open"),
         },
@@ -721,10 +734,11 @@ describe("kinChatListFold", () => {
         "chief",
         "task-read-pinned",
         "task-done-pinned",
+        "task-read-recent",
         "task-unread-open",
         "task-done-new-unread",
       ],
-      settled: ["task-read-recent", "task-done-old-unread"],
+      settled: ["task-read-old", "task-done-old-unread"],
     });
   });
 });

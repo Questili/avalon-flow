@@ -12,6 +12,7 @@ import {
 import {
   KIN_GROUP_NAME_MAX,
   KIN_GROUP_PEOPLE_NOTE,
+  kinGroupAgentChoices,
   kinGroupNameCheck,
   kinGroupProblem,
   KIN_GROUP_FORM,
@@ -159,7 +160,7 @@ function GroupForm(props: {
       : [],
   );
   const leads = AsyncResult.isSuccess(leadsResult)
-    ? leadsResult.value.leads.filter((lead) => !inGroup.has(lead.agentId))
+    ? kinGroupAgentChoices(leadsResult.value).filter((lead) => !inGroup.has(lead.agentId))
     : [];
   const people = AsyncResult.isSuccess(peopleResult)
     ? kinPickablePeople(
@@ -168,6 +169,7 @@ function GroupForm(props: {
         ),
         peopleResult.value.joined,
         invited,
+        peopleResult.value.apart,
       )
     : [];
   const loading =
@@ -316,7 +318,9 @@ function GroupForm(props: {
                       subtitle={
                         agentIds[0] === lead.agentId && creating
                           ? KIN_GROUP_FORM.answers
-                          : kinDomainLabel(lead.domain)
+                          : lead.domain === null
+                            ? undefined
+                            : kinDomainLabel(lead.domain)
                       }
                       leading={<KinAvatar avatar={kinAgentAvatar(lead.agentId)} size="small" />}
                       selected={agentIds.includes(lead.agentId)}

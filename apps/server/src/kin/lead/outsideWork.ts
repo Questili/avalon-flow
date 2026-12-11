@@ -2,15 +2,27 @@ import {
   INCOGNITO_BROWSER_PROFILE_ID,
   type KinBlockDetail,
   kinIsLocalOnlyHost,
+  type KinOrgId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { wakeupOfRun } from "../chat/wakeupRuns.ts";
 import { companyWorkWithTask, taskOutsideTurn, type WorkWithTask } from "./AgentSession.ts";
 import { effectiveAudience } from "./Audience.ts";
-import { markOutside, outsideStamp, renderSource } from "./OutsideContent.ts";
+import {
+  markOutside,
+  outsideSource,
+  outsideStamp,
+  renderSource,
+  stampKey,
+  stampReads,
+} from "./OutsideContent.ts";
+import { inHostSpace } from "./hostSpace.ts";
 import { t3CallArguments } from "./t3Calls.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
@@ -24,6 +36,10 @@ export const OUTSIDE_WORK_REFUSAL = {
     "Company work browses only in a clean browser, so nothing opened. Call preview_open again with profileId set to incognito.",
   ended_thread:
     "This was an Avalon Flow agent's thread and it has ended, so its tools no longer run. It can be read but not continued.",
+  host_space:
+    "That folder holds Avalon Flow's own data, so nothing was cloned there. Choose a new folder outside it.",
+  pull_request_guide:
+    "A pull request guide would be written without saying what it read, so company work doesn't start one and none was started. Read the pull request yourself, or ask the person in chat to open its guide.",
 } as const satisfies Record<string, string>;
 
 export type OutsideWorkDetail = keyof typeof OUTSIDE_WORK_REFUSAL;
@@ -200,8 +216,34 @@ const UNKNOWN_TASK_STAMP = "delegated-task";
 
 export const mayReturnChildText = (tool: string) => CHILD_RESULT_TOOLS.has(tool);
 
+/** Places files somewhere of its choosing, possibly inside Avalon Flow's own folders. */
+const PLACES_FILES: ReadonlyMap<string, string> = new Map([
+  ["t3_project_clone", "destinationPath"],
+  ["t3_project_create", "workspaceRoot"],
+]);
+/** The folders a call places files in; `undefined` in the list is one it named unreadably. */
+const placesFiles = (tool: string, args: unknown) => {
+  const key = PLACES_FILES.get(tool);
+  if (key === undefined) return undefined;
+  const placed = field(args, key);
+  const tracked = tool === "t3_project_create" ? field(args, "trackedFolders") : undefined;
+  if (tracked === undefined) return placed === undefined ? undefined : [placed];
+  const folders = Array.isArray(tracked)
+    ? tracked.map((entry: unknown) => {
+        const folder = field(entry, "path");
+        return typeof folder === "string" ? folder : undefined;
+      })
+    : [undefined];
+  return placed === undefined ? folders : [placed, ...folders];
+};
+/** Writes text outside the turn that no outside-read label follows. */
+const WRITES_UNLABELLED: ReadonlySet<string> = new Set(["write_pull_request_guides"]);
+
 /** Whether a call lists threads, names one, moves work, changes configuration or browses. */
 export const actsOutsideWork = (tool: string, args: unknown) =>
+  tool === "t3_project_clone" ||
+  placesFiles(tool, args) !== undefined ||
+  WRITES_UNLABELLED.has(tool) ||
   LISTS_THREADS.has(tool) ||
   MOVES_WORK.has(tool) ||
   CHANGES_CONFIG.has(tool) ||
@@ -237,6 +279,10 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
     if (MOVES_WORK.has(tool)) return outsideWork("move");
     if (CHANGES_CONFIG.has(tool) || plantsScripts(tool, args)) return outsideWork("config");
     if (usesProfile(tool, args)) return outsideWork("browser_profile");
+    if (WRITES_UNLABELLED.has(tool)) return outsideWork("pull_request_guide");
+    for (const placed of placesFiles(tool, args) ?? [])
+      if (placed === undefined || (yield* inHostSpace(caller, placed)))
+        return outsideWork("host_space");
     if (LISTS_THREADS.has(tool)) return outsideWork("thread");
     const named = namedThreads(args);
     if (named.length > 0 && caller === undefined) return outsideWork("thread");
@@ -432,3 +478,133 @@ export const markChildResult = Effect.fn("KinOutsideWork.markChildResult")(funct
     if (stamp !== undefined) yield* markOutside(callerTarget, stamp);
   }
 });
+
+/**
+ * The mark a `task.finished` wake carries: the outside reads of each finished task's own run,
+ * whose summary the woken turn is shown. A task whose run can't be found counts as read.
+ */
+export const finishedTasksStamp = Effect.fn("KinOutsideWork.finishedTasksStamp")(function* (
+  orgId: KinOrgId,
+  parentThreadId: ThreadId,
+  taskIds: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const stamps: Array<string> = [];
+  for (const taskId of taskIds) {
+    const [link] = yield* sql<{ childThreadId: string | null }>`
+      SELECT child_thread_id AS "childThreadId"
+      FROM orchestration_v2_projection_subagents
+      WHERE thread_id = ${parentThreadId} AND subagent_id = ${taskId}
+        AND origin = 'app_owned' LIMIT 1`;
+    if (link?.childThreadId == null) {
+      stamps.push(UNKNOWN_TASK_STAMP);
+      continue;
+    }
+    const child = ThreadId.make(link.childThreadId);
+    const childRoot = (yield* companyWorkWithTask(child)).taskRoot ?? child;
+    const stamp = yield* outsideStamp({ orgId, wakeupId: `task:${childRoot}` });
+    if (stamp !== undefined) stamps.push(stamp);
+  }
+  const [first] = stamps;
+  return first === undefined
+    ? undefined
+    : outsideSource(stampKey(first), stamps.flatMap(stampReads));
+});
+
+/**
+ * The finished tasks whose notices reached a turn's own run (T3 steers one into a run already
+ * going, or starts the run with it): the turn carries their marks. Read where a turn's page is
+ * decided, so the decision never depends on when Kin saw the notice. A lookup that fails counts
+ * as read.
+ */
+const decodeTaskIds = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
+export const absorbFinishedTasks = Effect.fn("KinOutsideWork.absorbFinishedTasks")(
+  function* (turn: { readonly orgId: KinOrgId; readonly wakeupId: string }) {
+    const sql = yield* SqlClient.SqlClient;
+    // Finished-task notices on the thread whose run is this turn's (`wakeupOfRun`), plus any no
+    // wake-up owns that T3 started by itself in the turn's provider session: the session holds
+    // its text. Still queued, it has reached nobody and stays out.
+    const notices = yield* Effect.gen(function* () {
+      // Where the turn's session began: the last started fresh run up to its own (launch window
+      // as in `wakeupOfRuns`). Unknown counts the whole thread.
+      const [own] = yield* sql<{ threadId: string | null; since: number | null }>`
+        SELECT w.thread_id AS "threadId",
+          CASE WHEN r.ordinal IS NULL THEN NULL ELSE COALESCE((
+            SELECT MAX(f.ordinal) FROM orchestration_v2_projection_runs f
+            WHERE f.thread_id = w.thread_id AND f.ordinal <= r.ordinal
+              AND json_extract(f.payload_json, '$.freshContext') = 1
+              AND f.status NOT IN ('queued', 'preparing')
+              AND NOT (f.status = 'cancelled'
+                AND json_extract(f.payload_json, '$.startedAt') IS NULL
+                AND json_extract(f.payload_json, '$.restartContinuationOfRunId') IS NULL)
+          ), 0) END AS "since"
+        FROM kin_wakeups w
+        LEFT JOIN orchestration_v2_projection_runs r
+          ON r.thread_id = w.thread_id
+          AND r.run_id = COALESCE(w.run_id, (
+            SELECT first.run_id FROM orchestration_v2_projection_runs first
+            WHERE first.thread_id = w.thread_id
+              AND json_extract(first.payload_json, '$.userMessageId')
+                = 'kin-wakeup-msg:' || w.wakeup_id
+            ORDER BY first.ordinal LIMIT 1
+          ))
+        WHERE w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}`;
+      const threadId = own?.threadId ?? null;
+      if (threadId === null) return [];
+      const found = yield* sql<{
+        runId: string;
+        taskIds: string | null;
+        ordinal: number | null;
+        status: string | null;
+        neverStarted: number;
+      }>`
+        SELECT m.run_id AS "runId",
+          json_extract(m.payload_json, '$.delegatedCompletion.taskIds') AS "taskIds",
+          r.ordinal AS "ordinal", r.status AS "status",
+          COALESCE(r.status IN ('queued', 'preparing') OR (r.status = 'cancelled'
+            AND json_extract(r.payload_json, '$.startedAt') IS NULL
+            AND json_extract(r.payload_json, '$.restartContinuationOfRunId') IS NULL), 0)
+            AS "neverStarted"
+        FROM orchestration_v2_projection_messages m
+        LEFT JOIN orchestration_v2_projection_runs r
+          ON r.thread_id = m.thread_id AND r.run_id = m.run_id
+        WHERE m.thread_id = ${threadId} AND m.run_id IS NOT NULL
+          AND json_extract(m.payload_json, '$.delegatedCompletion') IS NOT NULL
+        ORDER BY m.message_id`;
+      const reached: Array<{ readonly threadId: string; readonly taskIds: string | null }> = [];
+      for (const notice of found) {
+        const run = { threadId, runId: notice.runId };
+        const mine = yield* wakeupOfRun(
+          sql,
+          run,
+          sql`w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}`,
+        );
+        const inSession = (notice.ordinal ?? Infinity) >= (own?.since ?? 0);
+        const unowned =
+          mine.length === 0 &&
+          notice.neverStarted === 0 &&
+          inSession &&
+          (yield* wakeupOfRun(sql, run, sql`w.org_id = ${turn.orgId}`)).length === 0;
+        if (mine.length > 0 || unowned) reached.push({ threadId, taskIds: notice.taskIds });
+      }
+      return reached;
+    }).pipe(Effect.option);
+    if (notices._tag === "None") {
+      yield* markOutside(turn, UNKNOWN_TASK_STAMP, undefined, "wakeup");
+      return;
+    }
+    for (const notice of notices.value) {
+      const taskIds = Option.getOrElse(decodeTaskIds(notice.taskIds ?? "[]"), () => []);
+      const stamp =
+        taskIds.length === 0
+          ? UNKNOWN_TASK_STAMP
+          : yield* finishedTasksStamp(turn.orgId, ThreadId.make(notice.threadId), taskIds).pipe(
+              Effect.orElseSucceed(() => UNKNOWN_TASK_STAMP),
+            );
+      if (stamp !== undefined) yield* markOutside(turn, stamp, undefined, "wakeup");
+    }
+  },
+);

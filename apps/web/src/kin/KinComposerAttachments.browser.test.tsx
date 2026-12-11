@@ -1,4 +1,3 @@
-import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, PROVIDER_SEND_TURN_MAX_ATTACHMENTS, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -15,7 +14,6 @@ import {
 } from "../composerDraftStore";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import {
-  KinAttachButton,
   KinComposerAttachmentStrip,
   kinPreviewKey,
   useKinComposerAttachments,
@@ -133,29 +131,6 @@ function Composer(props: {
     </>
   );
 }
-
-describe("a chat opened to add bills", () => {
-  it("says to attach with the paperclip, and the line goes once bills are attached", async () => {
-    const asked = vi.fn();
-    const add = vi.fn((_files: File[]) => Promise.resolve(true));
-    await using screen = await render(
-      <KinAttachButton
-        addComposerAttachments={add}
-        focusComposer={() => {}}
-        pickOnArrival={{ ask: true, asked, line: KIN_BILLS.attachLine }}
-      />,
-      { router: false }, // the paperclip has no links
-    );
-    await expect.element(screen.getByText(KIN_BILLS.attachLine)).toBeVisible();
-    expect(asked).toHaveBeenCalledTimes(1);
-
-    const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]');
-    if (input === null) throw new Error("no file input");
-    await userEvent.upload(input, new File(["%PDF"], "bill.pdf", { type: "application/pdf" }));
-    await expect.element(screen.getByText(KIN_BILLS.attachLine)).not.toBeInTheDocument();
-    expect(add).toHaveBeenCalledTimes(1);
-  });
-});
 
 describe("a file the draft waits to have attached again", () => {
   it("takes its marker's place in a full draft and starts uploading", async () => {

@@ -1175,8 +1175,7 @@ export function KinMissingLink(props: {
       : environmentSession.sessionStateValueAtom(resolved.environmentId),
   );
   const chatsOnly =
-    session !== null &&
-    kinDockTabs(session, true, { money: false, clients: false, docs: false }).length === 1;
+    session !== null && kinDockTabs(session, true, { money: false, clients: false }).length === 1;
   const places = useAtomValue(
     resolved === null || chatsOnly ? noMissingLinkPlacesAtom : kinPlacesAtom(resolved),
   );

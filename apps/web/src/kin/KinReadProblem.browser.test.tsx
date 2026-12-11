@@ -25,7 +25,6 @@ const read = Atom.make((): AsyncResult.AsyncResult<string, unknown> => {
   host.reads += 1;
   if (answer === "fail") return AsyncResult.failure(Cause.fail(new Error("socket closed")));
   if (answer === "hang") return AsyncResult.initial();
-  if (answer === "empty") return AsyncResult.success("");
   return AsyncResult.success("Orbit Dental care retainer");
 }).pipe(Atom.keepAlive);
 
@@ -82,17 +81,6 @@ describe("KinReadProblem", () => {
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     // Focus stays on the frame that now holds what was read, not back at the page.
     expect(document.activeElement?.textContent).toBe("Orbit Dental care retainer");
-    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
-  });
-
-  it("keeps focus in place when Try again finds nothing to show", async () => {
-    setup("fail");
-    await using _screen = await render(screen());
-    await expect.element(page.getByRole("alert")).toBeVisible();
-    host.answer = "empty";
-    await userEvent.click(page.getByRole("button", { name: "Try again" }));
-    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
-    expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
   });
 

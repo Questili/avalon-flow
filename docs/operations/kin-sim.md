@@ -27,7 +27,7 @@ The default web build is Avalon Flow with the web and host brand scopes and `VIT
 | `scenario list` / `scenario apply <id>`                                     | List recipes, or prepare one and print its route and steps. This does not drive the client.                                                  |
 | `faults lint [id]`                                                          | Flag fail and replace rules that lack server-copy or contract evidence. A valid wire shape alone does not prove the real handler returns it. |
 
-For a Files-specific recipe, launch the isolated host with `KIN_FILES_ENABLED=true` when the scenario needs the Files surface. Leave it unset to inspect the default-off state.
+Files is on in every host, so a Files recipe needs no extra setting.
 
 Rules can delay, hang, pace, replace, synthesize or replay a response. Streams can fail after a number of items or be paced by bytes. Use an explicit malformed-response rule to probe decoder recovery; do not pass malformed data as an ordinary declared error. See the [fault checklist](../../scripts/kin-sim/faults/README.md) and `state` for hit counts.
 

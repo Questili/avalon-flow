@@ -123,3 +123,50 @@ it.effect(
       );
     }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer()))),
 );
+
+it.effect(
+  "rolls back the dedupe claim if deliverHeld dies mid-delivery so the next sweep still posts",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = KinOrgId.make("defect-org");
+      const personId = KinPersonId.make("member");
+      const chatId = KinChatId.make("defect-chat");
+      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Defect', '1970-01-01')`;
+      yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, time_zone, created_at)
+        VALUES (${orgId}, ${personId}, 'member', 'Member', 'UTC', '1970-01-01')`;
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at)
+        VALUES (${orgId}, ${chatId}, 'team_group', 0, '1970-01-01')`;
+      const now = Date.parse("2026-11-16T23:00:00Z");
+      yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+          audience, held_at, deliver_at, why_code)
+        VALUES ('crash-hold', ${orgId}, ${chatId}, ${personId}, 'k-crash', 'Recovered line',
+          'chat', ${now - 60_000}, ${now - 1_000}, NULL)`;
+      yield* TestClock.setTime(now);
+
+      const posted: Array<string> = [];
+      let failOnce = true;
+      const chat = {
+        notice: (input: { readonly body: string }) =>
+          Effect.suspend(() => {
+            if (failOnce) {
+              failOnce = false;
+              return Effect.die(new Error("simulated crash after claim"));
+            }
+            posted.push(input.body);
+            return Effect.succeed(undefined as never);
+          }),
+        dismissArrival: () => Effect.void,
+      };
+
+      const firstExit = yield* Effect.exit(deliverHeld(orgId, chat));
+      assert.strictEqual(firstExit._tag, "Failure");
+      // Both delivered_at and the kin_trigger_fires claim must have rolled back.
+      const claims = yield* sql`SELECT fire_id FROM kin_trigger_fires WHERE org_id = ${orgId}`;
+      assert.strictEqual(claims.length, 0);
+
+      // Next sweep posts cleanly.
+      assert.strictEqual(yield* deliverHeld(orgId, chat), 1);
+      assert.deepStrictEqual(posted, ["Recovered line"]);
+    }).pipe(Effect.provide(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer()))),
+);

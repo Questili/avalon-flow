@@ -2,6 +2,8 @@
 export const KIN_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 kin",
   "t3 kin blocks",
+  "t3 kin chats",
+  "t3 kin chats clear-all",
   "t3 kin lead",
   "t3 kin lead create",
   "t3 kin lead list",

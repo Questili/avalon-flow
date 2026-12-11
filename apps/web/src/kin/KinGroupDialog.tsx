@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_GROUP_NAME_MAX,
   KIN_GROUP_PEOPLE_NOTE,
+  kinGroupAgentChoices,
   kinGroupNameCheck,
   kinGroupProblem,
   KIN_GROUP_FORM,
@@ -45,6 +46,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
+import { useKinFormDiscard } from "./KinFormDiscard";
 import { kinGroupFormAtom, type KinGroupFormTarget } from "./kinGroupForm";
 import { useKinHostAt } from "./useKinHost";
 import { useKinReinvited } from "./useKinWork";
@@ -136,7 +138,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
       : [],
   );
   const leads = AsyncResult.isSuccess(leadsResult)
-    ? leadsResult.value.leads.filter((lead) => !inGroup.has(lead.agentId))
+    ? kinGroupAgentChoices(leadsResult.value).filter((lead) => !inGroup.has(lead.agentId))
     : [];
   const people = AsyncResult.isSuccess(peopleResult)
     ? kinPickablePeople(
@@ -145,6 +147,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
         ),
         peopleResult.value.joined,
         invited,
+        peopleResult.value.apart,
       )
     : [];
   const loading =
@@ -154,6 +157,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
   const picked = agentIds.length + personIds.length;
   const checked = kinGroupNameCheck(name);
   const canSave = !busy && (creating ? checked.ok : picked > 0);
+  const discard = useKinFormDiscard((creating && name.trim() !== "") || picked > 0, closeGroupForm);
   const toggle = <A,>(list: ReadonlyArray<A>, id: A) =>
     list.includes(id) ? list.filter((held) => held !== id) : [...list, id];
 
@@ -202,7 +206,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) closeGroupForm();
+        if (!open && !busy) discard.close();
       }}
     >
       <DialogPopup className="max-w-lg">
@@ -250,7 +254,12 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
                             detail={
                               creating && agentIds[0] === lead.agentId
                                 ? KIN_GROUP_FORM.answers
-                                : kinDomainLabel(lead.domain)
+                                : lead.domain === null ||
+                                    // "Finance" under Finance says nothing twice.
+                                    kinDomainLabel(lead.domain).toLowerCase() ===
+                                      lead.name.toLowerCase()
+                                  ? null
+                                  : kinDomainLabel(lead.domain)
                             }
                             avatar={kinAgentAvatar(lead.agentId)}
                             checked={agentIds.includes(lead.agentId)}
@@ -313,7 +322,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
             </div>
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={closeGroupForm}>
+            <Button type="button" variant="outline" disabled={busy} onClick={discard.close}>
               Cancel
             </Button>
             <Button type="submit" disabled={!canSave} aria-busy={busy}>
@@ -321,6 +330,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
             </Button>
           </DialogFooter>
         </form>
+        {discard.ask}
       </DialogPopup>
     </Dialog>
   );

@@ -10,7 +10,6 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -20,36 +19,23 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { WriteAudience } from "../chat/KinChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
+import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import {
-  isQuiet,
-  KIN_DEFAULT_QUIET_HOURS,
-  stillAway,
-  storedWorkHours,
-  workingAt,
-} from "./quietHours.ts";
+import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours, workingAt } from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
+
+export { validZone };
 
 /** A message they sent this recently is one a line to them answers, whatever the hour. */
 export const ANSWERS_WITHIN_MS = 10 * MINUTE_MS;
 const decodeJsonQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonQuietHours));
 const encodeRelay = Schema.encodeEffect(Schema.fromJsonString(KinMessageRelay));
 
-export const validZone = (zone: string | null | undefined) => {
-  if (zone === null || zone === undefined) return undefined;
-  try {
-    DateTime.makeZonedUnsafe(0, { timeZone: zone });
-    return zone;
-  } catch {
-    return undefined;
-  }
-};
-
 /**
  * `personId`'s quiet hours, working hours, and away status on their own clock.
  * Quiet hours, outside working hours, and away silence alerts only; messages always post immediately.
  */
-const personQuietConfig = Effect.fn("KinQuiet.config")(function* (
+export const personQuietSettings = Effect.fn("KinQuiet.config")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
@@ -103,7 +89,7 @@ export const personQuiet = Effect.fn("KinQuiet.person")(function* (
   personId: KinPersonId,
   now: number,
 ) {
-  const { zone } = yield* personQuietConfig(orgId, personId);
+  const { zone } = yield* personQuietSettings(orgId, personId);
   return {
     quiet: false as boolean,
     why: undefined as "quiet" | "off" | "away" | undefined,
@@ -121,7 +107,7 @@ export const awayBackOn = Effect.fn("KinQuiet.awayBackOn")(function* (
   const [person] = yield* sql<{ away: string | null }>`SELECT away_until AS away FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${personId}`;
   if (person?.away == null) return undefined;
-  const { own } = yield* personQuietConfig(orgId, personId);
+  const { own } = yield* personQuietSettings(orgId, personId);
   return stillAway(person.away, own, yield* Clock.currentTimeMillis) ? person.away : undefined;
 });
 
@@ -134,10 +120,10 @@ export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
   personId: KinPersonId,
   at?: number,
 ) {
-  const { zone, own, quiet, workHours, away } = yield* personQuietConfig(orgId, personId);
+  const { zone, own, quiet, workHours, away } = yield* personQuietSettings(orgId, personId);
   const now = at ?? (yield* Clock.currentTimeMillis);
   if (away !== null && stillAway(away, own, now)) return "away" as const;
-  if (isQuiet(now, zone, quiet)) return "quiet" as const;
+  if (isInQuietHours(now, zone, quiet)) return "quiet" as const;
   if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
   return undefined;
 });

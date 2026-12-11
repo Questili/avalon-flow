@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_VISUAL_FRAMED_GUARD,
+  KIN_VISUAL_OPEN,
   KIN_VISUAL_OUTER_DOCUMENT,
+  kinVisualOuterDocument,
+  kinVisualTapUrl,
   KIN_VISUAL_PAGE_GUIDE,
   kinVisualContentSecurityPolicy,
   kinVisualFileReferences,
@@ -34,6 +38,27 @@ describe("kinVisualContentSecurityPolicy", () => {
     expect(allowed).toContain("script-src 'unsafe-inline' 'unsafe-eval' 'self';");
     expect(allowed).toContain("frame-src 'none'");
     expect(allowed).not.toMatch(/evil|\*|x\.example/);
+  });
+
+  it("opens only the outside sources: https for styles, pictures, fonts, media and data, nothing else", () => {
+    const directives = (policy: string) =>
+      new Map(policy.split("; ").map((part) => [part.split(" ", 1)[0], part] as const));
+    const sealed = directives(kinVisualContentSecurityPolicy("page"));
+    const open = directives(kinVisualContentSecurityPolicy("page", KIN_VISUAL_OPEN));
+    const changed = [...open].filter(([name, value]) => sealed.get(name) !== value);
+    expect(Object.fromEntries(changed)).toEqual({
+      "style-src": "style-src 'unsafe-inline' https:",
+      "img-src": "img-src data: blob: 'self' https:",
+      "font-src": "font-src data: 'self' https:",
+      "media-src": "media-src data: blob: 'self' https:",
+      "connect-src": "connect-src https:",
+    });
+    expect([...open.keys()]).toEqual([...sealed.keys()]);
+    expect(open.get("script-src")).toBe("script-src 'unsafe-inline' 'unsafe-eval' 'self'");
+    expect(open.get("sandbox")).toBe("sandbox allow-scripts");
+    expect(kinVisualContentSecurityPolicy("outer", KIN_VISUAL_OPEN)).toBe(
+      kinVisualContentSecurityPolicy("outer"),
+    );
   });
 });
 
@@ -73,6 +98,54 @@ const writeCall = (page: string) => {
 };
 const written = (page: string) => writeCall(page)[0];
 
+describe("a reader's page outside a frame", () => {
+  // The page's last script, run as a browser would, with a window that is or isn't framed.
+  const writes = (page: string, framed: boolean) => {
+    const script = page.slice(
+      page.lastIndexOf("<script>") + "<script>".length,
+      -"</script>".length,
+    );
+    const window: { parent?: unknown } = {};
+    window.parent = framed ? {} : window;
+    const calls: Array<unknown> = [];
+    new Function("window", "document", script)(window, {
+      write: (...a: unknown[]) => calls.push(a),
+    });
+    return calls.length;
+  };
+
+  // Over plain http the server can't tell a frame's request from a tab's; opened on its own a
+  // sandboxed page's window is its own parent, and nothing would hold its navigation.
+  it("writes the agent's markup only inside a frame", () => {
+    const page = kinVisualPageDocument("<p>hi</p>", [], { framed: true });
+    expect(page.lastIndexOf(`<script>${KIN_VISUAL_FRAMED_GUARD}document.write(`)).toBe(
+      page.lastIndexOf("<script>"),
+    );
+    expect(writes(page, true)).toBe(1);
+    expect(writes(page, false)).toBe(0);
+  });
+
+  // The round-two review: comments a browser closes at once put the agent's script ahead of the
+  // prelude and the guard, raw, when the page's own doctype was echoed.
+  it.each(["<!-->", "<!--->", "<!-- --!>"])(
+    "runs nothing the agent wrote ahead of the prelude, even after %s",
+    (opener) => {
+      const page = kinVisualPageDocument(
+        `${opener}<script>evil()</script><!-- --><!doctype html><html><head></head><body>hi</body></html>`,
+        [],
+        { framed: true },
+      );
+      expect(page.startsWith('<!doctype html><script>(function(){"use strict";')).toBe(true);
+      expect(page.split("<script>").length).toBe(3);
+      expect(writes(page, false)).toBe(0);
+    },
+  );
+
+  it("is written top-level for the picture renderer, which asks for no frame", () => {
+    expect(writes(kinVisualPageDocument("<p>hi</p>"), false)).toBe(1);
+  });
+});
+
 describe("kinVisualPageDocument", () => {
   it("puts the theme and the helper ahead of the agent's markup and leaves that markup alone", () => {
     const html =
@@ -106,6 +179,7 @@ describe("kinVisualPageDocument", () => {
       writeCall(kinVisualPageDocument("<p>x</p>", ["tiles.example.com", "x.com; script-src *"]))[1],
     ).toBe("https://tiles.example.com");
     expect(writeCall(kinVisualPageDocument("<p>x</p>"))[1]).toBe("");
+    expect(writeCall(kinVisualPageDocument("<p>x</p>", KIN_VISUAL_OPEN))[1]).toBe("https:");
   });
 
   it("gives the page the brand's colours, font and logo, each falling back to the theme", () => {
@@ -156,7 +230,10 @@ describe("kinVisualPageDocument", () => {
   it("holds no agent content in the outer document, and its frame cannot download", () => {
     expect(KIN_VISUAL_OUTER_DOCUMENT).toContain('"sandbox","allow-scripts")');
     expect(KIN_VISUAL_OUTER_DOCUMENT).not.toContain("allow-downloads");
-    expect(KIN_VISUAL_OUTER_DOCUMENT).toContain('"?frame=1"+location.hash');
+    // The page's address is the same path with the page flag and, at most, this viewer's own tap.
+    expect(KIN_VISUAL_OUTER_DOCUMENT).toContain(
+      't=new URLSearchParams(location.search).get("tap");f.src=location.pathname+"?frame=1"+(t?"&tap="+encodeURIComponent(t):"")+location.hash;',
+    );
   });
 });
 
@@ -199,6 +276,28 @@ describe("chat file references", () => {
       '<img src="/api/assets/t/file"><video src="kin-file:kin-chat-b"></video><img src=/api/assets/t/file>',
     );
     expect(resolveKinVisualFileReferences("kin-file:constructor", {})).toBe("kin-file:constructor");
+  });
+});
+
+describe("kinVisualTapUrl", () => {
+  it("puts the viewer's own tap on their page address, before any fragment", () => {
+    expect(kinVisualTapUrl("/api/assets/p.s/page.html", null)).toBe("/api/assets/p.s/page.html");
+    expect(kinVisualTapUrl("/api/assets/p.s/page.html#t=1", "a.b+c")).toBe(
+      "/api/assets/p.s/page.html?tap=a.b%2Bc#t=1",
+    );
+    expect(kinVisualTapUrl("/x?y=1", "t")).toBe("/x?y=1&tap=t");
+  });
+});
+
+describe("kinVisualOuterDocument", () => {
+  it("says the page waits only when served waiting, and is otherwise the outer document unchanged", () => {
+    expect(kinVisualOuterDocument(false)).toBe(KIN_VISUAL_OUTER_DOCUMENT);
+    expect(KIN_VISUAL_OUTER_DOCUMENT).not.toContain('type:"waits"');
+    expect(kinVisualOuterDocument(true)).toContain('send({type:"waits"});})();');
+    // Waiting, it frames nothing: the page's own script never starts before the tap.
+    expect(KIN_VISUAL_OUTER_DOCUMENT).toContain("document.body.appendChild(f);");
+    expect(kinVisualOuterDocument(true)).not.toContain("appendChild");
+    expect(readKinVisualMessage({ kinVisual: true, type: "waits" })).toEqual({ type: "waits" });
   });
 });
 

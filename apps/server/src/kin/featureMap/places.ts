@@ -181,7 +181,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Each agent's character is a private company doc it owns (Docs, owner level). The owner changes it by telling the agent in its chat, or from the host with `kin lead character`; its history brings back an older one. Other people's turns carry only its voice. \"Undo it\" in the owner's chat shows the agent what it changed lately, so it can put it back.",
+    "note": "Each agent's character is a private company doc it owns (kept on its page, owner level). The owner changes it by telling the agent in its chat, or from the host with `kin lead character`; its history brings back an older one. Other people's turns carry only its voice. \"Undo it\" in the owner's chat shows the agent what it changed lately, so it can put it back.",
     "form": false
   },
   {
@@ -207,7 +207,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "chat-pictures",
-    "name": "Pictures an agent designs or generates, sent as image files and kept in Docs",
+    "name": "Pictures an agent designs or generates, sent as image files and kept in Files",
     "web": [
       "chat"
     ],
@@ -867,7 +867,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "work-links",
-    "name": "Tasks, Money, Clients or Docs opened from the coding app",
+    "name": "Tasks, Money, Clients or Files opened from the coding app",
     "web": [
       "work"
     ],
@@ -1300,7 +1300,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The web has Search on every place's header. On the phone, Money has it; Tasks, Clients and Docs search from their own bar, and the Tasks bar also finds clients, projects and docs, which is how a member searches everything there.",
+    "note": "The web has Search on every place's header. On the phone, Money has it; Tasks, Clients and Files search from their own bar, and the Tasks bar also finds clients, projects and docs, which is how a member searches everything there.",
     "form": false
   },
   {
@@ -1355,7 +1355,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Amounts, contacts and history are owner-level. Someone who can't open it is told so. It opens short: who to call with Call and Email, what they owe to whoever sees Money, one Next list of both sides (five, then All N open tasks), a few projects (five on the web, three on the phone), then one counted row each for Contacts, Deals, Invoices and quotes, Docs and Last contact. On the phone adding sits under the bar's Add and Edit under More.",
+    "note": "Amounts, contacts and history are owner-level. Someone who can't open it is told so. It opens short: who to call with Call and Email, what they owe to whoever sees Money, one Next list of both sides (five, then All N open tasks), a few projects (five on the web, three on the phone), then one counted row each for Contacts, Deals, Invoices and quotes, Files and Last contact. On the phone adding sits under the bar's Add and Edit under More.",
     "form": false
   },
   {
@@ -1661,7 +1661,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "One row per section with its switch; a section another holds off says why and cannot be switched there. Clients takes the company's own name and singular, and Use Avalon Flow's name puts it back. Every place, picker, fold, search box and palette row follows the same shell for everyone; a record of an off section still opens, with one line. Money, Clients and Docs each have a phone-dock switch; a place out of the dock is a row on the phone's Chats.",
+    "note": "One row per section with its switch; a section another holds off says why and cannot be switched there. Clients takes the company's own name and singular, and Use Avalon Flow's name puts it back. Every place, picker, fold, search box and palette row follows the same shell for everyone; a record of an off section still opens, with one line. Money, Clients and Files each have a phone-dock switch; a place out of the dock is a row on the phone's Chats.",
     "form": false
   },
   {
@@ -1777,12 +1777,12 @@ export const KIN_PLACES = [
   },
   {
     "id": "docs",
-    "name": "Docs, lists and playbooks",
+    "name": "Files, with docs, uploads, made PDFs and playbooks in folders",
     "web": [
-      "docs"
+      "files"
     ],
     "phone": [
-      "tab:docs"
+      "tab:files"
     ],
     "roles": {
       "owner": "both",
@@ -1790,18 +1790,58 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A member reaches Docs with the Docs place on, or through a project they're on. On the phone Mine is what they keep, or what sits on a client they look after or a project they're on.",
+    "note": "Everyone who reads Work has Files; each sees the docs and folders they may open (Money only with Money, From mail only for the owners). A doc or file opens in place; Back returns to the folder.",
+    "form": false
+  },
+  {
+    "id": "file-versions",
+    "name": "A file's versions, who saved each, bring the one before back",
+    "web": [
+      "files",
+      "?folder",
+      "?file"
+    ],
+    "phone": [
+      "tab:files",
+      "KinFiles",
+      "KinFile"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "An upload or an agent's file opens in place with Download (Share or save on the phone) and Versions. Bring this back undoes the latest save for 30 days. A doc keeps History instead.",
+    "form": false
+  },
+  {
+    "id": "lists",
+    "name": "Lists, everything the agents keep track of",
+    "web": [
+      "lists"
+    ],
+    "phone": [
+      "KinLists"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "On the web Lists is in the sidebar; on the phone a row on Chats. Without Money a person sees only the lists the company shares with the team.",
     "form": false
   },
   {
     "id": "doc",
     "name": "Read and write a doc",
     "web": [
-      "docs",
+      "files",
       "?doc"
     ],
     "phone": [
-      "tab:docs",
+      "tab:files",
       "KinDoc"
     ],
     "roles": {
@@ -1815,14 +1855,14 @@ export const KIN_PLACES = [
   },
   {
     "id": "doc-delete",
-    "name": "Delete a doc, Undo, Deleted and Restore",
+    "name": "Delete a doc, Undo, Trash and Restore",
     "web": [
-      "docs",
-      "?doc"
+      "files",
+      "?view"
     ],
     "phone": [
-      "tab:docs",
-      "KinDoc"
+      "tab:files",
+      "KinFiles"
     ],
     "roles": {
       "owner": "both",
@@ -1830,19 +1870,19 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "none"
     },
-    "note": "Whoever may change a doc by hand deletes it from its actions (kin.docs.delete) and gets an Undo; Docs' Filter › Deleted lists who deleted each and when, with Restore. Not for an agent's character or What we sell. An open send card for the doc closes as \"Deleted with its draft\". Agents delete with doc_move archived, into the same place.",
+    "note": "Whoever may change a doc by hand moves it to Files' Trash and gets an Undo; Trash lists who deleted each and when, with Restore. Not for an agent's character or What we sell. An open send card for the doc closes as \"Deleted with its draft\". Agents delete with doc_move archived, into the same place.",
     "form": false
   },
   {
     "id": "doc-history",
     "name": "A doc's versions, restore one",
     "web": [
-      "docs",
+      "files",
       "?doc",
       "?history"
     ],
     "phone": [
-      "tab:docs",
+      "tab:files",
       "KinDoc",
       "KinDocHistory"
     ],
@@ -1859,12 +1899,12 @@ export const KIN_PLACES = [
     "id": "doc-changes",
     "name": "What changed between two versions",
     "web": [
-      "docs",
+      "files",
       "?doc",
       "?changes"
     ],
     "phone": [
-      "tab:docs",
+      "tab:files",
       "KinDoc",
       "KinDocChanges"
     ],
@@ -1879,14 +1919,14 @@ export const KIN_PLACES = [
   },
   {
     "id": "doc-file",
-    "name": "File a doc under a client, project or the company",
+    "name": "Move a doc to a client's, project's or the company's folder",
     "web": [
-      "docs",
-      "dialog:File"
+      "files",
+      "dialog:Move to"
     ],
     "phone": [
-      "tab:docs",
-      "KinDocFile"
+      "tab:files",
+      "KinFileMove"
     ],
     "roles": {
       "owner": "both",
@@ -1901,11 +1941,11 @@ export const KIN_PLACES = [
     "id": "list-new",
     "name": "Make a new list without asking an agent",
     "web": [
-      "docs",
+      "lists",
       "dialog:New list"
     ],
     "phone": [
-      "tab:docs",
+      "KinLists",
       "KinListNew"
     ],
     "roles": {
@@ -1919,7 +1959,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "draft-cards",
-    "name": "Each draft its own card, kept in Docs, sent up to the owner",
+    "name": "Each draft its own card, kept in Files, sent up to the owner",
     "web": [
       "chat",
       "card:Draft"
@@ -1945,13 +1985,13 @@ export const KIN_PLACES = [
       "Change who can see a list"
     ],
     "web": [
-      "docs",
+      "lists",
       "?list",
       "dialog:List settings",
       "button:The team works on this list"
     ],
     "phone": [
-      "tab:docs",
+      "KinLists",
       "KinList",
       "KinListSettings"
     ],
@@ -2187,7 +2227,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "While agents are stopped, every chat with an agent says so above the box, for every member (only owners and co-owners can use the company-wide switch), and it follows the switch without a reload. Teammates can stop a turn they started from their chat. On the web it is the first card on Agents. On the phone it is a Settings row, and still on Company details too.",
+    "note": "While agents are stopped, every chat with an agent says so above the box, for every member (only owners and co-owners can use the company-wide switch), and it follows the switch without a reload. Teammates can stop a turn they started from their chat. On the web it is the first card on Agents. On the phone it is a Settings row, and still on Company details too. While a stop has left some work running, the row names the agents still running instead of saying all are stopped, and offers Try again beside Resume, on every device and after a reload, and a chat's line names them too. The pause line in owner chats is posted once nothing runs.",
     "form": false
   },
   {
@@ -2663,7 +2703,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "It asks the name; what the new person will see (Money, Clients, Docs) starts at the usual and sits behind More, whose line says it. The owner or a co-owner can change it there; it is kept with the invite and given when they join. A name that matches someone already on the team or an open invite is a warning, never a block.",
+    "note": "It asks the name; what the new person will see (Money, Clients) starts at the usual and sits behind More, whose line says it. The owner or a co-owner can change it there; it is kept with the invite and given when they join. A name that matches someone already on the team or an open invite is a warning, never a block.",
     "form": true
   },
   {

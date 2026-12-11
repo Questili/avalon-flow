@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -112,7 +113,9 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
     VALUES (${rheaId}, ${orgId}, 'rhea', 'Rhea', ${at}), (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${at}),
       (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${at})`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${rheaId}`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
     VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${rheaId}, ${at}, NULL)`;
   yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
@@ -382,6 +385,7 @@ it.effect("suggestion participants hear only when kept, and departed people neve
     yield* OwnerWork.tellMoved(rhea, undefined, suggestion);
     assert.deepStrictEqual(yield* taskNews(made.row.key), []);
     yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = ${arjunId}`;
+    yield* scopesNamed(orgId);
     yield* OwnerWork.confirm([rhea], { orgId, key: made.row.key, rev: made.row.rev });
     assert.deepStrictEqual(yield* taskNews(made.row.key), [
       [zoyaId, `Rhea put you on ${made.row.key} Invented: call the printer.`],
@@ -526,6 +530,7 @@ it.effect(
       yield* sql`UPDATE kin_records SET asked_by_person_id = ${zoyaId}, created_by_id = ${zoyaId},
         assigned_by_person_id = NULL
       WHERE org_id = ${orgId} AND key = ${hersAlone.key}`;
+      yield* scopesNamed(orgId);
       const closed = yield* task("post the letters");
       yield* OwnerWork.update([rhea], { orgId, key: closed.key, rev: closed.rev, state: "done" });
       const page = (who: typeof rhea, cursor?: string) =>
@@ -559,10 +564,10 @@ it.effect(
           [late.key, "needsYou", null],
           [urgent.key, "needsYou", null],
           [soon.key, "needsYou", null],
-          [undated.key, "needsYou", "noDate"],
           [waits.key, "waiting", null],
           [later.key, "needsYou", "comingUp"],
           [farOff.key, "needsYou", "comingUp"],
+          [undated.key, "needsYou", "noDate"],
           [hersAlone.key, "rest", null],
         ],
       );
@@ -591,6 +596,7 @@ it.effect(
       });
       assert.deepStrictEqual(arjuns.moves, []);
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       const client = yield* OwnerClients.createParty([rhea], {
         orgId,
         name: "Invented Juniper",
@@ -672,6 +678,7 @@ it.effect("a hand-back not yet acted on, and a nudge today, keep a task in Needs
         handed_back_kind = 'person', handed_back_id = ${zoyaId}, handed_back_at = ${now},
         updated_at = ${now}
       WHERE org_id = ${orgId} AND key = ${undated.key}`;
+    yield* scopesNamed(orgId);
     const back = yield* placeOf(rhea, undated.key);
     assert.isNull(back.under);
     assert.include(back.counts, { needsYou: 1, noDate: 0 });
@@ -786,6 +793,7 @@ it.effect(
       const meera = person(meeraId);
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
         VALUES (${meeraId}, ${orgId}, 'meera', 'Meera', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('zoya-s', ${orgId}, ${zoyaId}, 0), ('arjun-s', ${orgId}, ${arjunId}, 0),
                ('meera-s', ${orgId}, ${meeraId}, 0)`;
@@ -1007,6 +1015,17 @@ it.effect(
         yield* Effect.flip(Comments.leadProjectNote(scope, { key: site.key, note: null })),
         { reason: "not_allowed" },
       );
+      // A project Zoya leads: in her turn the agent sets its note for her.
+      const hers = yield* OwnerClients.createProject([rhea], {
+        orgId,
+        name: "Invented Zoya project",
+        owner: { _tag: "person", personId: zoyaId },
+        clientRequestId: "zoya-led",
+      });
+      assert.deepStrictEqual(
+        yield* Comments.leadProjectNote(scope, { key: hers.key, note: "Invented: Zoya's plan" }),
+        { key: hers.key, note: "Invented: Zoya's plan" },
+      );
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1124,6 +1143,7 @@ it.effect(
       const coOwner = person(coOwnerId);
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
         VALUES (${coOwnerId}, ${orgId}, 'coowner', 'Co-owner', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
       const site = yield* OwnerClients.createProject([rhea], {
         orgId,
         name: "Invented site",

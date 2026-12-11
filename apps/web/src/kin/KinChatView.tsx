@@ -2,6 +2,8 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
+import { KinPausedLine } from "./KinPausedLine";
+import { KIN_PAUSED_CHAT } from "@t3tools/client-runtime/kin/kinPausedChat";
 import { openKinProfile } from "./KinProfileSheet";
 import { KIN_HOST_OFFLINE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinOwnsDirectChat } from "@t3tools/client-runtime/kin/kinClearChat";
@@ -108,6 +110,7 @@ import {
   KinChatId,
   KinOrgId,
   type EnvironmentId,
+  type KinAgentId,
   type KinAttachment,
   type KinChatMember,
   type KinChatMembersResult,
@@ -122,7 +125,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -230,6 +233,8 @@ import {
   type KinRecentCut,
   kinChatReads,
   kinChatScreen,
+  KIN_KEEP_READER_PLACE,
+  kinReadsEarlierAtTop,
   type KinChatRow,
 } from "@t3tools/client-runtime/kin/kinChatScreen";
 import {
@@ -454,11 +459,15 @@ export function KinChatView(props: {
         handles,
       })
     : NO_MENTION_NAMES;
+  const stopWords = useMessages();
+  const stopLocale = useLocale();
   // A chat between people goes on while agents are stopped.
   const stopLine = useKinStopLine(
     environmentId === null || summary === undefined || pairWith !== null
       ? null
       : { environmentId, orgId: summary.orgId },
+    stopWords,
+    stopLocale,
   );
   const pinsOrgId = summary?.orgId ?? KinOrgId.make(props.orgId);
   const pinsReady = state._tag === "ready" && environmentId !== null && chatId !== null;
@@ -480,6 +489,8 @@ export function KinChatView(props: {
     taskHeld !== undefined || (state._tag === "ready" && state.chat.value.task !== undefined);
   const dropped = streamDropped ?? kinTaskChatReadOnly(taskHeld);
   const resolve = useMessages();
+  const pausedLead =
+    lead !== null && lead.paused !== undefined && lead.retired === undefined ? lead : null;
   const taskZones = useKinPinZones(
     { environmentId: props.environmentId, orgId: pinsOrgId },
     viewer.personId,
@@ -495,12 +506,16 @@ export function KinChatView(props: {
           isTaskChat ? <KinChatTaskFace taskAtom={kinChatTaskOf(chatAtom)} held={taskHeld} /> : null
         }
         tasks={
-          tasks ??
-          (pairWith === null
-            ? null
-            : away === null
-              ? KIN_PEOPLE_CHAT.privacy
-              : KIN_CHAT_COPY.awayHolds(away))
+          pausedLead !== null
+            ? tasks === null
+              ? resolve(KIN_PAUSED_CHAT.label)
+              : `${resolve(KIN_PAUSED_CHAT.label)} · ${tasks}`
+            : (tasks ??
+              (pairWith === null
+                ? null
+                : away === null
+                  ? KIN_PEOPLE_CHAT.privacy
+                  : KIN_CHAT_COPY.awayHolds(away)))
         }
         muted={muted}
         onOpenProfile={
@@ -588,7 +603,9 @@ export function KinChatView(props: {
           error={state.error}
           onRetry={retry}
           viewer={
-            isGroup ? { ...viewer, memberNames: kinMemberNames(group?.members ?? null) } : viewer
+            isGroup
+              ? { ...viewer, resolve, memberNames: kinMemberNames(group?.members ?? null) }
+              : { ...viewer, resolve }
           }
           mentionable={mentionable}
           mentionNames={mentionNames}
@@ -664,6 +681,11 @@ export function KinChatView(props: {
                     )
           }
           retired={screen.retired === null ? null : { name: screen.retired.name, restorable }}
+          paused={
+            pausedLead === null
+              ? null
+              : { orgId: pausedLead.orgId, agentId: pausedLead.agentId, name: pausedLead.name }
+          }
           groupNotice={kinStopNotice(
             stopLine,
             screen.silentAnswerer === null
@@ -958,6 +980,12 @@ function KinChatFeed(props: {
   readonly readOnly: string | null;
   /** This direct chat's agent is retired: its history stays, with Restore where the owner may. */
   readonly retired: { readonly name: string; readonly restorable: KinAgentTarget | null } | null;
+  /** This direct chat's own agent is paused: said over the composer, with Resume where allowed. */
+  readonly paused: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId;
+    readonly name: string;
+  } | null;
   /** Said over the composer of a group whose answering agent is retired. */
   readonly groupNotice: string | null;
 }) {
@@ -1090,12 +1118,13 @@ function KinChatFeed(props: {
     canReactHere &&
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
+  const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
     const member = props.members.find((candidate) => candidate.memberId === memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
-      ? (props.viewer.agentNames.get(member.principal.agentId) ?? "Agent")
-      : (props.viewer.memberNames?.get(memberId) ?? (member.role === "owner" ? "Owner" : "Member"));
+      ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
+      : (props.viewer.memberNames?.get(memberId) ?? reactorWords(msg("Member")));
   };
   const { landOn } = props;
   const landed = useRef<string | null>(null);
@@ -1757,7 +1786,11 @@ function KinChatFeed(props: {
               ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
               : false
           }
-          maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
+          maintainVisibleContentPosition={followsEnd ? false : KIN_KEEP_READER_PLACE}
+          onStartReached={() => {
+            const at = { following: followRef.current.following, hiddenEarlier };
+            if (kinReadsEarlierAtTop({ ...at, pageFailed: paging.error !== null })) loadEarlier();
+          }}
           onScroll={() => {
             checkEnd();
             rail.onScroll();
@@ -1776,7 +1809,12 @@ function KinChatFeed(props: {
               )}
               <KinPresenceLines
                 environmentId={props.environmentId}
-                presence={props.presence}
+                presence={
+                  // The paused line over the composer already says why the message waits.
+                  props.paused === null
+                    ? props.presence
+                    : props.presence.filter((line) => line.state !== "paused")
+                }
                 held={props.held}
                 direct={props.direct === true}
                 messages={props.chat.value.messages}
@@ -1848,6 +1886,9 @@ function KinChatFeed(props: {
           </p>
         ) : (
           <>
+            {props.paused === null ? null : (
+              <KinPausedLine environmentId={props.environmentId} {...props.paused} />
+            )}
             <KinWaitingRows waiting={waiting} onEdit={(body) => restoreDraft(draftKey, body)} />
             <KinComposer
               waiting={waiting.offered ? waiting : null}
@@ -2214,12 +2255,22 @@ function KinComposer(props: {
     typing.stopped();
     if (body.length === 0 && settled.attachments.length === 0) return;
     const held = appAtomRegistry.get(pendingAtom);
-    if (!(await onSend(body, settled.attachments, settled.images, held === null ? [] : [held.ref])))
-      return;
-    if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
-    // Keeps anything typed while the files were uploading.
+    // The words leave the box as their Sending bubble appears; anything typed meanwhile stays.
     const typed = appAtomRegistry.get(atom);
-    appAtomRegistry.set(atom, typed.startsWith(drafted) ? typed.slice(drafted.length) : typed);
+    const took = typed.startsWith(drafted);
+    if (took) appAtomRegistry.set(atom, typed.slice(drafted.length));
+    // A rejection counts as not kept (`send` drops it anyway); React Compiler can't take `finally`.
+    const kept = await onSend(
+      body,
+      settled.attachments,
+      settled.images,
+      held === null ? [] : [held.ref],
+    ).catch(() => false);
+    if (!kept) {
+      if (took) appAtomRegistry.set(atom, drafted + appAtomRegistry.get(atom));
+      return;
+    }
+    if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
     files.clear();
   };
 

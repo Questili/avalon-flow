@@ -35,9 +35,11 @@ export const makeCheckIn = Effect.fn("KinHandler.makeCheckIn")(function* () {
     agentId: KinAgentId,
     scheduleId: string,
     manual: boolean,
+    /** A teammate's own: the company's connections are the owner level's, so none are read. */
+    personal = false,
   ) {
     // Outside services are read before the write transaction.
-    const outside = yield* outsideSource.read(orgId);
+    const outside = yield* (personal ? noOutside : outsideSource).read(orgId);
     const sumUp =
       !manual &&
       scheduleId === "checkin-evening" &&

@@ -5,8 +5,12 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { useRouter } from "@tanstack/react-router";
 import { MessageSquareIcon, PlusIcon, BotIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 
-import { SidebarHeaderIconButton } from "../components/sidebar/SidebarThreadHeader";
+import { useMessages } from "gt-react";
+import { useState, type ComponentProps, type ReactNode } from "react";
+
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { SidebarMenuButton } from "../components/ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
 import { openKinPeoplePicker } from "./KinPeopleChat";
@@ -15,6 +19,7 @@ import { kinLeadFormAtom, type KinLeadFormTarget } from "./kinLeadForm";
 import { openKinSettings } from "./kinSettingsAddress";
 import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { kinHostTarget, useKinHost } from "./useKinHost";
+import { kinNewChatLabel } from "./kinNewChatLabel";
 
 /** Where a new lead would go: the Kin host and the viewer's organization there. */
 export function kinNewLeadTarget(host: KinHost): KinLeadFormTarget | null {
@@ -27,6 +32,41 @@ export const noKinLeadPermissionAtom = Atom.make(false).pipe(Atom.withLabel("kin
 
 export const openKinLeadForm = (target: KinLeadFormTarget) =>
   appAtomRegistry.set(kinLeadFormAtom, target);
+
+/** As the sidebar's icon buttons, with its tooltip off while the menu it opens is up. */
+function NewChatTrigger({
+  label,
+  tooltipOff,
+  children,
+  ...rest
+}: {
+  readonly label: string;
+  readonly tooltipOff: boolean;
+  readonly children?: ReactNode;
+} & Omit<ComponentProps<typeof SidebarMenuButton>, "children" | "aria-label">) {
+  return (
+    <SharedTooltipTrigger
+      // Over an open menu it would cover the first item and take its tap.
+      disabled={tooltipOff}
+      label={label}
+      render={
+        <SidebarMenuButton
+          size="icon"
+          type="button"
+          aria-label={label}
+          {...rest}
+          className="relative size-7 shrink-0"
+        />
+      }
+    >
+      {children}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+      />
+    </SharedTooltipTrigger>
+  );
+}
 
 /** The list's "+": a chat with a teammate for everyone; a group, an agent or a teammate by grant. */
 export function KinNewLeadButton() {
@@ -41,9 +81,18 @@ function PermittedNewLeadButton(props: { readonly target: KinLeadFormTarget }) {
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const m = useMessages();
+  const label = m(
+    kinNewChatLabel({
+      group: canAddGroup,
+      agent: canAddLead,
+      teammate: canAddTeammate,
+    }),
+  );
   return (
-    <Menu>
-      <MenuTrigger render={<SidebarHeaderIconButton label="New chat, group, agent or teammate" />}>
+    <Menu open={open} onOpenChange={setOpen}>
+      <MenuTrigger render={<NewChatTrigger label={label} tooltipOff={open} />}>
         <PlusIcon />
       </MenuTrigger>
       <MenuPopup align="end">

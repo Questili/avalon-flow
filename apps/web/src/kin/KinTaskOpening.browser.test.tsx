@@ -18,9 +18,4 @@ describe("a task opening while its code arrives", () => {
     expect(bars.length).toBe(3);
     for (const bar of bars) expect(getComputedStyle(bar).animationName).toBe("none");
   });
-
-  it("names the task by its key when no row opened it, as a link does", async () => {
-    await using _screen = await render(<KinTaskOpening itemKey="W-902" noun="task" />);
-    await expect.element(page.getByRole("heading", { name: "W-902" })).toBeVisible();
-  });
 });

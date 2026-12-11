@@ -32,7 +32,6 @@
   "apps/server/src/kin/lead/WakeupRunner.ts": 4,
   "apps/server/src/kin/lead/runSilence.ts": 2,
   "apps/server/src/kin/memory/Memory.ts": 1,
-  "apps/server/src/kin/memory/MemoryPullRequests.test.ts": 1,
   "apps/server/src/kin/memory/MemoryWriter.ts": 1,
   "apps/server/src/kin/persistence/KinRetention.ts": 1,
   "apps/server/src/kin/push/KinPushSender.ts": 1,

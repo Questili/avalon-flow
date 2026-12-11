@@ -61,7 +61,7 @@ import { KinTasksKeysSection } from "./KinTasksKeys";
 import { KinTimeZoneCombobox } from "./KinTimeZoneCombobox";
 import { useKinOwnerLevelKnown } from "./useKinOwnerLevel";
 import { KIN_DIALOG_PARTS, KIN_SHEET_PARTS } from "./kinOverlayParts";
-import { KinMyDevices } from "./KinDevices";
+import { KinMyBlockedDevices, KinMyDevices } from "./KinDevices";
 import { KinPersonTasks } from "./KinPersonTasks";
 import { KIN_PLACE_PATH } from "./kinPlaces";
 import { kinClient } from "./kinClient";
@@ -383,6 +383,9 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
       {/* The owner's own devices are T3 Code pairings, managed in its settings. */}
       {mine && !holding.isOwner ? (
         <KinMyDevices environmentId={environmentId} orgId={orgId} personId={personId} />
+      ) : null}
+      {mine && holding.isOwner ? (
+        <KinMyBlockedDevices environmentId={environmentId} orgId={orgId} personId={personId} />
       ) : null}
       {mine || ownerLevel === true ? (
         <KinTasksKeysSection

@@ -1,4 +1,5 @@
 import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
+import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_RULES_COPY } from "@t3tools/client-runtime/kin/kinRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 
@@ -37,9 +38,10 @@ import {
 } from "./connections/KinOwnConnections";
 import { KinGitHubConnectScreen } from "./connections/KinGitHubConnect";
 import { KinSocialConnectScreen, KinSocialLinkScreen } from "./connections/KinSocialConnect";
-import { KinDocFileScreen } from "./KinDocFileScreen";
 import { KinFileMoveScreen, KinFileNameScreen } from "./KinFileSheets";
 import { KinFilesScreen } from "./KinFilesScreen";
+import { KinFileScreen } from "./KinFileScreen";
+import { KinListsScreen } from "./KinListsScreen";
 import { KinDocScreen } from "./KinDocScreen";
 import { KinDocChangesScreen, KinDocHistoryScreen, KinSearchScreen } from "./KinDocVersionScreens";
 import { KinGroupFormScreen } from "./KinGroupFormScreen";
@@ -138,6 +140,11 @@ export const KIN_SCREENS = {
     screen: KinWorkItemScreen,
     linking: "kin/:environmentId/:orgId/work/:task",
     options: pageRoute({ title: "Task" }),
+  }),
+  KinLists: createNativeStackScreen({
+    screen: KinListsScreen,
+    linking: "kin/:environmentId/:orgId/lists",
+    options: pageRoute({ title: KIN_LISTS.title }),
   }),
   KinList: createNativeStackScreen({
     screen: KinListScreen,
@@ -360,15 +367,18 @@ export const KIN_SCREENS = {
     linking: "kin/:environmentId/:orgId/docs/:doc/changes",
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
-  KinDocFile: createNativeStackScreen({
-    screen: KinDocFileScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
   // One folder per page, so Back walks up the tree.
   KinFiles: createNativeStackScreen({
     screen: KinFilesScreen,
-    linking: "kin/:environmentId/:orgId/files",
+    // Docs became Files: its old address opens Files, and `?doc=` the doc.
+    linking: { path: "kin/:environmentId/:orgId/files", alias: ["kin/:environmentId/:orgId/docs"] },
     options: pageRoute({ title: "Files" }),
+  }),
+  // A plain file, opened over its folder, so Back returns to it as it was left.
+  KinFile: createNativeStackScreen({
+    screen: KinFileScreen,
+    linking: "kin/:environmentId/:orgId/files/:file",
+    options: pageRoute(),
   }),
   KinScheduled: createNativeStackScreen({
     screen: KinScheduledScreen,

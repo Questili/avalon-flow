@@ -17,21 +17,37 @@ type Enqueued =
   | { readonly _tag: "full" | "too_long" };
 
 /**
- * Hands what a chat's box held at Send (`sent`) to the outbox. The box keeps its words and files
- * until the outbox has the message on disk or a delivery took it; then only what was sent leaves
- * it, and what came in meanwhile stays. A box that changed any other way is left as it is.
+ * Hands what the box held at Send to the outbox. With files the box keeps them until the outbox
+ * has the message, then loses only what was sent; `emptied` (words alone, gone at the tap) leaves
+ * the box as it is now. An outbox that can't be read refuses, so the words can go back.
  */
 export async function sendKinDraft(
   draftKey: string,
   sent: ComposerDraft,
   enqueue: () => Promise<Enqueued>,
   discard: (clientMessageId: string) => Promise<string | null>,
+  emptied = false,
+): Promise<"sent" | "refused" | "notSaved"> {
+  try {
+    return await handOver(draftKey, sent, enqueue, discard, emptied);
+  } catch {
+    return "refused";
+  }
+}
+
+async function handOver(
+  draftKey: string,
+  sent: ComposerDraft,
+  enqueue: () => Promise<Enqueued>,
+  discard: (clientMessageId: string) => Promise<string | null>,
+  emptied: boolean,
 ): Promise<"sent" | "refused" | "notSaved"> {
   const queued = await enqueue();
   if (queued._tag !== "queued") return "refused";
   // Unsaved, a restart would lose it, so it is withdrawn and stays here; one a delivery already
   // took can't be, so it is sent as any other.
   if (!queued.saved && (await discard(queued.entry.clientMessageId)) !== null) return "notSaved";
+  if (emptied) return "sent";
   const now = getComposerDraftSnapshot(draftKey);
   const ids = sent.attachments.map((attachment) => attachment.id);
   if (!now.text.startsWith(sent.text) || ids.some((id, at) => now.attachments[at]?.id !== id))

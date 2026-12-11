@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -108,6 +109,7 @@ const standIn = (name: string) =>
       scripts: loose,
       title: loose,
       workspaceRoot: loose,
+      trackedFolders: loose,
       profileId: loose,
       environmentId: loose,
       name: loose,
@@ -339,6 +341,8 @@ const harness = Effect.fn("test.harness")(function* (endpoint: "lead" | "worker"
         subscribeForViewer: Option.none(),
         taskCardUpdater: Layer.empty,
       }),
+      // Where a folder lies is undecidable without paths, which refuses every project folder.
+      Effect.provide(Path.layer),
       Effect.map(answer),
       Effect.catch((error) => Effect.succeed(`refused ${JSON.stringify(error)}`)),
     );
@@ -509,17 +513,46 @@ it.effect.each([
         }),
         "ran",
       );
+      // A project's folder in Avalon Flow's own space or the person's sign-ins is never its own.
+      assert.include(
+        yield* call(caller, "t3_project_create", {
+          title: "Invented",
+          workspaceRoot: "~/.ssh/invented",
+        }),
+        OUTSIDE_WORK_REFUSAL.host_space,
+      );
+      // Nor one whose tracked folder is, or whose folder holds that space (`~`, `/`).
+      for (const args of [
+        { workspaceRoot: "/work/invented", trackedFolders: [{ path: "~/.t3", name: "t3" }] },
+        { workspaceRoot: "/work/invented", trackedFolders: [{ name: "unnamed" }] },
+        { workspaceRoot: "/work/invented", trackedFolders: "~/.t3" },
+        { workspaceRoot: "~" },
+        { workspaceRoot: "/" },
+      ])
+        assert.include(
+          yield* call(caller, "t3_project_create", { title: "Invented", ...args }),
+          OUTSIDE_WORK_REFUSAL.host_space,
+          JSON.stringify(args),
+        );
+      assert.include(
+        yield* call(caller, "t3_project_create", {
+          title: "Invented",
+          workspaceRoot: "/work/invented",
+          trackedFolders: [{ path: "~/code/shop", name: "shop" }],
+        }),
+        "ran",
+      );
       // Every other move or configuration tool is never this caller's at all.
       for (const tool of [...MOVES_WORK, ...CHANGES_CONFIG].filter((name) => !leadTools.has(name)))
         assert.include(yield* call(caller, tool, {}), "refused", tool);
-      assert.deepStrictEqual(ran, ["t3_project_create:own"]);
+      assert.deepStrictEqual(ran, ["t3_project_create:own", "t3_project_create:own"]);
       const listed = new Set<unknown>([...LEAD_MOVES, ...LEAD_CONFIG, "t3_project_create"]);
       const recorded = (yield* hits()).filter((hit) => listed.has(hit.attempted));
-      assert.lengthOf(recorded, LEAD_MOVES.length * 2 + LEAD_CONFIG.length + 1);
+      assert.lengthOf(recorded, LEAD_MOVES.length * 2 + LEAD_CONFIG.length + 7);
       for (const hit of recorded) {
         assert.strictEqual(hit.agent_id, leadA);
         assert.strictEqual(hit.person_id, owner);
-        assert.include(["move", "config"], hit.detail);
+        assert.include(["move", "config", "host_space"], hit.detail);
       }
     }).pipe(Effect.provide(authorityLayer)),
 );

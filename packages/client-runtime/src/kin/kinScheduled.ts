@@ -117,15 +117,25 @@ export const kinScheduledSaidShown = (said: KinScheduledSaid | null, item: KinSc
 export const kinScheduledRefusal = (cause: unknown, resolve: M = mFallback) =>
   kinFailure(cause, resolve(KIN_SCHEDULED.changeFailed)).text;
 
-/** "3 of 20 agent runs used today, resets in 9 h": relative, so no clock needs naming. */
+/**
+ * "3 of 20 agent runs used today, resets in 9 h": relative, so no clock needs naming. Null where
+ * the host enforces no ceiling, since nothing waits for it.
+ */
 export const kinScheduledAllowance = (
-  allowance: { readonly usedToday: number; readonly cap: number; readonly resetsAt: string },
+  allowance: {
+    readonly usedToday: number;
+    readonly cap: number;
+    readonly resetsAt: string;
+    readonly limited?: boolean | undefined;
+  },
   now: number,
   resolve: M = mFallback,
 ) =>
-  resolve(
-    msg`${{ used: scheduledAllowance(allowance) }}, resets ${{ when: scheduledRelativeTime(allowance.resetsAt, now) }}`,
-  );
+  allowance.limited === false
+    ? null
+    : resolve(
+        msg`${{ used: scheduledAllowance(allowance) }}, resets ${{ when: scheduledRelativeTime(allowance.resetsAt, now) }}`,
+      );
 
 /** The edit form's note on whose clock its time is. */
 export const kinScheduledZoneNote = (zone: string, resolve: M = mFallback, locale?: string) =>

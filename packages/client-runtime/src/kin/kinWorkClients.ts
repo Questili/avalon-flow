@@ -109,7 +109,7 @@ export const KIN_PROJECT_PEOPLE = {
  */
 export function kinProjectPeopleChoices(input: {
   readonly people: ReadonlyArray<KinPerson> | null;
-  readonly names: Pick<KinWorkNames, "agents" | "retired">;
+  readonly names: Pick<KinWorkNames, "agents" | "retired" | "apart">;
   /** The project's People rows; someone listed only for a task they hold isn't on it. */
   readonly on: ReadonlyArray<{ readonly who: KinWorkPrincipal; readonly onIt: boolean }>;
 }): ReadonlyArray<{
@@ -131,6 +131,10 @@ export function kinProjectPeopleChoices(input: {
   return [...people, ...agents]
     .map((one) => ({ ...one, key: kinWorkPrincipalKey(one.who), agent: one.who._tag === "agent" }))
     .filter((one) => !taken.has(one.key))
+    .filter(
+      ({ who }) =>
+        input.names.apart?.has(who._tag === "person" ? who.personId : who.agentId) !== true,
+    )
     .sort((a, b) => Number(a.agent) - Number(b.agent) || a.name.localeCompare(b.name));
 }
 
@@ -1256,7 +1260,7 @@ export const KIN_CLIENT_PAGE = {
   email: "Email",
   deals: "Deals",
   invoices: "Invoices and quotes",
-  files: "Docs",
+  files: "Files",
   lastContact: "Last contact",
   detailsAndHistory: "Details and history",
   contactsSummary: (names: ReadonlyArray<string>, total: number) => {

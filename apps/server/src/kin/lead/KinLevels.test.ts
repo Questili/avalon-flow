@@ -125,8 +125,8 @@ it.effect(
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = 'teammate'`;
       assert.strictEqual(yield* level(teammateDm), "L0");
       yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = 'teammate'`;
-      // A group the lead's owner owns, with the lead in it, works at L2 too; one someone else
-      // owns, or one the lead has left, keeps the lead's own level.
+      // A group the lead's owner owns, with the lead in it, works at L2 too; one a teammate runs
+      // works at a teammate's L1; one the lead has left keeps the lead's own level.
       for (const [chat, owner] of [
         ["group-owner", "owner-org"],
         ["group-teammate", "teammate"],
@@ -142,12 +142,34 @@ it.effect(
       }
       const ownerGroup = KinChatId.make("group-owner");
       assert.strictEqual(yield* level(ownerGroup), "L2");
-      assert.strictEqual(yield* level(KinChatId.make("group-teammate")), "L0");
+      const teammateGroup = KinChatId.make("group-teammate");
+      assert.strictEqual(yield* level(teammateGroup), "L1");
       assert.strictEqual(yield* level(KinChatId.make("group-left")), "L0");
+      // A teammate restricted from the lead doesn't place it in their group either.
+      yield* sql`INSERT INTO kin_reach_limits (limit_id, org_id, one_kind, one_id, other_kind,
+          other_id, set_by_person_id, set_at)
+        VALUES ('limit-group', ${orgId}, 'agent', ${lead.agentId}, 'person', 'teammate', 'owner-org', 0)`;
+      assert.strictEqual(yield* level(teammateGroup), "L0");
+      yield* sql`DELETE FROM kin_reach_limits WHERE limit_id = 'limit-group'`;
+      assert.strictEqual(yield* level(teammateGroup), "L1");
+      // The owner can still quiet it there.
+      yield* KinLevels.lower({ ...lead, chatId: teammateGroup, level: "L0" });
+      assert.strictEqual(yield* level(teammateGroup), "L0");
+      yield* sql`DELETE FROM kin_chat_levels WHERE chat_id = 'group-teammate'`;
       // The owner who once owned a group no longer places the lead there after leaving it.
       yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'group-owner-owner'`;
       assert.strictEqual(yield* level(ownerGroup), "L0");
       yield* sql`UPDATE kin_chat_members SET left_at = NULL WHERE member_id = 'group-owner-owner'`;
+      // A teammate's group stays one a teammate placed it in, even once a co-owner runs it.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('co', ${orgId}, 'co', 'Co', ${at}, 'co_owner')`;
+      yield* sql`UPDATE kin_chats SET made_by_teammate_id = 'teammate' WHERE chat_id = 'group-teammate'`;
+      yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE member_id = 'group-teammate-owner'`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('group-teammate-co', ${orgId}, 'group-teammate', 'person', 'co', 'owner', ${at})`;
+      assert.notStrictEqual(yield* level(teammateGroup), "L2");
+      yield* sql`DELETE FROM kin_chat_members WHERE member_id = 'group-teammate-co'`;
+      yield* sql`UPDATE kin_chat_members SET role = 'owner' WHERE member_id = 'group-teammate-owner'`;
       // Another org's lead can't borrow this DM.
       assert.strictEqual(
         yield* KinLevels.effectiveLevel({
@@ -168,6 +190,13 @@ it.effect(
       assert.strictEqual(yield* KinLevels.wakeupLevel(wakeup), "L0");
       yield* sql`UPDATE kin_events SET json = ${JSON.stringify({ chatId: ownerGroup })} WHERE event_id = 'event'`;
       assert.strictEqual(yield* KinLevels.wakeupLevel(wakeup), "L2");
+      // A teammate's own check-in batched into the same turn caps it where they asked.
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+      VALUES ('teammate-pulse', ${orgId}, ${lead.agentId}, 'pulse', 'P2', ${JSON.stringify({
+        origin: { agentId: lead.agentId, chatId: teammateDm, personId: "teammate" },
+      })}, 0, 0, 'claimed', 'wakeup')`;
+      assert.strictEqual(yield* KinLevels.wakeupLevel(wakeup), "L1");
+      yield* sql`DELETE FROM kin_events WHERE event_id = 'teammate-pulse'`;
 
       assert.deepStrictEqual(yield* KinLevels.lower({ ...lead, chatId: dm, level: "L1" }), {
         from: "L2",

@@ -38,6 +38,7 @@ import { KinDateRowLine, useKinOpenList } from "./KinWorkMoney";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinFoldSection, KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinChart } from "./widgets/KinChart";
+import { kinOwnerLevelAtom } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import {
   kinListsOf,
@@ -338,7 +339,10 @@ function SetupPage(props: KinWorkTarget) {
   const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
   const agent = useKinAskAgent(props, "money");
-  const cash = useKinCash(props, true).state;
+  // Statements and bank alerts are the owner level's: decided before the first draw, so a
+  // teammate never sees them flash in, nor a Set-up heading with nothing under it.
+  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const cash = useKinCash(props, ownerLevel).state;
   const rates = useKinRates(props);
   const ratesAllowed = useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId));
   const profile = useKinCompanyProfile(props, ratesAllowed).state;
@@ -441,15 +445,17 @@ function SetupPage(props: KinWorkTarget) {
                 })}
               </KinFoldSection>
             </View>
-            <Text
-              textRole="title"
-              accessibilityRole="header"
-              className="px-2 pt-2 font-t3-bold text-foreground"
-            >
-              {KIN_MONEY_HOME.setupGroup}
-            </Text>
+            {ownerLevel || ratesAllowed ? (
+              <Text
+                textRole="title"
+                accessibilityRole="header"
+                className="px-2 pt-2 font-t3-bold text-foreground"
+              >
+                {KIN_MONEY_HOME.setupGroup}
+              </Text>
+            ) : null}
             <KinBankSendersSection {...props} />
-            {cash._tag === "refused" ? null : (
+            {!ownerLevel || cash._tag === "refused" ? null : (
               <ListSection title={KIN_MONEY_HOME.statements}>
                 {agent === null ? (
                   <Plain>{cashView?.bank ?? KIN_MONEY.noBank}</Plain>

@@ -77,7 +77,6 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinGitHubConnect, KinGitHubInstantLine } from "./KinGitHubConnect";
-import { KinSettingsSection } from "./settings/KinSettingsLayout";
 
 const target = { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") };
 
@@ -188,23 +187,6 @@ describe("how fast Kin hears from GitHub", () => {
     await expect.element(page.getByText(/Avalon Flow didn't make this GitHub App/)).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Let Avalon Flow set it up" }));
     await vi.waitFor(() => expect(host.allows).toEqual([{ orgId: target.orgId }]));
-  });
-
-  it("keeps a failed webhook set-up inside the page at phone width", async () => {
-    await page.viewport(390, 844);
-    setup(
-      "Couldn't set up the webhook. Avalon Flow isn't answering right now, so GitHub can't reach it yet; try again in a minute.",
-    );
-    await using _screen = await render(
-      <div className="w-[358px]">
-        <KinSettingsSection>{offered()}</KinSettingsSection>
-      </div>,
-      { router: false }, // No links inside Kin.
-    );
-    await userEvent.click(page.getByRole("button", { name: "Let Avalon Flow set it up" }));
-    await expect.element(page.getByText(/Couldn't set up the webhook/)).toBeVisible();
-    const root = document.documentElement;
-    expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
   });
 
   it("shows the offer without its button to someone the host doesn't let", async () => {

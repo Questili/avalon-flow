@@ -2,7 +2,13 @@ import { KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { aborted, CHAT_ANSWER_TAGS, effectiveAudience, peopleBehind } from "../lead/Audience.ts";
+import {
+  aborted,
+  CHAT_ANSWER_TAGS,
+  effectiveAudience,
+  peopleBehind,
+  turnAskerIsOwnerLevel,
+} from "../lead/Audience.ts";
 import { outsideReview } from "../lead/outsideReview.ts";
 import { outsideTriage } from "../lead/outsideTriage.ts";
 import { directKey } from "../lead/LeadAccess.ts";
@@ -76,6 +82,27 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
   const rows: ReadonlyArray<ConnectionRow> = [...own, ...companyRows];
   // `alone`: the turn is one person's, mailbox or not; `person`: theirs is connected.
   return { company, person: own.length === 0 ? null : person, alone: person, rows };
+});
+
+/** Names no connection, so a teammate reading the chat learns none's name. */
+export const CLOSED_TO_TEAMMATES_UNNAMED =
+  "Connected services are closed to teammates here, so none is used in chats teammates can read. Ask in your own chat.";
+
+/**
+ * Why an owner-level asker's turn others read reaches no connection, when that is because the
+ * company's only one is closed to teammates (`turnMailboxes` drops it), without its name. A named
+ * one is answered as a name that matches nothing: a guess there confirms no connection exists.
+ */
+export const closedToTeammates = Effect.fn("KinConnections.closedToTeammates")(function* (
+  turn: Turn,
+) {
+  if ((yield* effectiveAudience(turn)) === "owner_only" || !(yield* turnAskerIsOwnerLevel(turn)))
+    return undefined;
+  const live = yield* liveConnections(turn.orgId);
+  const closed = (row: ConnectionRow | undefined) =>
+    row !== undefined && row.kind === "remote" && !connectionAllowsTeammates(row) ? row : undefined;
+  if (live.length !== 1 || (yield* turnMailboxes(turn)).rows.length > 0) return undefined;
+  return closed(live[0]) === undefined ? undefined : CLOSED_TO_TEAMMATES_UNNAMED;
 });
 
 /** Whether `chatId` is `personId`'s own direct chat with `agentId`: where their mail card may go. */

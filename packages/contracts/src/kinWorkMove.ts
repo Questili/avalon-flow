@@ -118,12 +118,15 @@ export function kinWorkMoveOrder(a: KinWorkMoveOrdered, b: KinWorkMoveOrdered): 
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 }
 
-/** Where a `byMove` row is drawn, in Tasks' order: its `under` when it has one, else its group. */
+/**
+ * Where a `byMove` row is drawn, in Tasks' order: its `under` when it has one, else its group.
+ * Dated work comes before No date, so hundreds of undated tasks never push a deadline to a later page.
+ */
 export type KinWorkMovePlace = KinWorkMoveGroup | KinWorkMoveUnder;
 export const KIN_WORK_MOVE_PLACES: ReadonlyArray<KinWorkMovePlace> = [
   "needsYou",
-  "noDate",
   "waiting",
   "comingUp",
+  "noDate",
   "rest",
 ];

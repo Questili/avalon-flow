@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinHostAt } from "./useKinHost";
 import { KIN_DATES } from "@t3tools/client-runtime/kin/kinDates";
-import { kinDocState, type KinDocsUnder } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinDocState } from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
@@ -44,6 +44,7 @@ import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import {
   KinOrgId,
   type EnvironmentId,
+  type KinFileId,
   type KinPersonId,
   type KinRecordKey,
 } from "@t3tools/contracts";
@@ -83,7 +84,7 @@ import {
   type KinSectionId,
 } from "@t3tools/client-runtime/kin/kinShell";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
-import { KIN_DEALS, kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
+import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import {
   KIN_WORK_FORM_COPY,
@@ -96,8 +97,12 @@ import { kinClient, retryKinAccess } from "./kinClient";
 import { openKinDoc } from "./KinFilePreview";
 import {
   KIN_PLACE_PATH,
+  kinFilesKept,
+  kinPlaceNamed,
+  KIN_PROSPECTS_SPACE,
+  KIN_SPACE_DEAL_PAGE,
+  KIN_SPACE_PATH,
   kinRecordOf,
-  kinSearchDialogPlace,
   kinSearchOf,
   kinTaskAddress,
   type KinInvalidLink,
@@ -106,7 +111,8 @@ import {
   type KinRecordWhere,
 } from "./kinPlaces";
 import { openKinMemoryInstead } from "./kinSettingsAddress";
-import { kinListsOf, useKinAskAgent, useKinLists } from "./useKinMoney";
+import { kinListsOf, useKinLists } from "./useKinMoney";
+import { useGT } from "gt-react";
 import { useKinDestinations } from "./useKinPlaces";
 import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinLoadingLine } from "./KinPageLine";
@@ -117,7 +123,8 @@ import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "./space/surfaces";
 import { KinTaskOpening } from "./KinTaskOpening";
 import {
   KinDocPage,
-  KinDocsList,
+  KinFilesPage,
+  KinFileViewer,
   KinSubscriptionsPage,
   KinBillsPage,
   KinSearchDialog,
@@ -125,8 +132,6 @@ import {
   KinWorkClientsList,
   KinWorkProjectsTab,
   KinDealNewDialog,
-  KinDealsTab,
-  KinDealPage,
   KinImportView,
   KinWorkDates,
   KinClientDialog,
@@ -218,8 +223,7 @@ function useKinUnavailableLink(
       ? NO_CLIENT
       : kinClient.workClient({ environmentId, input: { orgId, key: clientKey } }),
   );
-  const taskKey =
-    input.ready && input.openKey !== null && !kinIsDealKey(input.openKey) ? input.openKey : null;
+  const taskKey = input.ready && input.openKey !== null ? input.openKey : null;
   const taskResult = useAtomValue(
     taskKey === null
       ? NO_ITEM
@@ -243,13 +247,11 @@ function useKinUnavailableLink(
 /** Places drawn in the space kit's look: its canvas, raised groups and quiet people. */
 const SPACED_PLACES: ReadonlySet<KinPlace> = new Set<KinPlace>(["tasks", "money", "clients"]);
 
-/** The layout over Tasks, Money, Clients and Docs: one view, so moving between them keeps it. */
+/** The layout over Tasks, Money, Clients and Files: one view, so moving between them keeps it. */
 export function KinPlacesRoute() {
   const { environmentId, orgId } = useParams({ from: PLACES_ROUTE });
   const search = useSearch({ from: PLACES_ROUTE });
-  const child = useChildMatches()[0]?.routeId.split("/").at(-1);
-  const place: KinPlace =
-    child === "money" || child === "clients" || child === "docs" ? child : "tasks";
+  const place = kinPlaceNamed(useChildMatches()[0]?.routeId.split("/").at(-1));
   const navigate = useNavigate();
   const router = useRouter();
   const location = useLocation();
@@ -257,7 +259,8 @@ export function KinPlacesRoute() {
   const params = { environmentId, orgId };
   // The Clients place's tab stays in the address while records and dialogs open over it.
   const tab: KinClientsTab = (place === "clients" ? search.tab : undefined) ?? "clients";
-  const kept = tab === "clients" ? {} : { tab };
+  // Files keeps its folder under what opens over it, as Clients keeps its tab.
+  const kept = place === "files" ? kinFilesKept(place, search) : tab === "clients" ? {} : { tab };
   // Pushes count only over the list, and task pushes only over what has no task open, so going
   // back that many always lands there; an address reached any other way closes by navigating.
   const depth = location.state.kinDepth ?? 0;
@@ -315,7 +318,7 @@ export function KinPlacesRoute() {
         new URL(
           router.history.createHref(
             router.buildLocation({
-              to: KIN_PLACE_PATH.docs,
+              to: KIN_PLACE_PATH.files,
               params,
               search: { doc: key, ...(section === null ? {} : { section }) },
             }).href,
@@ -323,8 +326,15 @@ export function KinPlacesRoute() {
           window.location.href,
         ).toString()
       }
-      onLeave={(to) =>
-        void navigate({ ...to, params, replace: search.open !== undefined, state: { kinDepth: 0 } })
+      folder={search.folder ?? null}
+      trash={search.view === "trash"}
+      onFolder={(folder) =>
+        void navigate({
+          to: KIN_PLACE_PATH.files,
+          params,
+          search: folder === "trash" ? { view: "trash" } : folder === null ? {} : { folder },
+          state: { kinDepth: 0 },
+        })
       }
       dialog={search.open ?? null}
       person={search.person ?? null}
@@ -372,6 +382,17 @@ export function KinPlacesRoute() {
       openKey={search.task ?? null}
       onOpenKey={(key, stack) => {
         const overDialog = search.open !== undefined;
+        // A deal opens on its page in Prospects; closing it there is Back, to here.
+        if (key !== null && kinIsDealKey(key)) {
+          void navigate({
+            to: KIN_SPACE_PATH,
+            params: { ...params, space: KIN_PROSPECTS_SPACE },
+            search: { page: KIN_SPACE_DEAL_PAGE, open: key },
+            replace: overDialog,
+            state: { kinDialogPushed: !overDialog },
+          });
+          return;
+        }
         const open = search.task !== undefined;
         // Closing a task this page opened is the browser's Back, so Back never lands on it again.
         if (key === null && open && tasks > 0 && !overDialog) {
@@ -424,14 +445,20 @@ export function KinPlaceView({
   dialog,
   onDialog,
   docLink,
-  onLeave,
   tab: askedTab,
   onTab,
   person = null,
   invalidLink = null,
+  folder = null,
+  trash = false,
+  onFolder = () => {},
   ...props
 }: KinWorkTarget & {
   readonly place: KinPlace;
+  /** Files' open folder, or Trash, under whatever doc or file is open over it. */
+  readonly folder?: KinFileId | null;
+  readonly trash?: boolean;
+  readonly onFolder?: (folder: KinFileId | "trash" | null) => void;
   /** A person's page opened Tasks for what they hold. */
   readonly person?: KinPersonId | null;
   /** A link param whose value wasn't a valid key (`validateKinPlaceSearch`). */
@@ -450,8 +477,6 @@ export function KinPlaceView({
   readonly onDialog: (dialog: KinPlaceDialog | null) => void;
   /** The address of a doc, or one section of it, for Copy link. */
   readonly docLink: (doc: KinRecordKey, section: string | null) => string;
-  /** A search hit that lives in another place or tab opens there, in the dialog's stead. */
-  readonly onLeave: (to: NonNullable<ReturnType<typeof kinSearchDialogPlace>>) => void;
 }) {
   const { environmentId } = props;
   const router = useRouter();
@@ -470,7 +495,8 @@ export function KinPlaceView({
   const shell = useKinShell(environmentId);
   const named = (text: string) => kinSectionNamed(shell, text);
   const seesDeals = canAddClient && dealsOn;
-  const tab = kinClientsTabShown(askedTab, seesDeals);
+  // Deals have no tab here: they live in Prospects, where their old address forwards.
+  const tab = kinClientsTabShown(askedTab, false);
   const ownerLevel = useKinOwnerLevel(environmentId);
   const prospects = useKinProspectsShown(props);
   const prospectsElsewhere = useKinProspectsHome(props);
@@ -486,11 +512,10 @@ export function KinPlaceView({
   const directory = useKinWorkDirectory(props, ready);
   const choices = useKinWorkChoices(props, ready && hostClients);
   const changes = useKinWorkChanges(props);
-  // Each place hands over to its own agent: Money to the books, the rest to the Chief of staff.
-  const agent = useKinAskAgent(props, place);
+  const gt = useGT();
   // A linked list's own page reads the same lists; its section notice goes by the definition.
   const lists = useKinLists(props, {
-    enabled: ready && (place === "docs" || (askedRecord !== null && "list" in askedRecord)),
+    enabled: ready && askedRecord !== null && "list" in askedRecord,
     archived: true,
   });
   const moneyLists = useKinLists(props, { enabled: ready && place === "money", money: true });
@@ -507,12 +532,6 @@ export function KinPlaceView({
       ? KIN_WORK_DEFAULT_FILTER
       : { ...KIN_WORK_DEFAULT_FILTER, owner: { _tag: "person", personId: person } },
   );
-  // Where Docs starts when a client's or project's page opened it: narrowed to that one.
-  const [docsStart, setDocsStart] = useState<KinDocsUnder | null>(null);
-  const seeAllDocs = (under: KinDocsUnder) => {
-    setDocsStart(under);
-    onGo("docs", null, false);
-  };
   // Where Projects starts when a client's page opened it: narrowed to that client.
   const [projectsStart, setProjectsStart] = useState<KinWorkRef | null>(null);
   // Where a list starts when a figure or a client opened it: narrowed to what is behind it.
@@ -528,10 +547,11 @@ export function KinPlaceView({
     party: (key: KinRecordKey) => onGo(place, { party: key }, stack),
     project: (key: KinRecordKey) => onGo(place, { project: key }, stack),
     // A doc made into a file (an invoice's PDF) opens over the page; a doc of words opens as one.
+    // In Files every doc opens beside the folder, its file shown in place.
     doc: (doc: KinRecordKey, section?: string) =>
-      section === undefined
+      section === undefined && place !== "files"
         ? void openKinDoc(props, doc, () => onGo(place, { doc }, stack))
-        : onGo(place, { doc, section }, stack),
+        : onGo(place, section === undefined ? { doc } : { doc, section }, stack),
     task: (key: KinRecordKey | null) => onOpenKey(key, stack),
   });
   const fromList = opens(false);
@@ -552,14 +572,10 @@ export function KinPlaceView({
   const record = unavailable?.hides === "record" ? null : askedRecord;
   const openKey = unavailable?.hides === "task" ? null : askedOpenKey;
   // A task opens in the record pane, or as the page on a narrow window; a list entry opens over
-  // the place. Until it loads, Money and Docs, where entries live, guess an entry.
+  // the place. Until it loads, Money, where entries live, guesses an entry.
   const opened = useKinOpenedKind(props, ready ? openKey : null);
   const taskPage =
-    openKey !== null &&
-    ready &&
-    (kinIsDealKey(openKey) ||
-      opened === "task" ||
-      (opened === "unknown" && place !== "money" && place !== "docs"));
+    openKey !== null && ready && (opened === "task" || (opened === "unknown" && place !== "money"));
   const shownTask = useRef<{ readonly key: KinRecordKey; readonly under: string } | null>(null);
   const under = JSON.stringify(record);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus lives in the DOM: a closed task hands it back to its row
@@ -620,7 +636,7 @@ export function KinPlaceView({
         kinClientsQuery(
           props.orgId,
           { ...(chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
-          { prospectsElsewhere },
+          { prospectsElsewhere: prospectsElsewhere === true },
         ),
       ),
     );
@@ -682,11 +698,11 @@ export function KinPlaceView({
           aria-label={title}
           value={[tab]}
           onValueChange={(value) => {
-            const next = kinClientsTabs(seesDeals).find((held) => held.id === value[0]);
+            const next = kinClientsTabs(false).find((held) => held.id === value[0]);
             if (next !== undefined) onTab(next.id);
           }}
         >
-          {kinClientsTabs(seesDeals).map((held) => (
+          {kinClientsTabs(false).map((held) => (
             <Toggle key={held.id} value={held.id}>
               {named(held.label)}
             </Toggle>
@@ -723,16 +739,6 @@ export function KinPlaceView({
               <PlusIcon />
               {KIN_WORK_NEW}
             </Button>
-          ) : place === "clients" && tab === "deals" ? (
-            addDeal === null ? null : (
-              // Below phone width the Deals tab's own header carries it.
-              <span className="max-sm:hidden">
-                <Button size="sm" onClick={() => addDeal(null)}>
-                  <PlusIcon />
-                  {KIN_DEALS.newDeal}
-                </Button>
-              </span>
-            )
           ) : place === "clients" && addClient !== null && addProject !== null ? (
             <Menu>
               <MenuTrigger render={<Button size="sm" />}>
@@ -810,28 +816,26 @@ export function KinPlaceView({
           }}
         />
       );
-    if (place === "docs")
+    if (place === "files")
       return (
-        <KinDocsList
-          // Opened from a client or project, the list starts over narrowed to it.
-          key={docsStart === null ? "all" : JSON.stringify(docsStart)}
+        <KinFilesPage
           {...props}
-          {...(docsStart === null ? {} : { initialShow: { _tag: "under", under: docsStart } })}
-          directory={directory}
-          stale={state.stale}
-          onOpen={openDoc}
-          lists={lists.state._tag === "ready" ? kinListsOf(lists) : null}
-          onOpenList={(list) => openList({ list, filter: KIN_LIST_DEFAULT_FILTER })}
-          onAsk={agent === null ? null : agent.ask}
+          folderId={folder}
+          trash={trash}
+          onOpenFolder={(id) => onFolder(id)}
+          onOpenTrash={() => onFolder("trash")}
+          onOpenDoc={(doc) => onGo("files", { doc }, false)}
+          onOpenFile={(file) => onGo("files", { file }, false)}
           selected={
             record === null
               ? null
               : "doc" in record
                 ? record.doc
-                : "list" in record
-                  ? record.list
+                : "file" in record
+                  ? record.file
                   : null
           }
+          hidden={opening && !wide}
         />
       );
     if (place === "clients")
@@ -843,14 +847,6 @@ export function KinPlaceView({
               Open tasks
             </Button>
           }
-        />
-      ) : tab === "deals" ? (
-        <KinDealsTab
-          {...props}
-          directory={directory}
-          selected={openKey}
-          onOpen={setOpenKey}
-          onNew={addDeal === null ? null : () => addDeal(null)}
         />
       ) : tab === "projects" ? (
         <KinWorkProjectsTab
@@ -903,6 +899,18 @@ export function KinPlaceView({
 
   const recordView = (shown: KinRecordWhere) => {
     if (state._tag !== "ready") return null;
+    if ("file" in shown)
+      return (
+        <KinFileViewer
+          key={shown.file}
+          {...props}
+          fileId={shown.file}
+          directory={directory}
+          // The place's own header has the one Back, wide or narrow.
+          onBack={null}
+          backLabel={gt`Back to ${{ place: title }}`}
+        />
+      );
     if ("doc" in shown)
       return (
         <KinDocPage
@@ -979,7 +987,12 @@ export function KinPlaceView({
           openKey={openKey}
           onOpenKey={fromRecord.task}
           onBills={(batchId) => fromRecord.open({ bills: batchId })}
-          onGone={() => onGo("docs", null, false)}
+          onGone={() =>
+            void router.navigate({
+              to: "/kin/$environmentId/$orgId/lists",
+              params: { environmentId: props.environmentId, orgId: props.orgId },
+            })
+          }
         />
       );
     if (!hostClients) return <KinWorkNotice {...KIN_CLIENTS_OLDER_HOST} />;
@@ -998,7 +1011,6 @@ export function KinPlaceView({
           onOpenClient={fromRecord.party}
           onOpenProject={fromRecord.project}
           onOpenDoc={fromRecord.doc}
-          onSeeAllDocs={seeAllDocs}
           onSeeAllProjects={(party) => {
             setProjectsStart(party);
             onTab("projects", true);
@@ -1027,7 +1039,6 @@ export function KinPlaceView({
         onOpenClient={fromRecord.party}
         onOpenProject={fromRecord.project}
         onOpenDoc={fromRecord.doc}
-        onSeeAllDocs={seeAllDocs}
         onSeeWaiting={(project) => {
           setNarrowed(kinTasksNarrowedTo({ party: null, project }, "waiting"));
           onGo("tasks", null, false);
@@ -1047,41 +1058,23 @@ export function KinPlaceView({
     frame: "sheet" | "pane" | "page",
     go: ReturnType<typeof opens>,
     onClose: () => void,
-  ) =>
-    kinIsDealKey(key) ? (
-      <KinDealPage
-        key={key}
-        {...props}
-        dealKey={key}
-        frame={frame}
-        directory={directory}
-        onOpenTask={go.task}
-        onOpenClient={go.party}
-        onStartProject={
-          addProject === null || !ownerLevel
-            ? null
-            : (party) => setAdding({ type: "project", party })
-        }
-        onAddTask={addTask}
-        onClose={onClose}
-      />
-    ) : (
-      <KinWorkItemSheet
-        // A fresh panel per task, so one task's hand-over never shows on another.
-        key={key}
-        {...props}
-        itemKey={key}
-        frame={frame}
-        directory={directory}
-        changes={changes}
-        choices={pickers ? choices : null}
-        onOpenKey={go.task}
-        onOpenClient={go.party}
-        onOpenProject={go.project}
-        onOpenDoc={(doc) => go.doc(doc)}
-        onClose={onClose}
-      />
-    );
+  ) => (
+    <KinWorkItemSheet
+      // A fresh panel per task, so one task's hand-over never shows on another.
+      key={key}
+      {...props}
+      itemKey={key}
+      frame={frame}
+      directory={directory}
+      changes={changes}
+      choices={pickers ? choices : null}
+      onOpenKey={go.task}
+      onOpenClient={go.party}
+      onOpenProject={go.project}
+      onOpenDoc={(doc) => go.doc(doc)}
+      onClose={onClose}
+    />
+  );
   // Import a file takes the Clients place over while it is open; the host decides who may.
   const importing = dialog === "import" && place === "clients" && ownerLevel && hostClients;
 
@@ -1132,7 +1125,7 @@ export function KinPlaceView({
           <div
             className="mx-auto w-full max-w-3xl p-4"
             role="status"
-            aria-label={`Loading ${title}`}
+            aria-label={gt`Loading ${{ place: title }}`}
           >
             {SPACED_PLACES.has(place) ? <SpaceRowSkeletons /> : <KinWorkRowSkeletons />}
           </div>
@@ -1141,18 +1134,31 @@ export function KinPlaceView({
             <KinImportView
               {...props}
               directory={directory.names}
-              onOpenDeals={seesDeals ? () => onTab("deals") : null}
+              onOpenDeals={
+                seesDeals
+                  ? () =>
+                      void router.navigate({
+                        to: KIN_SPACE_PATH,
+                        params: { environmentId, orgId: props.orgId, space: KIN_PROSPECTS_SPACE },
+                      })
+                  : null
+              }
             />
           </KinLazy>
         ) : (
           <div className="flex min-h-0 flex-1">
             {/* A record under a place taken away says for itself that it isn't theirs; no list beside it. */}
-            {opening && (!wide || placeRefused || sectionOff !== null || moneyPage) ? null : (
+            {/* Files stays mounted under what opens over it, so its folder and scroll come back. */}
+            {opening &&
+            (!wide || placeRefused || sectionOff !== null || moneyPage) &&
+            !(place === "files" && !wide) ? null : (
               <div
                 className={
                   !opening
                     ? "flex min-h-0 min-w-0 flex-1 flex-col"
-                    : "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
+                    : wide
+                      ? "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
+                      : "hidden"
                 }
               >
                 <KinLazy
@@ -1188,10 +1194,7 @@ export function KinPlaceView({
                 )}
                 {taskPage && openKey !== null ? (
                   <>
-                    {/* A deal's page says it for itself. */}
-                    {kinIsDealKey(openKey) ? null : (
-                      <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
-                    )}
+                    <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
                     <KinLazy
                       fallback={
                         <KinTaskOpening
@@ -1215,9 +1218,7 @@ export function KinPlaceView({
               onClose={() => onDialog(null)}
               // Whatever a hit opens takes the dialog's place in the address.
               onOpen={(hit) => {
-                const away = kinSearchDialogPlace({ place, tab }, hit);
-                if (away !== null) onLeave(away);
-                else if (hit.kind === "docs") openDoc(hit.key, hit.section?.id);
+                if (hit.kind === "docs") openDoc(hit.key, hit.section?.id);
                 else if (hit.kind === "clients") openClient(hit.key);
                 else if (hit.kind === "projects") openProject(hit.key);
                 else if (hit.kind === "memory")

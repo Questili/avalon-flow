@@ -184,8 +184,13 @@ vi.mock("../../../state/atom-registry", () => ({
   },
 }));
 vi.mock("../../../components/ui/AppText", () => ({
-  AppText: ({ children, numberOfLines }: Props) => (
-    <span data-lines={numberOfLines as number | undefined}>{children}</span>
+  AppText: ({ children, numberOfLines, className }: Props) => (
+    <span
+      data-lines={numberOfLines as number | undefined}
+      data-class={className as string | undefined}
+    >
+      {children}
+    </span>
   ),
 }));
 vi.mock("../../../components/ui/Button", () => ({
@@ -324,7 +329,7 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KinAttachments, KinMessageBubble, KinSystemLine } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
-import { kinAskFiles, uploadKinAskFiles } from "./KinAskBlocks";
+import { KinAskWordsBox, kinAskFiles, uploadKinAskFiles } from "./KinAskBlocks";
 import { kinDraftKey } from "../state/kinDraftKey";
 import { composerAttachmentUploadKey } from "../../../lib/composerAttachmentUploadQueue";
 
@@ -431,6 +436,89 @@ const card = (widget: KinWidget, viewer = "rhea", direct = false) => (
 const before = (first: Element, second: Element) =>
   (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
+it.each([
+  {
+    name: "a money proposal",
+    text: Array.from({ length: 14 }, (_, at) => `Invented line ${at + 1}: ₹${at + 1},000.00`).join(
+      "\n",
+    ),
+    buttons: [
+      {
+        id: "option-1",
+        label: "Record the payment",
+        line: "See the exact figures above.",
+        main: true,
+        protected: true,
+        does: { action: "payment.correct" },
+      },
+      { id: "option-2", label: "Not now", does: "answer" },
+    ],
+  },
+  {
+    name: "an agent's ask",
+    text: "Invented terms for the warehouse lease, as the landlord sent them. ".repeat(20).trim(),
+    buttons: [
+      { id: "option-1", label: "Sign it", does: "answer" },
+      { id: "option-2", label: "Ask for changes", does: "answer" },
+    ],
+  },
+])(
+  "$name built from blocks shows every word while it waits for its answer",
+  ({ text, buttons }) => {
+    using screen = setup();
+    const blocks = {
+      v: 1,
+      show: [{ type: "text", text, fallback: text.slice(0, 600) }],
+      ask: [],
+      buttons,
+    };
+    screen.render(card(oneAsk(blocks, { detail: text })));
+    expect(screen.container.textContent).toContain(text.slice(-40));
+    expect(screen.container.textContent).not.toContain("Show more");
+  },
+);
+
+it("a card waiting for its answer shows its whole long detail; once answered it folds", () => {
+  using screen = setup();
+  const detail = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`).join("\n");
+  screen.render(card(oneAsk(null, { detail })));
+  expect(screen.container.textContent).toContain("Invented term 30.");
+  expect(screen.container.textContent).not.toContain("Show more");
+  screen.render(
+    card(
+      oneAsk(null, {
+        detail,
+        answer: {
+          optionId: "record",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-30T09:00:00.000Z",
+        },
+      }),
+    ),
+  );
+  expect(screen.container.textContent).toContain("Show more");
+  expect(screen.container.textContent).not.toContain("Invented term 30.");
+});
+
+it("a Reply in words box says when its words are too long to send", () => {
+  using screen = setup();
+  screen.render(
+    <KinAskWordsBox
+      label="Your answer"
+      value={"x".repeat(1_000_001)}
+      sending={false}
+      onChange={() => {}}
+      onCancel={() => {}}
+      onSend={() => {}}
+    />,
+  );
+  expect(screen.container.textContent).toContain(
+    "Too long to send: 1,000,001 of 1,000,000 characters.",
+  );
+});
+
 it("a protected ask draws its facts line above one primary button", async () => {
   using screen = setup();
   screen.render(card(oneAsk(paymentBlocks)));
@@ -440,7 +528,7 @@ it("a protected ask draws its facts line above one primary button", async () => 
   const record = screen.button("Record correction");
   const leave = screen.button("Leave it as recorded");
   expect(screen.buttons().filter((one) => one.dataset.tone === "primary")).toEqual([record]);
-  expect(leave.dataset.tone).toBe("outline");
+  expect(leave.dataset.tone).toBe("text");
   const line = screen.text(PAYMENT_LINE);
   expect(line).not.toBeNull();
   // Main first; its facts line right above it, so the button is the last thing read.
@@ -603,6 +691,13 @@ it("where the answer goes, a file still uploading holds it whatever the card dre
     harness.drafts = {};
     harness.uploads = {};
   }
+});
+
+it("a card this build can't read says to update, never a blank card or ask sheet", () => {
+  using screen = setup();
+  // A send card from a newer host, its fields past what this build reads.
+  screen.render(card(oneAsk(undefined, { send: { to: 7 } })));
+  expect(screen.container.textContent).toBe("Update Avalon Flow to see this card.");
 });
 
 it("a photo not sent yet shows its name, not a blank box with a spinner", () => {
@@ -863,6 +958,44 @@ it("a held call's claim can't speak as the card, no value hides a reversal, and 
   expect(cue()?.dataset.class).toBe("opacity-0");
 });
 
+it("a held call that ran says where its answer went, and warns when it went nowhere", () => {
+  using screen = setup();
+  const ran = (status: "elsewhere" | "archived") =>
+    oneAsk(undefined, {
+      question: "Run list_orders on Ledgerly?",
+      options: [
+        { optionId: "yes", label: "Confirm", kind: "yes" },
+        { optionId: "no", label: "Cancel", kind: "no" },
+      ],
+      send: {
+        service: "Ledgerly",
+        action: "call",
+        from: null,
+        to: [],
+        cc: [],
+        subject: "list_orders",
+        body: "{}",
+        attachments: [],
+        outcome: {
+          state: "sent",
+          reason: null,
+          at: "2026-11-19T09:01:00.000Z",
+          answer: { status, personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+        },
+      },
+    });
+  const line = (text: string) =>
+    [...screen.container.querySelectorAll<HTMLElement>("span")].find(
+      (one) => (one.textContent ?? "").replace(/[\u2068\u2069]/gu, "") === text,
+    );
+  screen.render(card(ran("archived"), "rhea", true));
+  const nowhere = line("Its answer wasn't given to Mira: their chat with Chief is archived.");
+  expect(nowhere?.dataset.class).toBe("text-warning-foreground");
+  screen.render(card(ran("elsewhere"), "rhea", true));
+  const elsewhere = line("Its answer is in Mira's own chat with Chief.");
+  expect(elsewhere?.dataset.class).toBe("text-foreground-muted");
+});
+
 it("Dismiss closes the card's own stack of buttons, after its last one", () => {
   using screen = setup();
   const asked = oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } });
@@ -927,6 +1060,58 @@ const groupLine = (viewer: string, ended?: { readonly ending: string; readonly a
     onOpenReceipt={() => {}}
   />
 );
+it("a person's long message folds on the phone, and reads aloud folded with Show more", () => {
+  using screen = setup();
+  const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+  screen.render(
+    <KinMessageBubble
+      row={
+        {
+          type: "message",
+          own: true,
+          continues: false,
+          showAuthor: false,
+          authorLabel: "Rhea",
+          authorKind: "person",
+          footerInFeed: true,
+          message: {
+            orgId: "org-1",
+            chatId: "finance-rhea",
+            messageId: "long-1",
+            author: { _tag: "human", personId: "rhea", memberId: "member-rhea" },
+            body,
+            status: "posted",
+            createdAt: "2026-11-30T08:00:00.000Z",
+            editedAt: null,
+            widgetId: null,
+          },
+        } as never
+      }
+      markdownStyle={{} as never}
+      ownMarkdownStyle={{} as never}
+      updateMarkdownStyle={{} as never}
+      onLinkPress={() => {}}
+      widget={undefined}
+      environmentId={ENV}
+      viewerPersonId={"rhea" as KinPersonId}
+      reactions={[]}
+      onReact={null}
+      onOpenActions={null}
+      direct={false}
+      onPressPreview={() => {}}
+      onOpenReceipt={() => {}}
+    />,
+  );
+  expect(screen.container.textContent).toContain("Invented site note 40.");
+  expect(screen.container.textContent).not.toContain("Invented site note 60.");
+  const labelled = [...screen.container.querySelectorAll("[aria-label]")]
+    .map((one) => one.getAttribute("aria-label") ?? "")
+    .find((label) => label.includes("Invented site note 1."));
+  expect(labelled).toContain("Show more");
+  expect(labelled).not.toContain("Invented site note 60.");
+  expect(screen.container.textContent).toContain("Show more");
+});
+
 const withdrawnAsk = (widget: KinWidget): KinWidget =>
   ({
     ...widget,
@@ -1304,4 +1489,43 @@ it("an owner reading a teammate's email-approval card sees the email details wit
   expect(screen.buttons().map((b) => b.textContent)).toContain("Confirm");
   expect(screen.buttons().map((b) => b.textContent)).toContain("Cancel");
   expect(screen.container.textContent).not.toContain("Only Zoya Iyer can confirm this.");
+});
+
+it("a send card's Confirm is its main button, and the buttons stay together above what each does", () => {
+  using screen = setup();
+  const mail = oneAsk(undefined, {
+    question: "Send this email from Outlook?",
+    options: [
+      {
+        optionId: "confirm",
+        label: "Confirm",
+        kind: "yes",
+        action: { line: "Sends what this card shows, as it shows it." },
+      },
+      {
+        optionId: "cancel",
+        label: "Cancel",
+        kind: "no",
+        action: { line: "Drops it, and nothing is sent." },
+      },
+    ],
+    send: {
+      service: "Outlook",
+      action: "email",
+      account: "hello@invented.example",
+      from: "hello@invented.example",
+      to: ["anita@invented.example"],
+      cc: [],
+      subject: "October retainer",
+      body: "A reminder that the October retainer is due.",
+      attachments: [],
+      outcome: null,
+    },
+  });
+  screen.render(card(mail, "rhea", true));
+  expect(screen.button("Confirm").dataset.tone).toBe("primary");
+  expect(screen.button("Cancel").dataset.tone).toBe("outline");
+  const lastButton = screen.buttons().at(-1)!;
+  const said = screen.text("Sends what this card shows, as it shows it.")!;
+  expect(before(lastButton, said)).toBe(true);
 });

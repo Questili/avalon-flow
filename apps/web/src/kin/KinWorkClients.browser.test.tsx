@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   filters: [] as Array<unknown>,
   sees: false,
   prospects: true,
-  home: false,
+  home: false as boolean | null,
   asked: [] as Array<unknown>,
   marketing: { tags: [] as Array<string>, cameFrom: [] as Array<unknown> },
 }));
@@ -74,7 +74,7 @@ vi.mock(
   import("./KinWorkPlaceLists"),
   () => ({ KinWorkPlaceLists: () => null, KinPlaceOwedRow: () => null }) as never,
 );
-vi.mock(import("./KinDocsList"), () => ({ KinDocsUnder: () => null }) as never);
+vi.mock(import("./KinFileList"), () => ({ KinFileList: () => null }) as never);
 vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinSeesClients: () => state.sees,
@@ -120,14 +120,14 @@ function setup(input: {
   readonly page?: unknown;
   readonly sees?: boolean;
   readonly prospects?: boolean;
-  readonly home?: boolean;
+  readonly home?: boolean | null;
 }) {
   state.clients = [...(input.clients ?? [])];
   state.page = input.page ?? null;
   state.filters = [];
   state.sees = input.sees ?? false;
   state.prospects = input.prospects ?? true;
-  state.home = input.home ?? false;
+  state.home = input.home === undefined ? false : input.home;
   state.asked = [];
   state.marketing = {
     tags: ["harbour", "clinics"],
@@ -225,6 +225,25 @@ describe("the Clients list", () => {
     expect(state.asked.at(-1)).toEqual({ prospectsElsewhere: true });
   });
 
+  it("reads nothing until the host says where prospects live, so none flash and go", async () => {
+    setup({ clients: [row("C-1", "Invented Fennick Bakery", { prospect: true })], home: null });
+    await using screen = await render(clientsList());
+    await expect.element(page.getByRole("status", { name: "Loading clients" })).toBeVisible();
+    expect(state.asked).toEqual([]);
+    expect(page.getByRole("button", { name: /^Invented Fennick Bakery/ }).elements()).toHaveLength(
+      0,
+    );
+    // The answer arrives with Prospects in the dock: the first read already leaves prospects out.
+    state.home = true;
+    state.clients = [];
+    await screen.rerender(clientsList());
+    await expect.element(page.getByRole("button", { name: "Filter" })).toBeVisible();
+    expect(state.asked.length).toBeGreaterThan(0);
+    expect(state.asked.every((one) => JSON.stringify(one) === '{"prospectsElsewhere":true}')).toBe(
+      true,
+    );
+  });
+
   it("names no prospect for a company that has none", async () => {
     setup({ sees: true, prospects: false });
     const onAdd = vi.fn();
@@ -303,7 +322,6 @@ const clientScreen = (onAddTask: (() => void) | null, onOpenTask = vi.fn()) => (
       onOpenClient={() => {}}
       onOpenProject={() => {}}
       onOpenDoc={() => {}}
-      onSeeAllDocs={() => {}}
       onSeeAllProjects={() => {}}
       onSeeAll={() => {}}
       onAddTask={onAddTask}

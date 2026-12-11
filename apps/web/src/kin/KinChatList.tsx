@@ -94,6 +94,7 @@ import { KinConnectServer } from "./KinConnectServer";
 import { kinDeadEndCopy } from "./kinTeammateMark";
 import { useKinInboxShown } from "./useKinAttention";
 import { useKinPausedAgents } from "./useKinStop";
+import { KIN_PAUSED_CHAT } from "@t3tools/client-runtime/kin/kinPausedChat";
 import { kinHostKeptTarget, useKinInbox } from "./useKinHost";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
 import { KinTaskChatFace } from "./KinWorkStateIcon";
@@ -663,6 +664,10 @@ export function KinChatListItem(props: {
             ) : waiting !== null ? (
               <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
                 {waiting}
+              </span>
+            ) : row.paused ? (
+              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
+                {messages(KIN_PAUSED_CHAT.label)}
               </span>
             ) : row.working ? (
               <span className="min-w-0 flex-1 truncate text-xs text-info-foreground">Working…</span>

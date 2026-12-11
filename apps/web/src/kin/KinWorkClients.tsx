@@ -1,5 +1,4 @@
-import { useMessages } from "gt-react";
-import type { KinDocsUnder as KinDocsUnderOf } from "@t3tools/client-runtime/kin/kinDocs";
+import { useGT, useMessages } from "gt-react";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import {
   useKinClientsStart,
@@ -112,7 +111,7 @@ import { KinAvatar } from "./KinAvatar";
 import { KinClientContact } from "./KinClientTouches";
 import { KinAsideNote } from "./KinAttention";
 import { KinWatchLine } from "./KinWatchLine";
-import { KinDocsUnder } from "./KinDocsList";
+import { KinFileList } from "./KinFileList";
 import { KinClientDialog, KinContactDialog, KinProjectDialog } from "./KinWorkForms";
 import { KinNewInvoiceDialog } from "./KinMoneyForms";
 import { KinContactListDialog, KinExportListButton, useKinMarketing } from "./KinMarketing";
@@ -153,6 +152,9 @@ import {
 } from "./useKinWork";
 import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
 
+/** A client's own files its page lists before "See all in Files". */
+const KIN_CLIENT_SHOWN_FILES = 5;
+
 const ANYONE = "anyone";
 const ANYWHERE = "";
 const ME = "me";
@@ -172,10 +174,20 @@ type ClientsListProps = KinWorkTarget & {
 
 /**
  * Everyone the company sells to, works for or buys from. The Filter picks which, and whose. With
- * Prospects in the viewer's dock, Open leaves prospects to it; the list mounts again when that changes.
+ * Prospects in the viewer's dock, Open leaves prospects to it, so the first read waits for that
+ * answer rather than show prospects and read again; the list mounts again when it changes.
  */
 export function KinWorkClientsList(props: ClientsListProps) {
   const prospectsElsewhere = useKinProspectsHome(props);
+  const named = useKinSectionNamed(props.environmentId);
+  if (prospectsElsewhere === null)
+    return (
+      <div className="mx-auto w-full max-w-3xl px-4">
+        <div role="status" aria-label={named("Loading clients")} className="pt-2">
+          <SpaceRowSkeletons />
+        </div>
+      </div>
+    );
   return (
     <ClientsList
       key={prospectsElsewhere ? "prospects-elsewhere" : "prospects-here"}
@@ -216,6 +228,8 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
   };
   const marketing = useKinMarketing(props);
   const { filter } = state;
+  const gt = useGT();
+  const showEveryone = gt`Show everyone's`;
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
   const prospects = useKinProspectsShown(props);
   const m = useMessages();
@@ -380,13 +394,26 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
             <KinWorkNotice
               title={nothing.title}
               detail={nothing.detail}
-              {...(nothing.offerNew && props.onAdd !== null
+              {...((nothing.offerNew && props.onAdd !== null) || filter.lookedAfter !== "anyone"
                 ? {
                     action: (
-                      <Button onClick={() => props.onAdd?.(firstKind)}>
-                        <PlusIcon />
-                        {firstKind === "client" ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect}
-                      </Button>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {nothing.offerNew && props.onAdd !== null ? (
+                          <Button onClick={() => props.onAdd?.(firstKind)}>
+                            <PlusIcon />
+                            {firstKind === "client" ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect}
+                          </Button>
+                        ) : null}
+                        {/* The empty line says to show everyone's; this does it, so no one hunts for the chip. */}
+                        {filter.lookedAfter === "anyone" ? null : (
+                          <Button
+                            variant="outline"
+                            onClick={() => setFilter({ ...filter, lookedAfter: "anyone" })}
+                          >
+                            {showEveryone}
+                          </Button>
+                        )}
+                      </div>
                     ),
                   }
                 : {})}
@@ -773,8 +800,6 @@ export function KinWorkClientPage(
     readonly onOpenClient: (key: KinRecordKey) => void;
     readonly onOpenProject: (key: KinRecordKey) => void;
     readonly onOpenDoc: (key: KinRecordKey) => void;
-    /** Opens Docs narrowed to this client. */
-    readonly onSeeAllDocs: (under: KinDocsUnderOf) => void;
     /** Opens Projects narrowed to this client. */
     readonly onSeeAllProjects: (party: KinWorkRef) => void;
     /** Opens the task list narrowed to this client. */
@@ -1223,13 +1248,12 @@ function ClientPage(
               onOpenKey={props.onOpenTask}
             />
           )}
-          <KinDocsUnder
+          <KinFileList
             environmentId={props.environmentId}
             orgId={props.orgId}
             directory={props.directory}
-            under={{ party: view.ref }}
-            onOpen={props.onOpenDoc}
-            onSeeAll={props.onSeeAllDocs}
+            filedUnder={view.ref.key}
+            shown={KIN_CLIENT_SHOWN_FILES}
             row
           />
           {view.touches === null || !full ? null : (

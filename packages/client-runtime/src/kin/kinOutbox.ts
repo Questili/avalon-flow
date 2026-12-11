@@ -783,7 +783,8 @@ export function createKinOutbox(options: KinOutboxOptions) {
       if (entry.environmentId === environmentId) remove(entry);
     }
     dropped.set(environmentId, { at: now().getTime(), keeps: undefined });
-    await persist();
+    // Thrown, so a session end keeps the cache that notices the next person until this is gone.
+    if (!(await persist())) throw new Error("The Kin outbox couldn't be saved");
   };
 
   /**
@@ -806,7 +807,9 @@ export function createKinOutbox(options: KinOutboxOptions) {
       else continue;
       touched = true;
     }
-    if (touched) await persist();
+    if (touched && !(await persist()) && changed) {
+      throw new Error("The Kin outbox couldn't be saved");
+    }
   };
 
   const waitingEnvironments = (): ReadonlySet<EnvironmentId> =>

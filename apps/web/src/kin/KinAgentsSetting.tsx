@@ -11,6 +11,7 @@ import {
   kinLeadModelName,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { applyKinClearUpdatesSave } from "@t3tools/client-runtime/kin/kinStreams";
+import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { DEFAULT_KIN_BACKGROUND_MODEL_SELECTION, type ModelSelection } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -191,12 +192,18 @@ function BackgroundModelDialog(props: {
   readonly onClose: () => void;
 }) {
   const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
-  const [choice, setChoice] = useState<"default" | "chosen" | "each">(props.state.kind);
-  const [model, setModel] = useState(
+  const [initialChoice] = useState<"default" | "chosen" | "each">(props.state.kind);
+  const [initialModel] = useState(
     props.state.kind === "chosen" ? props.state.selection : DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
   );
+  const [choice, setChoice] = useState<"default" | "chosen" | "each">(initialChoice);
+  const [model, setModel] = useState(initialModel);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const typed = kinFormTyped(
+    { choice: initialChoice, model: initialChoice === "chosen" ? initialModel : null },
+    { choice, model: choice === "chosen" ? model : null },
+  );
   const defaultLine = props.lineOf(DEFAULT_KIN_BACKGROUND_MODEL_SELECTION);
   const picked = kinBackgroundModel(
     choice === "default" ? undefined : choice === "each" ? null : model,
@@ -231,6 +238,7 @@ function BackgroundModelDialog(props: {
       submitLabel={KIN_BACKGROUND_MODEL.save}
       busy={busy}
       problem={problem}
+      typed={typed}
       onSubmit={submit}
       onClose={props.onClose}
     >
@@ -262,6 +270,7 @@ function BackgroundModelDialog(props: {
                       environmentId={props.environmentId}
                       label={KIN_BACKGROUND_MODEL.model}
                       selection={model}
+                      lane="background"
                       disabled={busy}
                       onChange={setModel}
                     />
@@ -322,6 +331,7 @@ function DefaultsDialog(
 ) {
   const { environmentId, orgId } = props;
   const save = useAtomCommand(kinClient.agentDefaultsSet, { reportFailure: false });
+  const [opened] = useState(props.base);
   const [model, setModel] = useState(props.base);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -345,6 +355,7 @@ function DefaultsDialog(
       submitLabel={KIN_AGENTS_PAGE.save}
       busy={busy}
       problem={problem}
+      typed={kinFormTyped(opened, model)}
       onSubmit={() => void submit()}
       onClose={props.onClose}
     >

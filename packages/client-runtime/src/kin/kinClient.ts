@@ -23,8 +23,6 @@ import {
   type KinMoneySummaryInput,
   type KinDocDiffInput,
   type KinDocGetInput,
-  type KinDocsListInput,
-  type KinDocsSubscribeInput,
   type KinBudgetGetInput,
   type KinHostInput,
   type KinCacheDailyInput,
@@ -96,7 +94,6 @@ import {
 import { KIN_BUSY } from "./kinAnswers.ts";
 import { readKinAskInPlace } from "./kinAskBlocks.ts";
 import { previousKinDay } from "./kinCacheDaily.ts";
-import { KIN_DOCS_LABEL, kinDocsLiveStream } from "./kinDocsStream.ts";
 import { KIN_LIST_ACCEPT } from "./kinLists.ts";
 import { kinReachPairKey } from "./kinReach.ts";
 import type { KinChatState } from "./kinInboxModel.ts";
@@ -125,7 +122,6 @@ import {
   KIN_WORK_DEAL_LISTS,
   KIN_WORK_LABEL,
   KIN_WORK_NOT_TASKS,
-  kinDocsListLean,
   kinWorkListLean,
   kinWorkLiveStream,
 } from "./kinWorkStream.ts";
@@ -582,12 +578,6 @@ export function makeKinClient<R, ER>(
     label: "kin:work:files:read",
     tag: "kin.work.files",
   });
-  const docsListRead = createKinRpcCommand(runtime, {
-    label: "kin:docs:list:read",
-    tag: "kin.docs.list",
-    execute: kinDocsListLean,
-  });
-  const readDocsList = kinGuardedRead(docsListRead);
   const docRead = createKinRpcCommand(runtime, {
     label: "kin:docs:doc:read",
     tag: "kin.docs.get",
@@ -1056,7 +1046,7 @@ export function makeKinClient<R, ER>(
       tag: "kin.connections.setSendFrom",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.widgetId },
     }),
-    /** The outside hosts the owner lets visuals load from. Owner only. */
+    /** Whether visuals are sealed, and the hosts a sealed visual may load from. Owner only. */
     visualHosts: createKinQueryAtomFamily(runtime, {
       label: "kin:visual-hosts",
       execute: Effect.fn("KinClient.visualHosts")(function* (input: KinVisualHostsInput) {
@@ -1074,6 +1064,23 @@ export function makeKinClient<R, ER>(
       label: "kin:visual-hosts:remove",
       tag: "kin.visuals.hosts.remove",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.host}` },
+    }),
+    /** Anyone who sees a page built after an outside read lets it load from outside. */
+    visualOutsideLoad: createKinRpcCommand(runtime, {
+      label: "kin:visual-outside:load",
+      tag: "kin.visuals.outside.load",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.attachmentId },
+    }),
+    /**
+     * How often the company's chart rule (the seal, or the allowed websites) has moved since this
+     * client first heard it; every member hears it, so open charts load again under the new rule.
+     */
+    visualRuleMoves: kinRefreshOn.moves("visualHosts"),
+    /** The owner seals visuals to the allowed hosts, or opens them to any https address again. */
+    visualSeal: createKinRpcCommand(runtime, {
+      label: "kin:visual-hosts:seal",
+      tag: "kin.visuals.seal.set",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     chatMembers,
     chatWorking,
@@ -1172,6 +1179,12 @@ export function makeKinClient<R, ER>(
       tag: KIN_PEOPLE_WS_METHODS.peopleRevokeDevice,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.sessionId },
     }),
+    /** Lets a device signed out on purpose pair again; it signs nothing in. */
+    deviceLetBackIn: createKinRpcCommand(runtime, {
+      label: "kin:device:let-back-in",
+      tag: KIN_PEOPLE_WS_METHODS.peopleLetDeviceBackIn,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.sessionId },
+    }),
     /** A code and link for one more of your own devices; shown once, kept nowhere. */
     deviceLink: createKinRpcCommand(runtime, {
       label: "kin:device:link",
@@ -1199,7 +1212,7 @@ export function makeKinClient<R, ER>(
       tag: KIN_PEOPLE_WS_METHODS.peopleSetAccess,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.personId },
     }),
-    /** The owner turns a member's Clients, Docs and Money on or off. */
+    /** The owner turns a member's Clients and Money on or off. */
     personSetPlaces: createKinRpcCommand(runtime, {
       label: "kin:person:set-places",
       tag: KIN_PEOPLE_WS_METHODS.peopleSetPlaces,
@@ -2057,42 +2070,6 @@ export function makeKinClient<R, ER>(
       label: "kin:work:project:people",
       tag: "kin.work.projectPeople",
     }),
-    /** Docs' change number, kept current by the host's own announcements. */
-    docsLive: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: KIN_DOCS_LABEL,
-      subscribe: (input: KinDocsSubscribeInput) => kinDocsLiveStream(input),
-    }),
-    /** One page of docs; the list's controller decides when. Its `permissionAtom` gates Docs. */
-    docsList: docsListRead,
-    /** The docs linked to one client or one project, on that client's or project's page. */
-    docsUnder: createKinQueryAtomFamily(runtime, {
-      label: "kin:docs:under",
-      execute: Effect.fn("KinClient.docsUnder")(function* (input: KinDocsListInput) {
-        return yield* readDocsList(input);
-      }),
-      staleTimeMs: 30_000,
-    }),
-    /**
-     * How many docs there are and how many changed since `since`: the list's own totals, without
-     * its rows. The caller reads again when the docs' change number passes `seq`.
-     */
-    docsCounts: createKinQueryAtomFamily(runtime, {
-      label: "kin:docs:counts",
-      execute: Effect.fn("KinClient.docsCounts")(function* (input: {
-        readonly orgId: KinOrgId;
-        readonly since: string;
-      }) {
-        const [all, changed] = yield* Effect.all(
-          [
-            readDocsList({ orgId: input.orgId, limit: 1 }),
-            readDocsList({ orgId: input.orgId, limit: 1, changedSince: input.since }),
-          ],
-          { concurrency: 2 },
-        );
-        return { total: all.total, changed: changed.total, seq: Math.min(all.seq, changed.seq) };
-      }),
-      staleTimeMs: 30_000,
-    }),
     /** A doc at one version, with its outline. */
     doc: createKinQueryAtomFamily(runtime, {
       label: "kin:docs:doc",
@@ -2123,12 +2100,6 @@ export function makeKinClient<R, ER>(
     docEditSection: createKinRpcCommand(runtime, {
       label: "kin:docs:editSection",
       tag: "kin.docs.editSection",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    /** Deletes a doc or brings it back; the host decides who may (`kin.docs.delete`). */
-    docDelete: createKinRpcCommand(runtime, {
-      label: "kin:docs:delete",
-      tag: "kin.docs.delete",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
     }),
     /** One version of a doc, read once: a long draft's Copy text takes its whole text. */
@@ -2546,11 +2517,6 @@ export function makeKinClient<R, ER>(
     docReaders: createKinRpcCommand(runtime, {
       label: "kin:docs:readers",
       tag: "kin.docs.readers",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
-    }),
-    docFile: createKinRpcCommand(runtime, {
-      label: "kin:docs:file",
-      tag: "kin.docs.file",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
     }),
     /** The host's minimum phone app level; read on each connection, as a restart changes it. */

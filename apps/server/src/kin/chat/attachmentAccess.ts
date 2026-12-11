@@ -4,8 +4,8 @@ import {
   type AssetResource,
   type AuthSessionId,
 } from "@t3tools/contracts";
-import type { KinOrgId } from "@t3tools/contracts";
-import type { KinVisualBrand } from "@t3tools/shared/kinVisual";
+import type { KinOrgId, KinOutsideMediaLoad } from "@t3tools/contracts";
+import type { KinVisualBrand, KinVisualOutside } from "@t3tools/shared/kinVisual";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,6 +21,7 @@ import { KIN_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { KinIdentity } from "./KinIdentity.ts";
 import { KinVisualHosts } from "./KinVisualHosts.ts";
+import { visualPageLoad } from "./visualOutside.ts";
 
 type AttachmentResource = Extract<AssetResource, { readonly _tag: "attachment" }>;
 
@@ -120,8 +121,8 @@ export const authorizeAttachmentServe = Effect.fn("Kin.authorizeAttachmentServe"
 });
 
 export interface KinVisualSources {
-  /** Outside hosts the org's owner allowed; the served policy lists exactly these. */
-  readonly hosts: ReadonlyArray<string>;
+  /** Any https address, or, once the owner sealed visuals, exactly the hosts they allowed. */
+  readonly hosts: KinVisualOutside;
   /** The chat's other files, which the page may show by id. */
   readonly files: ReadonlyArray<{
     readonly attachmentId: string;
@@ -129,9 +130,17 @@ export interface KinVisualSources {
   }>;
   /** The company's colours, font and logo, as its pictures have them. */
   readonly brand?: KinVisualBrand | undefined;
+  /**
+   * Built after an outside read: served with nothing from outside unless the URL carries its own
+   * reader's tap (`visualTap.ts`), checked on each serve.
+   */
+  readonly waits: boolean;
+  /** The company the page belongs to; a tap opens it only with that company's claim. */
+  readonly orgId?: KinOrgId | undefined;
 }
 
-const NO_SOURCES: KinVisualSources = { hosts: [], files: [] };
+// A lookup that fails or finds nothing serves the page as one that waits: none of it is sent.
+const NO_SOURCES: KinVisualSources = { hosts: [], files: [], waits: true };
 /** A logo bigger than this is left out of a chat's page rather than inlined into every load. */
 const INLINE_LOGO_BYTES = 512 * 1024;
 
@@ -157,7 +166,7 @@ const visualBrand = Effect.fn("Kin.visualBrand")(function* (orgId: KinOrgId) {
 
 /**
  * What a chat's page may load besides itself. A failed lookup yields nothing, so the page is
- * then served with no outside host and no chat file.
+ * then served as one that waits: none of it is sent.
  */
 export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attachmentId: string) {
   const kin = yield* Effect.serviceOption(KinServer);
@@ -170,7 +179,15 @@ export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attach
         Option.isNone(sources)
           ? Effect.succeed(NO_SOURCES)
           : Effect.all({
-              hosts: Context.get(services.value, KinVisualHosts).served(sources.value.orgId),
+              // Fails closed: a decision that can't be read keeps the page waiting.
+              load: Option.match(Context.getOption(services.value, SqlClient.SqlClient), {
+                onNone: () => Effect.succeed<KinOutsideMediaLoad | undefined>("tap"),
+                onSome: (sql) =>
+                  visualPageLoad(sources.value.orgId, attachmentId).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.orElseSucceed(() => "tap" as const),
+                  ),
+              }),
               // A brand that can't be read is no brand: the page keeps the theme's look.
               brand: Option.match(Context.getOption(services.value, SqlClient.SqlClient), {
                 onNone: () => Effect.undefined,
@@ -180,7 +197,24 @@ export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attach
                     Effect.catchCause(() => Effect.undefined),
                   ),
               }),
-            }).pipe(Effect.map((found) => ({ ...found, files: sources.value.files }))),
+            }).pipe(
+              // A page with no kept decision is shown as before decisions: allowed hosts only.
+              Effect.flatMap(({ load, brand }) =>
+                Effect.map(
+                  Context.get(services.value, KinVisualHosts).served(
+                    sources.value.orgId,
+                    load !== undefined,
+                  ),
+                  (hosts) => ({
+                    hosts,
+                    brand,
+                    waits: load === "tap",
+                    files: sources.value.files,
+                    orgId: sources.value.orgId,
+                  }),
+                ),
+              ),
+            ),
       ),
       Effect.tapError((cause) =>
         Effect.logWarning("Kin could not read a visual's sources.", cause),

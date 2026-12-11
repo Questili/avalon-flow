@@ -272,9 +272,9 @@ it.effect.each([false, true, "defect"] as const)(
 );
 
 it.each([
-  ["codex", "92622ae1a65b2567a5c443dfae213931d489d39724d5418c37906d8b0b2a130f"],
-  ["acpRegistry", "770cb4afe66fd95052305fbb31a8de21ed96487b1f4789330ad843d2f02285bc"],
-  ["antigravity", "770cb4afe66fd95052305fbb31a8de21ed96487b1f4789330ad843d2f02285bc"],
+  ["codex", "f3cc8ce0b126a9eae9e36cf6972faabeec8cd2b5a214c7dabfc92578f8c28f39"],
+  ["acpRegistry", "6582bd2024e287fd17d736e7a9d640ae2cf4e92c019004f67eb2f05827cedbe6"],
+  ["antigravity", "6582bd2024e287fd17d736e7a9d640ae2cf4e92c019004f67eb2f05827cedbe6"],
 ])("pins both %s seats at the provider boundary", (driver, expected) => {
   const pair = [kinInstructions("owner", driver), kinInstructions("confined", driver)];
   assert.deepStrictEqual(
@@ -565,6 +565,7 @@ it.effect(
         runId: "run-multi",
         ordinal: 1,
         wakeupId,
+        status: "running",
       });
       yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
           parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
@@ -633,6 +634,7 @@ it.effect(
         runId: "run-acp",
         ordinal: 1,
         wakeupId,
+        status: "running",
       });
       yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
           parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
@@ -1060,9 +1062,18 @@ it.effect(
       const pasteWake = "wake-acp-pasted";
       const pasteRecorded: Array<string | undefined> = [];
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        WHERE run_id = 'run-acp'`;
       yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: pasteWake });
-      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech', audience = 'owner_only'
-        WHERE wakeup_id = ${pasteWake}`;
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech', audience = 'owner_only',
+        run_id = 'run-acp-pasted' WHERE wakeup_id = ${pasteWake}`;
+      yield* wakeupRun({
+        threadId: "kin:tech",
+        runId: "run-acp-pasted",
+        ordinal: 2,
+        wakeupId: pasteWake,
+        status: "running",
+      });
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES ('msg-pasted-acp', ${orgId}, ${chatId}, 99, 'human', ${ownerId}, 'm-owner',
@@ -1315,7 +1326,14 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
         const wakeupId = "wake-approved";
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId });
         yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
-          audience = 'owner_only' WHERE wakeup_id = ${wakeupId}`;
+          audience = 'owner_only', run_id = 'run-approved' WHERE wakeup_id = ${wakeupId}`;
+        yield* wakeupRun({
+          threadId: "kin:tech",
+          runId: "run-approved",
+          ordinal: 1,
+          wakeupId,
+          status: "running",
+        });
         const policy = (thread: ThreadId) =>
           fullSessionRefusal(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         // The same agent's ordinary owner-only turn has its shell.

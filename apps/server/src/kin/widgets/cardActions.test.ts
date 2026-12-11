@@ -83,6 +83,7 @@ import { DAY_MS } from "../pulse/thresholds.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as CardActions from "./cardActions.ts";
 import { plansOf, takesAsDefault } from "./cardPlans.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { FEWER_THAN_TWO, NOTHING_TIMED } from "./choiceCard.ts";
 import { dayIn } from "../work/money.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
@@ -1046,38 +1047,23 @@ it.effect("a tap on an action option runs it once, as the server wrote it", () =
       assert.isNull(
         (yield* Questions.readQuestion(orgId, noneLabelled.value.question as string))?.defaultLabel,
       );
-      // The lines Kin adds for an action take their room from the detail: it is never cut, so a
-      // detail past what is left is refused before any card is made.
+      // The lines Kin adds for an action go under the detail, which is never cut nor refused,
+      // past the 2,000 characters a card once held.
       const note = `Mark ${later.key} done: Mark ${later.key} “Order the signage” done`;
-      const room = 2000 - note.length - 2;
-      const closeAsk = (question: string, detail: string) =>
-        callAs("finance", "legacy_ask", {
-          question,
-          detail,
-          options: [
-            { label: "Close it", action: { kind: "done", target: later.key } },
-            { label: "Not yet" },
-          ],
-          default: "none",
-        });
-      const cardsBefore = yield* kin.sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_widgets`;
-      assert.deepStrictEqual(yield* closeAsk("Close the signage?", "x".repeat(room + 1)), {
-        ok: false,
-        value: {
-          _tag: "KinChatError",
-          reason: "invalid_state",
-          message: `detail is ${(room + 1).toLocaleString("en-US")} characters, and with the lines Avalon Flow adds for options with an action this card holds ${room.toLocaleString("en-US")} of it: shorten detail and ask again.`,
-        },
+      const long = "x".repeat(4000);
+      const whole = yield* callAs("finance", "legacy_ask", {
+        question: "Close the signage now?",
+        detail: long,
+        options: [
+          { label: "Close it", action: { kind: "done", target: later.key } },
+          { label: "Not yet" },
+        ],
+        default: "none",
       });
-      assert.deepStrictEqual(
-        yield* kin.sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_widgets`,
-        cardsBefore,
-      );
-      const whole = yield* closeAsk("Close the signage now?", "x".repeat(room));
       assert.isTrue(whole.ok, JSON.stringify(whole.value));
       assert.strictEqual(
         card(yield* kin.widget(whole.value.widgetId)).detail,
-        `${"x".repeat(room)}\n\n${note}`,
+        `${long}\n\n${note}`,
       );
     }).pipe(Effect.provide(layer)),
   ),
@@ -1735,7 +1721,7 @@ it.effect("take the default runs the default's own action; a list is made as pro
         kin.widget(widgetId).pipe(Effect.map((widget) => card(widget).outcome));
       assert.deepStrictEqual(yield* settled(vendors.value.widgetId), {
         title: "List created",
-        text: "Created. It's in Docs → Vendors.",
+        text: "Created. It's in Lists → Vendors.",
         open: { place: "docs", list: "vendors" },
       });
       const subscriptions = yield* offer(
@@ -3744,6 +3730,24 @@ it.effect("a foreign credit question records once when two phones tap", () =>
       AND widget_id = ${widget.widgetId} AND kind = 'widget_action' ORDER BY message_id`;
       assert.lengthOf(actions, 1);
       assert.lengthOf(yield* kin.payments(), 1);
+      // One governed record of the one run, sealed over the plan the card showed.
+      const governed = yield* kin.sql<{
+        operation: string;
+        status: string;
+        tappedBy: string;
+        target: string;
+        args: string;
+      }>`SELECT operation, status, tapped_by AS "tappedBy", target, args_json AS args
+        FROM kin_operations WHERE org_id = ${kin.orgId} AND via = ${`card:${widget.widgetId}`}`;
+      assert.lengthOf(governed, 1);
+      const [ran] = governed;
+      const plans = [...(yield* plansOf(kin.orgId, widget.widgetId)).values()];
+      const sealed = plans.find((plan) => `money.${plan.kind}` === ran!.operation);
+      assert.isDefined(sealed, ran!.operation);
+      assert.deepInclude(ran, { status: "ok", tappedBy: kin.owner.personId });
+      assert.deepStrictEqual(JSON.parse(ran!.args), {
+        payloadHash: yield* payloadHashOf(sealed),
+      });
     }),
   ),
 );
@@ -3777,6 +3781,12 @@ it.effect.each(["paid", "voided", "edited", "part paid"] as const)(
         const before = yield* kin.payments();
         yield* kin.tap(kin.owner, widget.widgetId, "option-1", "stale");
         assert.deepStrictEqual(yield* kin.payments(), before);
+        // A stale plan rolls its governed record back with the tap.
+        assert.deepStrictEqual(
+          yield* kin.sql`SELECT op_id FROM kin_operations
+            WHERE org_id = ${orgId} AND operation LIKE 'money.%'`,
+          [],
+        );
         assert.deepStrictEqual(card(yield* kin.widget(widget.widgetId)).outcome, {
           title: "Nothing was done",
           text: `${kin.bank.key} or ${invoice.key} changed since this was offered, so nothing was done.`,
@@ -5564,7 +5574,12 @@ it.effect("a Confirm refused for its sent-mail tick redraws that card once, with
             result_json = '{"mayHaveGone":true}' WHERE ask_id = ${first.askId}`;
         yield* sql`UPDATE kin_connection_asks SET result_json = ${JSON.stringify({ after: first.askId })}
             WHERE ask_id = ${retry.askId}`;
-        const gone = { tryId: first.askId, at: DateTime.formatIso(DateTime.makeUnsafe(MON)) };
+        const gone = {
+          tryId: first.askId,
+          at: DateTime.formatIso(DateTime.makeUnsafe(MON)),
+          subject: "Invoice",
+          to: ["ravi@lumen.example"],
+        };
         // A company mailbox's card is an ask: its Confirm runs a sealed plan, so it has no yes.
         const confirmOf = (widget: { readonly state: unknown }) =>
           card(widget).options.find((option) => option.label === "Confirm")!.optionId;

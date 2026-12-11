@@ -9,15 +9,6 @@ export type KinQuietHours = { readonly from: string; readonly to: string };
 /** Used until the owner sets their own in Avalon Flow's settings: alerts are muted from 22:00 to 07:00. */
 export const KIN_DEFAULT_QUIET_HOURS: KinQuietHours = { from: "22:00", to: "07:00" };
 
-/** Whether `now` falls in `hours` on the wall clock of `zone`; `from` after `to` spans midnight. */
-export function isQuiet(now: number, zone: string, hours: KinQuietHours) {
-  const p = DateTime.toParts(DateTime.makeZonedUnsafe(now, { timeZone: zone }));
-  const time = `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
-  return hours.from < hours.to
-    ? time >= hours.from && time < hours.to
-    : hours.from > hours.to && (time >= hours.from || time < hours.to);
-}
-
 /** Whether someone away until `day` (their calendar) still is at `now`, on their clock. */
 export const stillAway = (day: string | null | undefined, zone: string, now: number) =>
   day != null && day > DateTime.formatIsoDate(DateTime.makeZonedUnsafe(now, { timeZone: zone }));
@@ -87,9 +78,6 @@ const nextOnDays = (after: number, zone: string, time: string, days: ReadonlyArr
   }
   return undefined;
 };
-
-export const quietEndAfter = (hours: KinQuietHours, zone: string, at: number) =>
-  nextOnDays(at, zone, hours.to, [0, 1, 2, 3, 4, 5, 6]);
 
 /** When the hours next start, strictly after `after`, on their clock. */
 export const hoursStartAfter = (hours: KinWorkHours, zone: string, after: number) =>

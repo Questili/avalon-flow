@@ -20,7 +20,7 @@ import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStream
 
 const KIN_REFRESHES_LABEL = "kin:refreshes";
 
-/** The host's revisions for the Kin reads Work and Docs don't announce. Nothing is read here. */
+/** The host's revisions for the Kin reads Work and Files don't announce. Nothing is read here. */
 const kinRefreshesStream = (input: KinRefreshesSubscribeInput) =>
   resubscribeWhenKinReturns(
     retryWhileKinUnavailable(subscribe("kin.refreshes.subscribe", input)),

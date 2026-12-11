@@ -1,4 +1,6 @@
 import { KinAttachmentImage } from "./KinAttachmentImage";
+import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "./KinFold";
 import {
   kinPageShape,
   KIN_REACTION_EMOJI,
@@ -33,6 +35,7 @@ import {
   kinChangedMark,
   kinImageSource,
   kinImageText,
+  kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
   kinNoteParts,
@@ -339,15 +342,18 @@ function KinMessageBubbleRow(props: {
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const window = useWindowDimensions();
-  // A wide table scrolls sideways in the bubble; its bar shows only mid-swipe, so a line says so.
-  // Width in body characters: the bubble's share of the screen less its padding, ~0.55em each.
+  const layout = row.own || !hasBody || update ? "bubble" : kinMessageLayout(message);
+  // A wide table scrolls sideways; its bar shows only mid-swipe, so a line says so. The box is the
+  // bubble's share of the screen less its padding, or the page's width beside the screen margins.
   const wideTable =
     hasBody &&
-    kinTableWiderThan(message.body, (window.width * 0.88 - 64) / (17 * window.fontScale * 0.55));
+    kinTableWiderThan(message.body, {
+      width: layout === "bubble" ? window.width * 0.88 - 64 : window.width - 32,
+      fontSize: 17 * window.fontScale,
+    });
   // The bubble reads as one element, so its links are reachable as VoiceOver actions.
   const links = hasBody ? kinMessageLinks(message.body) : [];
   const inApp = hasBody ? (message.links ?? []) : [];
-  const layout = row.own || !hasBody || update ? "bubble" : kinMessageLayout(message);
   const hasCard =
     !deleted &&
     message.widgetId !== null &&
@@ -493,21 +499,25 @@ function KinMessageBubbleRow(props: {
         )}
       >
         {hasBody ? (
-          <KinLinkedText
-            markdown={message.body}
-            links={message.links}
-            textStyle={
-              row.own
-                ? props.ownMarkdownStyle
-                : update
-                  ? props.updateMarkdownStyle
-                  : props.markdownStyle
-            }
-            // A long press opens the sheet, whose Select text offers selection instead.
-            selectable={onOpenActions === null}
-            onLinkPress={props.onLinkPress}
-            onOpenTarget={onOpenTarget}
-          />
+          <KinFoldText text={message.body} fold={KIN_FOLD_MESSAGE}>
+            {(shown) => (
+              <KinLinkedText
+                markdown={shown}
+                links={message.links}
+                textStyle={
+                  row.own
+                    ? props.ownMarkdownStyle
+                    : update
+                      ? props.updateMarkdownStyle
+                      : props.markdownStyle
+                }
+                // A long press opens the sheet, whose Select text offers selection instead.
+                selectable={onOpenActions === null}
+                onLinkPress={props.onLinkPress}
+                onOpenTarget={onOpenTarget}
+              />
+            )}
+          </KinFoldText>
         ) : deleted ? (
           <Text
             textRole="body"
@@ -1152,7 +1162,7 @@ export function KinPendingBubble(props: {
           onPress={canEdit ? props.onEdit : undefined}
           onLongPress={editable ? remove : undefined}
           accessibilityRole={editable ? "button" : undefined}
-          accessibilityLabel={kinSentences([`You: ${kinPlainText(entry.body)}`, status])}
+          accessibilityLabel={kinSentences([`You: ${kinFoldedWords(entry.body)}`, status])}
           accessibilityHint={
             canEdit
               ? "Edit it in the message box. Touch and hold to delete it."
@@ -1166,9 +1176,13 @@ export function KinPendingBubble(props: {
           }}
           className={cn(OWN_WIDTH_CLASS_NAME, OWN_BUBBLE_CLASS_NAME, !failed && "opacity-70")}
         >
-          <Text textRole="body" className="text-user-bubble-foreground">
-            {entry.body}
-          </Text>
+          <KinFoldText text={entry.body} fold={KIN_FOLD_MESSAGE}>
+            {(shown) => (
+              <Text textRole="body" className="text-user-bubble-foreground">
+                {shown}
+              </Text>
+            )}
+          </KinFoldText>
         </Pressable>
       ) : null}
       {/* The text bubble reads the status aloud; files alone leave that to this line. */}

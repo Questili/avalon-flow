@@ -3,6 +3,7 @@ import "../../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { KinAgentId, KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { scopesNamed } from "../../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -1538,6 +1539,8 @@ it.layer(layer.pipe(withFixtureClock(NOW)))((it) => {
       // Marked by hand on the 18th: with no repaid-on day, that day is the mark's.
       yield* kin.sql`UPDATE kin_records SET created_at = ${day("2026-11-18")}
         WHERE record_id = ${`${org}-EXP-4`}`;
+      // Put in by hand, it has no scope yet: named here, so the tie's own writes move none.
+      yield* scopesNamed(org).pipe(Effect.provideService(SqlClient.SqlClient, kin.sql));
       const row = () =>
         kin.sql<
           Record<string, unknown>

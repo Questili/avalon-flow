@@ -1136,26 +1136,35 @@ export const isAnchoredDirectoryStillThere = (anchor: AnchoredDirectory): Promis
     () => false,
   );
 
+/** A descriptor `openContainedFile` checked and left open for its caller to read and close. */
+export type ContainedHandle = NodeFS.promises.FileHandle;
+type AnchoredChildRefusal = { readonly _tag: "refused"; readonly code: ContainedFileRefusalCode };
+type AnchorOf = Pick<AnchoredDirectory, "handle" | "path" | "anchoredByFd"> & {
+  readonly dev?: bigint | undefined;
+};
+type ChildOptions = {
+  readonly maxBytes?: number | undefined;
+  readonly singleLink?: boolean | undefined;
+};
+
 /**
- * Reads one direct child file from an anchored directory through an `O_NOFOLLOW | O_NONBLOCK`
+ * Opens one direct child file of an anchored directory through an `O_NOFOLLOW | O_NONBLOCK`
  * descriptor, checking regular-file status, single hard link, optional same-device containment,
- * and size cap on the opened descriptor itself. With a descriptor backend, the kernel must also
- * name the opened file as a child of the anchor's own descriptor; `realPath` is that name.
+ * and size cap on the opened descriptor itself; with a descriptor backend the kernel must name it
+ * a child of the anchor's own descriptor (`realPath`). The caller owns the open handle.
  */
-export const readFromAnchoredDirectory = async (
-  anchor: Pick<AnchoredDirectory, "handle" | "path" | "anchoredByFd"> & {
-    readonly dev?: bigint | undefined;
-  },
+const openFromAnchoredDirectory = async (
+  anchor: AnchorOf,
   fileName: string,
-  options?: { readonly maxBytes?: number | undefined; readonly singleLink?: boolean | undefined },
+  options?: ChildOptions,
 ): Promise<
   | {
       readonly _tag: "ok";
-      readonly bytes: Uint8Array;
+      readonly handle: NodeFS.promises.FileHandle;
       readonly info: NodeFS.BigIntStats;
       readonly realPath: string | null;
     }
-  | { readonly _tag: "refused"; readonly code: ContainedFileRefusalCode }
+  | AnchoredChildRefusal
 > => {
   // One name inside the anchor, never a path through or above it.
   if (fileName === "" || fileName === "." || fileName === ".." || /[\\/\0]/.test(fileName)) {
@@ -1174,20 +1183,23 @@ export const readFromAnchoredDirectory = async (
     if (code === "ELOOP" || code === "EMLINK") return { _tag: "refused", code: "symlink" };
     return { _tag: "refused", code: "unreadable" };
   }
+  const closeRefused = async (code: ContainedFileRefusalCode): Promise<AnchoredChildRefusal> => {
+    await handle.close().catch(() => {});
+    return { _tag: "refused", code };
+  };
   try {
     const info = await handle.stat({ bigint: true });
-    if (!info.isFile()) return { _tag: "refused", code: "not_regular_file" };
-    if ((options?.singleLink ?? true) && info.nlink !== 1n)
-      return { _tag: "refused", code: "hard_link" };
+    if (!info.isFile()) return await closeRefused("not_regular_file");
+    if ((options?.singleLink ?? true) && info.nlink !== 1n) return await closeRefused("hard_link");
     if (anchor.dev !== undefined && info.dev !== anchor.dev)
-      return { _tag: "refused", code: "outside_root" };
+      return await closeRefused("outside_root");
     let realPath: string | null = null;
     if (anchor.anchoredByFd) {
       const [fileReal, dirReal] = await Promise.all([
         descriptorPath(handle),
         descriptorPath(anchor.handle),
       ]);
-      if (dirReal === null) return { _tag: "refused", code: "changed" };
+      if (dirReal === null) return await closeRefused("changed");
       if (fileReal !== null && NodePath.dirname(fileReal) === dirReal) {
         realPath = fileReal;
       } else if (fileReal !== null && info.nlink > 1n) {
@@ -1195,14 +1207,39 @@ export const readFromAnchoredDirectory = async (
         // name `fileName` beneath this folder's descriptor without following a link, so it is here.
         realPath = NodePath.join(dirReal, fileName);
       } else {
-        return { _tag: "refused", code: "changed" };
+        return await closeRefused("changed");
       }
     }
     const maxBytes = options?.maxBytes;
     if (maxBytes !== undefined && info.size > BigInt(maxBytes))
-      return { _tag: "refused", code: "too_large" };
+      return await closeRefused("too_large");
     const size = Number(info.size);
-    if (!Number.isSafeInteger(size) || size < 0) return { _tag: "refused", code: "too_large" };
+    if (!Number.isSafeInteger(size) || size < 0) return await closeRefused("too_large");
+    return { _tag: "ok", handle, info, realPath };
+  } catch {
+    return await closeRefused("unreadable");
+  }
+};
+
+/** `openFromAnchoredDirectory`, then every byte it holds, read through that same descriptor. */
+export const readFromAnchoredDirectory = async (
+  anchor: AnchorOf,
+  fileName: string,
+  options?: ChildOptions,
+): Promise<
+  | {
+      readonly _tag: "ok";
+      readonly bytes: Uint8Array;
+      readonly info: NodeFS.BigIntStats;
+      readonly realPath: string | null;
+    }
+  | AnchoredChildRefusal
+> => {
+  const opened = await openFromAnchoredDirectory(anchor, fileName, options);
+  if (opened._tag === "refused") return opened;
+  const { handle, info, realPath } = opened;
+  try {
+    const size = Number(info.size);
     const bytes = new Uint8Array(size);
     let offset = 0;
     while (offset < size) {
@@ -1327,6 +1364,58 @@ export const readContainedFile = async (
   rawFilePath: string,
   options: ReadContainedFileOptions,
 ): Promise<ContainedFileResult> => {
+  const read = await containedChild(rawFilePath, options, readFromAnchoredDirectory, () =>
+    Promise.resolve(),
+  );
+  return read._tag === "ok"
+    ? { _tag: "ok", bytes: read.taken.bytes, realPath: read.realPath }
+    : read;
+};
+
+/**
+ * `readContainedFile`'s every check, on a descriptor left open instead of bytes read: the caller
+ * reads that same descriptor, never the path again, and closes it.
+ */
+export const openContainedFile = async (
+  rawFilePath: string,
+  options: ReadContainedFileOptions,
+): Promise<
+  | {
+      readonly _tag: "ok";
+      readonly handle: NodeFS.promises.FileHandle;
+      readonly info: NodeFS.BigIntStats;
+      readonly realPath: string;
+    }
+  | AnchoredChildRefusal
+> => {
+  const opened = await containedChild(rawFilePath, options, openFromAnchoredDirectory, (taken) =>
+    taken.handle.close().catch(() => {}),
+  );
+  return opened._tag === "ok"
+    ? {
+        _tag: "ok",
+        handle: opened.taken.handle,
+        info: opened.taken.info,
+        realPath: opened.realPath,
+      }
+    : opened;
+};
+
+/** The walk both share; `release` lets go of what `take` got when a check after it refuses. */
+const containedChild = async <
+  T extends { readonly info: NodeFS.BigIntStats; readonly realPath: string | null },
+>(
+  rawFilePath: string,
+  options: ReadContainedFileOptions,
+  take: (
+    anchor: AnchoredDirectory,
+    fileName: string,
+    options: ChildOptions,
+  ) => Promise<({ readonly _tag: "ok" } & T) | AnchoredChildRefusal>,
+  release: (taken: T) => Promise<void>,
+): Promise<
+  { readonly _tag: "ok"; readonly taken: T; readonly realPath: string } | AnchoredChildRefusal
+> => {
   const nonEmptyAllowedRoots = options.allowedRoots.filter((root) => root.path.trim().length > 0);
   if (nonEmptyAllowedRoots.length === 0) {
     throw new RangeError("readContainedFile requires at least one allowed root");
@@ -1408,54 +1497,59 @@ export const readContainedFile = async (
       return { _tag: "refused", code: "outside_root" };
     }
 
-    const read = await readFromAnchoredDirectory(current, fileName, {
+    const read = await take(current, fileName, {
       maxBytes: options.maxBytes,
       singleLink: (agentWritable && (options.agentSandbox ?? true)) || options.singleLink,
     });
     if (read._tag === "refused") return read;
-
-    // Re-verify realpath containment and non-symlink identity after reading through the fd.
-    const realFinal = await NodeFS.promises.realpath(finalLogicalPath).catch(() => null);
-    if (realFinal === null) return { _tag: "refused", code: "changed" };
-    if (realFinal !== finalLogicalPath) return { _tag: "refused", code: "symlink" };
-    if (!isWithinRealRoot(realFinal, expectedRootPath)) {
-      return { _tag: "refused", code: "outside_root" };
-    }
-    if (activeDeniedRoots.some((denied) => isWithinRealRoot(realFinal, denied))) {
-      return { _tag: "refused", code: "outside_root" };
-    }
-
-    if (current.anchoredByFd) {
-      // Proven on the descriptors: the kernel names the file the bytes came from (or, for a hard
-      // link, the folder it was opened in) at the requested path, and its root as the expected root.
-      const rootReal = await descriptorPath(
-        openedDirs[verifyFirstOpenedDir ? 0 : rootSegments.length]!.handle,
-      );
-      if (read.realPath !== realFinal || rootReal !== expectedRootPath) {
-        return { _tag: "refused", code: "changed" };
+    let kept = false;
+    try {
+      // Re-verify realpath containment and non-symlink identity after reading through the fd.
+      const realFinal = await NodeFS.promises.realpath(finalLogicalPath).catch(() => null);
+      if (realFinal === null) return { _tag: "refused", code: "changed" };
+      if (realFinal !== finalLogicalPath) return { _tag: "refused", code: "symlink" };
+      if (!isWithinRealRoot(realFinal, expectedRootPath)) {
+        return { _tag: "refused", code: "outside_root" };
       }
-    } else {
-      // Check every walked directory (including the agent root itself) via lstat (dev, ino).
-      for (const dir of verifyFirstOpenedDir ? openedDirs : openedDirs.slice(1)) {
-        if (!(await isAnchoredDirectoryStillThere(dir))) {
+      if (activeDeniedRoots.some((denied) => isWithinRealRoot(realFinal, denied))) {
+        return { _tag: "refused", code: "outside_root" };
+      }
+
+      if (current.anchoredByFd) {
+        // Proven on the descriptors: the kernel names the file the bytes came from (or, for a hard
+        // link, the folder it was opened in) at the requested path, and its root as the expected root.
+        const rootReal = await descriptorPath(
+          openedDirs[verifyFirstOpenedDir ? 0 : rootSegments.length]!.handle,
+        );
+        if (read.realPath !== realFinal || rootReal !== expectedRootPath) {
+          return { _tag: "refused", code: "changed" };
+        }
+      } else {
+        // Check every walked directory (including the agent root itself) via lstat (dev, ino).
+        for (const dir of verifyFirstOpenedDir ? openedDirs : openedDirs.slice(1)) {
+          if (!(await isAnchoredDirectoryStillThere(dir))) {
+            return { _tag: "refused", code: "changed" };
+          }
+        }
+        const afterFile = await NodeFS.promises
+          .lstat(finalLogicalPath, { bigint: true })
+          .catch(() => null);
+        if (
+          afterFile === null ||
+          !afterFile.isFile() ||
+          afterFile.isSymbolicLink() ||
+          afterFile.dev !== read.info.dev ||
+          afterFile.ino !== read.info.ino
+        ) {
           return { _tag: "refused", code: "changed" };
         }
       }
-      const afterFile = await NodeFS.promises
-        .lstat(finalLogicalPath, { bigint: true })
-        .catch(() => null);
-      if (
-        afterFile === null ||
-        !afterFile.isFile() ||
-        afterFile.isSymbolicLink() ||
-        afterFile.dev !== read.info.dev ||
-        afterFile.ino !== read.info.ino
-      ) {
-        return { _tag: "refused", code: "changed" };
-      }
-    }
 
-    return { _tag: "ok", bytes: read.bytes, realPath: realFinal };
+      kept = true;
+      return { _tag: "ok", taken: read, realPath: realFinal };
+    } finally {
+      if (!kept) await release(read);
+    }
   } finally {
     for (const dir of openedDirs.toReversed()) {
       await dir.handle.close().catch(() => {});

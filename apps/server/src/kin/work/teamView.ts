@@ -20,7 +20,9 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
+import { inPersonScopeSql } from "../access/scopeSight.ts";
 import { personReads } from "../chat/sharing.ts";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { targetless } from "../numbers/numberRows.ts";
 import { approvedDocOrigin } from "../questions/approval.ts";
@@ -155,43 +157,62 @@ export const pictureOrigin = (sql: SqlClient.SqlClient) =>
 
 /**
  * Version `pv` of a picture was made in a turn others read and posted on a reply this person reads
- * now: in its chat, from their join on (`personReads`).
+ * now: in its chat, from their join on (`personReads`). `keptImages`: its images whose chat was
+ * cleared that this person still opens as a reader of then (`KinChatService`), read as that reply.
  */
 const pictureVersionReader = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
+  keptImages: ReadonlyArray<string> = [],
 ) =>
-  sql`COALESCE(pv.audience = 'shared' AND EXISTS (SELECT 1 FROM kin_picture_images pi
+  sql`COALESCE(pv.audience = 'shared' AND (EXISTS (SELECT 1 FROM kin_picture_images pi
     JOIN kin_message_attachments pa ON pa.org_id = pi.org_id AND pa.attachment_id = pi.attachment_id
     JOIN kin_messages ON kin_messages.org_id = pa.org_id AND kin_messages.message_id = pa.message_id
     WHERE pi.org_id = pv.org_id AND pi.record_id = pv.record_id AND pi.version = pv.version
-      AND kin_messages.status <> 'deleted' AND ${personReads(sql, typeof personId === "string" ? stableBinding(sql, personId) : personId)}), 0)`;
+      AND kin_messages.status <> 'deleted' AND ${personReads(sql, typeof personId === "string" ? stableBinding(sql, personId) : personId)})${
+        keptImages.length === 0
+          ? sql``
+          : sql` OR EXISTS (SELECT 1 FROM kin_picture_images pi
+            WHERE pi.org_id = pv.org_id AND pi.record_id = pv.record_id AND pi.version = pv.version
+              AND pi.attachment_id IN ${sql.in([...keptImages])})`
+      }), 0)`;
+
+/**
+ * How a picture is read beyond its chat: `main` only for `legacyPersonSees`; `keptImages` only
+ * where its file or image is served (`docFileServed`), its images whose chat was cleared.
+ */
+type PictureSight = {
+  readonly main?: boolean;
+  readonly keptImages?: ReadonlyArray<string> | undefined;
+};
 
 /**
  * Version `pv` of picture doc `r`, for someone below the owner level: unlabelled, and its reply
- * read or the doc shared with the team (`sees_docs`). The one rule its doc, history, file, image
- * and `doc_read` follow, with `pictureReader` for the doc itself.
+ * read or the doc shared with the team. The one rule its doc, history, file, image and `doc_read`
+ * follow, with `pictureReader` for the doc itself.
  */
 export const pictureVersionSeen = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
+  sight: PictureSight = {},
 ) =>
-  sql`(NOT ${sensitiveNow(sql)} AND (${pictureVersionReader(sql, personId)}
-    OR (r.team_shared = 1 AND ${placeOn(sql, personId, "sees_docs")})))`;
+  sql`(NOT ${sensitiveNow(sql)} AND (${pictureVersionReader(sql, personId, sight.keptImages)}
+    OR (r.team_shared = 1 AND ${sight.main === true ? placeOn(sql, personId, "sees_docs") : sql`1 = 1`})))`;
 
-/** `r` is a picture whose latest version this person reads; a later owner-only one takes it back. */
-const pictureReader = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+/**
+ * `r` is a picture whose latest version this person reads; a later owner-only one takes it back.
+ * `main` is the rule main kept, "Can see Docs" included, for `legacyPersonSees` alone.
+ */
+const pictureReader = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  sight: PictureSight = {},
+) =>
   sql`(${pictureOrigin(sql)} AND EXISTS (SELECT 1 FROM kin_doc_versions pv
     WHERE pv.org_id = r.org_id AND pv.record_id = r.record_id
       AND pv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
         WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-      AND ${pictureVersionSeen(sql, personId)}))`;
-
-/** Version `pv` of picture doc `r`, its file and its chat image: its doc and that version seen. */
-export const pictureFileReader = (
-  sql: SqlClient.SqlClient,
-  personId: KinPersonId | Statement.Fragment,
-) => sql`(${pictureReader(sql, personId)} AND ${pictureVersionSeen(sql, personId)})`;
+      AND ${pictureVersionSeen(sql, personId, sight)}))`;
 
 const isPicture = (sql: SqlClient.SqlClient) =>
   sql`(r.register_id = 'docs' AND ${pictureOrigin(sql)})`;
@@ -265,7 +286,9 @@ export const linkRecordGrants = (
     UNION ALL
     SELECT 'docDraft', r.record_id FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
-        AND json_extract(r.fields_json, '$.draftFor') = ${personId}`;
+        AND json_extract(r.fields_json, '$.draftFor') = ${personId}
+    UNION ALL
+    SELECT 'files', COALESCE(MAX(seq), 0) FROM kin_file_changes WHERE org_id = ${orgId}`;
 
 export const teamLists = Effect.fn("KinTeamView.lists")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
@@ -274,6 +297,15 @@ export const teamLists = Effect.fn("KinTeamView.lists")(function* (orgId: KinOrg
     ORDER BY g.register_id`;
   return new Set(rows.map((row) => row.id));
 });
+
+/**
+ * `r` is on a team list: `open` one the team reads now (`teamLists`), or one whose section is
+ * switched off, closed to everyone below the owner level. Never NULL.
+ */
+export const teamListOf = (sql: SqlClient.SqlClient, which: "open" | "closed") =>
+  sql`EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = r.org_id
+    AND g.register_id = r.register_id AND ${teamRegister(sql)}
+    AND ${which === "open" ? sql`NOT ${teamSectionOff(sql)}` : teamSectionOff(sql)})`;
 
 // All org/list pairs let SQLite build membership once, even in a query whose rows span orgs.
 const onTeamList = (sql: SqlClient.SqlClient) =>
@@ -284,13 +316,25 @@ export const allSeeMoney = Effect.fn("KinTeamView.allSeeMoney")(function* (
   orgId: KinOrgId,
   people: ReadonlyArray<KinPersonId>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const ids = [...new Set(people)];
   if (ids.length === 0) return false;
-  const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_people
+  const seeing = yield* peopleSeeingMoney(orgId, ids);
+  return ids.every((id) => seeing.has(id));
+});
+
+/** Which of these people see money now: one read for any number of them. */
+export const peopleSeeingMoney = Effect.fn("KinTeamView.peopleSeeingMoney")(function* (
+  orgId: KinOrgId,
+  people: ReadonlyArray<KinPersonId>,
+) {
+  const ids = [...new Set(people)];
+  if (ids.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string }>`SELECT person_id AS id FROM kin_people
     WHERE org_id = ${orgId} AND person_id IN ${sql.in(ids)}
-      AND removed_at IS NULL AND sees_money = 1`;
-  return row?.count === ids.length;
+      AND removed_at IS NULL AND sees_money = 1
+    ORDER BY person_id`;
+  return new Set(rows.map((row) => row.id));
 });
 
 /** Doc kinds that carry prices: labelled when made (`Docs.create`). */
@@ -314,13 +358,12 @@ export const ownMoneyDraft = (
           OR (ov.actor_kind = 'agent' AND ov.audience = 'shared'), 0)), 0)`;
 
 /**
- * What a non-owner-level person sees: a picture by `pictureReader` alone; else a task they hold, are
- * on, attend or marked private; what they made, gave or share; their projects' entries and docs;
- * their drafts; company docs with Docs on; with Clients on, the deals of clients they see.
- * Never NULL: callers negate it to find what a person can't see, and `NOT NULL` would skip the row.
+ * The rule from before scopes, kept for money alone: whose money fields an entry shows
+ * (`listMoneyFor`) and whether a total may be told (`legacySeenBy`). Those are a figure's sight,
+ * no entry's; whether an entry is seen at all is `personSees`. Never NULL.
  */
 const legacyPersonSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
-  sql`COALESCE((CASE WHEN ${isPicture(sql)} THEN ${pictureReader(sql, personId)}
+  sql`COALESCE((CASE WHEN ${isPicture(sql)} THEN ${pictureReader(sql, personId, { main: true })}
   WHEN r.register_id = 'goals' AND ${targetless(sql)}
     THEN json_type(r.fields_json, '$.spec') IS NULL AND ${teamListRow(sql, personId)}
   ELSE ((r.register_id = 'work' AND NOT ${inheritedSensitive(sql)}
@@ -347,22 +390,305 @@ const legacyPersonSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Stat
   OR (r.register_id NOT IN ${sql.in(NOT_LISTS)} AND NOT ${bankRow(sql)}
     AND ${teamListRow(sql, personId)})) END), 0)`;
 
-/** A team list adds its unlabelled entries from its opening on; it takes nothing the older rule gives. */
-export const personSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
-  sql`COALESCE(CASE WHEN ${onTeamList(sql)} THEN
-    (SELECT CASE WHEN ${teamSectionOff(sql)} THEN 0
-        WHEN r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
-          AND (r.created_at >= json_extract(g.definition_json, '$.teamSince')
-            OR (r.created_by_kind = 'person' AND r.created_by_id = ${personId})) THEN 1 END
-      FROM kin_registers g WHERE g.org_id = r.org_id AND g.register_id = r.register_id)
-  END, ${legacyPersonSees(sql, personId)})`;
+/** `role` of folder `n` without a given-up suffix (`client:<record>~<file>`), as `roleRecord` reads it. */
+const folderRole = (sql: SqlClient.SqlClient) =>
+  sql`(CASE WHEN instr(n.role, '~') > 0 THEN substr(n.role, 1, instr(n.role, '~') - 1) ELSE n.role END)`;
+/** `role` names a client's, project's or task's folder (`files/visibility.ts` `roleRecord`). */
+const recordFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
+  sql`(${role} LIKE 'client:%' OR ${role} LIKE 'project:%' OR ${role} LIKE 'task:%')`;
+/** This person has `place` on in the company of file `s`. */
+const fileOwnerHas = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  place: "sees_money",
+) =>
+  sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = s.org_id
+    AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
+    AND sp.${sql.literal(place)} = 1)`;
+/**
+ * The client, project or task `r` behind a folder, as this person reaches it: a task by Work's
+ * own rule, so only who sees the task sees its folder, its holder whatever they labelled; a
+ * client or project open to everyone unless it, its client or its project's client is labelled.
+ * The one gate every Files read asks, here and in `files/visibility.ts`.
+ */
+export const gateRecordSeen = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+) =>
+  sql`(CASE WHEN r.register_id = 'work' THEN COALESCE(${recordSeesNotDoc(sql, personId)}, 0)
+    ELSE NOT ${sensitiveNow(sql)} END)`;
+const gateSeen = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  recordId: Statement.Fragment,
+) =>
+  sql`EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = s.org_id AND r.record_id = ${recordId}
+    AND ${gateRecordSeen(sql, personId)})`;
+/**
+ * File `s` sits under Money and came from no mailbox, and this person has Money: Kin's own
+ * owners-only mark there (`owners_only`) opens to them (`files/visibility.ts` `reachOf`).
+ */
+const moneyOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(s.untrusted = 0 AND ${fileOwnerHas(sql, personId, "sees_money")}
+    AND EXISTS (SELECT 1 FROM kin_files mn WHERE mn.org_id = s.org_id AND mn.role = 'money'
+      AND (mn.file_id = s.file_id OR mn.file_id IN (SELECT value FROM json_each(s.chain_json)))))`;
+/** Doc `r` as this person reads the doc itself; a picture by its latest version (`pictureReader`). */
+const docGateSeen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`COALESCE(${docOwnOpen(sql, personId)}, 0)`;
+/**
+ * File `s` and every folder above it (`kin_files.chain_json`, kept by the database) open to this
+ * person: none marked owners-only (Money's own mark opens with Money), each client's, project's
+ * or task's folder open to them (`gateRecordSeen`), nothing in Trash wider than when it went, the
+ * chain whole. With `fileOpen` it is the one rule for who may see a file.
+ */
+const fileChainOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(s.chain_json IS NOT NULL AND json_array_length(s.chain_json) = (SELECT COUNT(*)
+      FROM kin_files z WHERE z.org_id = s.org_id
+        AND z.file_id IN (SELECT value FROM json_each(s.chain_json)))
+    AND NOT EXISTS (SELECT 1 FROM kin_files n WHERE n.org_id = s.org_id
+      AND (n.file_id = s.file_id OR n.file_id IN (SELECT value FROM json_each(s.chain_json)))
+      AND (n.audience = 'owners'
+        OR (n.owners_only = 1 AND NOT ${moneyOpen(sql, personId)})
+        OR (${recordFolder(sql, folderRole(sql))}
+          AND NOT ${gateSeen(sql, personId, sql`substr(${folderRole(sql)}, instr(${folderRole(sql)}, ':') + 1)`)})
+        OR (n.trashed_reach_json IS NOT NULL AND (NOT json_valid(n.trashed_reach_json)
+          OR json_extract(n.trashed_reach_json, '$.owners') IS NOT 0
+          OR (json_extract(n.trashed_reach_json, '$.money') = 1
+            AND NOT ${fileOwnerHas(sql, personId, "sees_money")})
+          OR EXISTS (SELECT 1 FROM json_each(n.trashed_reach_json, '$.gates') g
+            WHERE CASE WHEN instr(g.value, '@') > 0
+              THEN NOT EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = s.org_id
+                AND r.record_id = substr(g.value, 1, instr(g.value, '@') - 1)
+                AND g.value = r.record_id || '@' || (SELECT MAX(lv.version)
+                  FROM kin_doc_versions lv WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
+                AND ${docGateSeen(sql, personId)})
+              ELSE NOT ${gateSeen(sql, personId, sql`g.value`)} END))))))`;
+/**
+ * The one rule for file `s`: who may list, open, download, version, move, overwrite or be shown
+ * it. Its chain open to them (`fileChainOpen`), and a doc's file only at the doc's latest version
+ * and to someone who reads the doc itself. Every Files read asks it (`files/visibility.ts`
+ * `visible`), and so do a doc's place (`placeOpen`) and the asset route (`docFileServed`).
+ */
+export const fileOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(${fileChainOpen(sql, personId)} AND (s.record_id IS NULL OR EXISTS (SELECT 1
+    FROM kin_records r WHERE r.org_id = s.org_id AND r.record_id = s.record_id
+      AND s.doc_version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
+        WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
+      AND ${docGateSeen(sql, personId)})))`;
+/** The live folder that holds `role` (`files/core.ts` `roleRow`), or NULL. */
+const roleFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
+  sql`(SELECT rf.file_id FROM kin_files rf WHERE rf.org_id = r.org_id AND rf.role = ${role}
+    AND rf.trashed_at IS NULL AND NOT EXISTS (SELECT 1 FROM kin_files ta
+      WHERE ta.org_id = rf.org_id AND ta.trashed_at IS NOT NULL
+        AND ta.file_id IN (SELECT value FROM json_each(rf.chain_json)))
+    ORDER BY rf.serial LIMIT 1)`;
+/** A version of doc `r` is a made file of this kind (`files/upkeep.ts` `homeOf`). */
+const fileVersion = (sql: SqlClient.SqlClient, kind: Statement.Fragment) =>
+  sql`EXISTS (SELECT 1 FROM kin_doc_versions fv WHERE fv.org_id = r.org_id
+    AND fv.record_id = r.record_id AND fv.body_kind = 'file' AND ${kind})`;
+/** Doc `r` holds company money: a quote or proposal, an invoice's file, or one made from a money entry. */
+const moneyDoc = (sql: SqlClient.SqlClient) =>
+  sql`(COALESCE(r.category IN ${sql.in(MONEY_DOC_KINDS)}, 0) OR COALESCE(${moneyKind(sql)}, 0)
+    OR ${fileVersion(sql, sql`json_valid(fv.file_json) AND json_extract(fv.file_json, '$.number') IS NOT NULL`)})`;
+/** Doc `r` came from the company's mailbox or someone else's, or holds a file Kin can't read. */
+const othersMail = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  fileVersion(
+    sql,
+    sql`(NOT json_valid(fv.file_json) OR (json_extract(fv.file_json, '$.source.kind') = 'mail'
+      AND json_extract(fv.file_json, '$.source.privateTo') IS NOT ${personId}))`,
+  );
+/**
+ * Doc `r` was written in an owner-only turn and kept where main kept it from this person: not
+ * shared with the team, not in a project or Company, not their own draft. A source the one rule
+ * doesn't name, kept as it was.
+ */
+const ownerTurnKept = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(r.team_shared = 0 AND r.project_id IS NULL
+    AND json_extract(r.fields_json, '$.home') IS NOT 'company'
+    AND json_extract(r.fields_json, '$.draftFor') IS NOT ${personId}
+    AND EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = r.org_id
+      AND ov.record_id = r.record_id AND ov.audience = 'owner_only'))`;
+/**
+ * Doc `r` is another person's draft they keep to themselves and the owners: not shared with the
+ * team, in a project too, only Company publishing it (`ownerDocs.ts` readers "owners" and "draft").
+ */
+const othersDraft = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(json_extract(r.fields_json, '$.draftFor') IS NOT NULL
+    AND json_extract(r.fields_json, '$.draftFor') IS NOT ${personId}
+    AND r.team_shared = 0 AND json_extract(r.fields_json, '$.home') IS NOT 'company')`;
+/**
+ * Doc `r` by what it is, whatever its folder: hidden only when labelled by anyone but this person
+ * (a kind's own label too), someone else's private draft, money they lack Money for, mail from
+ * anyone's mailbox but theirs, or kept from an owner-only turn. Their own priced draft is theirs.
+ */
+const docOwnOpen = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  keptImages?: ReadonlyArray<string>,
+) =>
+  sql`(CASE WHEN ${isPicture(sql)} THEN ${pictureReader(sql, personId, { keptImages })}
+    WHEN ${ownMoneyDraft(sql, personId)} THEN 1
+    ELSE NOT ${ownerTurnKept(sql, personId)} AND NOT ${othersDraft(sql, personId)}
+      AND NOT ${othersMail(sql, personId)}
+      AND (NOT ${moneyDoc(sql)} OR ${placeOn(sql, personId, "sees_money")})
+      AND (r.sensitive = 0 OR COALESCE(r.marked_by_person_id = ${personId}, 0))
+  END)`;
+/**
+ * Doc `r`'s place in Files open to this person (`files/visibility.ts` `sees`). One not filed yet
+ * (made in this write) opens as its home folder will (`files/upkeep.ts` `homeOf`): Money with
+ * Money; never the company's mail, a client or project gone or labelled; nor, once deleted for
+ * good from Files, ever again.
+ */
+const placeOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
+  // A home folder not made yet is made at its default, open to the team (`files/core.ts` STARTING).
+  const folderOpen = (start: Statement.Fragment) =>
+    sql`COALESCE((SELECT ${fileChainOpen(sql, personId)} FROM kin_files s
+      WHERE s.org_id = r.org_id AND s.file_id = ${start}), 1)`;
+  return sql`COALESCE(
+    (SELECT ${fileChainOpen(sql, personId)} FROM kin_files s
+      WHERE s.org_id = r.org_id AND s.record_id = r.record_id),
+    CASE WHEN EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
+        AND fh.source_key = 'doc:' || r.record_id) THEN 0
+      WHEN EXISTS (SELECT 1 FROM kin_doc_versions hv WHERE hv.org_id = r.org_id
+        AND hv.record_id = r.record_id AND hv.body_kind = 'file'
+        AND hv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
+          WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
+        AND (NOT json_valid(hv.file_json)
+          OR (json_extract(hv.file_json, '$.source.kind') = 'mail'
+            AND json_extract(hv.file_json, '$.source.privateTo') IS NULL))) THEN 0
+      WHEN EXISTS (SELECT 1 FROM kin_doc_versions hv WHERE hv.org_id = r.org_id
+        AND hv.record_id = r.record_id AND hv.body_kind = 'file'
+        AND hv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
+          WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
+        AND (r.category = 'quote' OR json_extract(hv.file_json, '$.number') IS NOT NULL))
+        THEN ${placeOn(sql, personId, "sees_money")}
+      WHEN ${inheritedSensitive(sql)} THEN 0
+      WHEN r.project_id IS NOT NULL THEN COALESCE((SELECT ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'project:' || hp.record_id`)},
+            ${roleFolder(sql, sql`'client:' || hp.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
+        FROM kin_records hp WHERE hp.org_id = r.org_id AND hp.record_id = r.project_id), 0)
+      WHEN r.party_id IS NOT NULL THEN EXISTS (SELECT 1 FROM kin_records hc
+          WHERE hc.org_id = r.org_id AND hc.record_id = r.party_id)
+        AND ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'client:' || r.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
+      ELSE ${folderOpen(roleFolder(sql, sql`CASE WHEN json_extract(r.fields_json, '$.home') = 'company' THEN 'company' ELSE 'unfiled' END`))}
+    END)`;
+};
+
+/**
+ * Doc `r` itself at version `pv`, whatever its place: the half of the one rule Files' own tree
+ * adds its folders to (`files/visibility.ts` `recordsSeen`), so who a move lets in is read whole.
+ */
+export const docOwnSeen = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
+  sql`(COALESCE(${docOwnOpen(sql, personId)}, 0)
+    AND (NOT ${isPicture(sql)} OR ${pictureVersionSeen(sql, personId)}))`;
+
+/**
+ * The one rule for a doc, the same in Files and everywhere a doc is read: its place in Files open
+ * and the doc itself not kept from this person. "Can see Docs" no longer decides anything.
+ */
+const docOpen = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  keptImages?: ReadonlyArray<string>,
+) => sql`(${docOwnOpen(sql, personId, keptImages)} AND ${placeOpen(sql, personId)})`;
+
+/**
+ * A team list adds its unlabelled entries from its opening on; it takes nothing the older rule
+ * gives. A doc is seen by the one rule for docs (`docOpen`).
+ */
+export const personSees = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  keptImages?: ReadonlyArray<string>,
+) =>
+  sql`(CASE WHEN r.register_id = 'docs' THEN COALESCE(${docOpen(sql, personId, keptImages)}, 0)
+  ELSE ${recordSeesNotDoc(sql, personId)} END)`;
+
+/**
+ * `r` is labelled: by a person or a kind, or through its client, project or deal. A list that
+ * labels every entry when it is made (`registers.ts`) labels none by that alone. Never NULL: an
+ * entry whose label can't be read is labelled. `KinScopes` names a labelled entry the owners',
+ * and Work reads the label itself too, so one put on by any hand hides the entry at once.
+ */
+export const scopeLabelled = (sql: SqlClient.SqlClient) =>
+  sql`COALESCE(${inheritedSensitive(sql)} OR (r.sensitive = 1
+    AND NOT (r.marked_by_person_id IS NULL AND EXISTS (SELECT 1 FROM kin_registers g
+      WHERE g.org_id = r.org_id AND g.register_id = r.register_id AND g.built_in = 0
+        AND json_extract(g.definition_json, '$.sensitive') = 1))), 1)`;
+
+/**
+ * `r` is in a scope this person is in now (`KinScopes`). A label and the bank keep an entry to
+ * the owners whatever scope it was last named. The owner level reads by `KIN_OWNER_LEVEL`, never
+ * through this: asked as a person they have only their own part, so who gains or loses sight of
+ * an entry never counts them.
+ */
+const inScope = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
+  const person = typeof personId === "string" ? stableBinding(sql, personId) : personId;
+  return sql`(${inPersonScopeSql(sql, sql`r.org_id`, person, sql`r.scope_id`)}
+    AND NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)}
+    AND NOT EXISTS (SELECT 1 FROM kin_people ol WHERE ol.org_id = r.org_id
+      AND ol.person_id = ${person} AND ${sql.literal(isOwnerLevelSql("ol"))}))`;
+};
+
+/**
+ * What someone still in the company reads beside their scopes, whatever the scope: a task they
+ * hold, are on, attend, marked private, or made or gave unlabelled; what is unlabelled in a
+ * project they lead, with its client and contacts; their own unlabelled entry on a team list
+ * from before it opened.
+ */
+const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(EXISTS (SELECT 1 FROM kin_people ap WHERE ap.org_id = r.org_id
+      AND ap.person_id = ${personId} AND ap.removed_at IS NULL)
+    AND ((r.register_id = 'work' AND NOT ${inheritedSensitive(sql)}
+      AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
+      OR ${attends(sql, personId)} OR ${alsoOnIt(sql, personId)} OR r.marked_by_person_id = ${personId}
+      OR (r.sensitive = 0 AND ((r.created_by_kind = 'person' AND r.created_by_id = ${personId})
+        OR r.assigned_by_person_id = ${personId}))))
+    OR (NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)} AND ${inLedProject(sql, personId)})
+    OR (${onTeamList(sql)} AND r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
+      AND r.created_by_kind = 'person' AND r.created_by_id = ${personId})))`;
+
+/**
+ * `personSees` for a record that is not a doc: tasks, clients, projects, list entries. Its scope
+ * (`KinScopes`: the company, a department, a project, the owners), and beside it a person's own
+ * part in it (`ownPart`). A team list whose section is off is closed to everyone below the owner
+ * level, and a number Kin works out with no target is read by its scope alone. Never NULL.
+ */
+const recordSeesNotDoc = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`COALESCE(CASE
+    WHEN ${onTeamList(sql)} AND EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = r.org_id
+      AND g.register_id = r.register_id AND ${teamSectionOff(sql)}) THEN 0
+    WHEN r.register_id = 'goals' AND ${targetless(sql)} THEN ${inScope(sql, personId)}
+    ELSE ${inScope(sql, personId)} OR ${ownPart(sql, personId)} END, 0)`;
 
 /** Version `pv` of doc `r` as this person reads it: the doc, and a picture's version by its own rule. */
 export const docVersionSeen = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
+  keptImages?: ReadonlyArray<string>,
 ) =>
-  sql`(${personSees(sql, personId)} AND (NOT ${isPicture(sql)} OR ${pictureVersionSeen(sql, personId)}))`;
+  sql`(${personSees(sql, personId, keptImages)} AND (NOT ${isPicture(sql)}
+    OR ${pictureVersionSeen(sql, personId, { keptImages })}))`;
+
+/** Doc `r`'s file in Files is in Trash, or was deleted for good from it. */
+export const docFileGone = (sql: SqlClient.SqlClient) =>
+  sql`(EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id
+      AND (s.trashed_at IS NOT NULL OR EXISTS (SELECT 1 FROM kin_files t
+        WHERE t.org_id = s.org_id AND t.trashed_at IS NOT NULL
+          AND t.file_id IN (SELECT value FROM json_each(s.chain_json)))))
+    OR (NOT EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id)
+      AND EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
+        AND fh.source_key = 'doc:' || r.record_id)))`;
+
+/**
+ * The file of version `pv` of doc `r` as the asset route serves it: to whoever reads that version
+ * by the one rule, its place in Files included, never in Trash or deleted for good. `keptImages`:
+ * a picture's images whose chat was cleared that they still open as kept files, as replies read.
+ */
+export const docFileServed = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  keptImages?: ReadonlyArray<string>,
+) => sql`(${docVersionSeen(sql, personId, keptImages)} AND NOT ${docFileGone(sql)})`;
 
 /** `personSees` over another alias of `kin_records`, such as a directory's `c` or `p`. */
 export const personSeesAs = (sql: SqlClient.SqlClient, personId: KinPersonId, alias: string) =>
@@ -497,26 +823,18 @@ export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ clients: number; docs: number; money: number }>`SELECT
-      sees_clients AS clients, sees_docs AS docs, sees_money AS money
+  const [row] = yield* sql<{ clients: number; money: number }>`SELECT
+      sees_clients AS clients, sees_money AS money
     FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId}`;
   const leads = yield* ledProjects(orgId, personId);
   const lead = leads.length > 0;
-  // Someone on a project, or in a chat Kin drew a picture in, reads those docs without the Docs
-  // place, so they reach the screen too.
-  const [onOne] = yield* sql`SELECT 1 FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
-      AND ((r.project_id IS NOT NULL AND ${projectPerson(sql, personId)})
-        OR ${pictureReader(sql, personId)}) LIMIT 1`;
   return {
     clients: row?.clients === 1,
-    docs: row?.docs === 1,
     money: row?.money === 1,
     leads,
     /** Whether they have the place at all: switched on, or leading a project that has one. */
     reaches: {
       clients: row?.clients === 1 || lead,
-      docs: row?.docs === 1 || lead || onOne !== undefined,
       money: row?.money === 1 || lead,
     },
   };
@@ -1935,17 +2253,20 @@ export const withoutOwnFigures = (text: string, own: string) => {
 
 /**
  * Why `text` can't go to this person, or undefined: no amount, money document number, client's
- * terms, or key or title of an entry they don't see. `askedBy`, a teammate whose own words these
- * are, is held only to what they see, so a refusal never says a guess matches something hidden.
- * `own`: words whose figures are theirs to read, exempt from the amount checks only.
+ * terms, or key or title of an entry they don't see. `askedBy`'s words meet only rows and sums they
+ * all read, never an owner-level field. `own`: figures theirs to read, exempt from the sum checks.
  */
 export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   text: string,
-  askedBy?: KinPersonId,
+  askedBy?: KinPersonId | ReadonlyArray<KinPersonId>,
   own?: string,
 ) {
+  const listed =
+    askedBy === undefined ? undefined : typeof askedBy === "string" ? [askedBy] : askedBy;
+  // No asker below the owner level reads as the owner level's ask: every hidden row counts.
+  const askers = listed?.length === 0 ? undefined : listed;
   // Keys, titles and terms are matched as written: an exempt figure never hides one.
   const sums = own === undefined ? text : withoutOwnFigures(text, own);
   // The agent is told which words read as a sum, so it can send the rest or ask the owner.
@@ -1959,7 +2280,7 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
     (MONEY_CONTEXT.test(sums) ? THOUSANDS.exec(sums) : null);
   if (written !== null) return figure(written[0]);
   const sql = yield* SqlClient.SqlClient;
-  const known = askedBy === undefined ? sql`1 = 1` : personSees(sql, askedBy);
+  const known = askers === undefined ? sql`1 = 1` : viewSees(sql, askers);
   // A bare figure that is the sum on something they can't see, however it is written.
   const figures = figuresIn(sums);
   if (figures.length > 0) {
@@ -1970,8 +2291,18 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
         WHEN ${currency} IN ${sql.in(kinCurrenciesWithDecimals(3))} THEN ${column} / 1000
         ELSE ${column} / 100 END) IN ${sql.in(figures)})`;
     const figureSeen = sql`(${personSees(sql, personId)} AND ${listMoneyFor(sql, [personId])})`;
+    // Askers' words meet only sums they read themselves: with Money on, or on a deal of their own
+    // (`dealValuesSeen`), never one their own sight would not show them.
     const figureKnown =
-      askedBy === undefined ? known : sql`(${known} AND ${listMoneyFor(sql, [askedBy])})`;
+      askers === undefined
+        ? known
+        : sql`(${known} AND ${sql.and(
+            askers.map(
+              (asker) =>
+                sql`(${placeOn(sql, asker, "sees_money")} OR (r.register_id = 'deals'
+                  AND r.owner_kind = 'person' AND r.owner_id = ${asker}))`,
+            ),
+          )})`;
     const [hit] = yield* sql<{ hit: number }>`SELECT EXISTS (SELECT 1 FROM kin_records r
         WHERE r.org_id = ${orgId} AND r.amount_minor IS NOT NULL
           AND ${same(sql`r.amount_minor`, sql`r.currency`)} AND NOT ${figureSeen} AND ${figureKnown})
@@ -1998,16 +2329,23 @@ export const unreadableBy = Effect.fn("KinTeamView.unreadableBy")(function* (
         AND NOT EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = r.org_id
           AND q.for_person_id = ${personId}
           AND r.origin_key = ${approvedDocOrigin("")} || q.question_id)
-    UNION ALL SELECT json_extract(r.fields_json, '$.terms') FROM kin_records r
+    ${
+      askers === undefined
+        ? sql`UNION ALL SELECT json_extract(r.fields_json, '$.terms') FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-        AND length(json_extract(r.fields_json, '$.terms')) >= 10 AND ${known}
+        AND length(json_extract(r.fields_json, '$.terms')) >= 10`
+        : sql``
+    }
     LIMIT 2000`;
   const named = hidden.find((row) => row.words !== null && folded.includes(spacedName(row.words)));
   if (named !== undefined) return "it repeats a private entry or a client's terms they can't see";
+  // A client's terms are the owner level's own field, on a row a teammate may well see: askers'
+  // words are never weighed against them, so no answer of theirs depends on what terms say.
+  if (askers !== undefined) return undefined;
   const termsFigures = yield* sql<{ terms: string }>`SELECT json_extract(r.fields_json, '$.terms')
       AS terms FROM kin_records r
     WHERE r.org_id = ${orgId} AND r.register_id = 'clients'
-      AND json_extract(r.fields_json, '$.terms') GLOB '*[0-9]*' AND ${known}
+      AND json_extract(r.fields_json, '$.terms') GLOB '*[0-9]*'
     LIMIT 2000`;
   return figures.length > 0 &&
     termsFigures.some((row) => figuresIn(row.terms).some((n) => figures.includes(n)))

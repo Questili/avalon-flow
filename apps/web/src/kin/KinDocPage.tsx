@@ -1,5 +1,7 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { kinDocInTrash } from "@t3tools/client-runtime/kin/kinFiles";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
+import { useKinFormDiscard } from "./KinFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   KIN_RETRY,
@@ -33,13 +35,11 @@ import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_TASK_RECORD } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import { KIN_DOC_CHANGES } from "@t3tools/client-runtime/kin/kinDocChanges";
 import { kinDocLookedUpTo, kinDocSinceLooked } from "@t3tools/client-runtime/kin/kinSinceLooked";
-import { KIN_DOC_COMPANY, KIN_DOC_SHARE } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinDocDetail, KinRecordKey, KinWidgetId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { ArrowLeftIcon, FolderInputIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { DiffWorkerPoolProvider } from "../components/DiffWorkerPoolProvider";
@@ -93,20 +93,16 @@ import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinDocChangesView } from "./KinDocChangesView";
-import { KinDocFileDialog } from "./KinDocFileDialog";
 import { KinDocReader } from "./KinDocReader";
 import { KinDocReadersRow } from "./KinDocReadersRow";
 import { openDestination } from "./KinNotifications";
 import { KinLinkedGroups } from "./KinWorkItemSheet";
 import { KinWatchLine } from "./KinWatchLine";
 import { useKinPageVisible } from "./KinSinceLookedLine";
-import { KinWorkShareRow } from "./KinWorkShareRow";
 import { KinWorkNotice, KinLoadFailed } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinDoc, useKinDocAsk, useKinDocHistory } from "./useKinDocs";
-import { useKinDocDelete } from "./useKinDocDelete";
-import { toastKinDone, toastKinUndo } from "./kinUndoToast";
 import { kinHostConnected } from "./useKinHost";
 import {
   useKinPinnedDocLook,
@@ -119,7 +115,7 @@ import {
 export interface KinDocWhere {
   readonly doc: KinRecordKey;
   readonly version?: number;
-  /** The long draft card it was opened from: its reader may read that version without Docs. */
+  /** The long draft card it was opened from: its reader may read that version without Files. */
   readonly card?: KinWidgetId;
   readonly section?: string;
   /** The two versions compared; `from` is the one before `to` when absent. */
@@ -148,6 +144,7 @@ export function KinDocPage(
 ) {
   const { placeTitle, inPane } = props;
   const gt = useGT();
+  const m = useMessages();
   const backToPlace = gt`Back to ${{ place: placeTitle }}`;
   const { where, onGo } = props;
   const { environmentId, orgId } = props;
@@ -193,12 +190,8 @@ export function KinDocPage(
   const [problem, setProblem] = useState<string | null>(null);
   /** The version that was latest before a restore, which restoring again undoes. */
   const [undo, setUndo] = useState<number | null>(null);
-  const [filing, setFiling] = useState(false);
   // Taken when the editor opens; the doc may refresh underneath without touching the draft.
   const [editing, setEditing] = useState<KinDocEditOpened | null>(null);
-  const mayFile = useAtomValue(kinClient.docFile.permissionAtom(environmentId));
-  const canFile = mayFile && (ownerLevel || doc?.fileable === true);
-  const deleting = useKinDocDelete(props);
   const nowMs = useNowMinuteMs();
   const pageVisible = useKinPageVisible();
   const isLatestView =
@@ -220,7 +213,6 @@ export function KinDocPage(
           names,
           new Date(nowMs),
         );
-  const mayDelete = doc !== null && deleting.allowed && doc.deletable === true;
 
   const run = async (target: NonNullable<Restoring>, undoing: boolean) => {
     if (!kinHostConnected(environmentId)) {
@@ -280,7 +272,7 @@ export function KinDocPage(
             <ArrowLeftIcon />
           </Button>
         )}
-        <WorkspaceBreadcrumb ariaLabel={KIN_DOCS.title}>
+        <WorkspaceBreadcrumb ariaLabel={m(KIN_DOCS.title)}>
           {inPane ? null : (
             <>
               <WorkspaceBreadcrumbItem className="max-md:hidden">
@@ -352,34 +344,17 @@ export function KinDocPage(
         <div className="mx-auto w-full max-w-3xl px-6 pt-3">
           <Alert variant="warning">
             <AlertDescription>
-              {doc.deleted === undefined
-                ? KIN_DOCS.deletedBanner
-                : `${kinDocDeletedLine(doc.deleted, names, new Date(nowMs))}. ${KIN_DOCS.deletedBanner}`}
+              {kinDocInTrash(
+                doc.deleted === undefined
+                  ? null
+                  : kinDocDeletedLine(doc.deleted, names, new Date(nowMs)),
+                m,
+              )}
             </AlertDescription>
-            {mayDelete ? (
-              <AlertAction>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={deleting.busy !== null}
-                  aria-busy={deleting.busy !== null}
-                  onClick={() =>
-                    void deleting.restore(doc.key).then((why) => {
-                      toastKinDone(KIN_DOCS.restoredDoc(doc.title), why);
-                      if (why === null) refresh();
-                    })
-                  }
-                >
-                  {deleting.busy === null ? KIN_DOCS.restoreDoc : KIN_DOCS.restoringDoc}
-                </Button>
-              </AlertAction>
-            ) : null}
           </Alert>
         </div>
       )}
-      {doc === null || comparing !== undefined ? null : (
-        <KinDocFiling doc={doc} canFile={canFile} onFile={() => setFiling(true)} />
-      )}
+      {doc === null || comparing !== undefined ? null : <KinDocFiling doc={doc} />}
       {doc === null || comparing !== undefined ? null : (
         <KinWatchLine
           environmentId={environmentId}
@@ -402,26 +377,7 @@ export function KinDocPage(
             onSettled={refresh}
           />
         </div>
-      ) : doc.sensitive ? null : (
-        <div className="mx-auto w-full max-w-3xl px-6 pt-3">
-          {doc.company === true ? (
-            <div className="flex flex-col gap-0.5">
-              <p className="text-sm font-medium text-foreground">{KIN_DOC_COMPANY.label}</p>
-              <p className="text-xs text-muted-foreground">{KIN_DOC_COMPANY.note}</p>
-            </div>
-          ) : (
-            <KinWorkShareRow
-              environmentId={environmentId}
-              orgId={orgId}
-              itemKey={doc.key}
-              shared={doc.shared === true}
-              disabled={busy}
-              copy={KIN_DOC_SHARE}
-              onSettled={refresh}
-            />
-          )}
-        </div>
-      )}
+      ) : null}
       {editing === null ? null : (
         <KinDocSectionEditor
           {...props}
@@ -435,14 +391,16 @@ export function KinDocPage(
           }}
         />
       )}
-      {filing && doc !== null ? (
-        <KinDocFileDialog {...props} doc={doc} onClose={() => setFiling(false)} />
-      ) : null}
       {state._tag === "refused" ? (
-        <KinWorkNotice {...KIN_DOCS.unavailable} />
+        <KinWorkNotice
+          title={m(KIN_DOCS.unavailable.title)}
+          detail={m(KIN_DOCS.unavailable.detail)}
+        />
       ) : state._tag === "gone" || state._tag === "private" ? (
         <KinWorkNotice
-          {...(state._tag === "private" ? KIN_DOCS.privateNow(state.by) : KIN_DOCS.gone)}
+          {...(state._tag === "private"
+            ? KIN_DOCS.privateNow(state.by)
+            : { title: m(KIN_DOCS.gone.title), detail: m(KIN_DOCS.gone.detail) })}
           action={
             <Button size="sm" variant="outline" onClick={() => onGo(null)}>
               {backToPlace}
@@ -508,23 +466,7 @@ export function KinDocPage(
           onRestore={
             canRestore ? (version) => setRestoring({ version, latest: doc.latest.version }) : null
           }
-          onDelete={
-            mayDelete && !doc.archived && deleting.busy === null
-              ? () => {
-                  setProblem(null);
-                  void deleting.remove(doc.key).then((why) => {
-                    if (why !== null) return setProblem(why);
-                    onGo(null);
-                    toastKinUndo({
-                      title: KIN_DOCS.deletedNotice(doc.title),
-                      timeout: 10_000,
-                      undo: () => deleting.restore(doc.key),
-                      undone: KIN_DOCS.restoredDoc(doc.title),
-                    });
-                  });
-                }
-              : null
-          }
+          onDelete={null}
           linked={
             <KinLinkedGroups
               item={doc}
@@ -582,12 +524,8 @@ export function KinDocPage(
 }
 
 /** What differs between two versions, in the app's own diff view, and the way back. */
-/** What kind of doc this is and where it is filed, with the way to change either. */
-function KinDocFiling(props: {
-  readonly doc: KinDocDetail;
-  readonly canFile: boolean;
-  readonly onFile: () => void;
-}) {
+/** What kind of doc this is and where it is filed; it moves in Files like any file. */
+function KinDocFiling(props: { readonly doc: KinDocDetail }) {
   const { doc } = props;
   const kind = kinDocKindOf(doc);
   const unfiled = kinDocUnfiled(doc);
@@ -607,12 +545,6 @@ function KinDocFiling(props: {
       ) : (
         <span className="truncate text-xs text-muted-foreground">{home}</span>
       )}
-      {props.canFile ? (
-        <Button size="xs" variant="ghost" onClick={props.onFile}>
-          <FolderInputIcon />
-          {unfiled ? KIN_DOC_HOMES.file : "Change"}
-        </Button>
-      ) : null}
     </div>
   );
 }
@@ -888,6 +820,7 @@ function KinDocSectionEditor(
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const changed = text !== opened.was;
+  const discard = useKinFormDiscard(changed, props.onClose);
   const save = async () => {
     if (busy || !changed) return;
     if (!kinHostConnected(environmentId)) return setProblem(KIN_DOCS.editOffline);
@@ -903,8 +836,7 @@ function KinDocSectionEditor(
     <Dialog
       open
       onOpenChange={(open) => {
-        // Typed words go only by Cancel, never by a stray click outside.
-        if (!open && !busy && !changed) props.onClose();
+        if (!open && !busy) discard.close();
       }}
     >
       <DialogPopup className="max-w-2xl">
@@ -937,7 +869,7 @@ function KinDocSectionEditor(
             </div>
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={props.onClose}>
+            <Button type="button" variant="outline" disabled={busy} onClick={discard.close}>
               {KIN_DOCS.cancel}
             </Button>
             <Button type="submit" disabled={busy || !changed} aria-busy={busy}>
@@ -945,6 +877,7 @@ function KinDocSectionEditor(
             </Button>
           </DialogFooter>
         </form>
+        {discard.ask}
       </DialogPopup>
     </Dialog>
   );
