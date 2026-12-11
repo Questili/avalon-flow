@@ -691,8 +691,8 @@ export function kinTasksDealFacts(input: {
 }
 
 /**
- * Tasks grouped by whose move: Needs you, then your own with no date, Waiting on others, your own
- * due past the coming week, then the rest of the team (a teammate's projects), each in the host's
+ * Tasks grouped by whose move: Needs you, Waiting on others, your own due past the coming week,
+ * then your own with no date, then the rest of the team (a teammate's projects), each in the host's
  * order, headed by the host's counts; then the Done row, and a teammate's note on what they see.
  * Needs you always shows, with the all-clear when empty.
  */
@@ -742,7 +742,8 @@ export function kinTasksByMove<R extends KinRecord>(input: {
     if (place === "rest" && input.mine === true) continue;
     const rows = placed.get(place)!;
     const count = place === "needsYou" ? input.needsYou : (counts?.[place] ?? null);
-    if (place !== "needsYou" && rows.length === 0 && (count ?? 0) === 0) continue;
+    // A group counted but not on the pages read yet waits for Show more rather than heading nothing.
+    if (place !== "needsYou" && rows.length === 0) continue;
     items.push({
       type: "heading",
       key: `group:${place}`,
