@@ -33,13 +33,17 @@ vi.mock("@t3tools/client-runtime/kin/kinRunCommand", () => ({
     });
   },
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => AsyncResult.initial() }));
 vi.mock("@t3tools/client-runtime/kin/kinAccess", () => ({ kinAccessMeAtom: () => ({}) }));
 vi.mock("./kinHookApp", () => ({
   kinHookApp: {
-    kinClient: { workClients: { label: "kin:work:clients" } },
+    kinClient: {
+      workClients: { label: "kin:work:clients" },
+      workLive: () => ({}),
+      workRead: { permissionStateAtom: () => ({}) },
+    },
     kinReads: {},
-    registry: {},
+    registry: { get: () => AsyncResult.initial() },
     runtime: {},
     useAtomCommand: () => async () => AsyncResult.initial(),
     kinHostConnected: () => true,
