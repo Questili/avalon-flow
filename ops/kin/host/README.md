@@ -282,10 +282,10 @@ The timer does nothing until that file exists. Each run records its outcome in `
 
 ### Continuous WAL replication (Litestream)
 
-For near-zero RPO on `statev2.sqlite` between nightly backups, install [Litestream](https://litestream.io/) and enable `kin-litestream.service`. Keep nightly `backup.sh` running alongside it: Litestream replicates only `statev2.sqlite`, not attachments, `secrets/`, recipes, or `service.env`.
+For near-zero RPO on `statev2.sqlite` between nightly backups, install [Litestream](https://litestream.io/) **0.5+** and enable `kin-litestream.service`. Keep nightly `backup.sh` running alongside it: Litestream replicates only `statev2.sqlite`, not attachments, `secrets/`, recipes, or `service.env`.
 
-1. Install the `litestream` binary system-wide (e.g. from the distro package or official release).
-2. As root, create `/etc/kin-litestream` readable by `kin` and populate the config and credentials:
+1. Install a **Litestream 0.5+** binary system-wide (from the official GitHub release; older 0.3 distro packages use a different config schema).
+2. As root, create `/etc/kin-litestream` readable by `kin` and populate the config and credentials (edit the database path in `litestream.yml` if `kin`'s home is not `/home/kin`):
 
    ```bash
    sudo install -d -m 0750 -o root -g kin /etc/kin-litestream
@@ -302,7 +302,8 @@ For near-zero RPO on `statev2.sqlite` between nightly backups, install [Litestre
    AWS_SECRET_ACCESS_KEY=<secret-access-key>
    ```
 
-3. Re-run `sudo /root/kin-ops/ops/kin/host/setup.sh`. When both `litestream` and `/etc/kin-litestream/litestream.yml` are present, setup enables and starts `kin-litestream.service` (without them, setup prints an optional checklist hint and continues). Check replication logs in a kin shell with `journalctl --user -u kin-litestream -n 50 --no-pager`. For point-in-time recovery, see [restore.md](restore.md#point-in-time-restore-litestream).
+3. Re-run `sudo /root/kin-ops/ops/kin/host/setup.sh`. When `litestream`, `/etc/kin-litestream/litestream.yml`, and `/etc/kin-litestream/litestream.env` are all present, setup enables and restarts `kin-litestream.service` (without them, setup prints an optional checklist hint and continues). Check replication logs in a kin shell with `journalctl --user -u kin-litestream -n 50 --no-pager`.
+4. **Maintenance note:** Litestream holds an active read transaction on `statev2.sqlite`. Always stop `kin-litestream` alongside `kin-server` before running `t3 doctor --compact`, `kin chats clear-all --apply`, or swapping database files (see [restore.md](restore.md#point-in-time-restore-litestream)), then start both again.
 
 ## Clearing every chat
 

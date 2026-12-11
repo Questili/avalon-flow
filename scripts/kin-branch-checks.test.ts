@@ -197,7 +197,8 @@ describe("kin branch checks", () => {
       [],
     );
 
-    // Overly broad paths, wildcards, absolute paths, and traversal segments are rejected and never bypass.
+    // Overly broad paths (including top-level app/package dirs), wildcards, absolute paths, and
+    // traversal segments are rejected and never bypass.
     for (const bad of [
       ".",
       "./",
@@ -208,6 +209,11 @@ describe("kin branch checks", () => {
       "apps/server/*",
       "apps",
       "apps/",
+      "apps/server",
+      "apps/server/",
+      "apps/web",
+      "packages/contracts",
+      "ops/kin",
       "../kin/legacy",
       "/apps/server",
     ]) {
@@ -223,6 +229,19 @@ describe("kin branch checks", () => {
       });
       assert.isAtLeast(direct.length, 3, bad);
     }
+
+    // Specific two-segment files (e.g. scripts/kin-branch-checks.ts) are accepted.
+    const twoSegFile = supersededPathsIn("Supersedes-path: scripts/kin-branch-checks.ts");
+    assert.deepStrictEqual(twoSegFile.problems, []);
+    assert.deepStrictEqual(twoSegFile.paths, ["scripts/kin-branch-checks.ts"]);
+
+    // A later commit's Supersedes-path trailer replaces an earlier typo without rewriting history.
+    const fixedLater = supersededPathsIn([
+      "wip: typo\n\nSupersedes-path: apps/server",
+      "fix: narrow path\n\nSupersedes-path: apps/server/src/kin/legacy",
+    ]);
+    assert.deepStrictEqual(fixedLater.problems, []);
+    assert.deepStrictEqual(fixedLater.paths, ["apps/server/src/kin/legacy"]);
 
     // Empty trailer is also rejected.
     const empty = supersededPathsIn("Supersedes-path:   ");

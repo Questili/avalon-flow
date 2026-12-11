@@ -194,18 +194,25 @@ const validateSupersededPath = (
     return {
       problem: `Supersedes-path: "${trimmed}" must be a clean repo-relative path without ".", "..", or empty segments.`,
     };
-  if (segments.length < 2)
+  const isTwoSegmentFile =
+    segments.length === 2 && !trimmed.endsWith("/") && /\.[A-Za-z0-9]+$/.test(segments[1]!);
+  if (segments.length < 3 && !isTwoSegmentFile)
     return {
-      problem: `Supersedes-path: "${trimmed}" is too broad; name a file or subdirectory (at least two path segments).`,
+      problem: `Supersedes-path: "${trimmed}" is too broad; name a specific file or a subdirectory at least three segments deep.`,
     };
   return { path: normalized };
 };
 
-export const supersededPathsIn = (messages: string) => {
+export const supersededPathsIn = (messages: string | ReadonlyArray<string>) => {
+  // When given individual commit messages (oldest to newest, matching `branchCommits`), the latest
+  // commit declaring `Supersedes-path:` wins so a typo can be fixed in a follow-up commit without
+  // rewriting git history.
+  const list = typeof messages === "string" ? [messages] : messages;
+  const target = list.findLast((message) => /^Supersedes-path:[ \t]*.*$/im.test(message)) ?? "";
   const paths: Array<string> = [];
   const problems: Array<string> = [];
   const seen = new Set<string>();
-  for (const match of messages.matchAll(/^Supersedes-path:[ \t]*(.*)$/gim)) {
+  for (const match of target.matchAll(/^Supersedes-path:[ \t]*(.*)$/gim)) {
     const rawList = match[1]!.trim();
     if (rawList === "") {
       problems.push(
@@ -837,8 +844,17 @@ export const kinBranchChecks = Effect.fn("kinBranchChecks")(function* (
       tipText.set(file, Option.getOrUndefined(yield* show(survivalRef, file)));
       headText.set(file, Option.getOrUndefined(yield* onDisk(file)));
     }
-    const messages = (yield* git(root, ["log", "--format=%B", `${survivalBase}..HEAD`])).toString();
-    const supersededPaths = supersededPathsIn(messages);
+    const commitBodies = (yield* git(root, [
+      "log",
+      "--reverse",
+      "--format=%B%x00",
+      `${survivalBase}..HEAD`,
+    ]))
+      .toString()
+      .split("\0")
+      .filter((body) => body.length > 0);
+    const messages = commitBodies.join("\n");
+    const supersededPaths = supersededPathsIn(commitBodies);
     problems.push(...supersededPaths.problems);
     problems.push(
       ...checkSurvival({

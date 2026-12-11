@@ -7,6 +7,7 @@ Description=Avalon Flow SQLite WAL replication (Litestream)
 Documentation=https://github.com/Questili/avalon-flow/tree/main/ops/kin/host
 After=kin-server.service
 ConditionPathExists=/etc/kin-litestream/litestream.yml
+ConditionPathExists=/etc/kin-litestream/litestream.env
 StartLimitIntervalSec=300
 StartLimitBurst=10
 
