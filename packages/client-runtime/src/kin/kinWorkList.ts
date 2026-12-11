@@ -432,12 +432,8 @@ export function createKinWorkList(options: {
       }
       return mapPage(result, (value) => ({ ...value, rows: value.records }));
     },
-    // Grouped by whose move, `work` changes can move rows between groups, while unrelated lists and
-    // unreferenced client/project changes leave the held page intact.
-    catchUp: (state) =>
-      kinWorkByMove(state.filter)
-        ? follow.catchUpByMove(state.records)
-        : follow.catchUp(state.records),
+    // Grouped by whose move, a change can move a row between groups: only a read says where.
+    catchUp: (state) => (kinWorkByMove(state.filter) ? null : follow.catchUp(state.records)),
   });
   const current = () => movesFor !== null && kinWorkSameFilter(movesFor, list.getState().filter);
   return {
@@ -447,7 +443,7 @@ export function createKinWorkList(options: {
     /** The groups' counts from the last `byMove` read; null from an older host or another read. */
     counts: () => (current() ? counts : null),
     /** The host announced `seq`: rows it sent apply in place, and anything else reads again. */
-    changed: (seq: number, force = false) => list.changed(seq, force || follow.newEpoch()),
+    changed: (seq: number) => list.changed(seq, follow.newEpoch()),
     resume: () => (follow.newEpoch() ? list.refresh() : list.resume()),
   };
 }
@@ -657,177 +653,11 @@ function kinWorkPageFollower(rows: () => KinWorkRows | null) {
         moved: patched.moved,
       };
     },
-    /**
-     * `byMove` catch-up: skips entries from unrelated lists and `clients`/`projects` entries not
-     * referenced by any held task; returns null for `work`, unlisted, or referenced changes.
-     */
-    catchUpByMove: (shown: ReadonlyArray<KinRecord>) => {
-      const now = rows();
-      if (held === null || now === null) return null;
-      const { records } = held.page;
-      if (records.length !== shown.length || records.some((r, i) => r.key !== shown[i]?.key))
-        return null;
-      if (
-        now.epoch !== held.page.epoch ||
-        held.page.readSeq < now.floor ||
-        now.evicted > held.page.mark
-      )
-        return null;
-      const newer = [...now.entries.values()].filter(
-        (entry) => entry.arrival > held!.page.mark && entry.seq > held!.page.readSeq,
-      );
-      for (const entry of newer) {
-        if (entry.list === null || entry.list === "work") return null;
-        if (entry.list === "clients" || entry.list === "projects") {
-          const referenced = records.some(
-            (record) => record.party?.key === entry.key || record.project?.key === entry.key,
-          );
-          if (referenced) return null;
-        }
-      }
-      if (now.arrival > held.page.mark) {
-        held = { input: held.input, page: { ...held.page, mark: now.arrival } };
-      }
-      return {
-        records: held.page.records,
-        total: held.page.total,
-        more: held.page.more,
-        moved: false,
-      };
-    },
     /** The stream started over since the page was read: it reads again. */
     newEpoch: () => {
       const now = rows();
       return held !== null && now !== null && held.page.epoch !== now.epoch;
     },
-  };
-}
-
-const KIN_CRM_LISTS = new Set(["clients", "projects", "contacts"]);
-
-/**
- * A server-computed CRM list (Clients or Projects) backed by `createKinPagedList` with a
- * `KinWorkRows` no-op `catchUp`: skips unrelated lists and unlinked `work`/`invoices` upserts
- * that were not previously linked, while falling back to a full reread on any relevant change,
- * epoch bump, eviction, or older host (`rows() === null`).
- */
-export function createKinWorkLinkedPagedList<
-  Filter extends { readonly text: string },
-  Row,
-  Page extends KinPage<Row> & { readonly asOf?: string | null | undefined } = KinPage<Row> & {
-    readonly asOf?: string | null | undefined;
-  },
->(options: {
-  readonly initial: Filter;
-  readonly sameFilter: (a: Filter, b: Filter) => boolean;
-  readonly read: (
-    filter: Filter,
-    page: { readonly limit: number; readonly cursor?: string },
-  ) => Promise<AtomCommandResult<Page, unknown>>;
-  readonly idOf: (row: Row) => string;
-  readonly onChange: (state: KinPagedListState<Filter, Row>) => void;
-  readonly schedule: (run: () => void, ms: number) => () => void;
-  readonly now?: () => number;
-  /** The rows the host sent whole lately (`KinWorkLive.rows`); null from an older host. */
-  readonly rows: () => KinWorkRows | null;
-  /** Which link on a `work` or `invoices` record ties it to this list. */
-  readonly link: "party" | "project";
-}) {
-  let held: {
-    readonly readSeq: number;
-    readonly asOf: string | null;
-    readonly epoch: number;
-    mark: number;
-    readonly unlinked: Set<string>;
-  } | null = null;
-  let reads = 0;
-
-  const isUnlinked = (record: KinRecord) =>
-    options.link === "party" ? record.party == null : record.project == null;
-
-  const newEpoch = () => {
-    const now = options.rows();
-    return held !== null && now !== null && held.epoch !== now.epoch;
-  };
-
-  const list = createKinPagedList<Filter, Row, Page>({
-    initial: options.initial,
-    sameFilter: options.sameFilter,
-    idOf: options.idOf,
-    onChange: options.onChange,
-    schedule: options.schedule,
-    ...(options.now === undefined ? {} : { now: options.now }),
-    read: async (filter, page) => {
-      const sent = options.rows();
-      const top = page.cursor === undefined ? ++reads : reads;
-      if (page.cursor === undefined) held = null;
-      const result = await options.read(filter, page);
-      if (top !== reads) return result;
-      if (!AsyncResult.isSuccess(result) || sent === null) {
-        held = null;
-        return result;
-      }
-      if (page.cursor === undefined) {
-        const unlinked = new Set<string>();
-        // Seed known-unlinked entries only when `sent` is at or past the read snapshot, so an
-        // entry linked during the read and unlinked afterwards is never misclassified.
-        if (sent.seq >= result.value.seq) {
-          for (const entry of sent.entries.values()) {
-            if (
-              (entry.list === "work" || entry.list === "invoices") &&
-              entry.record !== null &&
-              isUnlinked(entry.record)
-            ) {
-              unlinked.add(entry.key);
-            }
-          }
-        }
-        held = {
-          readSeq: result.value.seq,
-          asOf: result.value.asOf ?? null,
-          epoch: sent.epoch,
-          mark: sent.arrival,
-          unlinked,
-        };
-      }
-      return result;
-    },
-    catchUp: (state) => {
-      const now = options.rows();
-      if (held === null || now === null || state.total === null) return null;
-      if (now.epoch !== held.epoch || held.readSeq < now.floor || now.evicted > held.mark)
-        return null;
-      const newer = [...now.entries.values()].filter(
-        (entry) => entry.arrival > held!.mark && entry.seq > held!.readSeq,
-      );
-      const newlyUnlinked: Array<string> = [];
-      for (const entry of newer) {
-        if (entry.list === null || KIN_CRM_LISTS.has(entry.list)) return null;
-        if (entry.list === "work" || entry.list === "invoices") {
-          if (entry.record === null || !isUnlinked(entry.record)) return null;
-          const notPreviouslyLinked =
-            entry.freshAt > held.readSeq ||
-            held.unlinked.has(entry.key) ||
-            (held.asOf !== null && Date.parse(entry.record.createdAt) > Date.parse(held.asOf));
-          if (!notPreviouslyLinked) return null;
-          newlyUnlinked.push(entry.key);
-        }
-      }
-      for (const key of newlyUnlinked) held.unlinked.add(key);
-      if (now.arrival > held.mark) held.mark = now.arrival;
-      return {
-        records: state.records,
-        total: state.total,
-        more: state.more,
-        moved: false,
-      };
-    },
-  });
-
-  return {
-    ...list,
-    changed: (seq: number, force = false) => list.changed(seq, force || newEpoch()),
-    resume: () => (newEpoch() ? list.refresh() : list.resume()),
   };
 }
 

@@ -342,5 +342,15 @@ describe("kinWorkListsMoved", () => {
     expect(kinWorkListsMoved(named, KIN_WORK_TASK_LISTS)).toBe(9);
     expect(kinWorkListsMoved(named, KIN_WORK_CLIENT_LISTS)).toBe(9);
     expect(kinWorkListsMoved(named, KIN_WORK_PROJECT_LISTS)).toBe(9);
+
+    const unlisted = kinWorkNote(named, { seq: 10, key: "X-1" });
+    expect(kinWorkListsMoved(unlisted, KIN_WORK_TASK_LISTS)).toBe(10);
+    expect(kinWorkListsMoved(unlisted, KIN_WORK_CLIENT_LISTS)).toBe(10);
+    expect(kinWorkListsMoved(unlisted, KIN_WORK_PROJECT_LISTS)).toBe(10);
+
+    const unnamed = kinWorkNote(unlisted, { seq: 11 });
+    expect(kinWorkListsMoved(unnamed, KIN_WORK_TASK_LISTS)).toBe(11);
+    expect(kinWorkListsMoved(unnamed, KIN_WORK_CLIENT_LISTS)).toBe(11);
+    expect(kinWorkListsMoved(unnamed, KIN_WORK_PROJECT_LISTS)).toBe(11);
   });
 });

@@ -229,14 +229,10 @@ export function KinTasksList(
     return () => kinTaskLists.hide(kept);
   }, [kept, list, resumed]);
   const taskSeq = kinWorkListsMoved(live, KIN_WORK_TASK_LISTS);
-  const taskEpoch = live.rows?.epoch ?? null;
-  const previousTaskEpoch = useRef(taskEpoch);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, and that the host is back, so it reads again only when the rows are behind
   useEffect(() => {
-    const epochChanged = previousTaskEpoch.current !== taskEpoch;
-    previousTaskEpoch.current = taskEpoch;
-    if (!props.stale) list.changed(taskSeq, epochChanged);
-  }, [list, taskSeq, taskEpoch, props.stale]);
+    if (!props.stale) list.changed(taskSeq);
+  }, [list, taskSeq, props.stale]);
 
   const refresh = () => {
     refreshKinWorkLive({ environmentId, orgId });
