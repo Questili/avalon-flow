@@ -307,9 +307,12 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     heldSeq: number | undefined | null,
     /** A milestone's tasks: a change to one reads the milestone again. */
     alsoKeys: ReadonlyArray<KinRecordKey> = [],
+    enabled = true,
   ) {
     const live = Option.getOrNull(
-      AsyncResult.value(useAtomValue(kinWorkLiveAtom({ environmentId, orgId }))),
+      AsyncResult.value(
+        useAtomValue(enabled ? kinWorkLiveAtom({ environmentId, orgId }) : noLiveAtom),
+      ),
     );
     const [watch] = useState(() =>
       createKinWorkItemWatch({
@@ -711,7 +714,13 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     );
     const item = AsyncResult.isSuccess(itemResult) ? itemResult.value : null;
     // Keep rev, state and permissions in step when an agent or teammate edits the task mid-chat.
-    useKinWorkItemWatch({ environmentId, orgId }, taskKey, item === null ? null : item.seq);
+    useKinWorkItemWatch(
+      { environmentId, orgId },
+      taskKey,
+      item === null ? null : item.seq,
+      [],
+      mayUpdate,
+    );
     const update = app.useAtomCommand(kinClient.workUpdate, { reportFailure: false });
     const [busy, setBusy] = useState(false);
     const busyRef = useRef(false);
@@ -776,12 +785,21 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       });
     };
     return {
-      allowed,
-      busy,
+      // Keep the tick control mounted and disabled while waiting on the post-save refetch, so
+      // swapping state doesn't blink the button out or drop keyboard focus.
+      allowed: allowed || fresh !== null,
+      busy: busy || fresh !== null,
       label,
       notice: notice === null ? null : { ...notice, undo: busy ? null : notice.undo },
       toggle: () => {
-        if (!allowed || busyRef.current || item === null || effectiveState === undefined) return;
+        if (
+          !allowed ||
+          busyRef.current ||
+          fresh !== null ||
+          item === null ||
+          effectiveState === undefined
+        )
+          return;
         void run(effectiveRev, nextState, effectiveState);
       },
       dismiss: () => setNotice(null),
