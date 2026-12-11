@@ -281,10 +281,6 @@ export function kinHostSignedOut(host: KinHost, signedOut: ReadonlyArray<Environ
 }
 
 /**
- * An offline host's probe, from the directory saved at its last answer, so its cache still knows
- * who is who. Without one it stays pending.
- */
-/**
  * A connected host's answer, or its saved directory until the first answer comes: on a cold start
  * the socket connects before `kin.orgs.list` answers, and rows drawn in that gap had no names.
  */
@@ -295,6 +291,10 @@ const kinLiveProbe = (
 ): KinProbe =>
   probe._tag === "pending" ? kinOfflineProbe(cachedOrgs?.(environmentId) ?? null) : probe;
 
+/**
+ * An offline host's probe, from the directory saved at its last answer, so its cache still knows
+ * who is who. Without one it stays pending.
+ */
 function kinOfflineProbe(cached: KinOrgsListResult | null): KinProbe {
   return cached !== null && cached.me.length > 0
     ? { _tag: "ready", orgs: cached }
