@@ -3516,10 +3516,7 @@
   "eabf7b2f12c6ca91": "Dess uppdaterade beskrivning säger nu att det ändrar åtkomst.",
   "e296fe045eed8b78": "Det skickar ut ur företaget.",
   "588e1c7205d8e6be": "Dess beskrivning ändrades på ett mer riskabelt sätt.",
-  "a6b5a72a230811ea": [
-    ["label"],
-    " är inte konfigurerat för det här företaget ännu. Ägaren ställer in det en gång i Avalon Flow på en dator, under Inställningar › Anslutningar."
-  ],
+  "a6b5a72a230811ea": "Du kan granska det under Inställningar › Anslutningar.",
   "a0fa427021ae23dd": "Företagets e-post och kalender",
   "3c15f08183b04675": "Google-konton",
   "87684a9ba0e3d4b6": "Microsoft-konton",
@@ -3589,7 +3586,7 @@
   "bc98859177d83bbe": "Anslut en till inkorg",
   "0b5d74feae22fca2": [
     ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections."
+    " är inte konfigurerat för det här företaget ännu. Ägaren ställer in det en gång i Avalon Flow på en dator, under Inställningar › Anslutningar."
   ],
   "6e34d11a72c95483": [
     ["label"],

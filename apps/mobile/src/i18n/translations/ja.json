@@ -7681,10 +7681,7 @@
   "eabf7b2f12c6ca91": "更新された説明に、アクセスを変更すると書かれています。",
   "e296fe045eed8b78": "会社の外に送信します。",
   "588e1c7205d8e6be": "説明がよりリスクの高い内容に変わりました。",
-  "a6b5a72a230811ea": [
-    ["label"],
-    " はこの会社向けにまだ設定されていません。オーナーがパソコンの Avalon Flow で「設定」›「接続」から一度設定します。"
-  ],
+  "a6b5a72a230811ea": "設定 › 接続 で確認できます。",
   "a0fa427021ae23dd": "会社のメールとカレンダー",
   "3c15f08183b04675": "Google アカウント",
   "87684a9ba0e3d4b6": "Microsoft アカウント",
@@ -7751,7 +7748,7 @@
   "bc98859177d83bbe": "別のメールボックスを接続",
   "0b5d74feae22fca2": [
     ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections."
+    " はこの会社向けにまだ設定されていません。オーナーがパソコンの Avalon Flow で「設定」›「接続」から一度設定します。"
   ],
   "6e34d11a72c95483": [
     ["label"],

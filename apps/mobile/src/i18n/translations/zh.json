@@ -7402,11 +7402,7 @@
   "eabf7b2f12c6ca91": "它更新后的说明现在写明会更改访问权限。",
   "e296fe045eed8b78": "它会发送到公司外部。",
   "588e1c7205d8e6be": "它的说明以风险更高的方式发生了变化。",
-  "a6b5a72a230811ea": [
-    "此公司尚未配置 ",
-    ["label"],
-    "。所有者需在电脑上的 Avalon Flow 中前往“设置”›“连接”完成一次性配置。"
-  ],
+  "a6b5a72a230811ea": "你可以在 设置 › 连接 中查看。",
   "a0fa427021ae23dd": "公司邮件与日历",
   "3c15f08183b04675": "Google 账号",
   "87684a9ba0e3d4b6": "Microsoft 账号",
@@ -7470,8 +7466,9 @@
   "6dfcad6a750b23e2": ["连接 ", ["label"]],
   "bc98859177d83bbe": "连接另一个邮箱",
   "0b5d74feae22fca2": [
+    "此公司尚未配置 ",
     ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections."
+    "。所有者需在电脑上的 Avalon Flow 中前往“设置”›“连接”完成一次性配置。"
   ],
   "6e34d11a72c95483": ["此公司尚未配置 ", ["label"], "。所有者需在“连接”中完成一次性配置。"],
   "fabaa0a66077b04b": "无法加载你的邮箱",

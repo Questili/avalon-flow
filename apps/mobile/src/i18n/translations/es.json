@@ -8174,10 +8174,7 @@
   "eabf7b2f12c6ca91": "Su descripción actualizada ahora dice que cambia el acceso.",
   "e296fe045eed8b78": "Envía fuera de la empresa.",
   "588e1c7205d8e6be": "Su descripción cambió de una forma más arriesgada.",
-  "a6b5a72a230811ea": [
-    ["label"],
-    " aún no está configurado para esta empresa. El propietario lo configura una vez en Avalon Flow en una computadora, en Configuración › Conexiones."
-  ],
+  "a6b5a72a230811ea": "Puedes revisarlo en Ajustes › Conexiones.",
   "a0fa427021ae23dd": "Correo y calendario de la empresa",
   "3c15f08183b04675": "Cuentas de Google",
   "87684a9ba0e3d4b6": "Cuentas de Microsoft",
@@ -8245,7 +8242,7 @@
   "bc98859177d83bbe": "Conectar otro buzón",
   "0b5d74feae22fca2": [
     ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections."
+    " aún no está configurado para esta empresa. El propietario lo configura una vez en Avalon Flow en una computadora, en Configuración › Conexiones."
   ],
   "6e34d11a72c95483": [
     ["label"],

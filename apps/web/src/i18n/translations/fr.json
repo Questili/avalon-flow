@@ -3554,10 +3554,7 @@
   "eabf7b2f12c6ca91": "Sa description mise à jour indique désormais qu’il modifie les accès.",
   "e296fe045eed8b78": "Il envoie hors de l’entreprise.",
   "588e1c7205d8e6be": "Sa description a changé de façon plus risquée.",
-  "a6b5a72a230811ea": [
-    ["label"],
-    " n'est pas encore configuré pour cette entreprise. Le propriétaire le configure une seule fois dans Avalon Flow sur ordinateur, sous Paramètres › Connexions."
-  ],
+  "a6b5a72a230811ea": "Vous pouvez le vérifier dans Paramètres › Connexions.",
   "a0fa427021ae23dd": "Messagerie et calendrier de l'entreprise",
   "3c15f08183b04675": "Comptes Google",
   "87684a9ba0e3d4b6": "Comptes Microsoft",
@@ -3627,7 +3624,7 @@
   "bc98859177d83bbe": "Connecter une autre boîte mail",
   "0b5d74feae22fca2": [
     ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections."
+    " n'est pas encore configuré pour cette entreprise. Le propriétaire le configure une seule fois dans Avalon Flow sur ordinateur, sous Paramètres › Connexions."
   ],
   "6e34d11a72c95483": [
     ["label"],

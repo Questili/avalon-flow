@@ -7635,10 +7635,7 @@
   "eabf7b2f12c6ca91": "업데이트된 설명에 이제 접근 권한을 바꾼다고 나와 있습니다.",
   "e296fe045eed8b78": "회사 밖으로 보냅니다.",
   "588e1c7205d8e6be": "설명이 더 위험한 방향으로 바뀌었습니다.",
-  "a6b5a72a230811ea": [
-    ["label"],
-    "이(가) 아직 이 회사에 설정되지 않았습니다. 소유자가 컴퓨터의 Avalon Flow에서 설정 › 연결에서 한 번 설정합니다."
-  ],
+  "a6b5a72a230811ea": "설정 › 연결에서 검토할 수 있습니다.",
   "a0fa427021ae23dd": "회사 메일 및 캘린더",
   "3c15f08183b04675": "Google 계정",
   "87684a9ba0e3d4b6": "Microsoft 계정",
@@ -7706,7 +7703,7 @@
   "bc98859177d83bbe": "다른 메일함 연결",
   "0b5d74feae22fca2": [
     ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections."
+    "이(가) 아직 이 회사에 설정되지 않았습니다. 소유자가 컴퓨터의 Avalon Flow에서 설정 › 연결에서 한 번 설정합니다."
   ],
   "6e34d11a72c95483": [
     ["label"],

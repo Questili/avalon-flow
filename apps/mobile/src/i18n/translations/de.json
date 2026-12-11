@@ -8159,10 +8159,7 @@
   "eabf7b2f12c6ca91": "Laut seiner aktualisierten Beschreibung ändert es jetzt Zugriffsrechte.",
   "e296fe045eed8b78": "Es sendet nach außerhalb der Firma.",
   "588e1c7205d8e6be": "Seine Beschreibung hat sich auf riskantere Weise geändert.",
-  "a6b5a72a230811ea": [
-    ["label"],
-    " ist für dieses Unternehmen noch nicht eingerichtet. Der Eigentümer richtet es einmalig in Avalon Flow am Computer unter Einstellungen › Verbindungen ein."
-  ],
+  "a6b5a72a230811ea": "Du kannst es unter Einstellungen › Verbindungen prüfen.",
   "a0fa427021ae23dd": "Unternehmens-Mail und -Kalender",
   "3c15f08183b04675": "Google-Konten",
   "87684a9ba0e3d4b6": "Microsoft-Konten",
@@ -8230,7 +8227,7 @@
   "bc98859177d83bbe": "Weiteres Postfach verbinden",
   "0b5d74feae22fca2": [
     ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections."
+    " ist für dieses Unternehmen noch nicht eingerichtet. Der Eigentümer richtet es einmalig in Avalon Flow am Computer unter Einstellungen › Verbindungen ein."
   ],
   "6e34d11a72c95483": [
     ["label"],

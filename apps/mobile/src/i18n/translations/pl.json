@@ -8910,11 +8910,7 @@
   "eabf7b2f12c6ca91": "Jego zaktualizowany opis mówi teraz, że zmienia dostęp.",
   "e296fe045eed8b78": "Wysyła poza firmę.",
   "588e1c7205d8e6be": "Jego opis zmienił się na bardziej ryzykowny.",
-  "a6b5a72a230811ea": [
-    "Usługa ",
-    ["label"],
-    " nie została jeszcze skonfigurowana dla tej firmy. Właściciel konfiguruje ją raz w Avalon Flow na komputerze w Ustawienia › Połączenia."
-  ],
+  "a6b5a72a230811ea": "Możesz to sprawdzić w Ustawienia › Połączenia.",
   "a0fa427021ae23dd": "Firmowa poczta i kalendarz",
   "3c15f08183b04675": "Konta Google",
   "87684a9ba0e3d4b6": "Konta Microsoft",
@@ -8981,8 +8977,9 @@
   "6dfcad6a750b23e2": ["Połącz ", ["label"]],
   "bc98859177d83bbe": "Połącz kolejną skrzynkę",
   "0b5d74feae22fca2": [
+    "Usługa ",
     ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections."
+    " nie została jeszcze skonfigurowana dla tej firmy. Właściciel konfiguruje ją raz w Avalon Flow na komputerze w Ustawienia › Połączenia."
   ],
   "6e34d11a72c95483": [
     "Usługa ",
