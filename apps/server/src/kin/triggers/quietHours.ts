@@ -3,22 +3,11 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DAY_MS } from "../durations.ts";
-import {
-  isInQuietHours,
-  isValidIanaZone,
-  isValidQuietHours,
-  nextQuietEndMs,
-} from "../runtime/NotificationPolicy.ts";
 
 export type KinQuietHours = { readonly from: string; readonly to: string };
 
 /** Used until the owner sets their own in Avalon Flow's settings: alerts are muted from 22:00 to 07:00. */
 export const KIN_DEFAULT_QUIET_HOURS: KinQuietHours = { from: "22:00", to: "07:00" };
-
-/** Whether `now` falls in `hours` on the wall clock of `zone`; `from` after `to` spans midnight. */
-export function isQuiet(now: number, zone: string, hours: KinQuietHours) {
-  return isInQuietHours(now, zone, hours);
-}
 
 /** Whether someone away until `day` (their calendar) still is at `now`, on their clock. */
 export const stillAway = (day: string | null | undefined, zone: string, now: number) =>
@@ -89,9 +78,6 @@ const nextOnDays = (after: number, zone: string, time: string, days: ReadonlyArr
   }
   return undefined;
 };
-
-export const quietEndAfter = (hours: KinQuietHours, zone: string, at: number) =>
-  isValidIanaZone(zone) && isValidQuietHours(hours) ? nextQuietEndMs(at, zone, hours) : undefined;
 
 /** When the hours next start, strictly after `after`, on their clock. */
 export const hoursStartAfter = (hours: KinWorkHours, zone: string, after: number) =>

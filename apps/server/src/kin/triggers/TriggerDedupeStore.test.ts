@@ -155,4 +155,62 @@ describe("SqlTriggerDedupeStore", () => {
         ]);
       }).pipe(provideDb),
   );
+
+  it.effect(
+    "rolls back both kin_trigger_fires claim and state write atomically when sink defects inside sql.withTransaction",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const orgId = KinOrgId.make("org-tx");
+        yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Org Tx', '1970-01-01')`;
+        yield* TestClock.setTime(Date.parse("2026-11-16T10:00:00Z"));
+        yield* sql`CREATE TABLE IF NOT EXISTS _test_deliveries (id TEXT PRIMARY KEY)`;
+
+        const dedupeStore = makeSqlTriggerDedupeStore(sql);
+        let crash = true;
+        const pipeline = makeTriggerPipeline({
+          evaluate: (event: SourceEvent<string>) =>
+            Effect.succeed({
+              recipientId: "owner-1",
+              recipientZone: "UTC",
+              itemKey: event.payload,
+              priority: "normal" as const,
+              orgPaused: false,
+              body: event.payload,
+            }),
+          dedupeStore,
+          sink: {
+            deliver: (event) =>
+              Effect.gen(function* () {
+                yield* sql`INSERT INTO _test_deliveries (id) VALUES (${event.id})`;
+                if (crash) return yield* Effect.die(new Error("simulated sink crash"));
+              }),
+          },
+        });
+
+        const event: SourceEvent<string> = {
+          id: "ev-defect",
+          orgId,
+          kind: "schedule",
+          dedupeKey: "tx-atomic:1",
+          occurredAtMs: Date.parse("2026-11-16T10:00:00Z"),
+          payload: "item:tx-1",
+        };
+
+        const failedExit = yield* Effect.exit(sql.withTransaction(pipeline.process(event)));
+        assert.isTrue(failedExit._tag === "Failure");
+        // Both the dedupe claim AND the state write must have rolled back together.
+        assert.isFalse(yield* dedupeStore.isClaimed!(orgId, "tx-atomic:1"));
+        const rowsAfterCrash = yield* sql`SELECT id FROM _test_deliveries`;
+        assert.strictEqual(rowsAfterCrash.length, 0);
+
+        // Retry after recovery succeeds cleanly without being stranded behind an orphaned claim.
+        crash = false;
+        const recovered = yield* sql.withTransaction(pipeline.process(event));
+        assert.strictEqual(recovered.status, "delivered");
+        assert.isTrue(yield* dedupeStore.isClaimed!(orgId, "tx-atomic:1"));
+        const rowsAfterRetry = yield* sql`SELECT id FROM _test_deliveries`;
+        assert.strictEqual(rowsAfterRetry.length, 1);
+      }).pipe(provideDb),
+  );
 });
