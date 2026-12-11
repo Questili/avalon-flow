@@ -2,7 +2,7 @@ import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { parseDocument } from "yaml";
 
-import { isItemPath } from "../memory/checkoutPaths.ts";
+import { isMemoryItemPath as isItemPath } from "../storage/ScopedMarkdownMemory.ts";
 import { FRONT_MATTER_YAML, parseFrontMatter } from "../memory/frontMatter.ts";
 import {
   contentOf,

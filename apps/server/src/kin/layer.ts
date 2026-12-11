@@ -105,6 +105,7 @@ import * as FollowUps from "./watches/followUps.ts";
 import * as KinWhy from "./why/KinWhy.ts";
 import * as Operations from "./operations/Operations.ts";
 import { fenceLayer } from "./fence/scope.ts";
+import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
 
 const enabled = Layer.effect(
   KinServer,
@@ -267,6 +268,7 @@ const enabled = Layer.effect(
       Layer.merge(KinShell.layer),
       Layer.merge(KinOutsideMedia.layer),
       Layer.merge(fenceLayer),
+      Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
       Layer.merge(KinFiles.layer),
       Layer.merge(KinScheduled.layer),

@@ -3,10 +3,12 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { ServerConfig } from "../../config.ts";
 import { withBlobRefGuard } from "./BlobRefs.ts";
 import * as BlobStore from "./BlobStore.ts";
 import * as ScopedMarkdownMemory from "./ScopedMarkdownMemory.ts";
@@ -87,6 +89,13 @@ const MEMORY_HISTORY_LIMIT = 200;
 const MEMORY_SNAPSHOT_MAX_CHARS = 32_000;
 /** Rows read at a time when a call has to go through many. */
 const PAGE = 200;
+
+export interface MemorySlotContent {
+  readonly content: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly updatedAt: number;
+}
 
 export interface MemoryEraseResult {
   readonly erasedNow: number;
@@ -175,6 +184,14 @@ export class ScopedMemoryStore extends Context.Service<
       orgId: KinOrgId,
       scopeId: KinScopeId,
     ) => Effect.Effect<{ readonly slots: number; readonly versions: number }, SqlError>;
+    /** Reads every slot in one admitted scope, returning path -> content + metadata. */
+    readonly readScope: (
+      orgId: KinOrgId,
+      scopeId: KinScopeId,
+      admitted: Admitted,
+    ) => Effect.Effect<ReadonlyMap<string, MemorySlotContent>, StoreError>;
+    /** Whether `orgId` has any memory slot stored yet. */
+    readonly hasAnySlots: (orgId: KinOrgId) => Effect.Effect<boolean, SqlError>;
   }
 >()("t3/kin/storage/ScopedMemoryStore") {}
 
@@ -464,6 +481,44 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const readScope: ScopedMemoryStore["Service"]["readScope"] = Effect.fn(
+    "ScopedMemoryStore.readScope",
+  )(function* (orgId, scopeId, admitted) {
+    yield* admit(scopeId, admitted);
+    const result = new Map<string, MemorySlotContent>();
+    let after = "";
+    let more = true;
+    while (more) {
+      const page = yield* sql<{
+        path: string;
+        sha256: string;
+        bytes: number;
+        updatedAt: number;
+      }>`SELECT path, sha256, bytes, updated_at AS "updatedAt" FROM kin_memory_slots
+        WHERE org_id = ${orgId} AND scope_id = ${scopeId} AND path > ${after}
+        ORDER BY path LIMIT ${PAGE}`;
+      for (const row of page) {
+        const content = yield* readBlob(row.sha256);
+        result.set(row.path, {
+          content,
+          sha256: row.sha256,
+          bytes: row.bytes,
+          updatedAt: row.updatedAt,
+        });
+      }
+      more = page.length === PAGE;
+      after = page.at(-1)?.path ?? after;
+    }
+    return result;
+  });
+
+  const hasAnySlots: ScopedMemoryStore["Service"]["hasAnySlots"] = Effect.fn(
+    "ScopedMemoryStore.hasAnySlots",
+  )(function* (orgId) {
+    const [row] = yield* sql`SELECT 1 FROM kin_memory_slots WHERE org_id = ${orgId} LIMIT 1`;
+    return row !== undefined;
+  });
+
   return ScopedMemoryStore.of({
     write,
     read,
@@ -475,8 +530,20 @@ const make = Effect.gen(function* () {
     restore,
     erase,
     deleteScope,
+    readScope,
+    hasAnySlots,
   });
 });
 
 /** Needs `BlobStore` and `ScopedMarkdownMemory` over it. */
 export const layer = Layer.effect(ScopedMemoryStore, make);
+
+/** Live Kin memory storage stack backed by `<stateDir>/kin/blobs` and SQLite. */
+export const liveLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig;
+    const path = yield* Path.Path;
+    const blobs = BlobStore.layer(path.join(config.stateDir, "kin", "blobs"));
+    return layer.pipe(Layer.provideMerge(ScopedMarkdownMemory.layer), Layer.provideMerge(blobs));
+  }),
+);

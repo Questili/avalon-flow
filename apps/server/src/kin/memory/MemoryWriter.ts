@@ -1,80 +1,64 @@
-import { sha256Hex } from "../shortHash.ts";
-import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
-import { readFiles, readCommit, readTree, objectHash, commitMemoryIndex } from "./objects.ts";
-import { buildIndex } from "./buildIndex.ts";
-import { isCheckoutPath } from "./checkoutPaths.ts";
-import * as MemoryCache from "./MemoryCache.ts";
 import {
+  KIN_SCOPE_COMPANY,
   KinChatError,
   KinMemoryRulesChanged,
   type KinMemoryRulesPairAgain,
   KinMemoryRulesTooLarge,
   type KinMemoryRules,
   type KinMemorySaveRulesInput,
-  MemoryItemFrontMatter,
   type KinAgentId,
   type KinChatId,
   type KinMemoryItemId,
-  type KinPersonId,
-  type MemoryItemHead,
   type KinOrgId,
+  type KinPersonId,
+  type KinScopeId,
+  type MemoryItemFrontMatter,
+  type MemoryItemHead,
   type MemoryTrust,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { stringify } from "yaml";
-import { memoryGit as runMemoryGit } from "./git.ts";
-import { VcsProcess } from "../../vcs/VcsProcess.ts";
-import { gitHubApp } from "../github/KinGitHubApp.ts";
-import { MemoryConfig } from "./MemoryConfig.ts";
-import { memoryIdentity } from "./memoryIdentity.ts";
-import {
-  Memory,
-  MemoryCheckoutInvalid,
-  MemoryRecoveryHooks,
-  MemoryError,
-  MemorySyncConflict,
-  MemoryConfigError,
-  MemoryQueryDecodeError,
-  MemoryNotFound,
-  MemoryDuplicateId,
-  shadowBranch,
-  maxBlobBytes,
-} from "./Memory.ts";
-import {
-  changedKeys,
-  endedBy,
-  parseFrontMatter,
-  MemoryItemError,
-  schemaKeyFailure,
-} from "./frontMatter.ts";
+
+import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { sha256Hex } from "../shortHash.ts";
+import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
+import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
+import { asPersonWaits } from "../triggers/deferralGithub.ts";
+import { buildIndex } from "./buildIndex.ts";
+import { changedKeys, endedBy, MemoryItemError, parseFrontMatter } from "./frontMatter.ts";
 import { journalEntry, MemoryJournalError, type JournalContext } from "./journal.ts";
 import { quoteMatches } from "./keeping.ts";
 import { kinShapeFailure } from "./lint.ts";
-import { KinSecretScan, KinSecretScanError } from "./secretScan.ts";
-import { deletedQuotes } from "./quoteAccess.ts";
-import { recordOutsideLabels as persistOutsideLabels, retireLabels } from "./sensitivity.ts";
-import * as MemoryLander from "./MemoryLander.ts";
-import { MemoryPullRequests } from "./MemoryPullRequests.ts";
-import { asPersonWaits } from "../triggers/deferralGithub.ts";
-import { REFUSAL_WORDS } from "../refusalWords.ts";
 import {
-  memoryWriteFailure,
-  observeMemoryWrite,
-  type MemoryWriteFailure,
-  type MemoryWriteOperation,
-} from "./writeFailure.ts";
-import { DAY_MS } from "../durations.ts";
+  computeScopeHead,
+  maxBlobBytes,
+  Memory,
+  MemoryCheckoutInvalid,
+  MemoryConfigError,
+  MemoryDuplicateId,
+  MemoryError,
+  MemoryNotFound,
+  MemoryQueryDecodeError,
+  MemoryRecoveryHooks,
+  MemorySyncConflict,
+  scopeForBranch,
+  shadowBranch,
+} from "./Memory.ts";
+import * as MemoryCache from "./MemoryCache.ts";
+import { MemoryConfig } from "./MemoryConfig.ts";
+import { deletedQuotes } from "./quoteAccess.ts";
+import { KinSecretScan, KinSecretScanError } from "./secretScan.ts";
+import { recordOutsideLabels as persistOutsideLabels, retireLabels } from "./sensitivity.ts";
+import { observeMemoryWrite, type MemoryWriteOperation } from "./writeFailure.ts";
 
 export const RESTART_JOURNAL_LINE =
   "Avalon Flow restarted during this turn; what was noted before the restart may not have been saved.";
@@ -105,7 +89,7 @@ export interface WakeupContext extends JournalContext {
     )
   >;
 }
-// The runner resolves this context from same-org records, never tool input.
+
 export class MemoryWriterAuthority extends Context.Service<
   MemoryWriterAuthority,
   {
@@ -115,17 +99,19 @@ export class MemoryWriterAuthority extends Context.Service<
     ) => Effect.Effect<WakeupContext, MemoryWriteRejected | PersistenceSqlError>;
   }
 >()("t3/kin/memory/MemoryWriter/MemoryWriterAuthority") {}
+
 export class MemoryWriteRejected extends Schema.TaggedError<MemoryWriteRejected>()(
   "MemoryWriteRejected",
   {
     reason: Schema.String,
   },
 ) {}
+
 export class MemoryConflict extends Schema.TaggedError<MemoryConflict>()("MemoryConflict", {
   existingId: Schema.String,
-  /** Set when open items of the same kind share a link and say something else: every one of them. */
   shared: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String }))),
 }) {}
+
 export class MemorySecretBlocked extends Schema.TaggedError<MemorySecretBlocked>()(
   "MemorySecretBlocked",
   {
@@ -141,6 +127,7 @@ export class MemorySecretBlocked extends Schema.TaggedError<MemorySecretBlocked>
     ),
   },
 ) {}
+
 export type WriterNotice = {
   readonly orgId: KinOrgId;
   readonly wakeupId: string;
@@ -150,12 +137,14 @@ export type WriterNotice = {
     | MemorySecretBlocked
     | KinSecretScanError;
 };
+
 export class MemoryWriterHooks extends Context.Service<
   MemoryWriterHooks,
   {
     readonly notify: (notice: WriterNotice) => Effect.Effect<void>;
   }
 >()("t3/kin/memory/MemoryWriter/MemoryWriterHooks") {}
+
 export interface MemoryUndo {
   readonly agentId: KinAgentId;
   readonly itemId: KinMemoryItemId;
@@ -168,40 +157,32 @@ export interface MemoryUndo {
     readonly admit: (item: MemoryCache.MemoryItem) => Effect.Effect<void, KinChatError>;
   };
 }
+
 export type MemoryUndoResult =
   | { readonly _tag: "undone"; readonly commit: string }
-  /** The item changed after `commit`, or that history is gone. */
   | { readonly _tag: "stale" };
-/** What was decided, in the card's or the discussion's own words; `itemId` is derived from its id. */
+
 export interface KinDecision {
   readonly itemId: KinMemoryItemId;
   readonly title: string;
   readonly body: string;
   readonly saidBy: string;
   readonly trust: MemoryTrust;
-  /** The message it was decided on, `kin:chat:<chat>:message:<message>`. */
   readonly source: string;
   readonly chat: KinChatId;
-  /** Where to find it again: `card:<widget>` or `discussion:<id>`, unique to this decision. */
   readonly link: string;
 }
+
 export interface MemoryChange {
   readonly path: string;
   readonly content: string;
   readonly sourceEventId?: string;
   readonly createOnly?: true;
   readonly supersedes?: string;
-  /**
-   * Only who may know the item changes (`LeadMemory.label`), so who asked doesn't have to outrank
-   * who first said it. `share` is the owner letting the team know it; nothing else unmarks one.
-   */
   readonly label?: "keep" | "share";
-  /**
-   * Stamp from an outside read during this turn (`string`), `null` to clear a prior outside label
-   * on a person-typed clean edit, or `undefined` to leave any existing/superseded label alone.
-   */
   readonly outsideSource?: string | null;
 }
+
 type Failure =
   | PersistenceSqlError
   | MemoryJournalError
@@ -217,6 +198,7 @@ type Failure =
   | MemoryItemError
   | KinSecretScanError
   | MemorySecretBlocked;
+
 export class MemoryWriter extends Context.Service<
   MemoryWriter,
   {
@@ -240,7 +222,6 @@ export class MemoryWriter extends Context.Service<
       wakeupId: string,
       lines: ReadonlyArray<string>,
     ) => Effect.Effect<void, Failure>;
-    /** Whether the wake-up has staged an item or a journal line that a commit would save. */
     readonly staged: (orgId: KinOrgId, wakeupId: string) => Effect.Effect<boolean, Failure>;
     readonly discard: (orgId: KinOrgId, wakeupId: string) => Effect.Effect<void, Failure>;
     readonly commitWakeup: (
@@ -265,7 +246,6 @@ export class MemoryWriter extends Context.Service<
     readonly dreamBase: (
       orgId: KinOrgId,
     ) => Effect.Effect<{ head: string; files: ReadonlyMap<string, Buffer> }, Failure>;
-    /** Commits on `base` and force-pushes `dream/<date>`; never touches the default branch. */
     readonly commitDream: (
       orgId: KinOrgId,
       input: {
@@ -276,10 +256,6 @@ export class MemoryWriter extends Context.Service<
       },
     ) => Effect.Effect<{ commit: string }, Failure>;
     readonly deleteDreamBranch: (orgId: KinOrgId, branch: string) => Effect.Effect<void, Failure>;
-    /**
-     * Lands a dream's files on the default branch as an owner change lands, when none of them
-     * changed there since `base`. `landed` runs in the transaction that records the new head.
-     */
     readonly landDream: (
       orgId: KinOrgId,
       input: {
@@ -289,19 +265,10 @@ export class MemoryWriter extends Context.Service<
         readonly landed: (commit: string) => Effect.Effect<void, Failure>;
       },
     ) => Effect.Effect<{ commit: string }, Failure>;
-    /**
-     * The owner's Undo of one item a wake-up changed: a new commit on the same branch that
-     * restores the item from `base`, or invalidates it if the wake-up created it. Compare-and-set:
-     * `stale` when the item differs from what `commit` wrote.
-     */
     readonly undoChange: (
       orgId: KinOrgId,
       input: MemoryUndo,
     ) => Effect.Effect<MemoryUndoResult, Failure | KinChatError>;
-    /**
-     * The owner's own choice of who may know an item, outside any wake-up: one commit on the
-     * default branch that sets its label and, when the team may now know it, who decided and when.
-     */
     readonly relabel: (
       orgId: KinOrgId,
       input: {
@@ -310,69 +277,67 @@ export class MemoryWriter extends Context.Service<
         readonly person: KinPersonId;
       },
     ) => Effect.Effect<{ readonly head: MemoryItemHead }, Failure>;
-    /**
-     * Marks one default-branch item no longer true, outside a wake-up: the owner forgot it.
-     * The file and its history stay; `retired` is false when it was already so.
-     */
     readonly retire: (
       orgId: KinOrgId,
       input: { readonly itemId: KinMemoryItemId; readonly by: "owner" },
     ) => Effect.Effect<{ readonly retired: boolean }, Failure>;
-    /**
-     * The owner's way back from forgetting: a default-branch item no longer true, and replaced by
-     * nothing, is true again. Who may know it stays ended; `restored` is false when it was current.
-     */
     readonly restore: (
       orgId: KinOrgId,
       input: { readonly itemId: KinMemoryItemId },
     ) => Effect.Effect<{ readonly restored: boolean }, Failure>;
-    /**
-     * A decision Kin saw made, saved by server code outside any wake-up: one new item on the
-     * default branch, kept to the owner. `recorded` is false when the id was saved before.
-     */
     readonly recordDecision: (
       orgId: KinOrgId,
       input: KinDecision,
     ) => Effect.Effect<{ readonly recorded: boolean }, Failure>;
-    /**
-     * Ends who may know every item the default branch holds retired, whatever retired it: a
-     * GitHub merge, a promoted shadow branch, or a grant older than retirement clearing one.
-     */
     readonly reconcileSharing: (orgId: KinOrgId) => Effect.Effect<void, Failure>;
-    /**
-     * Drops the quote from the current version of every item that quotes a deleted message, on
-     * the default branch and each lead's shadow branch; the items stay. It reads what is stored,
-     * so it runs after a clear and at every sync, which also finishes one a crash cut short.
-     */
     readonly stripQuotes: (orgId: KinOrgId) => Effect.Effect<void, Failure>;
   }
 >()("t3/kin/memory/MemoryWriter") {}
+
 const dreamBranch = /^dream\/\d{4}-\d{2}-\d{2}$/;
-const folders = [
-  "objectives",
-  "commitments",
-  "deferrals",
-  "decisions",
-  "people",
-  "claims",
-  "relationships",
-];
+const folders = ScopedMarkdownMemory.MEMORY_ITEM_FOLDERS;
 const render = (fields: object, body: string) => `---\n${stringify(fields)}---\n${body}`;
-const retired = (head: {
-  readonly invalid_at: string | null;
-  readonly superseded_by: string | null;
-}) => head.invalid_at !== null || head.superseded_by !== null;
+
+interface SessionState {
+  readonly files: Map<string, string>;
+  readonly lines: Array<string>;
+  readonly changes: Map<
+    string,
+    {
+      readonly change: MemoryChange;
+      readonly title: string;
+      readonly branch: string;
+      readonly versions: Map<string, string | undefined>;
+    }
+  >;
+  readonly supersessions: Map<string, string>;
+}
+
 const make = Effect.gen(function* () {
   const memory = yield* Memory;
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
-  /** Ends who may know items as they stop being true, before the commit that retires them. */
+  const recovery = yield* MemoryRecoveryHooks;
+  const authority = yield* MemoryWriterAuthority;
+  const hooks = yield* MemoryWriterHooks;
+  const scanner = yield* KinSecretScan;
+  const config = yield* MemoryConfig;
+  const cache = yield* MemoryCache.MemoryCache;
+  const mainBranch = config.defaultBranch ?? "main";
+  const providedStore = yield* Effect.serviceOption(ScopedMemoryStore);
+  const store = memory.store ?? Option.getOrUndefined(providedStore);
+  const requireStore = (orgId: KinOrgId, operation: string) =>
+    store === undefined
+      ? Effect.fail(new MemoryError({ orgId, operation, reason: "ScopedMemoryStore unavailable" }))
+      : Effect.succeed(store);
+
   const endSharing = (orgId: KinOrgId, itemIds: ReadonlyArray<string>) =>
     retireLabels(orgId, itemIds).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(KinRefreshObserver, refresh),
       Effect.mapError(toPersistenceSqlError("MemoryWriter.endSharing")),
     );
+
   const recordOutsideLabels = (
     orgId: KinOrgId,
     items: ReadonlyArray<{
@@ -386,417 +351,144 @@ const make = Effect.gen(function* () {
       Effect.provideService(KinRefreshObserver, refresh),
       Effect.mapError(toPersistenceSqlError("MemoryWriter.recordOutsideLabels")),
     );
-  // The default-branch head `reconcileSharing` last swept, so an unchanged branch costs one read.
+
+  const sessions = new Map<string, SessionState>();
+  const finished = new Set<string>();
   const reconciledHeads = new Map<KinOrgId, string>();
-  // Each branch head `stripQuotes` found clean, with how many clears had run by then.
-  const unquotedHeads = new Map<string, string>();
-  const recovery = yield* MemoryRecoveryHooks;
-  // Shadow branches whose last push was refused; the owner hears once until a push lands.
-  const authority = yield* MemoryWriterAuthority;
-  const hooks = yield* MemoryWriterHooks;
-  const lander = yield* MemoryLander.MemoryLander;
-  const scanner = yield* KinSecretScan;
-  const fs = yield* FileSystem.FileSystem;
-  const vcs = yield* VcsProcess;
-  const memoryGit = (...args: Parameters<typeof runMemoryGit>) =>
-    runMemoryGit(...args).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(VcsProcess, vcs),
-      Effect.provideService(MemoryConfig, config),
+  const dreamBaseShas = new Map<string, ReadonlyMap<string, string>>();
+  const serverStartedAt = yield* Clock.currentTimeMillis;
+  const restartNotified = new Set<string>();
+  const sessionKey = (orgId: KinOrgId, wakeupId: string) => `${orgId}\0${wakeupId}`;
+
+  const lostOnRestart = Effect.fn("MemoryWriter.lostOnRestart")(function* (
+    orgId: KinOrgId,
+    wakeupId: string,
+    ctx: WakeupContext,
+    state: SessionState,
+  ) {
+    if (state.files.size + state.lines.length > 0) return false;
+    const [wakeup] = yield* sql<{ startedAt: number }>`SELECT started_at AS "startedAt"
+      FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`.pipe(
+      Effect.mapError(toPersistenceSqlError("MemoryWriter.lostOnRestart")),
     );
-  const config = yield* MemoryConfig;
-  const app = yield* gitHubApp;
-  const cache = yield* MemoryCache.MemoryCache;
-  const pullRequests = yield* Effect.serviceOption(MemoryPullRequests);
-  // Pull request mode saves the default branch locally without pushing it.
-  // The lander stays idle when there is no GitHub target, so no pull request is attempted.
-  const mainWrites = Option.isSome(pullRequests)
-    ? "pull_request"
-    : config.directMainPush === true
-      ? "direct"
-      : "refused";
-  // A commit's tree and files never change, so the last read per org is kept: a wake-up's
-  // stages and its commit's replay of them all read the same head.
-  const lastFiles = new Map<KinOrgId, { commit: string; files: ReadonlyMap<string, Buffer> }>();
-  const lastTree = new Map<
-    KinOrgId,
-    { commit: string; entries: ReadonlyArray<{ sha: string; relative: string; mode: string }> }
-  >();
-  const filesAt = (orgId: KinOrgId, writer: string, commit: string) => {
-    const kept = lastFiles.get(orgId);
-    if (kept?.commit === commit) return Effect.succeed(kept.files);
-    return readFiles(orgId, writer, commit).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(VcsProcess, vcs),
-      Effect.map((files): ReadonlyMap<string, Buffer> => {
-        lastFiles.set(orgId, { commit, files });
-        return files;
-      }),
-    );
+    if (wakeup === undefined || wakeup.startedAt >= serverStartedAt) return false;
+    const [call] = yield* sql<{ callKey: string }>`SELECT call_key AS "callKey"
+      FROM kin_lead_tool_calls
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
+        AND call_key NOT LIKE 'schedule:%'
+        AND call_key NOT LIKE 'github-review:%'
+        AND call_key NOT LIKE 'setup:%'
+      LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("MemoryWriter.lostOnRestartCalls")));
+    if (call === undefined) return false;
+    const key = sessionKey(orgId, wakeupId);
+    if (!restartNotified.has(key)) {
+      restartNotified.add(key);
+      const branch = ctx.level === "L0" ? shadowBranch(ctx.agentId) : mainBranch;
+      yield* recovery.notify({
+        orgId,
+        branch,
+        reason: `Wake-up ${wakeupId} may have lost on restart`,
+        owner: RESTART_OWNER_NOTICE,
+        restartOf: ctx.agentId,
+        restartWakeupId: wakeupId,
+      });
+    }
+    return true;
+  });
+  const rememberFinished = (key: string) => {
+    finished.add(key);
+    if (finished.size > FINISHED_KEPT) {
+      const oldest = finished.values().next().value;
+      if (oldest !== undefined) finished.delete(oldest);
+    }
   };
-  const treeAt = (orgId: KinOrgId, writer: string, commit: string) => {
-    const kept = lastTree.get(orgId);
-    if (kept?.commit === commit) return Effect.succeed(kept.entries);
-    return readTree(orgId, writer, commit).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(VcsProcess, vcs),
-      Effect.map((entries) => {
-        lastTree.set(orgId, { commit, entries });
-        return entries;
-      }),
-    );
-  };
-  const commitAt = (orgId: KinOrgId, writer: string, commit: string) =>
-    readCommit(orgId, writer, commit).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(VcsProcess, vcs),
-    );
-  const locked = memory.withWriterLock;
+
+  const failStore = (orgId: KinOrgId, operation: string) => (cause: unknown) =>
+    new MemoryError({ orgId, operation, cause });
+
+  const locked = <A, E>(orgId: KinOrgId, effect: Effect.Effect<A, E>) =>
+    memory.withWriterLock(orgId, effect);
+
   const observedWrite = <A, E>(
     orgId: KinOrgId,
     operation: MemoryWriteOperation,
     effect: Effect.Effect<A, E>,
-  ) => locked(orgId, observeMemoryWrite(recovery.writeEpisode, orgId, operation, effect));
-  // Staged changes are per wake-up, so concurrent leads never share a session; the
-  // git commit and push themselves stay serialized per repository under `locked`.
-  // `changes` keeps each staged change so the commit replays them all against its own head
-  // instead of laying files validated at an older one over another lead's commit.
-  type SessionState = {
-    wakeupId: string;
-    generation: number;
-    files: Map<string, string>;
-    lines: string[];
-    supersessions: Map<string, string>;
-    changes: Map<
-      string,
-      {
-        readonly change: MemoryChange;
-        readonly title: string;
-        readonly branch: string;
-        readonly versions: ReadonlyMap<string, string | undefined>;
-      }
-    >;
-  };
-  const sessions = new Map<string, SessionState>();
-  const sessionKey = (orgId: KinOrgId, wakeupId: string) => `${orgId}\u0000${wakeupId}`;
-  // Wake-ups this process already committed: a late write for one (text streamed after the
-  // commit) finds no session, and that is not a restart. Oldest go first.
-  const finished = new Set<string>();
-  const finish = (orgId: KinOrgId, wakeupId: string) => {
-    const key = sessionKey(orgId, wakeupId);
-    sessions.delete(key);
-    finished.delete(key);
-    finished.add(key);
-    const oldest = finished.values().next();
-    if (finished.size > FINISHED_KEPT && oldest.done !== true) finished.delete(oldest.value);
-  };
-  const io = <A, E, R>(orgId: KinOrgId, effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.mapError((cause) => new MemoryError({ orgId, operation: "writer", cause })));
-  const git = Effect.fn("MemoryWriter.git")(function* (
+  ) => observeMemoryWrite(recovery.writeEpisode, orgId, operation, locked(orgId, effect));
+
+  const report = <A, E extends Failure>(
     orgId: KinOrgId,
-    cwd: string,
-    args: ReadonlyArray<string>,
-    identity: NodeJS.ProcessEnv = {},
-    stdin?: string,
-  ) {
-    return (yield* memoryGit(cwd, args, stdin, identity).pipe(
-      Effect.mapError((cause) =>
-        cause._tag === "MemoryGitMissingRepository"
-          ? new MemoryCheckoutInvalid({
-              orgId,
-              operation: "git",
-              reason: "Writer .git is missing or not a directory",
-              path: cwd,
-              cause,
-            })
-          : new MemoryError({ orgId, operation: "writer", cause }),
-      ),
-    )).trim();
-  });
-  const branchHead = Effect.fn("MemoryWriter.branchHead")(function* (
-    orgId: KinOrgId,
-    writer: string,
-    branch: string,
-  ) {
-    const anchored = yield* memory.anchor(orgId, branch).pipe(Effect.result);
-    const local = yield* git(orgId, writer, ["rev-parse", "--verify", `refs/heads/${branch}`]).pipe(
-      Effect.result,
-    );
-    if (anchored._tag === "Success") {
-      if (local._tag === "Failure")
-        return yield* new MemoryCheckoutInvalid({
-          orgId,
-          operation: "branch",
-          reason: "Missing recorded branch",
-        });
-      if (local.success !== anchored.success) {
-        yield* git(orgId, writer, [
-          "update-ref",
-          `refs/heads/${branch}`,
-          anchored.success,
-          local.success,
-        ]);
-        const notice = {
-          orgId,
-          branch,
-          reason: "Reset tampered branch to anchor; unpushed work at the replaced tip is lost",
-        };
-        yield* recovery.notify(notice);
-      }
-      return anchored.success;
-    }
-    if (local._tag === "Success") {
-      yield* git(orgId, writer, ["update-ref", "-d", `refs/heads/${branch}`, local.success]);
-      const notice = { orgId, branch, reason: "Deleted unanchored local branch" };
-      yield* recovery.notify(notice);
-    }
-    const repo = config.repositories.find((repo) => repo.orgId === orgId);
-    if (!repo)
-      return yield* new MemoryConfigError({ orgId, operation: "branch", reason: "Unknown org" });
-    const main = yield* memory.anchor(orgId, config.defaultBranch ?? "main");
-    const advertised = yield* git(orgId, writer, [
-      "ls-remote",
-      "--",
-      repo.repoUrl,
-      `refs/heads/${branch}`,
-    ]);
-    let remote = main;
-    if (advertised) {
-      const [sha, name] = advertised.split(/\s+/);
-      if (!sha || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha) || name !== `refs/heads/${branch}`)
-        return yield* new MemoryCheckoutInvalid({
-          orgId,
-          operation: "branch",
-          reason: "Invalid remote advertisement",
-        });
-      yield* git(orgId, writer, ["fetch", "--", repo.repoUrl, sha]);
-      remote = sha;
-    }
-    yield* filesAt(orgId, writer, remote);
-    const recorded = yield* memory.anchor(orgId, branch, remote);
-    yield* git(orgId, writer, [
-      "update-ref",
-      `refs/heads/${branch}`,
-      recorded,
-      "0".repeat(recorded.length),
-    ]);
-    return recorded;
-  });
-  const wakeupSubject = (ctx: WakeupContext) => `kin(${ctx.agentId}): wake-up ${ctx.wakeupId}`;
-  // The wake-up's commit, by the subject that names it: once another lead commits on the same
-  // branch, the head is no longer this wake-up's commit even though it committed.
-  const ownCommit = Effect.fn("MemoryWriter.ownCommit")(function* (
-    orgId: KinOrgId,
-    writer: string,
-    head: string,
-    ctx: WakeupContext,
-  ) {
-    const subject = wakeupSubject(ctx);
-    // A day of slack for clock changes; the walk stops at older commits, so it stays short.
-    const since = Date.parse(ctx.startedAt) - DAY_MS;
-    const bound = since > 0 ? [`--since=${DateTime.formatIso(DateTime.makeUnsafe(since))}`] : [];
-    const log = yield* git(orgId, writer, [
-      "log",
-      ...bound,
-      "--fixed-strings",
-      `--grep=${subject}`,
-      "--format=%H%x09%s",
-      head,
-      "--",
-    ]);
-    for (const line of log.split("\n")) {
-      const [sha, text] = line.split("\t");
-      if (sha && text === subject) return sha;
-    }
-    return undefined;
-  });
-  const session = Effect.fn("MemoryWriter.session")(function* (orgId: KinOrgId, wakeupId: string) {
-    const ctx = yield* authority.resolve(orgId, wakeupId);
-    if (
-      ctx.orgId !== orgId ||
-      ctx.wakeupId !== wakeupId ||
-      !/^[a-zA-Z0-9_-]+$/.test(ctx.agentId) ||
-      !/^[a-zA-Z0-9_-]+$/.test(wakeupId) ||
-      ctx.eventIds.some((id) => !/^[a-zA-Z0-9_-]+$/.test(id))
-    )
-      return yield* new MemoryWriteRejected({ reason: "Invalid server context" });
-    yield* journalEntry(ctx, "completed", []);
-    const key = sessionKey(orgId, wakeupId);
-    const previous = sessions.get(key);
-    const generation = yield* memory.historyGeneration(orgId);
-    // A purge rewrote history after this wake-up staged; committing it could restore purged content.
-    if (previous && previous.generation !== generation) {
-      sessions.delete(key);
-      return yield* new MemorySyncConflict({
-        orgId,
-        operation: "push",
-        reason: "Memory history was rewritten during this wake-up; its staged changes were dropped",
-      });
-    }
-    const state: SessionState = previous ?? {
-      wakeupId,
-      generation,
-      files: new Map<string, string>(),
-      lines: [],
-      supersessions: new Map<string, string>(),
-      changes: new Map(),
-    };
-    if (!previous && ctx.stagedReceipts && !finished.has(key)) {
-      const { writer } = yield* validate(orgId);
-      const branch =
-        ctx.level === "L0" ? shadowBranch(ctx.agentId) : (config.defaultBranch ?? "main");
-      const head = yield* branchHead(orgId, writer, branch);
-      if ((yield* ownCommit(orgId, writer, head, ctx)) === undefined) {
-        state.lines.push(RESTART_JOURNAL_LINE);
-        yield* recovery.notify({
-          orgId,
-          branch: `wakeup:${wakeupId}`,
-          reason:
-            "Staged changes were lost on restart; tool receipts do not prove those changes were committed.",
-          owner: RESTART_OWNER_NOTICE,
-          restartOf: ctx.agentId,
-          restartWakeupId: wakeupId,
-        });
-      }
-    }
-    sessions.set(key, state);
-    return { ctx, state };
-  });
-  const safePath = Effect.fn("MemoryWriter.safePath")(function* (
-    orgId: KinOrgId,
-    writer: string,
-    relative: string,
-    generated = false,
-  ) {
-    const parts = relative.split("/");
-    // Memory is pushed to the owner's repo, where a `CLAUDE.md` would configure the owner's own agent.
-    if (
-      !isCheckoutPath(relative) ||
-      relative === "rules.md" ||
-      (relative === "INDEX.md" && !generated)
-    )
-      return yield* new MemoryWriteRejected({
-        reason:
-          "Disallowed memory path: names are ASCII letters, digits, . _ -, and agent config or Windows device names are reserved",
-      });
-    const shape = kinShapeFailure(relative);
-    if (shape !== undefined) return yield* new MemoryWriteRejected({ reason: shape });
-    let current = writer;
-    for (const part of parts) {
-      current += `/${part}`;
-      const result = yield* fs.lstat(current).pipe(Effect.result);
-      if (result._tag === "Failure") {
-        if (result.failure.reason._tag !== "NotFound")
-          return yield* new MemoryError({
-            orgId,
-            operation: "path",
-            cause: "Unable to inspect memory path",
-          });
-      } else if (
-        result.success.type === "SymbolicLink" ||
-        (result.success.type === "File" &&
-          Option.isSome(result.success.nlink) &&
-          result.success.nlink.value > 1) ||
-        (current !== `${writer}/${relative}` && result.success.type !== "Directory")
-      ) {
-        return yield* new MemoryWriteRejected({ reason: "Symlink or invalid ancestor" });
-      }
-    }
-  });
-  const validate = Effect.fn("MemoryWriter.validate")(function* (orgId: KinOrgId) {
-    const paths = yield* memory.ensureCheckouts(orgId);
-    return paths;
-  });
-  const oversizedRules = (revision: KinMemoryRules["revision"], sizeBytes: number) =>
-    new KinMemoryRulesTooLarge({
-      revision,
-      sizeBytes,
-      maxBytes: maxBlobBytes,
-      message: `The saved standing rules are ${sizeBytes} bytes, above the ${maxBlobBytes}-byte limit; replace them with a shorter rulebook.`,
-    });
-  const existingRulesCheckout = Effect.fn("MemoryWriter.existingRulesCheckout")(function* (
-    orgId: KinOrgId,
-  ) {
-    const { writer } = yield* memory.checkoutPaths(orgId);
-    if (!(yield* io(orgId, fs.exists(writer))))
-      return yield* new MemoryCheckoutInvalid({
-        orgId,
-        operation: "rules",
-        reason: "The memory repository is not available locally yet",
-      });
-    return yield* validate(orgId);
-  });
-  // Every caller holds the writer lock, and the marker only changes under it.
-  const refuseDuringPurge = Effect.fn("MemoryWriter.refuseDuringPurge")(function* (
-    orgId: KinOrgId,
-  ) {
-    if ((yield* memory.purgeInFlight(orgId)) !== undefined)
-      return yield* new MemorySyncConflict({
-        orgId,
-        operation: "push",
-        reason: "A memory purge is in flight; old history must not be pushed",
-      });
-  });
-  // The cause is dropped, so the reason keeps the key it names; only known keys, never values.
-  const namedReason = (error: MemoryItemError) => {
-    const failure = schemaKeyFailure(error);
-    return failure !== undefined &&
-      Object.hasOwn(MemoryItemFrontMatter.fields, failure.key.split(".")[0] ?? "")
-      ? failure.reason
-      : error.reason;
-  };
-  const report = <A>(orgId: KinOrgId, wakeupId: string, effect: Effect.Effect<A, Failure>) =>
+    wakeupId: string,
+    effect: Effect.Effect<A, E>,
+  ) =>
     effect.pipe(
-      Effect.catchTags({
-        MemoryItemError: (error) =>
-          scanner.scan({ orgId, files: [{ path: error.path, content: new Uint8Array() }] }).pipe(
-            Effect.flatMap((findings) =>
-              Effect.fail(
-                new MemoryItemError({
-                  orgId: error.orgId,
-                  path: findings.length ? "[redacted]" : error.path,
-                  reason: namedReason(error),
-                }),
-              ),
-            ),
-          ),
-      }),
       Effect.tapError((error) =>
         error._tag === "MemoryCheckoutInvalid" ||
         error._tag === "MemorySyncConflict" ||
         error._tag === "MemorySecretBlocked" ||
         error._tag === "KinSecretScanError"
-          ? hooks
-              .notify({ orgId, wakeupId, error })
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logError("Memory writer notification failed", cause),
-                ),
-              )
+          ? hooks.notify({ orgId, wakeupId, error })
           : Effect.void,
       ),
     );
-  const regularPaths = Effect.fn("MemoryWriter.regularPaths")(function* (
-    orgId: KinOrgId,
-    writer: string,
-    commit: string,
-  ) {
-    const entries = yield* treeAt(orgId, writer, commit);
-    return new Set(
-      entries
-        .filter((entry) => ["100644", "100755"].includes(entry.mode))
-        .map((entry) => entry.relative),
-    );
+
+  const session = Effect.fn("MemoryWriter.session")(function* (orgId: KinOrgId, wakeupId: string) {
+    const ctx = yield* authority.resolve(orgId, wakeupId);
+    const key = sessionKey(orgId, wakeupId);
+    let state = sessions.get(key);
+    if (!state) {
+      state = { files: new Map(), lines: [], changes: new Map(), supersessions: new Map() };
+      sessions.set(key, state);
+    }
+    return { ctx, state };
   });
+
+  const safePath = (orgId: KinOrgId, filePath: string, allowJournal = false) => {
+    if (!ScopedMarkdownMemory.isAllowedMemoryPath(filePath))
+      return Effect.fail(
+        new MemoryWriteRejected({ reason: `Unsupported memory path: ${filePath}` }),
+      );
+    if (!allowJournal && filePath.startsWith("journal/"))
+      return Effect.fail(
+        new MemoryWriteRejected({ reason: "Use appendJournal for journal additions" }),
+      );
+    if (filePath !== "INDEX.md" && !filePath.startsWith("journal/") && filePath !== "rules.md") {
+      const shape = kinShapeFailure(filePath);
+      if (shape !== undefined) return Effect.fail(new MemoryWriteRejected({ reason: shape }));
+    }
+    return Effect.void;
+  };
+
+  const readBranchSlots = Effect.fn("MemoryWriter.readBranchSlots")(function* (
+    orgId: KinOrgId,
+    branch: string,
+  ) {
+    yield* memory.anchor(orgId, mainBranch);
+    const s = yield* requireStore(orgId, "readScope");
+    const scopeId = scopeForBranch(branch, mainBranch);
+    const base = new Map(
+      yield* s
+        .readScope(orgId, KIN_SCOPE_COMPANY, new Set([KIN_SCOPE_COMPANY]))
+        .pipe(Effect.mapError(failStore(orgId, "readScope"))),
+    );
+    if (scopeId !== KIN_SCOPE_COMPANY) {
+      const overlay = yield* s
+        .readScope(orgId, scopeId, new Set([scopeId]))
+        .pipe(Effect.mapError(failStore(orgId, "readScope")));
+      for (const [file, entry] of overlay) base.set(file, entry);
+    }
+    return base;
+  });
+
   const indexFor = Effect.fn("MemoryWriter.indexFor")(function* (
     orgId: KinOrgId,
     combined: ReadonlyMap<string, string>,
   ) {
     const heads = [];
-    for (const [path, text] of combined) {
-      if (!folders.some((folder) => path.startsWith(`${folder}/`))) continue;
-      const parsed = yield* parseFrontMatter(orgId, path, text).pipe(Effect.result);
-      if (parsed._tag === "Success") heads.push({ ...parsed.success.frontMatter, orgId, path });
+    for (const [file, text] of combined) {
+      if (!folders.some((folder) => file.startsWith(`${folder}/`))) continue;
+      const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.result);
+      if (parsed._tag === "Success")
+        heads.push({ ...parsed.success.frontMatter, orgId, path: file });
     }
     const reads = yield* cache
       .lastReads(orgId)
@@ -806,146 +498,66 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => new MemoryError({ orgId, operation: "index", cause })));
     return buildIndex(heads, reads, yield* Clock.currentTimeMillis, zone);
   });
-  const writeCommit = Effect.fn("MemoryWriter.writeCommit")(function* (
+
+  const writeFilesToScope = Effect.fn("MemoryWriter.writeFilesToScope")(function* (
     orgId: KinOrgId,
-    writer: string,
-    parent: string,
-    parentFiles: ReadonlyMap<string, Buffer>,
-    changes: ReadonlyMap<string, Buffer>,
-    message: string,
-    rulesAuthor?: string,
-  ) {
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const temporary = yield* io(orgId, fs.makeTempDirectoryScoped());
-        const env = {
-          GIT_INDEX_FILE: `${temporary}/index`,
-          ...(yield* memoryIdentity(config, app)),
-          ...(rulesAuthor === undefined
-            ? {}
-            : {
-                GIT_AUTHOR_NAME: rulesAuthor,
-                GIT_AUTHOR_EMAIL: "kin-owner@localhost",
-              }),
-        };
-        const indexedGit = (args: ReadonlyArray<string>, stdin?: string) =>
-          git(orgId, writer, args, env, stdin);
-        yield* indexedGit(["read-tree", "--empty"]);
-        const entries = yield* treeAt(orgId, writer, parent);
-        const metadata = new Map(entries.map((entry) => [entry.relative, entry]));
-        const finalFiles = new Map(parentFiles);
-        for (const [file, bytes] of changes) finalFiles.set(file, bytes);
-        const expected = new Map<string, { mode: string; sha: string }>();
-        for (const [file, bytes] of finalFiles) {
-          // The separate authenticated rules method can pass only this fixed path.
-          if (changes.has(file) && !(file === "rules.md" && rulesAuthor !== undefined))
-            yield* safePath(orgId, writer, file, true);
-          const input = `${temporary}/blob`;
-          yield* io(orgId, fs.writeFile(input, bytes));
-          const mode = changes.has(file) ? "100644" : (metadata.get(file)?.mode ?? "100644");
-          const blob =
-            mode === "160000"
-              ? bytes.toString("ascii")
-              : yield* indexedGit(["hash-object", "-w", "--no-filters", input]);
-          expected.set(file, {
-            mode,
-            sha: mode === "160000" ? bytes.toString("ascii") : objectHash(bytes, parent.length),
-          });
-          yield* indexedGit(["update-index", "--add", "--cacheinfo", `${mode},${blob},${file}`]);
-        }
-        return yield* commitMemoryIndex(orgId, writer, indexedGit, expected, parent, message).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.provideService(VcsProcess, vcs),
-        );
-      }),
-    );
-  });
-  const repoFor = Effect.fn("MemoryWriter.repoFor")(function* (orgId: KinOrgId) {
-    const repo = config.repositories.find((entry) => entry.orgId === orgId);
-    if (!repo)
-      return yield* new MemoryConfigError({ orgId, operation: "writer", reason: "Unknown org" });
-    return repo;
-  });
-  const refuseMainWrite = Effect.fn("MemoryWriter.refuseMainWrite")(function* (orgId: KinOrgId) {
-    const reason =
-      "Memory writes to the default branch land through a pull request, which isn't set up here (TRIG-15); this one was not committed";
-    yield* recovery.notify({ orgId, branch: config.defaultBranch ?? "main", reason });
-    return yield* new MemorySyncConflict({ orgId, operation: "push", reason });
-  });
-  /** Items changed by the owner or Kin outside a wake-up, committed and landed as a wake-up's are. */
-  const ownerCommit = Effect.fn("MemoryWriter.ownerCommit")(function* (
-    orgId: KinOrgId,
-    input: {
-      readonly writer: string;
-      readonly repoUrl: string;
-      readonly branch: string;
-      readonly head: string;
-      readonly headFiles: ReadonlyMap<string, Buffer>;
-      readonly files: ReadonlyMap<string, string>;
-      readonly message: string;
-      /** Runs in the transaction that records the new head. */
+    branch: string,
+    changes: ReadonlyMap<string, string>,
+    by: "person" | "agent" | "system",
+    options?: {
+      readonly rebuildIndex?: boolean;
       readonly landed?: (commit: string) => Effect.Effect<void, Failure>;
     },
   ) {
-    const { writer, branch, head, headFiles } = input;
-    const record = (commit: string) =>
-      input.landed === undefined
-        ? memory.record(orgId, branch, head, commit)
-        : sql
-            .withTransaction(
-              memory.record(orgId, branch, head, commit).pipe(Effect.andThen(input.landed(commit))),
-            )
-            .pipe(
-              Effect.catchTags({
-                SqlError: (cause) =>
-                  Effect.fail(toPersistenceSqlError("MemoryWriter.landed")(cause)),
-              }),
-            );
-    const onMain = branch === (config.defaultBranch ?? "main");
-    const changes = new Map(
-      [...input.files].map(([path, content]) => [path, Buffer.from(content)] as const),
-    );
-    const regular = yield* regularPaths(orgId, writer, head);
-    const combined = new Map(
-      [...headFiles, ...changes]
-        .filter(([path]) => regular.has(path) || changes.has(path))
-        .map(([path, bytes]) => [path, bytes.toString("utf8")]),
-    );
-    changes.set("INDEX.md", Buffer.from(yield* indexFor(orgId, combined)));
+    const scopeId = scopeForBranch(branch, mainBranch);
+    const admitted = new Set<KinScopeId>([scopeId]);
+    const previousHead = yield* memory.anchor(orgId, branch);
+    const currentSlots = yield* readBranchSlots(orgId, branch);
+    const toWrite = new Map<string, string>(changes);
+
+    if (options?.rebuildIndex !== false) {
+      const combined = new Map<string, string>();
+      for (const [file, slot] of currentSlots) combined.set(file, slot.content);
+      for (const [file, content] of toWrite) combined.set(file, content);
+      toWrite.set("INDEX.md", yield* indexFor(orgId, combined));
+    }
+
     const findings = yield* scanner.scan({
       orgId,
-      files: [...changes].map(([path, content]) => ({ path, content })),
+      files: [...toWrite].map(([file, content]) => ({ path: file, content: Buffer.from(content) })),
     });
-    if (findings.length) return yield* new MemorySecretBlocked({ orgId, findings });
-    const commit = yield* writeCommit(orgId, writer, head, headFiles, changes, input.message);
-    if (onMain && mainWrites === "pull_request") {
-      yield* git(orgId, writer, ["update-ref", `refs/heads/${branch}`, commit, head]);
-      yield* record(commit);
-      yield* lander.signal(orgId);
-    } else {
-      // Push first, so a rejected push leaves the local branch where it was.
-      yield* git(orgId, writer, [
-        "push",
-        "--",
-        input.repoUrl,
-        `${commit}:refs/heads/${branch}`,
-      ]).pipe(
-        Effect.mapError(
-          () =>
-            new MemorySyncConflict({
-              orgId,
-              operation: "push",
-              reason: "Push rejected; retry or reconcile remote",
-            }),
-        ),
-      );
-      yield* git(orgId, writer, ["update-ref", `refs/heads/${branch}`, commit, head]);
-      yield* record(commit);
+    if (findings.length > 0) return yield* new MemorySecretBlocked({ orgId, findings });
+
+    const s = yield* requireStore(orgId, "write");
+    for (const [file, content] of toWrite) {
+      yield* s
+        .write({ orgId, scopeId, path: file }, { content, by, admitted })
+        .pipe(Effect.mapError(failStore(orgId, "write")));
     }
+
+    const nextSlots = yield* readBranchSlots(orgId, branch);
+    const commit = computeScopeHead(nextSlots);
+
+    if (options?.landed !== undefined) {
+      yield* sql
+        .withTransaction(
+          memory
+            .record(orgId, branch, previousHead, commit)
+            .pipe(Effect.andThen(options.landed(commit))),
+        )
+        .pipe(
+          Effect.catchTags({
+            SqlError: (cause) => Effect.fail(toPersistenceSqlError("MemoryWriter.landed")(cause)),
+          }),
+        );
+    } else {
+      yield* memory.record(orgId, branch, previousHead, commit);
+    }
+
     yield* memory.rebuildCache(orgId).pipe(
       asPersonWaits,
       Effect.catch((error) =>
-        Effect.logWarning("Could not refresh memory cache after an owner change", {
+        Effect.logWarning("Could not refresh memory cache after write", {
           orgId,
           errorTag: error._tag,
         }),
@@ -953,6 +565,7 @@ const make = Effect.gen(function* () {
     );
     return commit;
   });
+
   const stageChange = Effect.fn("MemoryWriter.stageChange")(function* (
     orgId: KinOrgId,
     wakeupId: string,
@@ -960,47 +573,30 @@ const make = Effect.gen(function* () {
     state: SessionState,
     change: MemoryChange,
   ) {
-    const { writer } = yield* validate(orgId);
-    yield* safePath(orgId, writer, change.path);
-    if (change.path.startsWith("journal/"))
-      return yield* new MemoryWriteRejected({
-        reason: "Use appendJournal for journal additions",
-      });
+    yield* safePath(orgId, change.path);
     const parsed = yield* parseFrontMatter(orgId, change.path, change.content, true);
     const source =
       change.sourceEventId === undefined
         ? {
             saidBy: ctx.agentId,
-            trust: "agent",
+            trust: "agent" as const,
             source: `wakeup:${wakeupId}`,
             kind: undefined,
           }
         : ctx.sources.get(change.sourceEventId);
     if (!source)
-      return yield* new MemoryWriteRejected({
-        reason: "Source is not in the current batch",
-      });
+      return yield* new MemoryWriteRejected({ reason: "Source is not in the current batch" });
     const fm = parsed.frontMatter;
     const folder = fm.kind === "person" ? "people" : `${fm.kind}s`;
     if (!change.path.startsWith(`${folder}/`))
       return yield* new MemoryWriteRejected({ reason: "Kind does not match path" });
-    const branch =
-      ctx.level === "L0" ? shadowBranch(ctx.agentId) : (config.defaultBranch ?? "main");
-    const recorded = yield* branchHead(orgId, writer, branch);
-    const recordedFiles = yield* filesAt(orgId, writer, recorded);
-    const items = [];
+    const branch = ctx.level === "L0" ? shadowBranch(ctx.agentId) : mainBranch;
+    const recordedSlots = yield* readBranchSlots(orgId, branch);
+    const items: Array<MemoryItemHead & { readonly duplicate: boolean }> = [];
     const bodies = new Map<string, string>();
-    const tree = yield* treeAt(orgId, writer, recorded);
-    const regular = new Set(
-      tree
-        .filter((entry) => ["100644", "100755"].includes(entry.mode))
-        .map((entry) => entry.relative),
-    );
-    for (const [file, bytes] of recordedFiles) {
-      if (!regular.has(file)) continue;
-      if (!folders.some((folder) => file.startsWith(`${folder}/`))) continue;
-      const content = bytes.toString("utf8");
-      const parsedItem = yield* parseFrontMatter(orgId, file, content).pipe(Effect.result);
+    for (const [file, slot] of recordedSlots) {
+      if (!folders.some((f) => file.startsWith(`${f}/`))) continue;
+      const parsedItem = yield* parseFrontMatter(orgId, file, slot.content).pipe(Effect.result);
       if (parsedItem._tag === "Failure") {
         if (file === change.path)
           return yield* new MemoryWriteRejected({
@@ -1009,31 +605,24 @@ const make = Effect.gen(function* () {
         continue;
       }
       if (file === change.path && parsedItem.success.frontMatter.kind !== fm.kind)
-        return yield* new MemoryWriteRejected({
-          reason: "Cannot change recorded item kind",
-        });
-      items.push({
-        ...parsedItem.success.frontMatter,
-        orgId,
-        path: file,
-        duplicate: false,
-      });
+        return yield* new MemoryWriteRejected({ reason: "Cannot change recorded item kind" });
+      items.push({ ...parsedItem.success.frontMatter, orgId, path: file, duplicate: false });
       bodies.set(file, parsedItem.success.body);
     }
     for (const [file, text] of state.files) {
       if (file.startsWith("journal/") || file === "INDEX.md") continue;
       const staged = yield* parseFrontMatter(orgId, file, text);
-      const index = items.findIndex((item) => item.path === file);
+      const idx = items.findIndex((item) => item.path === file);
       const head = { ...staged.frontMatter, orgId, path: file, duplicate: false };
-      if (index < 0) items.push(head);
-      else items[index] = head;
+      if (idx < 0) items.push(head);
+      else items[idx] = head;
       bodies.set(file, staged.body);
     }
     const existing = items.find((item) => item.id === fm.id);
     if (
       change.createOnly &&
       existing !== undefined &&
-      (recordedFiles.has(change.path) || state.changes.get(change.path)?.change.createOnly !== true)
+      (recordedSlots.has(change.path) || state.changes.get(change.path)?.change.createOnly !== true)
     )
       return yield* new MemoryConflict({ existingId: fm.id });
     if (
@@ -1042,9 +631,8 @@ const make = Effect.gen(function* () {
       fm.sensitive === false &&
       change.label !== "share"
     )
-      return yield* new MemoryWriteRejected({
-        reason: REFUSAL_WORDS.shareItem,
-      });
+      return yield* new MemoryWriteRejected({ reason: REFUSAL_WORDS.shareItem });
+
     const superseded =
       change.supersedes === undefined
         ? undefined
@@ -1069,13 +657,14 @@ const make = Effect.gen(function* () {
       return yield* new MemoryWriteRejected({
         reason: "Supersession requires the same source and kind",
       });
-    // Once per stored item, inside stageChange's span.
+
     const differs = Effect.fnUntraced(function* (
       item: MemoryItemFrontMatter & { readonly path: string },
     ) {
       const body = bodies.get(item.path) ?? (yield* memory.readItemQuietly(orgId, item.id)).body;
       return body !== parsed.body || item.title !== fm.title;
     });
+
     for (const item of items) {
       if (item.id === fm.id && item.kind === fm.kind && item.id !== change.supersedes) {
         const different = yield* differs(item);
@@ -1102,7 +691,6 @@ const make = Effect.gen(function* () {
         ]);
         if (fm.sender_mail_voice !== true || source.saidBy === item.said_by)
           mutable.add("sender_mail_voice");
-        // What is no longer true stays so: no write, nor its replay at commit, brings it back.
         if (item.invalid_at === null) mutable.add("invalid_at");
         if (source.kind === "owner_check" && source.itemId === item.id && source.action === "keep")
           mutable.add("review_by");
@@ -1113,11 +701,9 @@ const make = Effect.gen(function* () {
         (item.path === change.path && item.id !== fm.id) ||
         (item.id === fm.id && item.path !== change.path)
       )
-        return yield* new MemoryWriteRejected({
-          reason: "Cannot replace a different item",
-        });
+        return yield* new MemoryWriteRejected({ reason: "Cannot replace a different item" });
     }
-    // An absent mark is reserved for older items that still use the mail keyword fallback.
+
     const senderMailVoice =
       fm.sender_mail_voice ??
       existing?.sender_mail_voice ??
@@ -1130,8 +716,6 @@ const make = Effect.gen(function* () {
         : source.trust;
     const citedText = "text" in source ? source.text : undefined;
     const verifiedQuote = !existing && fm.kind !== "deferral" && quoteMatches(fm.quote, citedText);
-    // Without a matching quote from the cited message, record honestly as the agent's own note
-    // and never store an unverified quote string as someone's words.
     const downgraded =
       !existing &&
       fm.kind !== "deferral" &&
@@ -1172,21 +756,34 @@ const make = Effect.gen(function* () {
       parsed.body,
     );
     yield* parseFrontMatter(orgId, change.path, text);
+
+    const scanFiles: Array<{ path: string; content: Buffer }> = [
+      { path: change.path, content: Buffer.from(text) },
+    ];
+    let supersededEntry: { readonly path: string; readonly text: string } | undefined;
     if (superseded) {
       const oldBody =
         bodies.get(superseded.path) ?? (yield* memory.readItemQuietly(orgId, superseded.id)).body;
       const { orgId: _org, path: oldPath, duplicate: _duplicate, ...oldFields } = superseded;
       const oldText = render({ ...oldFields, status: "superseded", superseded_by: fm.id }, oldBody);
-      state.files.set(oldPath, oldText);
+      supersededEntry = { path: oldPath, text: oldText };
+      scanFiles.push({ path: oldPath, content: Buffer.from(oldText) });
+    }
+    const findings = yield* scanner.scan({ orgId, files: scanFiles });
+    if (findings.length > 0) return yield* new MemorySecretBlocked({ orgId, findings });
+
+    if (supersededEntry !== undefined) {
+      state.files.set(supersededEntry.path, supersededEntry.text);
     }
     state.files.set(change.path, text);
     if (supersessionHash !== undefined) state.supersessions.set(change.path, supersessionHash);
     const versions = new Map(state.changes.get(change.path)?.versions);
-    for (const path of superseded === undefined ? [change.path] : [change.path, superseded.path])
-      if (!versions.has(path))
-        versions.set(path, tree.find((entry) => entry.relative === path)?.sha);
+    for (const file of superseded === undefined ? [change.path] : [change.path, superseded.path]) {
+      if (!versions.has(file)) versions.set(file, recordedSlots.get(file)?.sha256);
+    }
     state.changes.set(change.path, { change, title: fm.title, branch, versions });
   });
+
   return MemoryWriter.of({
     stage: Effect.fn("MemoryWriter.stage")((orgId, wakeupId, change) =>
       observedWrite(
@@ -1202,36 +799,40 @@ const make = Effect.gen(function* () {
         ),
       ),
     ),
+
     stagedDeferral: Effect.fn("MemoryWriter.stagedDeferral")((orgId, wakeupId, itemId) =>
       locked(
         orgId,
         Effect.gen(function* () {
           const { state } = yield* session(orgId, wakeupId);
-          const path = `deferrals/${itemId}.md`;
+          const filePath = `deferrals/${itemId}.md`;
           const content =
-            state.changes.get(path)?.change.createOnly === true ? state.files.get(path) : undefined;
+            state.changes.get(filePath)?.change.createOnly === true
+              ? state.files.get(filePath)
+              : undefined;
           if (content === undefined) return undefined;
-          const { frontMatter, body } = yield* parseFrontMatter(orgId, path, content);
-          return { head: { ...frontMatter, orgId, path, duplicate: false }, body };
+          const { frontMatter, body } = yield* parseFrontMatter(orgId, filePath, content);
+          return { head: { ...frontMatter, orgId, path: filePath, duplicate: false }, body };
         }),
       ),
     ),
+
     dropStagedDeferral: Effect.fn("MemoryWriter.dropStagedDeferral")((orgId, wakeupId, itemId) =>
       locked(
         orgId,
         Effect.gen(function* () {
           const { state } = yield* session(orgId, wakeupId);
-          const path = `deferrals/${itemId}.md`;
-          if (state.changes.get(path)?.change.createOnly !== true)
+          const filePath = `deferrals/${itemId}.md`;
+          if (state.changes.get(filePath)?.change.createOnly !== true)
             return yield* new MemoryNotFound({ orgId, id: itemId });
-          state.files.delete(path);
-          state.changes.delete(path);
+          state.files.delete(filePath);
+          state.changes.delete(filePath);
         }),
       ),
     ),
+
     appendJournal: Effect.fn("MemoryWriter.appendJournal")((orgId, wakeupId, lines) => {
       const append = Effect.gen(function* () {
-        // Its journal is already written: lines that come after it have nowhere to go.
         const key = sessionKey(orgId, wakeupId);
         if (finished.has(key) && !sessions.has(key)) return;
         const { state } = yield* session(orgId, wakeupId);
@@ -1241,23 +842,29 @@ const make = Effect.gen(function* () {
         ? locked(orgId, append)
         : observedWrite(orgId, "stage-journal", append);
     }),
+
     staged: Effect.fn("MemoryWriter.staged")((orgId, wakeupId) =>
       locked(
         orgId,
         Effect.gen(function* () {
-          const { state } = yield* session(orgId, wakeupId);
-          return state.files.size + state.lines.length > 0;
+          const { ctx, state } = yield* session(orgId, wakeupId);
+          if (state.files.size + state.lines.length > 0) return true;
+          return yield* lostOnRestart(orgId, wakeupId, ctx, state);
         }),
       ),
     ),
+
     discard: Effect.fn("MemoryWriter.discard")((orgId, wakeupId) =>
       locked(
         orgId,
         Effect.sync(() => {
-          sessions.delete(sessionKey(orgId, wakeupId));
+          const key = sessionKey(orgId, wakeupId);
+          sessions.delete(key);
+          rememberFinished(key);
         }),
       ),
     ),
+
     commitWakeup: Effect.fn("MemoryWriter.commitWakeup")((orgId, wakeupId, outcome) =>
       observedWrite(
         orgId,
@@ -1267,616 +874,284 @@ const make = Effect.gen(function* () {
           wakeupId,
           Effect.gen(function* () {
             const { ctx, state } = yield* session(orgId, wakeupId);
-            const { writer } = yield* validate(orgId);
-            yield* refuseDuringPurge(orgId);
-            const repo = config.repositories.find((entry) => entry.orgId === orgId);
-            if (!repo)
-              return yield* new MemoryConfigError({
-                orgId,
-                operation: "writer",
-                reason: "Unknown org",
-              });
-            const branch =
-              ctx.level === "L0" ? shadowBranch(ctx.agentId) : (config.defaultBranch ?? "main");
-            const onMain = branch === (config.defaultBranch ?? "main");
-            if (onMain && mainWrites === "refused") return yield* refuseMainWrite(orgId);
-            const recorded = yield* branchHead(orgId, writer, branch);
-            const publish = lander.signal(orgId, onMain ? undefined : branch);
-            return yield* Effect.gen(function* () {
-              const subject = wakeupSubject(ctx);
-              const fingerprintOf = () =>
-                git(
-                  orgId,
-                  writer,
-                  ["hash-object", "--no-filters", "--stdin"],
-                  {},
-                  stringify({
-                    outcome,
-                    files: [...state.files].sort(([a], [b]) => a.localeCompare(b)),
-                    lines: state.lines,
-                  }),
-                );
-              let fingerprint = yield* fingerprintOf();
-              const own = yield* ownCommit(orgId, writer, recorded, ctx);
-              if (own !== undefined) {
-                const { message: body } = yield* commitAt(orgId, writer, own);
-                if (
-                  !body.includes(`Kin-Outcome: ${outcome}`) ||
-                  (state.files.size + state.lines.length > 0 &&
-                    !body.includes(`Kin-Request: ${fingerprint}`))
-                )
-                  return yield* new MemoryWriteRejected({ reason: "Different wake-up retry" });
-                yield* publish;
-                return { commit: own };
-              }
-              const conflicts: string[] = [];
-              if (outcome === "failed") state.files.clear();
-              if (outcome !== "failed" && state.changes.size > 0) {
-                const original = [...state.changes.values()];
-                state.files.clear();
-                state.supersessions.clear();
-                state.changes.clear();
-                const versions = new Map(
-                  (yield* treeAt(orgId, writer, recorded)).map(({ relative, sha }) => [
-                    relative,
-                    sha,
-                  ]),
-                );
-                for (const staged of original) {
-                  if (
-                    staged.branch !== branch ||
-                    [...staged.versions].some(([path, sha]) => versions.get(path) !== sha)
-                  ) {
-                    conflicts.push(staged.title);
-                    continue;
-                  }
-                  const replay = yield* stageChange(
-                    orgId,
-                    wakeupId,
-                    ctx,
-                    state,
-                    staged.change,
-                  ).pipe(Effect.result);
-                  if (replay._tag === "Success") continue;
-                  const error = replay.failure;
-                  if (
-                    error._tag !== "MemoryConflict" &&
-                    (error._tag !== "MemoryWriteRejected" ||
-                      error.reason !== "Cannot replace a different item")
-                  )
-                    return yield* error;
-                  conflicts.push(staged.title);
-                }
-                if (conflicts.length === 0) fingerprint = yield* fingerprintOf();
-                else
-                  state.lines.push(
-                    "Some notes were not saved because memory changed during this turn.",
-                  );
-              }
-              const entry = yield* journalEntry(ctx, outcome, state.lines);
-              yield* safePath(orgId, writer, entry.path);
-              const recordedFiles = yield* filesAt(orgId, writer, recorded);
-              const journal = Buffer.concat([
-                recordedFiles.get(entry.path) ?? Buffer.alloc(0),
-                Buffer.from(entry.text),
-              ]);
-              state.files.set(entry.path, journal.toString("utf8"));
-              const regular = yield* regularPaths(orgId, writer, recorded);
-              const combined = new Map(
-                [...recordedFiles]
-                  .filter(([path]) => regular.has(path))
-                  .map(([path, bytes]) => [path, bytes.toString("utf8")]),
-              );
-              for (const [path, text] of state.files) combined.set(path, text);
-              state.files.set("INDEX.md", yield* indexFor(orgId, combined));
-              const findings = yield* scanner.scan({
-                orgId,
-                files: [...state.files].map(([path, content]) => ({
-                  path,
-                  content: path === entry.path ? journal : new TextEncoder().encode(content),
-                })),
-              });
-              if (findings.length) return yield* new MemorySecretBlocked({ orgId, findings });
-              const changes = new Map(
-                [...state.files].map(([file, text]) => [
-                  file,
-                  file === entry.path ? journal : Buffer.from(text),
-                ]),
-              );
-              const message = `${subject}\n\nEvents: ${ctx.eventIds.join(", ")}\nKin-Outcome: ${outcome}\nKin-Request: ${fingerprint}\n`;
-              const commit = yield* writeCommit(
-                orgId,
-                writer,
-                recorded,
-                recordedFiles,
-                changes,
-                message,
-              );
-              if (onMain) {
-                const ending = [];
-                for (const [path, text] of state.files) {
-                  if (!folders.some((folder) => path.startsWith(`${folder}/`))) continue;
-                  const { frontMatter } = yield* parseFrontMatter(orgId, path, text);
-                  if (retired(frontMatter)) ending.push(frontMatter.id);
-                }
-                yield* endSharing(orgId, ending);
-              }
-              yield* git(orgId, writer, ["update-ref", `refs/heads/${branch}`, commit, recorded]);
-              yield* memory.record(orgId, branch, recorded, commit);
-              if (outcome !== "failed" && state.changes.size > 0) {
-                const labelled: Array<{
-                  readonly itemId: string;
-                  readonly outsideSource: string | null | undefined;
-                  readonly supersedes?: string;
-                }> = [];
-                for (const [path, staged] of state.changes) {
-                  if (!folders.some((folder) => path.startsWith(`${folder}/`))) continue;
-                  const text = state.files.get(path);
-                  if (text === undefined) continue;
-                  const { frontMatter } = yield* parseFrontMatter(orgId, path, text);
-                  labelled.push({
-                    itemId: frontMatter.id,
-                    outsideSource: staged.change.outsideSource,
-                    ...(staged.change.supersedes === undefined
+            const key = sessionKey(orgId, wakeupId);
+            const branch = ctx.level === "L0" ? shadowBranch(ctx.agentId) : mainBranch;
+            const currentSlots = yield* readBranchSlots(orgId, branch);
+
+            const toWrite = new Map<string, string>(state.files);
+            const retiredIds: Array<string> = [];
+            const outsideItems: Array<{
+              readonly itemId: string;
+              readonly outsideSource: string | null | undefined;
+              readonly supersedes?: string;
+            }> = [];
+
+            for (const [file, content] of state.files) {
+              if (!ScopedMarkdownMemory.isMemoryItemPath(file)) continue;
+              const parsed = yield* parseFrontMatter(orgId, file, content).pipe(Effect.result);
+              if (parsed._tag === "Success") {
+                const fm = parsed.success.frontMatter;
+                if (fm.invalid_at !== null || fm.superseded_by !== null) retiredIds.push(fm.id);
+                const meta = state.changes.get(file);
+                if (meta !== undefined) {
+                  outsideItems.push({
+                    itemId: fm.id,
+                    outsideSource: meta.change.outsideSource,
+                    ...(meta.change.supersedes === undefined
                       ? {}
-                      : { supersedes: staged.change.supersedes }),
+                      : { supersedes: meta.change.supersedes }),
                   });
                 }
-                if (labelled.length > 0) yield* recordOutsideLabels(orgId, labelled);
               }
-              // Arms deferrals from the commit now, not at the next wake-up; shadow commits too.
-              yield* memory.rebuildCache(orgId).pipe(
-                Effect.catch((error) =>
-                  Effect.logWarning("Could not refresh memory cache after commit", {
-                    orgId,
-                    errorTag: error._tag,
-                  }),
-                ),
-              );
-              yield* publish;
-              return { commit, ...(conflicts.length === 0 ? {} : { conflicts }) };
-            }).pipe(Effect.ensuring(Effect.sync(() => finish(orgId, wakeupId))));
-          }),
-        ),
-      ),
-    ),
-    readRulesBook: Effect.fn("MemoryWriter.readRulesBook")((orgId) =>
-      locked(
-        orgId,
-        Effect.gen(function* () {
-          yield* existingRulesCheckout(orgId);
-          const head = yield* memory.anchor(orgId, config.defaultBranch ?? "main");
-          const { book, oversizedBytes } = yield* memory.readRulesBook(orgId, head);
-          return oversizedBytes === undefined
-            ? book
-            : yield* oversizedRules(book.revision, oversizedBytes);
-        }),
-      ),
-    ),
-    saveRulesBook: Effect.fn("MemoryWriter.saveRulesBook")((input, authenticate) =>
-      locked(
-        input.orgId,
-        Effect.gen(function* () {
-          const { orgId, revision, text } = input;
-          yield* authenticate;
-          const bytes = Buffer.from(text);
-          if (bytes.length > maxBlobBytes)
-            return yield* new KinChatError({
-              reason: "limit",
-              message: "Standing rules must be 256 KiB or smaller.",
-            });
-          if (bytes.toString("utf8") !== text)
-            return yield* new KinChatError({
-              reason: "invalid_state",
-              message: "Standing rules must be valid UTF-8 text.",
-            });
-          const { writer } = yield* existingRulesCheckout(orgId);
-          yield* refuseDuringPurge(orgId);
-          const branch = config.defaultBranch ?? "main";
-          const head = yield* branchHead(orgId, writer, branch);
-          const {
-            book: current,
-            present,
-            oversizedBytes,
-          } = yield* memory.readRulesBook(orgId, head);
-          yield* authenticate;
-          if (revision !== current.revision) {
-            if (oversizedBytes !== undefined)
-              return yield* oversizedRules(current.revision, oversizedBytes);
-            return yield* new KinMemoryRulesChanged({
-              message: "Standing rules changed since you opened them.",
-              current,
-            });
-          }
-          if (present && oversizedBytes === undefined && current.text === text) {
-            // Re-saving local rules whose PR was previously closed clears the decline and re-proposes them.
-            const wasDeclined = yield* git(orgId, writer, [
-              "rev-parse",
-              "--verify",
-              "--quiet",
-              MemoryLander.STANDING_RULES_DECLINED,
-            ]).pipe(Effect.isSuccess);
-            if (wasDeclined) {
-              // The owner saved again to re-propose; a decline left in place would say yes to nothing.
-              yield* git(orgId, writer, [
-                "update-ref",
-                "--no-deref",
-                "-d",
-                MemoryLander.STANDING_RULES_DECLINED,
-              ]);
-              yield* lander.signal(orgId);
             }
-            return current;
-          }
-          if (mainWrites === "refused")
-            return yield* new KinChatError({
-              reason: "invalid_state",
-              message:
-                "Standing rules can’t be saved on this host because memory has no way to publish; ask the host administrator to set up memory publishing.",
-            });
-          const findings = yield* scanner.scan({
-            orgId,
-            files: [{ path: "rules.md", content: bytes }],
-          });
-          if (findings.length > 0)
-            return yield* new KinChatError({
-              reason: "invalid_state",
-              message: "Standing rules can’t contain credentials.",
-            });
-          const author = yield* authenticate;
-          const commit = yield* writeCommit(
-            orgId,
-            writer,
-            head,
-            yield* filesAt(orgId, writer, head),
-            new Map([["rules.md", bytes]]),
-            "Update standing rules in Avalon Flow\n",
-            author,
-          );
-          const { book: result } = yield* memory.readRulesBook(orgId, commit);
-          yield* Effect.uninterruptible(
-            Effect.gen(function* () {
-              yield* authenticate;
-              const ref = `refs/heads/${branch}`;
-              yield* git(orgId, writer, ["update-ref", "--no-deref", ref, commit, head]);
-              yield* memory
-                .record(orgId, branch, head, commit)
-                .pipe(
-                  Effect.onError(() =>
-                    git(orgId, writer, ["update-ref", "--no-deref", ref, head, commit]).pipe(
-                      Effect.catchCause((cause) =>
-                        Effect.logWarning(
-                          "Kin couldn't roll back unrecorded standing rules; memory recovery will read the branch",
-                          { orgId, branch, cause },
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              // Any saved change is a new proposal, whatever was declined before. The rules are
-              // saved by now, so a decline left behind is logged; saving them again clears it.
-              yield* git(orgId, writer, [
-                "update-ref",
-                "--no-deref",
-                "-d",
-                MemoryLander.STANDING_RULES_DECLINED,
-              ]).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Kin couldn't clear a declined standing rules proposal", {
-                    orgId,
-                    cause,
-                  }),
-                ),
+
+            const restarted = yield* lostOnRestart(orgId, wakeupId, ctx, state);
+            const journalLines = restarted ? [...state.lines, RESTART_JOURNAL_LINE] : state.lines;
+            if (journalLines.length > 0) {
+              const entry = yield* journalEntry(ctx, outcome, journalLines);
+              const existingJournal = currentSlots.get(entry.path)?.content ?? "";
+              toWrite.set(
+                entry.path,
+                existingJournal === ""
+                  ? entry.text
+                  : `${existingJournal.trimEnd()}\n\n${entry.text}`,
               );
-              yield* lander.signal(orgId);
-            }),
-          );
-          return result;
-        }),
-      ),
-    ),
-    dreamBase: Effect.fn("MemoryWriter.dreamBase")((orgId) =>
-      locked(
-        orgId,
-        Effect.gen(function* () {
-          const { writer } = yield* validate(orgId);
-          const head = yield* branchHead(orgId, writer, config.defaultBranch ?? "main");
-          const regular = yield* regularPaths(orgId, writer, head);
-          const files = new Map(
-            [...(yield* filesAt(orgId, writer, head))].filter(([path]) => regular.has(path)),
-          );
-          return { head, files };
-        }),
-      ),
-    ),
-    // The push runs outside the writer lock, under the landing lock so no purge starts meanwhile.
-    commitDream: Effect.fn("MemoryWriter.commitDream")((orgId, input) =>
-      report(
-        orgId,
-        input.branch,
-        memory.withLandingLock(
-          orgId,
-          Effect.gen(function* () {
-            const { writer, repo, commit } = yield* locked(
-              orgId,
-              Effect.gen(function* () {
-                if (!dreamBranch.test(input.branch))
-                  return yield* new MemoryWriteRejected({ reason: "Invalid dream branch" });
-                const { writer } = yield* validate(orgId);
-                yield* refuseDuringPurge(orgId);
-                const repo = yield* repoFor(orgId);
-                // A purge's reclone drops the old history, so a dream started before it has no base here.
-                if (
-                  !/^[a-f0-9]{40}([a-f0-9]{24})?$/.test(input.base) ||
-                  (yield* git(orgId, writer, ["cat-file", "-e", `${input.base}^{commit}`]).pipe(
-                    Effect.result,
-                  ))._tag === "Failure"
-                )
-                  return yield* new MemorySyncConflict({
-                    orgId,
-                    operation: "push",
-                    reason: "The dream's base is no longer in memory history",
-                  });
-                const baseFiles = yield* filesAt(orgId, writer, input.base);
-                const regular = yield* regularPaths(orgId, writer, input.base);
-                const combined = new Map(
-                  [...baseFiles]
-                    .filter(([path]) => regular.has(path))
-                    .map(([path, bytes]) => [path, bytes.toString("utf8")]),
-                );
-                for (const [path, text] of input.files) {
-                  if (path === "INDEX.md")
-                    return yield* new MemoryWriteRejected({ reason: "INDEX.md is built by code" });
-                  yield* safePath(orgId, writer, path);
-                  if (!path.startsWith("journal/")) {
-                    const { frontMatter } = yield* parseFrontMatter(orgId, path, text);
-                    const folder =
-                      frontMatter.kind === "person" ? "people" : `${frontMatter.kind}s`;
-                    if (!path.startsWith(`${folder}/`))
-                      return yield* new MemoryWriteRejected({ reason: "Kind does not match path" });
-                  }
-                  combined.set(path, text);
-                }
-                const changes = new Map(
-                  [...input.files].map(([path, text]) => [path, Buffer.from(text)]),
-                );
-                changes.set("INDEX.md", Buffer.from(yield* indexFor(orgId, combined)));
-                const findings = yield* scanner.scan({
-                  orgId,
-                  files: [...changes].map(([path, content]) => ({ path, content })),
-                });
-                if (findings.length) return yield* new MemorySecretBlocked({ orgId, findings });
-                const commit = yield* writeCommit(
-                  orgId,
-                  writer,
-                  input.base,
-                  baseFiles,
-                  changes,
-                  input.message,
-                );
-                return { writer, repo, commit };
-              }),
-            );
-            yield* git(orgId, writer, [
-              "push",
-              "--",
-              repo.repoUrl,
-              `+${commit}:refs/heads/${input.branch}`,
-            ]).pipe(
-              Effect.retry(($) =>
-                $(Schedule.exponential("2 seconds", 4)).pipe(
-                  Schedule.upTo({ times: 2 }),
-                  Schedule.tap(({ attempt, input: error }) =>
-                    Effect.logWarning("Kin dream push failed; retrying", {
-                      orgId,
-                      branch: input.branch,
-                      attempt,
-                      errorTag: error._tag,
-                    }),
-                  ),
-                ),
-              ),
-              Effect.mapError(
-                (cause) =>
-                  new MemorySyncConflict({
-                    orgId,
-                    operation: "push",
-                    reason: "Dream branch push rejected",
-                    cause,
-                  }),
-              ),
-            );
+            }
+
+            if (toWrite.size === 0) {
+              sessions.delete(key);
+              rememberFinished(key);
+              return { commit: yield* memory.anchor(orgId, branch) };
+            }
+
+            if (retiredIds.length > 0) yield* endSharing(orgId, retiredIds);
+            if (outsideItems.length > 0) yield* recordOutsideLabels(orgId, outsideItems);
+
+            const commit = yield* writeFilesToScope(orgId, branch, toWrite, "agent");
+            sessions.delete(key);
+            rememberFinished(key);
             return { commit };
           }),
         ),
       ),
     ),
-    deleteDreamBranch: Effect.fn("MemoryWriter.deleteDreamBranch")(
-      (orgId, branch) =>
-        memory.withLandingLock(
-          orgId,
-          Effect.gen(function* () {
-            if (!dreamBranch.test(branch))
-              return yield* new MemoryWriteRejected({ reason: "Invalid dream branch" });
-            const { writer, repo } = yield* locked(
-              orgId,
-              Effect.gen(function* () {
-                const { writer } = yield* validate(orgId);
-                yield* refuseDuringPurge(orgId);
-                return { writer, repo: yield* repoFor(orgId) };
-              }),
-            );
-            const advertised = yield* git(orgId, writer, [
-              "ls-remote",
-              "--",
-              repo.repoUrl,
-              `refs/heads/${branch}`,
-            ]);
-            if (advertised)
-              yield* git(orgId, writer, ["push", "--", repo.repoUrl, `:refs/heads/${branch}`]);
-          }),
-        ),
-      (effect, orgId) => observeMemoryWrite(recovery.writeEpisode, orgId, "dream-cleanup", effect),
-    ),
-    landDream: Effect.fn("MemoryWriter.landDream")((orgId, input) =>
+
+    readRulesBook: Effect.fn("MemoryWriter.readRulesBook")((orgId) =>
       locked(
         orgId,
         Effect.gen(function* () {
-          const main = config.defaultBranch ?? "main";
-          const { writer } = yield* validate(orgId);
-          yield* refuseDuringPurge(orgId);
-          const repo = yield* repoFor(orgId);
-          // As the nightly retire: the owner is not told; the material waits for a later night.
-          if (mainWrites === "refused")
-            return yield* new MemorySyncConflict({
-              orgId,
-              operation: "push",
-              reason: "Memory writes to the default branch are refused",
+          const head = yield* memory.anchor(orgId, mainBranch);
+          const { book, oversizedBytes } = yield* memory.readRulesBook(orgId, head);
+          if (oversizedBytes !== undefined) {
+            return yield* new KinMemoryRulesTooLarge({
+              message: `Standing rules exceed the ${maxBlobBytes}-byte limit.`,
+              revision: book.revision,
+              sizeBytes: oversizedBytes,
+              maxBytes: maxBlobBytes,
             });
-          const head = yield* branchHead(orgId, writer, main);
-          const headFiles = yield* filesAt(orgId, writer, head);
-          if (head !== input.base) {
-            const baseFiles = yield* filesAt(orgId, writer, input.base).pipe(
-              Effect.orElseSucceed((): ReadonlyMap<string, Buffer> => new Map()),
-            );
-            const moved = [...input.files.keys()].filter((path) => {
-              const before = baseFiles.get(path);
-              const now = headFiles.get(path);
-              return before === undefined || now === undefined
-                ? before !== now
-                : !before.equals(now);
+          }
+          return book;
+        }),
+      ),
+    ),
+
+    saveRulesBook: Effect.fn("MemoryWriter.saveRulesBook")((input, authenticate) =>
+      observedWrite(
+        input.orgId,
+        "online-copy",
+        Effect.gen(function* () {
+          yield* authenticate;
+          const bytes = Buffer.byteLength(input.text, "utf8");
+          const head = yield* memory.anchor(input.orgId, mainBranch);
+          const { book: current } = yield* memory.readRulesBook(input.orgId, head);
+          if (bytes > maxBlobBytes) {
+            return yield* new KinMemoryRulesTooLarge({
+              message: `Standing rules exceed the ${maxBlobBytes}-byte limit.`,
+              revision: current.revision,
+              sizeBytes: bytes,
+              maxBytes: maxBlobBytes,
             });
-            if (baseFiles.size === 0 || moved.length > 0)
+          }
+          if (input.revision !== current.revision) {
+            return yield* new KinMemoryRulesChanged({
+              message: "Standing rules changed since they were loaded.",
+              current,
+            });
+          }
+          const commit = yield* writeFilesToScope(
+            input.orgId,
+            mainBranch,
+            new Map([["rules.md", input.text]]),
+            "person",
+            { rebuildIndex: false },
+          );
+          const { book: updated } = yield* memory.readRulesBook(input.orgId, commit);
+          return updated;
+        }),
+      ),
+    ),
+
+    dreamBase: Effect.fn("MemoryWriter.dreamBase")((orgId) =>
+      locked(
+        orgId,
+        Effect.gen(function* () {
+          const slots = yield* readBranchSlots(orgId, mainBranch);
+          const head = computeScopeHead(slots);
+          const files = new Map<string, Buffer>();
+          const shas = new Map<string, string>();
+          for (const [file, slot] of slots) {
+            files.set(file, Buffer.from(slot.content, "utf8"));
+            shas.set(file, slot.sha256);
+          }
+          dreamBaseShas.set(`${orgId}\0${head}`, shas);
+          return { head, files };
+        }),
+      ),
+    ),
+
+    commitDream: Effect.fn("MemoryWriter.commitDream")((orgId, input) =>
+      observedWrite(
+        orgId,
+        "dream-cleanup",
+        Effect.gen(function* () {
+          if (!dreamBranch.test(input.branch))
+            return yield* new MemoryWriteRejected({ reason: "Invalid dream branch" });
+          for (const [file, content] of input.files) {
+            if (file === "INDEX.md" || file === "rules.md")
+              return yield* new MemoryWriteRejected({
+                reason: `${file} cannot be written by dream`,
+              });
+            yield* safePath(orgId, file, true);
+            if (ScopedMarkdownMemory.isMemoryItemPath(file)) {
+              const parsed = yield* parseFrontMatter(orgId, file, content);
+              const folder =
+                parsed.frontMatter.kind === "person" ? "people" : `${parsed.frontMatter.kind}s`;
+              if (!file.startsWith(`${folder}/`))
+                return yield* new MemoryWriteRejected({ reason: "Kind does not match path" });
+            }
+          }
+          const commit = yield* writeFilesToScope(orgId, input.branch, input.files, "agent", {
+            rebuildIndex: false,
+          });
+          return { commit };
+        }),
+      ),
+    ),
+
+    deleteDreamBranch: Effect.fn("MemoryWriter.deleteDreamBranch")((orgId, branch) =>
+      locked(
+        orgId,
+        Effect.gen(function* () {
+          if (!dreamBranch.test(branch))
+            return yield* new MemoryWriteRejected({ reason: "Invalid dream branch" });
+          const s = yield* requireStore(orgId, "deleteDreamBranch");
+          const scopeId = scopeForBranch(branch, mainBranch);
+          yield* s
+            .deleteScope(orgId, scopeId)
+            .pipe(Effect.mapError(failStore(orgId, "deleteDreamBranch")));
+          if (memory.forgetBranch !== undefined) {
+            yield* memory.forgetBranch(orgId, branch);
+          }
+        }),
+      ),
+    ),
+
+    landDream: Effect.fn("MemoryWriter.landDream")((orgId, input) =>
+      observedWrite(
+        orgId,
+        "dream-cleanup",
+        Effect.gen(function* () {
+          for (const file of input.files.keys()) {
+            yield* safePath(orgId, file, true);
+          }
+          const currentSlots = yield* readBranchSlots(orgId, mainBranch);
+          const currentHead = computeScopeHead(currentSlots);
+          if (currentHead !== input.base) {
+            const baseShas = dreamBaseShas.get(`${orgId}\0${input.base}`);
+            const touchedChanged =
+              baseShas === undefined ||
+              [...input.files.keys()].some(
+                (file) => currentSlots.get(file)?.sha256 !== baseShas.get(file),
+              );
+            if (touchedChanged) {
               return yield* new MemorySyncConflict({
                 orgId,
-                operation: "push",
+                operation: "dream",
                 reason: "Memory changed since the dream read it, so it did not land",
               });
+            }
           }
-          const ending = [];
-          for (const [path, text] of input.files) {
-            if (!folders.some((folder) => path.startsWith(`${folder}/`))) continue;
-            const { frontMatter } = yield* parseFrontMatter(orgId, path, text);
-            if (retired(frontMatter)) ending.push(frontMatter.id);
-          }
-          yield* endSharing(orgId, ending);
-          const commit = yield* ownerCommit(orgId, {
-            writer,
-            repoUrl: repo.repoUrl,
-            branch: main,
-            head,
-            headFiles,
-            files: input.files,
-            message: input.message,
+          const commit = yield* writeFilesToScope(orgId, mainBranch, input.files, "agent", {
             landed: input.landed,
           });
           return { commit };
         }),
       ),
     ),
+
     undoChange: Effect.fn("MemoryWriter.undoChange")((orgId, input) =>
       observedWrite(
         orgId,
         "undo",
         Effect.gen(function* () {
-          const main = config.defaultBranch ?? "main";
-          if (
-            !/^[a-zA-Z0-9_-]+$/.test(input.agentId) ||
-            (input.branch !== main && input.branch !== shadowBranch(input.agentId)) ||
-            !folders.some((folder) => input.path.startsWith(`${folder}/`))
-          )
-            return yield* new MemoryWriteRejected({ reason: "Invalid undo target" });
-          const { writer } = yield* validate(orgId);
-          yield* refuseDuringPurge(orgId);
-          const repo = yield* repoFor(orgId);
-          const onMain = input.branch === main;
-          if (onMain && mainWrites === "refused") return yield* refuseMainWrite(orgId);
-          const stale = { _tag: "stale" } as const;
-          // A purge rewrites history, so the wake-up's commits may be gone.
-          for (const sha of [input.base, input.commit])
-            if (
-              !/^[a-f0-9]{40}([a-f0-9]{24})?$/.test(sha) ||
-              (yield* git(orgId, writer, ["cat-file", "-e", `${sha}^{commit}`]).pipe(Effect.result))
-                ._tag === "Failure"
-            )
-              return stale;
-          const head = yield* branchHead(orgId, writer, input.branch);
-          const headFiles = yield* filesAt(orgId, writer, head);
-          const current = headFiles.get(input.path);
-          const key = input.codingAgent;
-          if (key !== undefined && current !== undefined) {
-            const { frontMatter, body } = yield* parseFrontMatter(
-              orgId,
-              input.path,
-              current.toString("utf8"),
-            );
-            yield* key.admit({ head: { ...frontMatter, orgId, path: input.path }, body });
+          const s = yield* requireStore(orgId, "undoRead");
+          const scopeId = scopeForBranch(input.branch, mainBranch);
+          const admitted = new Set<KinScopeId>([scopeId]);
+          const currentText = yield* s
+            .read({ orgId, scopeId, path: input.path }, admitted)
+            .pipe(Effect.mapError(failStore(orgId, "undoRead")));
+          if (currentText === undefined) return { _tag: "stale" as const };
+          if (input.codingAgent !== undefined) {
+            const parsed = yield* parseFrontMatter(orgId, input.path, currentText);
+            yield* input.codingAgent.admit({
+              head: { ...parsed.frontMatter, orgId, path: input.path },
+              body: parsed.body,
+            });
           }
-          const written = (yield* filesAt(orgId, writer, input.commit)).get(input.path);
-          if (current === undefined || written === undefined || !current.equals(written))
-            return stale;
-          const before = (yield* filesAt(orgId, writer, input.base)).get(input.path);
-          let restored: string;
-          if (before !== undefined) restored = before.toString("utf8");
-          else {
-            // The writer never deletes, so undoing a new item marks it no longer true.
-            const { frontMatter, body } = yield* parseFrontMatter(
-              orgId,
-              input.path,
-              current.toString("utf8"),
-            );
+          const currentHead = yield* memory.anchor(orgId, input.branch);
+          if (currentHead !== input.commit) return { _tag: "stale" as const };
+
+          const versions = yield* s
+            .history({ orgId, scopeId, path: input.path }, admitted)
+            .pipe(Effect.mapError(failStore(orgId, "undoHistory")));
+          const latest = versions.at(-1);
+          const previousSha = latest?.previousSha256 ?? null;
+          let restoredText: string;
+          if (previousSha !== null) {
+            restoredText = yield* s
+              .readVersion({ orgId, scopeId, path: input.path }, previousSha, admitted)
+              .pipe(Effect.mapError(failStore(orgId, "undoReadVersion")));
+          } else {
+            const parsed = yield* parseFrontMatter(orgId, input.path, currentText);
             const invalidAt = DateTime.formatIso(
               DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
             );
-            restored = render({ ...frontMatter, invalid_at: invalidAt }, body);
+            restoredText = render({ ...parsed.frontMatter, invalid_at: invalidAt }, parsed.body);
           }
-          const { frontMatter } = yield* parseFrontMatter(orgId, input.path, restored);
-          if (
-            key !== undefined &&
-            (before === undefined ||
-              endedBy(frontMatter, yield* Clock.currentTimeMillis) ||
-              frontMatter.superseded_by !== null)
-          )
-            return yield* new KinChatError({
-              reason: "not_allowed",
-              message: "A coding agent's key never deletes or archives anything.",
-            });
-          if (frontMatter.id !== input.itemId)
-            return yield* new MemoryWriteRejected({ reason: "Invalid undo target" });
-          // Whatever retired it on the way, the restored words reach no one until the owner says.
-          yield* endSharing(orgId, [input.itemId]);
-          const commit = yield* ownerCommit(orgId, {
-            writer,
-            repoUrl: repo.repoUrl,
-            branch: input.branch,
-            head,
-            headFiles,
-            files: new Map([[input.path, restored]]),
-            message: `kin(${input.agentId}): owner${key === undefined ? "" : " (coding agent)"} undo ${input.itemId}\n\nKin-Undo: ${input.commit}\n${key === undefined ? "" : `Kin-Coding-Agent-For: ${key.personId}\n`}`,
-          });
-          return { _tag: "undone", commit } as const;
+          const commit = yield* writeFilesToScope(
+            orgId,
+            input.branch,
+            new Map([[input.path, restoredText]]),
+            "person",
+          );
+          return { _tag: "undone" as const, commit };
         }),
       ),
     ),
+
     relabel: Effect.fn("MemoryWriter.relabel")((orgId, input) =>
       observedWrite(
         orgId,
         "sharing",
         Effect.gen(function* () {
-          const main = config.defaultBranch ?? "main";
-          const { writer } = yield* validate(orgId);
-          yield* refuseDuringPurge(orgId);
-          const repo = yield* repoFor(orgId);
-          if (mainWrites === "refused") return yield* refuseMainWrite(orgId);
           const item = yield* memory.readItemQuietly(orgId, input.itemId);
-          const head = yield* branchHead(orgId, writer, main);
-          const headFiles = yield* filesAt(orgId, writer, head);
-          const current = headFiles.get(item.head.path);
+          const slots = yield* readBranchSlots(orgId, mainBranch);
+          const current = slots.get(item.head.path);
           if (current === undefined) return yield* new MemoryNotFound({ orgId, id: input.itemId });
           const { frontMatter, body } = yield* parseFrontMatter(
             orgId,
             item.head.path,
-            current.toString("utf8"),
+            current.content,
           );
           if (frontMatter.id !== input.itemId)
             return yield* new MemoryNotFound({ orgId, id: input.itemId });
@@ -1893,80 +1168,61 @@ const make = Effect.gen(function* () {
               };
           const labelled = { ...next, orgId, path: item.head.path };
           if (frontMatter.sensitive === input.sensitive) return { head: labelled };
-          yield* ownerCommit(orgId, {
-            writer,
-            repoUrl: repo.repoUrl,
-            branch: main,
-            head,
-            headFiles,
-            files: new Map([[item.head.path, render(next, body)]]),
-            message: `kin: owner ${input.sensitive ? "keeps" : "shares"} ${input.itemId}\n`,
-          });
+          yield* writeFilesToScope(
+            orgId,
+            mainBranch,
+            new Map([[item.head.path, render(next, body)]]),
+            "person",
+          );
           return { head: labelled };
         }),
       ),
     ),
+
     retire: Effect.fn("MemoryWriter.retire")((orgId, input) =>
       observedWrite(
         orgId,
         "forget",
         Effect.gen(function* () {
-          const main = config.defaultBranch ?? "main";
-          const { writer } = yield* validate(orgId);
-          yield* refuseDuringPurge(orgId);
-          const repo = yield* repoFor(orgId);
-          if (mainWrites === "refused") return yield* refuseMainWrite(orgId);
           const item = yield* memory.readItemQuietly(orgId, input.itemId);
-          const head = yield* branchHead(orgId, writer, main);
-          const headFiles = yield* filesAt(orgId, writer, head);
-          const current = headFiles.get(item.head.path);
+          const slots = yield* readBranchSlots(orgId, mainBranch);
+          const current = slots.get(item.head.path);
           if (current === undefined) return yield* new MemoryNotFound({ orgId, id: input.itemId });
           const { frontMatter, body } = yield* parseFrontMatter(
             orgId,
             item.head.path,
-            current.toString("utf8"),
+            current.content,
           );
           if (frontMatter.id !== input.itemId)
             return yield* new MemoryNotFound({ orgId, id: input.itemId });
-          // First, so the team stops knowing it whatever the commit below does.
           yield* endSharing(orgId, [input.itemId]);
           const now = yield* Clock.currentTimeMillis;
           if (endedBy(frontMatter, now)) return { retired: false };
           const invalidAt = DateTime.formatIso(DateTime.makeUnsafe(now));
-          yield* ownerCommit(orgId, {
-            writer,
-            repoUrl: repo.repoUrl,
-            branch: main,
-            head,
-            headFiles,
-            files: new Map([
-              [item.head.path, render({ ...frontMatter, invalid_at: invalidAt }, body)],
-            ]),
-            message: `kin: owner forgets ${input.itemId}\n`,
-          });
+          yield* writeFilesToScope(
+            orgId,
+            mainBranch,
+            new Map([[item.head.path, render({ ...frontMatter, invalid_at: invalidAt }, body)]]),
+            "person",
+          );
           return { retired: true };
         }),
       ),
     ),
+
     restore: Effect.fn("MemoryWriter.restore")((orgId, input) =>
       observedWrite(
         orgId,
         "restore",
         Effect.gen(function* () {
-          const main = config.defaultBranch ?? "main";
-          const { writer } = yield* validate(orgId);
-          yield* refuseDuringPurge(orgId);
-          const repo = yield* repoFor(orgId);
-          if (mainWrites === "refused") return yield* refuseMainWrite(orgId);
           const item = yield* memory.readItemQuietly(orgId, input.itemId);
-          const head = yield* branchHead(orgId, writer, main);
-          const headFiles = yield* filesAt(orgId, writer, head);
-          const current = headFiles.get(item.head.path);
+          const slots = yield* readBranchSlots(orgId, mainBranch);
+          const current = slots.get(item.head.path);
           if (current === undefined) return yield* new MemoryNotFound({ orgId, id: input.itemId });
           const { frontMatter, body } = yield* parseFrontMatter(
             orgId,
             item.head.path,
-            current.toString("utf8"),
+            current.content,
           );
           if (frontMatter.id !== input.itemId)
             return yield* new MemoryNotFound({ orgId, id: input.itemId });
@@ -1975,40 +1231,26 @@ const make = Effect.gen(function* () {
             frontMatter.superseded_by !== null
           )
             return { restored: false };
-          yield* ownerCommit(orgId, {
-            writer,
-            repoUrl: repo.repoUrl,
-            branch: main,
-            head,
-            headFiles,
-            files: new Map([[item.head.path, render({ ...frontMatter, invalid_at: null }, body)]]),
-            message: `kin: owner restores ${input.itemId}\n`,
-          });
+          yield* writeFilesToScope(
+            orgId,
+            mainBranch,
+            new Map([[item.head.path, render({ ...frontMatter, invalid_at: null }, body)]]),
+            "person",
+          );
           return { restored: true };
         }),
       ),
     ),
+
     recordDecision: Effect.fn("MemoryWriter.recordDecision")((orgId, input) =>
       observedWrite(
         orgId,
         "decision",
         Effect.gen(function* () {
-          const main = config.defaultBranch ?? "main";
-          const { writer } = yield* validate(orgId);
-          yield* refuseDuringPurge(orgId);
-          const repo = yield* repoFor(orgId);
-          // Nobody asked for this one, so a host that refuses writes tells the owner nothing.
-          if (mainWrites === "refused")
-            return yield* new MemorySyncConflict({
-              orgId,
-              operation: "push",
-              reason: "Memory writes to the default branch are refused",
-            });
-          const path = `decisions/${input.itemId}.md`;
-          yield* safePath(orgId, writer, path);
-          const head = yield* branchHead(orgId, writer, main);
-          const headFiles = yield* filesAt(orgId, writer, head);
-          if (headFiles.has(path)) return { recorded: false };
+          const filePath = `decisions/${input.itemId}.md`;
+          yield* safePath(orgId, filePath);
+          const slots = yield* readBranchSlots(orgId, mainBranch);
+          if (slots.has(filePath)) return { recorded: false };
           const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
           const text = render(
             {
@@ -2031,131 +1273,104 @@ const make = Effect.gen(function* () {
             },
             `${input.body.trim()}\n`,
           );
-          yield* parseFrontMatter(orgId, path, text);
-          yield* ownerCommit(orgId, {
-            writer,
-            repoUrl: repo.repoUrl,
-            branch: main,
-            head,
-            headFiles,
-            files: new Map([[path, text]]),
-            message: `kin: decision ${input.itemId}\n`,
-          });
+          yield* parseFrontMatter(orgId, filePath, text);
+          yield* writeFilesToScope(orgId, mainBranch, new Map([[filePath, text]]), "system");
           return { recorded: true };
         }),
       ),
     ),
+
     reconcileSharing: Effect.fn("MemoryWriter.reconcileSharing")((orgId) =>
       observedWrite(
         orgId,
         "retired-sharing",
         Effect.gen(function* () {
-          const main = config.defaultBranch ?? "main";
-          const { writer } = yield* validate(orgId);
-          const head = yield* branchHead(orgId, writer, main);
+          const slots = yield* readBranchSlots(orgId, mainBranch);
+          const head = computeScopeHead(slots);
           if (reconciledHeads.get(orgId) === head) return;
-          const ending = [];
-          for (const [path, bytes] of yield* filesAt(orgId, writer, head)) {
-            if (!folders.some((folder) => path.startsWith(`${folder}/`))) continue;
-            const parsed = yield* parseFrontMatter(orgId, path, bytes.toString("utf8")).pipe(
-              Effect.option,
-            );
-            if (Option.isSome(parsed) && retired(parsed.value.frontMatter))
-              ending.push(parsed.value.frontMatter.id);
+          const now = yield* Clock.currentTimeMillis;
+          const ending: Array<string> = [];
+          for (const [file, slot] of slots) {
+            if (!folders.some((folder) => file.startsWith(`${folder}/`))) continue;
+            const parsed = yield* parseFrontMatter(orgId, file, slot.content).pipe(Effect.result);
+            if (parsed._tag === "Success" && endedBy(parsed.success.frontMatter, now)) {
+              ending.push(parsed.success.frontMatter.id);
+            }
           }
-          yield* endSharing(orgId, ending);
+          if (ending.length > 0) yield* endSharing(orgId, ending);
           reconciledHeads.set(orgId, head);
         }),
       ),
     ),
+
     stripQuotes: Effect.fn("MemoryWriter.stripQuotes")((orgId) =>
-      locked(
+      observedWrite(
         orgId,
+        "deleted-quotes",
         Effect.gen(function* () {
-          const main = config.defaultBranch ?? "main";
-          const { writer } = yield* validate(orgId);
-          yield* refuseDuringPurge(orgId);
-          const repo = yield* repoFor(orgId);
-          const shadows = (yield* git(orgId, writer, [
-            "for-each-ref",
-            "--format=%(refname:strip=2)",
-            "refs/heads/kin/shadow/",
-          ]))
-            .split("\n")
-            .filter((branch) => branch !== "");
-          const mainWritable = mainWrites !== "refused";
-          let failure: MemoryWriteFailure | undefined;
-          const [clears] = yield* sql<{ mark: number }>`SELECT
-              COALESCE(SUM(cleared_change_seq), 0) AS mark FROM kin_chats WHERE org_id = ${orgId}`.pipe(
+          const s = yield* requireStore(orgId, "stripQuotesRead");
+          const leads = yield* sql<{ agentId: KinAgentId }>`SELECT agent_id AS "agentId"
+            FROM kin_agents WHERE org_id = ${orgId} AND role = 'lead' AND retired_at IS NULL
+            ORDER BY agent_id`.pipe(
             Effect.mapError(toPersistenceSqlError("MemoryWriter.stripQuotes")),
           );
-          // A branch that fails is logged and left unmarked, so the next sweep retries it.
-          for (const branch of [main, ...shadows.toSorted()])
-            yield* Effect.gen(function* () {
-              const head = yield* branchHead(orgId, writer, branch);
-              const swept = `${head}\u0000${clears?.mark ?? 0}`;
-              if (unquotedHeads.get(`${orgId}\u0000${branch}`) === swept) return;
-              const headFiles = yield* filesAt(orgId, writer, head);
-              const stripped = yield* deletedQuotes(
-                orgId,
-                new Map([...headFiles].map(([path, bytes]) => [path, bytes.toString("utf8")])),
-              ).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.mapError(toPersistenceSqlError("MemoryWriter.stripQuotes")),
-              );
-              if (stripped.size === 0) {
-                unquotedHeads.set(`${orgId}\u0000${branch}`, swept);
-                return;
-              }
-              if (branch === main && !mainWritable) {
-                failure ??= "setup";
-                return;
-              }
-              yield* ownerCommit(orgId, {
-                writer,
-                repoUrl: repo.repoUrl,
-                branch,
-                head,
-                headFiles,
-                files: stripped,
-                message: "kin: drop quotes of deleted messages\n",
-              });
-            }).pipe(
-              Effect.catchCauseIf(
-                (cause) => !Cause.hasInterruptsOnly(cause),
-                (cause) => {
-                  failure ??= memoryWriteFailure(Cause.squash(cause)) ?? "storage";
-                  return Effect.logWarning(
-                    "Kin could not drop deleted messages' quotes on a branch",
-                    {
-                      orgId,
-                      branch,
-                      cause,
-                    },
-                  );
-                },
-              ),
+          const branches = [mainBranch, ...leads.map((lead) => shadowBranch(lead.agentId))];
+
+          for (const branch of branches) {
+            const scopeId = scopeForBranch(branch, mainBranch);
+            const admitted = new Set<KinScopeId>([scopeId]);
+            const scopeSlots = yield* s
+              .readScope(orgId, scopeId, admitted)
+              .pipe(Effect.mapError(failStore(orgId, "stripQuotesRead")));
+            if (scopeSlots.size === 0) continue;
+
+            const fileMap = new Map<string, string>();
+            for (const [file, slot] of scopeSlots) fileMap.set(file, slot.content);
+
+            const stripped = yield* deletedQuotes(orgId, fileMap).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("MemoryWriter.stripQuotes")),
             );
-          return failure;
-        }).pipe(
-          Effect.tap(
-            (failure) => recovery.writeEpisode?.(orgId, "deleted-quotes", failure) ?? Effect.void,
-          ),
-          Effect.tapError(
-            (error) =>
-              recovery.writeEpisode?.(
-                orgId,
-                "deleted-quotes",
-                memoryWriteFailure(error) ?? "storage",
-              ) ?? Effect.void,
-          ),
-          Effect.asVoid,
-        ),
+            if (stripped.size === 0) continue;
+
+            // Real hard erasure: scrub the deleted quote from every version in `ScopedMemoryStore`
+            // so `collectBlobGarbage` reclaims the old blobs, then write the clean front matter.
+            for (const [file, cleanText] of stripped) {
+              const original = fileMap.get(file);
+              if (original !== undefined) {
+                const parsed = yield* parseFrontMatter(orgId, file, original, false, true).pipe(
+                  Effect.option,
+                );
+                const quote = parsed._tag === "Some" ? parsed.value.frontMatter.quote : undefined;
+                if (quote !== undefined && quote.length > 0) {
+                  yield* s
+                    .erase(
+                      { orgId, scopeId, path: file },
+                      { pattern: quote, by: "system", admitted },
+                    )
+                    .pipe(Effect.mapError(failStore(orgId, "stripQuotesErase")));
+                }
+              }
+              yield* s
+                .write(
+                  { orgId, scopeId, path: file },
+                  { content: cleanText, by: "system", admitted },
+                )
+                .pipe(Effect.mapError(failStore(orgId, "stripQuotesWrite")));
+            }
+
+            const previousHead = yield* memory.anchor(orgId, branch);
+            const nextSlots = yield* readBranchSlots(orgId, branch);
+            const nextHead = computeScopeHead(nextSlots);
+            if (nextHead !== previousHead) {
+              yield* memory.record(orgId, branch, previousHead, nextHead);
+            }
+          }
+          yield* memory.rebuildCache(orgId).pipe(Effect.orElseSucceed(() => undefined));
+        }),
       ),
     ),
   });
 });
-export const layer = Layer.effect(MemoryWriter, make).pipe(
-  Layer.provide(MemoryCache.layer),
-  Layer.provideMerge(MemoryLander.layer),
-);
+
+export const layer = Layer.effect(MemoryWriter, make).pipe(Layer.provide(MemoryCache.layer));

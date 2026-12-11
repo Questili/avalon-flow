@@ -6,7 +6,7 @@ import { parseDocument } from "yaml";
 import { KinPersonId } from "@t3tools/contracts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
 import { readableBy } from "../chat/sharing.ts";
-import { isItemPath } from "./checkoutPaths.ts";
+import { isMemoryItemPath as isItemPath } from "../storage/ScopedMarkdownMemory.ts";
 import { FRONT_MATTER_YAML, parseFrontMatter } from "./frontMatter.ts";
 
 // As `LeadMemory.authority` writes the source of an item saved from a chat message.

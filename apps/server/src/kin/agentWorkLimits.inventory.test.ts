@@ -90,8 +90,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "media/KinOutsideMedia.ts":
     "OUTSIDE_MEDIA_MAX_REDIRECTS OUTSIDE_MEDIA_CACHE_MAX_BYTES OUTSIDE_MEDIA_STREAM_MAX_BYTES SNIFF_CACHE_MAX OUTSIDE_MEDIA_FETCHES_PER_VIEWER OUTSIDE_MEDIA_CACHE_BUDGET",
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
-  "memory/MemoryLander.ts": "MAX_BATCHES_PER_RUN",
-  "memory/MemoryPullRequests.ts": "MAX_OPEN_PAGES MAX_RUNS CHECK_DEADLINE",
   "memory/decisions.ts": "TITLE_MAX",
   // Read sizes for one ledger call, how far a number series steps over hand-given numbers, and
   // the longest digit suffix a series reads as an exact number.

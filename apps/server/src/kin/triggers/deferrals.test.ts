@@ -2312,11 +2312,12 @@ it.effect.each([
       "fixture",
     ]);
     yield* git(root, ["clone", "--bare", "--", source, remote]);
+    yield* fs.makeDirectory(`${root}/a`, { recursive: true });
+    yield* fs.copy(source, `${root}/a/memory`);
 
     const config = Layer.succeed(MemoryConfig.MemoryConfig, {
       baseDirectory: root,
       repositories: [{ orgId, repoUrl: remote, path: "a" }],
-      directMainPush: true,
     });
     const writerLayer = Writer.layer.pipe(
       Layer.provide(Scan.layer),
@@ -2596,10 +2597,10 @@ it.effect("chases through the real memory lock without reading memory inside the
         chat: "chat-a",
         links: [],
       });
-    repository.files.set(
-      "deferrals/def-c.md",
-      memoryItem("def-c", "2026-11-13T09:00+05:30", "chase"),
-    );
+    const defC = memoryItem("def-c", "2026-11-13T09:00+05:30", "chase");
+    repository.files.set("deferrals/def-c.md", defC);
+    yield* fs.makeDirectory(`${root}/a/memory/deferrals`, { recursive: true });
+    yield* fs.writeFileString(`${root}/a/memory/deferrals/def-c.md`, defC);
     const writing: Array<string> = [];
     const spied = Layer.effect(
       Memory.Memory,
@@ -2643,9 +2644,12 @@ it.effect("chases through the real memory lock without reading memory inside the
       assert.equal((yield* runOf("def-c"))?.state, "armed");
 
       // A new head lands before the chase, so its load re-syncs triggers under the memory lock.
-      repository.files.set(
-        "deferrals/def-n.md",
-        memoryItem("def-n", "2026-11-20T09:00+05:30", "remind"),
+      const defN = memoryItem("def-n", "2026-11-20T09:00+05:30", "remind");
+      repository.files.set("deferrals/def-n.md", defN);
+      const companyScope = Memory.scopeForBranch("main");
+      yield* memory.store!.write(
+        { orgId, scopeId: companyScope, path: "deferrals/def-n.md" },
+        { content: defN, by: "system", admitted: new Set([companyScope]) },
       );
       yield* memory.record(orgId, "main", yield* memory.anchor(orgId, "main"), repository.commit());
       yield* tick(dueAt);
@@ -2659,17 +2663,20 @@ it.effect("chases through the real memory lock without reading memory inside the
       // An L0 lead's deferral lives only on its shadow branch, and still arms and reminds.
       yield* sql`UPDATE kin_leads SET level = 'L0' WHERE org_id = ${orgId}`;
       const remindAt = Date.parse("2026-11-14T03:30:00.000Z");
-      repository.files.set(
-        "deferrals/def-s.md",
-        fixtureItem({
-          id: "def-s",
-          title: "Invented stretch",
-          due: "2026-11-14T09:00+05:30",
-          on_due: "remind",
-          chat: "chat-a",
-          links: [],
-          said_by: "owner",
-        }),
+      const defS = fixtureItem({
+        id: "def-s",
+        title: "Invented stretch",
+        due: "2026-11-14T09:00+05:30",
+        on_due: "remind",
+        chat: "chat-a",
+        links: [],
+        said_by: "owner",
+      });
+      repository.files.set("deferrals/def-s.md", defS);
+      const shadowScope = Memory.scopeForBranch("kin/shadow/lead-a");
+      yield* memory.store!.write(
+        { orgId, scopeId: shadowScope, path: "deferrals/def-s.md" },
+        { content: defS, by: "system", admitted: new Set([shadowScope]) },
       );
       yield* memory.anchor(orgId, "kin/shadow/lead-a", repository.commit());
       assert.isFalse(
