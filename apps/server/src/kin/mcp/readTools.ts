@@ -8,12 +8,17 @@ import { toolCallAround } from "./toolPolicy.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { KinServer } from "../KinServer.ts";
 import { heldOutsideMarks, markOutside, type OutsideMark } from "../lead/OutsideContent.ts";
+import {
+  heldLabelledMarks,
+  markLabelledRead,
+  type LabelledReadMark,
+} from "../lead/outsideLabels.ts";
 import { heldSensitiveMarks, sensitiveShown, type SensitiveMark } from "../work/sensitiveReads.ts";
 
 /**
  * Agents' read tools, served on SQLite's reader pool so an agent's turn and a person's save don't
  * wait on each other. None may write (a write on a reader fails as readonly), except the turn's
- * sensitive and outside marks, held and written on the writer before the answer goes back.
+ * sensitive, outside and labelled-read marks, held and written on the writer before the answer goes back.
  * `readTools.test.ts` runs each on a database with readers.
  */
 const READS = [
@@ -39,6 +44,7 @@ export const onToolReader = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.suspend(() => {
     const marks: Array<SensitiveMark> = [];
     const outside: Array<OutsideMark> = [];
+    const labelled: Array<LabelledReadMark> = [];
     const blocks: Array<KinBlocks.BlockHit> = [];
     const writer = Effect.map(Effect.serviceOption(KinServer), (kin) =>
       Option.map(
@@ -65,11 +71,12 @@ export const onToolReader = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           effect.pipe(
             Effect.provideService(heldSensitiveMarks, marks),
             Effect.provideService(heldOutsideMarks, outside),
+            Effect.provideService(heldLabelledMarks, labelled),
             Effect.provideService(KinBlocks.heldBlocks, blocks),
           ),
         ),
       );
-      if (marks.length > 0 || outside.length > 0) {
+      if (marks.length > 0 || outside.length > 0 || labelled.length > 0) {
         const sql = yield* writer;
         // No answer without its mark: one that can't be written fails the call.
         if (Option.isNone(sql)) return yield* Effect.die("Avalon Flow is unavailable.");
@@ -80,6 +87,9 @@ export const onToolReader = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
             (mark) => markOutside(mark.turn, mark.source, mark.reads, mark.scope),
             { discard: true },
           ),
+          Effect.forEach(labelled, (mark) => markLabelledRead(mark.turn, mark.kind, mark.id), {
+            discard: true,
+          }),
         ]).pipe(Effect.provideService(SqlClient.SqlClient, sql.value), Effect.orDie);
       }
       return yield* exit;

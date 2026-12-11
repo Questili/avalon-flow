@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -57,10 +58,12 @@ const seed = Effect.gen(function* () {
     ] as const)
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${org}, ${id}, ${id}, ${prefix}, 1, 0)`;
+    yield* scopesNamed(orgId);
   }
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
     VALUES (${rhea}, ${orgId}, 'rhea', 'Rhea', ${stamp}, 'owner'),
       (${meera}, ${orgId}, 'meera', 'Meera', ${stamp}, 'member')`;
+  yield* scopesNamed(orgId);
   for (const [agent, domain] of [
     ["chief", "chief-of-staff"],
     ["finance", "finance"],
@@ -88,6 +91,7 @@ const seed = Effect.gen(function* () {
       updated_at, fields_json)
     VALUES (${orgId}, 'r-C-1', 'clients', 'C-1', 'Brightwell Labs', 'open', 'person', ${rhea},
       'ours', 1, 'person', ${rhea}, 'origin-c1', 0, 0, '{}')`;
+  yield* scopesNamed(orgId);
   yield* record(orgId, "INV-11", "invoices", { number: "INV/26/011" });
   yield* record(otherOrg, "INV-1", "invoices", {});
   // What the pulse stored: INV-11 is overdue.
@@ -605,6 +609,7 @@ describe("Kin watches", () => {
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES (${coOwnerId}, ${orgId}, 'dev', 'Dev', ${stamp}, 'co_owner'),
                  (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${stamp}, 'member')`;
+        yield* scopesNamed(orgId);
         // Team-visible task W-1 (both Meera and Zoya see it) and private task W-2 (only Zoya/owner see it).
         yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
             owner_id, side, confirmed, team_shared, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
@@ -612,6 +617,7 @@ describe("Kin watches", () => {
             'ours', 1, 1, 'person', ${zoyaId}, 'origin-w1', 0, 0, '{}'),
                  (${orgId}, 'r-W-2', 'work', 'W-2', 'Invented private task', 'open', 'person', ${zoyaId},
             'ours', 1, 0, 'person', ${zoyaId}, 'origin-w2', 0, 0, '{}')`;
+        yield* scopesNamed(orgId);
         yield* sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, record_id,
             subject_ref, about, closes_when, agent_id, audience, why, set_by_kind, set_by_id,
             for_person_id, next_look_at, interval_ms, state, created_at, updated_at)

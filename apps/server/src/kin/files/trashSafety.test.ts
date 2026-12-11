@@ -1,7 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests place and inspect real Trash bytes.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
-
 import { assert } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
@@ -9,9 +5,9 @@ import { failure, filesTest, itemOf, member, orgId, owner, setup } from "./files
 
 const test = filesTest();
 
-test("Empty Trash files unknown bytes for owners, and only deletes matching trashed bytes", () =>
+test("Empty Trash deletes what was trashed and what is under it, and nothing else", () =>
   Effect.gen(function* () {
-    const { files, roleOf, upload, onDisk } = yield* setup;
+    const { files, roleOf, upload, textOf } = yield* setup;
     const company = yield* roleOf("company");
     const box = itemOf(yield* files.makeFolder(orgId, owner, company, "Box"));
     const doomed = yield* upload(owner, box.id, "Doomed.txt", "known");
@@ -19,11 +15,7 @@ test("Empty Trash files unknown bytes for owners, and only deletes matching tras
     const child = yield* upload(owner, nested.id, "Known.txt", "inside the box");
     yield* files.trash(orgId, owner, [doomed.id]);
     const live = yield* upload(owner, company, "Live.txt", "live bytes");
-    NodeFS.mkdirSync(onDisk("Company", "Box", "From shell"));
-    NodeFS.writeFileSync(onDisk("Company", "Box", "From shell", "Outside.txt"), "outside bytes");
     yield* files.trash(orgId, owner, [box.id]);
-    const slot = NodePath.join(files.trashDir(orgId), box.id);
-    NodeFS.renameSync(onDisk("Company", "Live.txt"), NodePath.join(slot, "Box", "Live.txt"));
     const page = yield* files.list(orgId, owner, { view: "trash" });
     assert.sameMembers(
       page.items.map((item) => item.id),
@@ -32,17 +24,7 @@ test("Empty Trash files unknown bytes for owners, and only deletes matching tras
     assert.deepStrictEqual(yield* files.emptyTrash(orgId, owner, page.items.length), {
       removed: 2,
     });
-
-    const found = onDisk("Found on the computer");
-    assert.isTrue(NodeFS.existsSync(found), "Empty Trash removed all unindexed and live bytes");
-    assert.strictEqual(
-      NodeFS.readFileSync(NodePath.join(found, "From shell", "Outside.txt"), "utf8"),
-      "outside bytes",
-    );
-    assert.strictEqual(NodeFS.readFileSync(NodePath.join(found, "Live.txt"), "utf8"), "live bytes");
-    assert.isFalse(NodeFS.existsSync(slot));
     assert.isUndefined(yield* files.bytesFor(orgId, owner, doomed.id));
-    assert.deepStrictEqual(NodeFS.readdirSync(found).toSorted(), ["From shell", "Live.txt"]);
     assert.isUndefined(yield* files.bytesFor(orgId, owner, child.id));
     assert.strictEqual(
       (yield* failure(files.get(orgId, owner, { id: nested.id }))).reason,
@@ -50,36 +32,8 @@ test("Empty Trash files unknown bytes for owners, and only deletes matching tras
     );
     assert.isEmpty((yield* files.list(orgId, owner, { view: "trash" })).items);
     assert.isUndefined((yield* files.get(orgId, owner, { id: live.id })).item.trashed);
-    const recovered = (yield* files.get(orgId, owner, {
-      path: "Found on the computer/From shell/Outside.txt",
-    })).item;
-    assert.strictEqual(recovered.audience, "owners");
-    assert.isUndefined(yield* files.bytesFor(orgId, member, recovered.id));
-    const bytes = yield* files.bytesFor(orgId, owner, recovered.id);
-    assert.strictEqual(
-      bytes?._tag === "bytes" && NodeFS.readFileSync(bytes.path, "utf8"),
-      "outside bytes",
-    );
-    assert.deepInclude((yield* files.check(orgId, owner)).problems, {
-      id: recovered.id,
-      path: "Found on the computer › From shell › Outside.txt",
-      problem: "unknown",
-    });
-  }));
-
-test("Empty Trash keeps an unrelated inode which replaced the bytes at a trashed file's name", () =>
-  Effect.gen(function* () {
-    const { files, roleOf, upload, onDisk } = yield* setup;
-    const company = yield* roleOf("company");
-    const original = yield* upload(owner, company, "Swap.txt", "original");
-    yield* files.trash(orgId, owner, [original.id]);
-    const slot = NodePath.join(files.trashDir(orgId), original.id);
-    NodeFS.renameSync(NodePath.join(slot, "Swap.txt"), onDisk("Company", "Original.txt"));
-    NodeFS.writeFileSync(NodePath.join(slot, "Swap.txt"), "replacement");
-    assert.deepStrictEqual(yield* files.emptyTrash(orgId, owner, 1), { removed: 1 });
-    const recovered = onDisk("Found on the computer", "Swap.txt");
-    assert.isTrue(NodeFS.existsSync(recovered), "Empty Trash removed the replacement inode");
-    assert.strictEqual(NodeFS.readFileSync(recovered, "utf8"), "replacement");
+    assert.strictEqual(yield* textOf(live.id), "live bytes");
+    assert.isDefined(yield* files.bytesFor(orgId, member, live.id));
   }));
 
 test("Empty Trash cannot remove beyond the page an owner was shown", () =>

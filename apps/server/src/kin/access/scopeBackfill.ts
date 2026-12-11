@@ -48,6 +48,8 @@ export interface RecordScopeFacts {
   readonly ownersDoc: boolean;
   /** A doc someone keeps as their own draft, shared with no one. */
   readonly draft: boolean;
+  /** An entry of a team list whose section is switched off: closed below the owner level. */
+  readonly closedList: boolean;
   /** A doc deleted for good from Files: nobody below the owner level opens it again. */
   readonly purged: boolean;
   /** A number Kin works out with no target: its recipe stays the owners', shared or not. */
@@ -77,6 +79,7 @@ export const recordScope = (recordId: KinRecordId, facts: RecordScopeFacts): Kin
     facts.labelled ||
     facts.ownersDoc ||
     facts.draft ||
+    facts.closedList ||
     facts.purged ||
     facts.computedGoal ||
     (facts.registerId === "docs" && (facts.project === "gone" || facts.client === "gone"))
@@ -95,9 +98,11 @@ export const recordScope = (recordId: KinRecordId, facts: RecordScopeFacts): Kin
       return SALES;
     case "work":
     case "milestones":
-      if (facts.project !== null && facts.project !== "gone")
-        return kinProjectScopeId(facts.project);
-      return facts.teamShared ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
+      // Shared with the team is the whole team's, in a project or not, as Work has always read it.
+      if (facts.teamShared) return KIN_SCOPE_COMPANY;
+      return facts.project !== null && facts.project !== "gone"
+        ? kinProjectScopeId(facts.project)
+        : KIN_SCOPE_OWNERS;
     case "docs":
       if (facts.project === "gone") return KIN_SCOPE_OWNERS;
       if (facts.project !== null) return kinProjectScopeId(facts.project);

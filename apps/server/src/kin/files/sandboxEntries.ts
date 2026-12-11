@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { fileOutsideStamps } from "../lead/outsideLabels.ts";
+import { docStored, isBlobCopy } from "./stored.ts";
 import { type FilesActor, trashedIn, viewerOf, visible } from "./visibility.ts";
 
 export type SandboxSkip = "trashed" | "outside_text" | "no_copy" | "over_limit";
@@ -21,7 +22,8 @@ export interface SandboxEntry {
   readonly sha256: string;
   readonly bytes: number | null;
   readonly scopeId: KinScopeId;
-  readonly copyPath: string;
+  /** Where its bytes are when the blob store doesn't have them yet; `null` when it should. */
+  readonly source: { readonly path: string } | { readonly data: Uint8Array } | null;
 }
 
 /**
@@ -80,12 +82,27 @@ export const sandboxEntries = Effect.fn("KinFiles.sandboxEntries")(function* (
         skipped.push({ fileId: one.fileId, reason: "outside_text" });
         continue;
       }
+      // A doc's bytes are its version's in Docs; any other file's, its restore copy's.
       const attachmentId = copies.get(one.sha256);
-      const copyPath =
-        attachmentId === undefined
+      const doc =
+        row.recordId !== null && row.docVersion !== null
+          ? yield* docStored(attachmentsDir, orgId, row.recordId, row.docVersion)
+          : undefined;
+      const legacy =
+        attachmentId === undefined || isBlobCopy(attachmentId)
           ? null
           : resolveAttachmentPathById({ attachmentsDir, attachmentId });
-      if (copyPath === null) {
+      const source =
+        doc !== undefined
+          ? "data" in doc
+            ? { data: doc.data }
+            : { path: doc.path }
+          : attachmentId !== undefined && isBlobCopy(attachmentId)
+            ? null
+            : legacy === null
+              ? undefined
+              : { path: legacy };
+      if (source === undefined) {
         skipped.push({ fileId: one.fileId, reason: "no_copy" });
         continue;
       }
@@ -107,7 +124,7 @@ export const sandboxEntries = Effect.fn("KinFiles.sandboxEntries")(function* (
         sha256: one.sha256,
         bytes: one.bytes,
         scopeId: one.scopeId,
-        copyPath,
+        source,
       });
     }
   }
