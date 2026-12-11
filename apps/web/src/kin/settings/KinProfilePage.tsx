@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { isChatOnlySession, signOutThisBrowser } from "../kinChatOnlySession";
+import { endKinSession } from "../kinSessionEnd";
 import { KinBriefsSetting } from "../KinBriefs";
 import { KinConfirm } from "../KinConfirm";
 import { KinProfileBody, useKinMe } from "../KinProfileSheet";
@@ -60,6 +61,8 @@ function KinLeaveTeam(props: {
       setFailed(true);
       return;
     }
+    // Signed out: nothing of this session stays in the browser for whoever uses it next.
+    await endKinSession(props.environmentId, "sign_out");
     rememberKinTeammate("left");
     window.location.assign("/pair");
   };

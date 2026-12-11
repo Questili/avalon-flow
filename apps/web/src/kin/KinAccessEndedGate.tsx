@@ -1,13 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useRouteContext } from "@tanstack/react-router";
-import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { peekPairingTokenFromUrl } from "../environments/primary";
-import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { kinClient } from "./kinClient";
+import { kinPrimaryAccessEndedAtom } from "./kinPrimaryAccessEnded";
 import { leftKinTeam, wasKinTeammate } from "./kinTeammateMark";
 import { kinCachedOrgs } from "./useKinHost";
 
@@ -39,16 +37,9 @@ export function withKinAccessEndedGate(PairPage: () => ReactNode) {
   };
 }
 
-const primaryAccessEnded = Atom.make((get) => {
-  const environmentId = get(primaryEnvironmentIdAtom);
-  if (environmentId === null) return null;
-  const inbox = get(kinClient.inbox({ environmentId, input: {} }));
-  return AsyncResult.getOrElse(inbox, () => null)?.access === "ended" ? environmentId : null;
-});
-
 /** Covers the authenticated teammate shell, so its chat, sheets and settings unmount together. */
 export function KinLiveAccessEndedGate({ view }: { readonly view: ReactNode }) {
-  const environmentId = useAtomValue(primaryAccessEnded);
+  const environmentId = useAtomValue(kinPrimaryAccessEndedAtom);
   if (environmentId === null) return view;
   const company = kinCachedOrgs(environmentId)?.orgs[0]?.name;
   return <KinAccessEndedPage company={company} />;

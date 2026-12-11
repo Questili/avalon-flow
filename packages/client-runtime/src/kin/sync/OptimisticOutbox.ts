@@ -3,10 +3,21 @@ import type { KinChatId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import type { SessionEndReason } from "./SessionEvictor.ts";
 
 /**
- * `pending` may go out, `sending` is with the host, `queued` waits for the connection and
- * `paused_auth` waits for its author to sign in again.
+ * `pending` may go out, `sending` is with the host, `queued` waits for the connection,
+ * `paused_auth` waits for its author to sign in again and `failed` was refused for good: it never
+ * goes out on its own and never holds the author's later items.
  */
-export type OutboxItemState = "pending" | "sending" | "queued" | "paused_auth";
+export type OutboxItemState = "pending" | "sending" | "queued" | "paused_auth" | "failed";
+
+/** Gaps between automatic tries of a retryable failure: doubling from 5 s, capped at a minute. */
+const OUTBOX_RETRY_BASE_MS = 5_000;
+export const OUTBOX_RETRY_MAX_MS = 60_000;
+/** Retryable failures an item takes on its own before it waits for Try again. */
+export const OUTBOX_AUTO_TRIES = 3;
+
+/** How long to wait before automatic try `attempt` (1 for the first retry). */
+export const outboxRetryDelay = (attempt: number): number =>
+  Math.min(OUTBOX_RETRY_BASE_MS * 2 ** Math.max(0, attempt - 1), OUTBOX_RETRY_MAX_MS);
 
 /**
  * Why sending stopped for a company. Only `removed_from_team` drops what waits; the rest hold it
@@ -27,6 +38,10 @@ export interface OutboxItem<P> {
   readonly authorPersonId: KinPersonId;
   readonly payload: P;
   readonly state: OutboxItemState;
+  /** Retryable failures since the last Try again; at `OUTBOX_AUTO_TRIES` it stops trying on its own. */
+  readonly tries?: number;
+  /** Why the host refused it for good, while `failed`. */
+  readonly failure?: string;
 }
 
 /**
@@ -76,6 +91,19 @@ export interface OptimisticOutbox<P> {
   ) => OutboxItem<P> | undefined;
   /** Claims a `pending` item for sending; returns whether it did. */
   readonly markSending: (key: OutboxItemKey) => boolean;
+  /**
+   * A try failed in a way a resend may fix (offline, timeout, host busy). The item goes back in
+   * line and returns how long to wait before the next try, or null once it has tried
+   * `OUTBOX_AUTO_TRIES` times on its own and now waits as `queued` for `retry`.
+   */
+  readonly release: (key: OutboxItemKey) => number | null;
+  /**
+   * The host refused it for good (`not_allowed`, `not_found`, revoked access, a bad body): it
+   * stops as `failed` with `reason`, and the author's next item may go.
+   */
+  readonly reject: (key: OutboxItemKey, reason: string) => void;
+  /** Try again, by hand: a failed or stopped item goes back in line with its count reset. */
+  readonly retry: (key: OutboxItemKey) => void;
   /** The host has it. Repeat or unknown acks are no-ops; returns whether one was removed. */
   readonly ack: (key: OutboxItemKey) => boolean;
   /** Returns the items dropped (only for `removed_from_team`). */
@@ -100,6 +128,10 @@ export function createOptimisticOutbox<P>(): OptimisticOutbox<P> {
   };
   const update = (match: (item: OutboxItem<P>) => boolean, state: OutboxItemState) =>
     set(items.map((item) => (match(item) && item.state !== state ? { ...item, state } : item)));
+  const fresh = (item: OutboxItem<P>): OutboxItem<P> => {
+    const { failure: _failure, tries: _tries, ...rest } = item;
+    return { ...rest, state: "pending" };
+  };
   const drop = (orgId: KinOrgId) => {
     const dropped = items.filter((item) => item.orgId === orgId);
     set(items.filter((item) => item.orgId !== orgId));
@@ -125,7 +157,10 @@ export function createOptimisticOutbox<P>(): OptimisticOutbox<P> {
     next: (orgId, chatId, authorPersonId) => {
       const head = items.find(
         (item) =>
-          item.orgId === orgId && item.chatId === chatId && item.authorPersonId === authorPersonId,
+          item.orgId === orgId &&
+          item.chatId === chatId &&
+          item.authorPersonId === authorPersonId &&
+          item.state !== "failed",
       );
       return head?.state === "pending" ? head : undefined;
     },
@@ -134,6 +169,34 @@ export function createOptimisticOutbox<P>(): OptimisticOutbox<P> {
       if (claimed) update((item) => isItem(item, key) && item.state === "pending", "sending");
       return claimed;
     },
+    release: (key) => {
+      const held = items.find((item) => isItem(item, key) && item.state === "sending");
+      if (held === undefined) return null;
+      const tries = (held.tries ?? 0) + 1;
+      const stopped = tries >= OUTBOX_AUTO_TRIES;
+      set(
+        items.map((item): OutboxItem<P> =>
+          item === held ? { ...item, state: stopped ? "queued" : "pending", tries } : item,
+        ),
+      );
+      return stopped ? null : outboxRetryDelay(tries);
+    },
+    reject: (key, reason) =>
+      set(
+        items.map((item): OutboxItem<P> =>
+          isItem(item, key) && item.state !== "failed"
+            ? { ...item, state: "failed", failure: reason }
+            : item,
+        ),
+      ),
+    retry: (key) =>
+      set(
+        items.map((item) =>
+          isItem(item, key) && (item.state === "failed" || item.state === "queued")
+            ? fresh(item)
+            : item,
+        ),
+      ),
     ack: (key) => {
       const next = items.filter((item) => !isItem(item, key));
       // Decided before `set`, so a listener that enqueues again can't flip the answer.
@@ -146,23 +209,30 @@ export function createOptimisticOutbox<P>(): OptimisticOutbox<P> {
       // A send cut off mid-flight may have reached the host; resending is safe by `clientRequestId`.
       if (reason === "offline") {
         // Going offline never lifts a pause that waits on sign-in.
-        update((item) => item.orgId === orgId && item.state !== "paused_auth", "queued");
+        update(
+          (item) => item.orgId === orgId && item.state !== "paused_auth" && item.state !== "failed",
+          "queued",
+        );
       } else {
-        update((item) => item.orgId === orgId, "paused_auth");
+        update((item) => item.orgId === orgId && item.state !== "failed", "paused_auth");
       }
       return [];
     },
+    // A new session starts the automatic tries over.
     resume: (orgId, personId) =>
-      update(
-        (item) =>
+      set(
+        items.map((item) =>
           item.orgId === orgId &&
           item.authorPersonId === personId &&
-          (item.state === "queued" || item.state === "paused_auth"),
-        "pending",
+          (item.state === "queued" || item.state === "paused_auth")
+            ? fresh(item)
+            : item,
+        ),
       ),
     endSession: (orgId, reason) => {
-      if (reason === "session_lapsed") update((item) => item.orgId === orgId, "paused_auth");
-      else drop(orgId);
+      if (reason === "session_lapsed") {
+        update((item) => item.orgId === orgId && item.state !== "failed", "paused_auth");
+      } else drop(orgId);
     },
   };
 }

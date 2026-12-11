@@ -74,6 +74,10 @@ export function createKinLocalPreviews(release: (url: string) => void) {
     get: (clientMessageId: string | null | undefined) =>
       clientMessageId == null ? undefined : byMessage.get(clientMessageId),
     forget,
+    /** A session ended: every local copy goes, whichever host's message it showed. */
+    clear: () => {
+      for (const clientMessageId of byMessage.keys()) forget(clientMessageId);
+    },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);

@@ -7,15 +7,22 @@ import type { EnvironmentId } from "@t3tools/contracts";
 export const clearKinOutboxEnvironment = (environmentId: EnvironmentId): Promise<void> =>
   import("./kinOutboxDelivery").then((kin) => kin.clearKinOutboxEnvironment(environmentId));
 
-/** Drops unsent messages that are not the session's new person's; lazy for the same reason. */
+/**
+ * The host said who this session is. A change of person ends the previous one's session on this
+ * phone (`kinEndSessions`); otherwise only what is not theirs goes. Lazy for the same reason.
+ */
 export const syncKinOutboxIdentity = (
   environmentId: EnvironmentId,
   identity: string | null,
   changed: boolean,
 ): Promise<void> =>
-  import("./kinOutboxDelivery").then((kin) =>
-    kin.syncKinOutboxIdentity(environmentId, identity, changed),
-  );
+  changed
+    ? import("./kinCompanyDrop").then((kin) =>
+        kin.kinEndSessions([environmentId], "sign_out", identity),
+      )
+    : import("./kinOutboxDelivery").then((kin) =>
+        kin.syncKinOutboxIdentity(environmentId, identity, false),
+      );
 
 /** Drops a removed environment's messages waiting for a reply; lazy for the same reason. */
 export const clearKinWaitingEnvironment = (environmentId: EnvironmentId): Promise<void> =>

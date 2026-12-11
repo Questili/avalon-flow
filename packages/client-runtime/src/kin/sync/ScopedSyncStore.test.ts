@@ -366,6 +366,19 @@ describe("evict", () => {
     expect(notified).toBe(1);
   });
 
+  it("admits one revoked scope again on a fresh grant, but never an evicted session", () => {
+    const store = seeded();
+    store.evictScope(ns, "chat-a");
+    store.admitScope(ns, "chat-a");
+    store.applyLiveSnapshot(ns, { scopeId: "chat-a", cursor: 6, entities: {} });
+    expect(selectByScope(store.getState(), ns, "chat-a")?.cursor).toBe(6);
+
+    store.evict(ns);
+    store.admitScope(ns, "chat-a");
+    store.applyLiveSnapshot(ns, { scopeId: "chat-a", cursor: 7, entities: {} });
+    expect(selectByScope(store.getState(), ns, "chat-a")).toBeUndefined();
+  });
+
   it("blocks cold-start hydrate, live snapshots, and deltas for scopes outside retainScopes", () => {
     const store = createScopedSyncStore<Row>();
     store.retainScopes(ns, ["chat-b"]);

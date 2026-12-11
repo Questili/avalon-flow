@@ -1,95 +1,89 @@
+import {
+  kinSessionEndProblems,
+  kinSessionEnds,
+  kinSessionStoreAdapters,
+  type KinSessionAdapter,
+  type SessionEndReason,
+} from "@t3tools/client-runtime/kin/kinSessionEnd";
 import type { EnvironmentId } from "@t3tools/contracts";
 
-/**
- * The unsent messages, then the cache. The cache remembers who was signed in, which is what makes
- * a different person's later join drop what is left in the outbox; so it goes only once the outbox
- * is gone. If the outbox can't be written, the cache stays and the drop runs again on next launch.
- */
-export async function kinDropOutboxThenCache(
-  environmentId: EnvironmentId,
-  clear: {
-    readonly outbox: (environmentId: EnvironmentId) => Promise<void>;
-    readonly cache: (environmentId: EnvironmentId) => Promise<void>;
-  },
-): Promise<void> {
-  await clear.outbox(environmentId);
-  await clear.cache(environmentId);
-}
+// Lazy imports throughout: these reach the connection runtime, which imports this file's callers.
+const outbox = () => import("./kinOutboxDelivery").then((kin) => kin.kinOutbox);
+const waiting = () => import("./kinWaiting").then((kin) => kin.kinWaiting);
 
-/** One thing this phone holds of a company, and how it goes. */
-export interface KinDropStep {
-  readonly name: string;
-  readonly run: (environmentId: EnvironmentId) => Promise<void>;
-}
+/** What only a sign-out or removal takes: an identity switch or a lapse leaves it. */
+const onDeparture = (
+  name: string,
+  run: (environmentId: EnvironmentId) => Promise<void>,
+): KinSessionAdapter => ({
+  name,
+  evict: ({ orgId, reason, successor }) =>
+    reason === "session_lapsed" || successor !== undefined ? undefined : run(orgId),
+});
 
 /**
- * Everything this phone holds of a company whose access ended: the next person to
- * join on this phone, who may be someone else, inherits none of it. Each step settles on its own,
- * so one failure never leaves the rest behind. Lazy imports: these reach the connection runtime.
+ * Everything this phone holds of a company whose session ended, so the next person inherits none
+ * of it. The cache, which notices a different person joining, goes only once the outbox is gone;
+ * if the outbox can't be written, it stays and the drop runs again on next launch.
  */
-export const KIN_DROP_STEPS: ReadonlyArray<KinDropStep> = [
-  {
-    // A later join by someone else must never send or show what was queued here.
-    name: "outbox then cache",
-    run: (environmentId) =>
-      import("./kinOutboxRemoval").then((kin) =>
-        kinDropOutboxThenCache(environmentId, {
-          outbox: kin.clearKinOutboxEnvironment,
-          cache: kin.clearKinCacheEnvironment,
-        }),
-      ),
-  },
-  {
-    name: "waiting",
-    run: (environmentId) =>
-      import("./kinOutboxRemoval").then((kin) => kin.clearKinWaitingEnvironment(environmentId)),
-  },
-  {
-    // Kin's drafts and their attachment files, as when the host is removed from the phone.
-    name: "drafts",
-    run: (environmentId) =>
-      import("../../../state/use-composer-drafts").then((drafts) =>
-        drafts.clearComposerDraftsEnvironment(environmentId),
-      ),
-  },
-  {
-    // Opened and exported files and the picture cache are not kept per company: all of it goes.
-    name: "files",
-    run: async () => {
-      const { Directory, Paths } = await import("expo-file-system");
-      for (const folder of ["kin-files", "kin-exports"]) {
-        const directory = new Directory(Paths.cache, folder);
-        if (directory.exists) directory.delete();
-      }
-      const { Image } = await import("expo-image");
-      await Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]);
+export const KIN_PHONE_SESSION_ADAPTERS: ReadonlyArray<KinSessionAdapter> = [
+  ...kinSessionStoreAdapters({
+    outbox: {
+      clearEnvironment: (environmentId) => outbox().then((o) => o.clearEnvironment(environmentId)),
+      syncIdentity: (environmentId, identity, changed) =>
+        outbox().then((o) => o.syncIdentity(environmentId, identity, changed)),
     },
-  },
-  {
-    name: "notifications",
-    run: (environmentId) =>
-      import("../notifications/kinNotificationSync").then((sync) =>
-        sync.forgetKinNotifications(environmentId),
-      ),
-  },
+    waiting: {
+      clearEnvironment: (environmentId) => waiting().then((w) => w.clearEnvironment(environmentId)),
+      keepPerson: (environmentId, personId) =>
+        waiting().then((w) => w.keepPerson(environmentId, personId)),
+    },
+    afterOutbox: (environmentId) =>
+      import("./kinClient").then((kin) => kin.forgetKinCache(environmentId)),
+  }),
+  // Kin's drafts and their attachment files, as when the host is removed from the phone.
+  onDeparture("drafts", (environmentId) =>
+    import("../../../state/use-composer-drafts").then((drafts) =>
+      drafts.clearComposerDraftsEnvironment(environmentId),
+    ),
+  ),
+  // Opened and exported files and the picture cache are not kept per company: all of it goes.
+  onDeparture("files", async () => {
+    const { Directory, Paths } = await import("expo-file-system");
+    for (const folder of ["kin-files", "kin-exports"]) {
+      const directory = new Directory(Paths.cache, folder);
+      if (directory.exists) directory.delete();
+    }
+    const { Image } = await import("expo-image");
+    await Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]);
+  }),
+  onDeparture("notifications", (environmentId) =>
+    import("../notifications/kinNotificationSync").then((sync) =>
+      sync.forgetKinNotifications(environmentId),
+    ),
+  ),
 ];
 
+// Registered on first import, so an end that runs before the app's install still sweeps it all.
+for (const adapter of KIN_PHONE_SESSION_ADAPTERS) kinSessionEnds.register(adapter);
+
 /**
- * Drops every ended company side by side, each step awaited on its own, so a step that fails or
- * stalls holds none of the others, for that company or any other. Each company's cache clear is
- * its own action, so two never interrupt each other.
+ * Ends each company's session on this phone side by side; one failing or stalled step holds none
+ * of the others, for that company or any other (`SessionEvictor`).
  */
-export async function kinDropCompanies(
+export async function kinEndSessions(
   environmentIds: ReadonlyArray<EnvironmentId>,
-  steps: ReadonlyArray<KinDropStep> = KIN_DROP_STEPS,
+  reason: SessionEndReason,
+  successor?: string | null,
 ): Promise<void> {
   await Promise.all(
-    environmentIds.flatMap((environmentId) =>
-      steps.map((step) =>
-        step.run(environmentId).catch((cause: unknown) => {
-          console.warn(`[kin] couldn't drop ${step.name} for an ended company`, cause);
-        }),
-      ),
-    ),
+    environmentIds.map(async (environmentId) => {
+      const problems = kinSessionEndProblems(
+        await kinSessionEnds.end(environmentId, reason, successor),
+      );
+      if (problems.length > 0) {
+        console.warn(`[kin] couldn't drop ${problems.join(", ")} for an ended company`);
+      }
+    }),
   );
 }

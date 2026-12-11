@@ -20,6 +20,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -41,6 +42,7 @@ import {
 import { kinAccessEndSignals, kinEndedView } from "./kinAccessEnded.ts";
 import { kinAccessEnded } from "./kinJoin.ts";
 import { kinHeldAskCards } from "./kinLive.ts";
+import { kinSessionEnds, type KinSessionEnds } from "./kinSessionEnd.ts";
 
 /**
  * Forgets a chat's cached record when the viewer leaves it or loses access. Clients with a device
@@ -475,13 +477,25 @@ export type KinReadHistory<E, R> = (
 export function makeKinChatStream<E, R>(
   readHistory: KinReadHistory<E, R>,
   accessMoves?: (environmentId: EnvironmentId) => Stream.Stream<string>,
+  sessionEnds: KinSessionEnds = kinSessionEnds,
 ) {
   return (input: { readonly chatId: KinChatId }) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const environmentId = yield* currentEnvironmentId;
         const key = queryPersistenceKey(KIN_CHAT_LABEL, input);
+        // Taken before the disk read, so a session that ends during it keeps its rows off screen.
+        const scope = sessionEnds.chatScope(environmentId, input.chatId);
         const cached = yield* chatCache.load(environmentId, key);
+        const mark = (chat: KinChatState) => ({
+          contiguousSeq: chat.contiguousSeq,
+          changeSeq: chat.changeSeq,
+        });
+        if (Option.isSome(cached) && !scope.hydrate(mark(cached.value.chat))) {
+          return Stream.succeed<KinSynced<KinChatState>>(kinEndedView(emptyKinChat));
+        }
+        // Set once the session ended or the chat was revoked: nothing more shows or saves.
+        let gone = false;
         let state = Option.match(cached, { onNone: () => emptyKinChat, onSome: (c) => c.chat });
         let live = false;
         let shownAt = Option.match(cached, { onNone: () => null, onSome: (c) => c.savedAt });
@@ -510,14 +524,34 @@ export function makeKinChatStream<E, R>(
             save(state, shownAt ?? nowIso());
           });
         const forget = Effect.suspend(() => {
+          gone = true;
           saver.discard();
+          scope.revoke();
           return KinCacheEviction.use((evict) => evict(environmentId, key));
         });
+        const endedView = (): KinSynced<KinChatState> => {
+          gone = true;
+          saver.discard();
+          return kinEndedView(emptyKinChat);
+        };
+        const ended = (): ReadonlyArray<KinSynced<KinChatState>> => [endedView()];
+        // The session ended or the chat was revoked elsewhere: the feed goes now, not on next traffic.
+        const sessionGone = Stream.callback<ReadonlyArray<KinSynced<KinChatState>>>((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() =>
+              scope.onGone(() => {
+                if (!gone) Queue.offerUnsafe(queue, ended());
+              }),
+            ),
+            (unsubscribe) => Effect.sync(unsubscribe),
+          ),
+        );
 
         // Set while a `disabled` or session-ended view shows, so the next event shows live.
         let shownClosed = false;
         const step = (next: KinChatState): ReadonlyArray<KinSynced<KinChatState>> => {
-          if (next === state && live && !shownClosed) return [];
+          if (gone || (next === state && live && !shownClosed)) return [];
+          if (!scope.live(mark(next))) return ended();
           shownClosed = false;
           const savedAt = nowIso();
           shownAt = savedAt;
@@ -528,7 +562,7 @@ export function makeKinChatStream<E, R>(
           return [{ value: next, live: true, savedAt }];
         };
         const onClearUpdates = (clearUpdates: boolean): ReadonlyArray<KinSynced<KinChatState>> => {
-          if ((state.clearUpdates ?? false) === clearUpdates) return [];
+          if (gone || (state.clearUpdates ?? false) === clearUpdates) return [];
           const next = { ...state, clearUpdates };
           const savedAt = nowIso();
           shownAt = savedAt;
@@ -577,6 +611,9 @@ export function makeKinChatStream<E, R>(
           return views;
         });
 
+        // A wait between sessions shows what was held only while its session still stands.
+        const stillHeld = (view: () => KinSynced<KinChatState>): KinSynced<KinChatState> =>
+          gone || scope.isGone() ? endedView() : view();
         const closedView = (reason: KinChatClosedReason): KinSynced<KinChatState> => ({
           value: { ...state, closed: reason },
           live: true,
@@ -612,6 +649,7 @@ export function makeKinChatStream<E, R>(
               Stream.fromSubscription(clearUpdatesSub).pipe(Stream.map(onClearUpdates)),
               { haltStrategy: "left" },
             ),
+            Stream.merge(sessionGone, { haltStrategy: "left" }),
             Stream.flattenIterable,
           ),
         );
@@ -619,10 +657,10 @@ export function makeKinChatStream<E, R>(
           subscription,
           Stream.sync(() => {
             shownClosed = true;
-            return closedView("disabled");
+            return stillHeld(() => closedView("disabled"));
           }),
           // Kin may be back on the next session; show the feed as last received until it answers.
-          Stream.sync(() => ({ value: state, live: false, savedAt: shownAt })),
+          Stream.sync(() => stillHeld(() => ({ value: state, live: false, savedAt: shownAt }))),
         ).pipe(
           Stream.catchIf(isKinRefusal, (error) =>
             Stream.fromEffect(
@@ -634,7 +672,9 @@ export function makeKinChatStream<E, R>(
           ),
           Stream.takeUntil(
             (view) =>
-              view.value.left || (view.value.closed !== null && view.value.closed !== "disabled"),
+              view.access === "ended" ||
+              view.value.left ||
+              (view.value.closed !== null && view.value.closed !== "disabled"),
           ),
         );
         return Option.match(cached, {

@@ -1,7 +1,13 @@
 import { KinChatId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createOptimisticOutbox, isOwnOutboxItem } from "./OptimisticOutbox.ts";
+import {
+  createOptimisticOutbox,
+  isOwnOutboxItem,
+  OUTBOX_AUTO_TRIES,
+  OUTBOX_RETRY_MAX_MS,
+  outboxRetryDelay,
+} from "./OptimisticOutbox.ts";
 
 const org = KinOrgId.make("invented-org");
 const otherOrg = KinOrgId.make("invented-other-org");
@@ -218,5 +224,56 @@ describe("endSession", () => {
     outbox.fail(org, "session_lapsed");
     outbox.fail(org, "session_lapsed");
     expect(notified).toBe(1);
+  });
+});
+
+describe("terminal and retryable failures", () => {
+  it("fails a refused item for good without holding the author's next one", () => {
+    const outbox = seeded();
+    expect(outbox.markSending(key("c1"))).toBe(true);
+    outbox.reject(key("c1"), "not_allowed");
+    expect(outbox.items()[0]).toMatchObject({ state: "failed", failure: "not_allowed" });
+    expect(outbox.next(org, chat, ana)?.clientRequestId).toBe("c2");
+    // Going offline, lapsing or resuming never brings it back on its own.
+    outbox.fail(org, "offline");
+    outbox.endSession(org, "session_lapsed");
+    outbox.resume(org, ana);
+    expect(statesOf(outbox).c1).toBe("failed");
+    expect(outbox.next(org, chat, ana)?.clientRequestId).toBe("c2");
+
+    outbox.retry(key("c1"));
+    expect(outbox.items()[0]).not.toHaveProperty("failure");
+    expect(outbox.next(org, chat, ana)?.clientRequestId).toBe("c1");
+  });
+
+  it("retries a transient failure with a bounded backoff, then waits for Try again", () => {
+    const outbox = seeded();
+    const waits: Array<number | null> = [];
+    for (let tries = 0; tries < OUTBOX_AUTO_TRIES; tries++) {
+      expect(outbox.next(org, chat, ana)?.clientRequestId).toBe("c1");
+      outbox.markSending(key("c1"));
+      waits.push(outbox.release(key("c1")));
+    }
+    expect(waits).toEqual([5_000, 10_000, null]);
+    expect(statesOf(outbox).c1).toBe("queued");
+    // Stopped, it holds its place: the author's order is kept, and nothing spins.
+    expect(outbox.next(org, chat, ana)).toBeUndefined();
+    expect(outbox.release(key("c1"))).toBeNull();
+
+    outbox.retry(key("c1"));
+    expect(outbox.items()[0]).toMatchObject({ state: "pending" });
+    expect(outbox.items()[0]).not.toHaveProperty("tries");
+    expect(outboxRetryDelay(50)).toBe(OUTBOX_RETRY_MAX_MS);
+  });
+
+  it("starts the tries over when the author's session comes back", () => {
+    const outbox = seeded();
+    for (let tries = 0; tries < OUTBOX_AUTO_TRIES; tries++) {
+      outbox.markSending(key("c1"));
+      outbox.release(key("c1"));
+    }
+    outbox.resume(org, ana);
+    outbox.markSending(key("c1"));
+    expect(outbox.release(key("c1"))).toBe(5_000);
   });
 });

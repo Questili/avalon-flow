@@ -29,6 +29,7 @@ import { environmentPresentations } from "../../../state/presentation";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useConnectionController } from "../../connection/useConnectionController";
 import type { KinPushLeave } from "../notifications/kinPushRegistration";
+import { kinEndSessions } from "./kinCompanyDrop";
 import { kinLeavingAtom, kinLetGo } from "./kinLeaving";
 import { kinCachedOrgsAtom, kinClient } from "./kinClient";
 import { useKinHostAt } from "./useKinHost";
@@ -199,8 +200,11 @@ export function useKinLeaving(): {
   const { removeEnvironment } = useConnectionController();
   const letGo = async (environmentIds: ReadonlyArray<EnvironmentId>) => {
     const outcomes = new Map<EnvironmentId, KinPushLeave>();
+    // Signed out: what the phone held of each goes in the same pass a removal takes.
     await kinLetGo(environmentIds, (id) =>
-      removeEnvironment(id, (outcome) => outcomes.set(id, outcome)),
+      removeEnvironment(id, (outcome) => outcomes.set(id, outcome)).then(() =>
+        kinEndSessions([id], "sign_out"),
+      ),
     );
     return outcomes;
   };
