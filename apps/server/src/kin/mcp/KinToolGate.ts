@@ -21,12 +21,11 @@ import * as McpToolPolicy from "./toolPolicy.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { OWN_MESSAGE_REFUSALS } from "../chat/ownMessages.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import {
   OUTSIDE_REFUSAL,
-  OUTSIDE_SCHEDULE_REFUSAL,
   outsideToolAllowed,
+  outsideToolRefusal,
   repoReadRefusal,
   REPO_READ_REFUSAL,
 } from "../lead/OutsideContent.ts";
@@ -52,6 +51,7 @@ import {
 } from "../lead/approvedDraft.ts";
 import { TURN_EVENT_TOOLS, TURN_ONLY_EVENT_TOOLS } from "../lead/eventIds.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
+import { wakeupOfActiveRun } from "../chat/wakeupRuns.ts";
 import {
   confinedPlace,
   companyWorkWithTask,
@@ -67,6 +67,8 @@ import { isT3Tool, t3CallArguments } from "../lead/t3Calls.ts";
 import {
   actsOutsideWork,
   markChildResult,
+  markDelegatedBrief,
+  mayCarryDelegatedBrief,
   mayReturnChildText,
   outsideWork,
   outsideWorkRefusal,
@@ -196,11 +198,7 @@ const detailOf = (
     case "tool.shared":
       return refusal === MONEY_IN_CHECK_REFUSAL ? "money_in_check" : "shared";
     case "tool.outside":
-      return refusal === OWN_MESSAGE_REFUSALS.outside
-        ? "own_message"
-        : refusal === OUTSIDE_SCHEDULE_REFUSAL
-          ? "schedule"
-          : "connected_text";
+      return "connected_text";
     case "tool.private":
       if (delegated) return "delegated_mailbox";
       if (refusal === PRIVATE_FAILED) return "privacy_check_failed";
@@ -233,13 +231,20 @@ const recordTool = (rule: KinBlockRuleId) =>
       const sql = Context.get(services.value, SqlClient.SqlClient);
       const agent = Option.getOrUndefined(yield* identity.resolveAgent(caller).pipe(Effect.option));
       const orgId = agent?.orgId ?? identity.owner.orgId;
-      const [turn] =
+      const [owner] =
         agent === undefined
+          ? []
+          : yield* wakeupOfActiveRun(
+              sql,
+              agent.threadId,
+              sql`w.org_id = ${orgId} AND w.agent_id = ${agent.agentId}`,
+            );
+      const [turn] =
+        owner === undefined
           ? []
           : yield* sql<{ wakeupId: string; audience: string }>`
       SELECT wakeup_id AS "wakeupId", audience FROM kin_wakeups WHERE org_id = ${orgId}
-        AND agent_id = ${agent.agentId} AND thread_id = ${agent.threadId} AND status = 'running'
-      ORDER BY started_at, wakeup_id LIMIT 1`;
+        AND wakeup_id = ${owner.wakeupId}`;
       const place =
         confinedPlace(agent?.threadId) ??
         (turn === undefined ? "unknown" : turn.audience === "owner_only" ? "owner" : "shared");
@@ -523,30 +528,68 @@ const kinChecks = [
 ] as const;
 
 /**
- * Shared post-call middleware for `/kin/mcp` leads and `/mcp` delegated workers: marks the calling
- * turn before any tool result carrying a marked child's text is handed back. Fails closed if the
- * mark cannot be written so unmarked child text never reaches the caller.
+ * Shared middleware for `/kin/mcp` leads and `/mcp` delegated workers: marks delegated briefs
+ * handed over from outside-read turns before the call runs, stamps spawned child task scopes, and
+ * marks the calling turn before any result carrying a marked child's text is handed back. Fails
+ * closed if a mark cannot be written so unmarked outside text never passes through a helper.
  */
 const childResultMarkMiddleware = (sqlOf: Effect.Effect<SqlClient.SqlClient | undefined>) =>
   McpToolPolicy.toolCallAround((effect, { target, payload }) => {
-    if (!mayReturnChildText(target)) return effect;
-    const args = t3CallArguments(
-      target,
-      Predicate.hasProperty(payload, "arguments") ? payload.arguments : undefined,
-    );
-    return effect.pipe(
+    const rawPayloadArgs = Predicate.hasProperty(payload, "arguments")
+      ? payload.arguments
+      : undefined;
+    const wrapped =
+      target === TOOL_CALL &&
+      Predicate.isObject(rawPayloadArgs) &&
+      typeof (rawPayloadArgs as Record<string, unknown>).name === "string";
+    const tool = wrapped
+      ? ((rawPayloadArgs as Record<string, unknown>).name as string).trim()
+      : target;
+    const mutableArgs = wrapped
+      ? (rawPayloadArgs as Record<string, unknown>).arguments
+      : rawPayloadArgs;
+    const carriesBrief = mayCarryDelegatedBrief(tool);
+    const returnsChild = mayReturnChildText(tool);
+    if (!carriesBrief && !returnsChild) return effect;
+    const before = carriesBrief
+      ? Effect.gen(function* () {
+          const caller = Option.getOrUndefined(yield* Effect.serviceOption(McpInvocationContext));
+          if (caller?.thread === undefined) return;
+          const sql = yield* sqlOf;
+          if (sql === undefined) return;
+          yield* markDelegatedBrief(caller.thread.threadId, tool, mutableArgs).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin delegated-brief outside mark failed", { tool, cause }).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new McpSchema.InternalError({
+                    message: "Avalon Flow couldn't mark outside text on this task brief.",
+                  }),
+                ),
+              ),
+            ),
+          ),
+        )
+      : Effect.void;
+    const run = carriesBrief ? before.pipe(Effect.andThen(effect)) : effect;
+    if (!returnsChild) return run;
+    const args = t3CallArguments(tool, mutableArgs);
+    return run.pipe(
       Effect.tap((result) =>
         Effect.gen(function* () {
           const caller = Option.getOrUndefined(yield* Effect.serviceOption(McpInvocationContext));
           if (caller?.thread === undefined) return;
           const sql = yield* sqlOf;
           if (sql === undefined) return;
-          yield* markChildResult(caller.thread.threadId, target, args, result).pipe(
+          yield* markChildResult(caller.thread.threadId, tool, args, result).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
         }).pipe(
           Effect.catchCause((cause) =>
-            Effect.logWarning("Kin child-result outside mark failed", { tool: target, cause }).pipe(
+            Effect.logWarning("Kin child-result outside mark failed", { tool, cause }).pipe(
               Effect.andThen(
                 Effect.fail(
                   new McpSchema.InternalError({
@@ -675,14 +718,18 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
         if (triage !== undefined) return yield* deny("tool.triage", triage, attempted);
         for (const [check, refusal, rule] of kinChecks)
           if (!(yield* check(turn, tool, args).pipe(Effect.provideContext(services))))
-            return yield* deny(rule, refusal, attempted);
+            return yield* deny(
+              rule,
+              rule === "tool.outside" ? outsideToolRefusal(tool) : refusal,
+              attempted,
+            );
         if (
           taskRoot !== undefined &&
           !(yield* outsideToolAllowed(taskOutsideTurn(turn, taskRoot), tool, args).pipe(
             Effect.provideContext(services),
           ))
         )
-          return yield* deny("tool.outside", OUTSIDE_REFUSAL, attempted);
+          return yield* deny("tool.outside", outsideToolRefusal(tool), attempted);
         if (reach === "engineering" && !(yield* engineering(turn)))
           return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
         const outside = yield* outsideWorkRefusal(
@@ -778,13 +825,7 @@ export const layer = ReadTools.layer.pipe(
         ),
         recordTool("tool.private_repo"),
       ),
-      gate("tool.outside", outside, (_args, tool) =>
-        tool === "message_withdraw" || tool === "message_replace"
-          ? OWN_MESSAGE_REFUSALS.outside
-          : tool === "kin_schedule"
-            ? OUTSIDE_SCHEDULE_REFUSAL
-            : OUTSIDE_REFUSAL,
-      ),
+      gate("tool.outside", outside, (_args, tool) => outsideToolRefusal(tool)),
       leadCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
       gate("cap.daily_task", taskAdmitted, TASK_LIMIT_REFUSAL),
       helperModels,

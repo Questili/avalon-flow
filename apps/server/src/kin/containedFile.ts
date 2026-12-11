@@ -11,19 +11,22 @@ import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceVideoPreviewPath,
 } from "@t3tools/shared/filePreview";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { HttpServerResponse } from "effect/http";
+import { HttpPlatform, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8 } from "../auth/utils.ts";
-import type { OpenMediaFile } from "../assets/MediaFile.ts";
+import { openMediaFile, type OpenMediaFile } from "../assets/MediaFile.ts";
 import * as ServerConfig from "../config.ts";
+import { agentFenceSwitchedOn } from "./fence/switch.ts";
+import { descriptorBackend, descriptorPath, openRelative } from "./openBeneath.ts";
 
 export type ContainedFileRefusalCode =
   | "not_absolute"
@@ -81,17 +84,25 @@ export interface ReadContainedFileOptions {
   readonly deniedRoots?: ReadonlyArray<string> | undefined;
   /** Maximum byte length to read; refuses with `too_large` if exceeded. */
   readonly maxBytes?: number | undefined;
-  /** Require `nlink === 1` (reject hard links). Defaults to `true`. */
+  /**
+   * Require `nlink === 1` (reject hard links). Defaults to `true`, and is always `true` under an
+   * `"agent"` root while the agent sandbox is on: a sandboxed agent could link a file it may not
+   * read into a folder it writes.
+   */
   readonly singleLink?: boolean | undefined;
+  /**
+   * Whether the agent sandbox is on. Left out, it counts as on. `readContained` passes the switch
+   * from the provided host environment.
+   */
+  readonly agentSandbox?: boolean | undefined;
 }
 
 export interface AnchoredDirectory {
   readonly handle: NodeFS.promises.FileHandle;
   readonly path: string;
-  /** Where children are opened from: `/proc/self/fd/<n>` on Linux, else `path`. */
-  readonly base: string;
   readonly dev: bigint;
   readonly ino: bigint;
+  /** Children are opened relative to `handle` (see `openBeneath.ts`), else by `path`. */
   readonly anchoredByFd: boolean;
 }
 
@@ -268,18 +279,13 @@ const openVerifiedWorkspaceRoot = async (
       openedDirs.push(start);
       let current = start;
       for (const segment of owner.segments) {
-        const nextLogical = NodePath.join(current.path, segment);
-        const nextTarget = current.anchoredByFd
-          ? NodePath.join(current.base, segment)
-          : nextLogical;
-        const opened = await openAnchoredDirectory(nextTarget);
+        const opened = await openChildDirectory(current, segment);
         if ("_tag" in opened) {
           await close();
           return null;
         }
-        const recorded: AnchoredDirectory = { ...opened, path: nextLogical };
-        openedDirs.push(recorded);
-        current = recorded;
+        openedDirs.push(opened);
+        current = opened;
       }
       return { _tag: "dir", rootDir: current, openedDirs, close };
     }
@@ -342,15 +348,17 @@ const checkVerifiedRootMatchesPath = async (
 };
 
 /**
- * Opens `relativePath` through a verified open workspace root handle (`/proc/self/fd` on Linux),
+ * Opens `relativePath` beneath a verified open workspace root handle (`openBeneath.ts`),
  * verifies `fstat` matches `canonicalFile`, and re-checks the workspace root's identity after.
+ * With `singleLink`, a file with a second hard link is refused as `"hard_link"`.
  */
 const openFileBoundToVerifiedRoot = async (
   verified: Extract<VerifiedWorkspaceRoot, { readonly _tag: "dir" }>,
   canonicalRoot: string,
   relativePath: string,
   canonicalFile: string,
-): Promise<OpenMediaFile | null> => {
+  singleLink: boolean,
+): Promise<OpenMediaFile | "hard_link" | null> => {
   if (!(await checkVerifiedRootMatchesPath(verified, canonicalRoot))) return null;
   const directExpected = NodePath.resolve(canonicalRoot, relativePath) === canonicalFile;
   const segments = relativePath.split(/[\\/]/).filter((segment) => segment.length > 0);
@@ -360,40 +368,31 @@ const openFileBoundToVerifiedRoot = async (
 
   const walkedDirs: Array<AnchoredDirectory> = [];
   let handle: NodeFS.promises.FileHandle | null = null;
-  let viaRoot: string;
+  let leafDir: Pick<AnchoredDirectory, "handle"> | null = null;
   try {
     if (directExpected) {
       let current = verified.rootDir;
       for (const segment of segments.slice(0, -1)) {
-        const nextLogical = NodePath.join(current.path, segment);
-        const nextTarget = current.anchoredByFd
-          ? NodePath.join(current.base, segment)
-          : nextLogical;
-        const opened = await openAnchoredDirectory(nextTarget);
+        const opened = await openChildDirectory(current, segment);
         if ("_tag" in opened) return null;
-        const recorded: AnchoredDirectory = { ...opened, path: nextLogical };
-        walkedDirs.push(recorded);
-        current = recorded;
+        walkedDirs.push(opened);
+        current = opened;
       }
-      const leaf = segments[segments.length - 1]!;
-      viaRoot = current.anchoredByFd
-        ? NodePath.join(current.base, leaf)
-        : NodePath.join(current.path, leaf);
-      handle = await NodeFS.promises
-        .open(
-          viaRoot,
-          NodeFS.constants.O_RDONLY |
-            (NodeFS.constants.O_NOFOLLOW ?? 0) |
-            (NodeFS.constants.O_NONBLOCK ?? 0),
-        )
-        .catch(() => null);
+      leafDir = current;
+      handle = await openBeneathAnchor(
+        current,
+        segments[segments.length - 1]!,
+        NodeFS.constants.O_RDONLY |
+          (NodeFS.constants.O_NOFOLLOW ?? 0) |
+          (NodeFS.constants.O_NONBLOCK ?? 0),
+      ).catch(() => null);
     } else {
-      viaRoot = verified.rootDir.anchoredByFd
-        ? NodePath.join(verified.rootDir.base, relativePath)
-        : NodePath.join(canonicalRoot, relativePath);
-      handle = await NodeFS.promises
-        .open(viaRoot, NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NONBLOCK ?? 0))
-        .catch(() => null);
+      // Links inside the root are followed here; the opened descriptor must still name canonicalFile.
+      handle = await openBeneathAnchor(
+        { ...verified.rootDir, path: canonicalRoot },
+        relativePath,
+        NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NONBLOCK ?? 0),
+      ).catch(() => null);
     }
     if (handle === null) return null;
 
@@ -401,6 +400,8 @@ const openFileBoundToVerifiedRoot = async (
     try {
       const info = await handle.stat({ bigint: true });
       if (!info.isFile() || info.ino === 0n) return null;
+      // A second link may name a file outside the workspace, which a sandboxed agent could make.
+      if (singleLink && info.nlink !== 1n) return "hard_link";
       const matchesCanonical = async () => {
         const canonicalStat = await NodeFS.promises
           .lstat(canonicalFile, { bigint: true })
@@ -415,13 +416,25 @@ const openFileBoundToVerifiedRoot = async (
       };
       if (!(await matchesCanonical())) return null;
       if (verified.rootDir.anchoredByFd) {
-        const fdRealPath = await NodeFS.promises
-          .realpath(`/proc/self/fd/${handle.fd}`)
+        // Proven on the descriptors themselves: the opened file and the root it was opened under.
+        const [fileReal, rootReal] = await Promise.all([
+          descriptorPath(handle),
+          descriptorPath(verified.rootDir.handle),
+        ]);
+        // macOS may name a hard-linked file by another of its links. The leaf was opened as one
+        // name without following a link, so the folder it was opened in names it as well.
+        const named =
+          fileReal === canonicalFile ||
+          (info.nlink > 1n &&
+            leafDir !== null &&
+            (await descriptorPath(leafDir.handle)) === NodePath.dirname(canonicalFile));
+        if (!named || rootReal !== canonicalRoot) return null;
+      } else {
+        const resolved = await NodeFS.promises
+          .realpath(NodePath.join(canonicalRoot, relativePath))
           .catch(() => null);
-        if (fdRealPath !== canonicalFile) return null;
+        if (resolved !== canonicalFile) return null;
       }
-      const resolvedViaRoot = await NodeFS.promises.realpath(viaRoot).catch(() => null);
-      if (resolvedViaRoot !== canonicalFile) return null;
       if (!(await matchesCanonical())) return null;
       if (!(await checkVerifiedRootMatchesPath(verified, canonicalRoot))) return null;
       if (!verified.rootDir.anchoredByFd) {
@@ -461,6 +474,9 @@ export const bindWs = Effect.fn("KinContainedFile.bindWs")(function* (
 ) {
   if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return false;
   const config = yield* ServerConfig.ServerConfig;
+  // At serve, `serveBoundAsset` refuses a hard link itself, and can say why.
+  const singleLink =
+    input.fromClaim !== true && agentFenceSwitchedOn(yield* HostProcess.Environment);
   return yield* Effect.promise(async () => {
     const verified = await openVerifiedWorkspaceRoot(input.workspaceRoot, config, {
       allowPersonRootLink: input.fromClaim !== true,
@@ -474,8 +490,9 @@ export const bindWs = Effect.fn("KinContainedFile.bindWs")(function* (
         canonicalRoot.value,
         resolved.relativePath,
         canonicalFile.value,
+        singleLink,
       );
-      if (bound === null) return false;
+      if (bound === null || bound === "hard_link") return false;
       await bound.handle.close().catch(() => {});
       return true;
     } finally {
@@ -528,6 +545,7 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
   }
   if (workspaceRoot === undefined) return true;
   const config = yield* ServerConfig.ServerConfig;
+  const singleLink = agentFenceSwitchedOn(yield* HostProcess.Environment);
   return yield* Effect.promise(async () => {
     const verified = await openVerifiedWorkspaceRoot(workspaceRoot, config, {
       allowPersonRootLink: true,
@@ -561,8 +579,9 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
             resolvedRoot,
             relFromWorkspace,
             canonicalFile,
+            singleLink,
           );
-          if (bound === null) return false;
+          if (bound === null || bound === "hard_link") return false;
           await bound.handle.close().catch(() => {});
         }
         const canonical = await realOrResolved(canonicalFile);
@@ -777,6 +796,114 @@ const streamBoundHandle = (
   );
 };
 
+class OpenedFileRefusedError extends Schema.TaggedError<OpenedFileRefusedError>()(
+  "OpenedFileRefusedError",
+  { path: Schema.String },
+) {
+  override get message(): string {
+    return `'${this.path}' isn't a plain file (with one link while the agent sandbox is on), or changed while it was opened.`;
+  }
+}
+
+/**
+ * The whole of a regular file, read through a descriptor opened without following a link and
+ * without blocking, so a link or a FIFO swapped in at its path is refused, not followed. While the
+ * agent sandbox is on, a file with a second hard link is refused too.
+ */
+export const readOpenedFile = Effect.fn("KinContainedFile.readOpenedFile")(function* (
+  filePath: string,
+) {
+  const singleLink = agentFenceSwitchedOn(yield* HostProcess.Environment);
+  const file = yield* openMediaFile(filePath);
+  if (file === null || (singleLink && file.info.nlink !== 1n)) {
+    return yield* new OpenedFileRefusedError({ path: filePath });
+  }
+  return new Uint8Array(yield* Effect.promise(() => file.handle.readFile()));
+}, Effect.scoped);
+
+/** The opened file's own stat, as Effect's `FileSystem.stat` reports one. */
+const openedFileInfo = (info: NodeFS.BigIntStats): FileSystem.File.Info => ({
+  type: "File",
+  mtime: Option.some(info.mtime),
+  atime: Option.some(info.atime),
+  birthtime: Option.some(info.birthtime),
+  dev: info.dev,
+  ino: Option.some(info.ino),
+  mode: Number(info.mode),
+  nlink: Option.some(info.nlink),
+  uid: Option.some(Number(info.uid)),
+  gid: Option.some(Number(info.gid)),
+  rdev: Option.some(info.rdev),
+  size: ByteSize.bytes(info.size),
+  blksize: Option.some(ByteSize.bytes(info.blksize)),
+  blocks: Option.some(info.blocks),
+});
+
+/**
+ * Runs `respond` so every read of `filePath` comes from the opened file: Effect's `stat`, `stream`
+ * and `readFile`, and `HttpServerResponse.file`. A plain open of `filePath` is a defect.
+ */
+const withOpenedFile = Effect.fn("KinContainedFile.withOpenedFile")(function* <A, E, R>(
+  respond: Effect.Effect<A, E, R>,
+  filePath: string,
+  openFile: OpenMediaFile,
+  bytes?: Uint8Array,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const platform = yield* HttpPlatform.HttpPlatform;
+  const streamOpened = (options?: BoundStreamOptions) =>
+    bytes === undefined ? streamBoundHandle(openFile, options) : sliceBoundBytes(bytes, options);
+  const readOpened = Effect.promise(async () => {
+    const read = bytes ?? (await readExactFromOpenHandle(openFile, Number(openFile.info.size)));
+    if (read === null) throw new Error(`The opened file '${filePath}' changed while read.`);
+    return read;
+  });
+  const boundFs = FileSystem.FileSystem.of({
+    ...fs,
+    stat: Effect.fn("KinContainedFile.openedStat")(function* (path) {
+      return path === filePath ? openedFileInfo(openFile.info) : yield* fs.stat(path);
+    }),
+    stream: (path, options) =>
+      path === filePath ? streamOpened(options) : fs.stream(path, options),
+    readFile: Effect.fn("KinContainedFile.openedReadFile")(function* (path) {
+      return path === filePath ? yield* readOpened : yield* fs.readFile(path);
+    }),
+    readFileString: Effect.fn("KinContainedFile.openedReadFileString")(function* (path, encoding) {
+      return path === filePath
+        ? new TextDecoder(encoding).decode(yield* readOpened)
+        : yield* fs.readFileString(path, encoding);
+    }),
+    open: Effect.fn("KinContainedFile.openedOpen")(function* (path, options) {
+      if (path === filePath) {
+        return yield* Effect.die(new Error(`'${filePath}' is served from its opened file only.`));
+      }
+      return yield* fs.open(path, options);
+    }),
+  });
+  const boundPlatform = HttpPlatform.HttpPlatform.of({
+    ...platform,
+    fileResponse: Effect.fn("KinContainedFile.openedFileResponse")(function* (path, options) {
+      if (path !== filePath) return yield* platform.fileResponse(path, options);
+      const size = openFile.info.size;
+      const requested = toByteCount(options?.offset) ?? 0n;
+      const offset = requested < size ? requested : size;
+      const wanted = toByteCount(options?.bytesToRead);
+      const length = wanted === undefined || wanted > size - offset ? size - offset : wanted;
+      return HttpServerResponse.stream(streamOpened({ offset, bytesToRead: length }), {
+        status: options?.status ?? 200,
+        statusText: options?.statusText,
+        headers: options?.headers,
+        contentType: options?.contentType,
+        contentLength: Number(length),
+      });
+    }),
+  });
+  return yield* respond.pipe(
+    Effect.provideService(FileSystem.FileSystem, boundFs),
+    Effect.provideService(HttpPlatform.HttpPlatform, boundPlatform),
+  );
+});
+
 type BoundAssetFileInput = {
   readonly path: string;
   readonly download?: boolean;
@@ -806,6 +933,9 @@ type BoundAssetResponder<R, E> = (
  * workspace root handle before serving, never re-opening a swapped symlink by path.
  * Falls back to `respond` unchanged for non-workspace assets and user-chosen network roots.
  */
+export const HARD_LINK_REFUSED =
+  "Not Found: this file has a second hard link, and files like that aren't opened while the agent sandbox is on.";
+
 export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetResponder<R, E>) =>
   Effect.fn("KinContainedFile.serveBoundAsset")(function* (
     asset: BoundAssetFileInput,
@@ -820,7 +950,9 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
   ) {
     const callRespond = (next: BoundAssetFileInput) =>
       respond(next, rangeHeader, ifRangeHeader, method, isFrameNavigation, conditionalHeaders);
-    if (asset.file !== undefined) return yield* callRespond(asset);
+    if (asset.file !== undefined) {
+      return yield* withOpenedFile(callRespond(asset), asset.path, asset.file);
+    }
     const separatorIndex = suffix.indexOf("/");
     if (separatorIndex <= 0) return yield* callRespond(asset);
     const [encodedPayload] = suffix.slice(0, separatorIndex).split(".");
@@ -848,6 +980,7 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
     if (relativePath === null) return yield* callRespond(asset);
 
     const config = yield* ServerConfig.ServerConfig;
+    const singleLink = agentFenceSwitchedOn(yield* HostProcess.Environment);
     const opened = yield* Effect.acquireRelease(
       Effect.promise(async () => {
         const verified = await openVerifiedWorkspaceRoot(workspaceRoot, config, {
@@ -864,8 +997,10 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
             workspaceRoot,
             relativePath,
             asset.path,
+            singleLink,
           );
           if (file === null) return { _tag: "refused" as const };
+          if (file === "hard_link") return { _tag: "hard_link" as const };
           if (!(await checkBoundRootPin(verified, workspaceRoot, claims))) {
             await file.handle.close().catch(() => {});
             return { _tag: "refused" as const };
@@ -885,8 +1020,10 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
     if (opened._tag === "refused") {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
+    if (opened._tag === "hard_link") {
+      return HttpServerResponse.text(HARD_LINK_REFUSED, { status: 404 });
+    }
     const openFile = opened.file;
-    const fs = yield* FileSystem.FileSystem;
 
     const hasRangeRequest = method === "GET" && Boolean(rangeHeader) && ifRangeHeader === undefined;
     const hasIfNoneMatch = conditionalHeaders?.ifNoneMatch !== undefined;
@@ -909,50 +1046,33 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
         if (bytes === null) {
           return HttpServerResponse.text("Not Found", { status: 404 });
         }
-        const boundFs = FileSystem.FileSystem.of({
-          ...fs,
-          stream: (filePath, options) =>
-            filePath === asset.path
-              ? sliceBoundBytes(bytes, options)
-              : fs.stream(filePath, options),
-        });
-        return yield* callRespond(asset).pipe(
-          Effect.provideService(FileSystem.FileSystem, boundFs),
-        );
+        return yield* withOpenedFile(callRespond(asset), asset.path, openFile, bytes);
       }
     }
 
-    const handleBoundFs = FileSystem.FileSystem.of({
-      ...fs,
-      stream: (filePath, options) =>
-        filePath === asset.path
-          ? streamBoundHandle(openFile, options)
-          : fs.stream(filePath, options),
-    });
-    return yield* callRespond({ ...asset, file: openFile }).pipe(
-      Effect.provideService(FileSystem.FileSystem, handleBoundFs),
-    );
+    return yield* withOpenedFile(callRespond({ ...asset, file: openFile }), asset.path, openFile);
   });
 
-const openFlags = (flags: number) => flags;
+const DIRECTORY_FLAGS = NodeFS.constants.O_RDONLY | (NodeFS.constants.O_DIRECTORY ?? 0);
+const NO_FOLLOW = NodeFS.constants.O_NOFOLLOW ?? 0;
 
-/**
- * Opens an existing directory without following a symlink on its final name. On Linux, children
- * can be opened through `/proc/self/fd/<fd>/` so later path swaps cannot redirect them.
- */
-export const openAnchoredDirectory = async (
+/** Opens `relative` beneath `dir`: through its descriptor when the platform can, else by path. */
+const openBeneathAnchor = (
+  dir: Pick<AnchoredDirectory, "handle" | "path" | "anchoredByFd">,
+  relative: string,
+  flags: number,
+) =>
+  dir.anchoredByFd
+    ? openRelative(dir.handle, relative, flags)
+    : NodeFS.promises.open(NodePath.join(dir.path, relative), flags);
+
+type RefusedOpen = { readonly _tag: "refused"; readonly code: ContainedFileRefusalCode };
+
+const anchorDirectory = async (
   directoryPath: string,
-  options?: { readonly followFinal?: boolean },
-): Promise<
-  AnchoredDirectory | { readonly _tag: "refused"; readonly code: ContainedFileRefusalCode }
-> => {
-  const noFollow = options?.followFinal === true ? 0 : (NodeFS.constants.O_NOFOLLOW ?? 0);
-  const handle = await NodeFS.promises
-    .open(
-      directoryPath,
-      openFlags(NodeFS.constants.O_RDONLY | (NodeFS.constants.O_DIRECTORY ?? 0) | noFollow),
-    )
-    .catch((cause: unknown) => errorCode(cause));
+  open: () => Promise<NodeFS.promises.FileHandle>,
+): Promise<AnchoredDirectory | RefusedOpen> => {
+  const handle = await open().catch((cause: unknown) => errorCode(cause));
   if (typeof handle === "string") {
     if (handle === "ENOENT") return { _tag: "refused", code: "not_found" };
     if (handle === "ELOOP" || handle === "EMLINK") return { _tag: "refused", code: "symlink" };
@@ -971,22 +1091,39 @@ export const openAnchoredDirectory = async (
       await handle.close();
       return { _tag: "refused", code: "not_regular_file" };
     }
-    const viaFd = `/proc/self/fd/${handle.fd}`;
-    const proc = await NodeFS.promises.stat(viaFd, { bigint: true }).catch(() => undefined);
-    const anchoredByFd = proc !== undefined && proc.dev === info.dev && proc.ino === info.ino;
     return {
       handle,
       path: directoryPath,
-      base: anchoredByFd ? viaFd : directoryPath,
       dev: info.dev,
       ino: info.ino,
-      anchoredByFd,
+      anchoredByFd: (await descriptorBackend()) !== null,
     };
   } catch {
     await handle.close().catch(() => {});
     return { _tag: "refused", code: "unreadable" };
   }
 };
+
+/** Opens an existing directory by its path without following a symlink on its final name. */
+export const openAnchoredDirectory = (
+  directoryPath: string,
+  options?: { readonly followFinal?: boolean },
+): Promise<AnchoredDirectory | RefusedOpen> =>
+  anchorDirectory(directoryPath, () =>
+    NodeFS.promises.open(
+      directoryPath,
+      DIRECTORY_FLAGS | (options?.followFinal === true ? 0 : NO_FOLLOW),
+    ),
+  );
+
+/** Opens the folder `name` inside `parent`, never following a link, relative to its descriptor. */
+export const openChildDirectory = (
+  parent: AnchoredDirectory,
+  name: string,
+): Promise<AnchoredDirectory | RefusedOpen> =>
+  anchorDirectory(NodePath.join(parent.path, name), () =>
+    openBeneathAnchor(parent, name, DIRECTORY_FLAGS | NO_FOLLOW),
+  );
 
 /** Whether an anchored directory's path still names the exact same non-symlink directory. */
 export const isAnchoredDirectoryStillThere = (anchor: AnchoredDirectory): Promise<boolean> =>
@@ -999,26 +1136,46 @@ export const isAnchoredDirectoryStillThere = (anchor: AnchoredDirectory): Promis
     () => false,
   );
 
+/** A descriptor `openContainedFile` checked and left open for its caller to read and close. */
+export type ContainedHandle = NodeFS.promises.FileHandle;
+type AnchoredChildRefusal = { readonly _tag: "refused"; readonly code: ContainedFileRefusalCode };
+type AnchorOf = Pick<AnchoredDirectory, "handle" | "path" | "anchoredByFd"> & {
+  readonly dev?: bigint | undefined;
+};
+type ChildOptions = {
+  readonly maxBytes?: number | undefined;
+  readonly singleLink?: boolean | undefined;
+};
+
 /**
- * Reads one direct child file from an anchored directory through an `O_NOFOLLOW | O_NONBLOCK`
+ * Opens one direct child file of an anchored directory through an `O_NOFOLLOW | O_NONBLOCK`
  * descriptor, checking regular-file status, single hard link, optional same-device containment,
- * and size cap on the opened descriptor itself.
+ * and size cap on the opened descriptor itself; with a descriptor backend the kernel must name it
+ * a child of the anchor's own descriptor (`realPath`). The caller owns the open handle.
  */
-export const readFromAnchoredDirectory = async (
-  anchor: Pick<AnchoredDirectory, "base"> & { readonly dev?: bigint | undefined },
+const openFromAnchoredDirectory = async (
+  anchor: AnchorOf,
   fileName: string,
-  options?: { readonly maxBytes?: number | undefined; readonly singleLink?: boolean | undefined },
+  options?: ChildOptions,
 ): Promise<
-  | { readonly _tag: "ok"; readonly bytes: Uint8Array; readonly info: NodeFS.BigIntStats }
-  | { readonly _tag: "refused"; readonly code: ContainedFileRefusalCode }
+  | {
+      readonly _tag: "ok";
+      readonly handle: NodeFS.promises.FileHandle;
+      readonly info: NodeFS.BigIntStats;
+      readonly realPath: string | null;
+    }
+  | AnchoredChildRefusal
 > => {
+  // One name inside the anchor, never a path through or above it.
+  if (fileName === "" || fileName === "." || fileName === ".." || /[\\/\0]/.test(fileName)) {
+    return { _tag: "refused", code: "traversal" };
+  }
   let handle: NodeFS.promises.FileHandle;
   try {
-    handle = await NodeFS.promises.open(
-      NodePath.join(anchor.base, fileName),
-      NodeFS.constants.O_RDONLY |
-        (NodeFS.constants.O_NOFOLLOW ?? 0) |
-        (NodeFS.constants.O_NONBLOCK ?? 0),
+    handle = await openBeneathAnchor(
+      anchor,
+      fileName,
+      NodeFS.constants.O_RDONLY | NO_FOLLOW | (NodeFS.constants.O_NONBLOCK ?? 0),
     );
   } catch (cause: unknown) {
     const code = errorCode(cause);
@@ -1026,18 +1183,63 @@ export const readFromAnchoredDirectory = async (
     if (code === "ELOOP" || code === "EMLINK") return { _tag: "refused", code: "symlink" };
     return { _tag: "refused", code: "unreadable" };
   }
+  const closeRefused = async (code: ContainedFileRefusalCode): Promise<AnchoredChildRefusal> => {
+    await handle.close().catch(() => {});
+    return { _tag: "refused", code };
+  };
   try {
     const info = await handle.stat({ bigint: true });
-    if (!info.isFile()) return { _tag: "refused", code: "not_regular_file" };
-    if ((options?.singleLink ?? true) && info.nlink !== 1n)
-      return { _tag: "refused", code: "hard_link" };
+    if (!info.isFile()) return await closeRefused("not_regular_file");
+    if ((options?.singleLink ?? true) && info.nlink !== 1n) return await closeRefused("hard_link");
     if (anchor.dev !== undefined && info.dev !== anchor.dev)
-      return { _tag: "refused", code: "outside_root" };
+      return await closeRefused("outside_root");
+    let realPath: string | null = null;
+    if (anchor.anchoredByFd) {
+      const [fileReal, dirReal] = await Promise.all([
+        descriptorPath(handle),
+        descriptorPath(anchor.handle),
+      ]);
+      if (dirReal === null) return await closeRefused("changed");
+      if (fileReal !== null && NodePath.dirname(fileReal) === dirReal) {
+        realPath = fileReal;
+      } else if (fileReal !== null && info.nlink > 1n) {
+        // macOS may name a hard-linked file by another of its links. It was opened as the single
+        // name `fileName` beneath this folder's descriptor without following a link, so it is here.
+        realPath = NodePath.join(dirReal, fileName);
+      } else {
+        return await closeRefused("changed");
+      }
+    }
     const maxBytes = options?.maxBytes;
     if (maxBytes !== undefined && info.size > BigInt(maxBytes))
-      return { _tag: "refused", code: "too_large" };
+      return await closeRefused("too_large");
     const size = Number(info.size);
-    if (!Number.isSafeInteger(size) || size < 0) return { _tag: "refused", code: "too_large" };
+    if (!Number.isSafeInteger(size) || size < 0) return await closeRefused("too_large");
+    return { _tag: "ok", handle, info, realPath };
+  } catch {
+    return await closeRefused("unreadable");
+  }
+};
+
+/** `openFromAnchoredDirectory`, then every byte it holds, read through that same descriptor. */
+export const readFromAnchoredDirectory = async (
+  anchor: AnchorOf,
+  fileName: string,
+  options?: ChildOptions,
+): Promise<
+  | {
+      readonly _tag: "ok";
+      readonly bytes: Uint8Array;
+      readonly info: NodeFS.BigIntStats;
+      readonly realPath: string | null;
+    }
+  | AnchoredChildRefusal
+> => {
+  const opened = await openFromAnchoredDirectory(anchor, fileName, options);
+  if (opened._tag === "refused") return opened;
+  const { handle, info, realPath } = opened;
+  try {
+    const size = Number(info.size);
     const bytes = new Uint8Array(size);
     let offset = 0;
     while (offset < size) {
@@ -1048,7 +1250,7 @@ export const readFromAnchoredDirectory = async (
     if (offset !== size) return { _tag: "refused", code: "changed" };
     const after = await handle.stat({ bigint: true });
     if (after.size !== info.size) return { _tag: "refused", code: "changed" };
-    return { _tag: "ok", bytes, info };
+    return { _tag: "ok", bytes, info, realPath };
   } catch {
     return { _tag: "refused", code: "unreadable" };
   } finally {
@@ -1062,6 +1264,7 @@ type ResolvedAnchor = {
   readonly expectedRootPath: string;
   readonly relative: string;
   readonly hasTrustedParent: boolean;
+  readonly agentWritable: boolean;
 };
 
 const resolveAnchor = async (
@@ -1087,6 +1290,7 @@ const resolveAnchor = async (
           expectedRootPath: realRoot,
           relative,
           hasTrustedParent: true,
+          agentWritable: false,
         };
       }
       continue;
@@ -1143,6 +1347,7 @@ const resolveAnchor = async (
         expectedRootPath,
         relative,
         hasTrustedParent,
+        agentWritable: true,
       };
     }
   }
@@ -1159,6 +1364,58 @@ export const readContainedFile = async (
   rawFilePath: string,
   options: ReadContainedFileOptions,
 ): Promise<ContainedFileResult> => {
+  const read = await containedChild(rawFilePath, options, readFromAnchoredDirectory, () =>
+    Promise.resolve(),
+  );
+  return read._tag === "ok"
+    ? { _tag: "ok", bytes: read.taken.bytes, realPath: read.realPath }
+    : read;
+};
+
+/**
+ * `readContainedFile`'s every check, on a descriptor left open instead of bytes read: the caller
+ * reads that same descriptor, never the path again, and closes it.
+ */
+export const openContainedFile = async (
+  rawFilePath: string,
+  options: ReadContainedFileOptions,
+): Promise<
+  | {
+      readonly _tag: "ok";
+      readonly handle: NodeFS.promises.FileHandle;
+      readonly info: NodeFS.BigIntStats;
+      readonly realPath: string;
+    }
+  | AnchoredChildRefusal
+> => {
+  const opened = await containedChild(rawFilePath, options, openFromAnchoredDirectory, (taken) =>
+    taken.handle.close().catch(() => {}),
+  );
+  return opened._tag === "ok"
+    ? {
+        _tag: "ok",
+        handle: opened.taken.handle,
+        info: opened.taken.info,
+        realPath: opened.realPath,
+      }
+    : opened;
+};
+
+/** The walk both share; `release` lets go of what `take` got when a check after it refuses. */
+const containedChild = async <
+  T extends { readonly info: NodeFS.BigIntStats; readonly realPath: string | null },
+>(
+  rawFilePath: string,
+  options: ReadContainedFileOptions,
+  take: (
+    anchor: AnchoredDirectory,
+    fileName: string,
+    options: ChildOptions,
+  ) => Promise<({ readonly _tag: "ok" } & T) | AnchoredChildRefusal>,
+  release: (taken: T) => Promise<void>,
+): Promise<
+  { readonly _tag: "ok"; readonly taken: T; readonly realPath: string } | AnchoredChildRefusal
+> => {
   const nonEmptyAllowedRoots = options.allowedRoots.filter((root) => root.path.trim().length > 0);
   if (nonEmptyAllowedRoots.length === 0) {
     throw new RangeError("readContainedFile requires at least one allowed root");
@@ -1184,7 +1441,8 @@ export const readContainedFile = async (
   if (anchor === null) {
     return { _tag: "refused", code: "outside_root" };
   }
-  const { openStart, rootSegments, expectedRootPath, relative, hasTrustedParent } = anchor;
+  const { openStart, rootSegments, expectedRootPath, relative, hasTrustedParent, agentWritable } =
+    anchor;
   const activeDeniedRoots = deniedRoots.filter((denied) =>
     isWithinRealRoot(denied, expectedRootPath),
   );
@@ -1228,17 +1486,10 @@ export const readContainedFile = async (
       if (activeDeniedRoots.some((denied) => isWithinRealRoot(nextLogicalPath, denied))) {
         return { _tag: "refused", code: "outside_root" };
       }
-      const nextOpenTarget = current.anchoredByFd
-        ? NodePath.join(current.base, segment)
-        : nextLogicalPath;
-      const opened = await openAnchoredDirectory(nextOpenTarget);
+      const opened = await openChildDirectory(current, segment);
       if ("_tag" in opened) return opened;
-      const recorded: AnchoredDirectory = {
-        ...opened,
-        path: nextLogicalPath,
-      };
-      openedDirs.push(recorded);
-      current = recorded;
+      openedDirs.push(opened);
+      current = opened;
     }
 
     const finalLogicalPath = NodePath.join(current.path, fileName);
@@ -1246,49 +1497,71 @@ export const readContainedFile = async (
       return { _tag: "refused", code: "outside_root" };
     }
 
-    const read = await readFromAnchoredDirectory(
-      { base: current.base, dev: current.dev },
-      fileName,
-      { maxBytes: options.maxBytes, singleLink: options.singleLink },
-    );
+    const read = await take(current, fileName, {
+      maxBytes: options.maxBytes,
+      singleLink: (agentWritable && (options.agentSandbox ?? true)) || options.singleLink,
+    });
     if (read._tag === "refused") return read;
+    let kept = false;
+    try {
+      // Re-verify realpath containment and non-symlink identity after reading through the fd.
+      const realFinal = await NodeFS.promises.realpath(finalLogicalPath).catch(() => null);
+      if (realFinal === null) return { _tag: "refused", code: "changed" };
+      if (realFinal !== finalLogicalPath) return { _tag: "refused", code: "symlink" };
+      if (!isWithinRealRoot(realFinal, expectedRootPath)) {
+        return { _tag: "refused", code: "outside_root" };
+      }
+      if (activeDeniedRoots.some((denied) => isWithinRealRoot(realFinal, denied))) {
+        return { _tag: "refused", code: "outside_root" };
+      }
 
-    // Re-verify realpath containment and non-symlink identity after reading through the fd.
-    const realFinal = await NodeFS.promises.realpath(finalLogicalPath).catch(() => null);
-    if (realFinal === null) return { _tag: "refused", code: "changed" };
-    if (realFinal !== finalLogicalPath) return { _tag: "refused", code: "symlink" };
-    if (!isWithinRealRoot(realFinal, expectedRootPath)) {
-      return { _tag: "refused", code: "outside_root" };
-    }
-    if (activeDeniedRoots.some((denied) => isWithinRealRoot(realFinal, denied))) {
-      return { _tag: "refused", code: "outside_root" };
-    }
-
-    if (!current.anchoredByFd) {
-      // Check every walked directory (including the agent root itself) via lstat (dev, ino).
-      for (const dir of verifyFirstOpenedDir ? openedDirs : openedDirs.slice(1)) {
-        if (!(await isAnchoredDirectoryStillThere(dir))) {
+      if (current.anchoredByFd) {
+        // Proven on the descriptors: the kernel names the file the bytes came from (or, for a hard
+        // link, the folder it was opened in) at the requested path, and its root as the expected root.
+        const rootReal = await descriptorPath(
+          openedDirs[verifyFirstOpenedDir ? 0 : rootSegments.length]!.handle,
+        );
+        if (read.realPath !== realFinal || rootReal !== expectedRootPath) {
+          return { _tag: "refused", code: "changed" };
+        }
+      } else {
+        // Check every walked directory (including the agent root itself) via lstat (dev, ino).
+        for (const dir of verifyFirstOpenedDir ? openedDirs : openedDirs.slice(1)) {
+          if (!(await isAnchoredDirectoryStillThere(dir))) {
+            return { _tag: "refused", code: "changed" };
+          }
+        }
+        const afterFile = await NodeFS.promises
+          .lstat(finalLogicalPath, { bigint: true })
+          .catch(() => null);
+        if (
+          afterFile === null ||
+          !afterFile.isFile() ||
+          afterFile.isSymbolicLink() ||
+          afterFile.dev !== read.info.dev ||
+          afterFile.ino !== read.info.ino
+        ) {
           return { _tag: "refused", code: "changed" };
         }
       }
-      const afterFile = await NodeFS.promises
-        .lstat(finalLogicalPath, { bigint: true })
-        .catch(() => null);
-      if (
-        afterFile === null ||
-        !afterFile.isFile() ||
-        afterFile.isSymbolicLink() ||
-        afterFile.dev !== read.info.dev ||
-        afterFile.ino !== read.info.ino
-      ) {
-        return { _tag: "refused", code: "changed" };
-      }
-    }
 
-    return { _tag: "ok", bytes: read.bytes, realPath: realFinal };
+      kept = true;
+      return { _tag: "ok", taken: read, realPath: realFinal };
+    } finally {
+      if (!kept) await release(read);
+    }
   } finally {
     for (const dir of openedDirs.toReversed()) {
       await dir.handle.close().catch(() => {});
     }
   }
 };
+
+/** `readContainedFile`, with the agent sandbox switch read from the provided host environment. */
+export const readContained = Effect.fn("KinContainedFile.readContained")(function* (
+  rawFilePath: string,
+  options: Omit<ReadContainedFileOptions, "agentSandbox">,
+) {
+  const agentSandbox = agentFenceSwitchedOn(yield* HostProcess.Environment);
+  return yield* Effect.promise(() => readContainedFile(rawFilePath, { ...options, agentSandbox }));
+});

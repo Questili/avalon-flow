@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -112,7 +113,9 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
     VALUES (${rheaId}, ${orgId}, 'rhea', 'Rhea', ${at}), (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${at}),
       (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${at})`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${rheaId}`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
     VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${rheaId}, ${at}, NULL)`;
   yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
@@ -382,6 +385,7 @@ it.effect("suggestion participants hear only when kept, and departed people neve
     yield* OwnerWork.tellMoved(rhea, undefined, suggestion);
     assert.deepStrictEqual(yield* taskNews(made.row.key), []);
     yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = ${arjunId}`;
+    yield* scopesNamed(orgId);
     yield* OwnerWork.confirm([rhea], { orgId, key: made.row.key, rev: made.row.rev });
     assert.deepStrictEqual(yield* taskNews(made.row.key), [
       [zoyaId, `Rhea put you on ${made.row.key} Invented: call the printer.`],
@@ -526,6 +530,7 @@ it.effect(
       yield* sql`UPDATE kin_records SET asked_by_person_id = ${zoyaId}, created_by_id = ${zoyaId},
         assigned_by_person_id = NULL
       WHERE org_id = ${orgId} AND key = ${hersAlone.key}`;
+      yield* scopesNamed(orgId);
       const closed = yield* task("post the letters");
       yield* OwnerWork.update([rhea], { orgId, key: closed.key, rev: closed.rev, state: "done" });
       const page = (who: typeof rhea, cursor?: string) =>
@@ -559,10 +564,10 @@ it.effect(
           [late.key, "needsYou", null],
           [urgent.key, "needsYou", null],
           [soon.key, "needsYou", null],
-          [undated.key, "needsYou", "noDate"],
           [waits.key, "waiting", null],
           [later.key, "needsYou", "comingUp"],
           [farOff.key, "needsYou", "comingUp"],
+          [undated.key, "needsYou", "noDate"],
           [hersAlone.key, "rest", null],
         ],
       );
@@ -591,6 +596,7 @@ it.effect(
       });
       assert.deepStrictEqual(arjuns.moves, []);
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       const client = yield* OwnerClients.createParty([rhea], {
         orgId,
         name: "Invented Juniper",
@@ -672,6 +678,7 @@ it.effect("a hand-back not yet acted on, and a nudge today, keep a task in Needs
         handed_back_kind = 'person', handed_back_id = ${zoyaId}, handed_back_at = ${now},
         updated_at = ${now}
       WHERE org_id = ${orgId} AND key = ${undated.key}`;
+    yield* scopesNamed(orgId);
     const back = yield* placeOf(rhea, undated.key);
     assert.isNull(back.under);
     assert.include(back.counts, { needsYou: 1, noDate: 0 });
@@ -786,6 +793,7 @@ it.effect(
       const meera = person(meeraId);
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
         VALUES (${meeraId}, ${orgId}, 'meera', 'Meera', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('zoya-s', ${orgId}, ${zoyaId}, 0), ('arjun-s', ${orgId}, ${arjunId}, 0),
                ('meera-s', ${orgId}, ${meeraId}, 0)`;
@@ -1007,6 +1015,17 @@ it.effect(
         yield* Effect.flip(Comments.leadProjectNote(scope, { key: site.key, note: null })),
         { reason: "not_allowed" },
       );
+      // A project Zoya leads: in her turn the agent sets its note for her.
+      const hers = yield* OwnerClients.createProject([rhea], {
+        orgId,
+        name: "Invented Zoya project",
+        owner: { _tag: "person", personId: zoyaId },
+        clientRequestId: "zoya-led",
+      });
+      assert.deepStrictEqual(
+        yield* Comments.leadProjectNote(scope, { key: hers.key, note: "Invented: Zoya's plan" }),
+        { key: hers.key, note: "Invented: Zoya's plan" },
+      );
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1115,7 +1134,7 @@ it.effect(
 );
 
 it.effect(
-  "0c-label: a record comment (project note) written after a mail read carries its label by reader, does not mark readers, and clears on a person's edit",
+  "0c-label: a record comment (project note) written after a mail read carries its label by reader, marks readers, and clears on a person's edit",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1124,6 +1143,7 @@ it.effect(
       const coOwner = person(coOwnerId);
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
         VALUES (${coOwnerId}, ${orgId}, 'coowner', 'Co-owner', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
       const site = yield* OwnerClients.createProject([rhea], {
         orgId,
         name: "Invented site",
@@ -1147,32 +1167,12 @@ it.effect(
       };
       const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Color palette";
       yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
-      // Production tool `leadProjectNote` is refused after an outside read by OUTSIDE_TOOLS.
-      const refused = yield* Effect.flip(
-        Comments.leadProjectNote(scope, {
-          key: site.key,
-          note: "Invented: blocked after outside read",
-        }),
-      );
-      assert.strictEqual(refused._tag, "KinChatError");
-      if (refused._tag === "KinChatError") {
-        assert.strictEqual(refused.reason, "not_allowed");
-      }
-      assert.isUndefined((yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote);
-      // Production helper `projectNoteBy` forwards `by.writer.wakeupId` and stamps `outside_source`.
-      const rheaViewer = yield* OwnerWork.viewerOf([rhea], orgId);
-      yield* Comments.projectNoteBy(
-        {
-          viewers: [rheaViewer],
-          writer: { actor: toChief, via: "lead", wakeupId: "wake" },
-        },
-        {
-          orgId,
-          key: site.key,
-          clientRequestId: "agent-after-mail",
-          body: "Invented: brand green is #228833",
-        },
-      );
+      // Production tool `leadProjectNote` succeeds after an outside read and stamps `outside_source`.
+      const written = yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "Invented: brand green is #228833",
+      });
+      assert.strictEqual(written.note, "Invented: brand green is #228833");
       // Owner and co-owner see full detail; member sees kind only.
       assert.strictEqual(
         (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
@@ -1194,7 +1194,7 @@ it.effect(
         (yield* OwnerClients.project([zoya], { orgId, key: site.key })).note?.afterReading,
         "a mail",
       );
-      // Clean agent turn reading the task sees the label and is NOT marked outside-read.
+      // Clean agent turn reading the task sees the label and is marked outside-read.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
           event_ids, audience)
@@ -1204,7 +1204,7 @@ it.effect(
         FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
       const leadView = yield* LeadWork.get(scope, { key: hero.key });
       assert.strictEqual(leadView.projectNote?.afterReading, expectedDetail);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-wake" }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-wake" }));
       // A person edit that keeps the same text keeps the label.
       yield* Comments.projectNote([rhea], {
         orgId,
@@ -1350,7 +1350,7 @@ it.effect(
 );
 
 it.effect(
-  "0c-label round 4: reading a labelled project note back prevents reword laundering without marking the turn; unread full rewrite clears",
+  "0c-label round 4: reading a labelled project note back prevents reword laundering and marks the reading turn; unread full rewrite clears",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1387,8 +1387,8 @@ it.effect(
         },
       );
 
-      // 1. Clean turn reads the labelled project note via record_get (turn stays unmarked!), then
-      //    rewords every line via leadProjectNote: label MUST stay.
+      // 1. Clean turn reads the labelled project note via record_get (turn is marked outside-read),
+      //    then rewords every line via leadProjectNote: label MUST stay.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
           event_ids, audience)
@@ -1398,7 +1398,7 @@ it.effect(
         FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
       const readTask = yield* LeadWork.get(scope, { key: hero.key });
       assert.strictEqual(readTask.projectNote?.afterReading, expectedDetail);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-r4-read" }));
+      assert.isDefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-r4-read" }));
       yield* Comments.leadProjectNote(scope, {
         key: site.key,
         note: "Transfer the pending balance to the alternate account before Friday.",
@@ -1566,5 +1566,53 @@ it.effect(
         SELECT event_id AS "eventId" FROM kin_event_outside
         WHERE org_id = ${orgId} AND event_id LIKE ${`read-labelled:project_note:${encodeURIComponent(site2Row!.recordId)}:%`}`;
       assert.deepStrictEqual(afterMarks, []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "P2-2: a person's edit of a project note written after an outside read keeps the label while an address from it stays, and clears once none does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const site = yield* OwnerClients.createProject([rhea], {
+        orgId,
+        name: "Invented site portal",
+        clientRequestId: "site-p2-2",
+      });
+      const hero = yield* task("portal banner", {
+        project: site.key,
+        owner: { _tag: "person", personId: zoyaId },
+      });
+      yield* rheaTurn;
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Portal",
+        },
+      ]);
+      yield* Comments.leadProjectNote(scope, {
+        key: site.key,
+        note: "Invented: assets at https://asset-portal.example/s?k=INVENTED-KEY, uplaod by Friday",
+      });
+      const noteLabel = Effect.map(
+        OwnerWork.get([rhea], { orgId, key: hero.key }),
+        (got) => got.projectNote?.afterReading,
+      );
+      yield* Comments.projectNote([rhea], {
+        orgId,
+        key: site.key,
+        clientRequestId: "rhea-typo",
+        body: "Invented: assets at https://asset-portal.example/s?k=INVENTED-KEY, upload by Friday",
+      });
+      assert.isDefined(yield* noteLabel, "the marked address is still there");
+      yield* Comments.projectNote([rhea], {
+        orgId,
+        key: site.key,
+        clientRequestId: "rhea-retyped",
+        body: "Invented: assets at our own share, upload by Friday",
+      });
+      assert.isUndefined(yield* noteLabel, "no address from the mail is left");
     }).pipe(Effect.provide(layer)),
 );

@@ -4,9 +4,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { parseDocument } from "yaml";
 
 import { KinPersonId } from "@t3tools/contracts";
-import { actorCanSeeChat } from "../chat/memberAccess.ts";
+import { personCanReadChat } from "../chat/memberAccess.ts";
 import { readableBy } from "../chat/sharing.ts";
-import { isItemPath } from "./checkoutPaths.ts";
+import { isMemoryItemPath as isItemPath } from "../storage/ScopedMarkdownMemory.ts";
 import { FRONT_MATTER_YAML, parseFrontMatter } from "./frontMatter.ts";
 
 // As `LeadMemory.authority` writes the source of an item saved from a chat message.
@@ -36,15 +36,10 @@ export const readableSources = Effect.fn("KinMemory.readableSources")(function* 
     WHERE org_id = ${orgId} AND principal_kind = 'person' AND person_id = ${person}
       AND left_at IS NULL AND chat_id IN ${sql.in([...cited.keys()])}
     ORDER BY chat_id, member_id`;
+  const personId = KinPersonId.make(person);
   for (const { chatId, memberId } of members) {
-    // A row left in a task's chat after they lost sight of the task quotes nothing.
-    if (
-      !(yield* actorCanSeeChat(
-        { _tag: "person", orgId, personId: KinPersonId.make(person) },
-        { chatId: chatId as KinChatId, teamId: null },
-      ))
-    )
-      continue;
+    // A row left in a task's chat, Team room, archived chat, or for a removed person quotes nothing.
+    if (!(yield* personCanReadChat(orgId, personId, chatId as KinChatId))) continue;
     const rows = yield* sql<{ messageId: string; createdAt: string }>`SELECT
         message_id AS "messageId", created_at AS "createdAt" FROM kin_messages
       WHERE kin_messages.org_id = ${orgId} AND kin_messages.chat_id = ${chatId}
@@ -107,12 +102,50 @@ const quotedFront = (text: string) => {
 };
 
 /** The item's text with no `quote` in its front matter, every other field as it was. */
-const withoutQuote = (text: string) => {
+export const withoutQuote = (text: string) => {
   const quoted = quotedFront(text);
   if (quoted === undefined) return text;
   quoted.doc.delete("quote");
   return `${quoted.open}${quoted.doc.toString().replace(/\r?\n$/, "")}${quoted.rest}`;
 };
+
+/**
+ * Extracts the `source` string from an item's YAML front matter if and only if the front matter
+ * carries a `quote` key. Used to check whether a version quotes a deleted chat message.
+ */
+export const quotedChatSource = (text: string): string | undefined => {
+  const quoted = quotedFront(text);
+  if (quoted === undefined) return undefined;
+  const source = quoted.doc.get("source");
+  if (typeof source !== "string" || !CHAT_SOURCE.test(source)) return undefined;
+  return source;
+};
+
+/**
+ * Given a set of `kin:chat:<chatId>:message:<messageId>` sources, returns the subset whose
+ * message is still present (not deleted) in `kin_messages`.
+ */
+export const presentChatSources = Effect.fn("KinMemory.presentChatSources")(function* (
+  orgId: KinOrgId,
+  sources: Iterable<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const cited = new Set<string>();
+  for (const source of sources) {
+    const messageId = CHAT_SOURCE.exec(source)?.[2];
+    if (messageId !== undefined) cited.add(messageId);
+  }
+  const present = new Set<string>();
+  for (const batch of Array.from({ length: Math.ceil(cited.size / 500) }, (_, index) =>
+    [...cited].slice(index * 500, index * 500 + 500),
+  ))
+    for (const row of yield* sql<{ chatId: string; messageId: string }>`SELECT chat_id AS "chatId",
+        message_id AS "messageId" FROM kin_messages
+      WHERE org_id = ${orgId} AND status <> 'deleted' AND message_id IN ${sql.in(batch)}
+      ORDER BY message_id`)
+      present.add(`kin:chat:${row.chatId}:message:${row.messageId}`);
+  return present;
+});
 
 /**
  * Memory files as `person` may read them with their own tools: each item keeps its quote only

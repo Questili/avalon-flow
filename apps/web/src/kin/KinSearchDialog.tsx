@@ -1,4 +1,4 @@
-import { useKinViewerScope } from "./useKinOwnerLevel";
+import { useKinOwnerLevel, useKinPlaceReach, useKinViewerScope } from "./useKinOwnerLevel";
 import {
   KIN_SEARCH,
   kinSearchHint,
@@ -18,7 +18,7 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
-import { KinSearchHits } from "./KinDocsList";
+import { KinSearchHits } from "./KinSearchHits";
 import { KinWorkNotice } from "./KinWorkParts";
 import { useKinSearch } from "./useKinDocs";
 import type { KinWorkTarget } from "./useKinWork";
@@ -34,7 +34,11 @@ export function KinSearchDialog(
   const { state, search } = useKinSearch(props, null);
   const scope = useKinViewerScope(props.environmentId);
   const shell = useKinShell(props.environmentId);
-  const placeholder = kinSearchPlaceholder(shell);
+  // The host finds no money for a teammate without it, so neither the box nor its hint names it.
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const reach = useKinPlaceReach(props.environmentId);
+  const seesMoney = ownerLevel || reach?.money === true;
+  const placeholder = kinSearchPlaceholder(shell, seesMoney);
   const closedId = useId();
   const resultsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -94,7 +98,7 @@ export function KinSearchDialog(
               <Label htmlFor={closedId}>{KIN_SEARCH.includeClosed}</Label>
             </div>
             {state.text.trim() === "" ? (
-              <KinWorkNotice {...kinSearchHint(scope, shell)} />
+              <KinWorkNotice {...kinSearchHint(scope, shell, seesMoney)} />
             ) : (
               <div ref={resultsRef} className="contents">
                 <KinSearchHits

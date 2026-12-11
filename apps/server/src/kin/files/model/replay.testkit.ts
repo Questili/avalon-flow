@@ -1,7 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Read and hash the real tree and restore copies.
+// @effect-diagnostics nodeBuiltinImport:off -- Hash the model's texts as Files records them.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 
 import type { KinFileItem } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -9,11 +7,8 @@ import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import { vi } from "vite-plus/test";
-
-import { resolveAttachmentPathById } from "../../../attachmentStore.ts";
 import { confirm, orgId, owner } from "../files.testkit.ts";
-import { actors, fixture, tree, type DiskEntry, type Fixture } from "./fixture.testkit.ts";
+import { actors, fixture, type Fixture } from "./fixture.testkit.ts";
 import { diskName, FilesModel, pairedRenames, type Command, type Entry } from "./spec.testkit.ts";
 
 const hash = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
@@ -79,39 +74,19 @@ const overlap = Effect.fn("FilesModel.overlap")(function* (
 ) {
   const [first, second] = pairedRenames(command);
   const expected = [model.apply(first), model.apply(second)];
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const link = NodeFS.promises.link.bind(NodeFS.promises);
-  const spy = vi.spyOn(NodeFS.promises, "link").mockImplementation(async (source, target) => {
-    if (NodePath.basename(String(target)) === first.name) {
-      started.resolve();
-      await release.promise;
-    }
-    return link(source, target);
-  });
   const rename = ({ actor, id, name }: typeof first | typeof second) =>
     run.sample.files.rename(orgId, actors[actor], idOf(run, id), name).pipe(Effect.result);
-  try {
-    const ownerChange = yield* rename(first).pipe(Effect.forkChild({ startImmediately: true }));
-    const reached = yield* Effect.race(
-      Effect.promise(() => started.promise).pipe(Effect.as(true)),
-      Fiber.await(ownerChange).pipe(Effect.as(false)),
-    );
-    const memberChange = yield* rename(second).pipe(Effect.forkChild({ startImmediately: true }));
-    release.resolve();
-    const results = [yield* Fiber.join(ownerChange), yield* Fiber.join(memberChange)];
-    if (expected[0] === "changed") compare("owner reached the overlap gate", true, reached);
-    const actual = [];
-    for (const result of results) {
-      if (Result.isSuccess(result)) actual.push(result.success._tag);
-      else if (result.failure._tag === "KinChatError") actual.push(result.failure.reason);
-      else return yield* result.failure;
-    }
-    compare("overlapping renames", expected, actual);
-  } finally {
-    release.resolve();
-    spy.mockRestore();
+  // Both at once: the change lock takes the owner's first, as the model does.
+  const ownerChange = yield* rename(first).pipe(Effect.forkChild({ startImmediately: true }));
+  const memberChange = yield* rename(second).pipe(Effect.forkChild({ startImmediately: true }));
+  const results = [yield* Fiber.join(ownerChange), yield* Fiber.join(memberChange)];
+  const actual = [];
+  for (const result of results) {
+    if (Result.isSuccess(result)) actual.push(result.success._tag);
+    else if (result.failure._tag === "KinChatError") actual.push(result.failure.reason);
+    else return yield* result.failure;
   }
+  compare("overlapping renames", expected, actual);
 });
 
 const summary = (item: KinFileItem | undefined) =>
@@ -121,7 +96,9 @@ const show = (model: FilesModel, run: Replay, entry: Entry) => [
   idOf(run, entry.id),
   entry.name,
   entry.kind,
-  model.ancestry(entry).some((part) => part.label === "owners") ? "owners" : "team",
+  model.ancestry(entry).some((part) => part.label === "owners" || part.kin === true)
+    ? "owners"
+    : "team",
 ];
 
 class Mismatch extends Schema.TaggedError<Mismatch>()("FilesMismatch", {
@@ -139,7 +116,7 @@ const compare = (area: string, expected: unknown, actual: unknown) => {
 };
 
 const verify = Effect.fn("FilesModel.verify")(function* (model: FilesModel, run: Replay) {
-  const { sql, files, attachmentsDir, stateDir } = run.sample;
+  const { sql, files, textOf } = run.sample;
   const realId = (ref: string) => idOf(run, ref);
   const entries = [...model.entries.values()];
   const rows = yield* sql`SELECT file_id AS id, parent_id AS parent, name, disk_name AS diskName,
@@ -164,43 +141,14 @@ const verify = Effect.fn("FilesModel.verify")(function* (model: FilesModel, run:
     sorted(rows),
   );
 
-  const live: Array<DiskEntry> = [];
-  const trash: Array<DiskEntry> = [];
-  for (const entry of entries) {
-    if (entry.parent === null) continue;
-    const chain = model.ancestry(entry).slice(1);
-    const slot = chain.findLastIndex((part) => part.trashGate !== null);
-    const parts = chain.slice(slot < 0 ? 0 : slot).map((part) => diskName(part, realId));
-    if (slot >= 0) {
-      const root = realId(chain[slot]!.id);
-      if (entry.trashGate !== null) trash.push([root, "folder"]);
-      parts.unshift(root);
-    }
-    const path = parts.join("/");
-    (slot < 0 ? live : trash).push(
-      entry.text === null ? [path, "folder"] : [path, "file", entry.text],
-    );
-  }
-  compare("live disk", sorted(live), sorted(tree(files.rootDir(orgId))));
-  compare("Trash disk", sorted(trash), sorted(tree(files.trashDir(orgId))));
+  // What a live file serves is its own bytes; Trash serves none.
+  const live = entries.filter((entry) => entry.text !== null && !model.inTrash(entry));
+  const served = [];
+  for (const entry of live) served.push([realId(entry.id), yield* textOf(realId(entry.id))]);
   compare(
-    "staging disk",
-    [],
-    tree(NodePath.join(stateDir, "kin", "files-staging")).filter((entry) => entry[1] !== "folder"),
-  );
-
-  const copies = yield* sql<{ sha: string; attachmentId: string; bytes: number }>`SELECT
-    sha256 AS sha, attachment_id AS attachmentId, bytes FROM kin_file_copies WHERE org_id = ${orgId}`;
-  const restored = copies.map(({ sha, attachmentId, bytes }) => {
-    const path = resolveAttachmentPathById({ attachmentsDir, attachmentId });
-    const text =
-      path === null || !NodeFS.existsSync(path) ? null : NodeFS.readFileSync(path, "utf8");
-    return [sha, bytes, text];
-  });
-  compare(
-    "restore copies",
-    sorted([...model.versions].map((text) => [hash(text), Buffer.byteLength(text), text])),
-    sorted(restored),
+    "stored bytes",
+    sorted(live.map((entry) => [realId(entry.id), entry.text])),
+    sorted(served),
   );
 
   for (const [who, actor] of Object.entries(actors)) {

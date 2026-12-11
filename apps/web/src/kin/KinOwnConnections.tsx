@@ -216,7 +216,7 @@ function ReplaceKey(props: {
       description={KIN_CONNECTIONS_COPY.replaceKeyDetail}
       submitLabel={m(COPY.replaceKey)}
       busy={busy}
-      notReady={key === "" ? KIN_MAIL_COPY.keyNeeded : key.length > 4096 ? "" : null}
+      notReady={key === "" ? KIN_MAIL_COPY.keyNeeded : null}
       problem={problem}
       typed={key !== ""}
       onSubmit={() => {
@@ -235,7 +235,6 @@ function ReplaceKey(props: {
             id={ids.control}
             type="password"
             value={value}
-            maxLength={4096}
             placeholder={KIN_CONNECTIONS_COPY.keyPlaceholder}
             autoComplete="off"
             spellCheck={false}

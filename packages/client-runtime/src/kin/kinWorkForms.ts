@@ -98,6 +98,8 @@ export const KIN_WORK_FORM_COPY = {
     /** New client: everything past the name, type and main contact, behind one row. */
     moreDetails: "More details",
     moreDetailsSummary: "Came from, tags, terms, address, tax",
+    /** A teammate's fold: the owner level's terms, address and tax aren't in it. */
+    moreDetailsTeammate: "Came from, tags and notes",
     contactHint: "Optional. You can add more people on its page later.",
     contactNameMissing: "Add the person's name, or leave the contact empty.",
   },
@@ -151,6 +153,20 @@ export const KIN_WORK_FORM_COPY = {
 // What the owner types
 
 export type KinClientDraftKind = "prospect" | "client" | "vendor";
+
+/**
+ * The kinds a client form offers: no Prospect where the reader has none (`useKinProspectsShown`),
+ * unless this one is a prospect; a single kind left is no choice.
+ */
+export function kinClientKindsShown(
+  kinds: ReadonlyArray<KinClientDraftKind>,
+  prospects: boolean,
+  current: KinClientDraftKind,
+): ReadonlyArray<KinClientDraftKind> {
+  const shown =
+    prospects || current === "prospect" ? kinds : kinds.filter((one) => one !== "prospect");
+  return shown.length > 1 ? shown : [];
+}
 
 export interface KinClientDraft {
   readonly name: string;

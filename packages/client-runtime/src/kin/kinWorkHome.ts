@@ -27,7 +27,7 @@ import {
 import { kinCount } from "./kinCount.ts";
 
 /** The places of Work, each a tab of the Kin home: its list first, then a record. */
-export type KinWorkPlace = "tasks" | "money" | "clients" | "docs";
+export type KinWorkPlace = "tasks" | "money" | "clients" | "files";
 
 export const KIN_WORK_HOME = {
   seeAll: (count: number) => `See all ${count}`,
@@ -35,18 +35,18 @@ export const KIN_WORK_HOME = {
   onMeBelow: (count: number) =>
     count === 1 ? "1 is on your list below" : `${count} are on your list below`,
   seeFewer: "Show fewer",
-  search: "Search Work",
+  search: "Search your work",
   add: "Add",
   addReceipt: "Receipt",
   addExpense: "Expense",
   elsewhere: "Clients, projects and docs",
   /** The same, while the company has Clients off. */
-  elsewhereDocs: "Docs",
+  elsewhereDocs: "Files",
   places: {
     tasks: "Tasks",
     money: "Money",
     clients: "Clients",
-    docs: "Docs",
+    files: "Files",
   } satisfies Record<KinWorkPlace, string>,
   filter: "Filter",
   show: "Show",
@@ -150,17 +150,21 @@ export function kinDismissAllProblem(
 /** Rows the pane shows before "See all", so the first tasks stay on the first screen. */
 export const KIN_NEEDS_YOU_SHOWN = 4;
 
-/** A `show` in a Work link: the place it opens, Tasks for a link from before places. */
+/**
+ * A `show` in a Work link: the place it opens, Tasks for a link from before places. Docs became
+ * Files; `lists` asks for the Lists page, which has no place of its own.
+ */
 export function kinWorkPlaceParam(show: string | undefined): {
   readonly place: KinWorkPlace;
   readonly projects: boolean;
+  readonly lists: boolean;
 } {
-  if (show === "projects") return { place: "clients", projects: true };
-  // A list is a structured doc, so Lists became part of Docs.
-  if (show === "lists") return { place: "docs", projects: false };
-  return show === "money" || show === "clients" || show === "docs"
-    ? { place: show, projects: false }
-    : { place: "tasks", projects: false };
+  if (show === "projects") return { place: "clients", projects: true, lists: false };
+  if (show === "lists") return { place: "tasks", projects: false, lists: true };
+  if (show === "docs" || show === "files") return { place: "files", projects: false, lists: false };
+  return show === "money" || show === "clients"
+    ? { place: show, projects: false, lists: false }
+    : { place: "tasks", projects: false, lists: false };
 }
 
 export function kinMoneyLine(
@@ -182,23 +186,7 @@ export const kinClientsLine = (clients: number, projects: number): string =>
     ? "No clients yet"
     : `${kinCount(clients, "client")}, ${kinCount(projects, "project")}`;
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
-
-/** Where "changed this week" starts, moved on the hour so the count is read again hourly, not each minute. */
-export const kinDocsWeekStart = (nowMs: number): string =>
-  // @effect-diagnostics-next-line globalDate:off
-  new Date(Math.floor((nowMs - WEEK_MS) / HOUR_MS) * HOUR_MS).toISOString();
-
-/** `total` counts every doc; `changed`, those changed since `kinDocsWeekStart`. */
-export function kinDocsLine(total: number, changed: number): string {
-  if (total === 0) return "No docs yet";
-  return changed === 0
-    ? kinCount(total, "doc")
-    : `${kinCount(total, "doc")}, ${changed} changed this week`;
-}
-
-/** The lists Docs shows beside the docs: the ones people made that Money doesn't already show. */
+/** The lists the Lists page shows: the ones people made that Money doesn't already show. */
 export const kinPlaceLists = (lists: ReadonlyArray<KinListDefinition>) => {
   const subscriptions = kinSubscriptionsList(lists);
   return lists.filter((def) => !kinInMoney(def) && def !== subscriptions);
@@ -357,7 +345,7 @@ export function kinWorkAskDraft(place: KinWorkPlace | null, narrowed?: string | 
     tasks: "our tasks",
     money: "our money",
     clients: "our clients",
-    docs: "our docs and lists",
+    files: "our files and docs",
   }[place];
   return narrowed == null || narrowed === ""
     ? `About ${about}: `

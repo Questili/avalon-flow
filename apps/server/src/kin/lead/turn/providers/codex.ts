@@ -16,6 +16,7 @@ import {
   type KinShell,
 } from "../session.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
+import { KinUnfencedLaunch } from "../../../fence/scope.ts";
 import type { KinProvider } from "./provider.ts";
 
 const DRIVER = "codex";
@@ -323,10 +324,9 @@ type Answers = {
 };
 
 /**
- * Kin answers Codex's asks on a Kin thread itself, never showing them to anyone: the Claude hook's
- * decision (`fullSessionRefusal`) for the asking thread's turn as it is at that call, never "for
- * the session". Codex's decline carries no reason, so the refusal's words reach the model as a
- * steer into the turn that asked.
+ * Kin decides Codex's asks on its threads itself, for the asking turn as it is now. A v2 decline
+ * carries no text, so the reason goes as one steer into the asking turn; a failed steer is only
+ * logged, since a timed-out one may have arrived and no other turn may read a stale reason.
  */
 const kinApprovals = (
   client: Client,
@@ -356,18 +356,25 @@ const kinApprovals = (
     command?: string | null,
   ) =>
     admit(asked.threadId, attempted, command).pipe(
-      Effect.tap((why) =>
-        why === undefined
-          ? Effect.void
-          : client
-              .request("turn/steer", {
-                threadId: asked.threadId,
-                expectedTurnId: asked.turnId,
-                input: [{ type: "text", text: why }],
-              })
-              .pipe(Effect.ignore),
-      ),
+      Effect.tap((why) => (why === undefined ? Effect.void : told(asked, why))),
     );
+  const told = (asked: { readonly threadId: string; readonly turnId: string }, why: string) =>
+    client
+      .request("turn/steer", {
+        threadId: asked.threadId,
+        expectedTurnId: asked.turnId,
+        input: [{ type: "text", text: why }],
+      })
+      .pipe(
+        Effect.asVoid,
+        Effect.catch((error) =>
+          Effect.logWarning("Kin could not tell a Codex agent why its call was refused.", {
+            threadId: asked.threadId,
+            turnId: asked.turnId,
+            error: error._tag,
+          }),
+        ),
+      );
   const legacy = (
     asked: { readonly conversationId: string },
     attempted: string,
@@ -506,6 +513,18 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                 ),
               );
             if (plan === undefined) return null;
+            // One app-server serves every thread, so no thread's work can start inside its fence.
+            if (plan.fence !== undefined) {
+              const cause = new KinUnfencedLaunch({
+                reason: "Codex runs every thread in one shared process the fence can't hold.",
+              });
+              yield* plan.recordRefusal?.(method, cause.message) ?? Effect.void;
+              return yield* new CodexErrors.CodexAppServerRequestError({
+                code: -32603,
+                errorMessage: cause.message,
+                cause,
+              });
+            }
             if (plan.seat !== "dream") {
               starting.set(thread, plan);
               // A fork's `threadId` is the thread it copies; its own id comes in the answer.

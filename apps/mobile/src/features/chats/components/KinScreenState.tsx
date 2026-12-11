@@ -5,10 +5,12 @@ import {
   KIN_ONLY_NO_HOST,
   KIN_ONLY_UNAUTHORIZED,
   KIN_ONLY_UNREACHABLE,
+  KIN_SIGNED_OUT,
   KIN_TEAMMATE_NO_HOST,
   KIN_TEAMMATE_UNREACHABLE,
 } from "../kinOnlyCopy";
 import { useAtomValue } from "@effect/atom-react";
+import { useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useState, type ReactNode } from "react";
@@ -25,7 +27,11 @@ import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { KinScrollView } from "./KinScrollView";
 import { environmentPresentations } from "../../../state/presentation";
-import { KIN_USE_THIS_HOST, kinStandInLine } from "@t3tools/client-runtime/kin/kinHost";
+import {
+  KIN_USE_THIS_HOST,
+  kinHostSignedOut,
+  kinStandInLine,
+} from "@t3tools/client-runtime/kin/kinHost";
 import { kinAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinOwnerLevel, type KinPersonAccess } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -44,7 +50,7 @@ import {
   type KinReconnectStatus,
   type KinStaleNotice,
 } from "@t3tools/client-runtime/kin/kinScreenState";
-import { useKinAppShell } from "../state/kinChatOnly";
+import { useKinAppShell, useKinSignedOut } from "../state/kinChatOnly";
 import { useKinHost, useKinHostChooser } from "../state/useKinHost";
 import { kinCachedOrgsAtom } from "../state/kinClient";
 import { AsyncResult } from "effect/reactivity";
@@ -99,7 +105,23 @@ export function KinScreenState(props: {
   const navigation = useNavigation();
   // A teammate has no computer to pair or environments to open, so each dead end says what they can do.
   const teammate = useKinAppShell() === "chatOnly";
+  const host = useKinHost();
+  const signedOut = useKinSignedOut();
+  const m = useMessages();
   const { state } = props;
+  // A teammate's ended access says so on Home; an owner's phone says it here, where it would
+  // otherwise read as offline and offer a Reconnect that can't help.
+  if (!teammate && kinHostSignedOut(host, signedOut)) {
+    return (
+      <EmptyState
+        variant="plain"
+        title={m(KIN_SIGNED_OUT.title)}
+        detail={m(KIN_SIGNED_OUT.detail)}
+        actionLabel={m(KIN_SIGNED_OUT.action)}
+        onAction={() => navigation.navigate("SettingsEnvironmentNew")}
+      />
+    );
+  }
   switch (state._tag) {
     case "loading":
       if (props.loading !== undefined) return props.loading;
@@ -132,9 +154,9 @@ export function KinScreenState(props: {
       return teammate ? (
         <EmptyState
           variant="plain"
-          title={ACCESS_ENDED.title}
-          detail={ACCESS_ENDED.detail}
-          actionLabel={ACCESS_ENDED.action}
+          title={m(ACCESS_ENDED.title)}
+          detail={m(ACCESS_ENDED.detail)}
+          actionLabel={m(ACCESS_ENDED.action)}
           onAction={() => navigation.navigate("KinJoin")}
         />
       ) : (

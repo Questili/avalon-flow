@@ -422,17 +422,28 @@ describe("hostile statement files", () => {
       });
       if (slow._tag !== "unreadable") return assert.fail(slow._tag);
       assert.include(slow.reason, "too complex to read safely");
-      const big = yield* readIsolated(ledgerCsv(20_000), "INR", undefined, {
-        ...READER_LIMITS,
-        heapMb: 32,
-      });
-      if (big._tag !== "unreadable") return assert.fail(big._tag);
-      assert.strictEqual(big.reason, TOO_LARGE);
       const damaged = new Uint8Array(Buffer.from("%PDF-1.7\n1 0 obj\n<< /Type /Catalog"));
       assert.deepStrictEqual(yield* readIsolated(damaged, "INR"), {
         _tag: "unreadable",
         reason: "The PDF couldn't be opened; it may be damaged.",
       });
+    }),
+  );
+
+  it.live("stops a reader past its memory with the too-large reason", () =>
+    Effect.gen(function* () {
+      // The file decodes to one 24 MB string, larger than the whole 16 MB heap, so no amount of
+      // collecting garbage can fit it. A heap that grows past its limit row by row instead can
+      // collect garbage until the clock stops it on a busy CI runner.
+      const narration = "x".repeat(24 * 1024 * 1024);
+      const big = yield* readIsolated(
+        text(`Date,Narration,Debit,Credit,Balance\n01/04/2025,"${narration}",10.00,,100.00\n`),
+        "INR",
+        undefined,
+        { ...READER_LIMITS, heapMb: 16 },
+      );
+      if (big._tag !== "unreadable") return assert.fail(big._tag);
+      assert.strictEqual(big.reason, TOO_LARGE);
     }),
   );
 

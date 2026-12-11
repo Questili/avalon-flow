@@ -2,7 +2,7 @@ import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { parseDocument } from "yaml";
 
-import { isItemPath } from "../memory/checkoutPaths.ts";
+import { isMemoryItemPath as isItemPath } from "../storage/ScopedMarkdownMemory.ts";
 import { FRONT_MATTER_YAML, parseFrontMatter } from "../memory/frontMatter.ts";
 import {
   contentOf,
@@ -65,6 +65,46 @@ export const withRecordedAt = (text: string, at: string) => {
     (_, indent: string) => `${indent}recorded_at: ${at}`,
   );
   return valuesOf(dated) === want ? `${open}${dated}${rest}` : undefined;
+};
+
+/**
+ * Rewrites attribution fields (`trust`, `said_by`) and optionally removes an unverified `quote`
+ * without disturbing the body, returning undefined if the front matter cannot be cleanly rendered.
+ */
+export const withAttribution = (
+  text: string,
+  change: {
+    readonly trust?: string;
+    readonly saidBy?: string;
+    readonly dropQuote?: boolean;
+  },
+) => {
+  const parts = ITEM_PARTS.exec(text);
+  if (parts === null) return undefined;
+  const [, open = "", front = "", rest = ""] = parts;
+  const doc = parseDocument(front, FRONT_MATTER_YAML);
+  if (doc.errors.length > 0 || valuesOf(front) === undefined) return undefined;
+  const expected: Record<string, unknown> = { ...(doc.toJS() as Record<string, unknown>) };
+  if (change.trust !== undefined) {
+    doc.set("trust", doc.createNode(change.trust));
+    expected.trust = change.trust;
+  }
+  if (change.saidBy !== undefined) {
+    doc.set("said_by", doc.createNode(change.saidBy));
+    expected.said_by = change.saidBy;
+  }
+  if (change.dropQuote === true) {
+    doc.delete("quote");
+    delete expected.quote;
+  }
+  try {
+    const rendered = doc.toString().replace(/\r?\n$/, "");
+    return valuesOf(rendered) === JSON.stringify(expected)
+      ? `${open}${rendered}${rest}`
+      : undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 /**

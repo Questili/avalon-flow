@@ -1,4 +1,3 @@
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
   KinAgentId,
   KinChatError,
@@ -416,7 +415,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     const [row] = yield* sql<{ outcome: string; at: number }>`
       SELECT outcome, at FROM kin_github_handled
       WHERE org_id = ${orgId} AND trigger_key = ${key}`;
-    if (row === undefined || reclaimable(row, now, yield* agentWorkLimits)) return undefined;
+    if (row === undefined || reclaimable(row, now)) return undefined;
     if (row.outcome === "capped") return PULL_REFUSAL.capped;
     // The watch's first look at a PR holds its head under the PR's own first-review key.
     const keys =
@@ -546,7 +545,6 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       ownerLogin: account.login,
       agentId,
       now,
-      woken: 0,
       happenedAt: now,
       diff,
       askedBy: asker.personId,

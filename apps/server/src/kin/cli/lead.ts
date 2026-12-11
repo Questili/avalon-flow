@@ -31,6 +31,7 @@ import { characterCommand } from "./characterCommand.ts";
 import { importCommand } from "./importCommand.ts";
 import { statementCommand } from "./statementCommand.ts";
 import { blocksCommand } from "./blocksCommand.ts";
+import { chatsCommand } from "./chatsCommand.ts";
 import { pulseCommand } from "./pulseCommand.ts";
 
 export class KinLeadCliError extends Schema.TaggedError<KinLeadCliError>()("KinLeadCliError", {
@@ -51,7 +52,7 @@ const modelFlag = Flag.String("model").pipe(
   // Older host notes say --strong.
   Flag.withAlias("strong"),
   Flag.withDescription(
-    "The agent's model as <provider instance id>:<model>, on a Claude instance, for example `claudeAgent:claude-sonnet-4-6`. Omit it to use the company default, else the org's first agent's model.",
+    "The agent's model as <provider instance id>:<model>, for example `claudeAgent:claude-sonnet-4-6`: a Claude instance, or another provider once Agents on other providers is on in Settings. Omit it to use the company default, else the org's first agent's model.",
   ),
   Flag.optional,
 );
@@ -323,5 +324,6 @@ export const kinCommand = Command.make("kin").pipe(
     pulseCommand,
     blocksCommand,
     statementCommand,
+    chatsCommand,
   ]),
 );

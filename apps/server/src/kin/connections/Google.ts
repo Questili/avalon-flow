@@ -1,16 +1,21 @@
+// @effect-diagnostics nodeBuiltinImport:off -- a MIME boundary for the upload route.
+import * as NodeCrypto from "node:crypto";
+
 import { capText } from "../text.ts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import {
   ACTIVITY_EVENTS,
   ACTIVITY_MAIL,
-  AGENDA_LIMIT,
+  AGENDA_PAGE,
   SERIES_INSTANCE_MAX_PAGES,
   addressesIn,
   isPlainAddress,
+  isPrimaryAccount,
   type MailAgendaEvent,
   type MailArrival,
   type MailCalendarEvent,
@@ -18,6 +23,7 @@ import {
   type MailEvent,
   type MailMessage,
   type MailVendor,
+  type OutgoingMail,
 } from "./MailProvider.ts";
 import { billingHint, isBillFile, normalizeAddress } from "./MailSignals.ts";
 import { attachmentPart, htmlToText, messageBody } from "./MailText.ts";
@@ -34,9 +40,8 @@ import {
   mailDate,
   mailFileType,
   mailProvider,
-  unreached,
+  vendorRequest,
   safeMailFileName,
-  vendorAnswer,
 } from "./MailTools.ts";
 import type { AuthServer } from "./OAuth.ts";
 import { iso } from "../dayText.ts";
@@ -82,6 +87,7 @@ const GOOGLE_AUTH_EXTRA = {
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const CALENDAR = "https://www.googleapis.com/calendar/v3/calendars";
+const CALENDAR_LIST = "https://www.googleapis.com/calendar/v3/users/me/calendarList";
 
 const GOOGLE = {
   name: "Google",
@@ -129,8 +135,7 @@ const api = Effect.fn("KinGoogle.api")(function* (
       ) as Record<string, string | ReadonlyArray<string>>,
     ),
   );
-  const response = yield* http.execute(request).pipe(Effect.mapError(() => unreached(GOOGLE)));
-  return yield* vendorAnswer(GOOGLE, response, limit);
+  return yield* vendorRequest(GOOGLE, http, request, token, limit);
 });
 
 const headerValues = (message: unknown, name: string) =>
@@ -514,25 +519,31 @@ const googleSendAs = Effect.fn("KinGoogle.sendAs")(function* (
   return addresses.toSorted((a, b) => Number(b.isDefault) - Number(a.isDefault)).slice(0, 20);
 });
 
+/** A page of the sent-mail look; it reads on page by page until past the send. */
+const SENT_PAGE = 25;
+
 const sentSince = Effect.fn("KinGoogle.sentSince")(function* (
   http: HttpClient.HttpClient,
   token: string,
   since: number,
-  max: number,
+  pageToken: string | null,
 ) {
   const context = { http, token };
   const page = yield* api(context, `${GMAIL}/messages`, {
     labelIds: "SENT",
     // Include the boundary second even if Gmail treats `after` as strict.
     q: `after:${Math.ceil(since / 1000) - 1}`,
-    maxResults: String(max),
+    maxResults: String(SENT_PAGE),
+    pageToken: pageToken ?? undefined,
   });
   const messages = field(page, "messages");
-  if (messages === undefined && field(page, "resultSizeEstimate") === 0) return [];
+  const next = text(field(page, "nextPageToken")) ?? null;
+  if (messages === undefined && field(page, "resultSizeEstimate") === 0)
+    return { messages: [], next: null };
   if (!Array.isArray(messages))
     return yield* failure("protocol", "Gmail sent mail could not be listed.");
-  return yield* Effect.forEach(
-    messages.slice(0, max),
+  const headers = yield* Effect.forEach(
+    messages,
     Effect.fnUntraced(function* (entry: unknown) {
       const id = text(field(entry, "id"));
       if (id === undefined)
@@ -549,31 +560,67 @@ const sentSince = Effect.fn("KinGoogle.sentSince")(function* (
         sentAt,
         to: headerValues(message, "To").flatMap(addressesIn),
         cc: headerValues(message, "Cc").flatMap(addressesIn),
-        subject: (header(message, "Subject") ?? "").replace(
-          /=\?utf-8\?b\?([A-Za-z0-9+/]+={0,2})\?=/gi,
-          (_, encoded: string) => Buffer.from(encoded, "base64").toString("utf8"),
-        ),
+        // Encoded words side by side are one text (RFC 2047 6.2): the space between them goes.
+        subject: (header(message, "Subject") ?? "")
+          .replace(/\?=\s+=\?/g, "?==?")
+          .replace(/=\?utf-8\?b\?([A-Za-z0-9+/]+={0,2})\?=/gi, (_, encoded: string) =>
+            Buffer.from(encoded, "base64").toString("utf8"),
+          ),
       };
     }),
     { concurrency: 5 },
   );
+  return { messages: headers, next };
 });
+
+/**
+ * Gmail's upload route for a send: the message as it is, not base64url in JSON, up to 35 MB
+ * (`maxSize` 36700160 of messages.send in the discovery document;
+ * developers.google.com/workspace/gmail/api/guides/uploads, multipart).
+ */
+const GMAIL_UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send";
+const UPLOAD_MAX = 36_700_160;
+const uploadBoundary = () => `kin_upload_${NodeCrypto.randomBytes(12).toString("hex")}`;
+/** The multipart around the message: its thread as JSON first, then the message itself. */
+const uploadFrame = (boundary: string, threadId: string | null) => ({
+  head: `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(threadId === null ? {} : { threadId })}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`,
+  tail: `\r\n--${boundary}--\r\n`,
+});
+const framed = (threadId: string | null) => {
+  const frame = uploadFrame(uploadBoundary(), threadId);
+  return Buffer.byteLength(frame.head) + Buffer.byteLength(frame.tail);
+};
 
 const sendMessage = Effect.fn("KinGoogle.sendMessage")(function* (
   http: HttpClient.HttpClient,
   token: string,
-  message: { readonly raw: string; readonly threadId: string | null },
+  message: OutgoingMail,
 ) {
-  const raw = Buffer.from(message.raw).toString("base64url");
-  const sent = yield* api(
-    { http, token },
-    `${GMAIL}/messages/send`,
-    {},
-    {
-      method: "POST",
-      json: message.threadId === null ? { raw } : { raw, threadId: message.threadId },
-    },
+  const boundary = uploadBoundary();
+  const frame = uploadFrame(boundary, message.threadId);
+  const head = Buffer.from(frame.head);
+  const tail = Buffer.from(frame.tail);
+  // The message goes as it is built, a piece at a time, so a large one is never held whole.
+  const body = Stream.suspend(() =>
+    Stream.fromIterable(
+      (function* () {
+        yield head;
+        yield* message.chunks();
+        yield tail;
+      })(),
+      { chunkSize: 1 },
+    ),
   );
+  const request = HttpClientRequest.post(GMAIL_UPLOAD).pipe(
+    HttpClientRequest.setUrlParams({ uploadType: "multipart" }),
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.bearerToken(token),
+    HttpClientRequest.bodyStream(body, {
+      contentType: `multipart/related; boundary=${boundary}`,
+      contentLength: head.byteLength + message.size.mime + tail.byteLength,
+    }),
+  );
+  const sent = yield* vendorRequest(GOOGLE, http, request, token);
   return {
     messageId: text(field(sent, "id")) ?? null,
     threadId: text(field(sent, "threadId")) ?? message.threadId,
@@ -661,6 +708,12 @@ const google: MailVendor = {
   preset: "google",
   name: GOOGLE.name,
   mailService: "Gmail",
+  sendsThroughDrafts: false,
+  // Gmail takes up to 25 MB of files (support.google.com/mail/answer/6584), in a send of up to
+  // 35 MB through its upload route.
+  attachmentBytes: 25 * 1024 * 1024,
+  messageBytes: UPLOAD_MAX,
+  postedBytes: ({ mime, threadId }) => ({ bytes: mime + framed(threadId), files: true }),
   calendarService: "Google Calendar",
   refused: GOOGLE.refused,
   words: {
@@ -702,25 +755,23 @@ const google: MailVendor = {
       ),
     ),
   agenda: (context, { from, to }) =>
-    agendaPages(
-      (next) =>
-        api(context, calendarOf(undefined), {
-          timeMin: from,
-          timeMax: to,
-          singleEvents: "true",
-          showDeleted: "false",
-          orderBy: "startTime",
-          maxResults: String(AGENDA_LIMIT + 1),
-          pageToken: next ?? undefined,
-          fields:
-            "nextPageToken,items(id,summary,start(date,dateTime,timeZone),end(date,dateTime),htmlLink,recurringEventId,status)",
-        }).pipe(
-          Effect.map((page) => ({
-            events: list(field(page, "items")).flatMap(agendaEvent),
-            next: text(field(page, "nextPageToken")) ?? null,
-          })),
-        ),
-      "start",
+    agendaPages((next) =>
+      api(context, calendarOf(undefined), {
+        timeMin: from,
+        timeMax: to,
+        singleEvents: "true",
+        showDeleted: "false",
+        orderBy: "startTime",
+        maxResults: String(AGENDA_PAGE),
+        pageToken: next ?? undefined,
+        fields:
+          "nextPageToken,items(id,summary,start(date,dateTime,timeZone),end(date,dateTime),htmlLink,recurringEventId,status)",
+      }).pipe(
+        Effect.map((page) => ({
+          events: list(field(page, "items")).flatMap(agendaEvent),
+          next: text(field(page, "nextPageToken")) ?? null,
+        })),
+      ),
     ),
   events: (context, query) =>
     api(context, calendarOf(query.calendarId), {
@@ -764,6 +815,33 @@ const google: MailVendor = {
     api(context, `${CALENDAR}/${encodeURIComponent(calendarId)}`).pipe(
       Effect.map((calendar) => text(field(calendar, "summary")) ?? null),
     ),
+  isOwnedUnsharedCalendar: Effect.fn("KinGoogle.isOwnedUnsharedCalendar")(
+    function* (context, calendarId) {
+      if (calendarId === "primary") return true;
+      const entry = yield* api(context, `${CALENDAR_LIST}/${encodeURIComponent(calendarId)}`);
+      if (text(field(entry, "accessRole")) !== "owner") return false;
+      if (field(entry, "primary") === true) return true;
+      const acl = yield* api(context, `${CALENDAR}/${encodeURIComponent(calendarId)}/acl`, {
+        maxResults: "250",
+      });
+      if (text(field(acl, "nextPageToken")) !== undefined) return false;
+      const items = field(acl, "items");
+      if (!Array.isArray(items)) return false;
+      for (const rule of items) {
+        if (text(field(rule, "role")) === "none") continue;
+        const scopeType = text(field(rule, "scope", "type"));
+        const scopeValue = text(field(rule, "scope", "value"));
+        if (
+          scopeType !== "user" ||
+          scopeValue === undefined ||
+          !isPrimaryAccount(context.mailbox, scopeValue)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    },
+  ),
   // Deleted and cancelled events come back as `cancelled`; a series, one occurrence at a time.
   activity: (context, since, _cursor, now) =>
     Effect.all({

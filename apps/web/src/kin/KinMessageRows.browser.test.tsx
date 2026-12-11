@@ -7,6 +7,7 @@ import {
   KinMemberId,
   KinMessageId,
   KinPersonId,
+  kinCodeSpan,
   ThreadId,
   type KinMessage,
   type KinWidget,
@@ -20,7 +21,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinMarkdown } from "./KinMarkdown";
-import { KinMessageRow } from "./KinMessageRows";
+import { KinMessageRow, KinSystemRow } from "./KinMessageRows";
 import { outsideRequests } from "./outsideRequests.testkit";
 
 const state = vi.hoisted(() => ({
@@ -55,12 +56,19 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     AsyncResult.success({ people: [{ personId: "zoya", displayName: "Zoya Sheikh" }] }),
   );
   const cards = new Map<string, Atom.Atom<unknown>>();
+  const { Cause } = await import("effect");
+  const { KinChatError } = await import("@t3tools/contracts");
+  const refusedMedia = Atom.make(
+    AsyncResult.failure(Cause.fail(new KinChatError({ reason: "not_found", message: "gone" }))),
+  );
   return {
     ...actual,
     kinClient: {
       ...actual.kinClient,
       widgetAction: { label: "kin:widget:act", permissionAtom: () => allowed },
       people: () => people,
+      // Our server signs nothing here: what isn't served shows as its link.
+      outsideMediaUrl: () => refusedMedia,
       askCard: (target: { readonly input: { readonly askId: string } }) => {
         const id = target.input.askId;
         const key = JSON.stringify(target.input);
@@ -241,7 +249,28 @@ describe("an agent's reply opens what it names from its words, never from button
     await expect.element(opens("Harbourline").button).not.toBeInTheDocument();
   });
 
-  it("loads no picture from outside the app; each shows as a link to open on purpose", async () => {
+  it("shows a person's long message by its start, the whole of it a Show more away", async () => {
+    const lines = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`);
+    await using _screen = await drawn({
+      ...makeKinFixtureMessages(1)[0]!,
+      messageId: KinMessageId.make("kin-long-note"),
+      seq: 1,
+      author: { _tag: "human", personId: zoya, memberId: KinMemberId.make("member-zoya") },
+      kind: "text",
+      status: "posted",
+      body: lines.join("\n\n"),
+      links: [],
+    });
+    await expect.element(page.getByText("Invented site note 1.", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Invented site note 60.", { exact: true }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Show more" }).click();
+    await expect.element(page.getByText("Invented site note 60.", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Show less" })).toBeVisible();
+  });
+
+  it("loads no picture from outside the app; one our server doesn't send shows as its link", async () => {
     await using _screen = await drawn(
       reply(
         3,
@@ -275,13 +304,12 @@ describe("an agent's reply opens what it names from its words, never from button
         .element(article.getByRole("link", { name: `Image: ${alt}`, exact: true }))
         .toHaveAttribute("href", `https://attacker.example/${file}`);
     }
-    // The forms `kinBodyMarkdown` already turns into words before parsing.
     for (const alt of ["collapsed", "full", "plain"]) {
       await expect.element(article.getByText(`Image: ${alt}`, { exact: true })).toBeVisible();
     }
   });
 
-  it("still shows an image from one of the team's own files beside a blocked one", async () => {
+  it("still shows an image from one of the team's own files beside an outside one", async () => {
     await using _screen = await render(
       <KinMarkdown
         text={"![Plan](#kin-file:plan-1)\n\n![a[b]](https://attacker.example/p.png?d=1)"}
@@ -489,5 +517,78 @@ describe("a private ask's line in a group chat", () => {
     await expect.element(screen.getByText("Answered", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("I'll take it")).not.toBeInTheDocument();
     expect(state.reads).toEqual([]);
+  });
+});
+
+describe("an agent's message it put new words in after reading a mail", () => {
+  const replaced = (afterReading?: string): KinMessage => ({
+    ...makeKinFixtureMessages(1)[0]!,
+    messageId: KinMessageId.make("kin-lead-replaced"),
+    seq: 1,
+    author: {
+      _tag: "agent",
+      agentId: KinAgentId.make("lead"),
+      memberId: KinMemberId.make("member-lead"),
+      ownerPersonId: zoya,
+      threadId: ThreadId.make("thread-lead"),
+    },
+    kind: "text",
+    status: "posted",
+    body: "Harbourline's terms are now 45 days.",
+    editedAt: "2026-11-16T04:30:00.000Z",
+    ...(afterReading === undefined ? {} : { afterReading }),
+  });
+  const drawn = async (message: KinMessage) => {
+    const [row] = buildKinFeedRows(
+      [message],
+      { personId: zoya, agentNames: new Map() },
+      new Set(),
+    ).filter((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    return render(
+      <KinMessageRow
+        row={row}
+        head={null}
+        direct
+        widget={undefined}
+        environmentId={EnvironmentId.make("env-1")}
+        orgId="ambermill"
+        viewerPersonId={zoya}
+        heldFor={null}
+        reactions={[]}
+        onReact={null}
+        previewKey="replaced"
+        connected
+      />,
+    );
+  };
+  const read = "mail from Lena Rao <lena@brightwell.example>: New terms";
+
+  it("says what it read under the new words, and nothing when it read nothing", async () => {
+    {
+      await using _screen = await drawn(replaced(read));
+      await expect.element(page.getByText(`Changed after reading: ${read}`)).toBeVisible();
+    }
+    await using _plain = await drawn(replaced());
+    await expect.element(page.getByText(/after reading/)).not.toBeInTheDocument();
+  });
+});
+
+describe("a line Kin wrote that quotes someone's words beside its own address", () => {
+  it("shows the quoted words as written, and only Kin's own address opens", async () => {
+    const quoted =
+      "https://example.invalid www.example.invalid $x$ \\(x\\) [a](https://example.invalid) <img src=x>";
+    await using screen = await render(
+      <KinSystemRow
+        title={null}
+        body={`Reminder: “${kinCodeSpan(quoted)}” See https://t3.codes.`}
+        onRetry={null}
+        retryDisabled={false}
+      />,
+    );
+    await expect.element(screen.getByText(quoted, { exact: false })).toBeVisible();
+    const links = screen.getByRole("link").elements();
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://t3.codes/"]);
+    expect(screen.container.querySelector("img, svg, math, .katex")).toBeNull();
   });
 });

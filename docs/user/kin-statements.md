@@ -29,9 +29,10 @@ says the rows came from images, so check the amounts against the statement befor
 
 One review card shows the statement in three groups:
 
-- **Matched**: credits that pay an open invoice, and debits that pay an expense. A credit for
-  the invoice less 10% or 2% shows as paid with TDS deducted, and records the TDS as its own
-  line. Untick any you want to leave.
+- **Matched**: credits that pay an open invoice, and debits that pay an expense. When the company's
+  country supports withheld tax (such as TDS), a credit for the invoice less 10%, 2%, 1%, 5%, 20%,
+  or 0.1% shows as paid with withheld tax deducted, and records the deducted tax as its own line.
+  Untick any you want to leave.
 - **Paying a partner back**: a debit whose narration names a partner and that adds up exactly to
   their oldest expenses owed by its day, less refunds on them, shows under Matched as repaying them.
   One payment often covers several. A credit from a partner whose refunds outweigh what they paid

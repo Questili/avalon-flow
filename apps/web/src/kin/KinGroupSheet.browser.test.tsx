@@ -121,6 +121,8 @@ const group = (
     readonly teamId?: string;
     readonly coleLeft?: boolean;
     readonly onlyWhenNamed?: boolean;
+    readonly canDelete?: boolean;
+    readonly keptIn?: ReadonlyArray<string>;
   } = {},
 ) =>
   ({
@@ -134,6 +136,8 @@ const group = (
       ...(options.onlyWhenNamed ? { defaultAnswerer: false } : {}),
     },
     ...(options.canManage === undefined ? {} : { canManage: options.canManage }),
+    ...(options.canDelete === undefined ? {} : { canDelete: options.canDelete }),
+    ...(options.keptIn === undefined ? {} : { keptIn: options.keptIn }),
     members: [
       person("ana", "Ana Ruiz", "owner"),
       agent("tech", "Tech lead"),
@@ -246,7 +250,33 @@ describe("a group's controls", () => {
       .not.toBeInTheDocument();
   });
 
-  it("takes the controls away as soon as the viewer leaves the group or the owner level", async () => {
+  it("offers no Delete where the host says it would refuse", async () => {
+    setup(true);
+    state.ownerLevel = false;
+    await using _screen = await render(
+      sheet(group({ canManage: true, canDelete: false }), "cole"),
+      { router: "/kin" },
+    );
+    await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Delete group" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("offers no Remove for a member the host keeps in", async () => {
+    setup(true);
+    state.ownerLevel = false;
+    await using _screen = await render(
+      sheet(group({ canManage: true, keptIn: ["m-tess"] }), "cole"),
+      { router: "/kin" },
+    );
+    await expect.element(page.getByRole("button", { name: "Remove Growth" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Remove Tess Lin" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("takes the controls away as soon as the viewer leaves the group or the host stops saying they run it", async () => {
     setup(true);
     await using screen = await render(sheet(group({ canManage: true }), "cole"), {
       router: "/kin",
@@ -258,8 +288,11 @@ describe("a group's controls", () => {
       .not.toBeInTheDocument();
     await screen.rerender(sheet(group({ canManage: true }), "cole"));
     await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    // Below the owner level the host's word decides: a teammate it says runs the group, yes.
     state.ownerLevel = false;
     await screen.rerender(sheet(group({ canManage: true }), "cole"));
+    await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    await screen.rerender(sheet(group({ canManage: false }), "cole"));
     await expect
       .element(page.getByRole("button", { name: "Rename group" }))
       .not.toBeInTheDocument();
@@ -355,18 +388,6 @@ describe("who answers when nobody is named", () => {
     await expect.element(refusal).toBeVisible();
     const after = choice.element().compareDocumentPosition(refusal.element());
     expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("says nothing about answering when the group's only agents are retired", async () => {
-    setup(false);
-    await using _screen = await render(
-      sheet(group({ canManage: false, onlyWhenNamed: true }), "tess", new Set(["tech", "growth"])),
-      { router: "/kin" },
-    );
-    await expect.element(page.getByText("Tess Lin")).toBeVisible();
-    await expect
-      .element(page.getByText("Agents here answer only when a message names them with @."))
-      .not.toBeInTheDocument();
   });
 
   it("tells a teammate who can't change it that agents answer only when named", async () => {

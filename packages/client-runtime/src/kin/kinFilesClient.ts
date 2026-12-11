@@ -1,8 +1,9 @@
 import type {
   EnvironmentId,
+  KinFilesActivityInput,
   KinFilesEvent,
+  KinFilesGetInput,
   KinFilesListInput,
-  KinFilesListResult,
   KinFilesSubscribeInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -18,20 +19,17 @@ import {
 } from "../state/runtime.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
 import { kinGuardedRead } from "./kinClient.ts";
-import { kinFilesSwitch } from "./kinFiles.ts";
 import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStreams.ts";
 
 /**
- * A Files list's refresh signal: null while Files is off or nothing has been heard yet. The host
- * counts changes from zero on each subscription, so each later session reads again.
+ * A Files read's refresh signal: null while nothing has been heard yet. The host counts changes
+ * from zero on each subscription, so each later session reads again.
  */
 export function kinFilesRefreshTrigger(
-  query: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>,
   live: Atom.Atom<AsyncResult.AsyncResult<KinFilesEvent, unknown>>,
   sessions: Atom.Atom<number>,
 ) {
   return Atom.make((get) => {
-    if (kinFilesSwitch(get(query)) === "off") return null;
     return Option.match(AsyncResult.value(get(live)), {
       onNone: () => null,
       onSome: (event) => `${Math.max(0, get(sessions) - 1)}:${event.rev}`,
@@ -55,14 +53,8 @@ export function makeKinFilesClient<R, ER>(
         Stream.empty,
       ),
   });
-  // A host with Files off has no such call: once the read says so, nothing subscribes.
-  const revOf = (
-    environmentId: EnvironmentId,
-    input: KinFilesSubscribeInput,
-    query: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>,
-  ) =>
+  const revOf = (environmentId: EnvironmentId, input: KinFilesSubscribeInput) =>
     kinFilesRefreshTrigger(
-      query,
       live({ environmentId, input }),
       environmentSessionGenerationAtom(runtime, environmentId),
     );
@@ -71,7 +63,25 @@ export function makeKinFilesClient<R, ER>(
     tag: "kin.files.list",
   });
   const readList = kinGuardedRead(listRead);
+  const getRead = createKinRpcCommand(runtime, { label: "kin:files:get", tag: "kin.files.get" });
+  const readGet = kinGuardedRead(getRead);
+  const activityRead = createKinRpcCommand(runtime, {
+    label: "kin:files:activity:read",
+    tag: "kin.files.activity",
+  });
+  const readActivity = kinGuardedRead(activityRead);
   return {
+    /**
+     * What this viewer may see in Files changed, as a key that moves with each change: an open
+     * doc or file reads again on it. Null until the host has said.
+     */
+    rev: Atom.family((key: string) => {
+      const [environmentId, orgId] = JSON.parse(key) as [
+        EnvironmentId,
+        KinFilesSubscribeInput["orgId"],
+      ];
+      return revOf(environmentId, { orgId });
+    }),
     /** A folder, Trash or Recent as this viewer sees it, kept current by the host's signal. */
     list: createKinQueryAtomFamily(runtime, {
       label: "kin:files:list",
@@ -79,12 +89,36 @@ export function makeKinFilesClient<R, ER>(
         return yield* readList(input);
       }),
       staleTimeMs: 30_000,
-      refreshTrigger: (
-        target: { readonly environmentId: EnvironmentId; readonly input: KinFilesListInput },
-        query: Atom.Atom<AsyncResult.AsyncResult<KinFilesListResult, unknown>>,
-      ) => revOf(target.environmentId, { orgId: target.input.orgId }, query),
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KinFilesListInput;
+      }) => revOf(target.environmentId, { orgId: target.input.orgId }),
     }),
-    get: createKinRpcCommand(runtime, { label: "kin:files:get", tag: "kin.files.get" }),
+    /** One item, its path and where its bytes open, kept current as `list` is. */
+    item: createKinQueryAtomFamily(runtime, {
+      label: "kin:files:item",
+      execute: Effect.fn("KinFilesClient.item")(function* (input: KinFilesGetInput) {
+        return yield* readGet(input);
+      }),
+      staleTimeMs: 30_000,
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KinFilesGetInput;
+      }) => revOf(target.environmentId, { orgId: target.input.orgId }),
+    }),
+    /** One file's lines, or a folder's: a file's are its versions with who saved each. */
+    activity: createKinQueryAtomFamily(runtime, {
+      label: "kin:files:activity",
+      execute: Effect.fn("KinFilesClient.activity")(function* (input: KinFilesActivityInput) {
+        return yield* readActivity(input);
+      }),
+      staleTimeMs: 30_000,
+      refreshTrigger: (target: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KinFilesActivityInput;
+      }) => revOf(target.environmentId, { orgId: target.input.orgId }),
+    }),
+    get: getRead,
     search: createKinRpcCommand(runtime, { label: "kin:files:search", tag: "kin.files.search" }),
     makeFolder: createKinRpcCommand(runtime, {
       label: "kin:files:makeFolder",
@@ -101,7 +135,18 @@ export function makeKinFilesClient<R, ER>(
       label: "kin:files:emptyTrash",
       tag: "kin.files.emptyTrash",
     }),
+    /** A file's own "owners only"; owner level, as its `permissionAtom` says. */
+    label: createKinRpcCommand(runtime, { label: "kin:files:label", tag: "kin.files.label" }),
+    /** A folder's own "owners only"; owner level, as `label`. */
+    setAudience: createKinRpcCommand(runtime, {
+      label: "kin:files:setAudience",
+      tag: "kin.files.setAudience",
+    }),
     undo: createKinRpcCommand(runtime, { label: "kin:files:undo", tag: "kin.files.undo" }),
+    bringBack: createKinRpcCommand(runtime, {
+      label: "kin:files:bringBack",
+      tag: "kin.files.bringBack",
+    }),
   };
 }
 

@@ -22,6 +22,19 @@ export const KIN_ONLY_SHARED_ROUTES = [
   "ComponentCatalog",
 ] as const;
 
+/**
+ * The pairing form in a Kin-only app: a full page with the platform's own Back, never a
+ * half-height sheet, which clipped its Code field against the bottom edge and, on iOS, had no
+ * way to close but a drag.
+ */
+export function kinOnlyPairingScreen<Screen extends { readonly options?: object }>(
+  screen: Screen,
+  pageOptions: object,
+  title: string,
+): Screen {
+  return { ...screen, options: { ...pageOptions, title } };
+}
+
 /** Kin's own routes a Kin-only app leaves out: there Home is the chat list. */
 const KIN_ONLY_DROPPED_KIN_ROUTES = new Set(["KinChats"]);
 

@@ -19,7 +19,7 @@ export function choiceTone(field: KinSpaceField | undefined, value: unknown) {
 }
 
 /** The shade for the `at`th of `count` ordered stages, palest first. */
-export function stageTone(at: number, count: number) {
+function stageTone(at: number, count: number) {
   const t = count < 2 ? 1 : at / (count - 1);
   const chroma = (0.05 + 0.16 * t).toFixed(3);
   return {

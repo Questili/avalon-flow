@@ -17,6 +17,7 @@ import {
   type KinWorkPrincipal,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -93,9 +94,11 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
     VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
       (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${at}, NULL), (${devId}, ${orgId}, 'dev', 'Dev', ${at}, NULL)`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
     VALUES ('s-zoya', ${orgId}, ${zoyaId}, 0), ('s-dev', ${orgId}, ${devId}, 0)`;
   yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoyaId}`;
+  yield* scopesNamed(orgId);
   const party = (name: string, extra: object) =>
     Clients.createParty([owner], { orgId, name, clientRequestId: name, ...extra });
   return {
@@ -494,6 +497,7 @@ it.effect(
       // Turning her Clients switch off takes every deal away.
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       assert.strictEqual(yield* refusal(Deals.deals([zoya], { orgId })), "not_allowed");
       assert.isFalse(yield* teamSeesKey(orgId, zoyaId, hers.deal.key));
     }).pipe(Effect.provide(layer)),
@@ -675,6 +679,7 @@ it.effect(
       const meeraId = KinPersonId.make("meera");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES (${meeraId}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id,
           created_at, retired_at)
         VALUES ('lead', ${orgId}, 'Chief of staff', 'lead', ${ownerId}, ${at}, NULL)`;
@@ -1052,6 +1057,23 @@ it.effect(
         yield* Effect.flip(Deals.create([owner], newDeal(made.party.key, "Invented direct deal"))),
         { reason: "not_allowed", message: "Deals is turned off for this company." },
       );
+      // Off, no list of deals is read (the pipeline, its figures, What we hear, won and lost), as
+      // the Deals tab was gone; one deal still opens by its link, and says Deals is off.
+      for (const input of [
+        { orgId },
+        { orgId, figuresOnly: true as const },
+        { orgId, state: "won" as const },
+        { orgId, concern: "Price" },
+        { orgId, party: made.party.key },
+      ])
+        assert.deepInclude(yield* Effect.flip(Deals.deals([zoya], input)), {
+          reason: "not_allowed",
+          message: "Deals is turned off for this company.",
+        });
+      assert.strictEqual(
+        (yield* Deals.page([zoya], { orgId, key: made.deal.key })).deal.key,
+        made.deal.key,
+      );
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1090,6 +1112,7 @@ it.effect(
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
         created_at, definition_json)
       VALUES (${orgId}, 'quotes', 'Quotes', 'QT', 0, 0, ${JSON.stringify(presetDefinition("quotes", "EUR"))})`;
+      yield* scopesNamed(orgId);
       const records = yield* KinRecords.KinRecords;
       const writer = OwnerWork.ownerWriter(owner);
       const corranRow = (yield* records.get(orgId, corran))!;
@@ -1148,13 +1171,16 @@ it.effect(
       // A quote is money: Zoya, without the Money switch, sees the deal and not its quote, and
       // her page has no quotes to pick from at all, so nothing says there are none.
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       const hers = yield* Deals.deals([zoya], { orgId });
       assert.isUndefined(hers.deals[0]!.quote);
       assert.isUndefined((yield* Deals.page([zoya], { orgId, key: made.deal.key })).quotes);
       // With Money on she picks among those Money shows her.
       yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual((yield* Deals.page([zoya], { orgId, key: made.deal.key })).quotes, []);
       yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       // Unlinking takes it off.
       const off = yield* Deals.update([owner], {
         orgId,
@@ -1163,6 +1189,50 @@ it.effect(
         quote: null,
       });
       assert.isUndefined(off.deal.quote);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a deal holds any number of concerns, each with all that was heard, and Edit offers every quote",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { corran } = yield* seed;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+        created_at, definition_json)
+      VALUES (${orgId}, 'quotes', 'Quotes', 'QT', 0, 0, ${JSON.stringify(presetDefinition("quotes", "EUR"))})`;
+      yield* scopesNamed(orgId);
+      const records = yield* KinRecords.KinRecords;
+      const writer = OwnerWork.ownerWriter(owner);
+      const corranRow = (yield* records.get(orgId, corran))!;
+      // Past the 50 quotes Edit used to offer.
+      for (let at = 0; at < 55; at += 1)
+        yield* records.create(orgId, writer, {
+          list: "quotes",
+          originKey: `invented-quote-${at}`,
+          title: `Invented quote ${at}`,
+          owner: { _tag: "person", personId: ownerId },
+          partyId: corranRow.recordId,
+          amount: euros(1_000 + at),
+        });
+      const made = yield* Deals.create([owner], newDeal(corran, "Invented warehouse app"));
+      // Past the 10 concerns and the 200 characters a concern the host used to refuse.
+      const heard =
+        `They asked ${"whether the invented scanners work in the cold store, ".repeat(6)}`.trim();
+      const concerns = Array.from({ length: 12 }, (_, at) => ({
+        label: `Invented worry ${at}`,
+        ...(at === 0 ? { heard } : {}),
+      }));
+      const updated = yield* Deals.update([owner], {
+        orgId,
+        key: made.deal.key,
+        rev: made.deal.rev,
+        concerns,
+      });
+      assert.deepStrictEqual(updated.deal.concerns, concerns);
+      const page = yield* Deals.page([owner], { orgId, key: made.deal.key });
+      assert.deepStrictEqual(page.deal.concerns, concerns);
+      assert.strictEqual(page.quotes?.length, 55);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1212,6 +1282,7 @@ it.effect("a deal is found by its key and its title by whoever sees it, and by n
     const sql = yield* SqlClient.SqlClient;
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
       VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0), (${orgId}, 'receipts', 'Receipts', 'RCT', 0)`;
+    yield* scopesNamed(orgId);
     yield* Clients.createProject([owner], {
       orgId,
       party: corran,
@@ -1226,6 +1297,7 @@ it.effect("a deal is found by its key and its title by whoever sees it, and by n
         owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, confirmed)
         VALUES (${orgId}, ${key!}, ${list!}, ${key!}, 'Invented Corran payment', 'person', ${ownerId},
           'person', ${key}, 0, 0, '{}', 1)`;
+      yield* scopesNamed(orgId);
       yield* indexRecord(orgId, key);
     }
     const kinds = { kinds: ["clients", "projects", "invoices", "receipts"] };
@@ -1286,6 +1358,7 @@ it.effect(
       const arjunId = KinPersonId.make("arjun");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_clients)
         VALUES (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${at}, NULL, 1)`;
+      yield* scopesNamed(orgId);
       const arjun = { _tag: "person" as const, orgId, personId: arjunId };
       // A company with no deals sees no figures at all.
       assert.isUndefined((yield* Deals.deals([owner], { orgId })).numbers);
@@ -1547,6 +1620,7 @@ it.effect(
       const arjunId = KinPersonId.make("arjun");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
           access, sees_clients) VALUES (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${at}, NULL, 1)`;
+      yield* scopesNamed(orgId);
       const byOwner = {
         actor: { _tag: "person" as const, personId: ownerId },
         via: "owner" as const,
@@ -1568,6 +1642,7 @@ it.effect(
       const promise = yield* task("Invented: send the revised quote", { category: "obligation" });
       const own = yield* task("Invented: tidy the shared drive", {});
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
 
       const handOver = (by: KinPersonId, to: KinPersonId) =>
         sql.withTransaction(Deals.handOverLeaver({ orgId, by, from: zoyaId, to }));
@@ -1644,5 +1719,58 @@ it.effect(
           to: null,
         });
       }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the won and the lost come a page at a time with their count, as each reader sees them, without the figures",
+  () =>
+    Effect.gen(function* () {
+      const { brightwater, corran } = yield* seed;
+      const close = (title: string, to: { _tag: "won" } | { _tag: "lost"; reason: string }) =>
+        Effect.gen(function* () {
+          const deal = (yield* Deals.create([owner], newDeal(corran, title))).deal;
+          return yield* Deals.move([owner], { orgId, key: deal.key, rev: deal.rev, to });
+        });
+      for (const title of ["Invented tiles A", "Invented tiles B", "Invented tiles C"])
+        yield* close(title, { _tag: "won" });
+      yield* close("Invented tiles D", { _tag: "lost", reason: "Invented: went quiet" });
+      yield* Deals.create([owner], newDeal(brightwater, "Invented still open"));
+
+      const first = yield* Deals.deals([owner], { orgId, state: "won", limit: 2 });
+      assert.strictEqual(first.deals.length, 2);
+      assert.strictEqual(first.more, 1);
+      assert.isTrue(first.deals.every((deal) => deal.state === "won"));
+      // A page is its rows and counts; the figures and concerns stay with the whole list.
+      assert.isUndefined(first.numbers);
+      assert.isUndefined(first.concerns);
+      const second = yield* Deals.deals([owner], { orgId, state: "won", limit: 2, offset: 2 });
+      assert.strictEqual(second.deals.length, 1);
+      assert.strictEqual(second.more, 0);
+      assert.deepStrictEqual(
+        new Set([...first.deals, ...second.deals].map((deal) => deal.title)),
+        new Set(["Invented tiles A", "Invented tiles B", "Invented tiles C"]),
+      );
+      const lost = yield* Deals.deals([owner], { orgId, state: "lost", limit: 50 });
+      assert.deepStrictEqual(
+        lost.deals.map((deal) => [deal.title, deal.state]),
+        [["Invented tiles D", "lost"]],
+      );
+      assert.strictEqual(lost.more, 0);
+      // Without a page size it is the whole list, figures included, as before.
+      assert.isDefined((yield* Deals.deals([owner], { orgId, state: "won" })).numbers);
+
+      // A teammate pages exactly what Deals shows them; one without Clients is refused as there.
+      const zoyaAll = yield* Deals.deals([zoya], { orgId, state: "won" });
+      const zoyaPage = yield* Deals.deals([zoya], { orgId, state: "won", limit: 50 });
+      assert.deepStrictEqual(
+        zoyaPage.deals.map((deal) => deal.key),
+        zoyaAll.deals.map((deal) => deal.key),
+      );
+      assert.strictEqual(zoyaPage.more, 0);
+      assert.strictEqual(
+        yield* refusal(Deals.deals([dev], { orgId, state: "won", limit: 50 })),
+        yield* refusal(Deals.deals([dev], { orgId, state: "won" })),
+      );
     }).pipe(Effect.provide(layer)),
 );

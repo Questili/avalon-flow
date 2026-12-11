@@ -21,10 +21,12 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { liveScopes } from "../access/liveScopes.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { KinDocFiling } from "../files/docFiling.ts";
 import { mayActAsOwner, ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import {
   applyOperations,
@@ -37,7 +39,6 @@ import {
 } from "./docBody.ts";
 import { keepDocFiles } from "./docFiles.ts";
 import { draftOnCard } from "./draftOpening.ts";
-import { KinDocMirror } from "../files/docMirror.ts";
 import { KinRecords, type Writer } from "./KinRecords.ts";
 import { fieldText, listOf, parseFields } from "./lists.ts";
 import { guardPlaybook } from "./playbooks.ts";
@@ -66,6 +67,7 @@ import { markedKey } from "./keyCall.ts";
 import {
   clearLabelledItemReads,
   isDirectPersonHandEdit,
+  markedHostSurvives,
   labelledReadByAgent,
   renderSource,
   stampedTextSurvives,
@@ -406,7 +408,7 @@ export const isCompanyDoc = (row: Pick<RecordRow, "fieldsJson" | "partyId" | "pr
   fieldText(parseFields(row.fieldsJson), "home") === "company";
 const COMPANY_HOME = { home: "company" } as const;
 
-export const onlyOwnerFiles = new KinChatError({
+const onlyOwnerFiles = new KinChatError({
   reason: "not_allowed",
   message: "Only the owner can file this document",
 });
@@ -549,7 +551,8 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
     version.outsideSource !== undefined
       ? version.outsideSource
       : (provenance.outsideSource ?? null);
-  if (file === undefined) yield* keepDocFiles(orgId, recordId, writer, version.body);
+  if (file === undefined)
+    yield* keepDocFiles(orgId, recordId, writer, version.body, outsideSource, version.originKey);
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
       summary, operations_json, base_version, restored_from, actor_kind, actor_id, via, wakeup_id,
       chat_id, answered_message_id, answered_author_kind, answered_author_id, audience, origin_key,
@@ -564,7 +567,9 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
       ${provenance.audience ?? null}, ${version.originKey}, ${version.now},
       ${file === undefined ? null : yield* encodeFile(file)}, ${file?.attachmentId ?? null},
       ${file?.workerId ?? null}, ${outsideSource})`;
-  yield* (yield* KinDocMirror).written(orgId, recordId);
+  // What a doc's versions are (mail, a made file, an owner-only turn) is part of where it is.
+  yield* liveScopes(sql).followRecordFacts(orgId, [recordId]);
+  yield* (yield* KinDocFiling).written(orgId, recordId);
 });
 
 /** The version an identical earlier call made, so a retry returns it and changes nothing. */
@@ -661,8 +666,9 @@ export const create = Effect.fn("KinDocs.create")(function* (
 
 /**
  * Whether `candidateBody` still holds outside-stamped text from prior versions since the last
- * unlabelled version. On a person's direct hand edit, changing a section counts as theirs; on the
- * agent path, the label stays while any stamped line or paragraph survives.
+ * unlabelled version. On a person's direct hand edit, changing a section counts as theirs once no
+ * host the stamped text named is left in it; on the agent path, the label stays while any stamped
+ * line or paragraph survives.
  */
 const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSection")(function* (
   orgId: KinOrgId,
@@ -702,7 +708,8 @@ const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSecti
           outside.set(section.id, { hash: section.hash, text: section.text });
     } else if (isDirectPersonHandEdit(row.actorKind, isKeyRequest(row.originKey))) {
       for (const [id, entry] of outside)
-        if (currentHashes.get(id) !== entry.hash) outside.delete(id);
+        if (currentHashes.get(id) !== entry.hash && !markedHostSurvives(entry.text, row.body))
+          outside.delete(id);
     }
     prevHashes = currentHashes;
     prevOutside = row.outsideSource;
@@ -712,7 +719,9 @@ const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSecti
     return [...outside.values()].some((entry) => stampedTextSurvives(entry.text, candidateBody));
   }
   const candidateHashes = new Set(nonEmptySections(candidateBody).map((s) => s.hash));
-  return [...outside.values()].some((entry) => candidateHashes.has(entry.hash));
+  return [...outside.values()].some(
+    (entry) => candidateHashes.has(entry.hash) || markedHostSurvives(entry.text, candidateBody),
+  );
 });
 
 /** A new version from the current one, logged on the entry; `title` renames it with it. */
@@ -1038,6 +1047,55 @@ export const editSectionByHand = Effect.fn("KinDocs.editSectionByHand")(function
   );
 });
 
+/**
+ * A person renames a doc from Files, as a new version so history keeps the old title. Who may is
+ * `handRefusal`'s rule, read in the write's transaction; the same title again changes nothing.
+ */
+export const retitleByHand = Effect.fn("KinDocs.retitleByHand")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  /** The host's own owner (`KinIdentity`), never the caller's word. */
+  owner: { readonly personId: string },
+  ref: { readonly key: string },
+  input: { readonly title: string; readonly originKey: string },
+) {
+  return yield* transaction(
+    Effect.gen(function* () {
+      const ownerLevel = yield* mayActAsOwner(orgId, personId, owner);
+      const row = yield* docRow(
+        orgId,
+        ref,
+        ownerLevel ? KIN_OWNER_LEVEL : viewerOfPeople([personId]),
+      );
+      const current = yield* versionOf(orgId, row.recordId);
+      if (current === undefined) return yield* unavailable;
+      const refused = yield* handRefusal(orgId, personId, ownerLevel, row, current);
+      if (refused !== undefined) return yield* refused;
+      const again = yield* retried(orgId, row.recordId, input.originKey);
+      if (again !== undefined) return again;
+      const applied = applyOperations(current.body, row.title, [
+        { op: "retitle", title: input.title },
+      ]);
+      if (applied._tag === "refused") return yield* refusedOn(row, applied.error);
+      if (applied.title === row.title) return { row, version: current, created: false };
+      const writer: Writer = {
+        actor: { _tag: "person", personId },
+        via: "owner",
+        askedBy: personId,
+        ...(ownerLevel ? {} : { teammate: true }),
+      };
+      return yield* revise(orgId, writer, {}, row, current, {
+        title: applied.title,
+        body: current.body,
+        kind: "edited",
+        summary: `Renamed it "${applied.title}"`,
+        operations: applied.ops,
+        originKey: input.originKey,
+      });
+    }),
+  );
+});
+
 /** Brings a version back as a new one. Refused when the latest is not the one the caller saw. */
 export const restore = Effect.fn("KinDocs.restore")(function* (
   orgId: KinOrgId,
@@ -1235,7 +1293,8 @@ export const move = Effect.fn("KinDocs.move")(function* (
       // A doc made a playbook, filed elsewhere or brought back is checked as one.
       yield* guardPlaybook(orgId, row.recordId);
       yield* refreshCards(orgId, row.recordId);
-      yield* (yield* KinDocMirror).written(orgId, row.recordId);
+      // Filing and deleting by hand come through here too.
+      yield* (yield* KinDocFiling).written(orgId, row.recordId);
       return yield* settle(orgId, row.recordId);
     }),
   );
@@ -1251,7 +1310,7 @@ const notDeletable = (row: Pick<RecordRow, "originKey">) =>
     reason: "invalid_state",
     message: row.originKey.startsWith(CHARACTER_ORIGIN)
       ? "This is an agent's character. Change it on the agent's page; nothing was changed."
-      : "What we sell stays in Docs. Change what it says instead; nothing was changed.",
+      : "What we sell stays in Files. Change what it says instead; nothing was changed.",
   });
 
 type Deletable = Pick<RecordRow, "originKey" | "projectId" | "category">;
@@ -1336,6 +1395,68 @@ export const deleteByHand = Effect.fn("KinDocs.deleteByHand")(function* (
         ...(ownerLevel ? {} : { teammate: true }),
       };
       return yield* move(orgId, writer, { key: row.key }, { archived: deleted });
+    }),
+  );
+});
+
+/** Where a person files a doc from Files: the company, a client, a project, or nowhere. */
+export type Filing =
+  | { readonly _tag: "company" }
+  | { readonly _tag: "client"; readonly partyId: string }
+  | { readonly _tag: "project"; readonly projectId: string; readonly partyId: string | null }
+  | { readonly _tag: "unfiled" };
+
+/**
+ * Why this person may not file this doc there, from stored rows; undefined when they may. The
+ * owner level files any doc they read; anyone else only one of theirs into an open project they
+ * lead (`projectFilingAllowed`).
+ */
+export const fileRefusal = Effect.fn("KinDocs.fileRefusal")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  owner: { readonly personId: string },
+  ref: { readonly key: string },
+  filing: Filing,
+) {
+  const ownerLevel = yield* mayActAsOwner(orgId, personId, owner);
+  const row = yield* docRow(orgId, ref, ownerLevel ? KIN_OWNER_LEVEL : viewerOfPeople([personId]));
+  if (ownerLevel) return undefined;
+  return filing._tag === "project" &&
+    projectFilingAllowed(row, yield* projectFilingOf(orgId, personId), filing.projectId)
+    ? undefined
+    : onlyOwnerFiles;
+});
+
+/** A person files a doc from Files, by `fileRefusal`'s rule, read in the write's transaction. */
+export const fileByHand = Effect.fn("KinDocs.fileByHand")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  owner: { readonly personId: string },
+  ref: { readonly key: string },
+  filing: Filing,
+) {
+  return yield* transaction(
+    Effect.gen(function* () {
+      const refused = yield* fileRefusal(orgId, personId, owner, ref, filing);
+      if (refused !== undefined) return yield* refused;
+      // The rule above decided; a teammate's own view guard would refuse a project change.
+      const writer: Writer = {
+        actor: { _tag: "person", personId },
+        via: "owner",
+        askedBy: personId,
+      };
+      return yield* move(
+        orgId,
+        writer,
+        ref,
+        filing._tag === "company"
+          ? { company: true }
+          : filing._tag === "client"
+            ? { partyId: filing.partyId, projectId: null }
+            : filing._tag === "project"
+              ? { partyId: filing.partyId, projectId: filing.projectId }
+              : { partyId: null, projectId: null, company: false },
+      );
     }),
   );
 });

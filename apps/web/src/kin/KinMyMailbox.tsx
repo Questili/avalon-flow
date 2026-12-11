@@ -171,7 +171,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
             />
           ))
         : all.map((mailbox) => {
-            const lapsed = mailbox.state === "needs_sign_in";
+            const lapsed = mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true;
             return (
               <KinSettingsRow
                 key={mailbox.connectionId}
@@ -288,7 +288,7 @@ export function KinPeopleMailboxes(
           title={names.get(mailbox.personId) ?? mailbox.account ?? COPY.title}
           detail={mailbox.account ?? undefined}
           status={
-            mailbox.state === "needs_sign_in" ? (
+            mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true ? (
               <KinSettingsStatus tone="attention">{COPY.teammateNeedsSignIn}</KinSettingsStatus>
             ) : null
           }

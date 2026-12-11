@@ -54,9 +54,9 @@ import { resolveLead } from "../lead/LeadMemory.ts";
 import {
   codingAgentSource,
   codingAgentTextShown,
-  entryAfterReading,
   expenseFileRefusal,
-  markLabelledRead,
+  firstOutsideChange,
+  markOutside,
   renderLabelledForAgent,
   renderSource,
 } from "../lead/OutsideContent.ts";
@@ -138,7 +138,7 @@ import {
   parseAmount,
 } from "./money.ts";
 import { KEY_SENT_STORED, isKeySent } from "../chat/keySent.ts";
-import { projectNoteOf } from "./recordComments.ts";
+import { projectNoteOf, standingProjectNote } from "./recordComments.ts";
 import {
   endOfDay,
   byNumber,
@@ -216,7 +216,6 @@ import { bankStates, findBankList } from "./statements/bankList.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
 import { DAY_MS } from "../durations.ts";
 import { withArticle } from "../article.ts";
-import { NOTES_MAX } from "../textLimits.ts";
 
 /** The lead tools' inputs, results and the one call each makes. Model-facing text lives in `mcp/tools.ts`. */
 
@@ -240,7 +239,7 @@ const Steps = Schema.Array(
   Schema.Struct({ title: KinToolText(200), done: Schema.optional(Schema.Boolean) }),
 ).check(Schema.isMaxLength(30));
 const Title = KinToolText(280);
-const Notes = Schema.String.check(Schema.isMaxLength(NOTES_MAX));
+const Notes = Schema.String;
 const List = KinListId.annotate({
   description:
     "work (default), clients, contacts, projects, milestones, goals, deals, or a defined list such as expenses or invoices.",
@@ -2920,12 +2919,22 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
     return { comments: items, older: Math.max(0, total - items.length) };
   });
   const reader = (yield* privateTo(lead).pipe(Effect.orElseSucceed(() => null))) ?? undefined;
-  const recordAfterReading = (yield* entryAfterReading(
-    lead.orgId,
-    row.recordId,
-    team === undefined,
-    reader,
-  ))?.source;
+  const recordOutside = yield* firstOutsideChange(lead.orgId, row.recordId);
+  const recordAfterReading =
+    recordOutside === undefined
+      ? undefined
+      : yield* renderLabelledForAgent({
+          turn: lead,
+          kind: "record",
+          id: row.recordId,
+          stamp: recordOutside.source,
+          detailed: team === undefined,
+          reader,
+        });
+  for (const one of said.comments) {
+    if (one.outsideSource !== undefined)
+      yield* markOutside(lead, one.outsideSource, undefined, "wakeup");
+  }
   const keyed = [...said.comments, ...detail.changes].find((one) => one.codingAgent !== undefined);
   if (keyed?.codingAgent !== undefined)
     yield* codingAgentTextShown(lead, codingAgentSource(keyed.codingAgent));
@@ -2964,9 +2973,19 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
     (team !== undefined && !(yield* viewVisible(lead.orgId, team.people, noteFrom)))
       ? undefined
       : yield* projectNoteOf(lead.orgId, noteFrom, { detailed: team === undefined, reader });
-  if (recordAfterReading !== undefined) yield* markLabelledRead(lead, "record", row.recordId);
-  if (note !== undefined && note.afterReading !== undefined && noteFrom !== null)
-    yield* markLabelledRead(lead, "project_note", noteFrom);
+  if (note !== undefined && note.afterReading !== undefined && noteFrom !== null) {
+    const rawNote = yield* standingProjectNote(lead.orgId, noteFrom);
+    if (rawNote?.outsideSource != null) {
+      yield* renderLabelledForAgent({
+        turn: lead,
+        kind: "project_note",
+        id: noteFrom,
+        stamp: rawNote.outsideSource,
+        detailed: team === undefined,
+        reader,
+      });
+    }
+  }
   if (note?.codingAgent !== undefined)
     yield* codingAgentTextShown(lead, codingAgentSource(note.codingAgent));
   const fromProject =
@@ -3325,14 +3344,13 @@ const createRow = Effect.fnUntraced(function* (
       : asked,
   );
   if (row.next !== undefined) return yield* NEXT_IS_A_DEALS;
-  // For a teammate alone in the turn, a prospect or a contact is what their own Clients form adds
-  // (`memberAdds`, `memberAddsContact`).
+  // For a teammate alone in the turn, a client, prospect or vendor, or a contact, is what their own
+  // Clients form adds (`memberAdds`, `memberAddsContact`).
   const [only, ...others] = team?.people ?? [];
   const alone = others.length === 0 ? only : undefined;
-  const prospectFor =
-    list === "clients" && categoryOf(list, row).category === "prospect" ? alone : undefined;
+  const partyFor = list === "clients" ? alone : undefined;
   const contactFor = list === "contacts" && row.client !== undefined ? alone : undefined;
-  const crmFor = prospectFor ?? contactFor;
+  const crmFor = partyFor ?? contactFor;
   // A client or contact is the owner's to look after unless told otherwise; theirs, they look after.
   const named = yield* resolveWho(
     lead,
@@ -3343,9 +3361,9 @@ const createRow = Effect.fnUntraced(function* (
     list === "work"
       ? yield* routedTo(lead, named, row.reason)
       : { who: named, reason: undefined, note: undefined };
-  if (prospectFor !== undefined)
-    yield* memberAdds(lead.orgId, prospectFor, {
-      prospect: true,
+  if (partyFor !== undefined)
+    yield* memberAdds(lead.orgId, partyFor, {
+      prospect: categoryOf(list, row).category === "prospect",
       owner: named,
       ownersFields:
         [row.terms, row.address, row.gstin, row.placeOfSupply, row.sensitive].some(

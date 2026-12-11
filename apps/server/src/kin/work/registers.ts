@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { liveScopes } from "../access/liveScopes.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -705,12 +706,14 @@ export const describe = (spec: FieldDef) =>
 
 /**
  * The ids a defined list's fields hold, against rows of this org, inside the caller's write:
- * a person or agent here, a client or project here, a file on a message here.
+ * a person or agent here, a client or project here, a file on a message here. A file the entry
+ * already holds (`stored`) stays, also once the chat it came in was cleared.
  */
 export const verifyRefs = Effect.fn("KinRegisters.verifyRefs")(function* (
   orgId: KinOrgId,
   def: ListDef,
   fields: Readonly<Record<string, FieldValue | null>>,
+  stored: Readonly<Record<string, unknown>> = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
   for (const [key, value] of Object.entries(fields)) {
@@ -735,7 +738,11 @@ export const verifyRefs = Effect.fn("KinRegisters.verifyRefs")(function* (
       if (rows.length === 0) return yield* gone;
     }
     if (spec.type === "file" && Array.isArray(value)) {
-      const ids = value as ReadonlyArray<string>;
+      const held = stored[key];
+      const ids = (value as ReadonlyArray<string>).filter(
+        (id) => !(Array.isArray(held) && held.includes(id)),
+      );
+      if (ids.length === 0) continue;
       const rows = yield* sql`SELECT a.attachment_id FROM kin_message_attachments a
         JOIN kin_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
         WHERE a.org_id = ${orgId} AND a.attachment_id IN ${sql.in(ids)} AND m.status <> 'deleted'`;
@@ -1534,6 +1541,8 @@ export const defineList = Effect.fn("KinRegisters.defineList")(function* (
     yield* sql`UPDATE kin_registers SET definition_json = ${yield* encodeDefinition(next)},
         rev = rev + 1
       WHERE org_id = ${orgId} AND register_id = ${proposal.id}`;
+    // Opened to the team, or its fields relabelled: its entries are where the list now puts them.
+    yield* liveScopes(sql).followListFacts(orgId, [proposal.id]);
   }
   if (proposal.section === true && by !== undefined)
     yield* KinShell.showList(orgId, proposal.id, proposal.dock, by);
@@ -1711,7 +1720,7 @@ export const defineProposed = Effect.fn("KinRegisters.defineProposed")(function*
 /**
  * Where a list lives among the clients' places, as they place it (`kinPlaceLists`): the
  * company's Subscriptions list in Money's Subscriptions, Kin's money lists in Money, its client
- * lists in Clients, every other in Docs.
+ * lists in Clients, every other on Lists.
  */
 export const listPlace = Effect.fn("KinRegisters.place")(function* (orgId: KinOrgId, id: string) {
   const live = (yield* definedLists(orgId)).filter((def) => def.archivedAt === null);
@@ -1731,7 +1740,7 @@ export const listPlace = Effect.fn("KinRegisters.place")(function* (orgId: KinOr
     : ["clients", "deals"].includes(id)
       ? ("clients" as const)
       : ("docs" as const);
-  const words = { money: "Money", clients: "Clients", docs: "Docs" }[place];
+  const words = { money: "Money", clients: "Clients", docs: "Lists" }[place];
   return { place, list: id, words: id === "clients" ? words : `${words} → ${name}` };
 });
 

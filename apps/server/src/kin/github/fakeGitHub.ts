@@ -7,6 +7,20 @@
 
 import * as NodeCrypto from "node:crypto";
 
+/** GitHub's answer to a post whose body is too long, as its REST API words it. */
+const TOO_LONG = {
+  message: "Validation Failed",
+  errors: [
+    {
+      resource: "IssueComment",
+      code: "custom",
+      field: "body",
+      message: "body is too long (maximum is 65536 characters)",
+    },
+  ],
+  documentation_url: "https://docs.github.com/rest",
+};
+
 export interface FakeRepo {
   full_name: string;
   private: boolean;
@@ -112,6 +126,8 @@ export interface FakeComment {
   user: string;
   association: string;
   created_at: number;
+  /** Set by an edit; GitHub's `since` on a comment list reads this, not `created_at`. */
+  updated_at?: number;
   path?: string;
   line?: number;
 }
@@ -171,7 +187,7 @@ export interface FakeWorld {
   down: number | null;
   /** Paths that answer 502 while listed, as GitHub does in a short outage. */
   failing?: string[];
-  /** Paths GitHub refuses while listed (422), having done nothing. */
+  /** Paths GitHub refuses while listed (422, as for a body too long), having done nothing. */
   refusing?: string[];
   /**
    * GitHub's rate limit: from the issue read after `reads` more, every call is refused (429),
@@ -244,6 +260,8 @@ export class FakeGitHub {
   }> = [];
   /** Runs as each call arrives, before it is answered: GitHub changing mid-read. */
   onRequest: ((call: string) => void) | undefined;
+  /** Whether a call's answer trickles in too slowly to finish; read by the App's client. */
+  stall: ((call: string, accept: string | undefined) => boolean) | undefined;
   constructor(world: FakeWorld) {
     this.world = world;
   }
@@ -375,6 +393,13 @@ export class FakeGitHub {
     );
     return id;
   }
+  /** Someone edits a comment: GitHub lists it again from its new `updated_at`. */
+  editComment(id: number, body: string) {
+    const comment = this.world.comments.find((one) => one.id === id)!;
+    comment.body = body;
+    comment.updated_at = this.world.now;
+    this.happened(comment.repo, comment.number, comment.user, "IssueCommentEvent");
+  }
   label(input: { repo: string; number: number; label: string; actor: string }) {
     const item = this.item(input.repo, input.number);
     item.labels.push(input.label);
@@ -476,6 +501,7 @@ export class FakeGitHub {
       user: { login: comment.user },
       author_association: comment.association,
       created_at: iso(comment.created_at),
+      updated_at: iso(comment.updated_at ?? comment.created_at),
       ...(comment.path === undefined ? {} : { path: comment.path, line: comment.line }),
     };
   }
@@ -485,6 +511,13 @@ export class FakeGitHub {
     return { login: owner.login, id: owner.id, type: owner.type };
   }
   /** The account by login, as GitHub would describe it; unknown ones get a stable invented id. */
+  /** One page of a list as GitHub pages it: `per_page` (30 unless asked) from `page` 1. */
+  paged<T>(all: ReadonlyArray<T>, params: URLSearchParams): ReadonlyArray<T> {
+    const size = Number(params.get("per_page") ?? 30);
+    const page = Number(params.get("page") ?? 1);
+    return all.slice((page - 1) * size, page * size);
+  }
+
   account(login: string): FakeAccount {
     const listed = this.world.accounts?.find(
       (entry) => entry.login.toLowerCase() === login.toLowerCase(),
@@ -905,7 +938,7 @@ export class FakeGitHub {
     if (this.world.failing?.includes(path) === true)
       return { status: 502, headers: {}, body: { message: "Server Error" } };
     if (this.world.refusing?.includes(path) === true)
-      return { status: 422, headers: {}, body: { message: "Validation Failed" } };
+      return { status: 422, headers: {}, body: TOO_LONG };
     const limit = this.world.limit;
     if (limit !== undefined) {
       if (/^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(path)) {
@@ -979,7 +1012,7 @@ export class FakeGitHub {
       if (method === "GET" && path === "app/hook/deliveries") return ok(app.deliveries ?? []);
       if (method === "GET" && path === "app/installations")
         return ok(
-          app.installations.map((entry) => {
+          this.paged(app.installations, url.searchParams).map((entry) => {
             const account = this.account(entry.account);
             return {
               id: entry.id,
@@ -1032,7 +1065,7 @@ export class FakeGitHub {
         return ok({
           total_count: reached.length,
           repository_selection: installation.selection ?? "selected",
-          repositories: reached.map((full_name) => ({ full_name })),
+          repositories: this.paged(reached, url.searchParams).map((full_name) => ({ full_name })),
         });
       // Code search reaches only the installation's repos; any other call names one of them.
       if (method === "GET" && path === "search/code")
@@ -1392,7 +1425,7 @@ export class FakeGitHub {
                 comment.repo.toLowerCase() === repo.toLowerCase() &&
                 comment.number === Number(found![2]) &&
                 comment.kind === kind &&
-                comment.created_at >= sinceMs,
+                (comment.updated_at ?? comment.created_at) >= sinceMs,
             )
             .map((comment) => this.commentJson(comment)),
         );

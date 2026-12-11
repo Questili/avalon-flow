@@ -27,6 +27,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -60,6 +61,7 @@ import * as MailRules from "../arrivals/KinMailRules.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
 import * as ChatService from "../chat/KinChatService.ts";
+import * as Floor from "../floor/KinFloor.ts";
 import * as BillFiles from "../chat/KinAttachmentStore.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Bills from "../work/bills.ts";
@@ -105,6 +107,7 @@ import { presetDefinition } from "../work/registers.ts";
 import { waitingCards } from "../work/recordComments.ts";
 import { dmarcPassedFor } from "./MailText.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
+import { DRAFT_NOTICES, LEFT_DRAFT, MAYBE_DRAFT, UNSEEN_DRAFT } from "./MailProvider.ts";
 import {
   ASK_CLOSED,
   CARD_IN_OWNER_CHAT,
@@ -259,6 +262,8 @@ type Gates = {
   sentRead?: () => Promise<void>;
   mailResponse?: (request: URL, method: string | undefined, response: Response) => Response;
   mailRead?: (url: URL) => void | Response | Promise<void | Response>;
+  /** Every request to a mailbox, before the mailbox sees it; a Response answers it instead. */
+  mailRequest?: (url: URL, method: string) => void | Response;
   /** Where a move holds, under its fence, as it keeps the sign-in for the new row. */
   keep?: Effect.Effect<void>;
 };
@@ -354,6 +359,8 @@ const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Ar
               (async (input, init) => {
                 const url = input instanceof Request ? input.url : String(input);
                 const method = input instanceof Request ? input.method : init?.method;
+                const answered = gates.mailRequest?.(new URL(url), method ?? "GET");
+                if (answered !== undefined) return answered;
                 if (/\/(?:messages|threads)(?:[/?]|$)/.test(url)) {
                   const reply = await gates.mailRead?.(new URL(url));
                   if (reply !== undefined) return reply;
@@ -364,7 +371,8 @@ const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Ar
                 }
                 if (method === "DELETE" && url.includes("/events/"))
                   gates.calendarDelete?.(new URL(url));
-                if (gates.send !== undefined && url.endsWith("/messages/send")) await gates.send();
+                if (gates.send !== undefined && new URL(url).pathname.endsWith("/messages/send"))
+                  await gates.send();
                 if (gates.sentRead !== undefined && isSentRead(new URL(url)))
                   await gates.sentRead();
                 const response = await handle(input, init);
@@ -480,14 +488,17 @@ const seed = Effect.gen(function* () {
   yield* docVersion(1);
 });
 /** A version of the invoice's PDF, each with its own bytes. */
-const docVersion = (version: number) =>
+const docVersion = (version: number, size?: number) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const fs = yield* FileSystem.FileSystem;
     const { attachmentsDir } = yield* ServerConfig;
-    const bytes = new TextEncoder().encode(
-      `%PDF-1.4 invented invoice${version === 1 ? "" : `, v${version}`}`,
-    );
+    const bytes =
+      size === undefined
+        ? new TextEncoder().encode(
+            `%PDF-1.4 invented invoice${version === 1 ? "" : `, v${version}`}`,
+          )
+        : NodeCrypto.randomBytes(size);
     const attachmentId = `kin-00000000-0000-4000-8000-00000000000${version}-pdf`;
     yield* fs.makeDirectory(attachmentsDir, { recursive: true });
     yield* fs.writeFile(`${attachmentsDir}/${attachmentId}.pdf`, bytes);
@@ -714,13 +725,38 @@ const tap = (widgetId: string, personId: KinPersonId, confirmed = true, checked?
     );
     return asked?._tag === "send" ? yield* connections.sendAsk(orgId, asked.askId) : asked;
   });
-/** A finished try as a card's warning names it: its ask, and when it ended. */
+/** A finished try as a card's warning names it: its ask, when it ended, and what it sent where. */
 const tryOf = (askId: string) =>
   Effect.gen(function* () {
-    const [row] = yield* (yield* SqlClient.SqlClient)<{ doneAt: number }>`SELECT
-        done_at AS "doneAt" FROM kin_connection_asks WHERE ask_id = ${askId}`;
-    return { tryId: askId, at: DateTime.formatIso(DateTime.makeUnsafe(row!.doneAt)) };
+    const [row] = yield* (yield* SqlClient.SqlClient)<{
+      doneAt: number;
+      payload: string;
+      reason: string | null;
+    }>`SELECT done_at AS "doneAt", payload_json AS payload, reason FROM kin_connection_asks
+      WHERE ask_id = ${askId}`;
+    const drafted = JSON.parse(row!.payload) as {
+      subject: string;
+      to: Array<string>;
+      cc: Array<string>;
+      confirmed?: { subject: string; to: Array<string>; cc: Array<string> };
+    };
+    const went = drafted.confirmed ?? drafted;
+    return {
+      tryId: askId,
+      at: DateTime.formatIso(DateTime.makeUnsafe(row!.doneAt)),
+      subject: went.subject,
+      to: [...went.to, ...went.cc],
+      // Outlook sends through a draft, which a try that may not have gone can leave behind.
+      ...(DRAFT_NOTICES.some((notice) => row!.reason?.includes(notice))
+        ? { draftLeft: true as const }
+        : {}),
+    };
   });
+/** A try once Sent shows it went: no draft can be left of it. */
+const wentTry = ({ draftLeft: _, ...sendTry }: KinSendTry, seenInSentAt: string) => ({
+  ...sendTry,
+  seenInSentAt,
+});
 /** The try a tap on this card made. */
 const tryOn = (widgetId: string) =>
   Effect.gen(function* () {
@@ -1689,6 +1725,16 @@ describe("looking in Sent after an unknown send", () => {
       expected: false,
     },
     {
+      name: "rejects a reply or forward of the subject: another mail",
+      message: { ...match, subject: "Re: Tidewater Freight" },
+      expected: false,
+    },
+    {
+      name: "rejects the subject with its spaces changed",
+      message: { ...match, subject: "Tidewater  Freight" },
+      expected: false,
+    },
+    {
       name: "rejects mail before the window",
       message: { ...match, sentAt: since - 1 },
       expected: false,
@@ -1762,9 +1808,16 @@ describe("looking in Sent after an unknown send", () => {
         };
         yield* tick();
         assert.lengthOf(reads, 0);
-        fake.setDown(account, !accepted);
+        // Outlook makes a draft first, which can't send: its send is what goes unanswered.
+        if (provider === "microsoft" && !accepted)
+          gates.mailRequest = (url, method) =>
+            method === "POST" && url.pathname.endsWith("/send")
+              ? new Response(null, { status: 503 })
+              : undefined;
+        else fake.setDown(account, !accepted);
         const failed = yield* tap(first.widgetId, owner);
         fake.setDown(account, false);
+        delete gates.mailRequest;
         if (failed === undefined || !("state" in failed) || failed.fresh === undefined)
           return assert.fail("Expected an unknown send and a fresh card");
         const originalCount = accepted || sameMailElsewhere ? 1 : 0;
@@ -1854,7 +1907,7 @@ describe("looking in Sent after an unknown send", () => {
         yield* tick();
         assert.lengthOf(reads, 1);
         if (outcome === "found" || outcome === "unreadable") {
-          const warning = found === null ? tried : { ...tried, seenInSentAt: found };
+          const warning = found === null ? tried : wentTry(tried, found);
           assert.deepStrictEqual(yield* shown, warning);
           const refused = yield* tap(again.widgetId, owner).pipe(Effect.flip);
           assert.deepInclude(refused, {
@@ -1973,6 +2026,36 @@ describe("a look in Sent clears the tick only when it could look and found nothi
     yield* (yield* KinConnections).lookInSent(orgId, (yield* saveCards).rewrite);
   });
 
+  it.effect.each([
+    { provider: "google", account: ACCOUNTS },
+    { provider: "microsoft", account: HELLO },
+  ] as const)("$provider Sent look reads on past a full page to the try", ({ provider, account }) =>
+    setUp((fake, cards, gates) =>
+      Effect.gen(function* () {
+        yield* connect(fake, provider, account);
+        gates.fakeNow = () => NOW;
+        const steering = steer(gates);
+        yield* wake({ person: owner, says: "Send Tidewater Freight the quote." });
+        yield* callTool(account, "mail_send", mail);
+        const first = cards.at(-1)!;
+        const { tried, fresh } = yield* unknownTry(fake, steering, account, first.widgetId, true);
+        // Forty mails sent by hand since: the try's own copy is well past the first page.
+        for (let one = 0; one < 40; one++)
+          fake.sentElsewhere(account, {
+            to: "arjun@tidewater.example",
+            subject: `Dock times ${one}`,
+          });
+        const again = yield* comeBack(first, fresh, "w-00000000-0000-4000-8000-000000000071");
+        yield* TestClock.adjust(5 * 60_000);
+        yield* look;
+        const found = yield* lookOn(tried.tryId);
+        assert.notProperty(found, "unreadable");
+        assert.isString(found.found);
+        assert.deepStrictEqual(yield* warningOn(again.widgetId), wentTry(tried, found.found));
+      }),
+    ),
+  );
+
   // `reads`: Sent lists the mailbox answered; a read past its deadline never was.
   it.effect.each([
     { why: "the read passes its deadline", reads: 0 },
@@ -2008,18 +2091,20 @@ describe("a look in Sent clears the tick only when it could look and found nothi
           };
           const looking = yield* look.pipe(Effect.forkChild);
           yield* Effect.promise(() => held);
-          // A first mail from the same mailbox, while the look holds its fence: no warning, and it
-          // goes once the read's deadline lets the fence go.
+          // A first mail from the same mailbox, while the look still reads Sent: no warning, and
+          // it goes now, never waiting on the read.
           yield* wake({ person: owner, says: "Tell Arjun the dock times." });
           yield* callTool(ACCOUNTS, "mail_send", {
             to: ["arjun@tidewater.example"],
             subject: "Dock times",
             body: "The dock opens at eight.",
           });
-          const sending = yield* tap(cards.at(-1)!.widgetId, owner).pipe(Effect.forkChild);
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
           yield* TestClock.adjust(30_000);
           yield* Fiber.join(looking);
-          assert.deepStrictEqual(yield* Fiber.join(sending), { state: "sent", reason: null });
           delete gates.sentRead;
           sentBefore = 2;
         } else {
@@ -2071,7 +2156,7 @@ describe("a look in Sent clears the tick only when it could look and found nothi
     { provider: "google", account: ACCOUNTS },
     { provider: "microsoft", account: HELLO },
   ] as const)(
-    "a full page of Sent with no match keeps the tick: $provider",
+    "a Sent listing that gives the same next page again keeps the tick: $provider",
     ({ provider, account }) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -2083,7 +2168,7 @@ describe("a look in Sent clears the tick only when it could look and found nothi
           const first = cards.at(-1)!;
           const { tried, fresh } = yield* unknownTry(fake, steering, account, first.widgetId, true);
           const again = yield* comeBack(first, fresh, "w-00000000-0000-4000-8000-000000000071");
-          // Twenty-five later mails fill the one page Kin reads; the copy that went is on the next.
+          // Twenty-five later mails, and every page says the same next page follows.
           const later = Array.from({ length: 25 }, (_, index) => ({
             id: `fm-later-${index + 1}`,
             at: NOW + 60_000 * (25 - index),
@@ -2121,7 +2206,7 @@ describe("a look in Sent clears the tick only when it could look and found nothi
           };
           yield* TestClock.adjust(5 * 60_000);
           yield* look;
-          assert.strictEqual(steering.reads, 1);
+          assert.strictEqual(steering.reads, 2);
           assert.deepStrictEqual(yield* lookOn(tried.tryId), {
             at: iso(NOW + 5 * 60_000),
             unreadable: true,
@@ -2208,6 +2293,88 @@ describe("a look in Sent clears the tick only when it could look and found nothi
             reason: null,
           });
           assert.lengthOf(fake.sent(), sentBefore + 1);
+        }),
+      ),
+  );
+
+  /** A later turn, so a second card in one test is a new message of its own. */
+  const nextWake = Effect.gen(function* () {
+    wakes += 20;
+    yield* wake({ person: owner });
+    yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+      WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+  });
+
+  it.effect.each([
+    { act: "cancels", looked: "found" },
+    { act: "cancels", looked: "unreadable" },
+  ] as const)(
+    "a recurring mail is warned of a try only until a person $act a card after Sent was $looked",
+    ({ act, looked }) =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          gates.fakeNow = () => NOW;
+          const steering = steer(gates);
+          yield* wake({ person: owner, says: "Send Tidewater Freight the quote." });
+          yield* callTool(ACCOUNTS, "mail_send", mail);
+          const first = cards.at(-1)!;
+          const { tried, fresh } = yield* unknownTry(
+            fake,
+            steering,
+            ACCOUNTS,
+            first.widgetId,
+            true,
+          );
+          const again = yield* comeBack(first, fresh, "w-00000000-0000-4000-8000-000000000081");
+          yield* TestClock.adjust(5 * 60_000);
+          if (looked === "unreadable") fake.failWith(ACCOUNTS, 403);
+          yield* look;
+          fake.failWith(ACCOUNTS, null);
+          const shown = yield* warningOn(again.widgetId);
+          assert.strictEqual(shown.tryId, tried.tryId);
+          assert.strictEqual(shown.seenInSentAt !== undefined, looked === "found");
+          assert.strictEqual(act, "cancels");
+          yield* tap(again.widgetId, owner, false);
+
+          // A week on, the agent drafts the same weekly mail to one of the same people.
+          yield* TestClock.adjust("7 days");
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["zoya@tidewater.example"],
+            subject: mail.subject,
+            body: "This week's freight quote.",
+          });
+          const weekLater = cards.at(-1)!;
+          if (looked === "found") {
+            // It went and the person acted knowing so: later mails are not held for it.
+            assert.notProperty(weekLater.send!, "mayHaveGone");
+            // What the card said was what is known: which mail, to whom, and when it went.
+            assert.deepInclude(shown, { subject: mail.subject, to: [...mail.to, ...mail.cc] });
+            assert.deepStrictEqual(yield* tap(weekLater.widgetId, owner), {
+              state: "sent",
+              reason: null,
+            });
+            return;
+          }
+          // Avalon Flow could not look, so it is still unknown: the card asks until a person
+          // ticks that they checked, and then the mail after it is free.
+          assert.deepInclude(weekLater.send!.mayHaveGone, { tryId: tried.tryId });
+          yield* stored(weekLater);
+          assert.include(yield* tap(weekLater.widgetId, owner).pipe(Effect.flip), {
+            message: NOT_CHECKED,
+          });
+          assert.deepStrictEqual(yield* tap(weekLater.widgetId, owner, true, tried), {
+            state: "sent",
+            reason: null,
+          });
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["meera@tidewater.example"],
+            subject: mail.subject,
+            body: "Next week's freight quote.",
+          });
+          assert.notProperty(cards.at(-1)!.send!, "mayHaveGone");
         }),
       ),
   );
@@ -6991,7 +7158,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect.each(["google", "microsoft"] as const)(
-    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, 412 race re-checks, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside-text logs sendsMail",
+    "H1/H2/H3 & SF3/SF4/SF5 on %s: alias asks, a 412 race is never sent again, series checks occurrences, guest-less other-org asks, secondary calendar asks, outside-text logs sendsMail",
     (service) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -7109,131 +7276,52 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           }
           const cardsBeforeH2 = cards.length;
 
-          // H2a: solo update 412 race where a guest appeared in between -> re-reads -> Confirm card, guest preserved.
-          fake.putEvent({ ...base, id: "race-save-guest", title: "Focus", guests: [] });
-          let injectedSaveGuest = false;
-          gates.calendarRequest = (url, method) => {
-            if (
-              !injectedSaveGuest &&
-              method === "PATCH" &&
-              url.pathname.includes("race-save-guest")
-            ) {
-              injectedSaveGuest = true;
+          // H2: an If-Match refusal (412) is never sent again, whether the event gained a guest or
+          // stayed solo: the person's change stands and the agent is told to read it again.
+          const races = [
+            { id: "race-save-guest", method: "PATCH", guests: ["ana@client.example"] },
+            { id: "race-save-solo", method: "PATCH", guests: [] },
+            { id: "race-del-guest", method: "DELETE", guests: ["ana@client.example"] },
+            { id: "race-del-solo", method: "DELETE", guests: [] },
+          ] as const;
+          for (const race of races) {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+            fake.putEvent({ ...base, id: race.id, title: "Focus", guests: [] });
+            let writes = 0;
+            gates.calendarRequest = (url, method) => {
+              if (method !== race.method || !url.pathname.includes(race.id)) return;
+              writes++;
+              // A person changes the event between Avalon Flow's read and its write.
               fake.putEvent({
                 ...base,
-                id: "race-save-guest",
-                title: "Focus",
-                guests: ["ana@client.example"],
+                id: race.id,
+                title: "Focus moved by its person",
+                guests: [...race.guests],
               });
-            }
-          };
-          yield* callTool(address, "calendar_save_event", {
-            eventId: "race-save-guest",
-            title: "Focus moved",
-            start: "2026-12-20T12:00:00Z",
-            end: "2026-12-20T13:00:00Z",
-          });
-          gates.calendarRequest = undefined;
-          assert.isTrue(injectedSaveGuest);
-          assert.lengthOf(cards, cardsBeforeH2 + 1);
-          assert.deepStrictEqual(
-            fake.load().calendar.find((one) => one.id === "race-save-guest")?.guests,
-            ["ana@client.example"],
-          );
-
-          // H2b: solo update 412 race where event stayed solo -> re-reads -> retries with fresh If-Match -> succeeds with no card.
-          fake.putEvent({ ...base, id: "race-save-solo", title: "Focus", guests: [] });
-          let injectedSaveSolo = false;
-          gates.calendarRequest = (url, method) => {
-            if (
-              !injectedSaveSolo &&
-              method === "PATCH" &&
-              url.pathname.includes("race-save-solo")
-            ) {
-              injectedSaveSolo = true;
-              fake.putEvent({
-                ...base,
-                id: "race-save-solo",
-                title: "Focus renamed concurrently",
-                guests: [],
-              });
-            }
-          };
-          const retriedSave = yield* callTool(address, "calendar_save_event", {
-            eventId: "race-save-solo",
-            title: "Focus moved",
-            start: "2026-12-20T12:00:00Z",
-            end: "2026-12-20T13:00:00Z",
-          });
-          gates.calendarRequest = undefined;
-          assert.isTrue(injectedSaveSolo);
-          assert.include(retriedSave.quoted ?? "", String.raw`\"saved\":true`);
-          assert.lengthOf(cards, cardsBeforeH2 + 1);
-          assert.strictEqual(
-            fake.load().calendar.find((one) => one.id === "race-save-solo")?.title,
-            "Focus moved",
-          );
-
-          // H2c: solo delete 412 race where a guest appeared in between -> re-reads -> Confirm card, event NOT deleted.
-          wakes += 20;
-          yield* wake({ person: owner });
-          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
-            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
-          fake.putEvent({ ...base, id: "race-del-guest", title: "Solo call", guests: [] });
-          let injectedDelGuest = false;
-          gates.calendarRequest = (url, method) => {
-            if (
-              !injectedDelGuest &&
-              method === "DELETE" &&
-              url.pathname.includes("race-del-guest")
-            ) {
-              injectedDelGuest = true;
-              fake.putEvent({
-                ...base,
-                id: "race-del-guest",
-                title: "Solo call",
-                guests: ["ana@client.example"],
-              });
-            }
-          };
-          yield* callTool(address, "calendar_delete_event", { eventId: "race-del-guest" });
-          gates.calendarRequest = undefined;
-          assert.isTrue(injectedDelGuest);
-          assert.lengthOf(cards, cardsBeforeH2 + 2);
-          assert.strictEqual(
-            fake.load().calendar.find((one) => one.id === "race-del-guest")?.state,
-            "confirmed",
-          );
-
-          // H2d: solo delete 412 race where event stayed solo -> re-reads -> retries with fresh If-Match -> deleted with no card.
-          wakes += 20;
-          yield* wake({ person: owner });
-          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
-            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
-          fake.putEvent({ ...base, id: "race-del-solo", title: "Solo call", guests: [] });
-          let injectedDelSolo = false;
-          gates.calendarRequest = (url, method) => {
-            if (!injectedDelSolo && method === "DELETE" && url.pathname.includes("race-del-solo")) {
-              injectedDelSolo = true;
-              fake.putEvent({
-                ...base,
-                id: "race-del-solo",
-                title: "Solo call renamed",
-                guests: [],
-              });
-            }
-          };
-          const retriedDel = yield* callTool(address, "calendar_delete_event", {
-            eventId: "race-del-solo",
-          });
-          gates.calendarRequest = undefined;
-          assert.isTrue(injectedDelSolo);
-          assert.include(retriedDel.quoted ?? "", String.raw`\"deleted\":true`);
-          assert.lengthOf(cards, cardsBeforeH2 + 2);
-          assert.strictEqual(
-            fake.load().calendar.find((one) => one.id === "race-del-solo")?.state,
-            "deleted",
-          );
+            };
+            const refused = yield* callTool(
+              address,
+              race.method === "PATCH" ? "calendar_save_event" : "calendar_delete_event",
+              race.method === "PATCH"
+                ? {
+                    eventId: race.id,
+                    title: "Focus moved",
+                    start: "2026-12-20T12:00:00Z",
+                    end: "2026-12-20T13:00:00Z",
+                  }
+                : { eventId: race.id },
+            ).pipe(Effect.flip);
+            gates.calendarRequest = undefined;
+            assert.strictEqual(refused.message, Connections.EVENT_CHANGED, race.id);
+            assert.strictEqual(writes, 1, race.id);
+            assert.lengthOf(cards, cardsBeforeH2, race.id);
+            const stands = fake.load().calendar.find((one) => one.id === race.id);
+            assert.strictEqual(stands?.state, "confirmed", race.id);
+            assert.strictEqual(stands?.title, "Focus moved by its person", race.id);
+          }
 
           // N1: series-master update checks occurrences on Google and always asks on Microsoft.
           wakes += 20;
@@ -7289,7 +7377,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             );
           }
 
-          // SF-C: HTTP 409 conflict on solo update re-reads and ends in Confirm (never fails).
+          // SF-C: Graph's 409 conflict on a solo update is sent once, never again, and nothing is asked.
           wakes += 20;
           yield* wake({ person: owner });
           yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
@@ -7313,11 +7401,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             title: "Focus 409 moved",
             start: "2026-12-20T12:00:00Z",
             end: "2026-12-20T13:00:00Z",
-          });
+          }).pipe(Effect.flip);
           gates.calendarRequest = undefined;
-          assert.strictEqual(conflict409Hits, 3);
-          assert.isDefined(out409.note);
-          assert.lengthOf(cards, cardsBefore409 + 1);
+          assert.strictEqual(conflict409Hits, 1);
+          assert.strictEqual(out409.message, Connections.EVENT_CHANGED);
+          assert.lengthOf(cards, cardsBefore409);
 
           // SF5: Allowed calendar call forced to Confirm by outside text logs mark 'sendsMail' (not 'read').
           // Stamp outside text in a fresh turn via a clean single-event solo write, then set reach open.
@@ -7442,6 +7530,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               AND r.origin_key LIKE 'mail-attachment:%'`.pipe(
             Effect.map((rows) => rows.map((row) => row.seen)),
           );
+        // Saved from her own mailbox, it is hers; mail from a mailbox not theirs is no one else's.
         assert.deepStrictEqual(yield* seen(member), [1]);
         assert.deepStrictEqual(yield* seen("zoya"), [0]);
       }),
@@ -8715,6 +8804,71 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
+  it.effect("two mails alike but for their documents are two cards, both standing", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const { attachmentsDir } = yield* ServerConfig;
+        for (const [n, key] of [
+          [1, "DOC-7"],
+          [2, "DOC-8"],
+        ] as const) {
+          const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, n]);
+          const attachmentId = `kin-00000000-0000-4000-8000-0000000000b${n}-png`;
+          yield* fs.writeFile(`${attachmentsDir}/${attachmentId}.png`, png);
+          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title,
+              owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
+            VALUES (${orgId}, ${`rec_report${n}`}, 'docs', ${key}, ${`Report ${n}`}, 'agent',
+              ${lead}, 'agent', ${`report:${n}`}, 0, 0)`;
+          const file = {
+            attachmentId,
+            name: `report-${n}.png`,
+            mimeType: "image/png",
+            bytes: png.length,
+            sha256: NodeCrypto.createHash("sha256").update(png).digest("hex"),
+            pages: null,
+            recipe: null,
+            inputsHash: `report-${n}`,
+            workerId: `report-${n}`,
+            number: null,
+            draft: false,
+          };
+          yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind,
+              file_json, title, kind, summary, operations_json, actor_kind, actor_id, via,
+              origin_key, created_at)
+            VALUES (${orgId}, ${`rec_report${n}`}, 1, 'file', ${JSON.stringify(file)},
+              ${`Report ${n}`}, 'created', 'Picture', '[]', 'agent', ${lead}, 'lead',
+              ${`kin-report:${n}`}, 0)`;
+        }
+        yield* connect(fake, "google", ACCOUNTS);
+        const report = (key: string) => ({
+          to: ["ravi@lumen.example"],
+          subject: "Monthly report",
+          body: "Please find it attached.",
+          attachments: [key],
+        });
+        const stateOf = (card: Card) =>
+          sql<{ state: string }>`SELECT state FROM kin_connection_asks
+            WHERE widget_id = ${card.widgetId}`.pipe(Effect.map(([row]) => row?.state));
+        const nextWake = Effect.gen(function* () {
+          wakes += 20;
+          yield* wake({ person: owner });
+          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+        });
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", report("DOC-7"));
+        const first = cards.at(-1)!;
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", report("DOC-8"));
+        const second = cards.at(-1)!;
+        assert.notStrictEqual(first.widgetId, second.widgetId);
+        assert.deepStrictEqual([yield* stateOf(first), yield* stateOf(second)], ["open", "open"]);
+      }),
+    ),
+  );
+
   it.effect("a picture Kin drew goes by its doc's key, as the PNG it is", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {
@@ -9318,6 +9472,476 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
+  it.effect(
+    "a mail tied to no document, task or thread whose send may have gone is never confirmed again unchecked",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          yield* nextWake;
+          const mail = {
+            to: ["ravi@lumen.example"],
+            subject: "Quarterly figures",
+            body: "The quarter's figures are below.",
+          };
+          yield* callTool(ACCOUNTS, "mail_send", mail);
+          const first = cards.at(-1)!;
+          fake.setDown(ACCOUNTS, true);
+          const broke = yield* tap(first.widgetId, owner);
+          if (broke === undefined || !("state" in broke)) return assert.fail("no outcome");
+          assert.strictEqual(broke.state, "failed");
+          assert.include(broke.reason ?? "", "This may or may not have gone.");
+          const triedAt = yield* tryOn(first.widgetId);
+          fake.setDown(ACCOUNTS, false);
+
+          // The agent drafts the same mail again on a card of its own, with no tie to the first.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "  quarterly FIGURES " });
+          const again = cards.at(-1)!;
+          assert.notStrictEqual(again.widgetId, first.widgetId);
+          assert.deepStrictEqual(again.send!.mayHaveGone, triedAt);
+          yield* stored(again);
+          assert.deepInclude(yield* tap(again.widgetId, owner).pipe(Effect.flip), {
+            reason: "conflict",
+            message: NOT_CHECKED,
+          });
+          assert.lengthOf(fake.sent(), 0);
+          // Only the person's tap with the tick sends it.
+          assert.deepStrictEqual(yield* tap(again.widgetId, owner, true, triedAt), {
+            state: "sent",
+            reason: null,
+          });
+          assert.lengthOf(fake.sent(), 1);
+
+          // A different mail to the same person is not held by that try.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "Lunch on Friday" });
+          assert.notProperty(cards.at(-1)!.send!, "mayHaveGone");
+        }),
+      ),
+  );
+
+  it.effect.each([
+    { name: "spaces inside its subject", first: "Quarterly  figures", again: "Quarterly figures" },
+    { name: "a Re: lead-in", first: "Quarterly figures", again: "Re: Quarterly figures" },
+    {
+      name: "a Fwd: and a no-break space",
+      first: "Fwd: Quarterly\u00a0figures",
+      again: "quarterly figures",
+    },
+    { name: "non-ASCII case", first: "änderung der rechnung", again: "ÄNDERUNG DER RECHNUNG" },
+    {
+      name: "one same person, in Cc",
+      first: "Quarterly figures",
+      again: "Quarterly figures",
+      cc: true,
+    },
+    { name: "a first try in a thread", first: null, again: "Invoice question" },
+  ])(
+    "the same mail however it is retyped or tied is held by its unknown try: $name",
+    ({ first, again, cc }) =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          yield* nextWake;
+          if (first === null) {
+            const inbound = fake.deliver({
+              to: ACCOUNTS,
+              from: CLIENT,
+              subject: "Invoice question",
+              body: "Is GST included?",
+              at: NOW - 60_000,
+            });
+            yield* callTool(ACCOUNTS, "mail_reply", { threadId: inbound.threadId, body: "Yes." });
+          } else
+            yield* callTool(ACCOUNTS, "mail_send", {
+              to: ["ravi@lumen.example"],
+              subject: first,
+              body: "The figures are below.",
+            });
+          const tried = cards.at(-1)!;
+          fake.setDown(ACCOUNTS, true);
+          yield* tap(tried.widgetId, owner);
+          fake.setDown(ACCOUNTS, false);
+          const triedAt = yield* tryOn(tried.widgetId);
+
+          // Drafted again untied, in other words: still the same mail to someone it reached.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: cc === true ? ["meera@lumen.example"] : ["ravi@lumen.example"],
+            ...(cc === true ? { cc: ["ravi@lumen.example"] } : {}),
+            subject: again,
+            body: "The figures, once more.",
+          });
+          const card = cards.at(-1)!;
+          assert.strictEqual(card.send!.mayHaveGone?.tryId, triedAt.tryId);
+          assert.deepStrictEqual(card.send!.mayHaveGone, triedAt);
+          yield* stored(card);
+          assert.include(yield* tap(card.widgetId, owner).pipe(Effect.flip), {
+            message: NOT_CHECKED,
+          });
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "the same mail never stands on two open cards, nor goes again while one copy is leaving",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          const sql = yield* SqlClient.SqlClient;
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          const mail = { to: ["ravi@lumen.example"], subject: "Weekly update", body: "Notes." };
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", mail);
+          const one = cards.at(-1)!;
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", mail);
+          const two = cards.at(-1)!;
+          // The same mail drawn again replaces the older card: its Confirm is refused.
+          assert.deepStrictEqual(
+            yield* sql`SELECT state FROM kin_connection_asks WHERE widget_id = ${one.widgetId}`,
+            [{ state: "stale" }],
+          );
+          assert.include(yield* tap(one.widgetId, owner).pipe(Effect.flip), {
+            reason: "widget_changed",
+          });
+          // Confirmed and still leaving: a card drawn now is warned of that copy.
+          const leaving = yield* sql.withTransaction(
+            (yield* KinConnections).answerAsk({
+              orgId,
+              widgetId: two.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          );
+          if (leaving?._tag !== "send") return assert.fail("not sending");
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", {
+            ...mail,
+            subject: "weekly  UPDATE",
+            body: "Notes, again.",
+          });
+          const three = cards.at(-1)!;
+          assert.deepInclude(three.send!.mayHaveGone, { tryId: leaving.askId });
+          yield* stored(three);
+          assert.include(yield* tap(three.widgetId, owner).pipe(Effect.flip), {
+            message: NOT_CHECKED,
+          });
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "two mails with one subject to one client are two cards, and a failed one comes back unless its own mail was drawn again",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          const stateOf = (card: Card) =>
+            sql<{ state: string }>`SELECT state FROM kin_connection_asks
+              WHERE widget_id = ${card.widgetId}`.pipe(Effect.map(([row]) => row?.state));
+          const reminder = (body: string) => ({
+            to: ["ravi@lumen.example"],
+            subject: "Payment reminder",
+            body,
+          });
+          const confirm = (card: Card) =>
+            sql.withTransaction(
+              connections.answerAsk({
+                orgId,
+                widgetId: card.widgetId,
+                personId: owner,
+                confirmed: true,
+                via: "tap",
+                now: NOW,
+              }),
+            );
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 12 is due on Friday."));
+          const first = cards.at(-1)!;
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 14 is due next week."));
+          const second = cards.at(-1)!;
+          // Two reminders, both standing.
+          assert.deepStrictEqual([yield* stateOf(first), yield* stateOf(second)], ["open", "open"]);
+
+          // The first is confirmed; another reminder with that subject is drawn while it leaves,
+          // and the mailbox refuses it: it comes back, with no word of a newer card.
+          const leaving = yield* confirm(first);
+          if (leaving?._tag !== "send") return assert.fail("not sending");
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 16 is due in March."));
+          fake.failWith(ACCOUNTS, 400);
+          const refused = yield* connections.sendAsk(orgId, leaving.askId);
+          fake.failWith(ACCOUNTS, null);
+          assert.strictEqual(refused.state, "failed");
+          assert.notInclude(refused.reason ?? "", "newer card");
+          if (!("fresh" in refused) || refused.fresh === undefined)
+            return assert.fail("the refused reminder didn't come back");
+          assert.isDefined(yield* connections.freshAsk(orgId, refused.fresh, NOW));
+
+          // Its own mail drawn again while it leaves: that card stands, and the refusal says so.
+          const again = yield* confirm(second);
+          if (again?._tag !== "send") return assert.fail("not sending");
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 14 is due next week."));
+          fake.failWith(ACCOUNTS, 400);
+          const replaced = yield* connections.sendAsk(orgId, again.askId);
+          fake.failWith(ACCOUNTS, null);
+          assert.include(
+            replaced.reason ?? "",
+            "The agent has put up a newer card for this mail since.",
+          );
+          assert.isFalse("fresh" in replaced && replaced.fresh !== undefined);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect("a document's mail drawn again to a corrected address replaces the wrong card", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        yield* connect(fake, "google", ACCOUNTS);
+        const sql = yield* SqlClient.SqlClient;
+        const nextWake = Effect.gen(function* () {
+          wakes += 20;
+          yield* wake({ person: owner });
+          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+        });
+        const invoice = {
+          subject: "Invoice INV/26-27/001",
+          body: "Hi Ravi,\n\nThe November invoice is attached.\n\nArjun",
+          attachments: ["INV-1"],
+        };
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", { ...invoice, to: ["ravl@lumen.example"] });
+        const wrong = cards.at(-1)!;
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", { ...invoice, to: ["ravi@lumen.example"] });
+        const right = cards.at(-1)!;
+        assert.deepStrictEqual(
+          yield* sql`SELECT state FROM kin_connection_asks WHERE widget_id = ${wrong.widgetId}`,
+          [{ state: "stale" }],
+        );
+        assert.include(yield* tap(wrong.widgetId, owner).pipe(Effect.flip), {
+          reason: "widget_changed",
+        });
+        assert.deepStrictEqual(yield* tap(right.widgetId, owner), { state: "sent", reason: null });
+        assert.deepStrictEqual(
+          fake.sent().map((one) => one.to),
+          [["ravi@lumen.example"]],
+        );
+      }),
+    ),
+  );
+
+  it.effect("a card whose subject a person edited to a try's takes that try's warning", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        yield* connect(fake, "google", ACCOUNTS);
+        const nextWake = Effect.gen(function* () {
+          wakes += 20;
+          yield* wake({ person: owner });
+          yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+        });
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", {
+          to: ["ravi@lumen.example"],
+          subject: "Follow up",
+          body: "Following up.",
+        });
+        const sent = cards.at(-1)!;
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", {
+          to: ["ravi@lumen.example"],
+          subject: "Draft",
+          body: "A draft.",
+        });
+        const edited = cards.at(-1)!;
+        yield* stored(edited);
+        yield* saveEdited(edited, owner, 1, {
+          to: ["ravi@lumen.example"],
+          subject: "Follow up",
+          body: "A draft.",
+        });
+        fake.setDown(ACCOUNTS, true);
+        yield* tap(sent.widgetId, owner);
+        fake.setDown(ACCOUNTS, false);
+        const tried = yield* tryOn(sent.widgetId);
+        const warned = yield* (yield* KinConnections).openWarnings(orgId, sent.widgetId);
+        assert.deepStrictEqual(
+          warned.map((one) => [one.widgetId, one.send.mayHaveGone?.tryId]),
+          [[edited.widgetId, tried.tryId]],
+        );
+        assert.deepStrictEqual(warned[0]!.send.mayHaveGone, tried);
+      }),
+    ),
+  );
+
+  it.effect(
+    "a mail too big for its provider is refused before Confirm, on every path, and a 413 never comes back on a card",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          yield* nextWake;
+          // 2.5 MB of text is under Outlook's 4 MB, but not once encoded twice for sending.
+          const big = "The figures are below.\n".repeat(110_000);
+          const refused = yield* callTool(HELLO, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Archive",
+            body: big,
+          }).pipe(Effect.flip);
+          assert.include(refused.message, "Outlook takes a mail of up to 4 MB as it is sent");
+          const drawn = cards.length;
+
+          // A person's own words are weighed the same way, before Confirm and before saving.
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Archive",
+            body: "The figures follow.",
+          });
+          const card = cards.at(-1)!;
+          assert.strictEqual(cards.length, drawn + 1);
+          yield* stored(card);
+          const words = { to: ["ravi@lumen.example"], subject: "Archive", body: big };
+          const saved = yield* saveEdited(card, owner, 1, words).pipe(Effect.flip);
+          assert.include(saved.message, "Outlook takes a mail of up to 4 MB as it is sent");
+          const edited = yield* sendEdited(cards, card, owner, words).pipe(Effect.flip);
+          assert.include(edited.message, "Outlook takes a mail of up to 4 MB as it is sent");
+          assert.lengthOf(fake.sent(), 0);
+
+          // Outlook's own 413 is final: it says so, and no card offers the same mail again.
+          fake.failWith(HELLO, 413);
+          const outcome = yield* tap(card.widgetId, owner);
+          fake.failWith(HELLO, null);
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "Outlook refused this mail as too big (HTTP 413)");
+          assert.include(outcome.reason ?? "", "Nothing was sent.");
+          assert.strictEqual(cards.length, drawn + 1);
+          assert.lengthOf(fake.sent(), 0);
+
+          // A card from before a rule changed, past it now: refused at the send itself, before
+          // anything leaves, and final too.
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Archive, older card",
+            body: "The figures follow.",
+          });
+          const older = cards.at(-1)!;
+          yield* (yield* SqlClient.SqlClient)`UPDATE kin_connection_asks
+            SET payload_json = json_set(payload_json, '$.body', ${big})
+            WHERE widget_id = ${older.widgetId}`;
+          const ours = yield* tap(older.widgetId, owner);
+          if (ours === undefined || !("state" in ours)) return assert.fail("no outcome");
+          assert.strictEqual(ours.state, "failed");
+          assert.include(ours.reason ?? "", "Outlook takes a mail of up to 4 MB as it is sent");
+          assert.isFalse("fresh" in ours && ours.fresh !== undefined);
+          assert.strictEqual(cards.length, drawn + 2);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "two people confirming two reminders with one subject at once: the second waits for the tick, then both go",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "google", ACCOUNTS);
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          const nextWake = Effect.gen(function* () {
+            wakes += 20;
+            yield* wake({ person: owner });
+            yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+              WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          });
+          const reminder = (body: string) => ({
+            to: ["ravi@lumen.example"],
+            subject: "Payment reminder",
+            body,
+          });
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 12 is due on Friday."));
+          const first = cards.at(-1)!;
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", reminder("Invoice 14 is due next week."));
+          const second = cards.at(-1)!;
+          // The first Confirm is in: its mail is leaving when the second Confirm lands.
+          const leaving = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: first.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          );
+          if (leaving?._tag !== "send") return assert.fail("not sending");
+          assert.include(yield* tap(second.widgetId, owner).pipe(Effect.flip), {
+            message: NOT_CHECKED,
+          });
+          assert.deepStrictEqual(yield* connections.sendAsk(orgId, leaving.askId), {
+            state: "sent",
+            reason: null,
+          });
+          // The first went, so nothing is unknown: the second takes its Confirm as it is.
+          assert.deepStrictEqual(yield* tap(second.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.deepStrictEqual(
+            fake.sent().map((one) => one.body),
+            ["Invoice 12 is due on Friday.", "Invoice 14 is due next week."],
+          );
+        }),
+      ),
+  );
+
   it.effect("an expired account says so on the card, loses nothing, and sends after sign-in", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {
@@ -9477,8 +10101,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.strictEqual(yield* askOn(redraft.widgetId), "open");
         assert.lengthOf(fake.sent(), 2);
         // A tick acknowledges one try. Ticked for that one (A), the redraft is confirmed: try B.
-        // While B is on its way the agent puts up card C for the same mail, warned of A; B then
-        // ends unknown too, and C, redrawn with B, takes only a tick for B.
+        // While B is on its way the agent puts up card C for the same mail, warned of B as it
+        // leaves; B then ends unknown too, and C, redrawn with B, takes only a tick for B.
         const tryB = yield* sql.withTransaction(
           connections.answerAsk({
             orgId,
@@ -9493,7 +10117,10 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         if (tryB?._tag !== "send") return assert.fail("try B not sending");
         yield* wake({ person: owner });
         const cardC = yield* reply("Yes, and the PDF is attached. C");
-        assert.deepStrictEqual(cardC.send?.mayHaveGone, triedAt);
+        assert.deepInclude(cardC.send?.mayHaveGone, {
+          tryId: tryB.askId,
+          at: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
+        });
         yield* stored(cardC);
         yield* TestClock.adjust("1 minute");
         fake.setDown(HELLO, true);
@@ -9622,6 +10249,10 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.deepStrictEqual(refiled.card.send.mayHaveGone, {
           tryId: claimed.askId,
           at: DateTime.formatIso(DateTime.makeUnsafe(restartedAt - 1)),
+          subject: "Re: Invoice question",
+          to: ["ravi@lumen.example"],
+          // Outlook sends through a draft, so the restart may have left one.
+          draftLeft: true,
         });
         yield* refiled.bind("w-refiled");
         yield* stored({ ...filed, widgetId: "w-refiled", send: refiled.card.send });
@@ -10030,6 +10661,8 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
     readonly gates: Gates;
     /** Rhea's message wakes the Chief of staff in her chat; the chat counts it as posted. */
     readonly turn: Effect.Effect<void>;
+    /** The floor a person's latest message in this chat opened, as the chat opens it. */
+    readonly openFloor: (chatId: string) => Effect.Effect<void>;
     readonly proposal: (
       widgetId: string,
     ) => Effect.Effect<{ readonly state: string; readonly decidedBy: string | null } | undefined>;
@@ -10088,10 +10721,23 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
               FROM kin_messages m WHERE m.org_id = kin_chats.org_id
                 AND m.chat_id = kin_chats.chat_id), 0)`;
         }).pipe(Effect.orDie, Effect.provideService(SqlClient.SqlClient, sql));
+        const floor = yield* Floor.KinFloor;
+        const openFloor = (chatId: string) =>
+          Effect.gen(function* () {
+            const [asked] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+              FROM kin_messages WHERE chat_id = ${chatId} ORDER BY seq DESC LIMIT 1`;
+            yield* floor.open(
+              Option.getOrThrow(
+                yield* repo.getMessage({ orgId, messageId: KinMessageId.make(asked!.messageId) }),
+              ),
+              Option.getOrThrow(yield* repo.getChat({ orgId, chatId: KinChatId.make(chatId) })),
+            );
+          }).pipe(Effect.orDie);
         yield* body(fake, {
           gates,
           chat,
           turn,
+          openFloor,
           latest,
           press: (personId, widget, clientActionId, value = "option-1") =>
             chat.act(people(personId), {
@@ -10112,6 +10758,38 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
       }),
     );
   const decodeCard = Schema.decodeUnknownSync(KinChoiceCardState);
+
+  it.effect(
+    "a failed mail whose files no longer fit says so on its card instead of a fresh one",
+    () =>
+      withTaps((fake, { turn, latest, press, ended }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* turn;
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Invoice INV/26-27/001",
+            body: "The November invoice is attached.",
+            attachments: ["INV-1"],
+          });
+          const card = yield* latest;
+          // The invoice is made again after the card was drawn, far past Gmail's size.
+          yield* sql`UPDATE kin_doc_versions
+            SET file_json = json_set(file_json, '$.bytes', ${40 * 1024 * 1024})
+            WHERE org_id = ${orgId} AND record_id = 'rec_doc'`;
+          fake.failWith(ACCOUNTS, 400);
+          yield* press(owner, card, "rhea-confirm");
+          assert.strictEqual(yield* ended(card.widgetId), "failed");
+          fake.failWith(ACCOUNTS, null);
+          const [row] = yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+            WHERE widget_id = ${card.widgetId}`;
+          const reason = decodeCard(JSON.parse(row!.state)).send?.outcome?.reason ?? "";
+          assert.include(reason, "It can't come back as it is now. Gmail takes");
+          assert.notInclude(reason, "is below");
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
 
   it.effect("a Brightwell reply's Confirm card still takes Rhea's tap after 30 hours", () =>
     withTaps((fake, { turn, latest, press, ended }) =>
@@ -10135,6 +10813,61 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         assert.strictEqual(yield* ended(card.widgetId), "sent");
         assert.lengthOf(fake.sent(), 1);
         assert.include(fake.sent()[0]!.body, "two slots are held");
+      }),
+    ),
+  );
+
+  it.effect("a member's mail card drawn before cards named whose it was stays hers alone", () =>
+    withTaps((fake, { chat, openFloor, latest, press, ended, proposal }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+        yield* connectOwn(fake, member, MEERA);
+        yield* wake({ person: member });
+        // A member's own turn is read by her, not the owner level alone: a shared turn, on the floor
+        // her message opened.
+        yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE status = 'running'`;
+        yield* sql`UPDATE kin_chats SET last_seq = COALESCE((SELECT MAX(m.seq)
+            FROM kin_messages m WHERE m.org_id = kin_chats.org_id
+              AND m.chat_id = kin_chats.chat_id), 0)`;
+        yield* openFloor(`cos-${member}`);
+        yield* callTool(MEERA, "mail_send", {
+          to: ["ravi@lumen.example"],
+          subject: "Following up on the kickoff",
+          body: "Here is what we agreed.",
+        });
+        const card = yield* latest;
+        assert.strictEqual(card.chatId, `cos-${member}`);
+        // The owner was in her chat when it was drawn.
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at)
+          VALUES ('cos-mate-owner', ${orgId}, ${`cos-${member}`}, 'person', ${owner}, 'member',
+            ${stamp})`;
+        // As drawn before cards carried `addressedTo`: none, and it awaited everyone in the chat.
+        // Only its mailbox says whose it is.
+        yield* sql`UPDATE kin_widgets SET state_json = json_remove(state_json, '$.addressedTo'),
+            awaiting_json = ${JSON.stringify([member, owner])}
+          WHERE widget_id = ${card.widgetId}`;
+        // The chat's own guard refuses him, before the mail side is asked.
+        assert.deepInclude(yield* Effect.flip(press(owner, card, "owner-confirm")), {
+          reason: "not_allowed",
+          message: "Chat operation not allowed.",
+        });
+        const page = yield* chat.history(people(owner), {
+          chatId: KinChatId.make(`cos-${member}`),
+          beforeSeq: 1_000_000,
+          limit: 20,
+        });
+        assert.deepInclude(
+          page.widgets.find((widget) => widget.widgetId === card.widgetId)?.state,
+          { addressedTo: { kind: "person", personId: member } },
+        );
+        // Hers still confirms it, and it goes (once he left: a send waits for a chat as drafted).
+        yield* sql`UPDATE kin_chat_members SET left_at = ${stamp} WHERE member_id = 'cos-mate-owner'`;
+        yield* press(member, card, "meera-confirm");
+        assert.strictEqual((yield* proposal(card.widgetId))?.decidedBy, member);
+        assert.strictEqual(yield* ended(card.widgetId), "sent");
+        assert.lengthOf(fake.sent(), 1);
       }),
     ),
   );
@@ -11079,4 +11812,792 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         ),
     );
   });
+});
+
+describe("large files, as each provider takes them", () => {
+  const MB = 1024 * 1024;
+  /** A turn of its own for each card, after the chat's last message. */
+  const nextWake = Effect.gen(function* () {
+    wakes += 20;
+    yield* wake({ person: owner });
+    yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+      WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+  });
+  const invoiceMail = {
+    to: ["ravi@lumen.example"],
+    subject: "Invoice INV/26-27/001",
+    body: "Hi Ravi,\n\nThe November invoice is attached.\n\nArjun",
+    attachments: ["INV-1"],
+  };
+  /** The invoice's file as stored now: its bytes, base64, as the fake keeps a sent file. */
+  const storedInvoice = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const { attachmentsDir } = yield* ServerConfig;
+    const [row] = yield* sql<{ file: string }>`SELECT file_json AS file FROM kin_doc_versions
+      WHERE org_id = ${orgId} AND record_id = 'rec_doc' ORDER BY version DESC LIMIT 1`;
+    const { attachmentId } = JSON.parse(row!.file) as { attachmentId: string };
+    return Buffer.from(yield* fs.readFile(`${attachmentsDir}/${attachmentId}.pdf`)).toString(
+      "base64",
+    );
+  });
+
+  it.effect("Gmail sends 20 MB of files through its upload route, and refuses past 25 MB", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        yield* connect(fake, "google", ACCOUNTS);
+        yield* docVersion(2, 20 * MB);
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", invoiceMail);
+        assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+          state: "sent",
+          reason: null,
+        });
+        assert.lengthOf(fake.sent(), 1);
+        assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, yield* storedInvoice);
+
+        yield* docVersion(3, 26 * MB);
+        const refused = yield* callTool(ACCOUNTS, "mail_send", invoiceMail).pipe(Effect.flip);
+        assert.include(
+          refused.message,
+          "Gmail takes up to 25 MB of files in one mail, and these come to 26.0 MB.",
+        );
+        assert.lengthOf(fake.sent(), 1);
+      }),
+    ),
+  );
+
+  it.effect(
+    "Outlook sends 20 MB of files as a draft, a file at a time, new or in reply, and keeps no draft",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 20 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          const file = yield* storedInvoice;
+          assert.deepInclude(fake.sent()[0], { account: HELLO, to: invoiceMail.to });
+          assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, file);
+          assert.include(fake.sent()[0]!.body, "The November invoice is attached.");
+
+          // A reply with the file goes in its conversation.
+          const inbound = fake.deliver({
+            to: HELLO,
+            from: CLIENT,
+            subject: "Invoice question",
+            body: "Could you send the invoice again?",
+            at: NOW - 60_000,
+          });
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_reply", {
+            threadId: inbound.threadId,
+            body: "Here it is again.",
+            attachments: ["INV-1"],
+          });
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.deepInclude(fake.sent()[1], { threadId: inbound.threadId });
+          assert.strictEqual(fake.sent()[1]!.files?.[0]?.data, file);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook upload cut off goes on from where Outlook stopped, in the same Confirm, once",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 12 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          // The second piece is lost on the line; the third arrives but its answer doesn't.
+          fake.troubleUploads("ok", "cut", "ok", "cut-after-storing");
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.lengthOf(fake.sent(), 1);
+          assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, yield* storedInvoice);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook large send whose answer is lost may have gone: never sent again unchecked",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          const card = cards.at(-1)!;
+          // Outlook sends it, and the answer to the send is lost.
+          gates.mailResponse = (url, method, response) =>
+            method === "POST" && url.pathname.endsWith("/send")
+              ? new Response(null, { status: 503 })
+              : response;
+          const outcome = yield* tap(card.widgetId, owner);
+          delete gates.mailResponse;
+          if (outcome === undefined || !("state" in outcome) || outcome.fresh === undefined)
+            return assert.fail("no fresh card");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "may or may not have gone");
+          assert.lengthOf(fake.sent(), 1);
+          const fresh = yield* (yield* KinConnections).freshAsk(orgId, outcome.fresh, NOW);
+          if (fresh === undefined) return assert.fail("no fresh card");
+          yield* fresh.bind("w-large-again");
+          yield* stored({ ...card, widgetId: "w-large-again", send: fresh.card.send });
+          assert.include(yield* tap("w-large-again", owner).pipe(Effect.flip), {
+            message: NOT_CHECKED,
+          });
+          assert.lengthOf(fake.sent(), 1);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a may-have-gone outcome whose mail no longer fits says so, and an unreadable one keeps its words",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          gates.mailResponse = (url, method, response) =>
+            method === "POST" && url.pathname.endsWith("/send")
+              ? new Response(null, { status: 503 })
+              : response;
+          const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+          delete gates.mailResponse;
+          if (outcome === undefined || !("state" in outcome) || outcome.fresh === undefined)
+            return assert.fail("no fresh card");
+          const reason = outcome.reason ?? "";
+          assert.match(reason, / before you confirm the same mail below\.$/);
+          // The invoice is made again, past what Outlook takes.
+          yield* sql`UPDATE kin_doc_versions
+            SET file_json = json_set(file_json, '$.bytes', ${40 * MB})
+            WHERE org_id = ${orgId} AND record_id = 'rec_doc'`;
+          const said = yield* connections.freshOutcome(orgId, outcome.fresh, reason);
+          assert.include(said, "may or may not have gone");
+          assert.include(
+            said,
+            "before sending it again. It can't come back as it is now. Outlook takes up to 25 MB of files",
+          );
+          assert.notInclude(said, "below");
+          // Its document gone, the mail can't be read back: the outcome keeps its own words.
+          yield* sql`DELETE FROM kin_doc_versions WHERE org_id = ${orgId} AND record_id = 'rec_doc'`;
+          assert.strictEqual(yield* connections.freshOutcome(orgId, outcome.fresh, reason), reason);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook upload cut off after its last piece arrived is read back, and the mail goes once",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          // The last piece is stored and its session closes, but its answer is lost.
+          fake.troubleUploads("ok", "ok", "cut-after-storing");
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.lengthOf(fake.sent(), 1);
+          assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, yield* storedInvoice);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "Outlook takes a file just under 3 MiB through an upload session, past one request's 4 MB",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 3_145_700);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.strictEqual(fake.sent()[0]!.files?.[0]?.data, yield* storedInvoice);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook sign-in without Mail.ReadWrite needs signing in again before any mail, small or large",
+    () =>
+      setUp((fake, _cards, gates) =>
+        Effect.gen(function* () {
+          const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
+          const hello = yield* connect(fake, "microsoft", HELLO);
+          const signIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(hello)));
+          const scope = signIn.scope ?? "";
+          assert.include(scope, "Mail.ReadWrite");
+          // A sign-in that never granted writing to the mailbox.
+          yield* secrets.setSignIn(
+            hello,
+            Redacted.make({ ...signIn, scope: scope.replace(/\s*Mail\.ReadWrite/, "") }),
+          );
+          const shown = yield* (yield* KinConnections).get(people(owner), {
+            orgId,
+            connectionId: hello,
+          });
+          assert.isTrue(shown.connection.needsSignInToSend);
+          const asked: Array<string> = [];
+          gates.mailRequest = (url, method) => {
+            asked.push(`${method} ${url.pathname}`);
+          };
+          yield* nextWake;
+          const small = yield* callTool(HELLO, "mail_send", invoiceMail).pipe(Effect.flip);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          const large = yield* callTool(HELLO, "mail_send", invoiceMail).pipe(Effect.flip);
+          delete gates.mailRequest;
+          for (const refused of [small, large])
+            assert.include(
+              refused.message,
+              "was signed in before Avalon Flow could send. The owner can sign in again in Settings to allow sending.",
+            );
+          assert.deepStrictEqual(asked, []);
+          assert.lengthOf(fake.sent(), 0);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook send refused after its draft can't be removed says so and makes no second draft",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          // The sign-in runs out during the upload: the send and the clean-up are both refused.
+          gates.mailRequest = (url, method) =>
+            (method === "POST" && url.pathname.endsWith("/send")) || method === "DELETE"
+              ? new Response(JSON.stringify({ error: { code: "InvalidAuthenticationToken" } }), {
+                  status: 401,
+                  headers: { "content-type": "application/json" },
+                })
+              : undefined;
+          const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+          delete gates.mailRequest;
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", LEFT_DRAFT.trim());
+          assert.notInclude(outcome.reason ?? "", "may or may not");
+          assert.lengthOf(fake.sent(), 0);
+          assert.lengthOf(fake.drafts(HELLO), 1);
+        }),
+      ),
+  );
+
+  it.effect("an Outlook 413 whose draft can't be removed still says the draft is left", () =>
+    setUp((fake, cards, gates) =>
+      Effect.gen(function* () {
+        yield* connect(fake, "microsoft", HELLO);
+        yield* docVersion(2, 8 * MB);
+        yield* nextWake;
+        yield* callTool(HELLO, "mail_send", invoiceMail);
+        fake.troubleUploads({ status: 413 });
+        gates.mailRequest = (_, method) =>
+          method === "DELETE" ? new Response(null, { status: 503 }) : undefined;
+        const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+        delete gates.mailRequest;
+        if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+        assert.include(outcome.reason ?? "", "Outlook refused this mail as too big (HTTP 413).");
+        assert.include(outcome.reason ?? "", LEFT_DRAFT.trim());
+        assert.lengthOf(fake.sent(), 0);
+      }),
+    ),
+  );
+
+  it.effect(
+    "an Outlook send with no clear answer says a draft may be left, and the mail's next card too",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          gates.mailRequest = (url, method) =>
+            method === "POST" && url.pathname.endsWith("/send")
+              ? new Response(null, { status: 503 })
+              : undefined;
+          const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+          delete gates.mailRequest;
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "This may or may not have gone.");
+          assert.include(outcome.reason ?? "", MAYBE_DRAFT.trim());
+          assert.lengthOf(fake.sent(), 0);
+          assert.lengthOf(fake.drafts(HELLO), 1);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          assert.strictEqual(cards.at(-1)!.send!.mayHaveGone?.draftLeft, true);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook draft made with no clear answer sent nothing, and the person hears it may be in Drafts",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          gates.mailRequest = (url, method) =>
+            method === "POST" && url.pathname === "/v1.0/me/messages"
+              ? new Response(null, { status: 504 })
+              : undefined;
+          const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+          delete gates.mailRequest;
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", "Nothing was sent.");
+          assert.include(outcome.reason ?? "", UNSEEN_DRAFT.trim());
+          assert.notInclude(outcome.reason ?? "", "may or may not");
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect("Avalon Flow restarting mid-send on Outlook says a draft may be left", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const connections = yield* KinConnections;
+        yield* connect(fake, "microsoft", HELLO);
+        yield* nextWake;
+        yield* callTool(HELLO, "mail_send", invoiceMail);
+        const claimed = yield* sql.withTransaction(
+          connections.answerAsk({
+            orgId,
+            widgetId: cards.at(-1)!.widgetId,
+            personId: owner,
+            confirmed: true,
+            via: "tap",
+            now: NOW,
+          }),
+        );
+        if (claimed?._tag !== "send") return assert.fail("not sending");
+        yield* sql`UPDATE kin_connection_asks SET dispatched_at = ${NOW}
+          WHERE ask_id = ${claimed.askId}`;
+        const [left] = yield* connections.interruptedSends(
+          orgId,
+          (yield* Clock.currentTimeMillis) + 1,
+        );
+        assert.include(left?.reason ?? "", "Avalon Flow restarted while sending this.");
+        assert.include(left?.reason ?? "", MAYBE_DRAFT.trim());
+      }),
+    ),
+  );
+
+  it.effect(
+    "a large Outlook reply to a mail with a picture in its body sends with exactly its own file",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          const inbound = fake.deliver({
+            to: HELLO,
+            from: CLIENT,
+            subject: "Invoice question",
+            body: "Could you send the invoice again?",
+            at: NOW - 60_000,
+            files: [
+              { name: "logo.png", mimeType: "image/png", data: "iVBORw0KGgo=", inline: true },
+            ],
+          });
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_reply", {
+            threadId: inbound.threadId,
+            body: "The invoice is attached.",
+            attachments: ["INV-1"],
+          });
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          const [sent] = fake.sent();
+          assert.deepStrictEqual(
+            sent!.files?.filter((file) => file.inline !== true).map((file) => file.name),
+            ["INV-26-27-001.pdf"],
+          );
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "an Outlook upload answered as OneDrive answers (202, open range) still goes whole",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          fake.troubleUploads("range-202", "range-202");
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.lengthOf(fake.sent(), 1);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+        }),
+      ),
+  );
+
+  /** Takes Mail.ReadWrite out of a stored Outlook sign-in; the effect puts it back. */
+  const withoutWrite = (connectionId: string) =>
+    Effect.gen(function* () {
+      const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
+      const signIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(connectionId)));
+      yield* secrets.setSignIn(
+        connectionId,
+        Redacted.make({ ...signIn, scope: (signIn.scope ?? "").replace(/\s*Mail\.ReadWrite/, "") }),
+      );
+      return secrets.setSignIn(connectionId, Redacted.make(signIn));
+    });
+  const askState = (widgetId: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_connection_asks
+        WHERE widget_id = ${widgetId}`;
+      return row?.state;
+    });
+
+  it.effect.each(["mail", "calendar"] as const)(
+    "a %s card from an Outlook sign-in without Mail.ReadWrite stays open at Confirm, nothing asked",
+    (kind) =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const hello = yield* connect(fake, "microsoft", HELLO);
+          yield* nextWake;
+          yield* kind === "mail"
+            ? callTool(HELLO, "mail_send", invoiceMail)
+            : callTool(HELLO, "calendar_save_event", {
+                title: "Pipeline review",
+                start: "2026-12-20T10:00:00Z",
+                end: "2026-12-20T11:00:00Z",
+                invitees: ["ravi@lumen.example"],
+              });
+          const card = cards.at(-1)!;
+          const restore = yield* withoutWrite(hello);
+          const asked: Array<string> = [];
+          gates.mailRequest = (url, method) => {
+            asked.push(`${method} ${url.pathname}`);
+          };
+          const held = yield* tap(card.widgetId, owner).pipe(Effect.flip);
+          delete gates.mailRequest;
+          assert.strictEqual(
+            held.message,
+            `${HELLO} needs signing in again in Settings › Connections. Nothing was sent; send it again once it's back.`,
+          );
+          assert.strictEqual(yield* askState(card.widgetId), "open");
+          assert.deepStrictEqual(asked, []);
+          assert.lengthOf(fake.sent(), 0);
+          // Signed in with it again, the same card goes.
+          yield* restore;
+          assert.deepStrictEqual(yield* tap(card.widgetId, owner), { state: "sent", reason: null });
+          if (kind === "mail") assert.lengthOf(fake.sent(), 1);
+        }),
+      ),
+  );
+
+  it.effect("a company Outlook sign-in without Mail.ReadWrite isn't offered in From", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        const hello = yield* connect(fake, "microsoft", HELLO);
+        yield* connect(fake, "google", ACCOUNTS);
+        yield* nextWake;
+        const mail = { to: ["ravi@lumen.example"], subject: "Hello", body: "x" };
+        yield* callTool(ACCOUNTS, "mail_send", mail);
+        const accounts = () => cards.at(-1)!.send?.fromChoices?.map((one) => one.account) ?? [];
+        assert.include(accounts(), HELLO);
+        const restore = yield* withoutWrite(hello);
+        yield* nextWake;
+        yield* callTool(ACCOUNTS, "mail_send", mail);
+        assert.notInclude(accounts(), HELLO);
+        assert.include(accounts(), ACCOUNTS);
+        yield* restore;
+      }),
+    ),
+  );
+
+  it.effect(
+    "a person's own Outlook mailbox without Mail.ReadWrite points to Your mailboxes, at Confirm and at the send",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const connections = yield* KinConnections;
+          fake.addAccount({ provider: "microsoft", address: MEERA, name: "Meera" });
+          const own = yield* connectOwn(fake, member, MEERA, "microsoft");
+          yield* wake({ person: member });
+          yield* callTool(MEERA, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Hi",
+            body: "x",
+          });
+          const card = cards.at(-1)!;
+          const asked: Array<string> = [];
+          gates.mailRequest = (url, method) => {
+            asked.push(`${method} ${url.pathname}`);
+          };
+          const restore = yield* withoutWrite(own);
+          const held = yield* tap(card.widgetId, member).pipe(Effect.flip);
+          assert.strictEqual(
+            held.message,
+            `${MEERA} needs signing in again in Settings › Connections › Your mailboxes. Nothing was sent; send it again once it's back.`,
+          );
+          assert.strictEqual(yield* askState(card.widgetId), "open");
+          // Lost between the tap and the send: nothing leaves, and the line says the same place.
+          yield* restore;
+          const claimed = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: card.widgetId,
+              personId: member,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          );
+          if (claimed?._tag !== "send") return assert.fail("not sending");
+          const restoreAgain = yield* withoutWrite(own);
+          const outcome = yield* connections.sendAsk(orgId, claimed.askId);
+          delete gates.mailRequest;
+          yield* restoreAgain;
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(
+            outcome.reason ?? "",
+            `${MEERA} needs signing in again in Settings › Connections › Your mailboxes, so nothing was sent.`,
+          );
+          assert.deepStrictEqual(asked, []);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a person's own Outlook mailbox without Mail.ReadWrite shows sign in again, and names her",
+    () =>
+      setUp((fake, _cards, gates) =>
+        Effect.gen(function* () {
+          const secrets = yield* ConnectionSecrets.KinConnectionSecrets;
+          const connections = yield* KinConnections;
+          fake.addAccount({ provider: "microsoft", address: MEERA, name: "Meera" });
+          const own = yield* connectOwn(fake, member, MEERA, "microsoft");
+          const signIn = Redacted.value(Option.getOrThrow(yield* secrets.getSignIn(own)));
+          yield* secrets.setSignIn(
+            own,
+            Redacted.make({
+              ...signIn,
+              scope: (signIn.scope ?? "").replace(/\s*Mail\.ReadWrite/, ""),
+            }),
+          );
+          const mine = yield* connections.mine(people(member), { orgId });
+          assert.isTrue(mine.mailboxes?.find((one) => one.connectionId === own)?.needsSignInToSend);
+          const listed = yield* connections.list(people(owner), { orgId });
+          assert.isTrue(
+            listed.mailboxes?.find((one) => one.connectionId === own)?.needsSignInToSend,
+          );
+          const asked: Array<string> = [];
+          gates.mailRequest = (url, method) => {
+            asked.push(`${method} ${url.pathname}`);
+          };
+          yield* wake({ person: member });
+          const refused = yield* callTool(MEERA, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Hi",
+            body: "x",
+          }).pipe(Effect.flip);
+          delete gates.mailRequest;
+          assert.include(
+            refused.message,
+            "It is Meera's own mailbox: only they can sign it in again",
+          );
+          assert.notInclude(refused.message, "The owner can sign in again");
+          assert.deepStrictEqual(asked, []);
+        }),
+      ),
+  );
+
+  it.effect("an Outlook reply whose message can't be looked up sent nothing, for sure", () =>
+    setUp((fake, cards, gates) =>
+      Effect.gen(function* () {
+        yield* connect(fake, "microsoft", HELLO);
+        const inbound = fake.deliver({
+          to: HELLO,
+          from: CLIENT,
+          subject: "Invoice question",
+          body: "Could you send the invoice again?",
+          at: NOW - 60_000,
+        });
+        yield* nextWake;
+        yield* callTool(HELLO, "mail_reply", { threadId: inbound.threadId, body: "Here it is." });
+        gates.mailRequest = (url, method) =>
+          method === "GET" && url.searchParams.get("$filter")?.startsWith("internetMessageId")
+            ? new Response(null, { status: 503 })
+            : undefined;
+        const outcome = yield* tap(cards.at(-1)!.widgetId, owner);
+        delete gates.mailRequest;
+        if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+        assert.strictEqual(outcome.state, "failed");
+        assert.include(outcome.reason ?? "", "Nothing was sent.");
+        assert.notInclude(outcome.reason ?? "", "may or may not");
+        assert.lengthOf(fake.sent(), 0);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    {
+      name: "Outlook slows it down (429)",
+      trouble: [{ status: 429, retryAfter: "30" }],
+      says: "Outlook asked Avalon Flow to slow down while uploading INV-26-27-001.pdf (429).",
+      again: true,
+    },
+    {
+      name: "the upload window closed",
+      trouble: ["expired"],
+      says: "Outlook no longer took the upload of INV-26-27-001.pdf",
+      again: true,
+    },
+    {
+      name: "the same piece is cut off twice",
+      trouble: ["cut", "cut"],
+      says: "The upload of INV-26-27-001.pdf to Outlook stopped twice at the same place.",
+      again: true,
+    },
+    {
+      name: "Outlook refuses the file as too big (413)",
+      trouble: [{ status: 413 }],
+      says: "Outlook refused this mail as too big (HTTP 413). It is within what Outlook says it takes",
+      again: false,
+    },
+    {
+      name: "a piece is taken with an empty 202 that says nothing of what is next",
+      trouble: ["empty-202"],
+      says: "Outlook lost track of the upload of INV-26-27-001.pdf.",
+      again: true,
+    },
+    {
+      name: "Outlook says the file is done after its first piece",
+      trouble: ["done-early"],
+      says: "Outlook lost track of the upload of INV-26-27-001.pdf.",
+      again: true,
+    },
+    {
+      name: "the last piece is taken but the file never reaches the draft",
+      trouble: ["ok", "ok", "drop-file"],
+      says: "Avalon Flow couldn't confirm this mail's files on its Outlook draft (INV-26-27-001.pdf).",
+      again: true,
+    },
+    {
+      name: "the draft holds a file the card doesn't",
+      trouble: ["ok", "ok", "extra-file"],
+      says: "Avalon Flow couldn't confirm this mail's files on its Outlook draft: it held more files than the card.",
+      again: true,
+    },
+    {
+      name: "the draft lists the file a byte short",
+      trouble: ["ok", "ok", "short-size"],
+      says: "Avalon Flow couldn't confirm this mail's files on its Outlook draft (INV-26-27-001.pdf).",
+      again: true,
+    },
+    {
+      name: "the upload link itself answers 401",
+      trouble: [{ status: 401 }],
+      says: "Outlook no longer took the upload of INV-26-27-001.pdf; its upload window may have closed (HTTP 401).",
+      again: true,
+    },
+  ] as const)(
+    "an Outlook upload that fails part-way sends nothing and leaves no draft: $name",
+    ({ trouble, says, again }) => {
+      const logs: Array<string> = [];
+      return setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const hello = yield* connect(fake, "microsoft", HELLO);
+          yield* docVersion(2, 8 * MB);
+          yield* nextWake;
+          yield* callTool(HELLO, "mail_send", invoiceMail);
+          const card = cards.at(-1)!;
+          let signIns = 0;
+          gates.mailRequest = (url) => {
+            if (url.host === "login.microsoftonline.com") signIns += 1;
+          };
+          fake.troubleUploads(...trouble);
+          const outcome = yield* tap(card.widgetId, owner);
+          if (outcome === undefined || !("state" in outcome)) return assert.fail("no outcome");
+          assert.strictEqual(outcome.state, "failed");
+          assert.include(outcome.reason ?? "", says);
+          assert.include(outcome.reason ?? "", "Nothing was sent.");
+          assert.notInclude(outcome.reason ?? "", "may or may not");
+          assert.strictEqual("fresh" in outcome && outcome.fresh !== undefined, again);
+          assert.lengthOf(fake.sent(), 0);
+          assert.lengthOf(fake.drafts(HELLO), 0);
+          // The upload's own refusal never costs the account its sign-in.
+          delete gates.mailRequest;
+          assert.strictEqual(signIns, 0);
+          const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_connections
+            WHERE connection_id = ${hello}`;
+          assert.strictEqual(row?.state, "active");
+
+          // The upload URL signs its pieces in: it is in no log line, row or error.
+          const urls = fake.uploadUrls();
+          assert.isNotEmpty(urls);
+          const secrets = urls.flatMap((url) => [url, new URL(url).searchParams.get("authtoken")!]);
+          const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+            WHERE type = 'table'`;
+          const rows: Array<string> = [];
+          for (const { name } of tables)
+            rows.push(JSON.stringify(yield* sql.unsafe(`SELECT * FROM "${name}"`)));
+          for (const secret of secrets) {
+            assert.notInclude(JSON.stringify(outcome), secret);
+            for (const line of logs) assert.notInclude(line, secret);
+            for (const row of rows) assert.notInclude(row, secret);
+          }
+        }).pipe(
+          Effect.provide(
+            Logger.layer([
+              Logger.make(({ message, cause }) => {
+                logs.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
+              }),
+            ]),
+          ),
+        ),
+      );
+    },
+  );
 });

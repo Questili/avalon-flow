@@ -72,14 +72,39 @@ export const KIN_SPACE_COPY = {
   changed: msg("Layout changed. Only you see it."),
   undone: msg("Layout put back"),
   notYours: msg("This shows data you can't see, so it stays empty."),
+  dealsOff: msg("Deals is turned off for this company."),
   noAccessTitle: msg("This space isn't open to you"),
   noAccessDetail: msg("Ask the owner or a co-owner to switch Clients on for you."),
   dragHint: msg("Drag a card to another column, or press Shift and an arrow key, to move it."),
   privateMark: msg("Private"),
-  more: msg("More rows are left out here. Narrow the list to see them."),
+  showMore: msg("Show more"),
   notHere: msg("Update Avalon Flow to see this part."),
   notOpen: msg("This one isn't in this space."),
+  closedDeals: msg("Won and lost"),
+  won: msg("Won"),
+  lost: msg("Lost"),
+  closedFailed: msg("Couldn't load the won and lost deals"),
+  markedWon: msg("Marked won"),
+  markedLost: msg("Marked lost"),
+  reopened: msg("Reopened"),
+  lookedAfterBy: msg("Looked after by"),
+  everyone: msg("Everyone"),
+  me: msg("Me"),
+  someone: msg("Someone"),
+  someoneElse: msg("Someone else"),
+  clear: msg("Clear"),
+  figuresFailed: msg("Couldn't load how deals are going"),
+  concernsFailed: msg("Couldn't load what we hear"),
+  narrowedNothing: msg("No deals to count for this choice. Clear it to see everyone's."),
 } as const;
+
+/**
+ * Whether prospects have a home of their own for this viewer: their Prospects space is in their
+ * dock. Without the host's list (still loading, or a host without spaces) they don't.
+ */
+export const kinProspectsHome = (
+  spaces: ReadonlyArray<{ readonly id: string; readonly dock: boolean }> | null,
+) => spaces?.some((space) => space.id === "prospects" && space.dock) === true;
 
 /** The lists' fields and rows the host sent, by list. */
 export const kinSpaceListView = (view: KinSpaceView, list: KinSpaceList) =>

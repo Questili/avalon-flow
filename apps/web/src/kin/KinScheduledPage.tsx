@@ -227,10 +227,9 @@ function Allowance(props: {
   readonly now: number;
 }) {
   const m = useMessages();
-  return (
-    <p className="text-xs text-muted-foreground tabular-nums">
-      {kinScheduledAllowance(props.allowance, props.now, m)}
-    </p>
+  const line = kinScheduledAllowance(props.allowance, props.now, m);
+  return line === null ? null : (
+    <p className="text-xs text-muted-foreground tabular-nums">{line}</p>
   );
 }
 

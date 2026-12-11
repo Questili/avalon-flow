@@ -35,12 +35,21 @@ const readOrKeep = [
   "dates_query",
   "kin_connection_tools",
   "pipeline_read",
+  "client_read",
+  "numbers_read",
   "web_page",
+  "kin_skip",
   "space_catalogue",
   "space_read",
-  // Their own page only (`ownDirectTurn`), recorded and undoable.
   "space_shape",
-  "kin_skip",
+  // Writes they may make in their own chat, through the same sight and edit rules (`teamGuard`).
+  "doc_create",
+  "doc_edit",
+  "doc_restore",
+  "record_comment",
+  "record_link",
+  "project_note",
+  "number_record",
 ] as const;
 
 const ownFields = new Set([
@@ -137,14 +146,11 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "pulse_handle",
     "record_assign",
     "record_hand_back",
-    "record_comment",
-    "record_link",
-    "doc_create",
-    "doc_edit",
     "doc_rewrite",
     "files_save",
     "doc_move",
     "doc_link",
+    "pulse_nudge",
     "kin_connection_call",
     "social_draft",
     "request_secret",
@@ -172,12 +178,16 @@ export const personalRunMayUse = Effect.fn("KinScheduled.personalRunMayUse")(fun
       json_extract(e.json, '$.chatId') AS destination,
       json_extract(e.json, '$.origin.personId') AS person
     FROM kin_events e LEFT JOIN kin_schedules s ON s.org_id = e.org_id AND s.agent_id = e.agent_id
-      AND s.schedule_id = json_extract(e.json, '$.subject.itemId')
+      AND s.schedule_id = COALESCE(json_extract(e.json, '$.subject.itemId'),
+        json_extract(e.json, '$.checkIn.scheduleId'))
     WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
-      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'deferral.due'
+      AND e.wakeup_id = ${turn.wakeupId} AND ((e.tag = 'deferral.due'
       AND json_extract(e.json, '$.subject.type') = 'scheduled_task'
       AND (s.schedule_id IS NOT NULL OR json_extract(e.json, '$.subject.triggerId') =
-        'native:' || json_extract(e.json, '$.subject.itemId'))
+        'native:' || json_extract(e.json, '$.subject.itemId')))
+      -- A teammate's own check-in is their unattended run too.
+      OR (e.tag = 'pulse' AND json_extract(e.json, '$.checkIn.scheduleId') IS NOT NULL
+        AND json_extract(e.json, '$.origin.personId') IS NOT NULL))
     ORDER BY e.event_id`.pipe(NodeSqliteClient.readOnly);
   for (const run of runs) {
     if (run.scheduleId === null) return false;
