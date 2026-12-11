@@ -153,7 +153,7 @@ jobs:
           while IFS= read -r file; do
             [[ -z "$file" ]] && continue
             case "$file" in
-              ops/kin/host/* | ops/kin/agent/* | scripts/kin-host-setup.test.sh | apps/server/src/kin/fence/* | packages/shared/src/kinAgentFence.ts | packages/shared/src/AgentScope.ts | .github/workflows/kin.yml | .github/actions/setup-ci-deps/*)
+              ops/kin/host/* | ops/kin/agent/* | scripts/kin-host-setup.test.sh | scripts/kin-install-apt-packages.sh | apps/server/src/kin/fence/* | packages/shared/src/kinAgentFence.ts | packages/shared/src/AgentScope.ts | .github/workflows/kin.yml | .github/actions/setup-ci-deps/*)
                 echo "Host-fence path changed ($file); running host-setup checks."
                 echo "run_fence=true" >> "$GITHUB_OUTPUT"
                 exit 0
