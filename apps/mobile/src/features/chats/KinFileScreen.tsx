@@ -298,13 +298,13 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
       ) : null}
       {open === undefined ? null : (
         <ListSection>
-          {reads !== null ? null : (
+          {reads !== null || tooLarge ? null : (
             <ListRow
               icon={open.mimeType.startsWith("image/") ? "photo" : "doc.text"}
               label={item.name}
               {...(subtitle === "" ? {} : { description: subtitle })}
               disabled={busy || reconnecting}
-              onPress={() => void (cantDraw || tooLarge ? share() : view())}
+              onPress={() => void (cantDraw ? share() : view())}
             />
           )}
           <ListRow

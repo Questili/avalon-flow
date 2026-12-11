@@ -732,7 +732,10 @@ describe("a large file of any kind, opened on the phone", () => {
     await act(async () => {});
     expect(screen.textContent).toContain("This file is too large to show here.");
     expect(screen.textContent).not.toContain("never read");
-    await click(screen, "server.log.txt");
+    // One row that shares, not the file's own row beside Share or save doing the same.
+    const rows = [...screen.querySelectorAll("[data-row]")].map((one) => one.textContent);
+    expect(rows).toEqual(["Share or save"]);
+    await click(screen, "Share or save");
     expect(state.viewed).toEqual([]);
     expect(state.shared).toEqual(["server.log.txt"]);
   });
