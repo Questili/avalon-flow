@@ -10,7 +10,6 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -20,30 +19,17 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { WriteAudience } from "../chat/KinChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
+import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import {
-  isQuiet,
-  KIN_DEFAULT_QUIET_HOURS,
-  stillAway,
-  storedWorkHours,
-  workingAt,
-} from "./quietHours.ts";
+import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours, workingAt } from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
+
+export { validZone };
 
 /** A message they sent this recently is one a line to them answers, whatever the hour. */
 export const ANSWERS_WITHIN_MS = 10 * MINUTE_MS;
 const decodeJsonQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonQuietHours));
 const encodeRelay = Schema.encodeEffect(Schema.fromJsonString(KinMessageRelay));
-
-export const validZone = (zone: string | null | undefined) => {
-  if (zone === null || zone === undefined) return undefined;
-  try {
-    DateTime.makeZonedUnsafe(0, { timeZone: zone });
-    return zone;
-  } catch {
-    return undefined;
-  }
-};
 
 /**
  * `personId`'s quiet hours, working hours, and away status on their own clock.
@@ -137,7 +123,7 @@ export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
   const { zone, own, quiet, workHours, away } = yield* personQuietConfig(orgId, personId);
   const now = at ?? (yield* Clock.currentTimeMillis);
   if (away !== null && stillAway(away, own, now)) return "away" as const;
-  if (isQuiet(now, zone, quiet)) return "quiet" as const;
+  if (isInQuietHours(now, zone, quiet)) return "quiet" as const;
   if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
   return undefined;
 });

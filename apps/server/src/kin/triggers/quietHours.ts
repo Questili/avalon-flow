@@ -3,6 +3,12 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DAY_MS } from "../durations.ts";
+import {
+  isInQuietHours,
+  isValidIanaZone,
+  isValidQuietHours,
+  nextQuietEndMs,
+} from "../runtime/NotificationPolicy.ts";
 
 export type KinQuietHours = { readonly from: string; readonly to: string };
 
@@ -11,11 +17,7 @@ export const KIN_DEFAULT_QUIET_HOURS: KinQuietHours = { from: "22:00", to: "07:0
 
 /** Whether `now` falls in `hours` on the wall clock of `zone`; `from` after `to` spans midnight. */
 export function isQuiet(now: number, zone: string, hours: KinQuietHours) {
-  const p = DateTime.toParts(DateTime.makeZonedUnsafe(now, { timeZone: zone }));
-  const time = `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
-  return hours.from < hours.to
-    ? time >= hours.from && time < hours.to
-    : hours.from > hours.to && (time >= hours.from || time < hours.to);
+  return isInQuietHours(now, zone, hours);
 }
 
 /** Whether someone away until `day` (their calendar) still is at `now`, on their clock. */
@@ -89,7 +91,7 @@ const nextOnDays = (after: number, zone: string, time: string, days: ReadonlyArr
 };
 
 export const quietEndAfter = (hours: KinQuietHours, zone: string, at: number) =>
-  nextOnDays(at, zone, hours.to, [0, 1, 2, 3, 4, 5, 6]);
+  isValidIanaZone(zone) && isValidQuietHours(hours) ? nextQuietEndMs(at, zone, hours) : undefined;
 
 /** When the hours next start, strictly after `after`, on their clock. */
 export const hoursStartAfter = (hours: KinWorkHours, zone: string, after: number) =>
