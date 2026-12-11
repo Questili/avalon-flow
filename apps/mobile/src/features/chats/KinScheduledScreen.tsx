@@ -370,7 +370,11 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
   const [said, setSaid] = useState<KinScheduledSaid | null>(null);
   const refresh = () => {
     appAtomRegistry.refresh(itemAtom);
-    if (checkIn !== null) refreshKinBriefs(environmentId, orgId);
+    if (checkIn === null) return;
+    // A check-in's switch tells the host's Scheduled nothing: the list behind reads again now.
+    refreshKinBriefs(environmentId, orgId);
+    for (const scope of ["mine", "everyone"] as const)
+      appAtomRegistry.refresh(kinScheduled.list({ environmentId, input: { orgId, scope } }));
   };
 
   /** One change: a fresh read and a line saying so, or the host's refusal in its own words. */

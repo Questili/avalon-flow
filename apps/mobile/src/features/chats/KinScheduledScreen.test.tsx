@@ -26,6 +26,7 @@ const { state } = vi.hoisted(() => ({
     sent: [] as Array<{ readonly command: string; readonly input: unknown }>,
     asked: [] as Array<string>,
     checkIns: null as unknown,
+    refreshed: [] as Array<string>,
   },
 }));
 
@@ -56,7 +57,10 @@ vi.mock("@effect/atom-react", async () => {
 });
 vi.mock("./state/kinScheduled", () => ({
   kinScheduled: {
-    list: () => ({ read: "list" }),
+    list: (key: { readonly input: { readonly scope: string } }) => ({
+      read: "list",
+      scope: key.input.scope,
+    }),
     get: () => ({ read: "get" }),
     listRead: { permissionAtom: () => ({ read: "allowed" }) },
     pause: "pause",
@@ -82,7 +86,14 @@ vi.mock("../../state/use-atom-command", () => ({
         },
 }));
 vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
-vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
+vi.mock("../../state/atom-registry", () => ({
+  appAtomRegistry: {
+    refresh: (atom: { readonly read?: string; readonly scope?: string }) =>
+      void state.refreshed.push(
+        atom.scope === undefined ? String(atom.read) : `list:${atom.scope}`,
+      ),
+  },
+}));
 vi.mock("../../lib/clock", () => ({
   useNowMinuteMs: () => Date.parse("2026-12-07T07:00:00.000Z"),
 }));
@@ -292,6 +303,7 @@ describe("Scheduled on the phone", () => {
       checkIns: [{ scheduleId: "checkin-afternoon", on: false }],
     };
     state.sent = [];
+    state.refreshed = [];
     const screen = await itemScreen(
       row("native:checkin-afternoon", { pause: paused, nextAt: null, can: none }),
     );
@@ -303,6 +315,8 @@ describe("Scheduled on the phone", () => {
         input: { orgId: "org-1", scheduleId: "checkin-afternoon", action: "turn_on" },
       },
     ]);
+    // The list behind it reads again at once, both scopes.
+    expect(state.refreshed).toEqual(expect.arrayContaining(["list:mine", "list:everyone"]));
   });
 
   it("pauses on one tap and asks before deleting", async () => {
