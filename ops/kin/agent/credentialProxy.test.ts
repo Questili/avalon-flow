@@ -711,4 +711,12 @@ describe("ops/kin/agent credential proxy", () => {
       },
     );
   });
+
+  it("refuses prototype keys and deeply stacked encodings in Content-Encoding", () => {
+    expect(responseDecoders("__proto__")).toBeUndefined();
+    expect(responseDecoders("constructor")).toBeUndefined();
+    expect(responseDecoders("toString")).toBeUndefined();
+    expect(responseDecoders("gzip, gzip, gzip, gzip")).toBeUndefined();
+    expect(responseDecoders("gzip, br")?.length).toBe(2);
+  });
 });

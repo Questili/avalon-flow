@@ -191,9 +191,11 @@ const ALWAYS_DENIED = [
   "2002::/16",
   "2001:10::/28",
   "2001:20::/28",
+  "2001::/32",
   "fe80::/10",
   "ff00::/8",
   "64:ff9b::/96",
+  "64:ff9b:1::/48",
 ];
 
 function buildBlockList(): NodeNet.BlockList {
@@ -311,12 +313,14 @@ class RedactStream extends NodeStream.Transform {
   }
 }
 
-const DECODERS: Readonly<Record<string, () => NodeStream.Transform>> = {
-  gzip: () => NodeZlib.createGunzip(),
-  "x-gzip": () => NodeZlib.createGunzip(),
-  deflate: () => NodeZlib.createInflate(),
-  br: () => NodeZlib.createBrotliDecompress(),
-};
+const MAX_CONTENT_CODINGS = 3;
+
+const DECODERS: ReadonlyMap<string, () => NodeStream.Transform> = new Map([
+  ["gzip", () => NodeZlib.createGunzip()],
+  ["x-gzip", () => NodeZlib.createGunzip()],
+  ["deflate", () => NodeZlib.createInflate()],
+  ["br", () => NodeZlib.createBrotliDecompress()],
+]);
 
 /**
  * The decoders that undo a response's content-encoding, in the order to apply them, so the
@@ -329,9 +333,10 @@ export function responseDecoders(
     .split(",")
     .map((coding) => coding.trim().toLowerCase())
     .filter((coding) => coding !== "" && coding !== "identity");
+  if (codings.length > MAX_CONTENT_CODINGS) return undefined;
   const decoders: Array<() => NodeStream.Transform> = [];
   for (const coding of codings.reverse()) {
-    const decoder = DECODERS[coding];
+    const decoder = DECODERS.get(coding);
     if (decoder === undefined) return undefined;
     decoders.push(decoder);
   }
