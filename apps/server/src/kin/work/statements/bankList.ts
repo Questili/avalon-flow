@@ -117,14 +117,21 @@ export const bankListToBe = Effect.fn("KinBankList.toBe")(function* (orgId: KinO
  */
 const markBank = Effect.fn("KinBankList.mark")(function* (orgId: KinOrgId, id: string) {
   const sql = yield* SqlClient.SqlClient;
-  const marked = yield* sql`UPDATE kin_registers SET bank_register = 1
-    WHERE org_id = ${orgId} AND register_id = ${id} AND bank_register = 0 AND ${bankCandidate(sql)}
-      AND NOT EXISTS (SELECT 1 FROM kin_registers m
-        WHERE m.org_id = ${orgId} AND m.bank_register = 1)
-    RETURNING register_id`;
+  // The bank is the owners' however it is named: its rows leave whatever scope the list gave,
+  // in the write that marks it, so none is read in between.
+  const marked = yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const rows = yield* sql`UPDATE kin_registers SET bank_register = 1
+        WHERE org_id = ${orgId} AND register_id = ${id} AND bank_register = 0
+          AND ${bankCandidate(sql)}
+          AND NOT EXISTS (SELECT 1 FROM kin_registers m
+            WHERE m.org_id = ${orgId} AND m.bank_register = 1)
+        RETURNING register_id`;
+      if (rows.length > 0) yield* liveScopes(sql).followListFacts(orgId, [id]);
+      return rows;
+    }),
+  );
   if (marked.length === 0) return;
-  // The bank is the owners' however it is named: its rows leave whatever scope the list gave.
-  yield* liveScopes(sql).followListFacts(orgId, [id]);
   yield* (yield* KinRefreshObserver).touch(orgId, "workLists");
 });
 

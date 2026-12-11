@@ -630,20 +630,22 @@ const inScope = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
 };
 
 /**
- * What a person reads beside their scopes, by their own part in it: a task they hold, are on,
- * attend, marked private, or made or gave unlabelled; what sits in a project they lead, with its
- * client and that client's contacts; their own unlabelled entry on a team list from before it
- * opened. No scope names one person's part, so these hold whatever the scope is.
+ * What someone still in the company reads beside their scopes, whatever the scope: a task they
+ * hold, are on, attend, marked private, or made or gave unlabelled; what is unlabelled in a
+ * project they lead, with its client and contacts; their own unlabelled entry on a team list
+ * from before it opened.
  */
 const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
-  sql`((r.register_id = 'work' AND NOT ${inheritedSensitive(sql)}
+  sql`(EXISTS (SELECT 1 FROM kin_people ap WHERE ap.org_id = r.org_id
+      AND ap.person_id = ${personId} AND ap.removed_at IS NULL)
+    AND ((r.register_id = 'work' AND NOT ${inheritedSensitive(sql)}
       AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
       OR ${attends(sql, personId)} OR ${alsoOnIt(sql, personId)} OR r.marked_by_person_id = ${personId}
       OR (r.sensitive = 0 AND ((r.created_by_kind = 'person' AND r.created_by_id = ${personId})
         OR r.assigned_by_person_id = ${personId}))))
-    OR (${ownLabelOff(sql)} AND NOT ${bankRow(sql)} AND ${inLedProject(sql, personId)})
+    OR (NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)} AND ${inLedProject(sql, personId)})
     OR (${onTeamList(sql)} AND r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
-      AND r.created_by_kind = 'person' AND r.created_by_id = ${personId}))`;
+      AND r.created_by_kind = 'person' AND r.created_by_id = ${personId})))`;
 
 /**
  * `personSees` for a record that is not a doc: tasks, clients, projects, list entries. Its scope

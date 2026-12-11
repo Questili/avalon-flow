@@ -95,6 +95,10 @@ const tapNeeded = new KinChatError({
   reason: "not_allowed",
   message: "Letting more people see this takes your own tap in Avalon Flow.",
 });
+const chatFollowsFacts = new KinChatError({
+  reason: "not_allowed",
+  message: "A chat with one person stays theirs, and a task's discussion goes where its task does.",
+});
 const noAuthority = new KinChatError({
   reason: "not_allowed",
   message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
@@ -936,6 +940,14 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       );
       if (!asking.every((person) => has.get(person) === "admin" || top.has(person)))
         return yield* noAuthority;
+      // One person's chat with an agent is theirs alone, and a task's discussion is read by
+      // whoever reads the task: neither is moved on its own.
+      if (transfer.table === "kin_chats") {
+        const fixed = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${orgId}
+          AND chat_id = ${transfer.entityId}
+          AND (kind = 'direct' OR task_record_id IS NOT NULL) LIMIT 1`;
+        if (fixed.length > 0) return yield* chatFollowsFacts;
+      }
       // Whoever's it would be: the others in its scope, the owners among them, would lose it.
       if (parseKinScopeId(transfer.nextScopeId)?.kind === "private") return yield* notToOnePerson;
       // They move it only to where they are themselves: never out of their own sight, into a

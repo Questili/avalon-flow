@@ -2439,8 +2439,8 @@ const make = Effect.gen(function* () {
       yield* recordMade(orgId, approved.questionId, { kind: "entry", recordId, key, list }).pipe(
         provideSql,
       );
-    const seq = yield* logChange(orgId, writer, { recordId, key, rev: 1 }, "created", changes, now);
-    yield* recordReadsMoved(orgId, list, recordId);
+    // Its links go in first: one to a labelled deal keeps it to the owners, and `logChange`
+    // names its scope from what is stored.
     if (input.source !== undefined)
       yield* insertLink(
         orgId,
@@ -2454,6 +2454,8 @@ const make = Effect.gen(function* () {
         now,
       );
     for (const link of input.links ?? []) yield* insertLink(orgId, recordId, link, now);
+    const seq = yield* logChange(orgId, writer, { recordId, key, rev: 1 }, "created", changes, now);
+    yield* recordReadsMoved(orgId, list, recordId);
     yield* indexRecord(orgId, recordId).pipe(provideSql);
     // A suggestion is nobody's instruction until a person keeps it (`update`, `keeping`).
     if (givenAway && options.wake && kept)

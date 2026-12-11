@@ -2156,6 +2156,24 @@ export const make = Effect.gen(function* () {
               { table: "kin_chats", entityId: input.chatId, nextScopeId: input.scopeId },
             )
             .pipe(Effect.mapError(sqlError("KinPeople.transferScope")));
+          // A turn built for the owners alone must not finish in a chat others now read.
+          if (moved.widened) {
+            const turns = yield* abortChatTurns({
+              orgId: input.orgId,
+              chatId: input.chatId,
+              personId: null,
+            }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinPeople.transferScopeTurns")),
+            );
+            if (turns.length > 0 && Option.isSome(stop))
+              yield* sql.afterCommit(
+                stop.value.abortTurns(
+                  input.orgId,
+                  turns.map((turn) => KinWakeupId.make(turn.wakeupId)),
+                ),
+              );
+          }
           return moved;
         }),
       )

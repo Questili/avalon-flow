@@ -1,4 +1,4 @@
-import { KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
+import { KIN_SCOPE_OWNERS, KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -37,14 +37,16 @@ export const CHAT_ANSWER_TAGS = [
 
 /**
  * Active non-owner-level people currently in the chat (`kin_chats.shared_at` is left unused).
- * Task chats stay always shared; group chats return to owner-tier access when the last
- * non-owner-level member leaves.
+ * Task chats stay always shared, and so does a chat a person moved to a scope others read; group
+ * chats return to owner-tier access when the last non-owner-level member leaves.
  */
 interface ChatPeople {
   readonly others: number;
   readonly taskRecordId: string | null;
+  readonly wide: number;
 }
-const ownerTierChat = (row: ChatPeople) => row.others === 0 && row.taskRecordId === null;
+const ownerTierChat = (row: ChatPeople) =>
+  row.others === 0 && row.taskRecordId === null && row.wide === 0;
 const othersIn = (sql: SqlClient.SqlClient, agentId: string) =>
   sql`(SELECT COUNT(*) FROM kin_chat_members m
     WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
@@ -52,6 +54,11 @@ const othersIn = (sql: SqlClient.SqlClient, agentId: string) =>
       AND m.person_id IS NOT (SELECT a.owner_person_id FROM kin_agents a
         WHERE a.org_id = c.org_id AND a.agent_id = ${agentId})
       AND NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})`;
+// A chat moved to a scope others read (`kin.scopes.transfer`) is theirs before any of them joins.
+const chatPeople = (sql: SqlClient.SqlClient, agentId: string) =>
+  sql`${othersIn(sql, agentId)} AS others, c.task_record_id AS "taskRecordId",
+    (c.scope_id IS NOT NULL AND c.scope_id <> ${KIN_SCOPE_OWNERS}
+      AND c.scope_id NOT LIKE 'private:%') AS wide`;
 
 /**
  * `owner_only` when only owner-level people can read the reply: no one else is currently in a
@@ -147,7 +154,7 @@ export const turnAudience = Effect.fn("KinAudience.turnAudience")(
     }
     if (!answersChat) chats.add(lead.ownerChatId);
     const rows = yield* sql<ChatPeople>`
-      SELECT ${othersIn(sql, input.agentId)} AS others, c.task_record_id AS "taskRecordId"
+      SELECT ${chatPeople(sql, input.agentId)}
       FROM kin_chats c WHERE c.org_id = ${input.orgId} AND c.chat_id IN ${sql.in([...chats])}
       ORDER BY c.chat_id`;
     return rows.length === chats.size && rows.every(ownerTierChat)
@@ -262,7 +269,10 @@ const turnReach = Effect.fn("KinAudience.turnReach")(function* (turn: Turn) {
     chatIds: behind.chats,
   });
   return {
-    people: [...new Set([...members, ...(members.length === 0 ? [] : reach.readers)])].toSorted(),
+    // The owner speaking first in a task's discussion still answers where its readers read.
+    people: [
+      ...new Set([...members, ...reach.readers.filter((person) => !behind.level.has(person))]),
+    ].toSorted(),
     askers: behind.askers,
     owner: behind.owner,
   };
@@ -661,8 +671,8 @@ export const mayReadChat = Effect.fn("KinAudience.mayReadChat")(function* (
 });
 
 /**
- * Everyone currently in the chat is owner-level (active members only); none is, in a chat that
- * isn't this org's.
+ * Everyone currently in the chat is owner-level (active members only) and its scope is read by
+ * no one else; none is, in a chat that isn't this org's.
  */
 export const ownerOnlyChat = Effect.fn("KinAudience.ownerOnlyChat")(function* (
   turn: Pick<Turn, "orgId" | "agentId">,
@@ -670,7 +680,7 @@ export const ownerOnlyChat = Effect.fn("KinAudience.ownerOnlyChat")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<ChatPeople>`
-    SELECT ${othersIn(sql, turn.agentId)} AS others, c.task_record_id AS "taskRecordId"
+    SELECT ${chatPeople(sql, turn.agentId)}
     FROM kin_chats c WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chatId}
     ORDER BY c.chat_id`;
   return rows.every(ownerTierChat);
@@ -695,7 +705,8 @@ export const aborted = Effect.fn("KinAudience.aborted")(function* (turn: Turn) {
 export const abortChatTurns = Effect.fn("KinAudience.abortChatTurns")(function* (input: {
   readonly orgId: KinOrgId;
   readonly chatId: string;
-  readonly personId: string;
+  /** The one who joined; `null` when the chat's scope widened, which spares no lead's turns. */
+  readonly personId: string | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
@@ -703,8 +714,12 @@ export const abortChatTurns = Effect.fn("KinAudience.abortChatTurns")(function* 
     UPDATE kin_wakeups AS w SET aborted_at = ${now}, shared_since = COALESCE(shared_since, ${now})
     WHERE w.org_id = ${input.orgId} AND w.status = 'running' AND w.aborted_at IS NULL
       AND w.settled_at IS NULL
-      AND EXISTS (SELECT 1 FROM kin_agents a WHERE a.org_id = w.org_id
-        AND a.agent_id = w.agent_id AND a.owner_person_id IS NOT ${input.personId})
+      AND ${
+        input.personId === null
+          ? sql`TRUE`
+          : sql`EXISTS (SELECT 1 FROM kin_agents a WHERE a.org_id = w.org_id
+        AND a.agent_id = w.agent_id AND a.owner_person_id IS NOT ${input.personId})`
+      }
       AND (EXISTS (SELECT 1 FROM kin_events e
           WHERE e.org_id = w.org_id AND e.agent_id = w.agent_id AND e.wakeup_id = w.wakeup_id
             AND ((e.tag IN ${sql.in(CHAT_ANSWER_TAGS)}

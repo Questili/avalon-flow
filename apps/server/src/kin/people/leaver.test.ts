@@ -500,7 +500,32 @@ it.effect(
         // Zoya reads what the team shares and her own; removed, she is in no scope and reads
         // nothing by one, the shared task included.
         assert.deepStrictEqual(yield* sees(zoyaId), [shared.recordId]);
+        // Her own part too: a task she holds, a project she leads and what is filed under it.
+        const hers = yield* records.create(orgId, byOwner, {
+          title: "Invented: count the Ambermill stock",
+          owner: { _tag: "person", personId: zoyaId },
+          originKey: "hers",
+        });
+        const led = yield* records.create(orgId, byOwner, {
+          list: "projects",
+          title: "Invented Ambermill refit",
+          owner: { _tag: "person", personId: zoyaId },
+          originKey: "led",
+        });
+        const under = yield* make("Invented: order the refit shelving", {
+          projectId: led.row.recordId,
+        });
+        const part = [hers.row.recordId, led.row.recordId, under.recordId];
+        const reads = (recordId: string) => personSeesRecord(orgId, zoyaId, recordId);
+        for (const id of part) assert.isTrue(yield* reads(id), id);
+        // A label on what is under her project keeps it from her, lead or not.
+        yield* records.update(orgId, byOwner, under.key, { sensitive: true });
+        assert.isFalse(yield* reads(under.recordId));
+        yield* records.update(orgId, byOwner, under.key, { sensitive: false });
+        assert.isTrue(yield* reads(under.recordId));
         yield* ctx.people.removeAccess(ownerSession, { orgId, personId: zoyaId });
+        // Still named on all three, and gone: no part in an entry outlives her access.
+        for (const id of part) assert.isFalse(yield* reads(id), id);
         assert.deepStrictEqual(
           yield* sql`SELECT scope_id FROM kin_scope_members
             WHERE org_id = ${orgId} AND person_id = ${zoyaId}`,

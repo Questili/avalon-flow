@@ -913,9 +913,38 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
       ),
       {
         reason: "not_allowed",
-        message: "Only a person can let more people see this, with their own tap in Avalon Flow.",
+        message:
+          "A chat with one person stays theirs, and a task's discussion goes where its task does.",
       },
     );
+    // A task's discussion is no more moved on its own, by a person's tap either; a group is.
+    const talk = yield* w.addChat({
+      id: "talk",
+      kind: "team_group",
+      people: ["odile"],
+      task: "task",
+    });
+    const board = yield* w.addChat({ id: "board", kind: "team_group", people: ["odile"] });
+    yield* w.scopes.backfillEntityScopes(w.orgId);
+    const moveChat = (actor: ReturnType<typeof tap> | ReturnType<typeof agent>, entityId: string) =>
+      w.scopes.transferScope(w.orgId, actor, {
+        table: "kin_chats",
+        entityId,
+        nextScopeId: KIN_SCOPE_COMPANY,
+      });
+    const talkScope = yield* w.scopeOf("kin_chats", talk);
+    assert.deepStrictEqual(yield* refusal(moveChat(tap("odile"), talk)), {
+      reason: "not_allowed",
+      message:
+        "A chat with one person stays theirs, and a task's discussion goes where its task does.",
+    });
+    assert.strictEqual(yield* w.scopeOf("kin_chats", talk), talkScope);
+    assert.deepStrictEqual(yield* refusal(moveChat(agent("odile"), board)), {
+      reason: "not_allowed",
+      message: "Only a person can let more people see this, with their own tap in Avalon Flow.",
+    });
+    assert.strictEqual((yield* moveChat(tap("odile"), board)).widened, true);
+    assert.strictEqual(yield* w.scopeOf("kin_chats", board), KIN_SCOPE_COMPANY);
     assert.strictEqual(
       (yield* w.scopes.transferScope(w.orgId, agent("odile"), {
         table: "kin_files",

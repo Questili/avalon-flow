@@ -6740,10 +6740,13 @@ it.effect("a member without Money finds no bill suggestion, by any word, closed 
       return found;
     });
     assert.deepStrictEqual(yield* sweep, []);
-    // A project's lead opens its entries, money too (`legacyPersonSees`), and so finds them.
+    // Leading its project reads past no label a person put on it: the bill is the owners'.
     for (const closed of [false, true])
-      assert.deepStrictEqual(yield* ask("Inkspot", closed, { kinds: ["expenses"] }), [leads.key]);
-    assert.strictEqual((yield* OwnerWork.get([zoya], { orgId, key: leads.key })).key, leads.key);
+      assert.deepStrictEqual(yield* ask("Inkspot", closed, { kinds: ["expenses"] }), []);
+    assert.strictEqual(
+      (yield* Effect.exit(OwnerWork.get([zoya], { orgId, key: leads.key })))._tag,
+      "Failure",
+    );
     yield* OwnerWork.decline([rhea], { orgId, key: leads.key, rev: leads.rev });
     const owned = yield* OwnerDocs.search([rhea], {
       orgId,
@@ -7836,12 +7839,13 @@ it.effect("keeps a project lead's legacy list fields and totals separate from th
       owner: { _tag: "person", personId: arjun.personId },
       sensitive: true,
     });
+    // What is under a labelled project is labelled with it, for its lead as for anyone.
     const kept = yield* book("Labelled project booking", { projectId: labelled.recordId });
-    assert.include(keysOf(yield* browse()), kept.key);
+    assert.notInclude(keysOf(yield* browse()), kept.key);
 
     yield* TestClock.adjust("1 millis");
     yield* setBookingTeam(true, 1);
-    assert.include(keysOf(yield* browse()), kept.key);
+    assert.notInclude(keysOf(yield* browse()), kept.key);
     const opened = yield* book("Outside the project", {
       amount: price,
       fields: { note: "Second", price },
