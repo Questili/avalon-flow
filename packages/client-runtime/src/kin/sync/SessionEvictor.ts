@@ -7,16 +7,20 @@ import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
  */
 export type SessionEndReason = "sign_out" | "removed" | "session_lapsed";
 
-export interface SessionEndTarget {
-  readonly orgId: KinOrgId;
+/**
+ * `orgId` names whose session it is: the company, or, on a client that reaches one company per
+ * host, that host's environment.
+ */
+export interface SessionEndTarget<Owner extends string = KinOrgId> {
+  readonly orgId: Owner;
   readonly sessionId: string;
   readonly reason: SessionEndReason;
 }
 
 /** One place that holds a session's data: the memory store, disk cache, outbox, push token, drafts. */
-export interface SessionCleanupAdapter {
+export interface SessionCleanupAdapter<Owner extends string = KinOrgId> {
   readonly name: string;
-  readonly evict: (target: SessionEndTarget) => void | Promise<void>;
+  readonly evict: (target: SessionEndTarget<Owner>) => void | Promise<void>;
 }
 
 export type SessionCleanupOutcome =
@@ -24,7 +28,9 @@ export type SessionCleanupOutcome =
   | { readonly name: string; readonly outcome: "failed"; readonly error: unknown }
   | { readonly name: string; readonly outcome: "timed_out" };
 
-export interface SessionEvictionReport extends SessionEndTarget {
+export interface SessionEvictionReport<
+  Owner extends string = KinOrgId,
+> extends SessionEndTarget<Owner> {
   /** One per adapter registered when the eviction began, in registration order. */
   readonly results: ReadonlyArray<SessionCleanupOutcome>;
   readonly ok: boolean;
@@ -41,36 +47,40 @@ const SESSION_EVICT_ADAPTER_TIMEOUT_MS = 5_000;
 /** The longest delay `setTimeout` honours; anything above fires at once. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-/** A destructive end must reach every adapter even when a lapse for the session is running. */
-const strength = (reason: SessionEndReason) => (reason === "session_lapsed" ? 0 : 1);
+/**
+ * `removed > sign_out > session_lapsed`: a stronger end arriving while a weaker one runs gets its
+ * own pass, so every adapter sees the strongest reason.
+ */
+const strength = (reason: SessionEndReason) =>
+  reason === "removed" ? 2 : reason === "sign_out" ? 1 : 0;
 
-export interface SessionEvictor {
+export interface SessionEvictor<Owner extends string = KinOrgId> {
   /** Returns a function that unregisters it. */
-  readonly register: (adapter: SessionCleanupAdapter) => () => void;
+  readonly register: (adapter: SessionCleanupAdapter<Owner>) => () => void;
   /**
    * Runs every adapter at once and settles when each has finished, failed or timed out. A call for
-   * a session already ending for an equal or stronger reason gets that run's report; a `sign_out`
-   * or `removed` during a `session_lapsed` run starts its own pass once that one settles.
+   * a session already ending for an equal or stronger reason gets that run's report; a stronger
+   * one starts its own pass once that one settles.
    */
-  readonly evict: (target: SessionEndTarget) => Promise<SessionEvictionReport>;
+  readonly evict: (target: SessionEndTarget<Owner>) => Promise<SessionEvictionReport<Owner>>;
 }
 
-export function createSessionEvictor(options?: {
+export function createSessionEvictor<Owner extends string = KinOrgId>(options?: {
   readonly timeoutMs?: number;
   readonly timer?: SessionEvictorTimer;
-}): SessionEvictor {
+}): SessionEvictor<Owner> {
   const timeoutMs = options?.timeoutMs ?? SESSION_EVICT_ADAPTER_TIMEOUT_MS;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
     throw new RangeError(`timeoutMs must be a whole number from 1 to ${MAX_TIMEOUT_MS}`);
   }
   const timer = options?.timer ?? realTimer;
-  const adapters = new Set<SessionCleanupAdapter>();
+  const adapters = new Set<SessionCleanupAdapter<Owner>>();
   const running = new Map<
     string,
-    { readonly reason: SessionEndReason; readonly report: Promise<SessionEvictionReport> }
+    { readonly reason: SessionEndReason; readonly report: Promise<SessionEvictionReport<Owner>> }
   >();
 
-  const runOne = (adapter: SessionCleanupAdapter, target: SessionEndTarget) =>
+  const runOne = (adapter: SessionCleanupAdapter<Owner>, target: SessionEndTarget<Owner>) =>
     new Promise<SessionCleanupOutcome>((resolve) => {
       let settled = false;
       let cancel: (() => void) | undefined;
@@ -95,9 +105,9 @@ export function createSessionEvictor(options?: {
       }
     });
 
-  const runAll = (target: SessionEndTarget) =>
+  const runAll = (target: SessionEndTarget<Owner>) =>
     Promise.all([...adapters].map((adapter) => runOne(adapter, target))).then(
-      (results): SessionEvictionReport => ({
+      (results): SessionEvictionReport<Owner> => ({
         ...target,
         results,
         ok: results.every((r) => r.outcome === "done"),

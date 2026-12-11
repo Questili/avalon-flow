@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
+import { liveScopes } from "../access/liveScopes.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { unvoidEntry } from "../gendocs/numbering.ts";
 import { clearLabelledItemReads } from "../lead/OutsideContent.ts";
@@ -451,6 +452,9 @@ export const undoBatch = Effect.fn("KinImport.undo")(function* (
         yield* removeChunk(orgId, chunk, indexed);
         if (entry !== undefined) entry.done = Math.min(gone.length, index + CHUNK);
       }
+      // A project taken away leaves nobody in its scope by having been on it.
+      if (gone.some((row) => row.registerId === "projects"))
+        yield* liveScopes(sql).syncMemberships(orgId);
       if (gone.some((row) => row.registerId === "clients") && (yield* clientsPinned(sql, orgId)))
         yield* (yield* KinRefreshObserver).touch(orgId, "pins");
       // A list's number series outlives it: defined again, the list carries on its numbers.

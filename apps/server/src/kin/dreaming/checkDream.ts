@@ -2,7 +2,10 @@ import type { KinOrgId, MemoryTrust } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { isCheckoutPath, isItemPath } from "../memory/checkoutPaths.ts";
+import {
+  isAllowedMemoryPath as isCheckoutPath,
+  isMemoryItemPath as isItemPath,
+} from "../storage/ScopedMarkdownMemory.ts";
 import { changedKeys, parseFrontMatter } from "../memory/frontMatter.ts";
 import { quoteMatches } from "../memory/keeping.ts";
 import { kinShapeFailure } from "../memory/lint.ts";

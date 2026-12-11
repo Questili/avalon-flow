@@ -967,6 +967,9 @@ export const KinTaskFailure = Schema.Literals([
 ]);
 export type KinTaskFailure = typeof KinTaskFailure.Type;
 
+/** A task card's brief is cut to this, so it can't swell every chat read that carries the card. */
+export const KIN_TASK_BRIEF_MAX = 2_000;
+
 export const KinTaskCardState = Schema.Struct({
   taskId: NodeId,
   environmentId: EnvironmentId,
@@ -974,6 +977,8 @@ export const KinTaskCardState = Schema.Struct({
   remoteEnvironmentId: Schema.NullOr(EnvironmentId),
   title: KinTrimmedText,
   model: Schema.NullOr(KinText),
+  /** What the agent handed the task, so the person sees everything it carried; absent from older cards. */
+  brief: Schema.optional(KinText.check(Schema.isMaxLength(KIN_TASK_BRIEF_MAX))),
   status: Schema.Literals([
     "working",
     "waiting",

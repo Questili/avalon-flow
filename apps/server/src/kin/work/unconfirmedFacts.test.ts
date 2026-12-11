@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -143,6 +144,7 @@ const seed = Effect.gen(function* () {
       sees_clients)
     VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}, 'owner', 0),
       (${mateId}, ${orgId}, 'meera', 'Meera', ${at}, 'member', 1)`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id,
       created_at, retired_at)
     VALUES (${lead}, ${orgId}, 'Chief of staff', 'lead', ${ownerId}, ${at}, NULL)`;
@@ -905,6 +907,7 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       // Saltmarsh is Meera's, now a co-owner: she confirms it, in her own chat with the lead.
       yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       const rows = sql`SELECT 1 FROM kin_profile_changes WHERE org_id = ${orgId}`;
       for (const set of [{ gstin: NEW }, { address: `Unit 9, ${"Long Quay Road ".repeat(50)}` }]) {
         const result = yield* LeadWork.update(scope, {
@@ -933,6 +936,7 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       // Meera is a co-owner now, with her own chat with the lead that only she reads.
       yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
         VALUES ('mate-chat', ${orgId}, 'direct', 'mate:lead', 0, ${at})`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
@@ -974,6 +978,7 @@ it.effect(
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
         VALUES ('mate-chat', ${orgId}, 'direct', 'mate:lead', 0, ${at})`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,

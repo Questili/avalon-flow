@@ -197,11 +197,6 @@ export const memory = Layer.succeed(
     anchor: () => Effect.succeed("fixture"),
     record: () => Effect.void,
     recover: () => Effect.void,
-    withHistoryRewrite: () => Effect.die("Unused"),
-    withLandingLock: (_org, effect) => effect,
-    landingState: () => Effect.die("Unused"),
-    purgeInFlight: () => Effect.die("Unused"),
-    historyGeneration: () => Effect.die("Unused"),
     items: () => Effect.die("Unused"),
     snapshotItems: () => Effect.die("Unused"),
     changedItems: () => Effect.die("Unused"),
@@ -224,11 +219,9 @@ export const memory = Layer.succeed(
       });
     },
     checkoutPaths: () => Effect.die("Unused"),
-    ensureCheckouts: () => Effect.die("Unused"),
     prepareWakeup: () => Effect.die("Unused"),
     chatCheckout: () => Effect.die("Unused"),
     readIndex: () => Effect.die("Unused"),
-    rememberPublished: () => Effect.die("Unused"),
     readRulesBook: () => Effect.die("Unused"),
     readRules: () => Effect.die("Unused"),
     // A reminder asked for in fixture-room, which only some tests create.
@@ -246,7 +239,6 @@ export const memory = Layer.succeed(
     },
     rebuildIndex: () => Effect.die("Unused"),
     rebuildCache: () => Effect.die("Unused"),
-    syncCheckout: () => Effect.die("Unused"),
   }),
 );
 export const teamMemory = (env: Record<string, string>) =>

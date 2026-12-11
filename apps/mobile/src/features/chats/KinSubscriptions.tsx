@@ -12,9 +12,11 @@ import {
   type KinSubscriptionsView,
 } from "@t3tools/client-runtime/kin/kinSubscriptions";
 import { kinRateDay, type KinRates } from "@t3tools/client-runtime/kin/kinCurrency";
+import { KIN_MODEL_COST } from "@t3tools/client-runtime/kin/kinModelCost";
 import { EnvironmentId, KinOrgId, type KinListDefinition } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -341,6 +343,7 @@ function KinSubscriptionsBody(
     readonly rates: KinRates | null;
   },
 ) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId } = props;
   const { view, state, entries } = useKinSubscriptions(
@@ -442,6 +445,11 @@ function KinSubscriptionsBody(
           onPress={() => void entries.loadMore()}
         />
       ) : null}
+      {state.loading && state.records.length === 0 ? null : (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {m(KIN_MODEL_COST.signIns)}
+        </Text>
+      )}
     </Frame>
   );
 }

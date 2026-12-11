@@ -196,50 +196,57 @@ describe("Files replacing Docs: the review's harms", () => {
     }),
   );
 
-  flowTest("7. the move takes a doc home only when exactly the same people read it there", () =>
-    Effect.gen(function* () {
-      const { files } = yield* seedFlow;
-      const sql = yield* SqlClient.SqlClient;
-      const readersOf = (key: string) =>
-        Effect.forEach(Object.values(people), (personId) => opens(personId, key)).pipe(
-          Effect.map((seen) => Object.keys(people).filter((_, n) => seen[n])),
-        );
-      // Harbourline is labelled: its folder is the owners', Company everyone's.
-      yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
+  flowTest(
+    "7. the catch-up takes a doc home unless home would let in more: never wider, never stranded wider",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        const readersOf = (key: string) =>
+          Effect.forEach(Object.values(people), (personId) => opens(personId, key)).pipe(
+            Effect.map((seen) => Object.keys(people).filter((_, n) => seen[n])),
+          );
+        // Harbourline is labelled: its folder is the owners', Company everyone's.
+        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
         WHERE org_id = ${orgId} AND record_id = 'c1'`;
-      // Filed in the client, then refiled in Docs to Company: Company would let in more.
-      yield* doc({ id: "wide", key: "D-42", by: rhea, party: "c1" });
-      yield* files.syncDoc(orgId, "wide");
-      const wide = yield* fileOf("wide");
-      const wideReaders = yield* readersOf("D-42");
-      yield* sql`UPDATE kin_records SET party_id = NULL, fields_json = '{"home":"company"}'
+        // Filed in the client, then refiled in Docs to Company: Company would let in more.
+        yield* doc({ id: "wide", key: "D-42", by: rhea, party: "c1" });
+        yield* files.syncDoc(orgId, "wide");
+        const wide = yield* fileOf("wide");
+        const wideReaders = yield* readersOf("D-42");
+        yield* sql`UPDATE kin_records SET party_id = NULL, fields_json = '{"home":"company"}'
         WHERE org_id = ${orgId} AND record_id = 'wide'`;
-      yield* files.syncDoc(orgId, "wide");
-      assert.strictEqual((yield* fileOf("wide")).parentId, wide.parentId, "not wider");
-      assert.deepStrictEqual(yield* readersOf("D-42"), wideReaders);
-      // Filed in Company, then refiled in Docs to a client: the client would shut people out.
-      yield* doc({ id: "narrow", key: "D-43", by: rhea, fields: { home: "company" } });
-      yield* files.syncDoc(orgId, "narrow");
-      const narrow = yield* fileOf("narrow");
-      const narrowReaders = yield* readersOf("D-43");
-      yield* sql`UPDATE kin_records SET party_id = 'c1', fields_json = '{}'
+        yield* files.syncDoc(orgId, "wide");
+        assert.strictEqual((yield* fileOf("wide")).parentId, wide.parentId, "not wider");
+        assert.deepStrictEqual(yield* readersOf("D-42"), wideReaders);
+        // Filed in Company, then refiled in Docs to a client whose filing a crash cut short: the
+        // client shuts people out, so the catch-up follows it there rather than strand it wider.
+        yield* doc({ id: "narrow", key: "D-43", by: rhea, fields: { home: "company" } });
+        yield* files.syncDoc(orgId, "narrow");
+        const narrowReaders = yield* readersOf("D-43");
+        yield* sql`UPDATE kin_records SET party_id = 'c1', fields_json = '{}'
         WHERE org_id = ${orgId} AND record_id = 'narrow'`;
-      yield* files.syncDoc(orgId, "narrow");
-      assert.strictEqual((yield* fileOf("narrow")).parentId, narrow.parentId, "not narrower");
-      assert.deepStrictEqual(yield* readersOf("D-43"), narrowReaders);
-      // Unfiled to Company: the same people, so it goes home.
-      yield* doc({ id: "same", key: "D-44", by: rhea });
-      yield* files.syncDoc(orgId, "same");
-      const sameReaders = yield* readersOf("D-44");
-      yield* sql`UPDATE kin_records SET fields_json = '{"home":"company"}'
+        yield* files.syncDocs(orgId);
+        assert.strictEqual(
+          (yield* fileOf("narrow")).parentId,
+          yield* files.folderFor(orgId, "client:c1"),
+          "narrower",
+        );
+        assert.deepStrictEqual(yield* readersOf("D-43"), wideReaders);
+        assert.isBelow(wideReaders.length, narrowReaders.length);
+        // Unfiled to Company: the same people, so it goes home.
+        yield* doc({ id: "same", key: "D-44", by: rhea });
+        yield* files.syncDoc(orgId, "same");
+        const sameReaders = yield* readersOf("D-44");
+        yield* sql`UPDATE kin_records SET fields_json = '{"home":"company"}'
         WHERE org_id = ${orgId} AND record_id = 'same'`;
-      yield* files.syncDoc(orgId, "same");
-      assert.strictEqual(
-        (yield* fileOf("same")).parentId,
-        yield* files.folderFor(orgId, "company"),
-      );
-      assert.deepStrictEqual(yield* readersOf("D-44"), sameReaders);
-    }),
+        yield* files.syncDoc(orgId, "same");
+        assert.strictEqual(
+          (yield* fileOf("same")).parentId,
+          yield* files.folderFor(orgId, "company"),
+        );
+        assert.deepStrictEqual(yield* readersOf("D-44"), sameReaders);
+      }),
   );
 
   flowTest(
