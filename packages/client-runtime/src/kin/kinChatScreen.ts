@@ -205,6 +205,24 @@ export type KinChatRow =
  */
 export const kinRowHoldsPlace = (row: KinChatRow) => row.type !== "day";
 
+/** The list's place keeping while the reader is off the end: a page landing above stays put. */
+export const KIN_KEEP_READER_PLACE = {
+  data: true,
+  size: true,
+  shouldRestorePosition: kinRowHoldsPlace,
+} as const;
+
+/**
+ * Reading up to the top brings the earlier page, as Load earlier does; only once the reader has
+ * scrolled, so opening a chat never reads back on its own. Not while messages are held behind
+ * Load earlier activity (a fetched page would land hidden behind them) or after a page failed.
+ */
+export const kinReadsEarlierAtTop = (at: {
+  readonly following: boolean;
+  readonly hiddenEarlier: number;
+  readonly pageFailed: boolean;
+}) => !at.following && at.hiddenEarlier === 0 && !at.pageFailed;
+
 /** Where a chat's writing area stands: a retired agent's Restore line, a read-only line, or open. */
 export type KinComposerState = "retired" | "read-only" | "open";
 

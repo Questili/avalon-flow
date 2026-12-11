@@ -3,10 +3,12 @@ import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
 import {
+  KIN_KEEP_READER_PLACE,
   KIN_LAND_MARK_MS,
   kinChatFeedFollow,
   kinChatReads,
   kinChatScreen,
+  kinReadsEarlierAtTop,
   type KinChatRow,
 } from "@t3tools/client-runtime/kin/kinChatScreen";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
@@ -187,6 +189,8 @@ import { deliverKinOutbox, kinOutbox } from "./state/kinOutboxDelivery";
 import {
   initialKinFeedFollow,
   kinFeedAtEnd,
+  kinKeyboardMoving,
+  kinLeftEndByHand,
   kinRepinsEnd,
   resolveKinFeedFollow,
   type KinFeedFollowEvent,
@@ -1337,6 +1341,29 @@ function KinChatFeed(props: {
     setKeyboardSuspect(false);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Any keyboard visibility or height report clears the suspect flag set when the app resumed.
   }, [keyboardVisible, keyboardHeight]);
+  // The keyboard scroll view carries the list's end with the keyboard; it must not be re-pinned
+  // meanwhile. When it began, or null: a lost finished event expires (`kinKeyboardMoving`).
+  const keyboardSince = useRef<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the native keyboard's moves, and the app's return, so the feed's re-pin waits for them
+  useEffect(() => {
+    const began = () => {
+      keyboardSince.current = Date.now();
+    };
+    const settled = () => {
+      keyboardSince.current = null;
+    };
+    const subscriptions = [
+      KeyboardEvents.addListener("keyboardWillShow", began),
+      KeyboardEvents.addListener("keyboardWillHide", began),
+      KeyboardEvents.addListener("keyboardDidShow", settled),
+      KeyboardEvents.addListener("keyboardDidHide", settled),
+      AppState.addEventListener("change", (state) => {
+        if (state === "active") settled();
+      }),
+    ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, []);
+  const keyboardMoving = () => kinKeyboardMoving(keyboardSince.current, Date.now());
   const onComposerFocus = (focused: boolean) => {
     composerFocused.current = focused;
     if (focused) setKeyboardSuspect(false);
@@ -1680,7 +1707,9 @@ function KinChatFeed(props: {
   const checkEnd = () => {
     const isAtEnd = atEnd();
     // The list skips its own re-pin while its opening scroll runs; following, pin it ourselves.
-    if (!dragging.current && kinRepinsEnd(followRef.current, isAtEnd)) pinToEnd(false);
+    if (kinRepinsEnd(followRef.current, isAtEnd, dragging.current || keyboardMoving())) {
+      pinToEnd(false);
+    }
     transition({ type: "end-check", isAtEnd });
   };
   const leftEndByHand = () => transition({ type: "navigated", seq: reading.current.latestSeq });
@@ -1692,9 +1721,8 @@ function KinChatFeed(props: {
     const movedUp =
       offset < lastScroll.current.offset - 1 && content === lastScroll.current.content;
     lastScroll.current = { offset, content };
-    if ((dragging.current || movedUp) && !atEnd()) {
-      leftEndByHand();
-    }
+    const by = { dragging: dragging.current, movedUp, keyboardMoving: keyboardMoving() };
+    if ((by.dragging || movedUp) && kinLeftEndByHand({ ...by, atEnd: atEnd() })) leftEndByHand();
     checkEnd();
   };
 
@@ -2305,7 +2333,11 @@ function KinChatFeed(props: {
             ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
             : false
         }
-        maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
+        maintainVisibleContentPosition={followsEnd ? false : KIN_KEEP_READER_PLACE}
+        onStartReached={() => {
+          const at = { following: followRef.current.following, hiddenEarlier: feed.hiddenEarlier };
+          if (kinReadsEarlierAtTop({ ...at, pageFailed: paging.error !== null })) loadEarlier();
+        }}
         onScroll={onScroll}
         onScrollToTop={() => {
           leftEndByHand();
