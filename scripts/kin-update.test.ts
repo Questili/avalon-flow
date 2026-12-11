@@ -36,12 +36,14 @@ REPO="$HOME/t3code"
 SERVER_STATE=active
 SERVER_MIGRATES=1
 SERVER_ANSWERS=1
+LITESTREAM_ACTIVE=0
 systemctl() {
   echo "systemctl $*" >>"$HOME/calls"
   case "$*" in
     *"-P ActiveState"*) echo "$SERVER_STATE" ;;
     *"-P NRestarts"*) echo 0 ;;
     "--system cat"*) return 1 ;;
+    *"is-active --quiet kin-litestream"*) [ "$LITESTREAM_ACTIVE" = 1 ] ;;
     *"restart kin-server"* | *"start kin-server"*)
       if [ "$(readlink "$CURRENT")" = "$NEW" ] && [ "$SERVER_MIGRATES" = 1 ]; then
         sqlite3 "$DB" "INSERT INTO kin_sql_migrations VALUES (149, 'New'); INSERT INTO notes VALUES ('by the new build');"
@@ -559,6 +561,37 @@ echo "current $(basename "$(readlink "$CURRENT")")"`);
     // 3. Explicit --sync-tools fails loudly when sync_agent_tools returns non-zero.
     const failedExplicit = runScenario(`(main --sync-tools); echo "status $?"`);
     expect(failedExplicit.out, failedExplicit.said).toEqual(["status 1"]);
+  });
+
+  it("stops kin-litestream before restoring statev2.sqlite on rollback and restarts it after kin-server", () => {
+    const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+SERVER_STATE=failed
+LITESTREAM_ACTIVE=1
+orig_restore_db="$(declare -f restore_db)"
+eval "\${orig_restore_db/restore_db ()/restore_db_real ()}"
+restore_db() { echo "restore_db" >>"$HOME/calls"; restore_db_real "$@"; }
+${deploy}
+grep -E '^(systemctl --user (stop|start) kin-litestream|restore_db|systemctl --user restart kin-server)$' "$HOME/calls"`);
+    expect(out, said).toEqual([
+      "status 1",
+      "systemctl --user restart kin-server",
+      "systemctl --user stop kin-litestream",
+      "restore_db",
+      "systemctl --user restart kin-server",
+      "systemctl --user start kin-litestream",
+    ]);
+  });
+
+  it("leaves kin-litestream stopped when database restore fails during rollback", () => {
+    const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+SERVER_STATE=failed
+LITESTREAM_ACTIVE=1
+cp() { case "$*" in *.restoring) return 28 ;; esac; command cp "$@"; }
+${deploy}
+grep -E '^systemctl --user (stop|start) kin-litestream$' "$HOME/calls"`);
+    expect(out, said).toEqual(["status 1", "systemctl --user stop kin-litestream"]);
   });
 });
 

@@ -6,6 +6,7 @@ import {
   ProviderSessionId,
   ThreadId,
 } from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { AcpAdapterV2RuntimeInput } from "@t3tools/provider-acp/server/adapter";
 import { AcpSessionShaper } from "@t3tools/provider-acp/server/adapter";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -27,16 +28,19 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../../config.ts";
 import * as ClaudeAdapterV2 from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ProviderAdapterRegistryV2 } from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinServer, type Services as KinServices } from "../KinServer.ts";
 import { fixtureWork } from "../lead/turn/conformance.testkit.ts";
 import { acp } from "../lead/turn/providers/acp.ts";
 import { claude } from "../lead/turn/providers/claude.ts";
+import { fencedAdapterRegistry } from "../lead/turn/providers/infrastructure.ts";
 import { KinAgentSessionPolicy } from "../lead/sessionPolicy.ts";
 import type { AgentFenceShape } from "./AgentFence.ts";
 import {
   agentFenceProvider,
   fencedScope,
+  isKinUnfencedLaunch,
   KinSessionFence,
   type KinSessionFenceSlot,
   launchInFence,
@@ -299,5 +303,185 @@ describe("Kin provider hooks fence a delegated launch", () => {
       assert.match(String(exit), /agent fence is on/);
       assert.deepStrictEqual(fenced, []);
     }),
+  );
+
+  it.effect(
+    "Claude: fenced owner seat routes auth env for the credential proxy and strips secrets from --settings",
+    () =>
+      Effect.gen(function* () {
+        const ownerThread = ThreadId.make("kin:owner-lead");
+        const { scope, fence, fenced } = recording();
+        let capturedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
+        let capturedWrapEnv: NodeJS.ProcessEnv | undefined;
+        const runner = Layer.succeed(
+          ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
+          ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+            allocateSessionId: Effect.succeed("session"),
+            open: Effect.fn("test.claudeOwnerOpen")(function* (input) {
+              capturedOptions = input.options;
+              capturedWrapEnv = input.options.env;
+              yield* (yield* AgentScope).wrap({
+                command: input.options.pathToClaudeCodeExecutable!,
+                args: [],
+                name: "claude",
+                threadId: input.threadId,
+                env: input.options.env,
+              });
+              return {
+                close: Effect.void,
+              } as unknown as ClaudeAdapterV2.ClaudeAgentSdkQuerySession;
+            }),
+            forkSession: () => Effect.die("unused"),
+            subagentLaunchToolUseId: () => Effect.die("unused"),
+            subagentModel: () => Effect.succeed(null),
+            assertComplete: Effect.void,
+          }),
+        );
+        const options = {
+          ...ClaudeAdapterV2.makeClaudeQueryOptions({
+            modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "m" },
+            nativeThreadId: "native",
+            resume: false,
+            cwd: "/work/scratch",
+            attachmentsDir: "/attachments",
+            environment: {
+              ...fenceOn,
+              ANTHROPIC_API_KEY: "sk-ant-from-env",
+            },
+            mcpServers: {},
+          }),
+          pathToClaudeCodeExecutable: "/usr/local/bin/claude",
+          settings: {
+            alwaysThinkingEnabled: true,
+            apiKeyHelper: "/usr/local/bin/host-key-helper",
+            env: {
+              ANTHROPIC_BASE_URL: "https://gateway.example/v1",
+              ANTHROPIC_AUTH_TOKEN: "sk-ant-from-settings",
+            },
+          },
+        } as ClaudeAdapterV2.ClaudeAgentSdkQueryOptions;
+        const exit = yield* Effect.gen(function* () {
+          return yield* (yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner).open({
+            threadId: ownerThread,
+            providerSessionId: ProviderSessionId.make("session"),
+            options,
+          });
+        }).pipe(
+          Effect.provide(hooks(claude.install(runner))),
+          Effect.provideService(AgentScope, fencedScope(scope, fence, true)),
+          Effect.exit,
+        );
+        assert.isTrue(Exit.isSuccess(exit), String(exit));
+        assert.deepStrictEqual(fenced, [
+          { thread: ownerThread, run: ownerThread, provider: "claude" },
+        ]);
+        // Credentials flow through env to AgentFence -> credentialProxy, never through --settings.
+        assert.strictEqual(capturedWrapEnv?.ANTHROPIC_API_KEY, "sk-ant-from-env");
+        assert.strictEqual(capturedWrapEnv?.ANTHROPIC_AUTH_TOKEN, "sk-ant-from-settings");
+        assert.strictEqual(capturedWrapEnv?.ANTHROPIC_BASE_URL, "https://gateway.example/v1");
+        const renderedSettings = capturedOptions?.settings as Record<string, unknown> | undefined;
+        assert.isUndefined(renderedSettings?.apiKeyHelper);
+        assert.strictEqual(renderedSettings?.alwaysThinkingEnabled, true);
+        const renderedSettingsEnv = renderedSettings?.env as Record<string, unknown> | undefined;
+        assert.isUndefined(renderedSettingsEnv?.ANTHROPIC_API_KEY);
+        assert.isUndefined(renderedSettingsEnv?.ANTHROPIC_AUTH_TOKEN);
+        assert.isUndefined(renderedSettingsEnv?.ANTHROPIC_BASE_URL);
+      }).pipe(host),
+  );
+
+  it.effect(
+    "fencedAdapterRegistry refuses unhooked providers at openSession when KIN_AGENT_FENCE=on",
+    () =>
+      Effect.gen(function* () {
+        const opened: Array<string> = [];
+        const refusals: Array<{ readonly thread: string; readonly attempted: string }> = [];
+        const policyLayer = Layer.succeed(KinServer, {
+          taskCardUpdater: Layer.empty,
+          services: Option.some(
+            Context.make(
+              KinAgentSessionPolicy,
+              KinAgentSessionPolicy.of({
+                refusal: () => Effect.undefined,
+                webSearch: () => Effect.undefined,
+                work: (id) => Effect.succeed(fixtureWork(id)),
+                toolDirectories: [],
+                agentName: () => Effect.undefined,
+                recordRefusal: (t, attempted) =>
+                  Effect.sync(() => void refusals.push({ thread: t, attempted })),
+              }),
+            ) as Context.Context<KinServices>,
+          ),
+          subscribeForViewer: Option.none(),
+        });
+        const makeRegistry = (driver: string) =>
+          fencedAdapterRegistry(
+            Layer.succeed(
+              ProviderAdapterRegistryV2,
+              ProviderAdapterRegistryV2.of({
+                list: () => Effect.succeed([ProviderInstanceId.make(driver)]),
+                get: () =>
+                  Effect.succeed({
+                    driver: ProviderDriverKind.make(driver),
+                    openSession: (input: { readonly threadId: ThreadId }) =>
+                      Effect.sync(() => {
+                        opened.push(`${driver}:${input.threadId}`);
+                        return {} as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+                      }),
+                  } as unknown as ProviderAdapter.ProviderAdapterV2["Service"]),
+              }),
+            ),
+          ).pipe(Layer.provide(policyLayer));
+
+        const tryOpen = (driver: string, threadId: ThreadId, env: NodeJS.ProcessEnv) =>
+          Effect.gen(function* () {
+            const registry = yield* ProviderAdapterRegistryV2;
+            const adapter = yield* registry.get(ProviderInstanceId.make(driver));
+            return yield* adapter.openSession({
+              threadId,
+              providerSessionId: ProviderSessionId.make("sess-1"),
+            } as unknown as Parameters<typeof adapter.openSession>[0]);
+          }).pipe(
+            Effect.provide(makeRegistry(driver)),
+            Effect.provideService(HostProcess.Environment, env),
+            Effect.exit,
+          );
+
+        // Unhooked providers are refused before openSession on delegated and owner threads.
+        for (const driver of ["cursor", "opencode", "codex"]) {
+          for (const target of [thread, ThreadId.make("kin:owner-lead")]) {
+            const exit = yield* tryOpen(driver, target, fenceOn);
+            assert.isTrue(Exit.isFailure(exit), `${driver} on ${target}`);
+            if (Exit.isFailure(exit)) {
+              const cause = exit.cause.reasons[0];
+              assert.isTrue(
+                cause?._tag === "Fail" &&
+                  cause.error._tag === "ProviderAdapterOpenSessionError" &&
+                  isKinUnfencedLaunch(cause.error.cause),
+                String(exit),
+              );
+            }
+          }
+        }
+        assert.deepStrictEqual(opened, []);
+        assert.lengthOf(refusals, 6);
+
+        // Hooked providers, confined shared threads, non-Kin threads, and fence-off runs pass through.
+        assert.isTrue(Exit.isSuccess(yield* tryOpen("claudeAgent", thread, fenceOn)));
+        assert.isTrue(
+          Exit.isSuccess(yield* tryOpen("cursor", ThreadId.make("kin-shared:chat-1"), fenceOn)),
+        );
+        assert.isTrue(Exit.isSuccess(yield* tryOpen("cursor", ThreadId.make("plain-t3"), fenceOn)));
+        assert.isTrue(
+          Exit.isSuccess(
+            yield* tryOpen("cursor", thread, { PATH: "/usr/bin", KIN_AGENT_FENCE: "" }),
+          ),
+        );
+        assert.deepStrictEqual(opened, [
+          `claudeAgent:${thread}`,
+          "cursor:kin-shared:chat-1",
+          "cursor:plain-t3",
+          `cursor:${thread}`,
+        ]);
+      }).pipe(host),
   );
 });

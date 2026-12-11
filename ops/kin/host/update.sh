@@ -435,6 +435,23 @@ check_opt_runner_drift() {
   done
 }
 
+# Stops kin-litestream if active so it never races a database swap/rollback.
+LITESTREAM_WAS_ACTIVE=""
+stop_litestream_if_active() {
+  LITESTREAM_WAS_ACTIVE=""
+  if systemctl --user is-active --quiet kin-litestream 2>/dev/null; then
+    LITESTREAM_WAS_ACTIVE=1
+    systemctl --user stop kin-litestream 2>/dev/null || true
+  fi
+}
+restart_litestream_if_needed() {
+  if [ -n "$LITESTREAM_WAS_ACTIVE" ]; then
+    systemctl --user start kin-litestream 2>/dev/null ||
+      say "warning: couldn't restart kin-litestream; check systemctl --user status kin-litestream."
+    LITESTREAM_WAS_ACTIVE=""
+  fi
+}
+
 # Back to the previous build's env file, units and link after a failure. Returns 1 if any step fails.
 restore_previous() {
   local previous="$1" ok=0
@@ -502,13 +519,16 @@ deploy() {
     return 1
   fi
   # The previous build goes back with its own Node version, and its own schema when this one migrated.
-  if [ "$(db_heads)" != "$before" ] && [ -n "$BACKUP" ] && ! restore_db "$sha"; then
-    # Down with its data intact beats up and empty: never start on a database we couldn't restore.
-    # No link either, so a reboot can't start the previous build on the migrated database.
-    restore_previous "$previous" || true
-    rm -f "$CURRENT"
-    say "ROLLBACK STOPPED: kin-server is NOT running and its data is intact. Good copy from before the update: $BACKUP. Database $sha migrated: $MIGRATED. Free disk space, then run: bash -c 'source \"\$1\" && user_bus && BACKUP=\"\$2\" && restore_db \"\$3\" && switch_to \"\$4\" && systemctl --user start kin-server' _ '$SELF' '$BACKUP' '$sha' '$previous'"
-    return 1
+  if [ "$(db_heads)" != "$before" ] && [ -n "$BACKUP" ]; then
+    stop_litestream_if_active
+    if ! restore_db "$sha"; then
+      # Down with its data intact beats up and empty: never start on a database we couldn't restore.
+      # No link either, so a reboot can't start the previous build on the migrated database.
+      restore_previous "$previous" || true
+      rm -f "$CURRENT"
+      say "ROLLBACK STOPPED: kin-server is NOT running and its data is intact. Good copy from before the update: $BACKUP. Database $sha migrated: $MIGRATED. Free disk space, then run: bash -c 'source \"\$1\" && user_bus && BACKUP=\"\$2\" && restore_db \"\$3\" && switch_to \"\$4\" && systemctl --user start kin-server' _ '$SELF' '$BACKUP' '$sha' '$previous'"
+      return 1
+    fi
   fi
   if ! restore_previous "$previous"; then
     say "rollback to $previous failed; kin-server is stopped. See $STATUS."
@@ -518,6 +538,7 @@ deploy() {
     say "rollback restart failed; kin-server is stopped. See $STATUS."
     return 1
   fi
+  restart_litestream_if_needed
   say "rolled back to $previous. $build is kept for inspection until the next good update."
   return 1
 }

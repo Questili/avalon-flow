@@ -98,9 +98,9 @@ export interface KinSessionPlan {
   readonly instructions: KinInstructions | undefined;
   readonly shell: KinShell | undefined;
   /**
-   * The agent fence a delegated task's process must start in (another user and its own folder),
-   * set only once the owner switches the fence on. A provider that can't launch inside it refuses
-   * the session instead (`fence/scope.ts`).
+   * The agent fence a shell-bearing Kin session's process must start in (another user and its own
+   * folder), set only once the owner switches the fence on. A provider that can't launch inside it
+   * refuses the session instead (`fence/scope.ts`).
    */
   readonly fence?: AgentFenceRequest | undefined;
   readonly recordRefusal?:
@@ -627,6 +627,9 @@ export class KinSessions extends Context.Service<
                     billFile(file) ? fileRead(thread) : Effect.undefined,
                 }),
             shell: yield* shellOf(policy.value, thread, input.path),
+            fence: agentFenceSwitchedOn(yield* HostProcess.Environment)
+              ? { thread, run: thread, provider: agentFenceProvider(input.driver) }
+              : undefined,
             refusal: policy.value.refusal(thread),
             webSearch: policy.value.refusal(thread),
             webRead: (host) => policy.value.webSearch(thread, host),
