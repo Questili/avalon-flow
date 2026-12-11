@@ -3409,6 +3409,9 @@ describe("clearing every chat keeps what reminders and follow-ups came to", () =
 
         const report = yield* clear;
         assert.strictEqual(report.changed[KEPT_OUTCOMES], 1);
+        assert.deepStrictEqual(report.keptOutcomes, [
+          { itemId: "def-anita", title: "def-anita", who: "Owner", outcome: "done" },
+        ]);
         assert.equal((yield* runOf("def-anita"))?.state, "done");
         assert.deepStrictEqual(yield* scheduledRow("def-anita"), { completed: 1, state: "done" });
         assert.isNull((yield* dueTrigger("def-anita"))?.nextRunAt);
@@ -3441,6 +3444,91 @@ describe("clearing every chat keeps what reminders and follow-ups came to", () =
       yield* tick(dueAt + 60 * 60_000);
       assert.equal(yield* reminderLines, 1);
     }).pipe(Effect.provide(layerFor([remind])));
+  });
+
+  it.effect(
+    "a reminder snoozed twice comes back each time, and Done on its last card ends it",
+    () => {
+      const remind = makeDeferral("def-twice", { on_due: "remind", said_by: "owner-a" });
+      return Effect.gen(function* () {
+        yield* setup();
+        yield* (yield* TriggerService.KinTriggerService).syncItem(remind);
+        const first = yield* fired("def-twice");
+        const snooze = (card: KinWidget, actionId: string) =>
+          Effect.gen(function* () {
+            return yield* (yield* Chat.KinChatService).act(owner, {
+              widgetId: card.widgetId,
+              revision: card.revision,
+              actionId,
+              value: "def-twice",
+              clientActionId: `${actionId}-${card.widgetId}`,
+            });
+          });
+        yield* snooze(first, "snooze_10m");
+        assert.equal((yield* runOf("def-twice"))?.state, "snoozed");
+        const back = dueAt + 10 * 60_000;
+        yield* tick(back);
+        assert.equal((yield* runOf("def-twice"))?.state, "reminded");
+        // The returning card carries the snooze's end; a second Snooze still takes.
+        yield* snooze(yield* reminderCard("def-twice", back), "snooze_1h");
+        assert.equal((yield* runOf("def-twice"))?.state, "snoozed");
+        const last = back + 60 * 60_000;
+        assert.equal((yield* dueTrigger("def-twice"))?.nextRunAt, last);
+        yield* tick(last);
+        yield* tapDone(yield* reminderCard("def-twice", last));
+        assert.equal((yield* runOf("def-twice"))?.state, "done");
+        assert.isNull((yield* dueTrigger("def-twice"))?.nextRunAt);
+        assert.equal(yield* reminderLines, 3);
+      }).pipe(Effect.provide(layerFor([remind])));
+    },
+  );
+
+  it.effect("Snooze on a reminder whose run still read armed snoozes its run", () => {
+    const remind = makeDeferral("def-snz", { on_due: "remind", said_by: "owner-a" });
+    return Effect.gen(function* () {
+      yield* setup();
+      yield* (yield* TriggerService.KinTriggerService).syncItem(remind);
+      const card = yield* fired("def-snz");
+      yield* asFound("def-snz");
+      yield* (yield* Chat.KinChatService).act(owner, {
+        widgetId: card.widgetId,
+        revision: card.revision,
+        actionId: "snooze_10m",
+        value: "def-snz",
+        clientActionId: "snz",
+      });
+      assert.equal((yield* runOf("def-snz"))?.state, "snoozed");
+      assert.equal((yield* dueTrigger("def-snz"))?.nextRunAt, dueAt + 10 * 60_000);
+    }).pipe(Effect.provide(layerFor([remind])));
+  });
+
+  it.effect("a follow-up started again after a cancel keeps running through the clear", () => {
+    const followUp = makeDeferral("def-1");
+    return Effect.gen(function* () {
+      yield* setup();
+      const repo = yield* Repository.KinChatRepository;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-1")), "ok");
+      assert.equal((yield* runOf("def-1"))?.state, "undone");
+      assert.equal(outcome(yield* tap("start_again", `owner-${orgId}`, "def-1")), "ok");
+      assert.equal((yield* runOf("def-1"))?.state, "armed");
+      // An old card the reopen couldn't redraw stays closed over the restarted run.
+      const widget = Option.getOrThrow(
+        yield* repo.getWidget({ orgId, widgetId: widgetFor("def-1") }),
+      );
+      yield* repo.updateWidget({
+        ...widget,
+        audience: "chat",
+        state: { ...(widget.state as object), closed: "cancelled" },
+        expectedRevision: widget.revision,
+        closedAt: iso(startsAt),
+        updatedAt: iso(startsAt),
+      });
+      const report = yield* clear;
+      assert.isUndefined(report.changed[KEPT_OUTCOMES]);
+      assert.equal((yield* runOf("def-1"))?.state, "armed");
+      assert.deepStrictEqual(yield* dueTrigger("def-1"), { enabled: 1, nextRunAt: dueAt });
+    }).pipe(Effect.provide(layerFor([followUp])));
   });
 
   it.effect("Done on a reminder settles its run even when the run still read armed", () => {
@@ -3565,3 +3653,49 @@ describe("clearing every chat keeps what reminders and follow-ups came to", () =
     }).pipe(Effect.provide(layerFor([remind])));
   });
 });
+
+it.effect.each([
+  ["start", "started"],
+  ["chase", "chased"],
+  ["ask", "asked"],
+] as const)(
+  "a %s follow-up that ran holds through a resync, and runs again at a new due",
+  ([onDue, ran]) => {
+    const who = onDue === "chase" ? { owner: "owner", said_by: "owner-a" } : {};
+    const items = [makeDeferral("def-held", { on_due: onDue, ...who })];
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* TriggerService.KinTriggerService;
+      yield* service.syncItem(items[0]!);
+      yield* tick(dueAt);
+      assert.equal((yield* runOf("def-held"))?.state, ran);
+      const effects = sql<{ n: number }>`SELECT
+          (SELECT COUNT(*) FROM kin_events WHERE org_id = ${orgId}) +
+          (SELECT COUNT(*) FROM kin_messages WHERE org_id = ${orgId}) AS n`;
+      const before = yield* effects;
+      yield* sql`UPDATE kin_triggers SET enabled = 0
+        WHERE org_id = ${orgId} AND trigger_id = 'deferral:def-held:due'`;
+      yield* service.syncOrg(orgId, items);
+      assert.deepStrictEqual(yield* runOf("def-held"), { state: ran, dueAt });
+      yield* tick(dueAt + 60 * 60_000);
+      assert.deepStrictEqual(yield* effects, before);
+
+      // Memory moves it to the next day: it arms again and runs at that time.
+      items[0] = makeDeferral("def-held", {
+        on_due: onDue,
+        ...who,
+        due: "2026-11-14T09:00+05:30",
+      });
+      yield* service.syncOrg(orgId, items);
+      const next = dueAt + 24 * 60 * 60_000;
+      assert.deepStrictEqual(yield* runOf("def-held"), { state: "armed", dueAt: next });
+      yield* tick(next);
+      // A second chase while the first ping is still open asks instead.
+      assert.deepStrictEqual(yield* runOf("def-held"), {
+        state: onDue === "chase" ? "asked" : ran,
+        dueAt: next,
+      });
+    }).pipe(Effect.provide(layerFor(items)));
+  },
+);

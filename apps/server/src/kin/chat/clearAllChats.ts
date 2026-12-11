@@ -55,6 +55,8 @@ export type ClearAllChatsReport = {
   readonly tables: ReadonlyArray<TableCount>;
   /** Rows changed but kept, by what changed. */
   readonly changed: Readonly<Record<string, number>>;
+  /** Reminders and follow-ups whose outcome only their card held, carried onto their run. */
+  readonly keptOutcomes: ReadonlyArray<KeptOutcome>;
   /** Mail confirmed and still going out: a real run waits until none is. */
   readonly sending: number;
   /** Agents' old conversations left in T3 and on disk, unread from now on. */
@@ -367,60 +369,76 @@ const blankDrafts = (sql: SqlClient.SqlClient, orgId: KinOrgId, nowMs: number) =
 /** What the dry run says of runs whose outcome a card alone held. */
 export const KEPT_OUTCOMES = "finished reminders and follow-ups keep their outcome";
 
+export type KeptOutcome = {
+  readonly itemId: string;
+  readonly title: string;
+  readonly who: string | null;
+  readonly outcome: "done" | "undone" | "started";
+};
+
 /**
- * A reminder or follow-up settled on its card while its run still reads live at that card's due
- * (a Done the run never got): the run takes the card's outcome before the card goes, so it is
- * not shown as due, offered or fired again. A run that moved to another due is not that card's.
+ * A run still live under a card that settled it at that due takes the card's outcome before
+ * the card goes. A run moved to another due, or started again since, is left alone.
+ * `updated_at` stays: the week's measure and Scheduled's finished time read it.
  */
 const keepCardOutcomes = Effect.fn("KinClearAllChats.keepCardOutcomes")(function* (
   orgId: KinOrgId,
   nowMs: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const done = yield* sql<{ itemId: string }>`UPDATE kin_deferral_runs SET state = 'done',
-      updated_at = ${nowMs}
-    WHERE org_id = ${orgId} AND on_due = 'remind'
-      AND state IN ${sql.in(REMINDER_LIVE_STATES)}
-      AND EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = kin_deferral_runs.org_id
-        AND w.type = 'reminder'
-        AND w.widget_id = 'reminder:' || kin_deferral_runs.org_id || ':'
-          || kin_deferral_runs.item_id || ':' || kin_deferral_runs.due_at
-        AND json_valid(w.state_json) AND json_extract(w.state_json, '$.status') = 'done')
-    RETURNING item_id AS "itemId"`;
-  const settled = (closed: ReadonlyArray<string>, states: ReadonlyArray<string>) =>
-    sql`state IN ${sql.in(states)} AND EXISTS (SELECT 1 FROM kin_widgets w
-      WHERE w.org_id = kin_deferral_runs.org_id AND w.type = 'deferral'
-        AND w.widget_id = 'deferral:' || kin_deferral_runs.org_id || ':' || kin_deferral_runs.item_id
-        AND json_valid(w.state_json)
-        AND json_extract(w.state_json, '$.closed') IN ${sql.in(closed)}
-        AND round(unixepoch(json_extract(w.state_json, '$.dueAt'), 'subsec') * 1000)
-          = kin_deferral_runs.due_at)`;
+  const reminderCard = sql`SELECT w.state_json FROM kin_widgets w
+    WHERE w.org_id = r.org_id AND w.type = 'reminder'
+      AND w.widget_id = 'reminder:' || r.org_id || ':' || r.item_id || ':' || r.due_at
+      AND json_valid(w.state_json) AND json_extract(w.state_json, '$.status') = 'done'`;
+  const followUpCard = (closed: ReadonlyArray<string>) => sql`SELECT w.state_json FROM kin_widgets w
+    WHERE w.org_id = r.org_id AND w.type = 'deferral'
+      AND w.widget_id = 'deferral:' || r.org_id || ':' || r.item_id
+      AND json_valid(w.state_json)
+      AND json_extract(w.state_json, '$.closed') IN ${sql.in(closed)}
+      AND round(unixepoch(json_extract(w.state_json, '$.dueAt'), 'subsec') * 1000) = r.due_at`;
   const live = ["armed", "heads_up", "grace", "asked", "snoozed"];
-  const stopped = yield* sql<{ itemId: string }>`UPDATE kin_deferral_runs SET state = 'undone',
-      updated_at = ${nowMs}
-    WHERE org_id = ${orgId} AND ${settled(["cancelled", "undone"], live)}
-    RETURNING item_id AS "itemId"`;
-  const started = yield* sql<{ itemId: string }>`UPDATE kin_deferral_runs SET state = 'started',
-      updated_at = ${nowMs}
-    WHERE org_id = ${orgId} AND ${settled(["started"], ["armed", "heads_up", "grace", "asked"])}
-    RETURNING item_id AS "itemId"`;
-  const items = [...done, ...stopped, ...started].map((row) => row.itemId);
-  if (items.length > 0) {
-    // Their fires stop as a tap's would: Done clears the next run, a cancel pauses both.
-    yield* sql`UPDATE kin_triggers SET next_run_at = NULL, updated_at = max(updated_at, ${nowMs})
-      WHERE org_id = ${orgId} AND trigger_id IN ${sql.in(
-        items.map((itemId) => deferralTriggerId(itemId, "due")),
-      )}`;
-    yield* pauseTriggers(
-      orgId,
-      stopped.flatMap((row) => [
-        deferralTriggerId(row.itemId, "heads_up"),
-        deferralTriggerId(row.itemId, "due"),
-      ]),
-      nowMs,
-    );
+  const restarted = sql`(json_valid(r.snapshot_json)
+    AND json_extract(r.snapshot_json, '$.restartedBy') IS NOT NULL)`;
+  const found = yield* sql<{ itemId: string; outcome: KeptOutcome["outcome"]; card: string }>`
+    SELECT r.item_id AS "itemId", 'done' AS outcome, (${reminderCard}) AS card
+      FROM kin_deferral_runs r WHERE r.org_id = ${orgId} AND r.on_due = 'remind'
+        AND r.state IN ${sql.in(REMINDER_LIVE_STATES)} AND EXISTS (${reminderCard})
+    UNION ALL
+    SELECT r.item_id, 'undone', (${followUpCard(["cancelled", "undone"])})
+      FROM kin_deferral_runs r WHERE r.org_id = ${orgId} AND r.state IN ${sql.in(live)}
+        AND NOT ${restarted} AND EXISTS (${followUpCard(["cancelled", "undone"])})
+    UNION ALL
+    SELECT r.item_id, 'started', (${followUpCard(["started"])})
+      FROM kin_deferral_runs r WHERE r.org_id = ${orgId}
+        AND r.state IN ('armed', 'heads_up', 'grace', 'asked')
+        AND EXISTS (${followUpCard(["started"])})
+    ORDER BY 1`;
+  if (found.length === 0) return [];
+  const kept: Array<KeptOutcome> = [];
+  for (const { itemId, outcome, card } of found) {
+    yield* sql`UPDATE kin_deferral_runs SET state = ${outcome}
+      WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+    const [named] = yield* sql<{ title: string | null; who: string | null }>`SELECT
+        COALESCE(m.title, json_extract(${card}, '$.title')) AS title,
+        COALESCE(p.display_name, json_extract(${card}, '$.askedBy.name')) AS who
+      FROM (SELECT 1) LEFT JOIN kin_scheduled_memory m ON m.org_id = ${orgId}
+        AND m.item_id = ${itemId}
+      LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.owner_person_id
+      ORDER BY m.id LIMIT 1`;
+    kept.push({ itemId, title: named?.title || itemId, who: named?.who ?? null, outcome });
   }
-  return items.length;
+  // Their fires stop as a tap's would: Done clears the next run, a cancel pauses both.
+  yield* sql`UPDATE kin_triggers SET next_run_at = NULL
+    WHERE org_id = ${orgId} AND trigger_id IN ${sql.in(
+      found.map((row) => deferralTriggerId(row.itemId, "due")),
+    )}`;
+  const stopped = found.flatMap((row) =>
+    row.outcome === "undone"
+      ? [deferralTriggerId(row.itemId, "heads_up"), deferralTriggerId(row.itemId, "due")]
+      : [],
+  );
+  if (stopped.length > 0) yield* pauseTriggers(orgId, stopped, nowMs);
+  return kept;
 });
 
 /** Every step of the clear, in the caller's transaction. */
@@ -576,7 +594,7 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
     ...Object.entries(statesBefore).flatMap(([what, count]) =>
       count - (statesAfter[what] ?? 0) > 0 ? [[what, count - (statesAfter[what] ?? 0)]] : [],
     ),
-    ...(keptOutcomes > 0 ? [[KEPT_OUTCOMES, keptOutcomes]] : []),
+    ...(keptOutcomes.length > 0 ? [[KEPT_OUTCOMES, keptOutcomes.length]] : []),
   ]);
   const tables = [...before].map(([table, rows]) => ({
     table,
@@ -591,6 +609,7 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
     groupPointersLeft: groups.left,
     tables,
     changed,
+    keptOutcomes,
     sending: sending?.count ?? 0,
     oldAgentConversations: old?.count ?? 0,
     empty:
