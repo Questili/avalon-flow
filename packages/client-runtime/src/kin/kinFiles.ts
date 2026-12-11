@@ -602,7 +602,9 @@ export function kinFilesUploading(
 ): string {
   const count = files.length;
   if (count === 1) return resolve(msg`Uploading ${{ name: files[0]!.name }}…`);
-  return resolve(msg`Uploading ${{ count }} files…`);
+  return resolve(
+    msg`Uploading ${plural({ count }, { one: part`${{ count }} file`, other: part`${{ count }} files` })}…`,
+  );
 }
 
 /** Files an upload didn't keep (the connection or the host dropped it), named so they can be sent again. */

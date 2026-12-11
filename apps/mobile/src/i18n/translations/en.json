@@ -7729,7 +7729,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -14772,7 +14771,6 @@
   "1f8fc3c4f7b2ada1": [["name"], " is no longer owners only"],
   "e560fb21f831be9c": "This file can't be shown here.",
   "19a46ea01ee394da": ["Uploading ", ["name"], "…"],
-  "205d85cace37378e": ["Uploading ", ["count"], " files…"],
   "b077e853498813a2": [["name"], " wasn't uploaded, so it isn't in this folder."],
   "dfe540faf0d7d68f": [
     ["name"],
@@ -14788,5 +14786,20 @@
     " weren't uploaded, so they aren't in this folder."
   ],
   "8bec121532fc4933": "This folder isn't here any more",
-  "683d465eeb9755ec": "Go to Files"
+  "683d465eeb9755ec": "Go to Files",
+  "2ff61e62df6e020d": "More people could see this later",
+  "584a6bf860e87909": "Go ahead",
+  "434548ec647a1aba": "Nobody new can open it there now. People given that place later would.",
+  "d1b2dd8e06478965": [
+    "Uploading ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file"],
+        "other": [["count"], " files"]
+      }
+    ],
+    "…"
+  ]
 }
