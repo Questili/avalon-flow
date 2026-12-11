@@ -9,6 +9,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { ServerConfig } from "../../config.ts";
+
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const SHARD_PATTERN = /^[0-9a-f]{2}$/;
 const TEMP_PREFIX = ".blob-tmp-";
@@ -459,3 +461,9 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
 });
 
 export const layer = (rootDir: string) => Layer.effect(BlobStore, make(rootDir));
+
+/** The host's one blob store, under its state folder. */
+export const hostBlobsDir = (stateDir: string) => NodePath.join(stateDir, "kin", "blobs");
+export const hostLayer = Layer.unwrap(
+  Effect.map(ServerConfig, (config) => layer(hostBlobsDir(config.stateDir))),
+);

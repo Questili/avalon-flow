@@ -101,10 +101,26 @@ import * as DevFakeImages from "./pictures/DevFakeImages.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
+import * as KinScopes from "./access/KinScopes.ts";
+import * as BlobStore from "./storage/BlobStore.ts";
+import * as FilesSandbox from "./storage/FilesSandbox.ts";
+import * as SandboxMaterializer from "./storage/SandboxMaterializer.ts";
 import * as FollowUps from "./watches/followUps.ts";
 import * as KinWhy from "./why/KinWhy.ts";
 import * as Operations from "./operations/Operations.ts";
 import { fenceLayer } from "./fence/scope.ts";
+
+/** The host's blob store, under its state folder, and a turn's read-only copy of Files from it. */
+const storage = Layer.unwrap(
+  Effect.gen(function* () {
+    const { attachmentsDir } = yield* ServerConfig;
+    return FilesSandbox.layer(attachmentsDir).pipe(
+      Layer.provideMerge(SandboxMaterializer.layer),
+      Layer.provide(KinScopes.layer),
+      Layer.provideMerge(BlobStore.hostLayer),
+    );
+  }),
+);
 
 const enabled = Layer.effect(
   KinServer,
@@ -155,11 +171,20 @@ const enabled = Layer.effect(
     }
     const hub = yield* KinChatHub;
     const scope = yield* Effect.scope;
-    // Files' backfill, Docs mirror catch-up, Trash expiry and disk check: in the background, so
-    // a slow or full disk never holds up the host's start.
+    // Files' backfill, Trash expiry, blob collection and check, and each doc filed as Docs commits
+    // it: in the background, so none of it holds up the host's start.
     const kinFiles = yield* KinFiles.KinFiles;
-    if (!sealed)
+    if (!sealed) {
       yield* kinFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
+      yield* kinFiles
+        .followDocs(owner.orgId, (yield* KinRecords.KinRecords).changes(owner.orgId))
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin stopped filing docs as they change.", cause),
+          ),
+          Effect.forkIn(scope),
+        );
+    }
     // What pushes told of a task is withdrawn once it is done, dropped or handed on.
     if (!sealed)
       yield* KinPushDispatch.settleTasks(
@@ -268,7 +293,7 @@ const enabled = Layer.effect(
       Layer.merge(KinOutsideMedia.layer),
       Layer.merge(fenceLayer),
       Layer.merge(Operations.layer),
-      Layer.merge(KinFiles.layer),
+      Layer.merge(KinFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(KinScheduled.layer),
       Layer.merge(FollowUps.itemsLayer),
       Layer.merge(KinNumbers.layer),

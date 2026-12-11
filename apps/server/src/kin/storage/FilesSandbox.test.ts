@@ -5,7 +5,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
-import { KIN_SCOPE_COMPANY, KIN_SCOPE_OWNERS, type KinScopeId } from "@t3tools/contracts";
+import {
+  KIN_SCOPE_COMPANY,
+  KIN_SCOPE_OWNERS,
+  type KinPersonId,
+  type KinScopeId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -14,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
 import { createAttachmentId, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { scopesLayer, seedCompany, type PersonSeed } from "../access/KinScopes.testkit.ts";
+import { make as makeFiles } from "../files/KinFiles.ts";
 import { collectBlobGarbage } from "./BlobRefs.ts";
 import * as BlobStore from "./BlobStore.ts";
 import * as FilesSandbox from "./FilesSandbox.ts";
@@ -27,6 +33,15 @@ const PEOPLE: ReadonlyArray<PersonSeed> = [
 ];
 
 const sha = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+const turn = (
+  world: { readonly person: (id: string) => KinPersonId },
+  ...people: ReadonlyArray<string>
+) => ({
+  _tag: "agent" as const,
+  agentId: "lead",
+  wakeupId: "W-1",
+  people: people.map(world.person),
+});
 
 const withSandbox = <A, E, R>(
   body: (dirs: { readonly root: string; readonly attachments: string }) => Effect.Effect<A, E, R>,
@@ -40,7 +55,7 @@ const withSandbox = <A, E, R>(
       const blobs = Layer.effect(
         BlobStore.BlobStore,
         Effect.map(Effect.service(BlobStore.BlobStore), wrapBlobs),
-      ).pipe(Layer.provide(BlobStore.layer(NodePath.join(root, "blobs"))));
+      ).pipe(Layer.provide(BlobStore.layer(BlobStore.hostBlobsDir(root))));
       const layer = FilesSandbox.layer(attachments).pipe(
         Layer.provideMerge(SandboxMaterializer.layer),
         Layer.provideMerge(blobs),
@@ -124,12 +139,6 @@ const company = (attachments: string) =>
     yield* sql`UPDATE kin_files SET audience = 'owners' WHERE org_id = ${orgId}
       AND file_id = ${money}`;
     const sandbox = yield* FilesSandbox.FilesSandbox;
-    const turn = (...people: ReadonlyArray<string>) => ({
-      _tag: "agent" as const,
-      agentId: "lead",
-      wakeupId: "W-1",
-      people: people.map(world.person),
-    });
     /** Where a file's restore copy sits on disk. */
     const copyPath = (text: string) =>
       Effect.gen(function* () {
@@ -140,7 +149,15 @@ const company = (attachments: string) =>
           attachmentId: row!.attachmentId,
         })!;
       });
-    return { ...world, ids, sandbox, turn, file, clients, copyPath };
+    return {
+      ...world,
+      ids,
+      sandbox,
+      turn: (...people: ReadonlyArray<string>) => turn(world, ...people),
+      file,
+      clients,
+      copyPath,
+    };
   });
 
 it.effect("a turn gets only the files every person behind it may read, read-only", () =>
@@ -219,6 +236,83 @@ it.effect("a turn gets only the files every person behind it may read, read-only
       assert.isFalse(NodeFS.existsSync(NodePath.join(root, "ravi")));
     }),
   ),
+);
+
+it.effect(
+  "a turn reads what Files kept in the blob store, and a doc's text straight from Docs",
+  () =>
+    withSandbox(({ root, attachments }) =>
+      Effect.gen(function* () {
+        const world = yield* seedCompany("sandbox", PEOPLE);
+        yield* world.scopes.ensureOrgScopes(world.orgId);
+        yield* world.scopes.syncMemberships(world.orgId);
+        const { sql, orgId } = world;
+        const files = yield* makeFiles({ stateDir: root, attachmentsDir: attachments });
+        const sandbox = yield* FilesSandbox.FilesSandbox;
+        const odile = { _tag: "person" as const, personId: world.person("odile"), ownTap: true };
+        yield* files.list(orgId, odile, {});
+        const [company] = yield* sql<{ id: string }>`SELECT file_id AS id FROM kin_files
+        WHERE org_id = ${orgId} AND role = 'company'`;
+        // An upload as Files keeps it: its bytes in the blob store, its source gone after.
+        const source = NodePath.join(root, "Note.txt");
+        NodeFS.writeFileSync(source, "Harbor note");
+        const note = yield* files.own.lockedChange(
+          files.own.addFile(
+            orgId,
+            { _tag: "system" },
+            files.own.newBatch(),
+            yield* files.own.chainOf(orgId, company!.id),
+            "Note.txt",
+            yield* files.own.keepStoreFile(orgId, source),
+            { mimeType: "text/plain" },
+          ),
+        );
+        NodeFS.rmSync(source);
+        // A doc, filed with no copy anywhere: its text is its version's in Docs.
+        yield* world.addRecord({
+          id: "plan",
+          list: "docs",
+          shared: true,
+          fields: { home: "company" },
+        });
+        yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title,
+          kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
+        VALUES (${orgId}, ${"sandbox-plan"}, 1, 'markdown', '# Harbor plan', 'plan', 'created',
+          'Wrote it', '[]', 'person', ${world.person("odile")}, 'owner', 'seed:plan:1', 1)`;
+        assert.isTrue(yield* files.syncDoc(orgId, "sandbox-plan"));
+        yield* sql`UPDATE kin_files SET scope_id = ${KIN_SCOPE_COMPANY}
+        WHERE org_id = ${orgId} AND kind = 'file'`;
+        assert.deepStrictEqual(
+          (yield* sql<{ sha256: string }>`SELECT sha256 FROM kin_file_copies
+          WHERE org_id = ${orgId}`).map((one) => one.sha256),
+          [sha("Harbor note")],
+        );
+
+        const result = yield* sandbox.materializeForTurn({
+          orgId,
+          actor: turn(world, "odile"),
+          chatScopeId: null,
+          targetDir: NodePath.join(root, "turn"),
+        });
+        assert.deepStrictEqual(result.skipped, []);
+        assert.deepStrictEqual(result.files.map((one) => one.virtualPath).toSorted(), [
+          "Company/Note.txt",
+          "Company/plan.md",
+        ]);
+        const read = (name: string) =>
+          NodeFS.readFileSync(NodePath.join(root, "turn", "Company", name), "utf8");
+        assert.deepStrictEqual(
+          [read("Note.txt"), read("plan.md")],
+          ["Harbor note", "# Harbor plan"],
+        );
+        // The doc's text went into the store for the turn, kept while its file holds it.
+        yield* collectBlobGarbage({ minAgeMs: 0 });
+        const blobs = yield* BlobStore.BlobStore;
+        assert.isTrue(yield* blobs.has(sha("# Harbor plan")));
+        assert.isTrue(yield* blobs.has(sha("Harbor note")));
+        void note;
+      }),
+    ),
 );
 
 it.effect("a file's blob stays while the file holds it and goes once nothing does", () =>

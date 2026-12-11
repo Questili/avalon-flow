@@ -1,7 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the probes look at the real tree Kin writes, in a fresh temp folder.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
-
 import { assert, describe } from "@effect/vitest";
 import { KIN_CODING_AGENT_UNNAMED } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -95,7 +91,7 @@ describe("Files, the re-check's fix round", () => {
       assert.deepStrictEqual([back.parentId, back.audience], [q4.id, "owners"]);
     }));
 
-  test("3. a mirrored doc is read only at the version Files holds, never while the mirror is behind", () =>
+  test("3. a doc's file opens at its latest version: Files catches up with Docs before a read", () =>
     Effect.gen(function* () {
       const { files, sql } = yield* setup;
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
@@ -113,44 +109,19 @@ describe("Files, the re-check's fix round", () => {
       yield* files.syncDocs(orgId);
       const doc = yield* files.get(orgId, member, { path: "Company/Plan.md" });
       yield* version(2);
-      assert.strictEqual(
-        (yield* failure(files.get(orgId, member, { id: doc.item.id }))).reason,
-        "not_found",
-      );
-      assert.isUndefined(yield* files.bytesFor(orgId, member, doc.item.id));
-      assert.isDefined(yield* files.bytesFor(orgId, owner, doc.item.id));
-      yield* files.syncDoc(orgId, "d1");
+      // Held at version 1, the file opens to no teammate (`fileOpen`), so a read files v2 first.
+      const [held] = yield* sql<{ version: number }>`SELECT doc_version AS version FROM kin_files
+        WHERE org_id = ${orgId} AND record_id = 'd1'`;
+      assert.strictEqual(held?.version, 1);
       assert.strictEqual(
         (yield* files.get(orgId, member, { id: doc.item.id })).item.name,
         "Plan.md",
       );
-    }));
-
-  test("4. a Files or Trash base redirected by a link is refused, and nothing is written there", () =>
-    Effect.gen(function* () {
-      const { files, stateDir } = yield* setup;
-      const elsewhere = NodePath.join(stateDir, "elsewhere");
-      NodeFS.mkdirSync(elsewhere);
-      NodeFS.mkdirSync(NodePath.join(stateDir, "kin"), { recursive: true });
-      NodeFS.symlinkSync(elsewhere, NodePath.join(stateDir, "kin", "files"));
-      yield* failure(files.list(orgId, owner, {}));
-      assert.deepStrictEqual(NodeFS.readdirSync(elsewhere), []);
-      // With the tree back, a redirected Trash refuses too.
-      NodeFS.unlinkSync(NodePath.join(stateDir, "kin", "files"));
-      const company = itemOf(
-        yield* files.makeFolder(
-          orgId,
-          owner,
-          (yield* files.list(orgId, owner, {})).folder!.id,
-          "Board",
-        ),
+      const read = yield* files.bytesFor(orgId, member, doc.item.id);
+      assert.strictEqual(
+        read !== undefined && "data" in read ? new TextDecoder().decode(read.data) : undefined,
+        "# v2",
       );
-      const trashDir = NodePath.join(stateDir, "kin", "files-trash");
-      NodeFS.rmSync(trashDir, { recursive: true, force: true });
-      NodeFS.symlinkSync(elsewhere, trashDir);
-      yield* failure(files.trash(orgId, owner, [company.id]));
-      assert.deepStrictEqual(NodeFS.readdirSync(elsewhere), []);
-      assert.isUndefined((yield* files.get(orgId, owner, { id: company.id })).item.trashed);
     }));
 
   test("5. a move either fully happens or doesn't: nothing ends deeper than Files can read", () =>
@@ -356,15 +327,15 @@ describe("Files, the first adversarial pass", () => {
       ]);
     }));
 
-  test("A6. a move of several items fully happens or not at all, when the disk refuses one", () =>
+  test("A6. a move of several items fully happens or not at all, when one is refused", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, onDisk } = yield* setup;
+      const { files, roleOf, upload, textAt } = yield* setup;
       const company = yield* roleOf("company");
       const unfiled = yield* roleOf("unfiled");
       const dest = itemOf(yield* files.makeFolder(orgId, owner, company, "Dest"));
       const a = yield* upload(owner, unfiled, "A.txt", "a");
       const b = yield* upload(owner, unfiled, "B.txt", "b");
-      NodeFS.writeFileSync(onDisk("Company", "Dest", "B.txt"), "stray");
+      yield* upload(owner, dest.id, "B.txt", "already there");
       yield* failure(files.move(orgId, owner, [a.id, b.id], dest.id));
       assert.deepStrictEqual(
         [
@@ -373,8 +344,8 @@ describe("Files, the first adversarial pass", () => {
         ],
         [unfiled, unfiled],
       );
-      assert.isTrue(NodeFS.existsSync(onDisk("Unfiled", "A.txt")));
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Company", "Dest", "B.txt"), "utf8"), "stray");
+      assert.strictEqual(yield* textAt("Unfiled/A.txt"), "a");
+      assert.strictEqual(yield* textAt("Company/Dest/B.txt"), "already there");
     }));
 
   test("A7. a teammate's Undo answers the same whether or not someone added what she can't see", () =>
@@ -473,17 +444,16 @@ describe("Files, the second adversarial pass", () => {
       assert.strictEqual((yield* failure(files.undo(orgId, agent, narrowed))).message, ASK_OWNER);
     }));
 
-  test("B3. a doc's text is never staged through a link that leaves Kin's state folder", () =>
+  test("B3. a doc's text is never written out as a file: Files reads it from Docs", () =>
     Effect.gen(function* () {
-      const { files, sql, stateDir } = yield* setup;
-      yield* files.list(orgId, owner, {});
-      const outside = NodePath.join(stateDir, "outside-staging");
-      NodeFS.mkdirSync(outside);
-      NodeFS.symlinkSync(outside, NodePath.join(stateDir, "kin", "files-staging"));
-      NodeFS.utimesSync(outside, 0, 0);
+      const { files, sql, textOf } = yield* setup;
       yield* docFor(sql, "d3", "Board notes", null);
-      assert.strictEqual(yield* files.syncDocs(orgId), 1);
-      assert.strictEqual(NodeFS.statSync(outside).mtimeMs, 0);
+      assert.strictEqual(yield* files.syncDocs(orgId), 0);
+      const [row] = yield* sql<{ id: string }>`SELECT file_id AS id FROM kin_files
+        WHERE org_id = ${orgId} AND record_id = 'd3'`;
+      assert.isString(yield* textOf(row!.id));
+      assert.isEmpty(yield* sql`SELECT 1 FROM kin_file_copies WHERE org_id = ${orgId}`);
+      assert.isEmpty(yield* sql`SELECT 1 FROM kin_blob_refs WHERE org_id = ${orgId}`);
     }));
 
   test("B4. a coding-agent key's change is recorded as the key's, never as the person's own hand", () =>

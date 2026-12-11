@@ -7,7 +7,7 @@ import { KIN_TEAM_ROOM_TEAM_ID, KinChatId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
-import { ASK_OWNER, diskMessage, type FilesActor, OUTSIDE_FILES } from "./KinFiles.ts";
+import { ASK_OWNER, type FilesActor, OUTSIDE_FILES } from "./KinFiles.ts";
 import {
   orgId,
   rhea,
@@ -135,7 +135,7 @@ describe("KinFiles", () => {
 
   test("Trash keeps a file 30 days; only time or an owner's own tap deletes it", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, sql, stateDir } = yield* setup;
+      const { files, roleOf, upload, sql, textOf } = yield* setup;
       const company = yield* roleOf("company");
       const plan = yield* upload(owner, company, "Plan.txt", "v1");
       itemOf(yield* files.trash(orgId, agent, [plan.id]));
@@ -144,13 +144,10 @@ describe("KinFiles", () => {
         trash.items.map((item) => [item.name, item.trashed?.daysLeft, item.trashed?.by]),
         [["Plan.txt", 30, { _tag: "agent", agentId: finance }]],
       );
-      // Moved into Kin's Trash folder, never deleted.
-      const slot = NodePath.join(stateDir, "kin", "files-trash");
-      assert.isTrue(
-        NodeFS.readdirSync(slot, { recursive: true, encoding: "utf8" }).some((entry) =>
-          entry.endsWith("Plan.txt"),
-        ),
-      );
+      // In Trash, never deleted: its bytes are still kept, and the blob store names them.
+      assert.strictEqual(yield* textOf(plan.id), undefined, "Trash isn't served");
+      const refs = sql`SELECT 1 FROM kin_blob_refs WHERE org_id = ${orgId}`;
+      assert.lengthOf(yield* refs, 1);
       // Nobody but an owner's own tap empties it: no agent, key, API key, scheduled path or teammate.
       for (const actor of [agent, key, system, ownerByApiKey, member, teamAgent])
         assert.strictEqual(
@@ -173,6 +170,10 @@ describe("KinFiles", () => {
       yield* TestClock.adjust(31 * DAY);
       yield* files.purgeExpired(orgId);
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_file_copies`, 0);
+      // The sweep's collection then lets the blob go: no row names it any more.
+      assert.lengthOf(yield* refs, 1);
+      yield* files.sweep(orgId);
+      assert.lengthOf(yield* refs, 0);
       // A co-owner's own tap, for the count the confirm named, and it is recorded as theirs.
       const notes = yield* upload(owner, company, "Notes.txt", "n");
       itemOf(yield* files.trash(orgId, member, [notes.id]));
@@ -448,13 +449,13 @@ describe("KinFiles", () => {
 
   test("every change says who made it, and Undo puts back exactly what was there", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, onDisk } = yield* setup;
+      const { files, roleOf, upload, textAt } = yield* setup;
       const company = yield* roleOf("company");
       const unfiled = yield* roleOf("unfiled");
       const plan = yield* upload(member, company, "Plan.txt", "v1");
       const moved = batchOf(yield* files.move(orgId, agent, [plan.id], unfiled));
       const renamed = batchOf(yield* files.rename(orgId, owner, plan.id, "Launch plan.txt"));
-      assert.isTrue(NodeFS.existsSync(onDisk("Unfiled", "Launch plan.txt")));
+      assert.strictEqual(yield* textAt("Unfiled/Launch plan.txt"), "v1");
       const lines = (yield* files.activity(orgId, owner, {})).changes.filter(
         (change) => change.item.id === plan.id,
       );
@@ -484,12 +485,12 @@ describe("KinFiles", () => {
       const unmove = yield* files.undo(orgId, owner, again);
       const back = itemOf(unmove);
       assert.deepStrictEqual([back.parentId, back.name], [unfiled, "Plan.txt"]);
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Unfiled", "Plan.txt"), "utf8"), "v1");
-      assert.isFalse(NodeFS.existsSync(onDisk("Company", "Plan.txt")));
+      assert.strictEqual(yield* textAt("Unfiled/Plan.txt"), "v1");
+      assert.isUndefined(yield* textAt("Company/Plan.txt"));
       assert.strictEqual((yield* failure(files.undo(orgId, owner, again))).reason, "invalid_state");
       const redone = itemOf(yield* files.undo(orgId, owner, batchOf(unmove)));
       assert.deepStrictEqual([redone.parentId, redone.name], [company, "Plan.txt"]);
-      assert.isTrue(NodeFS.existsSync(onDisk("Company", "Plan.txt")));
+      assert.strictEqual(yield* textAt("Company/Plan.txt"), "v1");
       // Trash undone comes back where it was; a made folder undone goes to Trash, never away.
       const binned = batchOf(yield* files.trash(orgId, teamAgent, [plan.id]));
       const restored = itemOf(yield* files.undo(orgId, member, binned));
@@ -503,7 +504,7 @@ describe("KinFiles", () => {
 
   test("restore goes back where it was, or to the nearest folder still there, and says which", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, onDisk } = yield* setup;
+      const { files, roleOf, upload, textAt } = yield* setup;
       const company = yield* roleOf("company");
       const q4 = itemOf(yield* files.makeFolder(orgId, owner, company, "Q4"));
       const memo = yield* upload(owner, q4.id, "Memo.txt", "m");
@@ -520,13 +521,13 @@ describe("KinFiles", () => {
         (yield* failure(files.restore(orgId, owner, [twin.id]))).reason,
         "invalid_state",
       );
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Company", "Notes.txt"), "utf8"), "two");
+      assert.strictEqual(yield* textAt("Company/Notes.txt"), "two");
       assert.isDefined((yield* files.get(orgId, owner, { id: twin.id })).item.trashed);
     }));
 
-  test("no call reaches outside the files root: no .., no absolute path, no link out, no name that folds into another", () =>
+  test("no call reaches outside the files root: no .., no absolute path, no name that folds into another", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, onDisk, stateDir } = yield* setup;
+      const { files, roleOf, upload } = yield* setup;
       const company = yield* roleOf("company");
       yield* upload(owner, company, "Brief.txt", "b");
       for (const path of [
@@ -573,89 +574,50 @@ describe("KinFiles", () => {
         (yield* failure(files.rename(orgId, owner, other.id, "BRIEF.txt"))).reason,
         "invalid_state",
       );
-      // A folder on disk that points outside the root is never followed, and the check says so.
-      const outside = NodePath.join(stateDir, "elsewhere");
-      NodeFS.mkdirSync(outside);
-      const linked = itemOf(yield* files.makeFolder(orgId, owner, company, "Linked"));
-      NodeFS.rmdirSync(onDisk("Company", "Linked"));
-      NodeFS.symlinkSync(outside, onDisk("Company", "Linked"));
-      const refused = yield* failure(files.makeFolder(orgId, owner, linked.id, "Inside"));
-      assert.match(refused.message, /points outside Files/);
-      assert.deepStrictEqual(NodeFS.readdirSync(outside), []);
-      const check = yield* files.check(orgId, owner);
-      assert.deepStrictEqual(
-        check.problems
-          .filter((problem) => problem.problem === "link")
-          .map((problem) => problem.path),
-        ["Company › Linked"],
-      );
     }));
 
-  test("a failing disk says what failed and changes nothing; the check finds what disagrees", () =>
+  test("the check names files whose bytes are gone, and only the owner level reads it", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, onDisk, sql } = yield* setup;
+      const { files, roleOf, upload } = yield* setup;
       const company = yield* roleOf("company");
-      // Something already on disk where the folder would go: refused, and no row is written.
-      NodeFS.writeFileSync(onDisk("Company", "Board"), "not a folder");
-      const refused = yield* failure(files.makeFolder(orgId, owner, company, "Board"));
-      assert.match(
-        refused.message,
-        /already on Avalon Flow's computer there, so nothing was changed/,
-      );
-      assert.lengthOf(yield* sql`SELECT 1 FROM kin_files WHERE name = 'Board'`, 0);
-      // Each disk failure is said plainly.
-      assert.deepStrictEqual(
-        ["ENOSPC", "EACCES", "TIMEOUT"].map((code) => diskMessage({ _tag: "DiskFailure", code })),
-        [
-          "Avalon Flow's computer is out of space, so nothing was changed. Free some space and try again.",
-          "Avalon Flow can't write in that folder on its computer, so nothing was changed.",
-          "Avalon Flow's computer didn't finish in time, so this may not have happened. Files checks again and will say.",
-        ],
-      );
-      // Behind Kin's back: a file gone, one changed, one Kin never made.
-      yield* upload(owner, company, "Gone.txt", "g");
-      const edited = yield* upload(owner, company, "Edited.txt", "e");
-      NodeFS.rmSync(onDisk("Company", "Gone.txt"));
-      NodeFS.writeFileSync(onDisk("Company", "Edited.txt"), "edited behind Kin's back");
+      const gone = yield* upload(owner, company, "Gone.txt", "g");
+      yield* upload(owner, company, "Kept.txt", "k");
+      const stored = yield* files.bytesFor(orgId, owner, gone.id);
+      assert(stored !== undefined && "path" in stored);
+      NodeFS.rmSync(stored.path);
       const check = yield* files.check(orgId, owner);
       assert.deepStrictEqual(
-        check.problems.map((problem) => [problem.path, problem.problem]).toSorted(),
-        [
-          ["Company › Board", "unknown"],
-          ["Company › Edited.txt", "changed"],
-          ["Company › Gone.txt", "missing"],
-        ],
+        check.problems.map((problem) => [problem.path, problem.problem]),
+        [["Company › Gone.txt", "missing"]],
       );
-      // Only the owner level reads the check.
       assert.strictEqual((yield* failure(files.check(orgId, member))).reason, "not_allowed");
-      // A mention never waits on the disk: the tree can be gone and chips still answer.
-      NodeFS.rmSync(files.rootDir(orgId), { recursive: true, force: true });
-      assert.strictEqual((yield* files.chips(orgId, member, [edited.id]))[0]!._tag, "open");
+      // A mention never waits on the bytes: chips still answer.
+      assert.strictEqual((yield* files.chips(orgId, member, [gone.id]))[0]!._tag, "open");
     }));
 
   test("copies a file or a folder as new files, and Undo of a copy puts it in Trash", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, onDisk } = yield* setup;
+      const { files, roleOf, upload, textAt } = yield* setup;
       const company = yield* roleOf("company");
       const unfiled = yield* roleOf("unfiled");
       const q4 = itemOf(yield* files.makeFolder(orgId, owner, company, "Q4"));
       yield* upload(owner, q4.id, "Memo.txt", "memo");
       const copied = yield* files.copy(orgId, member, [q4.id], unfiled);
       if (copied._tag !== "changed") throw new Error("copy");
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Unfiled", "Q4", "Memo.txt"), "utf8"), "memo");
+      assert.strictEqual(yield* textAt("Unfiled/Q4/Memo.txt"), "memo");
       const inside = yield* files.list(orgId, member, { folderId: copied.items[0]!.id });
       assert.deepStrictEqual(
         inside.items.map((item) => item.name),
         ["Memo.txt"],
       );
       itemOf(yield* files.undo(orgId, member, copied.batchId));
-      assert.isFalse(NodeFS.existsSync(onDisk("Unfiled", "Q4")));
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Company", "Q4", "Memo.txt"), "utf8"), "memo");
+      assert.isUndefined(yield* textAt("Unfiled/Q4/Memo.txt"));
+      assert.strictEqual(yield* textAt("Company/Q4/Memo.txt"), "memo");
     }));
 
-  test("mirrors each doc as a file in its home, follows its versions, title and Trash, and never refiles a deleted one", () =>
+  test("files each doc in its home, follows its versions, title and Trash, and never refiles a deleted one", () =>
     Effect.gen(function* () {
-      const { files, sql, onDisk, stateDir } = yield* setup;
+      const { files, sql, textAt, stateDir } = yield* setup;
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
         VALUES (${orgId}, 'docs', 'Docs', 'D', 1), (${orgId}, 'clients', 'Clients', 'C', 1)`;
       const record = (
@@ -686,7 +648,7 @@ describe("KinFiles", () => {
       yield* version("d3", 1, "# Old");
       yield* record("d4", "D-4", "Finance", { origin: "kin-character:finance" });
       yield* version("d4", 1, "# Who Finance is");
-      // A mail attachment saved as a doc: already in the store, so its copy is a link, not a copy.
+      // A mail attachment saved as a doc: Files reads it from the store Docs keeps it in.
       const attachments = NodePath.join(stateDir, "attachments");
       NodeFS.mkdirSync(attachments, { recursive: true });
       const pdf = "kin-chat-11111111-1111-4111-8111-111111111111-pdf";
@@ -715,22 +677,14 @@ describe("KinFiles", () => {
         VALUES (${orgId}, ${"c".repeat(64)}, ${photo}, 'chat', 'm', 'Harbor Cafe.jpg', 'image',
           'image/jpeg', 13, 'b', 0, 'finance', 'chat', 'w', ${meera}, ${Date.UTC(2026, 9, 3)}, 'read')`;
       assert.strictEqual(yield* files.syncDocs(orgId), 0);
+      assert.strictEqual(yield* textAt("Company/Launch plan.md"), "# Launch");
+      assert.strictEqual(yield* textAt("Clients/Harbourline/Pricing.md"), "# Prices");
+      assert.strictEqual(yield* textAt("From mail/Statement Nov.pdf"), "%PDF-1.4 invented");
       assert.strictEqual(
-        NodeFS.readFileSync(onDisk("Company", "Launch plan.md"), "utf8"),
-        "# Launch",
+        yield* textAt("Money/Bills and receipts/2026-10/Harbor Cafe.jpg"),
+        "invented jpeg",
       );
-      assert.strictEqual(
-        NodeFS.readFileSync(onDisk("Clients", "Harbourline", "Pricing.md"), "utf8"),
-        "# Prices",
-      );
-      assert.strictEqual(
-        NodeFS.readFileSync(onDisk("From mail", "Statement Nov.pdf"), "utf8"),
-        "%PDF-1.4 invented",
-      );
-      assert.isTrue(
-        NodeFS.existsSync(onDisk("Money", "Bills and receipts", "2026-10", "Harbor Cafe.jpg")),
-      );
-      assert.isFalse(NodeFS.existsSync(onDisk("Unfiled", "Finance.md")), "characters stay out");
+      assert.isUndefined(yield* textAt("Unfiled/Finance.md"), "characters stay out");
       const shared = yield* files.get(orgId, member, { path: "Company/Launch plan.md" });
       assert.deepStrictEqual(shared.item.doc, { key: "D-1" });
       assert.deepStrictEqual(shared.item.changedBy, { _tag: "agent", agentId: finance });
@@ -756,11 +710,8 @@ describe("KinFiles", () => {
       yield* sql`UPDATE kin_records SET title = 'Go-live plan' WHERE record_id = 'd1'`;
       yield* version("d1", 2, "# Go live");
       yield* files.syncDoc(orgId, "d1");
-      assert.isFalse(NodeFS.existsSync(onDisk("Company", "Launch plan.md")));
-      assert.strictEqual(
-        NodeFS.readFileSync(onDisk("Company", "Go-live plan.md"), "utf8"),
-        "# Go live",
-      );
+      assert.isUndefined(yield* textAt("Company/Launch plan.md"));
+      assert.strictEqual(yield* textAt("Company/Go-live plan.md"), "# Go live");
       const lines = (yield* files.activity(orgId, owner, {})).changes.slice(0, 2);
       assert.deepStrictEqual(
         lines.map((line) => [line.op, line.by]),
@@ -790,7 +741,7 @@ describe("KinFiles", () => {
       // Deleted in Docs: into Trash, then gone after 30 days, and not filed again while deleted.
       yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'd1'`;
       yield* files.syncDocs(orgId);
-      assert.isFalse(NodeFS.existsSync(onDisk("Company", "Go-live plan.md")));
+      assert.isUndefined(yield* textAt("Company/Go-live plan.md"));
       yield* TestClock.adjust(31 * DAY);
       assert.strictEqual(
         yield* files.purgeExpired(orgId),
@@ -802,9 +753,6 @@ describe("KinFiles", () => {
       // Brought back in Docs: filed again, as it is now.
       yield* sql`UPDATE kin_records SET state = 'open' WHERE record_id = 'd1'`;
       yield* files.syncDocs(orgId);
-      assert.strictEqual(
-        NodeFS.readFileSync(onDisk("Company", "Go-live plan.md"), "utf8"),
-        "# Go live",
-      );
+      assert.strictEqual(yield* textAt("Company/Go-live plan.md"), "# Go live");
     }));
 });

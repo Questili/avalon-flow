@@ -1,6 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a file's bytes are read back from the folder Files wrote.
-import * as NodeFS from "node:fs";
-
 import { assert, describe } from "@effect/vitest";
 import { KinRecordKey, KinRpcs, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -14,6 +11,7 @@ import { people } from "./docSeed.testkit.ts";
 import { agentOn, flowTest, seedFlow } from "./docFlows.testkit.ts";
 import * as DocItems from "./docItems.ts";
 import { failure, orgId, rhea } from "./files.testkit.ts";
+import { KinFiles } from "./KinFiles.ts";
 import type { FilesActor } from "./visibility.ts";
 
 const tap = (personId: KinPersonId): FilesActor => ({ _tag: "person", personId, ownTap: true });
@@ -21,7 +19,9 @@ const owner = tap(rhea);
 const asPerson = (personId: KinPersonId) => [{ _tag: "person" as const, orgId, personId }];
 const key = (k: string) => KinRecordKey.make(k);
 
+/** A doc's file as Files holds it once someone opens Files, which catches up with Docs first. */
 const itemOf = Effect.fn("test.itemOf")(function* (docKey: string) {
+  yield* (yield* KinFiles).list(orgId, owner, {});
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     fileId: string;
@@ -162,7 +162,7 @@ describe("A written doc's versions through Files", () => {
         assert.strictEqual((yield* itemOf("D-4")).docVersion, 2);
         const read = yield* files.bytesFor(orgId, tap(people.lead), (yield* itemOf("D-4")).fileId);
         assert.include(
-          read?._tag === "bytes" ? NodeFS.readFileSync(read.path, "utf8") : "",
+          read === undefined ? "" : "data" in read ? new TextDecoder().decode(read.data) : "",
           "Measured twice.",
         );
         const history = yield* OwnerDocs.history(lead, { orgId, key: key("D-4") });
@@ -180,7 +180,9 @@ describe("A written doc's versions through Files", () => {
         assert.strictEqual((yield* itemOf("D-4")).docVersion, 3);
         const back = yield* files.bytesFor(orgId, tap(people.lead), (yield* itemOf("D-4")).fileId);
         assert.notInclude(
-          back?._tag === "bytes" ? NodeFS.readFileSync(back.path, "utf8") : "Measured twice.",
+          back === undefined || !("data" in back)
+            ? "Measured twice."
+            : new TextDecoder().decode(back.data),
           "Measured twice.",
         );
         // Everyone reads a project's doc now, Nora too, until the owner keeps it to the owners.
