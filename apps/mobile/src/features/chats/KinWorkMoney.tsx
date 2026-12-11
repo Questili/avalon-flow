@@ -264,7 +264,7 @@ function AreaFrame(props: {
             : [
                 {
                   title: m(KIN_MONEY_HOME_COPY.setup),
-                  icon: "gearshape" as const,
+                  icon: "slider.horizontal.3" as const,
                   items: setupItems,
                 },
               ]),
