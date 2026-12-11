@@ -54,6 +54,16 @@ describe("Avalon Flow's own space", () => {
     }),
   );
 
+  it.effect("holds every folder above one of its own, the caller's own work folder included", () =>
+    Effect.gen(function* () {
+      for (const folder of ["~", "/", "/var/lib", "/opt", "/home"])
+        assert.isTrue(yield* place(folder), folder);
+      const caller = "delegated-1";
+      assert.isTrue(yield* place("/var/lib/kin-agent/work", { caller }));
+      assert.isFalse(yield* place("~/code/shop", { caller }));
+    }),
+  );
+
   it.effect("ignores case where the disk does", () =>
     Effect.gen(function* () {
       for (const folder of ["~/.T3/planted", "~/.KIN/planted", "~/.SSH/x"])

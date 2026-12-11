@@ -23,7 +23,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { SourceControlProcessInput } from "@t3tools/source-control-core/server/SourceControlHost";
 
 import { kinSafeGit } from "../kin/fence/safeGit.ts";
-import { gitConfigEnv } from "./gitConfigEnv.ts";
+import { gitConfigEnv } from "../kin/fence/gitConfigEnv.ts";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
 

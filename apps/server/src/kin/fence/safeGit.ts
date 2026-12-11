@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Semaphore from "effect/Semaphore";
 
-import { gitConfigEnv } from "../../vcs/gitConfigEnv.ts";
+import { gitConfigEnv } from "./gitConfigEnv.ts";
 import type { VcsProcessInput, VcsProcessOutput } from "../../vcs/VcsProcess.ts";
 
 /**
@@ -25,6 +25,8 @@ export type ListConfig<E> = (call: {
   readonly args: ReadonlyArray<string>;
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv | undefined;
+  /** More than Git prints for most reads; past it the read fails rather than come back cut short. */
+  readonly maxOutputBytes?: number;
 }) => Effect.Effect<string, E>;
 
 /** Global options that take the next argument as their value (`git -C dir status`). */
@@ -194,6 +196,33 @@ export const repositoryOverrides = (entries: ReadonlyArray<ConfigEntry>) => {
   return settings;
 };
 
+/** What a module's Git directory holds besides more modules and worktrees; never searched. */
+const GIT_DATA: ReadonlySet<string> = new Set([
+  "objects",
+  "refs",
+  "logs",
+  "hooks",
+  "info",
+  "branches",
+  "lfs",
+]);
+
+/** Git's own repository-selecting variables, which it clears before it runs in a submodule. */
+const REPOSITORY_ENV =
+  /^GIT_(?:DIR|WORK_TREE|IMPLICIT_WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|PREFIX|SHALLOW_FILE|GRAFT_FILE|NO_REPLACE_OBJECTS|REPLACE_REF_BASE)$/i;
+/** `env` with the repository Git was pointed at unset, as Git runs a submodule's Git. */
+const isolated = (base: NodeJS.ProcessEnv, env: NodeJS.ProcessEnv | undefined) => ({
+  ...env,
+  ...Object.fromEntries(
+    Object.keys(base)
+      .filter((name) => REPOSITORY_ENV.test(name))
+      .map((name) => [name, undefined]),
+  ),
+});
+
+/** An index's listing for a large checkout: a path and some 50 bytes for each file. */
+const INDEX_LISTING_BYTES = 256 * 1024 * 1024;
+
 type StampKind = "existing" | "optional" | "link";
 type Stamp = readonly [kind: StampKind, file: string, value: string];
 
@@ -253,29 +282,127 @@ export const kinSafeGit = Effect.gen(function* () {
   };
 
   /**
-   * Config files of the repository's submodules (`<common dir>/modules/<name>/config`, nested ones
-   * under each module's own `modules`). Git hands the command line's config to a submodule's Git,
-   * so their keys are overridden like the superproject's own.
+   * Git directories under `folder` (`<common dir>/modules`): every module at any depth, a module's
+   * own modules and linked worktrees, through links too. A module's name may hold slashes
+   * (`modules/a/b`), so a folder is searched past a `config` of its own.
    */
-  const moduleConfigs = Effect.fnUntraced(function* (modules: string) {
+  const gitDirsUnder = Effect.fnUntraced(function* (folder: string) {
     const found: Array<string> = [];
     if (fs === undefined || path === undefined) return found;
-    const pending = [modules];
+    const visited = new Set<string>();
+    const pending = [folder];
     while (pending.length > 0) {
-      const folder = pending.pop()!;
-      const listed = yield* fs.readDirectoryEntries(folder).pipe(Effect.orElseSucceed(() => []));
+      const next = pending.pop()!;
+      const real = Option.getOrUndefined(yield* fs.realPath(next).pipe(Effect.option));
+      if (real === undefined || visited.has(real)) continue;
+      visited.add(real);
+      const listed = yield* fs.readDirectoryEntries(next).pipe(Effect.orElseSucceed(() => []));
       const names = new Set(listed.map((entry) => entry.name));
-      if (names.has("config") || names.has("config.worktree")) {
-        for (const name of ["config", "config.worktree"])
-          if (names.has(name)) found.push(path.join(folder, name));
-        if (names.has("modules")) pending.push(path.join(folder, "modules"));
-        continue;
+      if (names.has("config") || names.has("config.worktree") || names.has("commondir"))
+        found.push(next);
+      const repository = names.has("HEAD");
+      for (const entry of listed) {
+        if (repository && GIT_DATA.has(entry.name)) continue;
+        const child = path.join(next, entry.name);
+        if (
+          entry.type === "Directory" ||
+          (entry.type === "SymbolicLink" &&
+            (yield* fs.stat(child).pipe(Effect.option)).pipe(
+              Option.exists((info) => info.type === "Directory"),
+            ))
+        )
+          pending.push(child);
       }
-      // A module's name may hold slashes: `modules/a/b` is module `a/b`.
-      for (const entry of listed)
-        if (entry.type === "Directory") pending.push(path.join(folder, entry.name));
     }
     return found;
+  });
+
+  /**
+   * Every other repository a command may read config from: the superproject's modules, and each
+   * gitlink staged in its index (populated, with no `.gitmodules` or module needed), recursively.
+   * `gitlinks` tells whether any was staged; `git status` and `git diff` look into each.
+   */
+  const nestedGitDirs = Effect.fnUntraced(function* <E>(at: {
+    readonly selectors: ReadonlyArray<string>;
+    readonly cwd: string;
+    readonly env: NodeJS.ProcessEnv | undefined;
+    readonly base: NodeJS.ProcessEnv;
+    readonly list: ListConfig<E>;
+    readonly commonDir: string;
+    readonly gitDir: string | undefined;
+  }) {
+    const gitDirs: Array<string> = [];
+    let gitlinks = false;
+    if (fs === undefined || path === undefined) return { gitDirs, gitlinks };
+    const realOf = (folder: string) => fs.realPath(folder).pipe(Effect.orElseSucceed(() => folder));
+    const seen = new Set([yield* realOf(at.gitDir ?? at.commonDir)]);
+    const add = Effect.fnUntraced(function* (dir: string) {
+      const real = yield* realOf(dir);
+      if (seen.has(real)) return;
+      seen.add(real);
+      gitDirs.push(dir);
+    });
+    const addModules = Effect.fnUntraced(function* (commonDir: string) {
+      for (const dir of yield* gitDirsUnder(path.join(commonDir, "modules"))) yield* add(dir);
+    });
+    yield* addModules(at.commonDir);
+    const subEnv = isolated(at.base, at.env);
+    const tops = new Set<string>();
+    const pending = [
+      { args: at.selectors, cwd: at.cwd, env: at.env, gitDir: at.gitDir ?? at.commonDir },
+    ];
+    while (pending.length > 0) {
+      const repository = pending.pop()!;
+      const top = Option.getOrUndefined(
+        yield* at
+          .list({
+            args: [...repository.args, "rev-parse", "--show-toplevel"],
+            cwd: repository.cwd,
+            env: repository.env,
+          })
+          .pipe(Effect.option),
+      )?.trim();
+      // No work tree: nothing for Git to look into.
+      if (!top) continue;
+      const realTop = yield* realOf(top);
+      if (tops.has(realTop)) continue;
+      tops.add(realTop);
+      const staged = yield* at.list({
+        args: ["--git-dir", repository.gitDir, "--work-tree", top, "ls-files", "--stage", "-z"],
+        cwd: top,
+        env: repository.env,
+        maxOutputBytes: INDEX_LISTING_BYTES,
+      });
+      for (const record of staged.split("\0")) {
+        if (!record.startsWith("160000 ")) continue;
+        gitlinks = true;
+        const worktree = path.join(top, record.slice(record.indexOf("\t") + 1));
+        // Git opens a gitlink's repository only through its `.git`, a folder or a `gitdir:` file.
+        if (!(yield* fs.exists(path.join(worktree, ".git")).pipe(Effect.orElseSucceed(() => true))))
+          continue;
+        const located = Option.getOrUndefined(
+          yield* at
+            .list({
+              args: [
+                "rev-parse",
+                "--path-format=absolute",
+                "--absolute-git-dir",
+                "--git-common-dir",
+              ],
+              cwd: worktree,
+              env: subEnv,
+            })
+            .pipe(Effect.option),
+        )?.split("\n");
+        const gitDir = located?.[0]?.trim();
+        if (!gitDir) continue;
+        yield* add(gitDir);
+        const commonDir = located?.[1]?.trim();
+        if (commonDir) yield* addModules(commonDir);
+        pending.push({ args: [], cwd: worktree, env: subEnv, gitDir });
+      }
+    }
+    return { gitDirs, gitlinks };
   });
 
   const repositoryConfig = Effect.fnUntraced(function* <E>(
@@ -304,7 +431,9 @@ export const kinSafeGit = Effect.gen(function* () {
     const key = [
       at,
       ...Object.entries(base).flatMap(([name, value]) =>
-        /^GIT_CONFIG|^GIT_CEILING|^HOME$|^XDG_CONFIG_HOME$/.test(name) ? [`${name}=${value}`] : [],
+        /^GIT_CONFIG|^GIT_CEILING|^GIT_INDEX_FILE$|^HOME$|^XDG_CONFIG_HOME$/.test(name)
+          ? [`${name}=${value}`]
+          : [],
       ),
     ].join("\0");
     if (cacheable) {
@@ -342,24 +471,39 @@ export const kinSafeGit = Effect.gen(function* () {
     const gitDir = located?.[1]?.trim() || undefined;
     if (commonDir === undefined || fs === undefined || path === undefined) return entries;
     const modules = path.join(commonDir, "modules");
+    const nested = yield* nestedGitDirs({ selectors, cwd, env, base, list, commonDir, gitDir });
     const submoduleEntries: Array<ConfigEntry> = [];
-    for (const file of yield* moduleConfigs(modules)) {
-      const listed = yield* list({
-        args: [
-          "config",
-          "--file",
-          file,
-          "--includes",
-          "--list",
-          "--show-scope",
-          "--show-origin",
-          "--null",
-        ],
+    for (const dir of nested.gitDirs) {
+      // In the module's own context, so its `includeIf "onbranch:"` follows its own HEAD.
+      const own = yield* list({
+        args: ["--git-dir", dir, "config", "--list", "--show-scope", "--show-origin", "--null"],
         cwd,
-        env,
-      });
-      // `--file` reports its entries as `command`; a module's config is as untrusted as the checkout's.
-      for (const entry of parseList(listed)) submoduleEntries.push({ ...entry, scope: "local" });
+        env: isolated(base, env),
+      }).pipe(Effect.option);
+      if (Option.isSome(own)) {
+        for (const entry of parseList(own.value))
+          if (!TRUSTED_SCOPES.has(entry.scope)) submoduleEntries.push(entry);
+        continue;
+      }
+      // Not a repository Git opens; read its files anyway, as untrusted as the checkout's.
+      for (const file of ["config", "config.worktree"].map((name) => path.join(dir, name))) {
+        if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => true)))) continue;
+        const listed = yield* list({
+          args: [
+            "config",
+            "--file",
+            file,
+            "--includes",
+            "--list",
+            "--show-scope",
+            "--show-origin",
+            "--null",
+          ],
+          cwd,
+          env,
+        });
+        for (const entry of parseList(listed)) submoduleEntries.push({ ...entry, scope: "local" });
+      }
     }
     const all = submoduleEntries.length === 0 ? entries : [...entries, ...submoduleEntries];
     const dotGit = path.join(at, ".git");
@@ -371,6 +515,9 @@ export const kinSafeGit = Effect.gen(function* () {
       entries.some(
         (entry) => entry.key === "extensions.worktreeconfig" && entry.value !== "false",
       ) ||
+      // Which file it includes follows HEAD, which no stamp below watches.
+      entries.some((entry) => entry.key.startsWith("includeif.")) ||
+      nested.gitlinks ||
       (yield* fs.exists(modules).pipe(Effect.orElseSucceed(() => true)))
     )
       return all;
@@ -379,6 +526,13 @@ export const kinSafeGit = Effect.gen(function* () {
     // `.git` itself, and a linked worktree's pointer to its common dir, choose which config is read.
     files.set(dotGit, "link");
     files.set(modules, "optional");
+    // Staging a gitlink changes only the index, and Git then reads that repository's config.
+    files.set(
+      base.GIT_INDEX_FILE === undefined
+        ? path.join(gitDir ?? commonDir, "index")
+        : path.resolve(cwd, base.GIT_INDEX_FILE),
+      "optional",
+    );
     if (gitDir !== undefined && gitDir !== commonDir)
       files.set(path.join(gitDir, "commondir"), "optional");
     const stamps: Array<Stamp> = [];
@@ -461,6 +615,9 @@ export const kinSafeGit = Effect.gen(function* () {
             args: call.args,
             cwd: call.cwd,
             ...(call.env === undefined ? {} : { env: call.env }),
+            // A read cut short could leave out the very key it looks for.
+            outputMode: "error",
+            ...(call.maxOutputBytes === undefined ? {} : { maxOutputBytes: call.maxOutputBytes }),
           }),
         )
         .pipe(Effect.map((output) => output.stdout)),

@@ -221,9 +221,20 @@ const PLACES_FILES: ReadonlyMap<string, string> = new Map([
   ["t3_project_clone", "destinationPath"],
   ["t3_project_create", "workspaceRoot"],
 ]);
+/** The folders a call places files in; `undefined` in the list is one it named unreadably. */
 const placesFiles = (tool: string, args: unknown) => {
   const key = PLACES_FILES.get(tool);
-  return key === undefined ? undefined : field(args, key);
+  if (key === undefined) return undefined;
+  const placed = field(args, key);
+  const tracked = tool === "t3_project_create" ? field(args, "trackedFolders") : undefined;
+  if (tracked === undefined) return placed === undefined ? undefined : [placed];
+  const folders = Array.isArray(tracked)
+    ? tracked.map((entry: unknown) => {
+        const folder = field(entry, "path");
+        return typeof folder === "string" ? folder : undefined;
+      })
+    : [undefined];
+  return placed === undefined ? folders : [placed, ...folders];
 };
 /** Writes text outside the turn that no outside-read label follows. */
 const WRITES_UNLABELLED: ReadonlySet<string> = new Set(["write_pull_request_guides"]);
@@ -269,9 +280,9 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
     if (CHANGES_CONFIG.has(tool) || plantsScripts(tool, args)) return outsideWork("config");
     if (usesProfile(tool, args)) return outsideWork("browser_profile");
     if (WRITES_UNLABELLED.has(tool)) return outsideWork("pull_request_guide");
-    const placed = placesFiles(tool, args);
-    if (placed !== undefined && (yield* inHostSpace(caller, placed)))
-      return outsideWork("host_space");
+    for (const placed of placesFiles(tool, args) ?? [])
+      if (placed === undefined || (yield* inHostSpace(caller, placed)))
+        return outsideWork("host_space");
     if (LISTS_THREADS.has(tool)) return outsideWork("thread");
     const named = namedThreads(args);
     if (named.length > 0 && caller === undefined) return outsideWork("thread");

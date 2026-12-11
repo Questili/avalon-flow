@@ -109,6 +109,7 @@ const standIn = (name: string) =>
       scripts: loose,
       title: loose,
       workspaceRoot: loose,
+      trackedFolders: loose,
       profileId: loose,
       environmentId: loose,
       name: loose,
@@ -520,13 +521,34 @@ it.effect.each([
         }),
         OUTSIDE_WORK_REFUSAL.host_space,
       );
+      // Nor one whose tracked folder is, or whose folder holds that space (`~`, `/`).
+      for (const args of [
+        { workspaceRoot: "/work/invented", trackedFolders: [{ path: "~/.t3", name: "t3" }] },
+        { workspaceRoot: "/work/invented", trackedFolders: [{ name: "unnamed" }] },
+        { workspaceRoot: "/work/invented", trackedFolders: "~/.t3" },
+        { workspaceRoot: "~" },
+        { workspaceRoot: "/" },
+      ])
+        assert.include(
+          yield* call(caller, "t3_project_create", { title: "Invented", ...args }),
+          OUTSIDE_WORK_REFUSAL.host_space,
+          JSON.stringify(args),
+        );
+      assert.include(
+        yield* call(caller, "t3_project_create", {
+          title: "Invented",
+          workspaceRoot: "/work/invented",
+          trackedFolders: [{ path: "~/code/shop", name: "shop" }],
+        }),
+        "ran",
+      );
       // Every other move or configuration tool is never this caller's at all.
       for (const tool of [...MOVES_WORK, ...CHANGES_CONFIG].filter((name) => !leadTools.has(name)))
         assert.include(yield* call(caller, tool, {}), "refused", tool);
-      assert.deepStrictEqual(ran, ["t3_project_create:own"]);
+      assert.deepStrictEqual(ran, ["t3_project_create:own", "t3_project_create:own"]);
       const listed = new Set<unknown>([...LEAD_MOVES, ...LEAD_CONFIG, "t3_project_create"]);
       const recorded = (yield* hits()).filter((hit) => listed.has(hit.attempted));
-      assert.lengthOf(recorded, LEAD_MOVES.length * 2 + LEAD_CONFIG.length + 2);
+      assert.lengthOf(recorded, LEAD_MOVES.length * 2 + LEAD_CONFIG.length + 7);
       for (const hit of recorded) {
         assert.strictEqual(hit.agent_id, leadA);
         assert.strictEqual(hit.person_id, owner);

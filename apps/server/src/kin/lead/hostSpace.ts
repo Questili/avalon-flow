@@ -17,8 +17,8 @@ const RUNNER_ROOT = "/opt/kin-agent";
 const HOME_SECRETS = [".ssh", ".claude", ".codex", ".config"];
 
 /**
- * Whether a folder a company turn names (a clone's destination) lies in Avalon Flow's own space:
- * the server's data and state, either app's home folder, the fence's root outside the caller's own
+ * Whether a folder a company turn names (a clone's destination) lies in or holds Avalon Flow's own
+ * space: the server's data and state, the apps' homes, the fence's root outside the caller's own
  * work folder, the runner's install, or the person's sign-ins. Links are followed as far as the
  * folder exists, and names compare without case where the disk ignores it. Undecidable answers yes.
  */
@@ -77,9 +77,11 @@ export const inHostSpace = Effect.fn("KinHostSpace.inHostSpace")(
       );
     };
     for (const target of new Set([asked, yield* real(asked)])) {
-      if (own.some((folder) => within(target, folder))) continue;
+      // A folder that holds a root (`~`, `/`) is Avalon Flow's too, the caller's own included.
+      const inside = own.some((folder) => within(target, folder));
       for (const root of roots)
-        if (within(target, root) || within(target, yield* real(root))) return true;
+        for (const folder of new Set([root, yield* real(root)]))
+          if (within(folder, target) || (!inside && within(target, folder))) return true;
     }
     return false;
   },

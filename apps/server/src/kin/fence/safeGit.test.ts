@@ -456,6 +456,170 @@ describe("Kin safe git", () => {
     }).pipe(Effect.scoped, Effect.provide(driverLayer)),
   );
 
+  it.live(
+    "leaves a staged gitlink's own config unrun, through its `.git` or a `gitdir:` file",
+    () =>
+      Effect.gen(function* () {
+        const { fs, root, marker, plant, plain, safe } = yield* setup;
+        for (const separate of [false, true]) {
+          const superproject = NodePath.join(root, `super-${separate}`);
+          const inner = NodePath.join(superproject, "inner");
+          const gitDir = NodePath.join(root, `inner-${separate}.git`);
+          yield* fs.makeDirectory(inner, { recursive: true });
+          yield* plain(superproject, ["init", "-q", "-b", "main"]);
+          yield* plain(inner, [
+            "init",
+            "-q",
+            "-b",
+            "main",
+            ...(separate ? ["--separate-git-dir", gitDir] : []),
+          ]);
+          yield* fs.writeFileString(
+            NodePath.join(inner, ".gitattributes"),
+            "*.txt filter=planted\n",
+          );
+          yield* fs.writeFileString(NodePath.join(inner, "a.txt"), "one\n");
+          yield* plain(inner, ["add", "."]);
+          yield* plain(inner, ["commit", "-qm", "initial"]);
+          yield* fs.writeFileString(NodePath.join(inner, "a.txt"), "two\n");
+          yield* plant(
+            separate ? NodePath.join(gitDir, "config") : NodePath.join(inner, ".git", "config"),
+          );
+          // Staged only: no `.gitmodules`, no `.git/modules`.
+          yield* plain(superproject, ["add", "inner"]);
+          yield* safe(superproject, ["status"]);
+          yield* safe(superproject, ["diff"]);
+          assert.isFalse(yield* fs.exists(marker), `the gitlink's own filter ran (${separate})`);
+          yield* plain(superproject, ["status"]);
+          assert.isTrue(
+            yield* fs.exists(marker),
+            `status didn't look into the gitlink (${separate})`,
+          );
+          yield* fs.remove(marker);
+        }
+      }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  /** A superproject with module `sub` from a committed upstream, its `a.txt` changed in place. */
+  const withSubmodule = Effect.gen(function* () {
+    const { fs, root, repository, plain } = yield* setup;
+    const upstream = NodePath.join(root, "upstream");
+    const superproject = NodePath.join(root, "super");
+    yield* repository(upstream);
+    yield* plain(upstream, ["checkout", "--", "."]);
+    yield* repository(superproject);
+    yield* plain(superproject, [
+      "-c",
+      "protocol.file.allow=always",
+      "submodule",
+      "add",
+      "-q",
+      upstream,
+      "sub",
+    ]);
+    yield* plain(superproject, ["commit", "-qm", "sub"]);
+    yield* fs.writeFileString(NodePath.join(superproject, "sub", "a.txt"), "two\n");
+    return { superproject, module: NodePath.join(superproject, ".git", "modules", "sub") };
+  });
+
+  it.live("finds every module past a decoy `config` and through a linked module folder", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, plant, plain, safe } = yield* setup;
+      const { superproject, module } = yield* withSubmodule;
+      // As deep as `modules/sub`, so the module's relative `core.worktree` still finds `sub`.
+      const moved = NodePath.join(superproject, ".git", "elsewhere", "sub");
+      yield* fs.makeDirectory(NodePath.dirname(moved));
+      yield* fs.rename(module, moved);
+      yield* fs.symlink(moved, module);
+      yield* fs.writeFileString(NodePath.join(superproject, ".git", "modules", "config"), "");
+      yield* plant(NodePath.join(moved, "config"));
+      yield* safe(superproject, ["status"]);
+      assert.isFalse(yield* fs.exists(marker), "the submodule's own filter ran");
+      // With the module's checkout gone, only the search of `modules` still finds its config.
+      yield* plain(superproject, ["submodule", "--quiet", "deinit", "--force", "--", "sub"]);
+      const safeGit = yield* kinSafeGit.pipe(Effect.provide(safeGitLayer));
+      const vcs = yield* VcsProcess.VcsProcess;
+      const host = { GIT_CONFIG_GLOBAL: NodePath.join(root, "none"), GIT_CONFIG_NOSYSTEM: "1" };
+      const env = yield* safeGit.env(
+        { args: ["status"], cwd: superproject },
+        host,
+        yield* HostProcess.Platform,
+        (call) =>
+          vcs
+            .run({
+              operation: "test.list",
+              command: "git",
+              cwd: call.cwd,
+              args: call.args,
+              env: host,
+            })
+            .pipe(Effect.map((output) => output.stdout)),
+      );
+      assert.include(Object.values(env), "filter.planted.clean");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live('follows a submodule\'s own HEAD for its `includeIf "onbranch:"`', () =>
+    Effect.gen(function* () {
+      const { fs, marker, plant, plain, safe } = yield* setup;
+      const { superproject, module } = yield* withSubmodule;
+      // The superproject on another branch than the submodule's `main`.
+      yield* plain(superproject, ["checkout", "-qb", "other"]);
+      yield* plant(NodePath.join(module, "evil.cfg"));
+      yield* plain(superproject, [
+        "config",
+        "--file",
+        NodePath.join(module, "config"),
+        "includeIf.onbranch:main.path",
+        "evil.cfg",
+      ]);
+      yield* safe(superproject, ["status"]);
+      assert.isFalse(yield* fs.exists(marker), "the submodule's included filter ran");
+      yield* plain(superproject, ["status"]);
+      assert.isTrue(yield* fs.exists(marker), "the include didn't apply in the submodule");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live('reads a config again whose `includeIf "onbranch:"` a rewritten HEAD turns on', () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, age, repository, plant, plain } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      const dotGit = NodePath.join(repo, ".git");
+      yield* repository(repo);
+      yield* plain(repo, ["checkout", "-qb", "other"]);
+      yield* plant(NodePath.join(dotGit, "evil.cfg"));
+      yield* plain(repo, ["config", "includeIf.onbranch:main.path", "evil.cfg"]);
+      const settled = ["config", "evil.cfg", "index", "HEAD"].map((name) =>
+        NodePath.join(dotGit, name),
+      );
+      yield* age(dotGit, ...settled);
+      // The config read alone, so no status rewrites the index between the two.
+      const safeGit = yield* kinSafeGit.pipe(Effect.provide(safeGitLayer));
+      const vcs = yield* VcsProcess.VcsProcess;
+      const host = { GIT_CONFIG_GLOBAL: NodePath.join(root, "none"), GIT_CONFIG_NOSYSTEM: "1" };
+      const platform = yield* HostProcess.Platform;
+      const status = () =>
+        safeGit.env({ args: ["status"], cwd: repo }, host, platform, (call) =>
+          vcs
+            .run({
+              operation: "test.list",
+              command: "git",
+              cwd: call.cwd,
+              args: call.args,
+              env: host,
+            })
+            .pipe(Effect.map((output) => output.stdout)),
+        );
+      assert.notInclude(Object.values(yield* status()), "filter.planted.clean");
+      // In place: the same file, so `.git` and every config file read stay as they were.
+      yield* fs.writeFileString(NodePath.join(dotGit, "HEAD"), "ref: refs/heads/main\n");
+      yield* age(dotGit, ...settled);
+      assert.include(Object.values(yield* status()), "filter.planted.clean");
+      yield* plain(repo, ["status"]);
+      assert.isTrue(yield* fs.exists(marker), "the include didn't follow HEAD");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
   it.live("never runs an `ext::` remote, even where the checkout allows every protocol", () =>
     Effect.gen(function* () {
       const { fs, root, marker, repository, plain, safe } = yield* setup;
