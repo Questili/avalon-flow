@@ -7,6 +7,7 @@ import {
   KinMemberId,
   KinMessageId,
   KinPersonId,
+  kinCodeSpan,
   ThreadId,
   type KinMessage,
   type KinWidget,
@@ -20,7 +21,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinMarkdown } from "./KinMarkdown";
-import { KinMessageRow } from "./KinMessageRows";
+import { KinMessageRow, KinSystemRow } from "./KinMessageRows";
 import { outsideRequests } from "./outsideRequests.testkit";
 
 const state = vi.hoisted(() => ({
@@ -694,5 +695,24 @@ describe("an agent's message it put new words in after reading a mail", () => {
   it("says it in the reader's language", async () => {
     await using _screen = await drawn(replaced(read), "de");
     await expect.element(page.getByText(`Nach dem Lesen geändert: ${read}`)).toBeVisible();
+  });
+});
+
+describe("a line Kin wrote that quotes someone's words beside its own address", () => {
+  it("shows the quoted words as written, and only Kin's own address opens", async () => {
+    const quoted =
+      "https://example.invalid www.example.invalid $x$ \\(x\\) [a](https://example.invalid) <img src=x>";
+    await using screen = await render(
+      <KinSystemRow
+        title={null}
+        body={`Reminder: “${kinCodeSpan(quoted)}” See https://t3.codes.`}
+        onRetry={null}
+        retryDisabled={false}
+      />,
+    );
+    await expect.element(screen.getByText(quoted, { exact: false })).toBeVisible();
+    const links = screen.getByRole("link").elements();
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://t3.codes/"]);
+    expect(screen.container.querySelector("img, svg, math, .katex")).toBeNull();
   });
 });
