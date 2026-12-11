@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 
 import { readContained } from "../containedFile.ts";
 import { readPdfPages } from "../work/statements/statementFiles.ts";
+import type { Stored } from "./stored.ts";
 
 const TEXT_CHARS = 16_000;
 const TEXT_BYTES = 1024 * 1024;
@@ -17,13 +18,16 @@ const mimeTypes = new Set([
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
-/** Stored bytes, read only inside the server's own stores; a copy may share its bytes as a hard link. */
+/** Stored bytes, read only inside their own store; a legacy copy may share its bytes as a hard link. */
 const load = Effect.fn("KinFiles.loadContents")(function* (file: CopyRef) {
-  const read = yield* readContained(file.path, {
-    allowedRoots: file.roots.map((path) => ({ kind: "server" as const, path })),
-    maxBytes: file.bytes,
-    singleLink: false,
-  });
+  const read =
+    "data" in file
+      ? { _tag: "ok" as const, bytes: file.data }
+      : yield* readContained(file.path, {
+          allowedRoots: [{ kind: "server", path: file.root }],
+          maxBytes: file.bytes,
+          singleLink: false,
+        });
   if (read._tag !== "ok" || read.bytes.byteLength !== file.bytes)
     return yield* new KinChatError({
       reason: "unavailable",
@@ -32,12 +36,7 @@ const load = Effect.fn("KinFiles.loadContents")(function* (file: CopyRef) {
   return read.bytes;
 });
 
-type CopyRef = {
-  readonly path: string;
-  readonly bytes: number;
-  readonly mimeType: string | null;
-  readonly roots: ReadonlyArray<string>;
-};
+type CopyRef = Stored & { readonly mimeType: string | null };
 
 const readFullBody = Effect.fn("KinFiles.readFullBody")(function* (file: CopyRef) {
   const type = file.mimeType?.toLowerCase().split(";", 1)[0]?.trim();

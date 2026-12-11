@@ -90,6 +90,7 @@ import {
   KeyboardController,
   KeyboardEvents,
   KeyboardStickyView,
+  useKeyboardHandler,
   useKeyboardState,
 } from "react-native-keyboard-controller";
 import Animated, { useSharedValue } from "react-native-reanimated";
@@ -1364,6 +1365,17 @@ function KinChatFeed(props: {
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
   const keyboardMoving = () => kinKeyboardMoving(keyboardSince.current, Date.now());
+  // iOS sends no will-hide until the finger lets go of an interactive close; read at the drag's end.
+  const keyboardDragged = useSharedValue(false);
+  useKeyboardHandler(
+    {
+      onInteractive: () => {
+        "worklet";
+        keyboardDragged.value = true;
+      },
+    },
+    [],
+  );
   const onComposerFocus = (focused: boolean) => {
     composerFocused.current = focused;
     if (focused) setKeyboardSuspect(false);
@@ -1704,11 +1716,11 @@ function KinChatFeed(props: {
     if (isAtEnd && endRoom.current > 0) endReleased.current = list.contentLength;
     return isAtEnd;
   };
-  const checkEnd = () => {
+  const checkEnd = (glide = false) => {
     const isAtEnd = atEnd();
     // The list skips its own re-pin while its opening scroll runs; following, pin it ourselves.
     if (kinRepinsEnd(followRef.current, isAtEnd, dragging.current || keyboardMoving())) {
-      pinToEnd(false);
+      pinToEnd(glide);
     }
     transition({ type: "end-check", isAtEnd });
   };
@@ -1728,10 +1740,24 @@ function KinChatFeed(props: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the list's own signal that it re-pinned to its end, which a scroll event can read a frame early
   useEffect(
-    () => listRef.current?.getState().listen("isAtEnd", checkEnd),
+    () => listRef.current?.getState().listen("isAtEnd", () => checkEnd()),
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- checkEnd and transition read only refs and the stable setFollow.
     [],
   );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- no scroll follows the keyboard's last frame, and an iOS drag that closed it can leave the list short of the end the model follows
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const settled = () => {
+      keyboardSince.current = null;
+      checkEnd(true);
+    };
+    const subscriptions = [
+      KeyboardEvents.addListener("keyboardDidShow", settled),
+      KeyboardEvents.addListener("keyboardDidHide", settled),
+    ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- checkEnd and transition read only refs and the stable setFollow.
+  }, []);
 
   const markSeen = ({ viewableItems }: OnViewableItemsChangedInfo<KinChatRow>) => {
     const seq = Math.max(
@@ -2346,11 +2372,13 @@ function KinChatFeed(props: {
         viewabilityConfigCallbackPairs={seenPairs}
         onScrollBeginDrag={() => {
           dragging.current = true;
+          keyboardDragged.value = false;
           endReleased.current = null;
           transition({ type: "drag-begin" });
         }}
         onScrollEndDrag={() => {
           dragging.current = false;
+          if (keyboardDragged.value) transition({ type: "keyboard-dragged" });
           checkEnd();
         }}
         onMomentumScrollBegin={() => {

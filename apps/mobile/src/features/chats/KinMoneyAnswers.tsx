@@ -49,7 +49,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
 import type { KinMakeStep } from "./kinMakeStep";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListRow } from "../../components/ui/ListRow";
@@ -221,18 +221,14 @@ export function KinPartnersToName(
     const [personId, settled] = event.split("\n");
     const name = people.find(([id]) => id === personId)?.[1];
     if (matching.busy || name === undefined || (settled !== "owed" && settled !== "repaid")) return;
-    Alert.alert(
-      KIN_OUTLOOK.sayTitle(row.address),
-      `${name}: ${settled === "owed" ? KIN_OUTLOOK.stillOwed : KIN_OUTLOOK.paidBack}. ${settled === "owed" ? KIN_OUTLOOK.stillOwedHint : KIN_OUTLOOK.paidBackHint}`,
-      [
-        { text: KIN_OUTLOOK.cancel, style: "cancel" },
-        {
-          text: KIN_OUTLOOK.confirm,
-          onPress: () =>
-            void matching.match(row.address, row.seen, KinPersonId.make(personId!), settled),
-        },
-      ],
-    );
+    Dialog.confirm({
+      title: KIN_OUTLOOK.sayTitle(row.address),
+      message: `${name}: ${settled === "owed" ? KIN_OUTLOOK.stillOwed : KIN_OUTLOOK.paidBack}. ${settled === "owed" ? KIN_OUTLOOK.stillOwedHint : KIN_OUTLOOK.paidBackHint}`,
+      cancelText: KIN_OUTLOOK.cancel,
+      confirmText: KIN_OUTLOOK.confirm,
+      onConfirm: () =>
+        void matching.match(row.address, row.seen, KinPersonId.make(personId!), settled),
+    });
   };
   return (
     <>

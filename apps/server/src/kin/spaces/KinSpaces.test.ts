@@ -13,6 +13,7 @@ import {
   kinSpaceOutline,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -93,8 +94,11 @@ const seed = Effect.gen(function* () {
       ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, NULL),
       ('mira', ${orgId}, 'mira', 'Mira', ${at}, NULL),
       ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL)`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id IN ('zoya', 'mira')`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = 'mira'`;
+  yield* scopesNamed(orgId);
   const party = (name: string) =>
     Clients.createParty([owner], { orgId, name, clientRequestId: name, prospect: true });
   const kestrel = (yield* party("Invented Kestrel Yoga")).key;
@@ -373,6 +377,7 @@ describe("the access review's probes", () => {
       // What removing someone stores: their places reset to the defaults, and when they left.
       yield* sql`UPDATE kin_people SET removed_at = 1, sees_clients = 1, sees_money = 0
         WHERE person_id = ${name}`;
+      yield* scopesNamed(orgId);
     });
 
   it.effect("a removed person reads, lists and changes nothing, and gains nothing", () =>
@@ -657,6 +662,7 @@ describe("no ceilings and full paging", () => {
         });
         const [firstBulk, ...restBulk] = bulk;
         yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+        yield* scopesNamed(orgId);
         // 2 seeded prospects + 620 inserted = 622 prospects total.
         const view = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
         const clientsList = view.lists.find((one) => one.list === "clients")!;
@@ -748,6 +754,7 @@ describe("no ceilings and full paging", () => {
         });
         const [firstBulk, ...restBulk] = bulk;
         yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+        yield* scopesNamed(orgId);
 
         // Add a figure on the `prospect` record page counting all deals for `$param.key`.
         const addFig = yield* shape("rhea", {
@@ -802,6 +809,7 @@ describe("no ceilings and full paging", () => {
         });
         const [firstDeal, ...restDeals] = bulkDeals;
         yield* sql`INSERT INTO kin_records ${sql.insert([firstDeal!, ...restDeals])}`;
+        yield* scopesNamed(orgId);
 
         // Open CL-H1 by link (it is outside the first 50 clients, which are newest-first CL-H120..CL-H71).
         const view = yield* KinSpaces.view(who("rhea"), {
@@ -862,6 +870,7 @@ describe("no ceilings and full paging", () => {
         });
         const [firstBulk, ...restBulk] = bulk;
         yield* sql`INSERT INTO kin_records ${sql.insert([firstBulk!, ...restBulk])}`;
+        yield* scopesNamed(orgId);
 
         // Sort prospects list alphabetically by title asc.
         const sorted = yield* shape("rhea", {
@@ -1052,6 +1061,7 @@ describe("no ceilings and full paging", () => {
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
           VALUES (${orgId}, 'deals', 'Deals', 'DL', 1, 0, ${JSON.stringify({ ...parsed, stages: nextStages })})
           ON CONFLICT (org_id, register_id) DO UPDATE SET definition_json = excluded.definition_json`;
+        yield* scopesNamed(orgId);
         const afterStageView = yield* KinSpaces.view(who("rhea"), { orgId, space: "prospects" });
         const afterStages = afterStageView.lists
           .find((l) => l.list === "deals")
@@ -1304,6 +1314,7 @@ describe("round four: what an open page is sent", () => {
         const money = yield* allRows("mira", "pipeline");
         assert.isTrue(money.rows.some((row) => row.values.value !== null));
         yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'mira'`;
+        yield* scopesNamed(orgId);
         const noMoney = yield* rowsFor("mira", {
           part: "pipeline",
           sinceSeq: money.seq,
@@ -1398,6 +1409,7 @@ describe("round four: what an open page is sent", () => {
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES (${`other-${index}`}, ${other}, ${`other${index}`}, 'Invented Other', ${at},
             ${index === 0 ? "owner" : null})`;
+      yield* scopesNamed(orgId);
       for (const name of ["rhea", "zoya", "mira"]) yield* KinSpaces.view(who(name), space);
       assert.strictEqual(KinSpaces.cachedViewerCount(sql, orgId), 3);
       for (let index = 0; index < 70; index += 1)
@@ -1475,7 +1487,9 @@ describe("Prospects for a company with a fixed list of clients", () => {
       VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
         ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, NULL),
         ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL)`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+    yield* scopesNamed(orgId);
     return yield* Clients.createParty([owner], {
       orgId,
       name: "Invented Harbour Clinic",

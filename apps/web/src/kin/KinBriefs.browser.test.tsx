@@ -1,3 +1,4 @@
+import { KIN_FORM_DISCARD } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { EnvironmentId, KinBrief, KinBriefSaveInput, KinOrgId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -179,14 +180,27 @@ describe("Settings → Briefs", () => {
     await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
   });
 
-  it("Try again that finds no briefs says so, and focus stays in the section", async () => {
-    setup([], true);
+  it("asks before discarding unsaved brief edits, closes untouched immediately, and saves cleanly", async () => {
+    setup([{ kind: "morning", at: "08:00", days: weekdays, around: false, on: true, page: true }]);
     await using _screen = await render(setting());
-    await expect.element(page.getByRole("alert")).toBeVisible();
-    host.fail = false;
-    await userEvent.click(page.getByRole("button", { name: "Try again" }));
-    await expect.element(page.getByText("You don't get any briefs.")).toBeVisible();
-    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
-    expect(document.activeElement?.textContent).toBe("You don't get any briefs.");
+
+    await userEvent.click(page.getByRole("button", { name: "Edit check-in: Morning page" }));
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await userEvent.click(page.getByRole("button", { name: "Edit check-in: Morning page" }));
+    const sheet = page.getByRole("dialog");
+    await userEvent.fill(sheet.getByLabelText("Time"), "07:30");
+    await userEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.keep }));
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).not.toBeInTheDocument();
+    await expect.element(sheet.getByLabelText("Time")).toHaveValue("07:30");
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.discard }));
+    await expect.element(sheet).not.toBeInTheDocument();
   });
 });

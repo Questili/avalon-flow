@@ -30,6 +30,7 @@ import {
   claimTrigger,
   FIRST_REVIEW_HEAD,
   KinGitHubApi,
+  listOpenPulls,
   ownerGitHubReview,
   PER_THREAD_HOURLY,
   postedResult,
@@ -119,12 +120,6 @@ export const POST_REFUSAL = {
     `GitHub didn't say whether it took the review of ${ref}, so Avalon Flow won't send it again. It may be on the pull request.`,
 } as const;
 
-const OpenPull = Schema.Struct({
-  number: Schema.Int,
-  user: Schema.NullOr(Schema.Struct({ login: Schema.String })),
-  head: Schema.Struct({ sha: Schema.String }),
-});
-const decodeOpenPulls = Schema.decodeUnknownOption(Schema.Array(OpenPull));
 const decodeVisibility = Schema.decodeUnknownOption(Schema.Struct({ private: Schema.Boolean }));
 
 const refuse = (message: string) =>
@@ -392,16 +387,15 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     candidates.push({ repo: repos[0]!, number: input.number, head: "" });
   else
     for (const repo of repos) {
-      const answer = yield* get(`repos/${repo}/pulls?state=open&per_page=${LIST_PAGE}`);
-      const open = answer.status === 200 ? decodeOpenPulls(answer.body) : Option.none();
+      const open = yield* listOpenPulls(api, repo, { orderBy: "CREATED_AT", limit: LIST_PAGE });
       if (Option.isNone(open)) return yield* refuse(ASK_REFUSAL.unreachable);
-      if (open.value.length >= LIST_PAGE) cut.push(repo);
-      for (const pull of open.value)
+      if (open.value.hasNextPage) cut.push(repo);
+      for (const pull of open.value.pulls)
         if (
-          (pullAuthor === null || pull.user?.login.toLowerCase() === pullAuthor.toLowerCase()) &&
+          (pullAuthor === null || pull.authorLogin?.toLowerCase() === pullAuthor.toLowerCase()) &&
           (input.number === undefined || pull.number === input.number)
         )
-          candidates.push({ repo, number: pull.number, head: pull.head.sha });
+          candidates.push({ repo, number: pull.number, head: pull.headSha });
     }
   candidates.sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number);
 

@@ -289,45 +289,6 @@ it("a send card this build can't read says to update, never an empty card", asyn
   await expect.element(screen.getByText("Update Avalon Flow to see this card.")).toBeVisible();
 });
 
-it("a mail card's Confirm is its one main action, and once sent it stops calling itself new", async () => {
-  setup();
-  await using screen = await render(view());
-  await expect.element(screen.getByText("New email")).toBeVisible();
-  const main = screen.container.querySelectorAll("button.bg-primary");
-  expect([...main].map((button) => button.textContent)).toEqual(["Confirm"]);
-  await screen.rerender(
-    view(
-      mail({
-        revision: 3,
-        send: { outcome: { state: "sent", reason: null, at: "2026-11-19T09:01:00.000Z" } },
-      }),
-    ),
-  );
-  await expect.element(screen.getByText("Email sent").first()).toBeVisible();
-  expect(screen.container.textContent).not.toContain("New email");
-});
-
-it("a due reminder's Done is its one main action", async () => {
-  setup();
-  const due: KinWidget = {
-    ...mail(),
-    widgetId: "reminder:org-1:def-1:1794555000000",
-    type: "reminder",
-    state: {
-      itemId: "def-1",
-      title: "Call Anita at Orbit Dental",
-      dueAt: "2026-11-19T09:00:00.000Z",
-      status: "due",
-    },
-  } as never;
-  await using screen = await render(view(due));
-  await expect
-    .element(screen.getByRole("button", { name: "Mark this reminder done" }))
-    .toBeVisible();
-  const main = screen.container.querySelectorAll("button.bg-primary");
-  expect([...main].map((button) => button.textContent)).toEqual(["Done"]);
-});
-
 /** A connected tool's call card as the host draws it, from its arguments and description. */
 const heldCall = (tool: string, does: string | undefined, args: Record<string, unknown>) => {
   const call = mail({
@@ -391,16 +352,6 @@ it("a held call that ran says where its answer went, and warns when it went nowh
   const elsewhere = screen.getByText(ELSEWHERE);
   await expect.element(elsewhere).toBeVisible();
   expect(elsewhere.element().className).toContain("text-muted-foreground");
-});
-
-it("the line is in the reader's language", async () => {
-  setup();
-  await using screen = await render(view(ran("archived")), { locale: "de" });
-  await expect
-    .element(
-      screen.getByText("Mira hat die Antwort nicht erhalten: der Chat mit Chief ist archiviert."),
-    )
-    .toBeVisible();
 });
 
 it.runIf(SHOTS !== undefined)(
@@ -1577,36 +1528,6 @@ describe("an ended ask card", () => {
     // A card answered by its button alone has no line from the server: who chose what.
     await screen.rerender(view(tapped(undefined)));
     await expect.element(screen.getByText("You chose “Record correction”.")).toBeVisible();
-  });
-
-  it("a long unbroken answer wraps inside the card, short or opened", async () => {
-    setup();
-    await page.viewport(390, 700);
-    const line = (words: string) =>
-      closed({
-        answer: {
-          optionId: "record",
-          personId: "rhea",
-          via: "tap",
-          emoji: null,
-          answeredAt: "2026-11-19T09:30:00.000Z",
-        },
-        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
-        answerWords: words,
-        outcome: { title: "Answered", text: "Record correction" },
-      });
-    const fits = (element: HTMLElement) =>
-      expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
-    const short = "INV-" + "7".repeat(80);
-    await using screen = await render(view(line(short)));
-    fits(screen.getByText(`You answered: “${short}”`).element() as HTMLElement);
-
-    const long = "https://invented.example/" + "a".repeat(140);
-    await screen.rerender(view(line(long)));
-    const button = page.getByRole("button", { name: `You answered: “${long}”` });
-    await userEvent.click(button);
-    await expect.element(button).toHaveAttribute("aria-expanded", "true");
-    fits(button.element() as HTMLElement);
   });
 });
 

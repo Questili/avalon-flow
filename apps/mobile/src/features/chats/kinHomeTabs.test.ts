@@ -3,7 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import { kinHomeEnded, kinHomeTabBody, kinMountedTabs, kinNewlyEnded } from "./kinHomeTabs";
+import {
+  kinHomeEnded,
+  kinHomeTabBody,
+  kinMountedTabs,
+  kinNewlyEnded,
+  kinTabThemes,
+} from "./kinHomeTabs";
 
 describe("kinMountedTabs", () => {
   it("a visited tab stays mounted when another is opened", () => {
@@ -82,5 +88,29 @@ describe("kinHomeEnded", () => {
   it("never ends Home for a session the host did not reject", () => {
     expect(kinHomeEnded(on(a, false), [], [])).toBeNull();
     expect(kinHomeEnded(on(a, true), [], [])).toBeNull();
+  });
+});
+
+describe("kinTabThemes", () => {
+  it("draws a tab afresh when it comes back after the theme changed while it was hidden", () => {
+    const filesShown = kinTabThemes(null, "files", "light");
+    const chatsShown = kinTabThemes(filesShown, "chats", "light");
+    const switched = kinTabThemes(chatsShown, "chats", "dark");
+    expect(switched.fresh).toEqual({});
+    const back = kinTabThemes(switched, "files", "dark");
+    expect(back.fresh).toEqual({ files: 1 });
+    expect(kinTabThemes(kinTabThemes(back, "chats", "dark"), "files", "dark").fresh).toEqual({
+      files: 1,
+    });
+  });
+
+  it("keeps the showing tab and tabs hidden through no switch as they are", () => {
+    const first = kinTabThemes(null, "chats", "light");
+    const switched = kinTabThemes(first, "chats", "dark");
+    expect(switched.fresh).toEqual({});
+    expect(kinTabThemes(switched, "chats", "dark")).toBe(switched);
+    expect(kinTabThemes(kinTabThemes(switched, "tasks", "dark"), "chats", "dark").fresh).toEqual(
+      {},
+    );
   });
 });

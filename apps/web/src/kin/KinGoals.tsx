@@ -7,6 +7,7 @@ import {
   type KinGoalDraft,
 } from "@t3tools/client-runtime/kin/kinAttention";
 import { KIN_PINS_COPY, kinGoalPinnable } from "@t3tools/client-runtime/kin/kinPins";
+import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
   type EnvironmentId,
   KIN_GOAL_MEASURES,
@@ -193,7 +194,8 @@ export function KinGoalSheet(props: {
 }) {
   const { goal } = props;
   const [requestId] = useState(randomUUID);
-  const [draft, setDraft] = useState<KinGoalDraft>(() => kinGoalDraft(goal, kinNow()));
+  const [initial] = useState<KinGoalDraft>(() => kinGoalDraft(goal, kinNow()));
+  const [draft, setDraft] = useState<KinGoalDraft>(initial);
   const [saving, setSaving] = useState(false);
   const [pinning, setPinning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -250,6 +252,7 @@ export function KinGoalSheet(props: {
       onOpenExisting={() => undefined}
       onSave={() => void send()}
       onClose={props.onClose}
+      typed={kinFormTyped(initial, draft)}
       aside={
         goal === null ? undefined : (
           <div className="flex flex-wrap gap-1">

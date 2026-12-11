@@ -2,7 +2,7 @@
 // only in case or composition are one name in a folder, so no disk can fold two files into one.
 
 /** A file Kin is still writing sits beside its target under this prefix, until it is renamed in. */
-export const TEMP_PREFIX = ".kin-";
+const TEMP_PREFIX = ".kin-";
 const NAME_BYTES = 255;
 /** One folder per path part is plenty for a company's files; deeper is refused. */
 export const MAX_DEPTH = 32;

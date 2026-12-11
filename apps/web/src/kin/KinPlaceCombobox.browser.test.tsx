@@ -305,14 +305,14 @@ describe("A picker past the first page", () => {
     await expect.element(find).not.toBeInTheDocument();
 
     await userEvent.click(menu);
+    await expect.element(find).toHaveFocus();
     await userEvent.keyboard("zephyr");
     await expect.element(page.getByRole("menuitem", { name: "Zephyr Kitchens" })).toBeVisible();
     await userEvent.keyboard("{ArrowDown}{Enter}");
     expect(picked).toHaveLength(2);
     await userEvent.click(menu);
+    await expect.element(find).toHaveFocus();
     await userEvent.keyboard("{Escape}");
-    await expect
-      .element(page.getByRole("textbox", { name: "Find a client" }))
-      .not.toBeInTheDocument();
+    await expect.element(find).not.toBeInTheDocument();
   });
 });

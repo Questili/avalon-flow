@@ -1,20 +1,52 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  KIN_DROP_STEPS,
-  kinDropCompanies,
-  kinDropOutboxThenCache,
-  type KinDropStep,
-} from "./kinCompanyDrop";
+const done: Array<string> = [];
+const faults = new Set<string>();
+const step =
+  (name: string) =>
+  async (environmentId: string, ...rest: Array<unknown>) => {
+    if (faults.has(name)) throw new Error(`Invented ${name} fault`);
+    done.push([name, environmentId, ...rest.map(String)].join(":"));
+  };
+
+vi.mock("./kinOutboxDelivery", () => ({
+  kinOutbox: { clearEnvironment: step("outbox"), syncIdentity: step("outbox-identity") },
+}));
+vi.mock("./kinWaiting", () => ({
+  kinWaiting: { clearEnvironment: step("waiting"), keepPerson: step("waiting-keep") },
+}));
+vi.mock("./kinClient", () => ({ forgetKinCache: step("cache") }));
+vi.mock("../../../state/use-composer-drafts", () => ({
+  clearComposerDraftsEnvironment: step("drafts"),
+}));
+vi.mock("../notifications/kinNotificationSync", () => ({
+  forgetKinNotifications: step("notifications"),
+}));
+vi.mock("expo-file-system", () => ({
+  Paths: { cache: "cache" },
+  Directory: class {
+    exists = false;
+  },
+}));
+vi.mock("expo-image", () => ({
+  Image: { clearDiskCache: step("files"), clearMemoryCache: async () => {} },
+}));
+
+const { KIN_PHONE_SESSION_ADAPTERS, kinEndSessions } = await import("./kinCompanyDrop");
 
 const a = "env-a" as EnvironmentId;
 const b = "env-b" as EnvironmentId;
 
-describe("kinDropCompanies", () => {
-  it("drops everything the phone holds of the company", () => {
-    expect(KIN_DROP_STEPS.map((step) => step.name)).toEqual([
-      "outbox then cache",
+beforeEach(() => {
+  done.length = 0;
+  faults.clear();
+});
+
+describe("kinEndSessions", () => {
+  it("sweeps everything the phone holds of the company in one pass", () => {
+    expect(KIN_PHONE_SESSION_ADAPTERS.map((adapter) => adapter.name)).toEqual([
+      "outbox",
       "waiting",
       "drafts",
       "files",
@@ -22,78 +54,57 @@ describe("kinDropCompanies", () => {
     ]);
   });
 
-  it("clears the cache only once the outbox is gone, and keeps it when the outbox stays", async () => {
-    const done: string[] = [];
-    await kinDropOutboxThenCache(a, {
-      outbox: async () => void done.push("outbox"),
-      cache: async () => void done.push("cache"),
-    });
-    expect(done).toEqual(["outbox", "cache"]);
+  it.each(["removed", "sign_out"] as const)(
+    "on %s drops two companies side by side, the cache only after the outbox",
+    async (reason) => {
+      await kinEndSessions([a, b], reason);
+      expect(done.toSorted()).toEqual(
+        [
+          "cache:env-a",
+          "cache:env-b",
+          "drafts:env-a",
+          "drafts:env-b",
+          "files:",
+          "files:",
+          "notifications:env-a",
+          "notifications:env-b",
+          "outbox:env-a",
+          "outbox:env-b",
+          "waiting:env-a",
+          "waiting:env-b",
+        ].toSorted(),
+      );
+      expect(done.indexOf("outbox:env-a")).toBeLessThan(done.indexOf("cache:env-a"));
+    },
+  );
 
-    // A failed outbox write: the cache, which notices a different person joining, must stay, or
+  it("keeps the cache when the outbox can't be written, and still runs every other step", async () => {
+    // The cache notices a different person joining; without the outbox gone, it must stay, or
     // after a restart the next person would adopt and send the queued message.
-    const kept: string[] = [];
-    await expect(
-      kinDropOutboxThenCache(a, {
-        outbox: () => Promise.reject(new Error("disk full")),
-        cache: async () => void kept.push("cache"),
-      }),
-    ).rejects.toThrow("disk full");
-    expect(kept).toEqual([]);
+    faults.add("outbox");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await kinEndSessions([a], "removed");
+    expect(done).not.toContain("cache:env-a");
+    expect(done).toEqual(
+      expect.arrayContaining(["waiting:env-a", "drafts:env-a", "notifications:env-a"]),
+    );
+    expect(warn).toHaveBeenCalledWith("[kin] couldn't drop outbox for an ended company");
+    warn.mockRestore();
   });
 
-  it("clears two companies that end together, side by side", async () => {
-    const dropped: string[] = [];
-    const step = (name: string): KinDropStep => ({
-      name,
-      run: async (environmentId) => void dropped.push(`${name}:${environmentId}`),
-    });
-    await kinDropCompanies([a, b], [step("outbox"), step("cache")]);
-    expect(dropped.toSorted()).toEqual([
-      "cache:env-a",
-      "cache:env-b",
-      "outbox:env-a",
-      "outbox:env-b",
+  it("on an identity switch keeps only the new person's messages, the cache that noticed, and nothing else", async () => {
+    await kinEndSessions([a], "sign_out", "p-ben");
+    expect(done.toSorted()).toEqual([
+      "drafts:env-a",
+      "files:",
+      "notifications:env-a",
+      "outbox-identity:env-a:p-ben:true",
+      "waiting-keep:env-a:p-ben",
     ]);
   });
 
-  it("one step that fails or stalls holds none of the others", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const ran: string[] = [];
-    await kinDropCompanies(
-      [a],
-      [
-        { name: "outbox", run: () => Promise.reject(new Error("disk")) },
-        { name: "cache", run: async () => void ran.push("cache") },
-      ],
-    );
-    expect(ran).toEqual(["cache"]);
-    const stalled = kinDropCompanies(
-      [a],
-      [
-        { name: "cache", run: () => new Promise<void>(() => {}) },
-        { name: "drafts", run: async () => void ran.push("drafts") },
-      ],
-    );
-    await Promise.resolve();
-    expect(ran).toEqual(["cache", "drafts"]);
-    void stalled;
-    // A stalled step for the first company holds nothing of the second.
-    const dropped: string[] = [];
-    const bothStalled = kinDropCompanies(
-      [a, b],
-      [
-        {
-          name: "cache",
-          run: (environmentId) =>
-            environmentId === a ? new Promise<void>(() => {}) : Promise.resolve(),
-        },
-        { name: "drafts", run: async (environmentId) => void dropped.push(environmentId) },
-      ],
-    );
-    await Promise.resolve();
-    expect(dropped.toSorted()).toEqual(["env-a", "env-b"]);
-    void bothStalled;
-    warn.mockRestore();
+  it("keeps everything through a lapse", async () => {
+    await kinEndSessions([a], "session_lapsed");
+    expect(done).toEqual([]);
   });
 });
