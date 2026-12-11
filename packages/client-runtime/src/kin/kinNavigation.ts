@@ -4,6 +4,7 @@
  */
 
 import type { KinShell } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 import { kinSectionName, kinSectionOn } from "./kinShell.ts";
 import { KIN_RULES_COPY } from "./kinRules.ts";
@@ -159,6 +160,56 @@ export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>>
   recommendations: "Recommendations",
 };
 
+/**
+ * The seven pages Settings lists. Each holds one or more of the pages above as its tabs, so every
+ * older address (`?settings=memory`) still opens, now as a tab of the page that holds it.
+ */
+export type KinSettingsHub =
+  | "profile"
+  | "notifications"
+  | "team"
+  | "agents"
+  | "workspace"
+  | "connections"
+  | "activity";
+
+const KIN_SETTINGS_HUB_PAGES: Readonly<Record<KinSettingsHub, ReadonlyArray<KinSettingsPage>>> = {
+  profile: ["profile", "appearance"],
+  notifications: ["notifications"],
+  team: ["team"],
+  agents: ["agents", "check-ins", "rules", "memory", "recommendations"],
+  workspace: ["company", "sections", "deals"],
+  connections: ["connections"],
+  activity: ["watches", "host"],
+};
+
+const KIN_SETTINGS_HUB_TITLES: Readonly<Record<KinSettingsHub, string>> = {
+  profile: msg("Profile"),
+  notifications: msg("Notifications"),
+  team: msg("Team"),
+  agents: msg("Agents & automation"),
+  workspace: msg("Workspace"),
+  connections: msg("Connections"),
+  activity: msg("Activity & host"),
+};
+
+const KIN_SETTINGS_HUBS = Object.keys(KIN_SETTINGS_HUB_PAGES) as ReadonlyArray<KinSettingsHub>;
+
+const isKinSettingsHub = (raw: string | undefined): raw is KinSettingsHub =>
+  KIN_SETTINGS_HUBS.some((hub) => hub === raw);
+
+/** The hub that holds a page. */
+export const kinSettingsHubOf = (page: KinSettingsPage): KinSettingsHub =>
+  KIN_SETTINGS_HUBS.find((hub) => KIN_SETTINGS_HUB_PAGES[hub].includes(page)) ?? "profile";
+
+export interface KinSettingsHubEntry {
+  readonly id: KinSettingsHub;
+  /** The hub's name, or its one page's name when this person sees only that one. */
+  readonly title: string;
+  /** Its tabs this person may open, in order; never empty. */
+  readonly pages: ReadonlyArray<KinSettingsPage>;
+}
+
 export type KinSettingsGroupId = "you" | "company" | "computer";
 
 const KIN_SETTINGS_GROUP_TITLES: Readonly<Record<KinSettingsGroupId, string>> = {
@@ -172,6 +223,30 @@ export interface KinSettingsGroup {
   readonly title: string;
   /** Kin's own pages. This computer has none: its rows are the app's own settings. */
   readonly pages: ReadonlyArray<KinSettingsPage>;
+  /** The same pages, as Settings lists them: each hub once, its pages as tabs. */
+  readonly hubs: ReadonlyArray<KinSettingsHubEntry>;
+}
+
+function kinSettingsGroup(
+  id: KinSettingsGroupId,
+  shown: ReadonlyArray<KinSettingsPage>,
+): KinSettingsGroup {
+  const hubs = KIN_SETTINGS_HUBS.flatMap((hub): ReadonlyArray<KinSettingsHubEntry> => {
+    const pages = KIN_SETTINGS_HUB_PAGES[hub].filter((page) => shown.includes(page));
+    const [only] = pages;
+    if (only === undefined) return [];
+    const title =
+      pages.length === 1 && only !== hub
+        ? KIN_SETTINGS_PAGE_TITLES[only]
+        : KIN_SETTINGS_HUB_TITLES[hub];
+    return [{ id: hub, title, pages }];
+  });
+  return {
+    id,
+    title: KIN_SETTINGS_GROUP_TITLES[id],
+    pages: hubs.flatMap((hub) => hub.pages),
+    hubs,
+  };
 }
 
 /**
@@ -190,44 +265,47 @@ export function kinSettingsGroups(input: {
   /** The owner and co-owners: `memorySaveRules.permissionAtom`. */
   readonly rules?: boolean;
 }): ReadonlyArray<KinSettingsGroup> {
-  const you: KinSettingsGroup = {
-    id: "you",
-    title: KIN_SETTINGS_GROUP_TITLES.you,
-    pages: ["profile", ...(input.notifications ? (["notifications"] as const) : []), "appearance"],
-  };
+  const you = kinSettingsGroup("you", [
+    "profile",
+    "appearance",
+    ...(input.notifications ? (["notifications"] as const) : []),
+  ]);
   // A teammate's What Kin checked holds the watches on their own things, or says there are none;
   // their Connections holds only their own mailbox.
   if (!input.ownerLevel)
     return [
       you,
-      {
-        id: "company",
-        title: KIN_SETTINGS_GROUP_TITLES.company,
-        pages: [...(input.deals === true ? (["deals"] as const) : []), "watches", "connections"],
-      },
+      kinSettingsGroup("company", [
+        ...(input.deals === true ? (["deals"] as const) : []),
+        "watches",
+        "connections",
+      ]),
     ];
   return [
     you,
-    {
-      id: "company",
-      title: KIN_SETTINGS_GROUP_TITLES.company,
-      pages: [
-        "team",
-        "agents",
-        "check-ins",
-        "watches",
-        "connections",
-        "sections",
-        "deals",
-        "memory",
-        ...(input.rules === true ? (["rules"] as const) : []),
-        "company",
-        "host",
-        ...(input.recommendations ? (["recommendations"] as const) : []),
-      ],
-    },
+    kinSettingsGroup("company", [
+      "team",
+      "agents",
+      "check-ins",
+      ...(input.rules === true ? (["rules"] as const) : []),
+      "memory",
+      ...(input.recommendations ? (["recommendations"] as const) : []),
+      "company",
+      "sections",
+      "deals",
+      "connections",
+      "watches",
+      "host",
+    ]),
     ...(input.computer
-      ? [{ id: "computer" as const, title: KIN_SETTINGS_GROUP_TITLES.computer, pages: [] }]
+      ? [
+          {
+            id: "computer" as const,
+            title: KIN_SETTINGS_GROUP_TITLES.computer,
+            pages: [],
+            hubs: [],
+          },
+        ]
       : []),
   ];
 }
@@ -305,11 +383,16 @@ export const KIN_TEAM_ROOM_TEAMMATES = {
     `Teammates aren't in the Team room. They talk with you and your agents in the company chat, where ${agent} answers.`,
 } as const;
 
-/** A Settings address this person may open; anything else lands on their profile. */
+/** A Settings address this person may open, a page or a hub; anything else lands on their profile. */
 export function kinSettingsPageOf(
   raw: string | undefined,
   groups: ReadonlyArray<KinSettingsGroup>,
 ): KinSettingsPage {
+  // A hub's own address (`workspace`, `activity`) opens its first tab this person may open.
+  if (isKinSettingsHub(raw) && !KIN_SETTINGS_PAGES.some((one) => one === raw)) {
+    const first = groups.flatMap((group) => group.hubs).find((hub) => hub.id === raw)?.pages[0];
+    return first ?? "profile";
+  }
   const page = KIN_SETTINGS_PAGES.find((one) => one === raw);
   return page !== undefined && groups.some((group) => group.pages.includes(page))
     ? page

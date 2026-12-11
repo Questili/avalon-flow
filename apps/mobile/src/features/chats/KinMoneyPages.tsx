@@ -1,16 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
-import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
 import { kinDatesAgenda } from "@t3tools/client-runtime/kin/kinDates";
-import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_MONEY, kinMoneyView, type KinMoneyFigure } from "@t3tools/client-runtime/kin/kinMoney";
-import { kinCashView } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import {
   KIN_MONEY_HOME,
   kinBankDetail,
   kinFigureEntries,
-  kinRatesLine,
 } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import type { KinAttentionOpen } from "@t3tools/client-runtime/kin/kinAttention";
 import {
@@ -22,12 +18,10 @@ import {
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { KinAttentionSection } from "./KinAttention";
-import { KinBankSendersSection } from "./KinBankSenders";
 import { KinGoals } from "./KinGoals";
 import { KinReceiptsSection } from "./KinInvoice";
 import { KinBudgetsSection, KinOutlookSection, KinQuotesSection } from "./KinMoneyAnswers";
@@ -40,19 +34,11 @@ import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
 import { KinFoldSection, KinWorkFrame } from "./components/KinWorkPieces";
 import { KinChart } from "./widgets/KinChart";
-import { kinOwnerLevelAtom } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
-import {
-  kinListsOf,
-  useKinAskAgent,
-  useKinCompanyProfile,
-  useKinLists,
-  useKinMoneySummary,
-  useKinRates,
-} from "./state/useKinMoney";
+import { kinListsOf, useKinLists, useKinMoneySummary, useKinRates } from "./state/useKinMoney";
 import { useKinCash } from "./state/useKinMoneyAnswers";
 import { useKinSectionOn } from "./state/useKinShell";
-import { useKinWorkDirectory, useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
+import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 
 /** A page Money's home opens: In the bank, the month, the next 30 days, To look at, set-up. */
 export function KinMoneyPageScreen({ route }: StaticScreenProps<KinMoneyPageParams>) {
@@ -342,28 +328,20 @@ function LookPage(props: KinWorkTarget) {
 }
 
 /**
- * More: the places people go from Money (quotes, expenses, dates, goals, the year and the charts),
- * then what is set once: bank alerts, statements and exchange rates.
+ * Reports: the places people go from Money (quotes, budgets, expenses, subscriptions, dates,
+ * receipts, goals, the year and the charts). What is set once (bank alerts, statements, exchange
+ * rates) is in the set-up menu on Money's bar.
  */
 function SetupPage(props: KinWorkTarget) {
   const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
-  const agent = useKinAskAgent(props, "money");
-  // Statements and bank alerts are the owner level's: decided before the first draw, so a
-  // teammate never sees them flash in, nor a Set-up heading with nothing under it.
-  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
-  const cash = useKinCash(props, ownerLevel).state;
   const rates = useKinRates(props);
-  const ratesAllowed = useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId));
-  const profile = useKinCompanyProfile(props, ratesAllowed).state;
-  const { zone } = useKinWorkZone(props);
   const datesAllowed = useAtomValue(kinClient.workDates.permissionAtom(props.environmentId));
   const invoicesOn = useKinSectionOn(props.environmentId, "invoices");
   const lists = useKinLists(props, { enabled: true, money: true });
   const directory = useKinWorkDirectory(props, true);
   const openList = useKinOpenList(props);
   const open = useOpenEntry(props);
-  const cashView = cash._tag === "ready" ? kinCashView(cash.value, null, now) : null;
   return (
     <SummaryPage target={props} title={() => KIN_MONEY_HOME.setupTitle}>
       {(summary) => {
@@ -455,45 +433,6 @@ function SetupPage(props: KinWorkTarget) {
                 })}
               </KinFoldSection>
             </View>
-            {ownerLevel || ratesAllowed ? (
-              <Text
-                textRole="title"
-                accessibilityRole="header"
-                className="px-2 pt-2 font-t3-bold text-foreground"
-              >
-                {KIN_MONEY_HOME.setupGroup}
-              </Text>
-            ) : null}
-            <KinBankSendersSection {...props} />
-            {!ownerLevel || cash._tag === "refused" ? null : (
-              <ListSection title={KIN_MONEY_HOME.statements}>
-                {agent === null ? (
-                  <Plain>{cashView?.bank ?? KIN_MONEY.noBank}</Plain>
-                ) : (
-                  <ListActionRow
-                    label={KIN_BANK.upload}
-                    {...(cashView?.bank == null ? {} : { description: cashView.bank })}
-                    onPress={() => agent.ask(KIN_BANK.uploadMessage)}
-                  />
-                )}
-              </ListSection>
-            )}
-            {!ratesAllowed ? null : (
-              <KinFoldSection
-                title={KIN_CURRENCY.rates}
-                summary={
-                  profile._tag === "ready"
-                    ? kinRatesLine(profile.value, now, zone)
-                    : KIN_MONEY_HOME.loading
-                }
-                onOpen={() =>
-                  navigation.navigate("KinRates", {
-                    environmentId: String(props.environmentId),
-                    orgId: String(props.orgId),
-                  })
-                }
-              />
-            )}
           </>
         );
       }}

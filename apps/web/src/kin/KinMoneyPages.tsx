@@ -1,9 +1,6 @@
 import { useMessages } from "gt-react";
-import { useAtomValue } from "@effect/atom-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
-import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
 import {
   KIN_MONEY,
@@ -11,33 +8,27 @@ import {
   type KinListOpen,
   type KinMoneyFigure,
 } from "@t3tools/client-runtime/kin/kinMoney";
-import { kinCashView } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import {
   KIN_MONEY_HOME,
   kinBankDetail,
   kinFigureEntries,
-  kinRatesLine,
   type KinBankRowView,
 } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import type { KinMoneySummary, KinRecordKey } from "@t3tools/contracts";
-import { useRouter } from "@tanstack/react-router";
 import { UploadIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
 import { KinAttentionSection } from "./KinAttention";
 import { KinChart } from "./KinChart";
-import { kinClient } from "./kinClient";
 import { KinGoals } from "./KinGoals";
 import { KinBudgetsSection, KinOutlookSection, KinQuotesSection } from "./KinMoneyAnswers";
-import { KinRatesDialog } from "./KinMoneyEstimate";
 import { KinHeroFigure, KinMoneyGroup, KinMoneyRow } from "./KinMoneyHome";
 import { KinMoneySuggested } from "./KinMoneySuggested";
 import type { KinMoneyWhere } from "./kinPlaces";
-import { openKinSettings } from "./kinSettingsAddress";
 import { KinReceiptsSection } from "./KinReceipts";
 import { KinSubscriptionsSection } from "./KinSubscriptions";
 import { KinWorkNotice, KinWorkSection, KinWorkStaleLine } from "./KinWorkParts";
@@ -46,7 +37,6 @@ import { useNowMinuteMs } from "./useKinClock";
 import {
   kinListsOf,
   useKinAskAgent,
-  useKinCompanyProfile,
   useKinMoneySummary,
   useKinRates,
   type KinListsHandle,
@@ -116,7 +106,7 @@ function Frame(props: {
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-6">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pt-4">
         {props.stale === true ? (
           <KinWorkStaleLine
             environmentId={props.target.environmentId}
@@ -379,140 +369,89 @@ function LookPage(props: PageProps) {
 }
 
 /**
- * More: the places people go from Money (quotes, expenses, dates, goals, the year and the charts),
- * then what is set once: bank alerts, statements and exchange rates.
+ * Reports: the places people go from Money (quotes, budgets, expenses, subscriptions, dates,
+ * receipts, goals, the year and the charts). What is set once (bank alerts, statements, exchange
+ * rates) sits behind the gear beside Money's title.
  */
 function MorePage(props: PageProps) {
-  const router = useRouter();
-  const now = new Date(useNowMinuteMs());
   const seq = props.stale ? null : props.live.seq;
   const rates = useKinRates(props);
   const goals = useKinGoals(props, { enabled: true, money: true });
-  const agent = useKinAskAgent(props, "money");
-  const cash = useKinCash(props, true).state;
   const invoicesOn = useKinSectionOn(props.environmentId, "invoices");
-  const ratesAllowed = useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId));
-  const alertsAllowed = useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId));
-  const profile = useKinCompanyProfile(props, ratesAllowed).state;
-  const [ratesOpen, setRatesOpen] = useState(false);
-  const cashView = cash._tag === "ready" ? kinCashView(cash.value, null, now) : null;
   return (
     <SummaryPage page={props}>
       {(summary) => {
         const view = kinMoneyView(summary, kinListsOf(props.lists));
         const { expenses } = view;
         return (
-          <>
-            <div className="flex flex-col gap-1">
-              {!invoicesOn ? null : (
-                <KinQuotesSection
-                  {...props}
-                  lists={kinListsOf(props.lists)}
-                  seq={seq}
-                  rates={rates}
-                  onOpenKey={props.onOpenKey}
-                  onOpenList={props.onOpenList}
-                />
-              )}
-              <KinBudgetsSection {...props} seq={seq} rates={rates} lists={props.lists} />
-              {expenses === null ? null : (
-                <KinWorkSection
-                  title={expenses.label}
-                  fold={{
-                    summary: expenses.summary,
-                    onOpen: () => props.onOpenList(expenses.open),
-                  }}
-                >
-                  {null}
-                </KinWorkSection>
-              )}
-              <KinSubscriptionsSection
+          <div className="flex flex-col gap-1">
+            {!invoicesOn ? null : (
+              <KinQuotesSection
                 {...props}
                 lists={kinListsOf(props.lists)}
                 seq={seq}
                 rates={rates}
-                onOpen={props.onSubscriptions}
-              />
-              {summary.upcomingTotal === 0 ? null : (
-                <KinWorkSection
-                  title={KIN_MONEY.upcoming}
-                  fold={{
-                    summary: KIN_MONEY.upcomingCount(summary.upcomingTotal),
-                    onOpen: props.onDates,
-                  }}
-                >
-                  {null}
-                </KinWorkSection>
-              )}
-              <KinReceiptsSection
-                {...props}
-                onOpenDoc={props.onOpenDoc}
                 onOpenKey={props.onOpenKey}
+                onOpenList={props.onOpenList}
               />
-              <KinGoals {...props} goals={goals} />
-              <KinWorkSection title={view.yearLabel} fold={{ summary: null }}>
-                <div className="grid grid-cols-2 gap-x-6 gap-y-2">
-                  <Figure figure={view.yearReceived} onOpen={props.onOpenList} />
-                  <Figure figure={view.yearSpent} onOpen={props.onOpenList} />
-                  {view.yearTdsDeducted === null ? null : (
-                    <Figure figure={view.yearTdsDeducted} onOpen={props.onOpenList} />
-                  )}
-                </div>
-                {view.charts.map((chart) => (
-                  <section
-                    key={chart.unit.kind === "money" ? chart.unit.currency : ""}
-                    className="px-2"
-                  >
-                    <KinChart view={kinChartView(chart)} />
-                  </section>
-                ))}
-                {view.charts.length === 0 ? null : (
-                  <MonthsTable view={view} onOpen={props.onOpenList} />
-                )}
+            )}
+            <KinBudgetsSection {...props} seq={seq} rates={rates} lists={props.lists} />
+            {expenses === null ? null : (
+              <KinWorkSection
+                title={expenses.label}
+                fold={{
+                  summary: expenses.summary,
+                  onOpen: () => props.onOpenList(expenses.open),
+                }}
+              >
+                {null}
               </KinWorkSection>
-            </div>
-            <h2 className="px-1 pt-2 text-sm font-semibold text-foreground">
-              {KIN_MONEY_HOME.setupGroup}
-            </h2>
-            {!alertsAllowed ? null : (
-              <KinMoneyGroup>
-                <KinMoneyRow
-                  label={KIN_BANK_SENDERS.title}
-                  line={KIN_BANK_SENDERS.description}
-                  onOpen={() =>
-                    openKinSettings(router.history, "connections", undefined, "kin-bank-senders")
-                  }
-                />
-              </KinMoneyGroup>
             )}
-            {cash._tag === "refused" || cash._tag === "gone" ? null : (
-              <KinMoneyGroup title={KIN_MONEY_HOME.statements}>
-                {agent === null ? (
-                  <KinMoneyRow label={cashView?.bank ?? KIN_MONEY.noBank} />
-                ) : (
-                  <KinMoneyRow
-                    label={KIN_BANK.upload}
-                    line={cashView?.bank ?? null}
-                    onOpen={() => agent.ask(KIN_BANK.uploadMessage)}
-                  />
+            <KinSubscriptionsSection
+              {...props}
+              lists={kinListsOf(props.lists)}
+              seq={seq}
+              rates={rates}
+              onOpen={props.onSubscriptions}
+            />
+            {summary.upcomingTotal === 0 ? null : (
+              <KinWorkSection
+                title={KIN_MONEY.upcoming}
+                fold={{
+                  summary: KIN_MONEY.upcomingCount(summary.upcomingTotal),
+                  onOpen: props.onDates,
+                }}
+              >
+                {null}
+              </KinWorkSection>
+            )}
+            <KinReceiptsSection
+              {...props}
+              onOpenDoc={props.onOpenDoc}
+              onOpenKey={props.onOpenKey}
+            />
+            <KinGoals {...props} goals={goals} />
+            <KinWorkSection title={view.yearLabel} fold={{ summary: null }}>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+                <Figure figure={view.yearReceived} onOpen={props.onOpenList} />
+                <Figure figure={view.yearSpent} onOpen={props.onOpenList} />
+                {view.yearTdsDeducted === null ? null : (
+                  <Figure figure={view.yearTdsDeducted} onOpen={props.onOpenList} />
                 )}
-              </KinMoneyGroup>
-            )}
-            {!ratesAllowed ? null : (
-              <KinMoneyGroup>
-                <KinMoneyRow
-                  label={KIN_CURRENCY.rates}
-                  line={
-                    profile._tag === "ready"
-                      ? kinRatesLine(profile.value, now, props.directory.names.zone)
-                      : KIN_MONEY_HOME.loading
-                  }
-                  onOpen={() => setRatesOpen(true)}
-                />
-              </KinMoneyGroup>
-            )}
-            {ratesOpen ? <KinRatesDialog {...props} onClose={() => setRatesOpen(false)} /> : null}
-          </>
+              </div>
+              {view.charts.map((chart) => (
+                <section
+                  key={chart.unit.kind === "money" ? chart.unit.currency : ""}
+                  className="px-2"
+                >
+                  <KinChart view={kinChartView(chart)} />
+                </section>
+              ))}
+              {view.charts.length === 0 ? null : (
+                <MonthsTable view={view} onOpen={props.onOpenList} />
+              )}
+            </KinWorkSection>
+          </div>
         );
       }}
     </SummaryPage>

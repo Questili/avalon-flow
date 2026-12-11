@@ -104,10 +104,19 @@ export const KIN_MONEY = {
 };
 
 /**
- * Money's home, top to bottom: the bank's own figure, its newest lines, what is owed either way,
- * partners, one row each for the month, the next 30 days and what to look at, then set-up.
+ * Money's home, top to bottom: its ledgers, the bank's own figure, the first things to look at, the
+ * bank's newest lines, what is owed either way, partners, then one card for the month, the next 30
+ * days and Reports.
  */
-export const KIN_MONEY_BLOCKS = ["bank", "recent", "owed", "partners", "folds", "setup"] as const;
+export const KIN_MONEY_BLOCKS = [
+  "ledgers",
+  "bank",
+  "look",
+  "recent",
+  "owed",
+  "partners",
+  "folds",
+] as const;
 export type KinMoneyBlock = (typeof KIN_MONEY_BLOCKS)[number];
 
 /** The lists the host's summary is built from. Everything else about a list is its definition. */

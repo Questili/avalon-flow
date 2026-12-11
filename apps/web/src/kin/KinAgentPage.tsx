@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_AGENT_CHANGES,
@@ -40,12 +40,13 @@ import {
 import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { BrainIcon, ScrollTextIcon } from "lucide-react";
+import { BrainIcon, ChevronRightIcon, ScrollTextIcon } from "lucide-react";
 import { useState } from "react";
 
 import { KinMarkdown } from "./KinMarkdown";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/ui/collapsible";
 import {
   Sheet,
   SheetDescription,
@@ -147,7 +148,7 @@ function KinAgentSheet(props: { readonly target: KinAgentPageTarget }) {
             </div>
           </div>
         </SheetHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
           {can.card === "full" ? (
             <KinAgentDetails
               environmentId={environmentId}
@@ -250,6 +251,7 @@ function AgentPageBody(props: {
   readonly onChanged: () => void;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { environmentId, orgId, page } = props;
   // The owner level alone, as Settings lists Memory.
   const canOpenMemory = useAtomValue(kinClient.memorySetVisibility.permissionAtom(environmentId));
@@ -339,8 +341,8 @@ function AgentPageBody(props: {
           <p className="text-xs text-muted-foreground">Teammates see: {lead.intro}</p>
         )}
       </KinAgentSection>
-      <div className="flex flex-wrap gap-1">
-        {canOpenMemory ? (
+      {canOpenMemory ? (
+        <div className="flex flex-wrap gap-1">
           <Button
             size="xs"
             variant="ghost"
@@ -349,12 +351,8 @@ function AgentPageBody(props: {
             <BrainIcon />
             {KIN_SETTINGS_PAGE_TITLES.memory}
           </Button>
-        ) : null}
-        <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("watches")}>
-          <ScrollTextIcon />
-          {KIN_SETTINGS_PAGE_TITLES.watches}
-        </Button>
-      </div>
+        </div>
+      ) : null}
       <AgentModels {...props} retired={retired} />
       <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
       <AgentCheckIns
@@ -366,90 +364,118 @@ function AgentPageBody(props: {
       {canShare ? (
         <KinAgentReach lead={lead} environmentId={environmentId} section={KinAgentSection} />
       ) : null}
-      <KinAgentSection
-        title={KIN_AGENT_PAGE.teamAgent}
-        action={
-          <Button
-            size="xs"
-            variant="ghost"
-            render={<Link to="/kin/$environmentId/$orgId/team" params={{ environmentId, orgId }} />}
-            onClick={props.onClose}
-          >
-            Team
-          </Button>
-        }
-      >
-        <p className="text-sm text-foreground">
-          {page.teamAgent ? KIN_AGENT_PAGE.teamAgentDetail : KIN_AGENT_PAGE.notTeamAgent}
-        </p>
-      </KinAgentSection>
-      <KinAgentSection
-        title={KIN_AGENT_PAGE.reach}
-        action={
-          isChatOnlySession() ? null : (
-            <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("connections")}>
-              Connections
+      <Collapsible>
+        <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md py-1 text-start text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <ChevronRightIcon
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
+          />
+          {gt`Details & activity`}
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-4 pt-3">
+            <Button
+              size="xs"
+              variant="ghost"
+              className="self-start"
+              onClick={() => props.onOpenSettings("watches")}
+            >
+              <ScrollTextIcon />
+              {KIN_SETTINGS_PAGE_TITLES.watches}
             </Button>
-          )
-        }
-      >
-        {page.connections.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{KIN_AGENT_PAGE.reachNone}</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {page.connections.map((connection, index) => (
-              // Labels can repeat and carry no id here; the host's order is stable.
-              // oxlint-disable-next-line react/no-array-index-key
-              <li key={index} className="text-sm text-foreground">
-                {connection.label}
-                {connection.account === null || connection.account === connection.label
-                  ? ""
-                  : ` · ${connection.account}`}
-                {connection.paused ? " · paused" : ""}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.reachDetail}</p>
-      </KinAgentSection>
-      <KinAgentSection title={KIN_AGENT_PAGE.playbooks}>
-        {page.playbooks.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{KIN_AGENT_PAGE.playbooksNone}</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {page.playbooks.map((playbook) => (
-              <li key={playbook.key}>
-                <Link
-                  to={KIN_PLACE_PATH.files}
-                  params={{ environmentId, orgId }}
-                  search={{ doc: playbook.key }}
+            <KinAgentSection
+              title={KIN_AGENT_PAGE.teamAgent}
+              action={
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  render={
+                    <Link to="/kin/$environmentId/$orgId/team" params={{ environmentId, orgId }} />
+                  }
                   onClick={props.onClose}
-                  className="text-sm text-foreground underline-offset-4 hover:underline"
                 >
-                  {playbook.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.playbooksDetail}</p>
-      </KinAgentSection>
-      <AgentInHand
-        lead={lead}
-        environmentId={environmentId}
-        orgId={orgId}
-        onClose={props.onClose}
-      />
-      {page.changed === undefined ? null : (
-        <AgentChanged
-          environmentId={environmentId}
-          orgId={orgId}
-          agentId={lead.agentId}
-          changed={page.changed}
-          onClose={props.onClose}
-          onChanged={props.onChanged}
-        />
-      )}
+                  Team
+                </Button>
+              }
+            >
+              <p className="text-sm text-foreground">
+                {page.teamAgent ? KIN_AGENT_PAGE.teamAgentDetail : KIN_AGENT_PAGE.notTeamAgent}
+              </p>
+            </KinAgentSection>
+            <KinAgentSection
+              title={KIN_AGENT_PAGE.reach}
+              action={
+                isChatOnlySession() ? null : (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => props.onOpenSettings("connections")}
+                  >
+                    Connections
+                  </Button>
+                )
+              }
+            >
+              {page.connections.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{KIN_AGENT_PAGE.reachNone}</p>
+              ) : (
+                <ul className="flex flex-col gap-1">
+                  {page.connections.map((connection, index) => (
+                    // Labels can repeat and carry no id here; the host's order is stable.
+                    // oxlint-disable-next-line react/no-array-index-key
+                    <li key={index} className="text-sm text-foreground">
+                      {connection.label}
+                      {connection.account === null || connection.account === connection.label
+                        ? ""
+                        : ` · ${connection.account}`}
+                      {connection.paused ? " · paused" : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.reachDetail}</p>
+            </KinAgentSection>
+            <KinAgentSection title={KIN_AGENT_PAGE.playbooks}>
+              {page.playbooks.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{KIN_AGENT_PAGE.playbooksNone}</p>
+              ) : (
+                <ul className="flex flex-col gap-1">
+                  {page.playbooks.map((playbook) => (
+                    <li key={playbook.key}>
+                      <Link
+                        to={KIN_PLACE_PATH.files}
+                        params={{ environmentId, orgId }}
+                        search={{ doc: playbook.key }}
+                        onClick={props.onClose}
+                        className="text-sm text-foreground underline-offset-4 hover:underline"
+                      >
+                        {playbook.title}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.playbooksDetail}</p>
+            </KinAgentSection>
+            <AgentInHand
+              lead={lead}
+              environmentId={environmentId}
+              orgId={orgId}
+              onClose={props.onClose}
+            />
+            {page.changed === undefined ? null : (
+              <AgentChanged
+                environmentId={environmentId}
+                orgId={orgId}
+                agentId={lead.agentId}
+                changed={page.changed}
+                onClose={props.onClose}
+                onChanged={props.onChanged}
+              />
+            )}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
       {canPause ? (
         <KinAgentSection title={lead.paused === undefined ? KIN_AGENT_PAGE.pause : "Paused"}>
           <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.pauseDetail}</p>

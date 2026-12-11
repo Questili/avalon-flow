@@ -90,7 +90,7 @@
   "apps/mobile/src/features/chats/KinWorkHandBackScreen.tsx": 1,
   "apps/mobile/src/features/chats/KinWorkItemScreen.tsx": 9,
   "apps/mobile/src/features/chats/KinWorkLists.tsx": 9,
-  "apps/mobile/src/features/chats/KinWorkMoney.tsx": 8,
+  "apps/mobile/src/features/chats/KinWorkMoney.tsx": 3,
   "apps/mobile/src/features/chats/KinWorkNewScreen.tsx": 3,
   "apps/mobile/src/features/chats/KinWorkScreen.tsx": 4,
   "apps/mobile/src/features/chats/KinWorkShareRow.tsx": 1,

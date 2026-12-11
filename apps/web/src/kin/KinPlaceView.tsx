@@ -56,7 +56,7 @@ import {
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import { ArrowLeftIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ArrowLeftIcon, DownloadIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -747,34 +747,40 @@ export function KinPlaceView({
               {KIN_WORK_NEW}
             </Button>
           ) : place === "clients" && addClient !== null && addProject !== null ? (
-            <Menu>
-              <MenuTrigger render={<Button size="sm" />}>
-                <PlusIcon />
-                {KIN_WORK_HOME.add}
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={() => addClient(ownerLevel ? "client" : "prospect")}>
-                  {addLabel}
-                </MenuItem>
-                {ownerLevel && prospects ? (
-                  <MenuItem onClick={() => addClient("prospect")}>
-                    {KIN_WORK_FORM_COPY.party.prospectTitle}
+            <>
+              {ownerLevel && tab === "clients" ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={KIN_MARKETING.exportThisList}
+                  disabled={exporter.state === "busy"}
+                  onClick={() => void exportClients()}
+                >
+                  <DownloadIcon />
+                  <span className="max-sm:hidden">{KIN_MARKETING.exportThisList}</span>
+                </Button>
+              ) : null}
+              <Menu>
+                <MenuTrigger render={<Button size="sm" />}>
+                  <PlusIcon />
+                  {KIN_WORK_HOME.add}
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem onClick={() => addClient(ownerLevel ? "client" : "prospect")}>
+                    {addLabel}
                   </MenuItem>
-                ) : null}
-                <MenuItem onClick={addProject}>{KIN_PROJECTS.add}</MenuItem>
-                {ownerLevel ? (
-                  <MenuItem onClick={() => onDialog("import")}>{KIN_IMPORT.entry}</MenuItem>
-                ) : null}
-                {ownerLevel && tab === "clients" ? (
-                  <MenuItem
-                    disabled={exporter.state === "busy"}
-                    onClick={() => void exportClients()}
-                  >
-                    {KIN_MARKETING.exportThisList}
-                  </MenuItem>
-                ) : null}
-              </MenuPopup>
-            </Menu>
+                  {ownerLevel && prospects ? (
+                    <MenuItem onClick={() => addClient("prospect")}>
+                      {KIN_WORK_FORM_COPY.party.prospectTitle}
+                    </MenuItem>
+                  ) : null}
+                  <MenuItem onClick={addProject}>{KIN_PROJECTS.add}</MenuItem>
+                  {ownerLevel ? (
+                    <MenuItem onClick={() => onDialog("import")}>{KIN_IMPORT.entry}</MenuItem>
+                  ) : null}
+                </MenuPopup>
+              </Menu>
+            </>
           ) : place === "clients" && (addClient ?? addProject) !== null ? (
             <Button
               size="sm"

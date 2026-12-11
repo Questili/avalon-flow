@@ -149,10 +149,24 @@ export function KinSubscriptionsSection(
     readonly onOpen: () => void;
   },
 ) {
+  const agent = useKinAskAgent(props);
   const def = kinSubscriptionsList(props.lists);
-  // Absent until there is a list: Money's Add asks an agent to start one.
-  if (def === null) return null;
-  return <KinSubscriptionsLine {...props} def={def} />;
+  if (def !== null) return <KinSubscriptionsLine {...props} def={def} />;
+  // Before there is a list, only the way to ask an agent to start one.
+  if (agent === null) return null;
+  return (
+    <KinWorkSection
+      title={KIN_SUBSCRIPTIONS.title}
+      action={
+        <Button size="xs" variant="ghost" onClick={() => agent.ask(KIN_SUBSCRIPTIONS.addMessage)}>
+          <PlusIcon />
+          {KIN_SUBSCRIPTIONS.add}
+        </Button>
+      }
+    >
+      {null}
+    </KinWorkSection>
+  );
 }
 
 function KinSubscriptionsLine(

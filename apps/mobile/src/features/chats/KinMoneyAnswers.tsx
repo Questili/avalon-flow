@@ -4,7 +4,7 @@ import type { KinRates } from "@t3tools/client-runtime/kin/kinCurrency";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_INVOICES, kinConfirmTotal } from "@t3tools/client-runtime/kin/kinInvoices";
 import { KIN_LIST_DEFAULT_FILTER, kinCategoryLabel } from "@t3tools/client-runtime/kin/kinLists";
-import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
+import { KIN_MONEY, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
@@ -69,6 +69,7 @@ import { kinClient } from "./state/kinClient";
 import {
   kinListsOf,
   useKinListEntries,
+  useKinAskAgent,
   useKinLists,
   useKinMoneyActions,
   useKinRates,
@@ -414,11 +415,23 @@ const OPEN_QUOTES = { ...KIN_LIST_DEFAULT_FILTER, show: "notClosed" as const, ke
 export function KinQuotesSection(
   props: Section & { readonly lists: ReadonlyArray<KinListDefinition> },
 ) {
-  if (!props.lists.some((one) => one.list === KIN_QUOTES_LIST)) return null;
-  return <QuotesPeek {...props} />;
+  const agent = useKinAskAgent(props, "money");
+  const add =
+    agent === null ? null : (
+      <ListActionRow
+        icon="plus"
+        label={KIN_MONEY.newQuote}
+        onPress={() => agent.ask(KIN_QUOTES.askMessage)}
+      />
+    );
+  if (props.lists.some((one) => one.list === KIN_QUOTES_LIST))
+    return <QuotesPeek {...props} add={add} />;
+  // Before the first quote, only the way to ask for one.
+  if (add === null) return null;
+  return <ListSection title={KIN_QUOTES.title}>{add}</ListSection>;
 }
 
-function QuotesPeek(props: Section) {
+function QuotesPeek(props: Section & { readonly add: React.ReactNode }) {
   const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
   const open = useOpenEntry(props);
@@ -463,6 +476,7 @@ function QuotesPeek(props: Section) {
           })
         }
       />
+      {props.add}
     </KinFoldSection>
   );
 }
@@ -545,8 +559,9 @@ export function KinBudgetsSection(
   if (state._tag === "refused" || state._tag === "gone") return null;
   if (kinWorkReadUnreachable(state, link)) return null;
   const views = state._tag === "ready" ? kinBudgetsView(state.value, expenses, props.rates) : [];
-  // Absent with none set: Money's Add sets the first one.
-  if (state._tag === "ready" && views.length === 0) return null;
+  // With none set, only for whoever can set the first one.
+  if (state._tag === "ready" && views.length === 0 && !(canChange && expenses !== null))
+    return null;
   const edit = (budget: KinMoneyBudget | null) =>
     navigation.navigate("KinBudget", {
       environmentId: String(props.environmentId),

@@ -85,8 +85,21 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
         onClose={() => setEditing(null)}
       />
     );
-  // Absent with none: Money's Add makes the first one.
-  if (list.length === 0) return null;
+  // With none yet, only the way to set the first one.
+  if (list.length === 0)
+    return (
+      <KinWorkSection
+        title={KIN_GOALS.title}
+        action={
+          <Button size="xs" variant="ghost" onClick={() => setEditing("new")}>
+            <PlusIcon />
+            {KIN_GOALS.add}
+          </Button>
+        }
+      >
+        {null}
+      </KinWorkSection>
+    );
   return (
     <KinWorkSection
       title={KIN_GOALS.title}

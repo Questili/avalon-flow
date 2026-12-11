@@ -11,6 +11,7 @@ import {
   type KinRecordKey,
   type KinSignedMoney,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 import { kinCount } from "./kinCount.ts";
 import { KIN_CURRENCY } from "./kinCurrency.ts";
@@ -20,7 +21,8 @@ import {
   kinTotalsLines,
   kinTotalsText,
 } from "./kinLists.ts";
-import { KIN_MONEY, kinMoneyView, type KinListOpen } from "./kinMoney.ts";
+import type { KinAttentionRow } from "./kinAttention.ts";
+import { KIN_MONEY, kinMoneyView, type KinListOpen, type KinMoneyView } from "./kinMoney.ts";
 import { kinWorkDueLabel } from "./kinWork.ts";
 
 /**
@@ -54,16 +56,11 @@ export const KIN_MONEY_HOME = {
   holds: (name: string) => `${name} holds`,
   nextDays: "Next 30 days",
   toLook: "To look at",
-  suggested: (count: number) =>
-    `${kinCount(count, "suggested entry", "suggested entries")} to keep`,
-  facts: (count: number) => `${kinCount(count, "thing")} to look at`,
   nothingIn: "Nothing due in",
   nothingOut: "nothing due out",
   inOut: (received: string, spent: string) => `${received} in · ${spent} out`,
-  setup: "Statements, bank alerts, rates and more",
-  setupTitle: "More",
-  setupGroup: "Set-up",
-  statements: "Statements",
+  setup: "The year, charts, budgets, subscriptions and more",
+  setupTitle: "Reports",
   rates: {
     updated: (day: string) => `ECB reference rates, updated ${day}`,
     own: (currencies: ReadonlyArray<string>) => `your own for ${currencies.join(", ")}`,
@@ -119,8 +116,8 @@ export const KIN_MONEY_HOME = {
   },
   /** The computer's wider home: the month and the next 30 days under one heading. */
   monthAndNext: "This month and next",
-  /** The computer's name for the set-up row; its line is `setup`. */
-  moreTitle: "More in Money",
+  /** The name of the row that opens Reports; its line is `setup`. */
+  moreTitle: "Reports",
   sendOne: "Send a statement",
 } as const;
 
@@ -810,15 +807,93 @@ export function kinNextDaysLine(outlook: KinOutlook): string {
   ].join(" · ");
 }
 
-/** "2 suggested entries to keep · 1 thing to look at"; null when there is nothing. */
-export function kinToLookLine(summary: KinMoneySummary, facts: number): string | null {
-  const suggested = Math.max(
-    (summary.suggestedLists ?? []).reduce((count, one) => count + one.count, 0),
-    (summary.suggested ?? []).length,
-  );
-  const parts = [
-    suggested === 0 ? null : KIN_MONEY_HOME.suggested(suggested),
-    facts === 0 ? null : KIN_MONEY_HOME.facts(facts),
-  ].filter((part) => part !== null);
-  return parts.length === 0 ? null : parts.join(" · ");
+/** Money's own words that are translated: the ledger tabs, the inline To look at, and set-up. */
+export const KIN_MONEY_HOME_COPY = {
+  ledgers: msg("Money's ledgers"),
+  seeAll: msg("See all"),
+  setup: msg("Money set-up"),
+} as const;
+
+export type KinMoneyTab = "overview" | "invoices" | "expenses" | "bills" | "reports";
+
+export const KIN_MONEY_TAB_LABELS: Readonly<Record<KinMoneyTab, string>> = {
+  overview: msg("Overview"),
+  invoices: msg("Invoices"),
+  expenses: msg("Expenses"),
+  bills: msg("Bills"),
+  reports: msg("Reports"),
+};
+
+/**
+ * Money's daily ledgers, one click from its home: each list only where this viewer has it (the
+ * host sends only the lists they may read), Invoices only while the company keeps invoices, and
+ * Bills as the expenses still to pay. Overview is the home itself; Reports opens its page.
+ */
+export function kinMoneyTabs(
+  lists: ReadonlyArray<KinListDefinition>,
+  invoicesOn: boolean,
+): ReadonlyArray<{ readonly id: KinMoneyTab; readonly open: KinListOpen | null }> {
+  const opens = (id: string, filter: Partial<KinListOpen["filter"]> = {}): KinListOpen | null => {
+    const def = lists.find((one) => one.list === id);
+    return def === undefined
+      ? null
+      : { list: def.list, filter: { ...KIN_LIST_DEFAULT_FILTER, ...filter } };
+  };
+  const invoices = invoicesOn ? opens("invoices") : null;
+  const expenses = opens("expenses");
+  const bills = opens("expenses", { kept: true, show: "open" });
+  return [
+    { id: "overview", open: null },
+    ...(invoices === null ? [] : [{ id: "invoices" as const, open: invoices }]),
+    ...(expenses === null ? [] : [{ id: "expenses" as const, open: expenses }]),
+    ...(bills === null ? [] : [{ id: "bills" as const, open: bills }]),
+    { id: "reports", open: null },
+  ];
+}
+
+export interface KinLookItem {
+  readonly id: string;
+  readonly title: string;
+  readonly line: string;
+  readonly urgent: boolean;
+  readonly amount: string | null;
+  /** The record it opens; null when it opens nothing by itself. */
+  readonly key: KinRecordKey | null;
+}
+
+/**
+ * The first few things To look at, for Money's home: the money facts first, then the entries agents
+ * suggested. `more` says the page holds more than these, so the home offers See all.
+ */
+export function kinLookItems(input: {
+  readonly facts: ReadonlyArray<KinAttentionRow>;
+  readonly summary: KinMoneySummary;
+  readonly suggested: KinMoneyView["suggested"];
+  readonly limit?: number;
+}): { readonly rows: ReadonlyArray<KinLookItem>; readonly more: boolean } {
+  const limit = input.limit ?? 3;
+  const facts = input.facts.map((row): KinLookItem => ({
+    id: row.id,
+    title: row.title,
+    line: row.about === null ? row.detail : `${row.detail.replace(/\.$/, "")} · ${row.about}`,
+    urgent: row.urgent,
+    amount: null,
+    key: row.open.type === "record" ? row.open.key : null,
+  }));
+  const suggested = input.suggested.map((row): KinLookItem => ({
+    id: row.key,
+    title: row.title,
+    line: row.line,
+    urgent: false,
+    amount: row.amount,
+    key: row.key,
+  }));
+  const total =
+    facts.length +
+    Math.max(
+      (input.summary.suggestedLists ?? []).reduce((count, one) => count + one.count, 0),
+      suggested.length,
+    );
+  const rows = [...facts, ...suggested].slice(0, limit);
+  return { rows, more: total > rows.length };
 }

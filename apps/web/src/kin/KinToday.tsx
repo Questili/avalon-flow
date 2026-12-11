@@ -43,7 +43,7 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
   const workState: KinReadState = !ready ? state : blocked ? { _tag: "failed" } : { _tag: "ready" };
   return (
     <div className={cn("min-h-full w-full self-start", SPACE_CANVAS)} style={SPACE_VARS}>
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 py-8">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-2.5 px-5 py-4">
         <KinNeedsYou
           environmentId={environmentId}
           orgId={orgId}

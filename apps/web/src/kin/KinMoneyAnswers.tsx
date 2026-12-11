@@ -4,7 +4,7 @@ import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import type { KinRates } from "@t3tools/client-runtime/kin/kinCurrency";
 import { KIN_LIST_DEFAULT_FILTER, kinCategoryLabel } from "@t3tools/client-runtime/kin/kinLists";
-import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
+import { KIN_MONEY, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import {
   KIN_BUDGETS,
   KIN_EMPTY_LINE,
@@ -67,7 +67,7 @@ import { kinClient } from "./kinClient";
 import { KinPlaceCombobox } from "./KinPlaceCombobox";
 import { KinWorkSection } from "./KinWorkParts";
 import { useNowMinuteMs } from "./useKinClock";
-import { kinListsOf, useKinListEntries, type KinListsHandle } from "./useKinMoney";
+import { kinListsOf, useKinAskAgent, useKinListEntries, type KinListsHandle } from "./useKinMoney";
 import {
   useKinBudgets,
   useKinBudgetSet,
@@ -519,9 +519,23 @@ export function KinQuotesSection(
     readonly onOpenList: (open: KinListOpen) => void;
   },
 ) {
+  const agent = useKinAskAgent(props, "money");
   const def = props.lists.find((one) => one.list === KIN_QUOTES_LIST) ?? null;
-  if (def === null) return null;
-  return <QuotesPeek {...props} />;
+  const add =
+    agent === null ? null : (
+      <Button size="xs" variant="ghost" onClick={() => agent.ask(KIN_QUOTES.askMessage)}>
+        <PlusIcon />
+        {KIN_MONEY.newQuote}
+      </Button>
+    );
+  if (def !== null) return <QuotesPeek {...props} add={add} />;
+  // Before the first quote, only the way to ask for one.
+  if (add === null) return null;
+  return (
+    <KinWorkSection title={KIN_QUOTES.title} action={add}>
+      {null}
+    </KinWorkSection>
+  );
 }
 
 // As Money counts them: no suggestion is an open quote until it is kept.
@@ -529,6 +543,7 @@ const OPEN_QUOTES = { ...KIN_LIST_DEFAULT_FILTER, show: "notClosed" as const, ke
 
 function QuotesPeek(
   props: Section & {
+    readonly add: React.ReactNode;
     readonly onOpenKey: (key: KinRecordKey) => void;
     readonly onOpenList: (open: KinListOpen) => void;
   },
@@ -543,15 +558,18 @@ function QuotesPeek(
         summary: state.loading && rows.length === 0 ? null : kinQuotesSummary(rows, state.total),
       }}
       action={
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() =>
-            props.onOpenList({ list: KIN_QUOTES_LIST, filter: KIN_LIST_DEFAULT_FILTER })
-          }
-        >
-          {KIN_QUOTES.seeAll}
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() =>
+              props.onOpenList({ list: KIN_QUOTES_LIST, filter: KIN_LIST_DEFAULT_FILTER })
+            }
+          >
+            {KIN_QUOTES.seeAll}
+          </Button>
+          {props.add}
+        </div>
       }
     >
       {state.loading && rows.length === 0 ? (
@@ -666,8 +684,9 @@ export function KinBudgetsSection(props: Section & { readonly lists: KinListsHan
   const expenses = kinListsOf(props.lists).find((one) => one.list === "expenses") ?? null;
   if (state._tag === "refused" || state._tag === "gone") return null;
   const views = state._tag === "ready" ? kinBudgetsView(state.value, expenses, props.rates) : [];
-  // Absent with none set: Money's Add sets the first one.
-  if (state._tag === "ready" && views.length === 0) return null;
+  // With none set, only for whoever can set the first one.
+  if (state._tag === "ready" && views.length === 0 && !(canChange && expenses !== null))
+    return null;
   return (
     <KinWorkSection
       title={KIN_BUDGETS.title}
