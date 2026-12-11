@@ -46,6 +46,7 @@ export const replayColumns = new Map([
     "kin_bill_senders",
     "address card_day created_at decided_at decided_by_person_id first_seen_at known_biller last_seen_at name org_id seen_count state widget_id",
   ],
+  ["kin_blob_refs", "bytes made_at org_id ref_key ref_kind scope_id sha256"],
   [
     "kin_budget",
     "day exhausted_notified_at lead_units org_id teammates_notified_at warned_at worker_units",
@@ -193,6 +194,7 @@ export const replayColumns = new Map([
     "kin_mail_rules",
     "activation agent_id cap_told chat_id connection_id content_sha256 created_at edited_by fired last_wake_at match_json month monthly_cap org_id paused_why rule_id said_by source_event state updated_at what",
   ],
+  ["kin_memory_chunks", "chunk_hash heading ordinal org_id path scope_id text"],
   ["kin_memory_heads", "branch head org_id"],
   [
     "kin_memory_labels",
@@ -200,6 +202,17 @@ export const replayColumns = new Map([
   ],
   ["kin_memory_reads", "item_id last_read_at org_id"],
   ["kin_memory_shared_writes", "bytes item_id org_id person_id wakeup_id written_at"],
+  ["kin_memory_slot_versions", "at by_kind org_id path previous_sha256 scope_id seq sha256"],
+  ["kin_memory_slots", "bytes org_id path scope_id sha256 updated_at"],
+  [
+    "kin_money_entries",
+    "counterparty_id created_at currency due_date entry_id issued_date kind number org_id paid_minor rev scope_id source_record_id status subtotal_minor tax_minor title total_minor updated_at void_reason voided_at",
+  ],
+  [
+    "kin_money_payments",
+    "amount_minor created_at currency entry_id method org_id paid_date payment_id reference reversed_by_payment_id reverses_payment_id source_payment_id",
+  ],
+  ["kin_money_sequences", "kind next_value org_id prefix"],
   ["kin_message_attachments", "attachment_id chat_id message_id org_id"],
   ["kin_message_names", "message_id names_json org_id"],
   ["kin_message_outside_media", "address fetch_url host kind load message_id org_id position"],

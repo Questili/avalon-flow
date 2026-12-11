@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { KinPersonId } from "./kinChat.ts";
+import { KinChatId, KinOrgId, KinPersonId } from "./kinChat.ts";
 import { KinRecordId } from "./kinWork.ts";
 
 /**
@@ -108,3 +108,23 @@ export const KinScopeSummary = Schema.Struct({
   refId: Schema.NullOr(Schema.String),
 });
 export type KinScopeSummary = typeof KinScopeSummary.Type;
+
+/**
+ * A person moves a chat to another scope, with their own tap: who reads what is said there, and
+ * so what an agent may read to answer in it. An entry moves by what it is (shared, labelled, its
+ * project or client), which Work's own screens change, so only a chat is moved this way.
+ */
+export const KinScopeTransferInput = Schema.Struct({
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  scopeId: KinScopeId,
+});
+export type KinScopeTransferInput = typeof KinScopeTransferInput.Type;
+
+export const KinScopeTransferResult = Schema.Struct({
+  previousScopeId: KinScopeId,
+  scopeId: KinScopeId,
+  /** Someone who could not read it before can now, or could as the people in the two change. */
+  widened: Schema.Boolean,
+});
+export type KinScopeTransferResult = typeof KinScopeTransferResult.Type;

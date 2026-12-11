@@ -4,7 +4,16 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
-import { validZone } from "../triggers/quietHold.ts";
+
+export const validZone = (zone: string | null | undefined): string | undefined => {
+  if (zone === null || zone === undefined) return undefined;
+  try {
+    DateTime.makeZonedUnsafe(0, { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
+};
 
 export type NotificationPriority = "low" | "normal" | "urgent" | "critical";
 
@@ -222,7 +231,7 @@ const resolveWallTimeInstants = (
   return [lo * MINUTE_MS];
 };
 
-const nextQuietEndMs = (
+export const nextQuietEndMs = (
   nowMs: number,
   recipientZone: string,
   quietHours: QuietHoursWindow,
@@ -345,6 +354,7 @@ export const coalesceNotificationBatch = <Payload>(
 
   const seenKeys = new Set(input.recentDeliveryKeys);
   const batchKeys = new Set<string>();
+  const batchItems = new Set<string>();
   const deliverableMap = new Map<
     string,
     {
@@ -406,23 +416,27 @@ export const coalesceNotificationBatch = <Payload>(
       invalid.push({ candidate, reason: decision.action });
       continue;
     }
-    if (decision.action === "held_paused") {
-      heldPaused.push({ candidate, deliveryKey: decision.deliveryKey });
-      continue;
-    }
-    if (decision.action === "rate_capped") {
-      rateCapped.push({ candidate, deliveryKey: decision.deliveryKey });
-      continue;
-    }
 
-    // Prevent delivering the same item twice within one coalesced batch (even if both are critical).
-    if (batchKeys.has(decision.deliveryKey)) {
+    // Prevent delivering, holding, or deferring the same (recipientId, itemKey) twice within one
+    // batch (e.g. critical delivering now and low holding for unpause or deferring overnight).
+    const batchItemKey = JSON.stringify([candidate.recipientId, candidate.itemKey]);
+    if (
+      decision.action === "rate_capped" ||
+      batchItems.has(batchItemKey) ||
+      batchKeys.has(decision.deliveryKey)
+    ) {
       rateCapped.push({ candidate, deliveryKey: decision.deliveryKey });
+      continue;
+    }
+    if (decision.action === "held_paused") {
+      batchItems.add(batchItemKey);
+      heldPaused.push({ candidate, deliveryKey: decision.deliveryKey });
       continue;
     }
 
     seenKeys.add(decision.deliveryKey);
     batchKeys.add(decision.deliveryKey);
+    batchItems.add(batchItemKey);
 
     if (decision.action === "deliver") {
       let bucket = deliverableMap.get(candidate.recipientId);

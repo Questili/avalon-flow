@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- These cases compare the tree and its restore copies with the service's index.
+// @effect-diagnostics nodeBuiltinImport:off -- These cases remove a stored blob under the service.
 import * as NodeFS from "node:fs";
 
 import { assert, it } from "@effect/vitest";
@@ -6,8 +6,8 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
-import { DAY, failure, itemOf, orgId, owner, rhea } from "./files.testkit.ts";
-import { database, fixture, tree } from "./model/fixture.testkit.ts";
+import { DAY, orgId, owner } from "./files.testkit.ts";
+import { database, fixture } from "./model/fixture.testkit.ts";
 
 const fresh = database();
 
@@ -18,51 +18,6 @@ const liveBrief = Effect.gen(function* () {
   assert.isTrue(yield* sample.files.syncDoc(orgId, "brief"));
   return sample;
 });
-
-it.effect("files an unindexed draft under Found on the computer when its folder is purged", () =>
-  Effect.gen(function* () {
-    const { files, onDisk, roleOf } = yield* fixture;
-    const company = yield* roleOf("company");
-    const plans = itemOf(yield* files.makeFolder(orgId, owner, company, "Plans"));
-    const text = "A draft saved on the host";
-    NodeFS.writeFileSync(onDisk("Company", "Plans", "Draft.txt"), text);
-    yield* files.trash(orgId, owner, [plans.id]);
-    const trash = yield* files.list(orgId, owner, { view: "trash" });
-    assert.deepStrictEqual(
-      trash.items.map((item) => item.id),
-      [plans.id],
-    );
-    assert.deepStrictEqual(yield* files.emptyTrash(orgId, owner, 1), { removed: 1 });
-    assert.strictEqual(
-      NodeFS.readFileSync(onDisk("Found on the computer", "Draft.txt"), "utf8"),
-      text,
-    );
-  }).pipe(Effect.provide(fresh)),
-);
-
-it.effect("refuses to file a new client in an unindexed directory with the same name", () =>
-  Effect.gen(function* () {
-    const { files, onDisk, roleOf, sql } = yield* fixture;
-    yield* roleOf("clients");
-    NodeFS.mkdirSync(onDisk("Clients", "Harbourline"));
-    NodeFS.writeFileSync(onDisk("Clients", "Harbourline", "Draft.txt"), "Existing draft");
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'client-fixture', 'Clients', 'C', 1)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, created_by_kind, origin_key, created_at, updated_at, state)
-      VALUES (${orgId}, 'harbourline', 'client-fixture', 'C-1', 'Harbourline', 'person',
-        ${rhea}, 'person', 'seed:harbourline', 1, 1, 'open')`;
-    const clash = yield* failure(files.folderFor(orgId, "client:harbourline"));
-    assert.strictEqual(clash.reason, "invalid_state");
-    const roles = yield* sql`SELECT file_id FROM kin_files
-      WHERE org_id = ${orgId} AND role = 'client:harbourline'`;
-    assert.isEmpty(roles);
-    assert.strictEqual(
-      NodeFS.readFileSync(onDisk("Clients", "Harbourline", "Draft.txt"), "utf8"),
-      "Existing draft",
-    );
-  }).pipe(Effect.provide(fresh)),
-);
 
 it.effect("keeps recent Trash after a sudden wall-clock jump", () =>
   Effect.gen(function* () {
@@ -87,59 +42,37 @@ it.effect("keeps recent Trash after a sudden wall-clock jump", () =>
   }).pipe(Effect.provide(fresh)),
 );
 
-// known gap: a person downloading a file after a partial host restore omitted its download copy.
-it.effect.fails(
-  "recovers or reports a missing download copy while the indexed tree file still exists",
-  () =>
-    Effect.gen(function* () {
-      const { files, onDisk, restart, roleOf, upload } = yield* fixture;
-      const company = yield* roleOf("company");
-      const item = yield* upload(owner, company, "Draft.txt", "Draft on disk");
-      const copy = yield* files.bytesFor(orgId, owner, item.id);
-      assert(copy?._tag === "bytes");
-      NodeFS.unlinkSync(copy.path);
-      assert.strictEqual(
-        NodeFS.readFileSync(onDisk("Company", "Draft.txt"), "utf8"),
-        "Draft on disk",
-      );
-      const restarted = yield* restart;
-      yield* restarted.sweep(orgId);
-      const download = yield* restarted.bytesFor(orgId, owner, item.id);
-      const report = yield* restarted.check(orgId, owner);
-      assert.isTrue(
-        (download?._tag === "bytes" && NodeFS.existsSync(download.path)) ||
-          report.problems.some(({ id }) => id === item.id),
-      );
-    }).pipe(Effect.provide(fresh)),
-);
-
-// A person files a doc in a different home and then opens Files: its file has moved there.
-it.effect("moves a mirrored Docs file when its Docs home changes", () =>
+// A host restored without part of its blob store: the check names each file whose bytes are gone.
+it.effect("reports a file whose stored bytes are missing", () =>
   Effect.gen(function* () {
-    const { files, onDisk, sql } = yield* liveBrief;
-    yield* sql`UPDATE kin_records SET fields_json = '{"home":"unfiled"}'
-      WHERE org_id = ${orgId} AND record_id = 'brief'`;
-    yield* files.syncDoc(orgId, "brief");
+    const { files, restart, roleOf, upload } = yield* fixture;
+    const company = yield* roleOf("company");
+    const item = yield* upload(owner, company, "Draft.txt", "Draft in the store");
+    const copy = yield* files.bytesFor(orgId, owner, item.id);
+    assert(copy !== undefined && "path" in copy);
+    NodeFS.unlinkSync(copy.path);
+    const restarted = yield* restart;
+    assert.isUndefined(yield* restarted.bytesFor(orgId, owner, item.id));
+    const report = yield* restarted.check(orgId, owner);
     assert.deepStrictEqual(
-      tree(onDisk()).filter(([, , text]) => text === "First draft"),
-      [["Unfiled/Brief.md", "file", "First draft"]],
+      report.problems.map(({ id, problem }) => [id, problem]),
+      [[item.id, "missing"]],
     );
   }).pipe(Effect.provide(fresh)),
 );
 
-// known gap: an owner who checks Files after saving a same-length edit on the host.
-it.effect.fails(
-  "reports tree bytes that differ from their indexed version even at the same size",
-  () =>
-    Effect.gen(function* () {
-      const { files, onDisk, roleOf, upload } = yield* fixture;
-      const company = yield* roleOf("company");
-      const item = yield* upload(owner, company, "Draft.txt", "before");
-      NodeFS.writeFileSync(onDisk("Company", "Draft.txt"), "edited");
-      const report = yield* files.check(orgId, owner);
-      assert.deepStrictEqual(
-        report.problems.map(({ id, problem }) => [id, problem]),
-        [[item.id, "changed"]],
-      );
-    }).pipe(Effect.provide(fresh)),
+// A person files a doc in a different home and then opens Files: its file has moved there.
+it.effect("moves a doc's file when its Docs home changes, its bytes read from Docs", () =>
+  Effect.gen(function* () {
+    const { files, sql, textOf, roleOf } = yield* liveBrief;
+    yield* sql`UPDATE kin_records SET fields_json = '{"home":"unfiled"}'
+      WHERE org_id = ${orgId} AND record_id = 'brief'`;
+    yield* files.syncDoc(orgId, "brief");
+    const [row] = yield* sql<{ id: string; parent: string }>`SELECT file_id AS id,
+        parent_id AS parent FROM kin_files WHERE org_id = ${orgId} AND record_id = 'brief'`;
+    assert.strictEqual(row?.parent, yield* roleOf("unfiled"));
+    assert.strictEqual(yield* textOf(row!.id), "First draft");
+    const copies = yield* sql`SELECT 1 FROM kin_file_copies WHERE org_id = ${orgId}`;
+    assert.isEmpty(copies, "a doc's bytes stay in Docs");
+  }).pipe(Effect.provide(fresh)),
 );

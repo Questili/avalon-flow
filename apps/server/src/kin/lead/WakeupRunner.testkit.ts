@@ -1056,8 +1056,6 @@ Tidewater Freight`
       // (`/private/tmp` exists only on macOS).
       chatCheckout: options.chatCheckout ?? (() => Effect.sync(() => NodeOS.tmpdir())),
       checkoutPaths: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
-      ensureCheckouts: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
-      rememberPublished: () => Effect.die("Unused"),
       readRulesBook: () => Effect.die("Unused"),
       readRules: () => Effect.sync(() => options.standingRules?.() ?? "invented standing"),
       standingChange:
