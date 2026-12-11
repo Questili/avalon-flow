@@ -68,13 +68,9 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        uses: ./.github/actions/setup-ci-deps
         with:
-          node-version-file: package.json
-          cache: true
-          run-install: |
-            args:
-              - --filter=t3code-relay...
+          install-args: --filter=t3code-relay...
 
       # Destroy also runs the preview tunnel sweep, which is part of the stack.
       - name: Destroy preview stage
@@ -180,13 +176,9 @@ jobs:
 
       - name: Setup Vite+
         if: steps.eligible.outputs.eligible == 'yes'
-        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        uses: ./.github/actions/setup-ci-deps
         with:
-          node-version-file: package.json
-          cache: true
-          run-install: |
-            args:
-              - --filter=t3code-relay...
+          install-args: --filter=t3code-relay...
 
       - name: Destroy preview stage
         if: steps.eligible.outputs.eligible == 'yes'

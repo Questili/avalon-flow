@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const { existsSync, readdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
@@ -30,7 +30,37 @@ test("the web preview gives the Vercel token to the deploy step only, after an i
   const withSecrets = steps(deploy).filter((step) => step.includes("secrets."));
   assert.equal(withSecrets.length, 1);
   assert.match(withSecrets[0], /name: Deploy preview/);
-  assert.match(deploy, /run-install: \|\n {12}args:\n {14}- --ignore-scripts\n/);
+  const setupStep = steps(deploy).find((step) =>
+    step.includes("uses: ./.github/actions/setup-ci-deps"),
+  );
+  assert.ok(setupStep, "deploy sets up dependencies via setup-ci-deps");
+  assert.match(setupStep, /^ {10}install-args: .*--ignore-scripts(?:\s|$)/m);
+});
+
+test("no workflow or action outside setup-ci-deps calls voidzero-dev/setup-vp directly", () => {
+  const callers = [];
+  for (const entry of readdirSync(join(__dirname, "..", "workflows"))) {
+    if (!/\.ya?ml$/.test(entry)) continue;
+    const rel = `workflows/${entry}`;
+    if (/uses:\s*voidzero-dev\/setup-vp/.test(read(rel))) {
+      callers.push(rel);
+    }
+  }
+  for (const entry of readdirSync(join(__dirname, "..", "actions"), { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === "setup-ci-deps") continue;
+    for (const filename of ["action.yml", "action.yaml"]) {
+      if (!existsSync(join(__dirname, "..", "actions", entry.name, filename))) continue;
+      const rel = `actions/${entry.name}/${filename}`;
+      if (/uses:\s*voidzero-dev\/setup-vp/.test(read(rel))) {
+        callers.push(rel);
+      }
+    }
+  }
+  assert.deepEqual(
+    callers,
+    [],
+    `Direct voidzero-dev/setup-vp callers found: ${callers.join(", ")}`,
+  );
 });
 
 const mobileWorkflows = [
@@ -136,6 +166,18 @@ test("every fork preview job that reads a secret or runs the PR's code waits in 
     assert.ok(jobSteps.findIndex((step) => /secrets\.|actions\/checkout/.test(step)) > 0, name);
   }
   assert.match(gated.preview, /^ {4}if: needs\.request\.outputs\.sha != ''$/m);
+  const previewSetup = steps(gated.preview).find((step) =>
+    step.includes("uses: ./.trusted/.github/actions/setup-ci-deps"),
+  );
+  assert.ok(previewSetup, "fork preview sets up dependencies via trusted setup-ci-deps");
+  assert.match(previewSetup, /^ {10}cache: "false"$/m);
+  for (const buildJob of ["android-build", "ios-build"]) {
+    const buildStep = steps(gated[buildJob]).find((step) =>
+      step.includes("uses: ./.trusted/.github/actions/eas-local-build"),
+    );
+    assert.ok(buildStep, `${buildJob} builds via trusted eas-local-build`);
+    assert.match(buildStep, /^ {10}cache: "false"$/m);
+  }
   assert.doesNotMatch(comment, /secrets\.|^ +ref: |github\.event\.pull_request\.head/m);
 });
 
