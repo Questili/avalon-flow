@@ -249,7 +249,12 @@ vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
 vi.mock("../../components/ui/Button", () => ({
   Button: (props: Props) => (
-    <button type="button" aria-label={props.accessibilityLabel as string} onClick={press(props)}>
+    <button
+      type="button"
+      aria-label={props.accessibilityLabel as string}
+      data-full-width={String(props.fullWidth === true)}
+      onClick={press(props)}
+    >
       {String(props.label)}
     </button>
   ),
@@ -1159,6 +1164,10 @@ describe("Move to on the phone", () => {
   // The iPhone critique: the move was an unlabelled tick in the bar.
   it("names the choice and the folder it puts it in", async () => {
     const screen = await picker();
+    const button = [...screen.querySelectorAll<HTMLElement>("button")].find(
+      (one) => one.textContent === "Move to Company",
+    );
+    expect(button?.dataset.fullWidth).toBe("true");
     await click(screen, "Move to Company");
     expect(state.moves).toEqual([{ to: "F-1" }]);
   });

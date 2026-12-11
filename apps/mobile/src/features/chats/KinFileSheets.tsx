@@ -343,6 +343,7 @@ function KinFilePicker(
       footer={
         <Button
           tone="primary"
+          fullWidth
           label={
             here === null
               ? m(copy ? KIN_FILES.copyHere : KIN_FILES.moveHere)
