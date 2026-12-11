@@ -339,12 +339,12 @@ function SetupPage(props: KinWorkTarget) {
   const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
   const agent = useKinAskAgent(props, "money");
-  const cash = useKinCash(props, true).state;
-  const rates = useKinRates(props);
-  const ratesAllowed = useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId));
   // Statements and bank alerts are the owner level's: decided before the first draw, so a
   // teammate never sees them flash in, nor a Set-up heading with nothing under it.
   const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const cash = useKinCash(props, ownerLevel).state;
+  const rates = useKinRates(props);
+  const ratesAllowed = useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId));
   const profile = useKinCompanyProfile(props, ratesAllowed).state;
   const { zone } = useKinWorkZone(props);
   const datesAllowed = useAtomValue(kinClient.workDates.permissionAtom(props.environmentId));
