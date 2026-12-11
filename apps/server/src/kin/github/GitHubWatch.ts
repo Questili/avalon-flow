@@ -364,6 +364,50 @@ const CheckRuns = Schema.Struct({
     Schema.Struct({ name: Schema.String, conclusion: Schema.NullOr(Schema.String) }),
   ),
 });
+interface ChecksEtagEntry {
+  readonly perPage: number;
+  readonly page: number;
+  readonly etag: string;
+}
+const ChecksEtagPayload = Schema.Struct({
+  v: Schema.Literal(1),
+  pages: Schema.Array(
+    Schema.Struct({
+      perPage: Schema.Int,
+      page: Schema.Int,
+      etag: Schema.String,
+    }),
+  ),
+});
+const decodeChecksEtagPayload = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ChecksEtagPayload),
+);
+const encodeChecksEtagPayload = Schema.encodeSync(Schema.fromJsonString(ChecksEtagPayload));
+
+const parseChecksEtags = (raw: string | null): ReadonlyArray<ChecksEtagEntry> => {
+  if (raw === null || raw === "") return [];
+  if (raw.startsWith("{")) {
+    const decoded = decodeChecksEtagPayload(raw);
+    if (Option.isNone(decoded)) return [];
+    return decoded.value.pages.filter(
+      (entry) => entry.perPage > 0 && entry.page > 0 && entry.etag !== "",
+    );
+  }
+  return [{ perPage: CHECKS_PER_PAGE, page: 1, etag: raw }];
+};
+
+const formatChecksEtags = (pages: ReadonlyArray<ChecksEtagEntry>): string | null => {
+  if (pages.length === 0) return null;
+  const [first] = pages;
+  if (
+    pages.length === 1 &&
+    first !== undefined &&
+    first.perPage === CHECKS_PER_PAGE &&
+    first.page === 1
+  )
+    return first.etag;
+  return encodeChecksEtagPayload({ v: 1, pages });
+};
 const decodeNotifications = Schema.decodeUnknownOption(Schema.Array(Notification));
 const decodeEvents = Schema.decodeUnknownOption(Schema.Array(OwnEvent));
 const decodeRepos = Schema.decodeUnknownOption(Schema.Array(RepoEntry));
@@ -563,11 +607,12 @@ const readCommentPages = Effect.fn("KinGitHubWatch.readComments")(function* (
   since?: number,
 ) {
   const collected: Array<typeof Comment.Type> = [];
-  let truncated = false;
+  let scanned = 0;
+  let incomplete = false;
   const maxPages = Math.ceil(COMMENTS_MAX / COMMENTS_PER_PAGE);
   const subPagesPerPage = COMMENTS_PER_PAGE / COMMENTS_FALLBACK_PER_PAGE;
   const suffix = since === undefined ? "" : `&since=${iso(since)}`;
-  for (let page = 1; page <= maxPages && collected.length < COMMENTS_MAX; page++) {
+  for (let page = 1; page <= maxPages && scanned < COMMENTS_MAX; page++) {
     const answer = yield* get(`${endpoint}?per_page=${COMMENTS_PER_PAGE}&page=${page}${suffix}`);
     if (answer.truncated === true) {
       yield* Effect.logWarning(
@@ -582,26 +627,56 @@ const readCommentPages = Effect.fn("KinGitHubWatch.readComments")(function* (
       const startSub = (page - 1) * subPagesPerPage + 1;
       const endSub = page * subPagesPerPage;
       let stop = false;
-      for (let sub = startSub; sub <= endSub && collected.length < COMMENTS_MAX; sub++) {
+      for (let sub = startSub; sub <= endSub && scanned < COMMENTS_MAX; sub++) {
         const subAnswer = yield* get(
           `${endpoint}?per_page=${COMMENTS_FALLBACK_PER_PAGE}&page=${sub}${suffix}`,
         );
         if (subAnswer.truncated === true) {
           yield* Effect.logWarning(
-            "KinGitHubWatch.readComments: comments response still truncated at fallback page size",
+            "KinGitHubWatch.readComments: comments response still truncated at fallback page size; retrying single items",
             { endpoint, page: sub, perPage: COMMENTS_FALLBACK_PER_PAGE },
           );
-          truncated = true;
-          stop = true;
-          break;
+          const startItem = (sub - 1) * COMMENTS_FALLBACK_PER_PAGE + 1;
+          const endItem = sub * COMMENTS_FALLBACK_PER_PAGE;
+          for (let item = startItem; item <= endItem && scanned < COMMENTS_MAX; item++) {
+            const itemAnswer = yield* get(`${endpoint}?per_page=1&page=${item}${suffix}`);
+            if (itemAnswer.truncated === true) {
+              yield* Effect.logWarning(
+                "KinGitHubWatch.readComments: single comment still truncated at per_page=1; skipping item",
+                { endpoint, page: item },
+              );
+              scanned += 1;
+              continue;
+            }
+            const itemDecoded =
+              itemAnswer.status === 200 ? decodeComments(itemAnswer.body) : Option.none();
+            if (Option.isNone(itemDecoded)) {
+              incomplete = true;
+              stop = true;
+              break;
+            }
+            if (itemDecoded.value.length === 0) {
+              stop = true;
+              break;
+            }
+            for (const comment of itemDecoded.value) {
+              if (scanned >= COMMENTS_MAX) break;
+              scanned += 1;
+              collected.push(comment);
+            }
+          }
+          if (stop) break;
+          continue;
         }
         const decoded = subAnswer.status === 200 ? decodeComments(subAnswer.body) : Option.none();
         if (Option.isNone(decoded)) {
+          incomplete = true;
           stop = true;
           break;
         }
         for (const comment of decoded.value) {
-          if (collected.length >= COMMENTS_MAX) break;
+          if (scanned >= COMMENTS_MAX) break;
+          scanned += 1;
           collected.push(comment);
         }
         if (decoded.value.length < COMMENTS_FALLBACK_PER_PAGE) {
@@ -613,14 +688,18 @@ const readCommentPages = Effect.fn("KinGitHubWatch.readComments")(function* (
       continue;
     }
     const decoded = answer.status === 200 ? decodeComments(answer.body) : Option.none();
-    if (Option.isNone(decoded)) break;
+    if (Option.isNone(decoded)) {
+      incomplete = true;
+      break;
+    }
     for (const comment of decoded.value) {
-      if (collected.length >= COMMENTS_MAX) break;
+      if (scanned >= COMMENTS_MAX) break;
+      scanned += 1;
       collected.push(comment);
     }
     if (decoded.value.length < COMMENTS_PER_PAGE) break;
   }
-  return { comments: collected, truncated };
+  return { comments: collected, incomplete };
 });
 
 /** Reads one issue or PR and what is new on it since `since`; `refused` when GitHub refused it. */
@@ -646,14 +725,14 @@ export const readThread = Effect.fn("KinGitHubWatch.snapshot")(function* (
     pullTag = answer.headers.etag;
   }
   const comments: ThreadComment[] = [];
-  let commentsTruncated = false;
+  let commentsIncomplete = false;
   for (const kind of pull ? (["issue", "review"] as const) : (["issue"] as const)) {
     const result = yield* readCommentPages(
       get,
       `${base}/${kind === "issue" ? "issues" : "pulls"}/${thread.number}/comments`,
       since,
     );
-    if (result.truncated) commentsTruncated = true;
+    if (result.incomplete) commentsIncomplete = true;
     for (const comment of result.comments)
       comments.push({
         id: comment.id,
@@ -671,7 +750,7 @@ export const readThread = Effect.fn("KinGitHubWatch.snapshot")(function* (
   return {
     merged: facts?.merged === true,
     pullTag,
-    commentsTruncated,
+    commentsIncomplete,
     thread: {
       repo: thread.repo,
       number: thread.number,
@@ -1388,41 +1467,51 @@ export const make = Effect.gen(function* () {
     thread: ThreadSnapshot,
   ) {
     if (thread.pull === undefined) return undefined;
+    const headSha = thread.pull.headSha;
     const [row] = yield* sql<{ headSha: string; etag: string | null }>`SELECT head_sha AS "headSha",
       checks_etag AS etag FROM kin_github_agent_pulls
       WHERE org_id = ${orgId} AND repo = ${thread.repo.toLowerCase()} AND number = ${thread.number}`;
-    const etag = row?.headSha === thread.pull.headSha ? row.etag : null;
+    const etag = row?.headSha === headSha ? row.etag : null;
+    const cachedPages = parseChecksEtags(etag);
+    const singleCachedEtag =
+      cachedPages.length === 1 &&
+      cachedPages[0]?.perPage === CHECKS_PER_PAGE &&
+      cachedPages[0]?.page === 1
+        ? cachedPages[0].etag
+        : null;
     const save = (nextEtag: string | null) =>
       sql`INSERT INTO kin_github_agent_pulls (org_id, repo, number, head_sha, checks_etag, open)
-        VALUES (${orgId}, ${thread.repo.toLowerCase()}, ${thread.number}, ${thread.pull!.headSha},
+        VALUES (${orgId}, ${thread.repo.toLowerCase()}, ${thread.number}, ${headSha},
           ${nextEtag}, ${thread.open ? 1 : 0})
         ON CONFLICT (org_id, repo, number) DO UPDATE SET head_sha = excluded.head_sha,
           checks_etag = excluded.checks_etag, open = excluded.open`;
     const failing: string[] = [];
+    const pageEtags: ChecksEtagEntry[] = [];
     let seen = 0;
-    let page1Etag: string | null | undefined = undefined;
-    let fellBack = false;
-    let truncated = false;
-    let multiPage = false;
+    let missingEtag = false;
+    let skippedTruncated = false;
     let failed = false;
+    const recordEtag = (perPage: number, page: number, responseEtag: string | undefined) => {
+      if (responseEtag === undefined || responseEtag === "") missingEtag = true;
+      else pageEtags.push({ perPage, page, etag: responseEtag });
+    };
     const maxPages = Math.ceil(CHECKS_MAX / CHECKS_PER_PAGE);
     const subPagesPerPage = CHECKS_PER_PAGE / CHECKS_FALLBACK_PER_PAGE;
     for (let page = 1; page <= maxPages && seen < CHECKS_MAX; page++) {
       const answer = yield* get(
-        `repos/${thread.repo}/commits/${thread.pull.headSha}/check-runs?per_page=${CHECKS_PER_PAGE}&page=${page}`,
-        page === 1 && etag !== null ? { "If-None-Match": etag } : undefined,
+        `repos/${thread.repo}/commits/${headSha}/check-runs?per_page=${CHECKS_PER_PAGE}&page=${page}`,
+        page === 1 && singleCachedEtag !== null ? { "If-None-Match": singleCachedEtag } : undefined,
       );
-      if (page === 1 && answer.status === 304) {
-        yield* save(answer.headers.etag ?? etag);
+      if (page === 1 && singleCachedEtag !== null && answer.status === 304) {
+        yield* save(answer.headers.etag ?? singleCachedEtag);
         return undefined;
       }
       if (answer.truncated === true) {
-        fellBack = true;
         yield* Effect.logWarning(
           "KinGitHubWatch.failingChecks: check-runs response truncated; retrying page with smaller page size",
           {
             repo: thread.repo,
-            headSha: thread.pull.headSha,
+            headSha,
             page,
             perPage: CHECKS_PER_PAGE,
             fallbackPerPage: CHECKS_FALLBACK_PER_PAGE,
@@ -1433,21 +1522,60 @@ export const make = Effect.gen(function* () {
         let stop = false;
         for (let sub = startSub; sub <= endSub && seen < CHECKS_MAX; sub++) {
           const subAnswer = yield* get(
-            `repos/${thread.repo}/commits/${thread.pull.headSha}/check-runs?per_page=${CHECKS_FALLBACK_PER_PAGE}&page=${sub}`,
+            `repos/${thread.repo}/commits/${headSha}/check-runs?per_page=${CHECKS_FALLBACK_PER_PAGE}&page=${sub}`,
           );
           if (subAnswer.truncated === true) {
             yield* Effect.logWarning(
-              "KinGitHubWatch.failingChecks: check-runs response still truncated at fallback page size",
+              "KinGitHubWatch.failingChecks: check-runs response still truncated at fallback page size; retrying single items",
               {
                 repo: thread.repo,
-                headSha: thread.pull.headSha,
+                headSha,
                 page: sub,
                 perPage: CHECKS_FALLBACK_PER_PAGE,
               },
             );
-            truncated = true;
-            stop = true;
-            break;
+            const startItem = (sub - 1) * CHECKS_FALLBACK_PER_PAGE + 1;
+            const endItem = sub * CHECKS_FALLBACK_PER_PAGE;
+            for (let item = startItem; item <= endItem && seen < CHECKS_MAX; item++) {
+              const itemAnswer = yield* get(
+                `repos/${thread.repo}/commits/${headSha}/check-runs?per_page=1&page=${item}`,
+              );
+              if (itemAnswer.truncated === true) {
+                yield* Effect.logWarning(
+                  "KinGitHubWatch.failingChecks: single check-run still truncated at per_page=1; skipping item",
+                  { repo: thread.repo, headSha, page: item },
+                );
+                skippedTruncated = true;
+                seen += 1;
+                continue;
+              }
+              const itemDecoded =
+                itemAnswer.status === 200 ? decodeChecks(itemAnswer.body) : Option.none();
+              if (Option.isNone(itemDecoded)) {
+                failed = true;
+                stop = true;
+                break;
+              }
+              recordEtag(1, item, itemAnswer.headers.etag);
+              if (itemDecoded.value.check_runs.length === 0) {
+                stop = true;
+                break;
+              }
+              for (const run of itemDecoded.value.check_runs) {
+                if (seen >= CHECKS_MAX) break;
+                seen += 1;
+                if (FAILED.has(run.conclusion ?? "")) failing.push(run.name);
+              }
+              if (
+                itemDecoded.value.total_count !== undefined &&
+                seen >= itemDecoded.value.total_count
+              ) {
+                stop = true;
+                break;
+              }
+            }
+            if (stop) break;
+            continue;
           }
           const decoded = subAnswer.status === 200 ? decodeChecks(subAnswer.body) : Option.none();
           if (Option.isNone(decoded)) {
@@ -1455,6 +1583,7 @@ export const make = Effect.gen(function* () {
             stop = true;
             break;
           }
+          recordEtag(CHECKS_FALLBACK_PER_PAGE, sub, subAnswer.headers.etag);
           for (const run of decoded.value.check_runs) {
             if (seen >= CHECKS_MAX) break;
             seen += 1;
@@ -1476,8 +1605,7 @@ export const make = Effect.gen(function* () {
         failed = true;
         break;
       }
-      if (page === 1) page1Etag = answer.headers.etag ?? etag;
-      else if (decoded.value.check_runs.length > 0) multiPage = true;
+      recordEtag(CHECKS_PER_PAGE, page, answer.headers.etag);
       for (const run of decoded.value.check_runs) {
         if (seen >= CHECKS_MAX) break;
         seen += 1;
@@ -1489,10 +1617,15 @@ export const make = Effect.gen(function* () {
       )
         break;
     }
-    const nextEtag =
-      truncated || fellBack || multiPage ? null : failed ? etag : (page1Etag ?? etag);
-    yield* save(nextEtag);
-    if (truncated || failed) return failing.length > 0 ? failing : undefined;
+    if (failed) {
+      yield* save(etag);
+      return undefined;
+    }
+    if (skippedTruncated) {
+      yield* save(null);
+      return failing.length > 0 ? failing : undefined;
+    }
+    yield* save(missingEtag ? null : formatChecksEtags(pageEtags));
     return failing;
   });
 
@@ -1670,12 +1803,15 @@ export const make = Effect.gen(function* () {
     readonly headSha: string;
     readonly etag: string | null;
   }) {
-    if (pull.etag === null) return true;
-    const checks = yield* get(
-      `repos/${pull.repo}/commits/${pull.headSha}/check-runs?per_page=${CHECKS_PER_PAGE}&page=1`,
-      { "If-None-Match": pull.etag },
-    );
-    if (checks.status !== 304) return true;
+    const cachedPages = parseChecksEtags(pull.etag);
+    if (cachedPages.length === 0) return true;
+    for (const entry of cachedPages) {
+      const checks = yield* get(
+        `repos/${pull.repo}/commits/${pull.headSha}/check-runs?per_page=${entry.perPage}&page=${entry.page}`,
+        { "If-None-Match": entry.etag },
+      );
+      if (checks.status !== 304) return true;
+    }
     const key = `${pull.repo.toLowerCase()}#${pull.number}`;
     const tag = pullTags.get(key);
     const answer = yield* get(
@@ -1769,7 +1905,7 @@ export const make = Effect.gen(function* () {
     const { held } = tally;
     const read = yield* readThread(get, thread, since);
     if (read === undefined || "refused" in read) return;
-    if (read.commentsTruncated) tally.later = true;
+    if (read.commentsIncomplete) tally.later = true;
     let current: ThreadSnapshot = read.thread;
     const at = `${current.repo.toLowerCase()}#${current.number}`;
     if (current.item === "pull" && read.merged && Option.isSome(records))

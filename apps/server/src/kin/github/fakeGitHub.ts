@@ -1560,18 +1560,21 @@ export class FakeGitHub {
             status: "completed",
             conclusion: "failure",
           }));
-        const failed = allRuns.filter((run) => run.conclusion === "failure").length;
-        const summaryBytes = allRuns.reduce(
+        const perPage = Number(url.searchParams.get("per_page") ?? 30);
+        const page = Number(url.searchParams.get("page") ?? 1);
+        const pageRuns = this.paged(allRuns, url.searchParams);
+        const failed = pageRuns.filter((run) => run.conclusion === "failure").length;
+        const summaryBytes = pageRuns.reduce(
           (sum, run) => sum + (run.output?.summary?.length ?? 0),
           0,
         );
-        const etag = `"c${allRuns.length}-${failed}-${summaryBytes}-${found[1]}"`;
+        const etag = `"c${allRuns.length}-p${perPage}x${page}-${failed}-${summaryBytes}-${found[1]}"`;
         if (headers["if-none-match"] === etag)
           return { status: 304, headers: { etag }, body: null };
         return ok(
           {
             total_count: allRuns.length,
-            check_runs: this.paged(allRuns, url.searchParams),
+            check_runs: pageRuns,
           },
           { etag },
         );

@@ -3239,7 +3239,7 @@ describe("REST 512 KB output cap handling", () => {
   );
 
   it.effect(
-    "failingChecks falls back to per_page=5 when check-runs exceeds 512 KB and catches failures past item #5",
+    "failingChecks falls back to per_page=5 when check-runs exceeds 512 KB, catches failures past item #5, and caches per-page ETags",
     () => {
       const { github, layer } = setup();
       return Effect.gen(function* () {
@@ -3282,16 +3282,117 @@ describe("REST 512 KB output cap handling", () => {
         const [pullRow] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
           FROM kin_github_agent_pulls
           WHERE org_id = ${orgId} AND repo = ${REPO.toLowerCase()} AND number = ${pr}`;
-        assert.isNull(
+        assert.isNotNull(
           pullRow?.etag,
-          "must not store checks_etag from a truncated check-runs response",
+          "expected clean per_page=5 fallback check-runs read to cache per-page ETags",
+        );
+        const parsed = JSON.parse(pullRow!.etag!) as {
+          v: number;
+          pages: ReadonlyArray<{ perPage: number; page: number; etag: string }>;
+        };
+        assert.strictEqual(parsed.v, 1);
+        assert.deepStrictEqual(
+          parsed.pages.map((entry) => ({ perPage: entry.perPage, page: entry.page })),
+          [
+            { perPage: 5, page: 1 },
+            { perPage: 5, page: 2 },
+            { perPage: 5, page: 3 },
+          ],
+        );
+
+        // Next quiet poll should get 304s on all 3 fallback pages and not re-read the PR.
+        const beforeQuiet = github.requests.length;
+        yield* look(github, 1);
+        const quietRequests = github.requests.slice(beforeQuiet);
+        assert.isFalse(
+          quietRequests.some((req) => req.call === `GET repos/${REPO}/issues/${pr}`),
+          "expected quiet poll after fallback check-runs to 304 without re-reading the PR",
         );
       }).pipe(Effect.provide(layer));
     },
   );
 
   it.effect(
-    "failingChecks never saves checks_etag when even fallback truncates so a later poll catches the failure",
+    "failingChecks caches per-page ETags for 25 passing check runs so quiet polls 304 and page-2 failures still wake",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        yield* start(github, { triage: false });
+        const pr = github.openItem({
+          repo: REPO,
+          pull: true,
+          author: "invented-owner",
+          association: "OWNER",
+          title: "Agent PR with matrix CI (25 checks)",
+          body: signed("Automated fix", "Tech lead"),
+        });
+        const head = github.world.items.find((item) => item.number === pr)!.head_sha;
+        const key = `${REPO.toLowerCase()}@${head}`;
+        const checks = Array.from({ length: 25 }, (_, index) => ({
+          name: `job-${index + 1}`,
+          conclusion: "success",
+        }));
+        github.world.checkRuns = { [key]: checks };
+        yield* look(github, 1);
+
+        const sql = yield* SqlClient.SqlClient;
+        const [pullRow] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
+          FROM kin_github_agent_pulls
+          WHERE org_id = ${orgId} AND repo = ${REPO.toLowerCase()} AND number = ${pr}`;
+        assert.isNotNull(pullRow?.etag, "expected multi-page check runs to cache per-page ETags");
+        const parsed = JSON.parse(pullRow!.etag!) as {
+          v: number;
+          pages: ReadonlyArray<{ perPage: number; page: number; etag: string }>;
+        };
+        assert.strictEqual(parsed.v, 1);
+        assert.deepStrictEqual(
+          parsed.pages.map((entry) => ({ perPage: entry.perPage, page: entry.page })),
+          [
+            { perPage: 20, page: 1 },
+            { perPage: 20, page: 2 },
+          ],
+        );
+
+        // 3 quiet polls must all 304 and never re-read the PR issue/comments.
+        const beforeQuiet = github.requests.length;
+        for (let poll = 0; poll < 3; poll++) yield* look(github, 1);
+        const quietRequests = github.requests.slice(beforeQuiet);
+        const checkCalls = quietRequests.filter((req) =>
+          req.call.includes(`/commits/${head}/check-runs`),
+        );
+        assert.strictEqual(
+          checkCalls.length,
+          6,
+          "expected 2 conditional check-run calls per quiet poll (6 across 3 polls)",
+        );
+        assert.isTrue(
+          checkCalls.every((req) => req.conditional),
+          "expected every quiet-poll check-runs call to send If-None-Match",
+        );
+        assert.isFalse(
+          quietRequests.some((req) => req.call === `GET repos/${REPO}/issues/${pr}`),
+          "quiet polls must not re-read the PR when all multi-page check-run ETags return 304",
+        );
+
+        // Flip check #25 (on page 2) to failure: page 1 returns 304, page 2 returns 200 -> wakes!
+        checks[24] = { name: "job-25", conclusion: "failure" };
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some(
+            (wake) =>
+              wake.kind === "checks" &&
+              wake.number === pr &&
+              wake.failing?.includes("job-25") === true,
+          ),
+          "expected page-2 check failure to break 304 and wake agent",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "failingChecks steps down to per_page=1 when per_page=5 truncates and skips a single >512 KB item without freezing",
     () => {
       const { github, layer } = setup();
       return Effect.gen(function* () {
@@ -3305,10 +3406,10 @@ describe("REST 512 KB output cap handling", () => {
           body: signed("Automated fix", "Tech lead"),
         });
         yield* look(github, 1);
-        const sql = yield* SqlClient.SqlClient;
         const head = github.world.items.find((item) => item.number === pr)!.head_sha;
         const key = `${REPO.toLowerCase()}@${head}`;
-        // 5 checks × 110 KB summary = ~550 KB, so even per_page=5 truncates.
+        // 5 checks × 110 KB summary = ~550 KB, so per_page=20 and per_page=5 truncate,
+        // while per_page=1 (~110 KB) reads every item cleanly on the first poll.
         const giantSummary = "x".repeat(110 * 1024);
         github.world.checkRuns = {
           [key]: [
@@ -3321,29 +3422,6 @@ describe("REST 512 KB output cap handling", () => {
           ],
         };
         yield* look(github, 1);
-        assert.isFalse(
-          (yield* events).some((wake) => wake.kind === "checks" && wake.number === pr),
-        );
-        const [afterTruncated] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
-          FROM kin_github_agent_pulls
-          WHERE org_id = ${orgId} AND repo = ${REPO.toLowerCase()} AND number = ${pr}`;
-        assert.isNull(
-          afterTruncated?.etag,
-          "must clear checks_etag when check-runs truncates so subsequent polls do not 304",
-        );
-
-        // Once summaries are small again, the next poll catches the failing check and caches ETag.
-        github.world.checkRuns = {
-          [key]: [
-            ...Array.from({ length: 4 }, (_, index) => ({
-              name: `pass-${index}`,
-              conclusion: "success",
-              summary: "ok",
-            })),
-            { name: "lint", conclusion: "failure", summary: "failed" },
-          ],
-        };
-        yield* look(github, 1);
         assert.isTrue(
           (yield* events).some(
             (wake) =>
@@ -3351,12 +3429,77 @@ describe("REST 512 KB output cap handling", () => {
               wake.number === pr &&
               wake.failing?.includes("lint") === true,
           ),
-          "expected failing check to wake agent once truncation clears",
+          "expected failing check to wake agent via per_page=1 fallback",
         );
-        const [afterClear] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "failingChecks does not claim partial failures or overwrite checks_etag on a transient page-2 error",
+    () => {
+      let failPage2 = true;
+      let checkRunsEndpoint = "";
+      const { github, layer } = setup({
+        beforeCall: (path) =>
+          Effect.sync(() => {
+            if (checkRunsEndpoint !== "" && path.startsWith(checkRunsEndpoint)) {
+              github.world.failing =
+                failPage2 && path.includes("&page=2") ? [checkRunsEndpoint] : [];
+            }
+          }),
+      });
+      return Effect.gen(function* () {
+        yield* start(github, { triage: false });
+        const pr = github.openItem({
+          repo: REPO,
+          pull: true,
+          author: "invented-owner",
+          association: "OWNER",
+          title: "Agent PR with transient page-2 check error",
+          body: signed("Automated fix", "Tech lead"),
+        });
+        yield* look(github, 1);
+        const sql = yield* SqlClient.SqlClient;
+        const head = github.world.items.find((item) => item.number === pr)!.head_sha;
+        checkRunsEndpoint = `repos/${REPO}/commits/${head}/check-runs`;
+        const [beforeRow] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
           FROM kin_github_agent_pulls
           WHERE org_id = ${orgId} AND repo = ${REPO.toLowerCase()} AND number = ${pr}`;
-        assert.isNotNull(afterClear?.etag, "expected single-page untruncated checks to cache ETag");
+
+        const key = `${REPO.toLowerCase()}@${head}`;
+        github.world.checkRuns = {
+          [key]: [
+            { name: "unit", conclusion: "failure" },
+            ...Array.from({ length: 20 }, (_, index) => ({
+              name: `pass-${index}`,
+              conclusion: "success",
+            })),
+            { name: "e2e", conclusion: "failure" },
+          ],
+        };
+        yield* look(github, 1);
+        assert.isFalse(
+          (yield* events).some((wake) => wake.kind === "checks" && wake.number === pr),
+          "must not claim checks key with partial page-1 failures when page 2 fails transiently",
+        );
+        const [afterFailRow] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
+          FROM kin_github_agent_pulls
+          WHERE org_id = ${orgId} AND repo = ${REPO.toLowerCase()} AND number = ${pr}`;
+        assert.strictEqual(
+          afterFailRow?.etag,
+          beforeRow?.etag,
+          "must preserve previous checks_etag on transient check-runs error",
+        );
+
+        // Once page 2 recovers, the next poll catches both page-1 and page-2 failures together.
+        failPage2 = false;
+        github.world.failing = [];
+        yield* look(github, 1);
+        const wakes = yield* events;
+        const checkWake = wakes.find((wake) => wake.kind === "checks" && wake.number === pr);
+        assert.isDefined(checkWake, "expected agent wake after transient page-2 error clears");
+        assert.deepStrictEqual(checkWake?.failing, ["unit", "e2e"]);
       }).pipe(Effect.provide(layer));
     },
   );
@@ -3447,7 +3590,7 @@ describe("REST 512 KB output cap handling", () => {
   );
 
   it.effect(
-    "readThread holds since_at when even per_page=10 comment fallback truncates so a later poll still catches /kin",
+    "readThread steps down to per_page=1 for 10 × 60 KB comments, catches /kin, and advances since_at without freezing",
     () => {
       const { github, layer } = setup();
       return Effect.gen(function* () {
@@ -3461,19 +3604,17 @@ describe("REST 512 KB output cap handling", () => {
         yield* start(github, { triage: false });
         const before = yield* watchRow(orgId);
         github.tick(MINUTE);
-        // 10 × 60 KB comments = ~600 KB, so even per_page=10 truncates.
+        // 10 × 60 KB comments = ~600 KB, so both per_page=30 and per_page=10 truncate,
+        // while per_page=1 reads each 60 KB comment and advances cleanly to /kin at #11.
         const giantBody = "m".repeat(60 * 1024);
-        const giantIds: number[] = [];
         for (let index = 0; index < 10; index++)
-          giantIds.push(
-            github.comment({
-              repo: REPO,
-              number,
-              author: "teammate-a",
-              association: "MEMBER",
-              body: giantBody,
-            }),
-          );
+          github.comment({
+            repo: REPO,
+            number,
+            author: "teammate-a",
+            association: "MEMBER",
+            body: giantBody,
+          });
         github.comment({
           repo: REPO,
           number,
@@ -3482,24 +3623,129 @@ describe("REST 512 KB output cap handling", () => {
           body: "/kin do not drop this comment",
         });
         yield* look(github, 1);
-        const afterTruncated = yield* watchRow(orgId);
-        assert.strictEqual(
-          afterTruncated?.sinceAt,
-          before?.sinceAt,
-          "must hold since_at when thread comments still truncate at fallback page size",
+        const afterLook = yield* watchRow(orgId);
+        assert.isAbove(
+          afterLook?.sinceAt ?? 0,
+          before?.sinceAt ?? 0,
+          "must advance since_at instead of freezing the org cursor on 10 × 60 KB comments",
         );
-        assert.isFalse((yield* events).some((wake) => wake.number === number));
-
-        // 6 minutes later (past the 5-minute overlap), giant comments are trimmed; next poll catches /kin.
-        github.tick(6 * MINUTE);
-        for (const id of giantIds) github.editComment(id, "trimmed");
-        yield* look(github, 1);
         const wakes = yield* events;
         assert.isTrue(
           wakes.some(
             (wake) => wake.number === number && wake.text.includes("do not drop this comment"),
           ),
-          "expected /kin comment to be caught once truncation clears because since_at stayed put",
+          "expected /kin comment #11 to wake agent via per_page=1 fallback",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "readThread skips a synthetic >512 KB single comment at per_page=1 without freezing since_at",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: false,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Single >512 KB comment thread",
+        });
+        yield* start(github, { triage: false });
+        const before = yield* watchRow(orgId);
+        github.tick(MINUTE);
+        github.comment({
+          repo: REPO,
+          number,
+          author: "teammate-a",
+          association: "MEMBER",
+          body: "z".repeat(520 * 1024),
+        });
+        github.comment({
+          repo: REPO,
+          number,
+          author: "teammate-a",
+          association: "MEMBER",
+          body: "/kin after oversized comment",
+        });
+        yield* look(github, 1);
+        const afterLook = yield* watchRow(orgId);
+        assert.isAbove(
+          afterLook?.sinceAt ?? 0,
+          before?.sinceAt ?? 0,
+          "a single >512 KB comment must be skipped without freezing the org cursor",
+        );
+        assert.isTrue(
+          (yield* events).some(
+            (wake) => wake.number === number && wake.text.includes("after oversized comment"),
+          ),
+          "expected /kin comment after a skipped >512 KB comment to still wake agent",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "readThread holds since_at via tally.later when comment page 2 fails transiently so a later poll catches /kin",
+    () => {
+      let failPage2 = true;
+      let commentsEndpoint = "";
+      const { github, layer } = setup({
+        beforeCall: (path) =>
+          Effect.sync(() => {
+            if (commentsEndpoint !== "" && path.startsWith(commentsEndpoint)) {
+              github.world.failing =
+                failPage2 && path.includes("&page=2") ? [commentsEndpoint] : [];
+            }
+          }),
+      });
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: false,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Transient 5xx on comment page 2",
+        });
+        commentsEndpoint = `repos/${REPO}/issues/${number}/comments`;
+        yield* start(github, { triage: false });
+        const before = yield* watchRow(orgId);
+        github.tick(MINUTE);
+        for (let index = 0; index < 30; index++)
+          github.comment({
+            repo: REPO,
+            number,
+            author: "teammate-a",
+            association: "MEMBER",
+            body: `comment ${index + 1}`,
+          });
+        github.comment({
+          repo: REPO,
+          number,
+          author: "teammate-a",
+          association: "MEMBER",
+          body: "/kin on page 2",
+        });
+        yield* look(github, 1);
+        const afterError = yield* watchRow(orgId);
+        assert.strictEqual(
+          afterError?.sinceAt,
+          before?.sinceAt,
+          "must hold since_at when comment page 2 returns a transient 5xx",
+        );
+        assert.isFalse((yield* events).some((wake) => wake.number === number));
+
+        // 6 minutes later (past the 5-minute overlap), page 2 recovers and catches /kin.
+        failPage2 = false;
+        github.world.failing = [];
+        github.tick(6 * MINUTE);
+        yield* look(github, 1);
+        const afterRecovery = yield* watchRow(orgId);
+        assert.isAbove(afterRecovery?.sinceAt ?? 0, before?.sinceAt ?? 0);
+        assert.isTrue(
+          (yield* events).some((wake) => wake.number === number && wake.text.includes("on page 2")),
+          "expected /kin on page 2 to be caught after transient 5xx clears",
         );
       }).pipe(Effect.provide(layer));
     },
