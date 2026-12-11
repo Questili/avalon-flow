@@ -117,12 +117,13 @@ function Columns(props: {
   return (
     <div className="@container">
       <div className="flex flex-col gap-6 @4xl:flex-row @4xl:items-start @4xl:gap-10">
-        <div className="flex min-w-0 flex-col gap-6 @4xl:flex-[3]">
+        {/* A viewer the bank is kept from has nothing on the left; the right column then reads alone. */}
+        <div className="flex min-w-0 flex-col gap-6 @4xl:flex-[3] [&:not(:has(>:not(:empty)))]:hidden">
           <div className={slot}>{props.bank}</div>
           <div className={slot}>{props.look}</div>
           <div className={slot}>{props.recent}</div>
         </div>
-        <div className="flex min-w-0 flex-col gap-6 @4xl:flex-[2]">
+        <div className="flex min-w-0 flex-col gap-6 @4xl:max-w-3xl @4xl:flex-[2]">
           <div className={slot}>{props.owed}</div>
           <div className={slot}>{props.partners}</div>
           <div className={slot}>{props.month}</div>
@@ -144,7 +145,12 @@ function MoneyHome(props: MoneyProps) {
   const scope = useKinViewerScope(props.environmentId);
   const scopeNote = kinScopeNote("money", scope);
   const scroller = useRef<HTMLDivElement | null>(null);
-  if (state._tag === "refused") return <KinWorkNotice {...KIN_MONEY.onlyOwner} />;
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const reach = useKinPlaceReach(props.environmentId);
+  // The host's rule (`moneyReader`) is already known here: nothing of Money mounts for whoever it refuses.
+  if (state._tag === "refused" || (!ownerLevel && reach !== null && !reach.money))
+    return <KinWorkNotice {...KIN_MONEY.onlyOwner} />;
+  if (!ownerLevel && reach === null) return null;
   const leaving = () => {
     props.scroll.remember(scroller.current?.scrollTop ?? null);
   };
@@ -203,13 +209,17 @@ function MoneyHome(props: MoneyProps) {
         ) : null}
         {scopeNote === null ? null : <p className="text-sm text-muted-foreground">{scopeNote}</p>}
         <Columns
-          bank={<KinMoneyBank {...props} onOpen={() => onOpenPage("bank")} />}
+          bank={ownerLevel ? <KinMoneyBank {...props} onOpen={() => onOpenPage("bank")} /> : null}
           look={
             ready === null || empty ? null : (
               <KinMoneyLook summary={ready} facts={facts} onOpenPage={onOpenPage} />
             )
           }
-          recent={<KinMoneyRecent {...props} onOpenList={onOpenList} onOpenKey={props.onOpenKey} />}
+          recent={
+            ownerLevel ? (
+              <KinMoneyRecent {...props} onOpenList={onOpenList} onOpenKey={props.onOpenKey} />
+            ) : null
+          }
           owed={
             empty ? null : (
               <KinMoneyOwed
@@ -225,7 +235,12 @@ function MoneyHome(props: MoneyProps) {
           partners={<KinMoneyPartners {...props} onOpenPage={onOpenPage} />}
           month={
             ready === null || empty ? null : (
-              <KinMoneyMonthAndNext {...props} summary={ready} onOpenPage={onOpenPage} />
+              <KinMoneyMonthAndNext
+                {...props}
+                summary={ready}
+                outlook={ownerLevel}
+                onOpenPage={onOpenPage}
+              />
             )
           }
           more={<KinMoneyMoreRow onOpenPage={onOpenPage} />}

@@ -3149,7 +3149,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -23808,7 +23807,6 @@
   "f2b2c64b66136b77": "Chats: your agents, rooms and people",
   "8b5dd86b016d9f04": "Tasks: what's open and who has it",
   "1eb15968cb8b476f": "Money: who owes you, what came in and what went out",
-  "a1f6232e7f4516fc": "Clients: what you owe them and what they owe you",
   "30a1937feb92099b": "Files: every document and file, in its folder",
   "f3e88408e842ab40": ["Its answer is in ", ["name"], "'s own chat with ", ["agent"], "."],
   "4cd852c2326c20d6": [
@@ -23850,6 +23848,57 @@
     ["name"],
     ": Avalon Flow couldn't hand it over."
   ],
+  "567794d19e823f73": "Give it a name to add it.",
+  "fb8fd9dd7315c43e": "Avalon Flow settings",
+  "b0948d9f82028b68": "Clients: who you work for, their projects and contacts",
+  "23721c72d711cf99": "Show everyone's",
+  "58c99cf09f6c2dc6": "Its folder is owners only.",
+  "36606f5202398ea9": ["Made ", ["name"], " owners only"],
+  "1f8fc3c4f7b2ada1": [["name"], " is no longer owners only"],
+  "e560fb21f831be9c": "This file can't be shown here.",
+  "19a46ea01ee394da": ["Uploading ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " wasn't uploaded, so it isn't in this folder."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " and ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " more file"],
+        "other": [["more"], " more files"]
+      }
+    ],
+    " weren't uploaded, so they aren't in this folder."
+  ],
+  "8bec121532fc4933": "This folder isn't here any more",
+  "683d465eeb9755ec": "Go to Files",
+  "2ff61e62df6e020d": "More people could see this later",
+  "584a6bf860e87909": "Go ahead",
+  "434548ec647a1aba": "Nobody new can open it there now. People given that place later would.",
+  "d1b2dd8e06478965": [
+    "Uploading ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file"],
+        "other": [["count"], " files"]
+      }
+    ],
+    "…"
+  ],
+  "67e5545ea396d3b0": "Paused",
+  "7283697f21aceba9": [["name"], " is paused. Messages wait until it's resumed."],
+  "dc30ee33a06feb89": "Resume",
+  "ea9d95a5d289f319": "New chat, group, agent or teammate",
+  "8a59526867f7a912": "New chat or group",
+  "a959d634705a5dc5": "New chat",
+  "b414fd09490b8f1c": "New chat, group or agent",
+  "f32512db61cb3c09": "New chat, group or teammate",
+  "1eb78fc5dfc6b951": "New chat, agent or teammate",
+  "7d234a93183cefba": "New chat or agent",
+  "2799a6282314bb21": "New chat or teammate",
   "4822d1ef02ba87f3": ["Cancelled, ", ["day"], ", ", ["time"], "."],
   "6980633f28ff68ea": ["Stopped, ", ["day"], ", ", ["time"], "."],
   "bc3922648940a472": "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",

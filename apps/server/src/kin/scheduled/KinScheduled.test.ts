@@ -349,6 +349,8 @@ it.effect(
       assert.isFalse(mine.canListEveryone);
       assert.strictEqual(mine.allowance.cap, 20);
       assert.strictEqual(mine.allowance.resetsAt, iso(reset));
+      // Run ceilings are off unless the host turns them on, so clients don't show one.
+      assert.isFalse(mine.allowance.limited);
       assert.deepInclude(
         mine.items.find(({ id }) => id === reminderId),
         {

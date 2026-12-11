@@ -3207,7 +3207,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -24121,7 +24120,6 @@
   "f2b2c64b66136b77": "Chats: seus agentes, salas e pessoas",
   "8b5dd86b016d9f04": "Tarefas: o que está aberto e com quem está",
   "1eb15968cb8b476f": "Dinheiro: quem te deve, o que entrou e o que saiu",
-  "a1f6232e7f4516fc": "Clientes: o que você deve a eles e o que eles te devem",
   "30a1937feb92099b": "Arquivos: cada documento e arquivo, em sua pasta",
   "f3e88408e842ab40": ["A resposta está no chat de ", ["name"], " com ", ["agent"], "."],
   "4cd852c2326c20d6": [
@@ -24169,6 +24167,57 @@
     ["name"],
     ": o Avalon Flow não conseguiu entregá-la."
   ],
+  "567794d19e823f73": "Dê um nome para adicioná-lo.",
+  "fb8fd9dd7315c43e": "Configurações do Avalon Flow",
+  "b0948d9f82028b68": "Clientes: para quem você trabalha, seus projetos e contatos",
+  "23721c72d711cf99": "Mostrar os de todos",
+  "58c99cf09f6c2dc6": "A pasta dele é só para proprietários.",
+  "36606f5202398ea9": [["name"], " agora é só para proprietários"],
+  "1f8fc3c4f7b2ada1": [["name"], " não é mais só para proprietários"],
+  "e560fb21f831be9c": "Este arquivo não pode ser exibido aqui.",
+  "19a46ea01ee394da": ["Enviando ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " não foi enviado, então não está nesta pasta."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " e mais ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " arquivo"],
+        "other": [["more"], " arquivos"]
+      }
+    ],
+    " não foram enviados, então não estão nesta pasta."
+  ],
+  "8bec121532fc4933": "Esta pasta não está mais aqui",
+  "683d465eeb9755ec": "Ir para Arquivos",
+  "2ff61e62df6e020d": "Mais pessoas poderão ver isso depois",
+  "584a6bf860e87909": "Continuar",
+  "434548ec647a1aba": "Ninguém novo pode abrir isso lá agora. Quem receber acesso a esse lugar depois poderá.",
+  "d1b2dd8e06478965": [
+    "Enviando ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo"],
+        "other": [["count"], " arquivos"]
+      }
+    ],
+    "…"
+  ],
+  "67e5545ea396d3b0": "Pausado",
+  "7283697f21aceba9": [["name"], " está pausado. As mensagens aguardam até que seja retomado."],
+  "dc30ee33a06feb89": "Retomar",
+  "ea9d95a5d289f319": "Novo chat, grupo, agente ou colega",
+  "8a59526867f7a912": "Novo chat ou grupo",
+  "a959d634705a5dc5": "Novo chat",
+  "b414fd09490b8f1c": "Novo chat, grupo ou agente",
+  "f32512db61cb3c09": "Novo chat, grupo ou colega",
+  "1eb78fc5dfc6b951": "Novo chat, agente ou colega",
+  "7d234a93183cefba": "Novo chat ou agente",
+  "2799a6282314bb21": "Novo chat ou colega",
   "4822d1ef02ba87f3": ["Cancelado, ", ["day"], ", ", ["time"], "."],
   "6980633f28ff68ea": ["Interrompido, ", ["day"], ", ", ["time"], "."],
   "bc3922648940a472": "Só quem criou ou parou, ou o dono ou um codono nesse chat, pode iniciar de novo.",

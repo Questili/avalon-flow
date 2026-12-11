@@ -290,7 +290,7 @@ export const KIN_LISTS = {
   },
   onlyOwner: {
     title: "Lists aren't open to you",
-    detail: "Lists and money are kept by whoever runs this Avalon Flow.",
+    detail: "The owner and co-owners keep lists and money. Ask one of them if you need something.",
   },
 };
 

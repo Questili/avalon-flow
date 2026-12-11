@@ -42,6 +42,7 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { canResume, ownersPersonal, paused, resumeSchedule, resumedCard } from "./controls.ts";
 import { pausedCard, updateScheduleCard } from "./cardState.ts";
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { allowance, readRuns } from "./runs.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 import { followUpsMoved, LIVE_RUN_STATES, scheduledMoved } from "./wait.ts";
@@ -316,7 +317,12 @@ const make = Effect.gen(function* () {
     return {
       items,
       canListEveryone,
-      allowance: { usedToday: usage.usedToday, cap: usage.cap, resetsAt: iso(usage.reset) },
+      allowance: {
+        usedToday: usage.usedToday,
+        cap: usage.cap,
+        resetsAt: iso(usage.reset),
+        limited: yield* agentWorkLimits,
+      },
     };
   }, Effect.catch(asChatError));
 

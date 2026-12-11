@@ -107,6 +107,16 @@ const sameDue = (plan: DeferralPlan, stored: Stored) =>
 const isUndone = (plan: DeferralPlan, stored: Stored | undefined) =>
   stored?.run.state === "undone" && plan.armed && sameDue(plan, stored);
 
+// Memory keeps a reminder or follow-up open after its due; what its run came to at that due
+// (reminded, Done, started, chased, asked) holds, so a resync never arms or fires it again.
+const SETTLED = new Set(["reminded", "done", "started", "chased", "asked"]);
+const isSettled = (plan: DeferralPlan, stored: Stored | undefined) =>
+  stored !== undefined &&
+  SETTLED.has(stored.run.state) &&
+  plan.armed &&
+  stored.run.onDue === plan.onDue &&
+  sameDue(plan, stored);
+
 /** Memory's plan, or after a [Monday] tap the same plan moved to the run's due, fires included. */
 const effectivePlan = (plan: DeferralPlan, stored: Stored | undefined): DeferralPlan => {
   const moved = stored?.run.dueAt;
@@ -125,6 +135,7 @@ const isCurrent = (memoryPlan: DeferralPlan, stored: Stored | undefined) => {
   const plan = effectivePlan(memoryPlan, stored);
   return (
     isUndone(memoryPlan, stored) ||
+    isSettled(memoryPlan, stored) ||
     (phases.every((phase) =>
       triggerCurrent(
         plan.phases.find((entry) => entry.phase === phase)?.runAt,

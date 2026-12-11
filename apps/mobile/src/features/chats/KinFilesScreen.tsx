@@ -23,6 +23,8 @@ import {
   kinFilesSorted,
   kinFilesUploadRefused,
   kinFilesWhere,
+  kinFilesWidenLabel,
+  kinFilesWiderTitle,
   type KinFileIcon,
   type KinFilesOutcome,
 } from "@t3tools/client-runtime/kin/kinFiles";
@@ -342,9 +344,12 @@ export function KinFilesPage(
     // toast stays while the question is up, so Cancel leaves Undo where it was.
     if (outcome._tag !== "wider") appAtomRegistry.set(kinFilesDoneAtom, null);
     if (outcome._tag === "wider")
-      return Dialog.alert(m(KIN_FILES.widerTitle), outcome.text, [
+      return Dialog.alert(kinFilesWiderTitle(outcome.gains, m), outcome.text, [
         { text: m(KIN_FILES.cancel), style: "cancel" },
-        { text: m(KIN_FILES.widen), onPress: () => void undo(change, outcome.planId) },
+        {
+          text: kinFilesWidenLabel(outcome.gains, m),
+          onPress: () => void undo(change, outcome.planId),
+        },
       ]);
     report(outcome);
   };

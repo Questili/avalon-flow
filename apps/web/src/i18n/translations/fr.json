@@ -3230,7 +3230,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -24215,7 +24214,6 @@
   "f2b2c64b66136b77": "Chats : vos agents, salons et personnes",
   "8b5dd86b016d9f04": "Tâches : ce qui est ouvert et qui s'en charge",
   "1eb15968cb8b476f": "Argent : qui vous doit, ce qui est entré et ce qui est sorti",
-  "a1f6232e7f4516fc": "Clients : ce que vous leur devez et ce qu'ils vous doivent",
   "30a1937feb92099b": "Fichiers : chaque document et fichier, dans son dossier",
   "f3e88408e842ab40": [
     "La réponse se trouve dans la discussion de ",
@@ -24269,6 +24267,57 @@
     ["name"],
     " : Avalon Flow n'a pas pu la transmettre."
   ],
+  "567794d19e823f73": "Donnez-lui un nom pour l'ajouter.",
+  "fb8fd9dd7315c43e": "Réglages d'Avalon Flow",
+  "b0948d9f82028b68": "Clients : pour qui vous travaillez, leurs projets et contacts",
+  "23721c72d711cf99": "Afficher ceux de tout le monde",
+  "58c99cf09f6c2dc6": "Son dossier est réservé aux propriétaires.",
+  "36606f5202398ea9": [["name"], " est maintenant réservé aux propriétaires"],
+  "1f8fc3c4f7b2ada1": [["name"], " n’est plus réservé aux propriétaires"],
+  "e560fb21f831be9c": "Ce fichier ne peut pas être affiché ici.",
+  "19a46ea01ee394da": ["Envoi de ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " n’a pas été envoyé, il n’est donc pas dans ce dossier."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " et ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " autre fichier"],
+        "other": [["more"], " autres fichiers"]
+      }
+    ],
+    " n’ont pas été envoyés, ils ne sont donc pas dans ce dossier."
+  ],
+  "8bec121532fc4933": "Ce dossier n’est plus ici",
+  "683d465eeb9755ec": "Aller aux Fichiers",
+  "2ff61e62df6e020d": "D’autres personnes pourraient le voir plus tard",
+  "584a6bf860e87909": "Continuer",
+  "434548ec647a1aba": "Personne de nouveau ne peut l’ouvrir là pour l’instant. Ceux qui auront accès à cet endroit plus tard le pourront.",
+  "d1b2dd8e06478965": [
+    "Envoi de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier"],
+        "other": [["count"], " fichiers"]
+      }
+    ],
+    "…"
+  ],
+  "67e5545ea396d3b0": "En pause",
+  "7283697f21aceba9": [["name"], " est en pause. Les messages attendent sa reprise."],
+  "dc30ee33a06feb89": "Reprendre",
+  "ea9d95a5d289f319": "Nouveau chat, groupe, agent ou coéquipier",
+  "8a59526867f7a912": "Nouveau chat ou groupe",
+  "a959d634705a5dc5": "Nouveau chat",
+  "b414fd09490b8f1c": "Nouveau chat, groupe ou agent",
+  "f32512db61cb3c09": "Nouveau chat, groupe ou coéquipier",
+  "1eb78fc5dfc6b951": "Nouveau chat, agent ou coéquipier",
+  "7d234a93183cefba": "Nouveau chat ou agent",
+  "2799a6282314bb21": "Nouveau chat ou coéquipier",
   "4822d1ef02ba87f3": ["Annulé, ", ["day"], ", ", ["time"], "."],
   "6980633f28ff68ea": ["Arrêté, ", ["day"], ", ", ["time"], "."],
   "bc3922648940a472": "Seule la personne qui l’a créé ou arrêté, ou le propriétaire ou un copropriétaire dans sa discussion, peut le relancer.",
