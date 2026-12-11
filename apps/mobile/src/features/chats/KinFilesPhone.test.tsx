@@ -405,6 +405,9 @@ vi.mock("../../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => as
 vi.mock("../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
 }));
+vi.mock("./components/KinScreenState", () => ({
+  KinLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
+}));
 vi.mock("./components/KinWorkPieces", () => ({
   KinWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
   KinWorkStaleNotice: () => null,

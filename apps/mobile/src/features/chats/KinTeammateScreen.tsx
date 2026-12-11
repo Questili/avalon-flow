@@ -138,7 +138,15 @@ function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
   if (made !== null) {
     return (
       <Frame title="Invite link" onClose={close}>
-        <KinInviteLink invite={made} environmentId={props.environmentId} />
+        <KinInviteLink
+          key={made.inviteId}
+          invite={made}
+          environmentId={props.environmentId}
+          list={team.list}
+          edits={team.edits}
+          workspaceName={team.workspaceName}
+          inviterName={team.inviterName}
+        />
       </Frame>
     );
   }

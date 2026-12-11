@@ -142,6 +142,27 @@ export const KIN_WORK_NOT_TASKS = { except: ["work"] } as const;
 /** What a deal shows: its follow-ups, itself, its client, and its client's quotes. */
 export const KIN_WORK_DEAL_LISTS = ["work", "deals", "clients", "quotes"] as const;
 
+/** Lists that can move a Tasks view: tasks themselves, plus client and project labels shown on them. */
+export const KIN_WORK_TASK_LISTS = ["work", "clients", "projects"] as const;
+
+/** Lists that can move a Clients list: clients, contacts, projects, and linked tasks or invoices. */
+export const KIN_WORK_CLIENT_LISTS = [
+  "clients",
+  "contacts",
+  "work",
+  "invoices",
+  "projects",
+] as const;
+
+/** Lists that can move a Projects list: projects, clients, contacts, and linked tasks or invoices. */
+export const KIN_WORK_PROJECT_LISTS = [
+  "projects",
+  "clients",
+  "contacts",
+  "work",
+  "invoices",
+] as const;
+
 type KinWorkTarget = {
   readonly environmentId: EnvironmentId;
   readonly input: { readonly orgId: KinOrgId };

@@ -22,8 +22,10 @@ import { uuidv4 } from "../../lib/uuid";
 import { KinCountryFirstField } from "./components/KinCountryFirst";
 import { KinDayField } from "./components/KinDayField";
 import { KinPinToChatSheet } from "./components/KinPinToChatSheet";
-import { KinFoldSection, KinWorkLoading, KinWorkTextField } from "./components/KinWorkPieces";
+import { KinDetailSkeleton, KinSkeletonStatus } from "./components/KinSkeletons";
+import { KinFoldSection, KinWorkTextField } from "./components/KinWorkPieces";
 import { FormMessage, FormShell, NO_LINK, keyParam, targetOf } from "./KinWorkFormScreens";
+import { kinHaptics } from "./kinHaptics";
 import { useKinGoals } from "./state/useKinAttention";
 import { useKinPinActions } from "./state/useKinPins";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
@@ -180,7 +182,9 @@ function GoalFormRead(
   if (goals.state._tag !== "ready" || !zone.read)
     return (
       <FormMessage title={props.title}>
-        <KinWorkLoading label="Loading goals" />
+        <KinSkeletonStatus label="Loading goals">
+          <KinDetailSkeleton />
+        </KinSkeletonStatus>
       </FormMessage>
     );
   const goal =
@@ -234,8 +238,10 @@ function GoalForm(props: {
       clientRequestId: requestId,
     });
     setSaving(false);
-    if (failed === null) navigation.goBack();
-    else setProblem(failed);
+    if (failed !== null) return setProblem(failed);
+    if (state === "done") kinHaptics.success();
+    else if (state === "dropped") kinHaptics.warning();
+    navigation.goBack();
   };
   return (
     <FormShell

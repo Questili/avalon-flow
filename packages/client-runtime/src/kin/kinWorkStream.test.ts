@@ -15,11 +15,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
+  KIN_WORK_CLIENT_LISTS,
   KIN_WORK_DEAL_LISTS,
   KIN_WORK_NOTHING_NAMED,
+  KIN_WORK_PROJECT_LISTS,
   KIN_WORK_READ_TIMEOUT,
   KIN_WORK_RETRY,
   KIN_WORK_NOT_TASKS,
+  KIN_WORK_TASK_LISTS,
   kinWorkListsMoved,
   kinWorkLiveFold,
   kinWorkNote,
@@ -308,5 +311,46 @@ describe("kinWorkListsMoved", () => {
       notTasks: 8,
       deals: 8,
     });
+  });
+
+  it("scopes Tasks, Clients, and Projects constants away from unrelated lists", () => {
+    const heard = (events: ReadonlyArray<Parameters<typeof kinWorkNote>[1]>) =>
+      events.reduce(kinWorkNote, KIN_WORK_NOTHING_NAMED);
+    const unrelated = heard([
+      { seq: 1 },
+      { seq: 2, key: "EXP-1", list: "expenses" },
+      { seq: 3, key: "QT-1", list: "quotes" },
+      { seq: 4, key: "DL-1", list: "deals" },
+      { seq: 5, key: "CN-1", list: "credit_notes" },
+      { seq: 6, key: "RC-1", list: "receipts" },
+    ]);
+    expect(kinWorkListsMoved(unrelated, KIN_WORK_TASK_LISTS)).toBe(0);
+    expect(kinWorkListsMoved(unrelated, KIN_WORK_CLIENT_LISTS)).toBe(0);
+    expect(kinWorkListsMoved(unrelated, KIN_WORK_PROJECT_LISTS)).toBe(0);
+
+    const invoiced = kinWorkNote(unrelated, { seq: 7, key: "INV-1", list: "invoices" });
+    expect(kinWorkListsMoved(invoiced, KIN_WORK_TASK_LISTS)).toBe(0);
+    expect(kinWorkListsMoved(invoiced, KIN_WORK_CLIENT_LISTS)).toBe(7);
+    expect(kinWorkListsMoved(invoiced, KIN_WORK_PROJECT_LISTS)).toBe(7);
+
+    const contacted = kinWorkNote(invoiced, { seq: 8, key: "CT-1", list: "contacts" });
+    expect(kinWorkListsMoved(contacted, KIN_WORK_TASK_LISTS)).toBe(0);
+    expect(kinWorkListsMoved(contacted, KIN_WORK_CLIENT_LISTS)).toBe(8);
+    expect(kinWorkListsMoved(contacted, KIN_WORK_PROJECT_LISTS)).toBe(8);
+
+    const named = kinWorkNote(contacted, { seq: 9, key: "C-1", list: "clients" });
+    expect(kinWorkListsMoved(named, KIN_WORK_TASK_LISTS)).toBe(9);
+    expect(kinWorkListsMoved(named, KIN_WORK_CLIENT_LISTS)).toBe(9);
+    expect(kinWorkListsMoved(named, KIN_WORK_PROJECT_LISTS)).toBe(9);
+
+    const unlisted = kinWorkNote(named, { seq: 10, key: "X-1" });
+    expect(kinWorkListsMoved(unlisted, KIN_WORK_TASK_LISTS)).toBe(10);
+    expect(kinWorkListsMoved(unlisted, KIN_WORK_CLIENT_LISTS)).toBe(10);
+    expect(kinWorkListsMoved(unlisted, KIN_WORK_PROJECT_LISTS)).toBe(10);
+
+    const unnamed = kinWorkNote(unlisted, { seq: 11 });
+    expect(kinWorkListsMoved(unnamed, KIN_WORK_TASK_LISTS)).toBe(11);
+    expect(kinWorkListsMoved(unnamed, KIN_WORK_CLIENT_LISTS)).toBe(11);
+    expect(kinWorkListsMoved(unnamed, KIN_WORK_PROJECT_LISTS)).toBe(11);
   });
 });

@@ -3979,6 +3979,45 @@
   "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " pasos"],
   "380d48f3e9be747f": ["Siguiente: ", ["step"]],
   "c406c37af4f11a8f": "Este enlace se rechazará porque empieza por http://. Abre Avalon Flow en una dirección que empiece por https:// y crea el enlace allí.",
+  "f4cf6fbfb67edd31": "Escanea este código con su teléfono o envíales el enlace de abajo.",
+  "475fb6dfd8082433": "Esperando a que se una…",
+  "d8570b8fbd48f80f": ["Código de acceso para ", ["name"]],
+  "d4e8c45bad5c2150": [["name"], " se ha unido"],
+  "41d33ebdf68c9282": [
+    ["name"],
+    " ya ha iniciado sesión en Avalon Flow. Este enlace de invitación no se puede volver a usar."
+  ],
+  "47cffd17fa542f40": "Este enlace de invitación ya no funciona",
+  "e3bd8c736de0114d": "Ha caducado o se ha cancelado. Crea un nuevo enlace desde Equipo para invitarle.",
+  "eb7b6fbdca6fdacf": "Se ha usado o se ha cancelado. Crea un nuevo enlace desde Equipo si aún lo necesita.",
+  "04e2882c3a522e8f": ["Únete a ", ["workspace"], " en Avalon Flow"],
+  "b3eb2857d7ed800b": "Únete a Avalon Flow",
+  "ad4f7bb30efb3520": [
+    ["inviter"],
+    " te ha invitado a unirte a ",
+    ["workspace"],
+    " como ",
+    ["name"],
+    ". Este enlace de invitación es de un solo uso."
+  ],
+  "639621a707008e71": [
+    "Tienes una invitación para unirte a ",
+    ["workspace"],
+    " como ",
+    ["name"],
+    ". Este enlace de invitación es de un solo uso."
+  ],
+  "d0d9e495edf88c8f": [
+    ["inviter"],
+    " te ha invitado a unirte a Avalon Flow como ",
+    ["name"],
+    ". Este enlace de invitación es de un solo uso."
+  ],
+  "0e4f5824fca88dc5": [
+    "Tienes una invitación para unirte a Avalon Flow como ",
+    ["name"],
+    ". Este enlace de invitación es de un solo uso."
+  ],
   "300d6a7353edadc6": "Dirige la empresa contigo: Tareas, Dinero, Clientes, Archivos, agentes y Ajustes.",
   "6e8822374c17e17d": "Chatea con cualquiera de la empresa salvo que lo restrinjas, y ve las Tareas compartidas con esa persona.",
   "adf9ae9de29db0b2": "No se pudo quitar este seguimiento.",

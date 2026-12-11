@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off - a plain CLI around the TLC model checker.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off globalDate:off - a plain CLI around the TLC model checker.
 // Checks one of Kin's TLA+ models in verification/kin/<name>/ with TLC and tells the result in
 // the owner's words, through the model's view.ts.
 //
@@ -6,6 +6,7 @@
 //   node scripts/kin-model.ts <name> --chart <file.md>    also draw the statechart to <file.md>
 //   node scripts/kin-model.ts <name> --broken <variant>   check a deliberately broken variant
 //   node scripts/kin-model.ts <name> --variants           every broken variant must break its rule
+//   node scripts/kin-model.ts <name> --concurrency <n>    limit parallel TLC workers (default: CPUs)
 //   node scripts/kin-model.ts <name> --bound <bound>      check with a larger bound the view names
 //   node scripts/kin-model.ts <name> --if-java            skip, and pass, when no Java is installed
 //
@@ -18,9 +19,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-const TLC_VERSION = "1.7.4";
+export const TLC_VERSION = "1.7.4";
 const TLC_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLC_VERSION}/tla2tools.jar`;
-const TLC_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
+export const TLC_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
 const MISE_JAVA = "java@temurin-21";
 
 const ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
@@ -395,17 +396,46 @@ export const parseDot = (dot: string): Graph => {
 const cacheDir = () =>
   process.env["KIN_MODEL_CACHE"] ?? NodePath.join(NodeOS.homedir(), ".cache", "kin-model");
 
-const tlcJar = async () => {
-  const jar = NodePath.join(cacheDir(), `tla2tools-${TLC_VERSION}.jar`);
-  if (NodeFS.existsSync(jar)) return jar;
-  NodeFS.mkdirSync(cacheDir(), { recursive: true });
-  console.error(`Fetching TLC ${TLC_VERSION} into ${cacheDir()}…`);
+const LOCK_POLL_MS = 100;
+const LOCK_STALE_MS = 2 * 60 * 1000;
+const LOCK_WAIT_TIMEOUT_MS = 5 * 60 * 1000;
+const LOCK_MAX_ATTEMPTS = Math.ceil(LOCK_WAIT_TIMEOUT_MS / LOCK_POLL_MS);
+
+const waitMs = async (ms: number): Promise<void> => {
+  const result = Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  if (result.async) await result.value;
+};
+
+const isProcessAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+const isLockStale = (lockDir: string): boolean => {
+  try {
+    const stat = NodeFS.statSync(lockDir);
+    if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) return true;
+    const pidFile = NodePath.join(lockDir, "pid");
+    if (!NodeFS.existsSync(pidFile)) return false;
+    const pid = Number(NodeFS.readFileSync(pidFile, "utf8").trim());
+    return Number.isSafeInteger(pid) && pid > 0 && !isProcessAlive(pid);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+};
+
+const downloadTlcJar = async (dir: string, jar: string): Promise<string> => {
+  console.error(`Fetching TLC ${TLC_VERSION} into ${dir}…`);
   const response = await fetch(TLC_URL);
   if (!response.ok) throw new Error(`Could not fetch ${TLC_URL}: ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   const sha = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
   if (sha !== TLC_SHA256) throw new Error(`${TLC_URL} has sha256 ${sha}, expected ${TLC_SHA256}.`);
-  const download = NodeFS.mkdtempSync(NodePath.join(cacheDir(), "download-"));
+  const download = NodeFS.mkdtempSync(NodePath.join(dir, "download-"));
   try {
     const part = NodePath.join(download, "tla2tools.jar");
     NodeFS.writeFileSync(part, bytes);
@@ -414,6 +444,53 @@ const tlcJar = async () => {
     NodeFS.rmSync(download, { recursive: true, force: true });
   }
   return jar;
+};
+
+const tlcJarInFlight = new Map<string, Promise<string>>();
+
+const acquireTlcJar = async (dir: string, jar: string): Promise<string> => {
+  if (NodeFS.existsSync(jar)) return jar;
+  NodeFS.mkdirSync(dir, { recursive: true });
+  const lockDir = NodePath.join(dir, `tla2tools-${TLC_VERSION}.lock`);
+  for (let attempt = 0; attempt < LOCK_MAX_ATTEMPTS; attempt++) {
+    if (NodeFS.existsSync(jar)) return jar;
+    let acquired = false;
+    try {
+      NodeFS.mkdirSync(lockDir);
+      acquired = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    if (acquired) {
+      try {
+        NodeFS.writeFileSync(NodePath.join(lockDir, "pid"), String(process.pid));
+        if (NodeFS.existsSync(jar)) return jar;
+        return await downloadTlcJar(dir, jar);
+      } finally {
+        NodeFS.rmSync(lockDir, { recursive: true, force: true });
+      }
+    }
+    if (isLockStale(lockDir)) {
+      NodeFS.rmSync(lockDir, { recursive: true, force: true });
+      continue;
+    }
+    await waitMs(LOCK_POLL_MS);
+  }
+  if (NodeFS.existsSync(jar)) return jar;
+  throw new Error(`Timed out waiting for TLC download lock at ${lockDir}.`);
+};
+
+const tlcJar = async () => {
+  const dir = cacheDir();
+  const jar = NodePath.join(dir, `tla2tools-${TLC_VERSION}.jar`);
+  if (NodeFS.existsSync(jar)) return jar;
+  const existing = tlcJarInFlight.get(jar);
+  if (existing !== undefined) return existing;
+  const pending = acquireTlcJar(dir, jar).finally(() => {
+    tlcJarInFlight.delete(jar);
+  });
+  tlcJarInFlight.set(jar, pending);
+  return pending;
 };
 
 const javaMajor = (command: ReadonlyArray<string>) => {
@@ -505,6 +582,33 @@ const withConstants = (config: string, constants: Readonly<Record<string, string
     config,
   );
 
+const spawnTlc = (
+  file: string,
+  args: ReadonlyArray<string>,
+  cwd: string,
+): Promise<{ stdout: string; stderr: string }> =>
+  new Promise((resolve, reject) => {
+    const child = NodeChildProcess.spawn(file, [...args], {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout.push(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr.push(chunk);
+    });
+    child.once("error", reject);
+    child.once("close", () => {
+      resolve({
+        stdout: Buffer.concat(stdout).toString("utf8"),
+        stderr: Buffer.concat(stderr).toString("utf8"),
+      });
+    });
+  });
+
 const runTlc = async (
   model: Model,
   config: string,
@@ -518,7 +622,7 @@ const runTlc = async (
     const [file, ...prefix] = java();
     if (file === undefined) throw new Error("No Java command.");
     const started = performance.now();
-    const run = NodeChildProcess.spawnSync(
+    const run = await spawnTlc(
       file,
       [
         ...prefix,
@@ -541,7 +645,7 @@ const runTlc = async (
         `${model.module}.cfg`,
         `${model.module}.tla`,
       ],
-      { cwd: work, encoding: "utf8", maxBuffer: 1 << 28 },
+      work,
     );
     const ms = Math.round(performance.now() - started);
     const output = `${run.stdout}\n${run.stderr}`;
@@ -695,11 +799,42 @@ const argValue = (args: ReadonlyArray<string>, flag: string) => {
   return index === -1 ? undefined : args[index + 1];
 };
 
+const parsePositiveInt = (raw: string | undefined, source: string): number => {
+  if (raw === undefined || !/^[1-9]\d*$/.test(raw))
+    throw new Error(`Invalid ${source} value: ${raw ?? "(missing)"}; expected a positive integer.`);
+  return Number(raw);
+};
+
+const resolveConcurrency = (args: ReadonlyArray<string>): number => {
+  if (args.includes("--concurrency"))
+    return parsePositiveInt(argValue(args, "--concurrency"), "--concurrency");
+  const envValue = process.env["KIN_MODEL_CONCURRENCY"]?.trim();
+  if (envValue !== undefined && envValue !== "")
+    return parsePositiveInt(envValue, "KIN_MODEL_CONCURRENCY");
+  return Math.max(1, NodeOS.availableParallelism());
+};
+
+const runPool = async <T>(
+  items: ReadonlyArray<T>,
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<void>,
+): Promise<void> => {
+  let next = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      for (let index = next++; index < items.length; index = next++) {
+        await worker(items[index]!, index);
+      }
+    }),
+  );
+};
+
 const main = async (args: ReadonlyArray<string>) => {
   const name = args[0];
   if (name === undefined || name.startsWith("-")) {
     console.error(
-      "Usage: node scripts/kin-model.ts <name> [--chart <file.md>] [--broken <variant>] [--variants] [--bound <bound>]",
+      "Usage: node scripts/kin-model.ts <name> [--chart <file.md>] [--broken <variant>] [--variants] [--concurrency <n>] [--bound <bound>]",
     );
     return 2;
   }
@@ -726,23 +861,39 @@ const main = async (args: ReadonlyArray<string>) => {
   const started = performance.now();
 
   if (args.includes("--variants")) {
+    const concurrency = resolveConcurrency(args);
+    java();
+    await tlcJar();
+    const completed = new Map<
+      number,
+      { readonly ok: boolean; readonly lines: ReadonlyArray<string> }
+    >();
+    let nextToPrint = 0;
     let missed = 0;
-    for (const variant of view.variants) {
+    const flush = () => {
+      for (; nextToPrint < view.variants.length; nextToPrint++) {
+        const entry = completed.get(nextToPrint);
+        if (entry === undefined) break;
+        completed.delete(nextToPrint);
+        if (!entry.ok) missed++;
+        for (const line of entry.lines) console.log(line);
+      }
+    };
+    await runPool(view.variants, concurrency, async (variant, index) => {
       const { verdict, ms } = await runTlc(
         model,
         configWith(model.config, [variant.breaks], variant.name),
         false,
       );
       const caught: RuleResult = { rule: variant.breaks, verdict, ms };
-      const ok =
-        caught !== undefined && caught.verdict._tag !== "pass" && caught.verdict._tag !== "error";
-      if (!ok) missed++;
-      console.log(
+      const ok = caught.verdict._tag !== "pass" && caught.verdict._tag !== "error";
+      const lines = [
         `${ok ? "caught" : "MISSED"}  ${variant.name}: ${variant.what} → ${variant.breaks}`,
-      );
-      if (ok && caught !== undefined)
-        for (const line of say(view, caught).slice(1)) console.log(line);
-    }
+        ...(ok ? say(view, caught).slice(1) : []),
+      ];
+      completed.set(index, { ok, lines });
+      flush();
+    });
     console.log(
       `\n${view.variants.length - missed}/${view.variants.length} broken variants caught in ${Math.round(performance.now() - started)} ms.`,
     );

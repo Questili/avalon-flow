@@ -146,12 +146,13 @@ import { kinListsOf, useKinLists } from "./state/useKinMoney";
 import { KinMakeDocumentStep } from "./KinInvoice";
 import type { KinMakeStep } from "./kinMakeStep";
 import { kinTaskPageFields, kinTaskPageTyped } from "./kinTaskPageTyped";
+import { KinLoading } from "./components/KinScreenState";
+import { KinDetailSkeleton } from "./components/KinSkeletons";
 import {
   KIN_URGENT_SYMBOL,
   KinWorkFieldBox,
   useKinAskBeforeDiscard,
   KinWorkFrame,
-  KinWorkLoading,
   KinWorkTaskRow,
   KinWorkToggleRow,
 } from "./components/KinWorkPieces";
@@ -412,7 +413,11 @@ function KinWorkItemBody(props: ItemTarget) {
     return (
       <KinWorkFrame title={barTitle} onBack={back}>
         {state._tag === "loading" ? (
-          <KinWorkLoading label={`Loading ${kinSectionNamed(shell, kind.noun)}`} />
+          <KinLoading
+            label={`Loading ${kinSectionNamed(shell, kind.noun)}`}
+            onRetry={() => appAtomRegistry.refresh(itemAtom)}
+            skeleton={<KinDetailSkeleton />}
+          />
         ) : state._tag === "gone" ? (
           <EmptyState
             variant="plain"

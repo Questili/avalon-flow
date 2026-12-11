@@ -4623,6 +4623,45 @@
   "0c4f08fb95aaedb8": ["Kroki: ", ["done"], " z ", ["total"]],
   "380d48f3e9be747f": ["Dalej: ", ["step"]],
   "c406c37af4f11a8f": "Ten link zostanie odrzucony, bo zaczyna się od http://. Otwórz Avalon Flow pod adresem zaczynającym się od https:// i utwórz tam link.",
+  "f4cf6fbfb67edd31": "Zeskanuj ten kod ich telefonem lub wyślij im poniższy link.",
+  "475fb6dfd8082433": "Oczekiwanie na dołączenie…",
+  "d8570b8fbd48f80f": ["Kod dołączenia dla ", ["name"]],
+  "d4e8c45bad5c2150": [["name"], " dołączył(a)"],
+  "41d33ebdf68c9282": [
+    ["name"],
+    " jest teraz zalogowany(a) w Avalon Flow. Tego linku z zaproszeniem nie można użyć ponownie."
+  ],
+  "47cffd17fa542f40": "Ten link z zaproszeniem już nie działa",
+  "e3bd8c736de0114d": "Wygasł lub został anulowany. Utwórz nowy link w sekcji Zespół, aby wysłać zaproszenie.",
+  "eb7b6fbdca6fdacf": "Został użyty lub anulowany. Utwórz nowy link w sekcji Zespół, jeśli nadal jest potrzebny.",
+  "04e2882c3a522e8f": ["Dołącz do ", ["workspace"], " w Avalon Flow"],
+  "b3eb2857d7ed800b": "Dołącz do Avalon Flow",
+  "ad4f7bb30efb3520": [
+    ["inviter"],
+    " zaprasza Cię do dołączenia do ",
+    ["workspace"],
+    " jako ",
+    ["name"],
+    ". Ten link z zaproszeniem działa tylko raz."
+  ],
+  "639621a707008e71": [
+    "Zaproszono Cię do dołączenia do ",
+    ["workspace"],
+    " jako ",
+    ["name"],
+    ". Ten link z zaproszeniem działa tylko raz."
+  ],
+  "d0d9e495edf88c8f": [
+    ["inviter"],
+    " zaprasza Cię do dołączenia do Avalon Flow jako ",
+    ["name"],
+    ". Ten link z zaproszeniem działa tylko raz."
+  ],
+  "0e4f5824fca88dc5": [
+    "Zaproszono Cię do dołączenia do Avalon Flow jako ",
+    ["name"],
+    ". Ten link z zaproszeniem działa tylko raz."
+  ],
   "300d6a7353edadc6": "Prowadzi firmę razem z Tobą: Zadania, Kwota, Klienci, Pliki, agenci i Ustawienia.",
   "6e8822374c17e17d": "Rozmawia z każdym w firmie, chyba że to ograniczysz, i widzi udostępnione mu Zadania.",
   "adf9ae9de29db0b2": "Nie udało się usunąć tego przypomnienia.",

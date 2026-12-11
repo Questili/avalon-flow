@@ -4,6 +4,7 @@ import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_TEAM_NO_EDITS,
   createKinTeamActions,
+  kinTeamShareContext,
   type KinTeamActions,
   type KinTeamEdits,
   type KinTeamList,
@@ -98,10 +99,8 @@ export function useKinTeam(target: KinTeamTarget) {
   const edits = useAtomValue(teamEdits(`${environmentId}:${orgId}`));
   const profiles = useKinProfiles(environmentId, orgId).held?.profiles;
   const host = useKinHostAt(environmentId);
-  const { personId } = kinFeedViewer(
-    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
-    orgId,
-  );
+  const orgs = host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null;
+  const { personId } = kinFeedViewer(orgs, orgId);
   const viewer = useAtomValue(kinAccessAtom(connectionAtomRuntime, environmentId));
   // What was last read stays up while it is read again.
   const heldPeople = Option.getOrNull(AsyncResult.value(people));
@@ -117,12 +116,15 @@ export function useKinTeam(target: KinTeamTarget) {
           invites: heldInvites.invites,
           profiles,
         };
+  const { workspaceName, inviterName } = kinTeamShareContext(orgs, orgId, list, personId);
   return {
     allowed,
     gate,
     list,
     failed: list === null && (AsyncResult.isFailure(people) || AsyncResult.isFailure(invites)),
     ownerPersonId: personId,
+    workspaceName,
+    inviterName,
     /** The viewer's own kind; a co-owner acts on members only. */
     viewer: viewer ?? "member",
     edits,

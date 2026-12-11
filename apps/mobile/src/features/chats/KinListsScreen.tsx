@@ -24,8 +24,9 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinLoading } from "./components/KinScreenState";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
-import { KinWorkLoading } from "./components/KinWorkPieces";
+import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { kinPlacesAtom } from "./state/kinChatOnly";
 import { useKinAskAgent, useKinListNew, useKinLists } from "./state/useKinMoney";
@@ -130,7 +131,11 @@ export function KinListsPage(props: KinWorkTarget) {
 
   const body =
     state._tag === "loading" ? (
-      <KinWorkLoading label={m(KIN_LISTS_PAGE.loading)} />
+      <KinLoading
+        label={m(KIN_LISTS_PAGE.loading)}
+        onRetry={lists.refresh}
+        skeleton={<KinWorkRowSkeletons />}
+      />
     ) : state._tag === "refused" ? (
       <EmptyState
         variant="plain"

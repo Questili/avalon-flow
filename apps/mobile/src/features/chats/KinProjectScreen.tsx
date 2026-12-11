@@ -56,6 +56,8 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
+import { KinLoading } from "./components/KinScreenState";
+import { KinDetailSkeleton } from "./components/KinSkeletons";
 import {
   KinFoldSection,
   KinGateView,
@@ -193,7 +195,7 @@ function KinProjectStates(props: ProjectTarget) {
           action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
         />
       ) : (
-        <KinWorkLoading label="Loading project" />
+        <KinLoading label="Loading project" onRetry={refresh} skeleton={<KinDetailSkeleton />} />
       )}
     </KinWorkFrame>
   );

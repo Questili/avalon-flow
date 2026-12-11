@@ -19,6 +19,7 @@ import {
   KIN_TEAM_TITLE,
   createKinTeamActions,
   kinRemoveAccessCopy,
+  kinTeamShareContext,
   kinTeamView,
   KIN_ACCESS_CHOICES,
   KIN_PLACE_SWITCHES,
@@ -127,10 +128,8 @@ function useKinTeam(target: KinTeamTarget) {
     Option.getOrNull,
   )?.profiles;
   const host = useKinHostAt(environmentId);
-  const { personId } = kinFeedViewer(
-    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
-    orgId,
-  );
+  const orgs = host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null;
+  const { personId } = kinFeedViewer(orgs, orgId);
   const viewer = useAtomValue(kinAccessAtom(connectionAtomRuntime, environmentId));
   const heldPeople = Option.getOrNull(AsyncResult.value(people));
   const heldInvites = Option.getOrNull(AsyncResult.value(invites));
@@ -145,10 +144,13 @@ function useKinTeam(target: KinTeamTarget) {
           invites: heldInvites.invites,
           profiles,
         };
+  const { workspaceName, inviterName } = kinTeamShareContext(orgs, orgId, list, personId);
   return {
     list,
     failed: list === null && (AsyncResult.isFailure(people) || AsyncResult.isFailure(invites)),
     ownerPersonId: personId,
+    workspaceName,
+    inviterName,
     /** The viewer's own kind; a co-owner acts on members only. */
     viewer: viewer ?? "member",
     refresh: () => void refreshKinTeam(target),
@@ -265,6 +267,9 @@ function KinTeamBody(props: KinTeamTarget) {
         environmentId={environmentId}
         actions={actions}
         list={list}
+        edits={edits}
+        workspaceName={team.workspaceName}
+        inviterName={team.inviterName}
         onMade={(invite) => setMade({ stage: "link", invite })}
         onClose={closeDialog}
       />

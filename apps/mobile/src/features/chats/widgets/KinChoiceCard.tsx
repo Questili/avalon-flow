@@ -51,6 +51,7 @@ import { uuidv4 } from "../../../lib/uuid";
 import { useAssetUrl, useRefreshAssetUrl } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinAddressSentence } from "../components/KinSenderAddress";
+import { kinHaptics } from "../kinHaptics";
 import { kinClient } from "../state/kinClient";
 import {
   kinAddressPieces,
@@ -1346,11 +1347,12 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 pending={pending}
                 disabled={files === "uploading"}
                 opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
-                onTap={(button) =>
-                  button.id === wordsOnTap?.button.id
-                    ? setWordsOpen((open) => !open)
-                    : void tapAsk(blocks, button)
-                }
+                onTap={(button) => {
+                  if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
+                  if (button.main) kinHaptics.confirm();
+                  else kinHaptics.selection();
+                  void tapAsk(blocks, button);
+                }}
               >
                 {wordsOnTap === null || !wordsOpen ? null : (
                   <KinAskWordsBox
@@ -1361,7 +1363,10 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                       setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
                     }
                     onCancel={() => setWordsOpen(false)}
-                    onSend={() => void tapAsk(blocks, wordsOnTap.button)}
+                    onSend={() => {
+                      kinHaptics.confirm();
+                      void tapAsk(blocks, wordsOnTap.button);
+                    }}
                   />
                 )}
                 {dismissible ? (
@@ -1404,7 +1409,11 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                   switching ||
                   kinSendCheckPending(choice, ticked, option.id)
                 }
-                onPress={() => choose(option.id)}
+                onPress={() => {
+                  if (option.kind === "yes") kinHaptics.confirm();
+                  else kinHaptics.selection();
+                  choose(option.id);
+                }}
               />
             ))}
             {editable && status?.behind !== true ? (

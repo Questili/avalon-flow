@@ -3962,6 +3962,45 @@
   "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " etapas"],
   "380d48f3e9be747f": ["Próximo: ", ["step"]],
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
+  "f4cf6fbfb67edd31": "Escaneie este código com o celular da pessoa ou envie o link abaixo.",
+  "475fb6dfd8082433": "Aguardando entrada…",
+  "d8570b8fbd48f80f": ["Código de acesso para ", ["name"]],
+  "d4e8c45bad5c2150": [["name"], " entrou"],
+  "41d33ebdf68c9282": [
+    ["name"],
+    " já entrou no Avalon Flow. Este link de convite não pode ser usado novamente."
+  ],
+  "47cffd17fa542f40": "Este link de convite não funciona mais",
+  "e3bd8c736de0114d": "Ele expirou ou foi cancelado. Crie um novo link em Equipe para convidar a pessoa.",
+  "eb7b6fbdca6fdacf": "Ele foi usado ou cancelado. Crie um novo link em Equipe se a pessoa ainda precisar.",
+  "04e2882c3a522e8f": ["Entrar em ", ["workspace"], " no Avalon Flow"],
+  "b3eb2857d7ed800b": "Entrar no Avalon Flow",
+  "ad4f7bb30efb3520": [
+    ["inviter"],
+    " convidou você para entrar em ",
+    ["workspace"],
+    " como ",
+    ["name"],
+    ". Este link de convite funciona apenas uma vez."
+  ],
+  "639621a707008e71": [
+    "Você recebeu um convite para entrar em ",
+    ["workspace"],
+    " como ",
+    ["name"],
+    ". Este link de convite funciona apenas uma vez."
+  ],
+  "d0d9e495edf88c8f": [
+    ["inviter"],
+    " convidou você para entrar no Avalon Flow como ",
+    ["name"],
+    ". Este link de convite funciona apenas uma vez."
+  ],
+  "0e4f5824fca88dc5": [
+    "Você recebeu um convite para entrar no Avalon Flow como ",
+    ["name"],
+    ". Este link de convite funciona apenas uma vez."
+  ],
   "300d6a7353edadc6": "Administra a empresa com você: Tarefas, Dinheiro, Clientes, Arquivos, agentes e Configurações.",
   "6e8822374c17e17d": "Conversa com qualquer pessoa da empresa, a menos que você restrinja, e vê as Tarefas compartilhadas com ela.",
   "adf9ae9de29db0b2": "Não foi possível remover este acompanhamento.",

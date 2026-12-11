@@ -109,6 +109,8 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMonthGrid, kinPhoneWeekStartsOn } from "./components/KinMonthGrid";
 import { KinWorkPlacePicker } from "./components/KinWorkPlacePicker";
+import { KinLoading } from "./components/KinScreenState";
+import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import {
   KinMissingLink,
   KinWorkFrame,
@@ -228,7 +230,11 @@ function KinListGate(
             detail={m(KIN_CHECK_CONNECTION)}
           />
         ) : (
-          <KinWorkLoading label="Loading list" />
+          <KinLoading
+            label="Loading list"
+            onRetry={lists.refresh}
+            skeleton={<KinWorkRowSkeletons />}
+          />
         )}
       </KinWorkFrame>
     );
@@ -826,7 +832,11 @@ function KinListEntries(
             table && rows.length > 0 ? null : (
               <View className="px-4 pt-4">
                 {state.loading ? (
-                  <KinWorkLoading label="Loading entries" />
+                  <KinLoading
+                    label="Loading entries"
+                    onRetry={entries.refresh}
+                    skeleton={<KinWorkRowSkeletons />}
+                  />
                 ) : state.failed !== null ? (
                   <KinLoadFailed
                     title={KIN_LISTS.entriesFailed}

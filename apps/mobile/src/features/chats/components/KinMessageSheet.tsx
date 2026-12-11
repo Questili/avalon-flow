@@ -27,6 +27,7 @@ import {
   KIN_PICKER_REACTIONS,
   KIN_QUICK_REACTIONS,
 } from "@t3tools/client-runtime/kin/kinReactions";
+import { kinHaptics } from "../kinHaptics";
 import { KinPlainSheet } from "./KinPlainSheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
@@ -181,6 +182,7 @@ export function KinMessageSheet(props: {
                         }
                         accessibilityState={{ selected }}
                         onPress={() => {
+                          kinHaptics.selection();
                           onReact(emoji);
                           onClose();
                         }}
