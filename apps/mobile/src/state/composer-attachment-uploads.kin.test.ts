@@ -5,7 +5,8 @@ import {
   type AuthEnvironmentScope,
   type AuthSessionState,
 } from "@t3tools/contracts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { expect, it } from "@effect/vitest";
+import { afterEach, beforeEach, describe, vi } from "vite-plus/test";
 
 type UploadOptions = {
   signal: AbortSignal;
@@ -16,6 +17,8 @@ const native = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
   server: new Map<string, Uint8Array | null>(),
   nextId: 0,
+  /** Ids the phone asked the host to look up (`assets.createUrl`). */
+  checked: [] as string[],
   transfer:
     vi.fn<(uri: string, url: string, options: UploadOptions) => Promise<{ status: number }>>(),
 }));
@@ -156,6 +159,34 @@ vi.mock("./attachments", async () => {
   };
 });
 vi.mock("./assets", () => ({ assetEnvironment: { createUrl: (input: unknown) => input } }));
+// As the host answers `assets.createUrl`: a chat-only session is never shown a pending upload.
+vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
+  const Effect = await import("effect/Effect");
+  const { AuthKinChatScope: chatScope } = await import("@t3tools/contracts");
+  const session = (await import("./session")) as unknown as {
+    sessionAtom: Parameters<typeof appAtomRegistry.get>[0];
+  };
+  return {
+    ...(await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>()),
+    awaitAtomResult: (
+      _registry: unknown,
+      query: { input: { resource: { attachmentId: string } } },
+    ) =>
+      Effect.suspend(() => {
+        const id = query.input.resource.attachmentId;
+        native.checked.push(id);
+        const result = appAtomRegistry.get(session.sessionAtom) as {
+          readonly _tag: string;
+          readonly value?: { readonly scopes: ReadonlyArray<string> };
+        };
+        const scopes = result._tag === "Success" ? (result.value?.scopes ?? []) : [];
+        const chatOnly = scopes.every((scope) => scope === chatScope);
+        return !chatOnly && native.server.get(id)
+          ? Effect.succeed({})
+          : Effect.fail({ _tag: "AssetAttachmentNotFoundError" });
+      }),
+  };
+});
 vi.mock("./use-thread-outbox", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
@@ -174,9 +205,12 @@ import {
 } from "../lib/composerAttachmentUploadQueue";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { appAtomRegistry } from "./atom-registry";
+import * as Effect from "effect/Effect";
 import {
   composerAttachmentUploadsAtom,
   createComposerAttachmentUploadWorker,
+  retryComposerAttachmentUpload,
+  uploadComposerAttachmentShared,
 } from "./composer-attachment-uploads";
 import * as sessionModule from "./session";
 import { threadOutboxManager } from "./thread-outbox";
@@ -224,6 +258,7 @@ beforeEach(async () => {
   native.files.clear();
   native.server.clear();
   native.nextId = 0;
+  native.checked.length = 0;
   native.files.set(draftsUri, Buffer.from('{"schemaVersion":1,"drafts":{}}'));
   drafts.resetComposerDraftsLoadState();
   appAtomRegistry.set(drafts.composerDraftsAtom, {
@@ -249,11 +284,20 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function settle() {
-  const worker = createComposerAttachmentUploadWorker();
-  dispose = worker.dispose;
-  await worker.queue.settled();
+function worker() {
+  const started = createComposerAttachmentUploadWorker();
+  dispose = started.dispose;
+  return started.queue;
 }
+
+const settle = () => worker().settled();
+
+/** Send: what the composer hands the host for the photo. */
+const sendPhoto = () =>
+  uploadComposerAttachmentShared(
+    environmentId,
+    drafts.getComposerDraftSnapshot(draftKey).attachments[0]!,
+  );
 
 describe("a phone's attachment uploads follow what its host allows", () => {
   it("uploads a Kin teammate's photo from their chat-only session", async () => {
@@ -264,22 +308,47 @@ describe("a phone's attachment uploads follow what its host allows", () => {
     expect(composer()).toEqual({ stillUploading: false, says: null });
   });
 
-  it("uploads the owner's photo from a full pairing", async () => {
-    appAtomRegistry.set(sessionAtom, session(AuthStandardClientScopes));
-    await settle();
-    expect(native.transfer).toHaveBeenCalledOnce();
-    expect(composer()).toEqual({ stillUploading: false, says: null });
-  });
+  it.effect("sends a teammate's finished upload as it is: one upload, nothing left pending", () =>
+    Effect.gen(function* () {
+      appAtomRegistry.set(sessionAtom, session([AuthKinChatScope]));
+      yield* Effect.promise(settle);
+      expect(yield* sendPhoto()).toBe("pending-1");
+      expect(native.transfer).toHaveBeenCalledOnce();
+      expect([...native.server.keys()]).toEqual(["pending-1"]);
+      expect(native.checked).toEqual([]);
+    }),
+  );
 
-  it("says so, and lets the person retry or remove, when the host refuses uploads", async () => {
-    appAtomRegistry.set(sessionAtom, session([]));
-    await settle();
-    expect(native.transfer).not.toHaveBeenCalled();
-    expect(native.server.size).toBe(0);
+  it.effect("still checks the owner's finished upload with the host before sending it", () =>
+    Effect.gen(function* () {
+      appAtomRegistry.set(sessionAtom, session(AuthStandardClientScopes));
+      yield* Effect.promise(settle);
+      expect(yield* sendPhoto()).toBe("pending-1");
+      expect(native.transfer).toHaveBeenCalledOnce();
+      expect(native.checked).toEqual(["pending-1"]);
+    }),
+  );
+
+  it("lets a teammate retry an upload that failed", async () => {
+    appAtomRegistry.set(sessionAtom, session([AuthKinChatScope]));
+    native.transfer.mockResolvedValueOnce({ status: 503 });
+    const queue = worker();
+    await queue.settled();
     expect(composer()).toEqual({
       stillUploading: false,
       says: "Retry or remove the failed attachment",
     });
+    retryComposerAttachmentUpload(environmentId, photo.id);
+    await queue.settled();
+    expect(native.transfer).toHaveBeenCalledTimes(2);
+    expect(composer()).toEqual({ stillUploading: false, says: null });
+  });
+
+  it("leaves a session the host gives no upload as T3 has it: nothing uploads", async () => {
+    appAtomRegistry.set(sessionAtom, session(["orchestration:read"]));
+    await settle();
+    expect(native.transfer).not.toHaveBeenCalled();
+    expect(composer()).toEqual({ stillUploading: true, says: null });
   });
 
   it("waits, without failing, while the host has not answered for the session", async () => {

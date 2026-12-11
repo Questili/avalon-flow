@@ -1,10 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
-  attachmentUploadDecided,
+  mayCheckUploads,
   mayUploadAttachments,
 } from "@t3tools/client-runtime/kin/kinAttachmentAccess";
-import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -187,12 +186,7 @@ const composerAttachmentUploadRequestsAtom = Atom.make((get) => {
   const operableEnvironmentIds = new Set<EnvironmentId>();
   for (const { environmentId } of connected) {
     const session = get(environmentSession.sessionStateAtom(environmentId));
-    if (
-      attachmentUploadDecided(
-        (scope) => sessionHasScope(session, scope),
-        (scope) => sessionDeniesScope(session, scope),
-      )
-    ) {
+    if (mayUploadAttachments((scope) => sessionHasScope(session, scope))) {
       operableEnvironmentIds.add(environmentId);
     }
   }
@@ -282,7 +276,8 @@ export const uploadComposerAttachmentShared = Effect.fn("ComposerAttachments.upl
     // An upload that finished earlier can outlive the server's pending-upload sweep.
     const finishedEarlier = uploads.status(key)?.status === "ready";
     const uploadedId = yield* uploads.upload(request);
-    if (!finishedEarlier) return uploadedId;
+    if (!finishedEarlier || !mayCheckUploads((scope) => readEnvironmentScope(environmentId, scope)))
+      return uploadedId;
     const verification = yield* verifyPersistedAttachmentUpload({
       registry: appAtomRegistry,
       createAssetUrl: assetEnvironment.createUrl,

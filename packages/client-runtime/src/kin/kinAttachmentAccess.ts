@@ -1,6 +1,7 @@
 import {
   AuthKinChatScope,
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts";
 
@@ -12,13 +13,9 @@ export const mayUploadAttachments = (hasScope: (scope: AuthEnvironmentScope) => 
   hasScope(AuthOrchestrationOperateScope) || hasScope(AuthKinChatScope);
 
 /**
- * Whether a background upload queue should try a connected host's attachments now: once the
- * host has answered for the session. A refusal then fails the upload, so the composer says
- * "Retry or remove" instead of holding Send grey with no word.
+ * Whether the host lets this session look up an upload by its id. A Kin teammate's chat-only
+ * session may not, so its client keeps its own finished upload, as the web's Kin composer does,
+ * and the host's claim at send checks it is still this session's.
  */
-export const attachmentUploadDecided = (
-  hasScope: (scope: AuthEnvironmentScope) => boolean,
-  deniesScope: (scope: AuthEnvironmentScope) => boolean,
-) =>
-  mayUploadAttachments(hasScope) ||
-  (deniesScope(AuthOrchestrationOperateScope) && deniesScope(AuthKinChatScope));
+export const mayCheckUploads = (hasScope: (scope: AuthEnvironmentScope) => boolean) =>
+  hasScope(AuthOrchestrationReadScope);
