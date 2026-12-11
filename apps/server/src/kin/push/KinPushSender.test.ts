@@ -19,6 +19,7 @@ import {
   type KinPushToken,
   type KinPushTopic,
   kinPeopleChatTeamId,
+  kinCodeSpan,
   KIN_DEVICE_LINKED_NOTICE,
 } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
@@ -797,6 +798,46 @@ describe("KinPushSender", () => {
       yield* notify({ _tag: "message", orgId, messageId });
       assert.isAbove(apns.sent.length, 0);
       for (const alert of alerts(apns.sent)) assert.strictEqual(alert?.body, "Two tasks are late.");
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect.each([
+    "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)",
+    "t3-thread:abc",
+    "See [foo](t3-thread:abc) now",
+  ])("rings words Kin quoted as written, with none of their markup taken away: %s", (words) => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      const messageId = yield* postMessage(sql, "system", "posted", {
+        chatId: "chat_dm",
+        kind: "system",
+        body: `Reminder: “${kinCodeSpan(words)}”`,
+      });
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.isAbove(apns.sent.length, 0);
+      for (const alert of alerts(apns.sent))
+        assert.strictEqual(alert?.body, `Reminder: “${words}”`);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("rings a person's code as it always did, its spaces kept", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      const messageId = yield* postMessage(
+        sql,
+        { personId: owner, memberId: "m_owner" },
+        "posted",
+        {
+          body: "Run `npm test` and `npm build`",
+          mentions: ["m_priya"],
+        },
+      );
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.isAbove(apns.sent.length, 0);
+      for (const alert of alerts(apns.sent))
+        assert.strictEqual(alert?.body, "Run npm test and npm build");
     }).pipe(Effect.provide(build(apns)));
   });
 

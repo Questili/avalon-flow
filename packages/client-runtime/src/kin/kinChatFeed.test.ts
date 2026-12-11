@@ -6,7 +6,13 @@ import type {
   KinPresence,
   KinWidget,
 } from "@t3tools/contracts";
-import { KinChatError, KinMemberId, KinWakeupId, KinWidgetId } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinMemberId,
+  KinWakeupId,
+  KinWidgetId,
+  kinCodeSpan,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -37,7 +43,6 @@ import {
   kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
-  kinNoteMarkdown,
   kinNoteParts,
   kinFoldDecision,
   kinFoldTalk,
@@ -830,6 +835,19 @@ describe("rows", () => {
     ).toMatchObject([{ key: failure.messageId, retry }]);
   });
 
+  it("shows words Kin quoted as written, never as a link, beside Kin's own address", () => {
+    const hostile = "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)";
+    const line = `Reminder: “${kinCodeSpan(hostile)}” See https://t3.codes.`;
+    expect(kinNoteParts(line)).toEqual([
+      { text: `Reminder: “${hostile}” See `, href: null },
+      { text: "https://t3.codes", href: "https://t3.codes/" },
+      { text: ".", href: null },
+    ]);
+    expect(kinNoteParts(`Reminder: “${kinCodeSpan(hostile)}”`)).toEqual([
+      { text: `Reminder: “${hostile}”`, href: null },
+    ]);
+  });
+
   it("finds the web addresses in one of Kin's own notes, to open as links", () => {
     expect(
       kinNoteParts(
@@ -845,10 +863,6 @@ describe("rows", () => {
     expect(kinNoteParts("Tech lead couldn't start. Trying again in a moment.")).toEqual([
       { text: "Tech lead couldn't start. Trying again in a moment.", href: null },
     ]);
-    expect(kinNoteMarkdown("Open https://t3.codes/a_b (2 * 3).")).toBe(
-      "Open [https://t3\\.codes/a\\_b](https://t3.codes/a_b) \\(2 \\* 3\\)\\.",
-    );
-    expect(kinNoteMarkdown("Tech lead couldn't start.")).toBeNull();
     // Only web addresses open; a plain-http or other scheme stays words.
     expect(kinNoteParts("See tel:+15550100 or http://intranet.example")).toEqual([
       { text: "See tel:+15550100 or http://intranet.example", href: null },
