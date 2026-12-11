@@ -633,6 +633,8 @@ const KIN_RPC_ACCESS = {
   "kin.people.setGithubLogin": "person",
   "kin.people.setAccess": "org_owner",
   "kin.people.setPlaces": "owner_level",
+  // Whoever runs the chat's scope: the owner level, or a project's lead (KinScopes checks which).
+  "kin.scopes.transfer": "person",
   "kin.access.me": "person",
   // Each person's own coding-agent keys; the service lets the owner level see and end others'.
   "kin.tasksKeys.issue": "person",
@@ -789,6 +791,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.people.setGithubLogin": "kin-people",
   "kin.people.setAccess": "kin-people",
   "kin.people.setPlaces": "kin-people",
+  "kin.scopes.transfer": "kin-people",
   "kin.access.me": "kin-people",
   "kin.people.setOwnerName": "kin-people",
   "kin.people.profiles": "kin-people",

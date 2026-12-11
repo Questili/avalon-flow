@@ -11,7 +11,7 @@ import {
   kinBriefProblem,
   kinBriefSave,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
-import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { kinFormTyped, kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { EnvironmentId, KinBrief, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
@@ -149,6 +149,7 @@ function BriefDialog(props: {
   readonly onSave: (brief: KinBrief) => Promise<boolean>;
   readonly onClose: () => void;
 }) {
+  const [opened] = useState(props.brief);
   const [draft, setDraft] = useState(props.brief);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -162,6 +163,7 @@ function BriefDialog(props: {
       busy={busy}
       notReady={kinBriefProblem(draft)}
       problem={failed ? KIN_BRIEFS.failed : null}
+      typed={kinFormTyped(opened, draft)}
       onSubmit={() => {
         setBusy(true);
         setFailed(false);
@@ -194,7 +196,9 @@ function BriefDialog(props: {
               size="sm"
               aria-labelledby={ids.label}
               value={draft.days.map(String)}
-              onValueChange={(values) => setDraft({ ...draft, days: values.map(Number) })}
+              onValueChange={(values) =>
+                setDraft({ ...draft, days: values.map(Number).toSorted((a, b) => a - b) })
+              }
             >
               {KIN_WEEKDAYS.map(({ day, short }) => (
                 <Toggle key={day} value={String(day)}>

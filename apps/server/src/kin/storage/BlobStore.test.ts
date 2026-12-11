@@ -229,4 +229,51 @@ describe("BlobStore", () => {
       }
     }),
   );
+  it.effect(
+    "streams a file in with putFile: same hash as put, deduped, no temp left, refuses a missing source",
+    () =>
+      withTempStore((rootDir, store) =>
+        Effect.gen(function* () {
+          const sourceDir = yield* Effect.promise(() =>
+            NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-blobsource-")),
+          );
+          const source = NodePath.join(sourceDir, "big.bin");
+          // Several read chunks' worth, so the hash spans more than one.
+          const payload = new Uint8Array(300_000).map((_, at) => at % 251);
+          yield* Effect.promise(() => NodeFS.promises.writeFile(source, payload));
+
+          const first = yield* store.putFile(source);
+          assert.isTrue(first.created);
+          assert.strictEqual(first.bytes, payload.byteLength);
+          const viaBytes = yield* store.put(payload);
+          assert.deepStrictEqual(viaBytes, {
+            sha256: first.sha256,
+            bytes: payload.byteLength,
+            created: false,
+          });
+          assert.deepStrictEqual(yield* store.get(first.sha256, { verify: true }), payload);
+
+          const again = yield* store.putFile(source);
+          assert.deepStrictEqual(again, {
+            sha256: first.sha256,
+            bytes: payload.byteLength,
+            created: false,
+          });
+          const rootEntries = yield* Effect.promise(() => NodeFS.promises.readdir(rootDir));
+          assert.deepStrictEqual(rootEntries, [first.sha256.slice(0, 2)]);
+
+          const missing = yield* Effect.flip(store.putFile(NodePath.join(sourceDir, "gone.bin")));
+          assert.instanceOf(missing, BlobStore.BlobStorageError);
+          const link = NodePath.join(sourceDir, "link.bin");
+          yield* Effect.promise(() => NodeFS.promises.symlink(source, link));
+          assert.instanceOf(yield* Effect.flip(store.putFile(link)), BlobStore.BlobStorageError);
+          assert.deepStrictEqual(yield* Effect.promise(() => NodeFS.promises.readdir(rootDir)), [
+            first.sha256.slice(0, 2),
+          ]);
+          yield* Effect.promise(() =>
+            NodeFS.promises.rm(sourceDir, { recursive: true, force: true }),
+          );
+        }),
+      ),
+  );
 });

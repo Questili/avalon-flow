@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthSessionId, KinAgentId, KinOrgId, KinPersonId, KinRecordKey } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
@@ -519,6 +520,7 @@ it.effect(
           yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_clients)
             VALUES (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${ISO}, 'member', 1),
                    (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${ISO}, 'member', 1)`;
+          yield* scopesNamed(orgId);
           yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
             VALUES ('phone-zoya', ${orgId}, ${zoyaId}, ${ISO}),
                    ('phone-arjun', ${orgId}, ${arjunId}, ${ISO})`;

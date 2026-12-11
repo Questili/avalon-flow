@@ -95,17 +95,6 @@ jobs:
         with:
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
-      # electron's install.js (run by ensure:electron) reads this cache before it
-      # downloads from GitHub. The key changes only with the Electron version.
-      - name: Cache Electron download
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
-
-      - name: Ensure Electron runtime is installed
-        run: vp run --filter @t3tools/desktop ensure:electron
-
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
       - name: Check unused code
         run: vp run knip:check
@@ -176,23 +165,11 @@ jobs:
           save-vite-plus: "false"
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
-      # electron's install.js (run by ensure:electron) reads this cache before it
-      # downloads from GitHub. The key changes only with the Electron version.
-      - name: Cache Electron download
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
-
-      - name: Ensure Electron runtime is installed
-        id: electron
-        run: vp run --filter @t3tools/desktop ensure:electron
-
       # Runs in the background while the build runs, and reports in the last
       # step: neither result hides the other.
       - name: Start typecheck
         id: typecheck
-        if: ${{ !cancelled() && steps.electron.outcome == 'success' && needs.changes.outputs.typecheck != 'false' }}
+        if: ${{ !cancelled() && needs.changes.outputs.typecheck != 'false' }}
         run: |
           (
             set +e
@@ -220,7 +197,7 @@ jobs:
 
       - name: Build desktop pipeline
         id: build
-        if: ${{ !cancelled() && steps.electron.outcome == 'success' && steps.apt.outcome == 'success' && needs.changes.outputs.build != 'false' }}
+        if: ${{ !cancelled() && steps.apt.outcome == 'success' && needs.changes.outputs.build != 'false' }}
         run: vp run build:desktop
 
       - name: Verify preload bundle output
@@ -234,11 +211,25 @@ jobs:
           node apps/server/scripts/cli.ts build-exe
           apps/server/dist-exe/t3 --version
 
+      # electron's install.js (run by ensure:electron) reads this cache before it
+      # downloads from GitHub. The key changes only with the Electron version.
+      - name: Cache Electron download
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.desktop_launch != 'false' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
+
+      - name: Ensure Electron runtime is installed
+        id: electron
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.desktop_launch != 'false' }}
+        run: vp run --filter @t3tools/desktop ensure:electron
+
       # The release launch check, run unpackaged against the same old-state fixture, for
       # startup and sidebar changes. Packaging and signing stay release-only.
       - name: Open the seeded thread in the built desktop app
         id: desktop_launch
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.desktop_launch != 'false' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.electron.outcome == 'success' && needs.changes.outputs.desktop_launch != 'false' }}
         timeout-minutes: 4
         run: |
           electron=$(node -p "require('./apps/desktop/node_modules/electron')")
@@ -292,8 +283,10 @@ jobs:
         if: ${{ !cancelled() && steps.typecheck.outcome == 'success' }}
         timeout-minutes: 5
         run: |
-          until test -s "$RUNNER_TEMP/typecheck-status"; do sleep 1; done
-          cat "$RUNNER_TEMP/typecheck.log"
+          # Give up before the step timeout so a stuck typecheck still prints its log.
+          for _ in $(seq 280); do test -s "$RUNNER_TEMP/typecheck-status" && break; sleep 1; done
+          cat "$RUNNER_TEMP/typecheck.log" || true
+          test -s "$RUNNER_TEMP/typecheck-status" || { echo "::error::typecheck did not finish in 280s"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/typecheck-status")"
 
   # Server, web and mobile have their own runners. These package tests read workspace
@@ -551,8 +544,8 @@ jobs:
 
       - name: Test
         env:
-          DEBUG: vitest:browser:playwright,vitest:browser:pool,pw:browser,vite:deps
-          T3CODE_CI_BROWSER_SOCKET_TRACE: "1"
+          DEBUG: ${{ runner.debug == '1' && 'vitest:browser:playwright,vitest:browser:pool,pw:browser,vite:deps' || '' }}
+          T3CODE_CI_BROWSER_SOCKET_TRACE: ${{ runner.debug == '1' && '1' || '' }}
         run: |
           echo "Disk before tests:"
           df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
@@ -573,14 +566,17 @@ jobs:
           ) >> "$samples" &
           sampler=$!
           report_web_diagnostics() {
+            local status=$?
             kill "$sampler" 2>/dev/null || true
             wait "$sampler" 2>/dev/null || true
-            echo "Web memory samples:"
-            tail -n 60 "$samples" || true
-            echo "Recent kernel messages:"
-            (set -o pipefail; dmesg 2>/dev/null | tail -n 40) || journalctl -k -n 40 --no-pager 2>/dev/null || true
-            echo "Disk after tests:"
-            df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
+            if (( status != 0 )) || [[ "${RUNNER_DEBUG:-}" == "1" ]]; then
+              echo "Web memory samples:"
+              tail -n 60 "$samples" || true
+              echo "Recent kernel messages:"
+              (set -o pipefail; dmesg 2>/dev/null | tail -n 40) || journalctl -k -n 40 --no-pager 2>/dev/null || true
+              echo "Disk after tests:"
+              df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
+            fi
           }
           trap report_web_diagnostics EXIT
           vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}

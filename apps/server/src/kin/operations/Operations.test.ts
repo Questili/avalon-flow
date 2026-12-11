@@ -391,6 +391,31 @@ describe("Operations runner", () => {
       }).pipe(Effect.scoped, Effect.provide(baseLayer)),
   );
 
+  it.effect("a go-ahead on a sealed card is a person's own: no agent or key runs one", () =>
+    Effect.gen(function* () {
+      const { orgId, ownerId, agentId } = yield* seedPeopleAndAgent();
+      const ops = yield* Operations.Operations;
+      let ran = 0;
+      const execute = () => Effect.sync(() => ran++);
+      for (const name of ["social.confirm", "money.confirm", "bills.keep"] as const) {
+        const callers = [
+          { actor: { kind: "agent", agentId, personId: ownerId }, via: "turn:wake-owner" },
+          { actor: { kind: "person", personId: ownerId }, via: "key:owner-key-1" },
+        ] as const;
+        for (const caller of callers) {
+          const exit = yield* ops
+            .run(name, { orgId, ...caller, tappedBy: ownerId }, { target: name, execute })
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(exit), `${name} by ${caller.via}`);
+        }
+      }
+      assert.strictEqual(ran, 0);
+      const rows = yield* readOps(orgId);
+      assert.strictEqual(rows.length, 6);
+      assert.isTrue(rows.every((r) => r.status === "refused"));
+    }).pipe(Effect.scoped, Effect.provide(baseLayer)),
+  );
+
   it.effect("a rolled-back write leaves no row in kin_operations", () =>
     Effect.gen(function* () {
       const { orgId, ownerId } = yield* seedPeopleAndAgent();

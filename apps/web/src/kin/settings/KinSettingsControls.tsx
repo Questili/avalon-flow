@@ -143,7 +143,7 @@ export function KinSettingsFormDialog(props: {
   /** The `name` of the field to open on, when a row named one: "Working hours" opens there. */
   readonly openAt?: string | null;
   /** Something typed and not saved: closing asks before it is thrown away. */
-  readonly typed?: boolean;
+  readonly typed: boolean;
   readonly onSubmit: () => void;
   readonly onClose: () => void;
   readonly children: ReactNode;
@@ -151,7 +151,7 @@ export function KinSettingsFormDialog(props: {
   const notReady = props.notReady ?? null;
   const form = useRef<HTMLFormElement>(null);
   const openAt = props.openAt ?? null;
-  const discard = useKinFormDiscard(props.typed === true, props.onClose);
+  const discard = useKinFormDiscard(props.typed, props.onClose);
   return (
     <Dialog
       open

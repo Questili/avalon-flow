@@ -15,6 +15,7 @@ import {
 import { KIN_SET_UP_ON_COMPUTER } from "@t3tools/client-runtime/kin/kinNavigation";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinClockText } from "@t3tools/client-runtime/kin/kinTimeZone";
+import { useKinPendingGuard } from "@t3tools/client-runtime/kin/react/kinPendingGuard";
 import type {
   KinCheckIn,
   KinCheckInActInput,
@@ -65,6 +66,7 @@ export function useCheckIns(target: Target) {
 export function KinCheckInRows(props: Target & { readonly beyond: ReadonlyArray<KinCheckIn> }) {
   const navigation = useNavigation();
   const act = useAtomCommand(kinClient.checkInAct, { reportFailure: false });
+  const pending = useKinPendingGuard();
   const m = useMessages();
   const nameAgents = kinCheckInsNameAgents(props.beyond);
   const open = (checkIn: KinCheckIn) =>
@@ -73,57 +75,71 @@ export function KinCheckInRows(props: Target & { readonly beyond: ReadonlyArray<
       orgId: props.orgId,
       checkIn: checkIn.scheduleId,
     });
-  const tap = async (checkIn: KinCheckIn, action: KinCheckInActInput["action"]) => {
-    const done = await act({
-      environmentId: props.environmentId,
-      input: { orgId: props.orgId, scheduleId: checkIn.scheduleId, action },
+  const tap = (checkIn: KinCheckIn, action: KinCheckInActInput["action"]) =>
+    pending.runKey(checkIn.scheduleId, async () => {
+      const done = await act({
+        environmentId: props.environmentId,
+        input: { orgId: props.orgId, scheduleId: checkIn.scheduleId, action },
+      });
+      refreshKinBriefs(props.environmentId, props.orgId);
+      if (AsyncResult.isFailure(done))
+        Dialog.alert(kinFailureText(squashAtomCommandFailure(done), KIN_CHECK_INS.failed));
     });
-    refreshKinBriefs(props.environmentId, props.orgId);
-    if (AsyncResult.isFailure(done))
-      Dialog.alert(kinFailureText(squashAtomCommandFailure(done), KIN_CHECK_INS.failed));
-  };
   return (
     <>
-      {props.beyond.map((checkIn) => (
-        <Menu
-          key={checkIn.scheduleId}
-          shouldOpenOnLongPress
-          actions={[
-            {
-              id: "run_now",
-              title: checkIn.runNowPending ? KIN_CHECK_INS.runNowPending : KIN_CHECK_INS.runNow,
-              image: "play",
-              attributes: { disabled: checkIn.runNowPending },
-            },
-            { id: "time", title: KIN_CHECK_INS.changeTime, image: "clock" },
-            checkIn.on
-              ? { id: "turn_off", title: KIN_CHECK_INS.pause, image: "pause" }
-              : { id: "turn_on", title: KIN_CHECK_INS.resume, image: "play.circle" },
-          ]}
-          onPressAction={({ nativeEvent }) => {
-            const picked = nativeEvent.event;
-            if (picked === "time") return open(checkIn);
-            if (picked === "run_now" || picked === "turn_off" || picked === "turn_on")
-              void tap(checkIn, picked);
-          }}
-        >
-          <SettingsRow
-            labelWholeWords
-            icon={checkIn.on ? "clock" : "moon"}
-            label={checkIn.title}
-            valuePosition="below"
-            value={[
+      {props.beyond.map((checkIn) => {
+        const busy = pending.isBusy(checkIn.scheduleId);
+        return (
+          <Menu
+            key={checkIn.scheduleId}
+            shouldOpenOnLongPress
+            actions={[
+              {
+                id: "run_now",
+                title: checkIn.runNowPending ? KIN_CHECK_INS.runNowPending : KIN_CHECK_INS.runNow,
+                image: "play",
+                attributes: { disabled: checkIn.runNowPending || busy },
+              },
+              { id: "time", title: KIN_CHECK_INS.changeTime, image: "clock" },
               checkIn.on
-                ? kinCheckInLine(checkIn, nameAgents)
-                : `${m(KIN_SCHEDULED.paused)} · ${kinCheckInLine(checkIn, nameAgents)}`,
-              kinCoveredLine(checkIn),
-            ]
-              .filter((line) => line !== null)
-              .join("\n")}
-            onPress={() => open(checkIn)}
-          />
-        </Menu>
-      ))}
+                ? {
+                    id: "turn_off",
+                    title: KIN_CHECK_INS.pause,
+                    image: "pause",
+                    attributes: { disabled: busy },
+                  }
+                : {
+                    id: "turn_on",
+                    title: KIN_CHECK_INS.resume,
+                    image: "play.circle",
+                    attributes: { disabled: busy },
+                  },
+            ]}
+            onPressAction={({ nativeEvent }) => {
+              const picked = nativeEvent.event;
+              if (picked === "time") return open(checkIn);
+              if (picked === "run_now" || picked === "turn_off" || picked === "turn_on")
+                void tap(checkIn, picked);
+            }}
+          >
+            <SettingsRow
+              labelWholeWords
+              icon={checkIn.on ? "clock" : "moon"}
+              label={checkIn.title}
+              valuePosition="below"
+              value={[
+                checkIn.on
+                  ? kinCheckInLine(checkIn, nameAgents)
+                  : `${m(KIN_SCHEDULED.paused)} · ${kinCheckInLine(checkIn, nameAgents)}`,
+                kinCoveredLine(checkIn),
+              ]
+                .filter((line) => line !== null)
+                .join("\n")}
+              onPress={() => open(checkIn)}
+            />
+          </Menu>
+        );
+      })}
     </>
   );
 }

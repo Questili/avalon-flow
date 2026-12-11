@@ -182,6 +182,8 @@ const MEMBER = [
   "kin.scheduled.pause",
   "kin.scheduled.resume",
   "kin.scheduled.runNow",
+  // Whoever runs a chat's scope moves it; the service refuses anyone else.
+  "kin.scopes.transfer",
   "kin.search",
   // Each person shapes only their own space; what it reads is refused at its lists.
   "kin.spaces.catalogue",

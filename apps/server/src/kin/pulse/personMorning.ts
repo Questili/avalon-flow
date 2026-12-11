@@ -14,7 +14,7 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { shortHash } from "../shortHash.ts";
-import { validZone } from "../triggers/quietHold.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
 import { dueWhenText, endOfDay, ownerZone, startOfDay } from "../work/recordRows.ts";
 import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";

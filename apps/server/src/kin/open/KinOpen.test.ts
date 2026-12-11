@@ -2,6 +2,7 @@
 import "../chat/KinChatService.ts";
 import { assert, it } from "@effect/vitest";
 import { KinAgentId, KinOrgId, KinPersonId, type KinOpenRead } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -65,6 +66,7 @@ const task = Effect.fn("test.task")(function* (entry: {
       ${entry.dueAt}, ${entry.amount ?? null}, ${entry.amount === undefined ? null : "EUR"},
       ${entry.sensitive ?? 0}, ${entry.teamShared ?? 0}, 'person', ${entry.owner},
       ${`origin-${entry.key}`}, ${NOW - HOUR}, ${NOW - HOUR})`;
+  yield* scopesNamed(orgId);
 });
 
 /** A card in a chat waiting on `person`; foreign keys are off while these are seeded. */
@@ -104,6 +106,7 @@ const seed = Effect.gen(function* () {
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
         sees_money, time_zone)
       VALUES (${person}, ${orgId}, ${person}, ${person}, ${stamp}, ${access}, ${money}, ${zone})`;
+  yield* scopesNamed(orgId);
   for (const [agent, domain] of [
     [chief, "chief-of-staff"],
     [finance, "finance"],
@@ -122,6 +125,7 @@ const seed = Effect.gen(function* () {
   ] as const)
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, ${id}, ${id}, ${prefix}, 1, 0)`;
+  yield* scopesNamed(orgId);
 
   // Rhea's late task (a fact) and a sensitive late one; Meera's own late task.
   yield* task({ key: "W-1", owner: rhea, dueAt: NOW - 2 * DAY });

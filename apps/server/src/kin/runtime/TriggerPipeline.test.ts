@@ -20,6 +20,7 @@ const toIso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 interface TestPayload {
   readonly subject: string;
   readonly itemKey?: string | undefined;
+  readonly priority?: "low" | "normal" | "urgent" | "critical" | undefined;
   readonly skip?: boolean | undefined;
   readonly orgPaused?: boolean | undefined;
   readonly zone?: string | undefined;
@@ -48,7 +49,7 @@ const defaultEvaluate = (
           recipientId: "owner-1",
           recipientZone: event.payload.zone ?? "UTC",
           itemKey: event.payload.itemKey ?? event.dedupeKey,
-          priority: "normal",
+          priority: event.payload.priority ?? "normal",
           quietHours: event.payload.quietHours,
           orgPaused: event.payload.orgPaused ?? false,
           body: `${event.kind}: ${event.payload.subject}`,
@@ -386,5 +387,67 @@ describe("TriggerPipeline", () => {
       assert.strictEqual(deduped.status, "deduped");
       assert.strictEqual(attempts, 2);
     }),
+  );
+
+  it.effect(
+    "allows distinct critical alerts on the same item and day while still deduping exact dedupeKey",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(at("2026-11-16T10:00:00Z"));
+        const dedupeStore = yield* makeInMemoryDedupeStore();
+        const delivered: Array<string> = [];
+
+        const pipeline = makeTriggerPipeline({
+          evaluate: defaultEvaluate,
+          dedupeStore,
+          sink: {
+            deliver: (event) =>
+              Effect.sync(() => {
+                delivered.push(event.id);
+              }),
+          },
+        });
+
+        // A normal alert claims the daily deliveryKey for incident:9.
+        const normal = yield* pipeline.process(
+          makeEvent({
+            id: "evt-normal",
+            dedupeKey: "alert:normal-1",
+            payload: { subject: "Degraded", itemKey: "incident:9", priority: "normal" },
+          }),
+        );
+        assert.strictEqual(normal.status, "delivered");
+
+        // First critical alert on the same item & day bypasses the daily cap.
+        const crit1 = yield* pipeline.process(
+          makeEvent({
+            id: "evt-crit-1",
+            dedupeKey: "alert:crit-1",
+            payload: { subject: "Down", itemKey: "incident:9", priority: "critical" },
+          }),
+        );
+        assert.strictEqual(crit1.status, "delivered");
+
+        // Second distinct critical alert on the same item & day also delivers.
+        const crit2 = yield* pipeline.process(
+          makeEvent({
+            id: "evt-crit-2",
+            dedupeKey: "alert:crit-2",
+            payload: { subject: "Still down", itemKey: "incident:9", priority: "critical" },
+          }),
+        );
+        assert.strictEqual(crit2.status, "delivered");
+
+        // Exact retry of crit-1 is still deduped by dedupeKey.
+        const crit1Retry = yield* pipeline.process(
+          makeEvent({
+            id: "evt-crit-1-retry",
+            dedupeKey: "alert:crit-1",
+            payload: { subject: "Down", itemKey: "incident:9", priority: "critical" },
+          }),
+        );
+        assert.strictEqual(crit1Retry.status, "deduped");
+        assert.deepStrictEqual(delivered, ["evt-normal", "evt-crit-1", "evt-crit-2"]);
+      }),
   );
 });

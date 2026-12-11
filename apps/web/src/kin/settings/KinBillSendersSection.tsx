@@ -92,7 +92,11 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [now] = useState(() => kinNow().getTime());
-  const [picking, setPicking] = useState<{ address: string; since: string } | null>(null);
+  const [picking, setPicking] = useState<{
+    address: string;
+    initial: string;
+    since: string;
+  } | null>(null);
   const [reading, setReading] = useState<ReadonlySet<string>>(() => new Set());
   const [readLines, setReadLines] = useState<Readonly<Record<string, ReadLine>>>({});
   const [query, setQuery] = useState("");
@@ -211,12 +215,10 @@ export function KinBillSendersSection(props: KinWorkTarget) {
       reading={reading.has(row.address)}
       readOffReason={moneyOn ? null : moneyOffId}
       readLine={readLines[row.address] ?? null}
-      onReadSince={() =>
-        setPicking({
-          address: row.address,
-          since: readLines[row.address]?.since ?? kinBillSenderSinceDefault(now),
-        })
-      }
+      onReadSince={() => {
+        const since = readLines[row.address]?.since ?? kinBillSenderSinceDefault(now);
+        setPicking({ address: row.address, initial: since, since });
+      }}
     />
   );
 
@@ -300,6 +302,7 @@ export function KinBillSendersSection(props: KinWorkTarget) {
           submitLabel={KIN_BILL_SENDERS.readSince.submit}
           busy={false}
           notReady={picking.since === "" ? KIN_BILL_SENDERS.readSince.day : null}
+          typed={picking.since !== picking.initial}
           onSubmit={() => {
             const target = picking;
             setPicking(null);

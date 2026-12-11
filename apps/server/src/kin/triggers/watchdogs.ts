@@ -539,10 +539,15 @@ const make = Effect.gen(function* () {
   });
 
   const indexFreshness = Effect.fn("KinWatchdogs.indexFreshness")(function* (orgId: KinOrgId) {
-    const index = yield* memory
-      .readIndex(orgId)
-      .pipe(Effect.catchTags({ MemoryError: () => Effect.succeed("") }));
-    if (indexIsStale(index, yield* Clock.currentTimeMillis)) yield* memory.rebuildIndex(orgId);
+    yield* memory.withWriterLock(
+      orgId,
+      Effect.gen(function* () {
+        const index = yield* memory
+          .readIndex(orgId)
+          .pipe(Effect.catchTags({ MemoryError: () => Effect.succeed("") }));
+        if (indexIsStale(index, yield* Clock.currentTimeMillis)) yield* memory.rebuildIndex(orgId);
+      }),
+    );
   });
 
   const triggerReconcile = Effect.fn("KinWatchdogs.triggerReconcile")(function* (orgId: KinOrgId) {

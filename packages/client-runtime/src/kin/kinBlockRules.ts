@@ -420,6 +420,14 @@ export const KIN_BLOCK_DETAILS = {
       "Ended agent thread",
       "This was an Avalon Flow agent's thread and it has ended, so its tools no longer run. It can be read but not continued.",
     ),
+    host_space: title(
+      "Avalon Flow's own folders",
+      "That folder holds Avalon Flow's own data, so nothing was cloned there. Choose a new folder outside it.",
+    ),
+    pull_request_guide: title(
+      "Pull request guide",
+      "A pull request guide would be written without saying what it read, so company work doesn't start one and none was started. Read the pull request yourself, or ask the person in chat to open its guide.",
+    ),
   },
   role: {
     owner_level: title("Owner or co-owner needed", ownerLevel),
