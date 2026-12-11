@@ -187,6 +187,11 @@ export class KinScopes extends Context.Service<
       orgId: KinOrgId,
       personId: KinPersonId,
     ) => Effect.Effect<ReadonlySet<KinScopeId>, SqlError>;
+    /** The people in a scope now, whose access wasn't removed: everyone who reads its chat. */
+    readonly scopeReaders: (
+      orgId: KinOrgId,
+      scopeId: KinScopeId,
+    ) => Effect.Effect<ReadonlySet<KinPersonId>, SqlError>;
     /**
      * What a turn may read: the scopes every one of `people` is in, and in a chat only those
      * everyone who reads that chat is in too. Never wider than any one of them.
@@ -761,11 +766,21 @@ const make = Effect.gen(function* () {
     (effect) => sql.withTransaction(effect),
   );
 
+  const scopeReaders = Effect.fn("KinScopes.scopeReaders")(function* (
+    orgId: KinOrgId,
+    scopeId: KinScopeId,
+  ) {
+    return new Set(
+      [...(yield* activeMembers(orgId, scopeId)).keys()].map((id) => KinPersonId.make(id)),
+    );
+  });
+
   return KinScopes.of({
     ensureOrgScopes,
     syncMemberships,
     backfillEntityScopes,
     scopesOfPerson,
+    scopeReaders,
     effectiveTurnScopes,
     transferScope,
   });

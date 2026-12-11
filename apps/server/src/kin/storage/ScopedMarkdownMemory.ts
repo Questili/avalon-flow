@@ -363,7 +363,7 @@ export const buildCachedPrefix = Effect.fn("ScopedMarkdownMemory.buildCachedPref
 
 // String patterns match literally (not as regexes). Both string and RegExp patterns iterate to a
 // fixpoint so nested occurrences like "sesecretcret" cannot re-form the secret after one pass.
-const applyRedaction = (
+export const applyRedaction = (
   content: string,
   redactPattern: string | RegExp,
 ): Effect.Effect<
