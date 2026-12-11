@@ -8,7 +8,18 @@ import { expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const phone = vi.hoisted(() => ({ fontScale: 1, refusal: null as string | null }));
+const phone = vi.hoisted(() => ({
+  fontScale: 1,
+  refusal: null as string | null,
+  impactAsync: vi.fn(async () => {}),
+  selectionAsync: vi.fn(async () => {}),
+}));
+
+vi.mock("expo-haptics", () => ({
+  impactAsync: phone.impactAsync,
+  selectionAsync: phone.selectionAsync,
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
+}));
 
 vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: phone.fontScale }),
@@ -221,4 +232,41 @@ it("a teammate who didn't set a shared reminder isn't offered Start again; a ref
     "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
   );
   phone.refusal = null;
+});
+
+it("triggers confirm haptic on primary deferral action and selection haptic on secondary actions", async () => {
+  phone.impactAsync.mockClear();
+  phone.selectionAsync.mockClear();
+  {
+    using screen = render(
+      <KinDeferralCard
+        deferral={reminder({ status: "due" })}
+        environmentId={"env-1" as EnvironmentId}
+      />,
+    );
+    const done = [...screen.container.querySelectorAll("button")].find(
+      (one) => one.textContent === "Done",
+    );
+    expect(done).toBeDefined();
+    await act(async () => done!.click());
+    expect(phone.impactAsync).toHaveBeenCalledWith("light");
+    expect(phone.selectionAsync).not.toHaveBeenCalled();
+  }
+  phone.impactAsync.mockClear();
+  phone.selectionAsync.mockClear();
+  {
+    using screen = render(
+      <KinDeferralCard
+        deferral={reminder({ status: "due" })}
+        environmentId={"env-1" as EnvironmentId}
+      />,
+    );
+    const change = [...screen.container.querySelectorAll("button")].find(
+      (one) => one.textContent === "Change",
+    );
+    expect(change).toBeDefined();
+    await act(async () => change!.click());
+    expect(phone.selectionAsync).toHaveBeenCalledTimes(1);
+    expect(phone.impactAsync).not.toHaveBeenCalled();
+  }
 });

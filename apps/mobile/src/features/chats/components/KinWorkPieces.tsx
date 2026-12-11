@@ -32,7 +32,6 @@ import {
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import type { EnvironmentId, KinOrgId, KinRecordKey } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
 import { type ComponentRef, createContext, use, useEffect, useRef, useState } from "react";
 import { Dimensions, Keyboard, Platform, Pressable, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
@@ -50,6 +49,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { kinHaptics } from "../kinHaptics";
 import { KinScrollView } from "./KinScrollView";
 import { KIN_TICK_COLUMN, KinTick } from "./KinTick";
 import { kinTabActions, useKinTab } from "./KinTab";
@@ -280,8 +280,8 @@ export function KinWorkPrivateMark(props: { readonly label?: string }) {
 const TICK_LABEL = { done: KIN_WORK_COPY.done, reopen: KIN_WORK_COPY.reopen } as const;
 
 function kinTick(onAct: (action: KinWorkAction) => void, tick: keyof typeof TICK_LABEL) {
-  // Best effort: devices without a haptics engine reject.
-  Haptics.selectionAsync().catch(() => undefined);
+  if (tick === "done") kinHaptics.success();
+  else kinHaptics.selection();
   onAct({ type: "state", state: tick === "done" ? "done" : "open" });
 }
 
@@ -1086,7 +1086,13 @@ export function KinFoldSection(props: {
         accessibilityRole="button"
         accessibilityLabel={[props.title, props.summary].filter((part) => part !== null).join(". ")}
         {...(onOpen === undefined ? { accessibilityState: { expanded: open } } : {})}
-        onPress={onOpen ?? (() => setOpen(!open))}
+        onPress={
+          onOpen ??
+          (() => {
+            kinHaptics.selection();
+            setOpen(!open);
+          })
+        }
         className="bg-grouped-card"
       >
         <ListRowLayout

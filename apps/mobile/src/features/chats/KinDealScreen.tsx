@@ -52,6 +52,7 @@ import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
 import { KinAsideNote } from "./KinAttention";
+import { kinHaptics } from "./kinHaptics";
 import { KinDayField } from "./components/KinDayField";
 import { KinDealOwnerRow, KinDealQuoteRow } from "./components/KinDealPicks";
 import { KinLoadFailed } from "./components/KinLoadFailed";
@@ -161,6 +162,9 @@ function KinDealBody(
 
   const move = async (to: KinDealMove) => {
     if (busy) return;
+    if (to._tag === "won") kinHaptics.success();
+    else if (to._tag === "lost") kinHaptics.warning();
+    else kinHaptics.selection();
     setBusy(true);
     setProblem(null);
     const outcome = await send.move(deal, to);

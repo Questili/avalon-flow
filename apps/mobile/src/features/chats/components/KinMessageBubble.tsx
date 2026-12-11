@@ -20,7 +20,7 @@ import { FilePreviewGallery } from "../../../components/ui/FilePreviewGallery";
 import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
 import * as Dialog from "../../../components/ui/Dialog";
-import * as Haptics from "expo-haptics";
+import { kinHaptics } from "../kinHaptics";
 
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
@@ -388,7 +388,7 @@ function KinMessageBubbleRow(props: {
       ? {}
       : {
           onLongPress: () => {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            kinHaptics.longPress();
             onOpenActions();
           },
         };
@@ -573,7 +573,7 @@ function KinMessageBubbleRow(props: {
           onOpenActions === null
             ? undefined
             : () => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                kinHaptics.longPress();
                 onOpenActions();
               }
         }
@@ -635,7 +635,7 @@ function KinMessageBubbleRow(props: {
             onOpenActions === null
               ? undefined
               : () => {
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  kinHaptics.longPress();
                   onOpenActions();
                 }
           }
@@ -679,7 +679,14 @@ function KinMessageBubbleRow(props: {
                   ? chip.label
                   : `${chip.label}. ${chip.mine ? KIN_REACTION_COPY.remove : KIN_REACTION_COPY.add}`
               }
-              onPress={onReact === null ? undefined : () => onReact(chip.emoji)}
+              onPress={
+                onReact === null
+                  ? undefined
+                  : () => {
+                      kinHaptics.selection();
+                      onReact(chip.emoji);
+                    }
+              }
             />
           ))}
         </View>

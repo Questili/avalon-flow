@@ -24,6 +24,7 @@ import { KinDayField } from "./components/KinDayField";
 import { KinPinToChatSheet } from "./components/KinPinToChatSheet";
 import { KinFoldSection, KinWorkLoading, KinWorkTextField } from "./components/KinWorkPieces";
 import { FormMessage, FormShell, NO_LINK, keyParam, targetOf } from "./KinWorkFormScreens";
+import { kinHaptics } from "./kinHaptics";
 import { useKinGoals } from "./state/useKinAttention";
 import { useKinPinActions } from "./state/useKinPins";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
@@ -218,6 +219,8 @@ function GoalForm(props: {
     /^\d{4}-\d{2}-\d{2}$/.test(draft.dueOn);
   const send = async (state?: "done" | "dropped") => {
     if (saving || !canSave) return;
+    if (state === "done") kinHaptics.success();
+    else if (state === "dropped") kinHaptics.warning();
     setSaving(true);
     setProblem(null);
     const current = Number(draft.current);

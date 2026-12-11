@@ -26,6 +26,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { kinHaptics } from "../kinHaptics";
 import { kinClient } from "../state/kinClient";
 import { KIN_ASK_PHONE_COPY } from "../widgets/KinAskBlocks";
 import { KinAskSheet } from "./KinAskSheet";
@@ -81,7 +82,10 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
         accessibilityHint={KIN_ASK_PHONE_COPY.openHint}
         tone="primary"
         size="compact"
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          kinHaptics.selection();
+          setOpen(true);
+        }}
       />
       {open ? (
         <KinAskSheet
@@ -171,7 +175,10 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
               size="compact"
               loading={pending === option.optionId}
               disabled={pending !== null}
-              onPress={() => void press(option.optionId)}
+              onPress={() => {
+                kinHaptics.confirm();
+                void press(option.optionId);
+              }}
             />
           ))}
           <Button
@@ -181,7 +188,10 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
             size="compact"
             loading={pending === KIN_CHOICE_DISMISS_ACTION}
             disabled={pending !== null}
-            onPress={() => void press(KIN_CHOICE_DISMISS_ACTION)}
+            onPress={() => {
+              kinHaptics.selection();
+              void press(KIN_CHOICE_DISMISS_ACTION);
+            }}
           />
         </View>
       ) : null}

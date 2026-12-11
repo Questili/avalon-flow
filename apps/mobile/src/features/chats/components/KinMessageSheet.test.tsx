@@ -6,16 +6,30 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { box, laidOut } = vi.hoisted(() => ({
+const { box, laidOut, selectionAsync } = vi.hoisted(() => ({
   box: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
   // What the phone would measure: the top row, and each list's full content.
   laidOut: { top: 0, content: 0 },
+  selectionAsync: vi.fn(async () => {}),
 }));
+
+vi.mock("expo-haptics", () => ({ selectionAsync }));
 
 vi.mock("react-native", async () => {
   const { useEffect } = await import("react");
   return {
-    Pressable: box,
+    Pressable: ({ children, onPress, accessibilityLabel }: Props) =>
+      typeof onPress === "function" ? (
+        <button
+          type="button"
+          aria-label={accessibilityLabel as string}
+          onClick={onPress as () => void}
+        >
+          {children as ReactNode}
+        </button>
+      ) : (
+        <div>{children as ReactNode}</div>
+      ),
     ScrollView: ({ children, style, onContentSizeChange }: Props) => {
       useEffect(() => (onContentSizeChange as (w: number, h: number) => void)(0, laidOut.content));
       return (
@@ -110,6 +124,36 @@ describe("a message's long-press sheet", () => {
     await act(async () =>
       [...host.querySelectorAll("button")].find((each) => each.textContent === "Close")!.click(),
     );
+    expect(closed).toBe(1);
+    await act(async () => root.unmount());
+  });
+
+  it("triggers selection haptic when tapping an emoji reaction", async () => {
+    selectionAsync.mockClear();
+    const reacted: string[] = [];
+    let closed = 0;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <KinMessageSheet
+          body="The matte proofs are at the north desk."
+          markdownStyle={{} as never}
+          mine={new Set()}
+          onReact={(emoji) => reacted.push(emoji)}
+          opens={[]}
+          onOpen={() => {}}
+          onClose={() => (closed += 1)}
+        />,
+      ),
+    );
+    const thumb = [...host.querySelectorAll("button")].find((each) =>
+      each.textContent?.includes("👍"),
+    );
+    expect(thumb).toBeDefined();
+    await act(async () => thumb!.click());
+    expect(selectionAsync).toHaveBeenCalledTimes(1);
+    expect(reacted).toEqual(["👍"]);
     expect(closed).toBe(1);
     await act(async () => root.unmount());
   });
