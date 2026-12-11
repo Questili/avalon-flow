@@ -21,7 +21,10 @@ import {
 import { useWorkspaceEnvironments } from "../../state/workspace";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { forgetKinHost } from "../chats/notifications/installKinNotifications";
+import {
+  forgetKinHost,
+  type KinForgetHostExtras,
+} from "../chats/notifications/installKinNotifications";
 import { relayManagedEnvironmentIds } from "./environmentSections";
 
 export interface RelayEnvironmentView {
@@ -90,10 +93,8 @@ export function useConnectionController() {
       }),
     );
   // Kin: the host stops this phone's alerts before the phone forgets it.
-  const removeEnvironment = (
-    environmentId: EnvironmentId,
-    tell?: Parameters<typeof forgetKinHost>[2],
-  ) => forgetKinHost(environmentId, () => removeEnvironmentMutation(environmentId), tell);
+  const removeEnvironment = (environmentId: EnvironmentId, ...kin: KinForgetHostExtras) =>
+    forgetKinHost(environmentId, () => removeEnvironmentMutation(environmentId), ...kin);
   const setEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
     setEnvironmentEnabledMutation({ environmentId, enabled });
   const setEnvironmentPinned = (environmentId: EnvironmentId, pinned: boolean) =>

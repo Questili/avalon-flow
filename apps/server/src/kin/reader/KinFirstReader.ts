@@ -1,5 +1,5 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import { DEFAULT_KIN_BACKGROUND_MODEL_SELECTION, type KinOrgId } from "@t3tools/contracts";
+import { kinRouteModel, type KinOrgId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSettings from "../../serverSettings.ts";
+import { driverOf, isDevServer } from "../lead/leadModels.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { prepareFirstReader } from "./instruction.ts";
 import { makeSmallModel } from "./smallModel.ts";
@@ -41,10 +42,14 @@ const make = Effect.gen(function* () {
       const host = yield* settings.getSettings;
       if (!host.kinFirstReader) return wake;
 
-      const selection =
-        host.kinBackgroundModelSelection === undefined
-          ? DEFAULT_KIN_BACKGROUND_MODEL_SELECTION
-          : (host.kinBackgroundModelSelection ?? host.textGenerationModelSelection);
+      const { model: selection } = kinRouteModel({
+        lane: "triage",
+        flagship: host.textGenerationModelSelection,
+        routineSetting: host.kinBackgroundModelSelection,
+        driverOf: (candidate) => driverOf(host, candidate),
+        otherProviders: host.kinNonClaudeAgents,
+        devServer: yield* isDevServer,
+      });
       const request = prepareFirstReader(item);
       const json = yield* request.data;
       const now = yield* DateTime.now;

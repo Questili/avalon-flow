@@ -124,6 +124,8 @@ export function stringCandidates(field: Field): ReadonlyArray<string> {
     return [`${handle}-${index + 1}`];
   }
   if (name === "key") return [`TASK-${index + 1}`, `field-${index + 1}`];
+  // A scope id is one of five fixed forms, so a made-up `sim-scope-1` never decodes.
+  if (/scopeId$/i.test(name)) return [pick(["company", "owners", "dept:finance"], field)];
   if (name === "id" || name.endsWith("Id")) {
     const entity = name === "id" ? "item" : name.slice(0, -2).toLowerCase();
     return [`sim-${entity}-${index + 1}`];
