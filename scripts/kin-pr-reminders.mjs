@@ -34,6 +34,16 @@ const hasMedia = (body) =>
 
 const T3_GROWTH_LIMIT = 5;
 
+const userGuidePath = "docs/user/kin.md";
+const connectionDocFiles = new Set([
+  "apps/web/src/kin/KinConnectionPage.tsx",
+  "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx",
+  "packages/client-runtime/src/kin/kinConnections.ts",
+  "apps/server/src/kin/connections/ConnectionsService.ts",
+  "apps/server/src/kin/connections/marking.ts",
+  "apps/server/src/kin/connections/Sending.ts",
+]);
+
 const dependencyPath = /(?:^|\/)(?:pnpm-lock|pnpm-workspace)\.yaml$|^patches\//;
 const packageManifest = /(?:^|\/)package\.json$/;
 const dependencyFields = [
@@ -428,9 +438,13 @@ export function remindersFor({
   const vendors = [];
   const regions = [];
   const modelText = [];
+  const connectionDocs = [];
+  let userGuideUpdated = false;
   let shrunkLines = 0;
   let shrunkFiles = 0;
   for (const { file, status } of changes) {
+    if (file === userGuidePath && status !== "D") userGuideUpdated = true;
+    if (connectionDocFiles.has(file)) connectionDocs.push(showPath(file));
     const dependency = dependencyChange(file, status, ours, readManifest);
     if (dependency) dependencies.push(dependency);
     const findings = neutral.get(file);
@@ -481,6 +495,8 @@ export function remindersFor({
   const vendorNamed = /^Vendor name:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const regionNamed = /^Region:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const evalCompared = /^Eval comparison:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
+  const userGuideExplained = /^User guide:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
+  const missingUserGuide = userGuideUpdated ? [] : connectionDocs;
   const bodyReferences = repository ? otherRepositoryReferences(pr?.body ?? "", repository) : [];
   const commitReferences = repository
     ? commits.flatMap(([commit, message]) =>
@@ -573,6 +589,15 @@ export function remindersFor({
       bypass:
         "For a refactor that leaves rendering and interaction unchanged, write No visual change: <why>.",
     },
+    {
+      label: "user-guide-stale",
+      files: pr ? missingUserGuide : [],
+      bypassed: acknowledged || userGuideExplained,
+      why: `Connection controls, copy, or gating changed without updating ${userGuidePath}.`,
+      fix: `Update ${userGuidePath} to match the user-visible connection behavior or wording.`,
+      bypass:
+        "If no user-visible behavior or wording changed, write User guide: <why not needed> in the pull request description.",
+    },
     ...lessonReminders({ pr, acknowledged, neutral }),
   ].filter(({ files }) => files.length > 0);
   const info = [];
@@ -594,6 +619,11 @@ export function remindersFor({
   if (!pr && modelText.length > 0) {
     info.push(
       `This branch changes model-facing text: add Eval comparison: <result or why not needed> to the pull request.\n${modelText.map((file) => `  ${file}`).join("\n")}`,
+    );
+  }
+  if (!pr && missingUserGuide.length > 0) {
+    info.push(
+      `This branch changes connection controls, copy, or gating without updating ${userGuidePath}: update it or add User guide: <why not needed> to the pull request.\n${missingUserGuide.map((file) => `  ${file}`).join("\n")}`,
     );
   }
   const blocks = reminders.map(({ label, files, bypassed, why, fix, bypass, hard }) =>

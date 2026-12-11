@@ -774,3 +774,71 @@ it("rejects a People-change none trailer for a screen diff unless it explains wh
     }).ok,
   ).toBe(true);
 });
+
+const userGuideStale = "user-guide-stale";
+const watchedConnectionFiles = [
+  "apps/web/src/kin/KinConnectionPage.tsx",
+  "apps/mobile/src/features/chats/connections/KinConnectionScreen.tsx",
+  "packages/client-runtime/src/kin/kinConnections.ts",
+  "apps/server/src/kin/connections/ConnectionsService.ts",
+  "apps/server/src/kin/connections/marking.ts",
+  "apps/server/src/kin/connections/Sending.ts",
+];
+
+it.each(watchedConnectionFiles)(
+  "reminds to update docs/user/kin.md when %s changes on a PR",
+  (file) => {
+    const result = run({
+      changes: [change(file)],
+      pr: { body: "![Proof](example.png)" },
+    });
+    expect(result.reminders).toEqual([{ label: userGuideStale, bypassed: false }]);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(file);
+    expect(result.output).toContain("User guide: <why not needed>");
+  },
+);
+
+it("clears user-guide-stale when docs/user/kin.md is updated and supports bypasses", () => {
+  const file = watchedConnectionFiles[3];
+  const updated = run({
+    changes: [change(file), change("docs/user/kin.md")],
+    pr: { body: "" },
+  });
+  expect(updated.reminders).toEqual([]);
+  expect(updated.ok).toBe(true);
+
+  const deletedGuide = run({
+    changes: [change(file), change("docs/user/kin.md", "D")],
+    pr: { body: "" },
+  });
+  expect(deletedGuide.reminders).toEqual([{ label: userGuideStale, bypassed: false }]);
+  expect(deletedGuide.ok).toBe(false);
+
+  const emptyBypass = run({
+    changes: [change(file)],
+    pr: { body: "User guide:   \nreason on the next line" },
+  });
+  expect(emptyBypass.reminders).toEqual([{ label: userGuideStale, bypassed: false }]);
+  expect(emptyBypass.ok).toBe(false);
+
+  const explained = run({
+    changes: [change(file)],
+    pr: { body: "User guide: internal refactor with no user-visible change" },
+  });
+  expect(explained.reminders).toEqual([{ label: userGuideStale, bypassed: true }]);
+  expect(explained.ok).toBe(true);
+
+  const acknowledged = run({
+    changes: [change(file)],
+    pr: { body: "", labels: ["reminders-acknowledged"] },
+  });
+  expect(acknowledged.reminders).toEqual([{ label: userGuideStale, bypassed: true }]);
+  expect(acknowledged.ok).toBe(true);
+
+  const localNote = run({ changes: [change(file)] });
+  expect(localNote.reminders).toEqual([]);
+  expect(localNote.ok).toBe(true);
+  expect(localNote.output).toContain("add User guide: <why not needed>");
+  expect(localNote.output).toContain(file);
+});

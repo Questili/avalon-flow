@@ -56,6 +56,7 @@ Put each body explanation on one line with a reason after the colon. The `remind
 | Authority paths unchecked  | A sign-in, people or coding-agent-key permission path, or a permission-gated button, changes                                                              | `authority-paths-unchecked`  | Write `Permission paths: <the reused gate, and the refused and allowed sessions tested>`.            |
 | Recovery path unchecked    | A refused or failed screen state changes                                                                                                                  | `recovery-path-unchecked`    | Write `Recovery path: <the safe next action tested, or why there is none>`.                          |
 | Shared primitive unchecked | A screen defines its own copy of a shared control (button, dialog, sheet…)                                                                                | `shared-primitive-unchecked` | Use the shared primitive, or write `Component reuse: <what it can't provide>`.                       |
+| Connection docs stale      | Connection controls, copy, or gating files change without updating `docs/user/kin.md`                                                                     | `user-guide-stale`           | Update `docs/user/kin.md`, or write `User guide: <why not needed>`.                                  |
 
 ## Branding at build time
 
