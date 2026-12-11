@@ -312,23 +312,23 @@ K281 (`K281_MessageOutsideMedia.ts`) creates `kin_message_outside_media` (`(org_
 
 Method names live in `KIN_CHAT_WS_METHODS` in `kinChat.ts`. `kinChat.ts` must not import `rpc.ts`, since `rpc.ts` imports it.
 
-| Method                                               | Payload                                                    | Success                                         | Phase | Scope (phase 1)         |
-| ---------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------- | ----- | ----------------------- |
-| `kin.orgs.list`                                      | `{}`                                                       | `{ orgs: KinOrg[], me: { orgId, personId }[] }` | 1     | `orchestration:read`    |
-| `kin.chats.subscribe` (stream)                       | `{ orgId?: KinOrgId }`                                     | `KinChatListEvent`                              | 1     | `orchestration:read`    |
-| `kin.chats.createDirect`                             | `{ orgId, agentId }`                                       | `KinChat`                                       | 1     | `orchestration:operate` |
-| `kin.chat.subscribe` (stream)                        | `{ chatId, afterSeq?: number, afterChangeSeq?: number }`   | `KinChatStreamEvent`                            | 1     | `orchestration:read`    |
-| `kin.chat.history`                                   | `{ chatId, beforeSeq, limit ≤ 100 }`                       | `{ messages, widgets, hasMore }`                | 1     | `orchestration:read`    |
-| `kin.messages.send`                                  | `{ chatId, clientMessageId, body, mentions?, replyTo? }`   | `KinMessage`                                    | 1     | `orchestration:operate` |
-| `kin.messages.markRead`                              | `{ chatId, seq }`                                          | `{}`                                            | 1     | `orchestration:read`    |
-| `kin.widgets.act`                                    | `{ widgetId, revision, actionId, value?, clientActionId }` | `KinMessage`                                    | 1     | `orchestration:operate` |
-| `kin.messages.react`                                 | `{ messageId, emoji, on }`                                 | `KinReaction`                                   | 1     | `orchestration:operate` |
-| `kin.chats.clear`                                    | `{ chatId }`                                               | `{}`                                            | 1     | `kin:chat`              |
-| `kin.widgets.setPinned`                              | `{ widgetId, pinned }`                                     | `KinWidget`                                     | 2     | `orchestration:operate` |
-| `kin.chats.createGroup`                              | `{ orgId, kind, title, teamId?, members }`                 | `KinChat`                                       | 2     | `orchestration:operate` |
-| `kin.members.add` / `.remove` / `.setRole` / `.mute` | `{ chatId, ... }`                                          | `KinChatMember`                                 | 2     | `orchestration:operate` |
-| `kin.suggestions.resolve`                            | `{ messageId, action: "send" \| "dismiss" }`               | `KinMessage`                                    | 2     | `orchestration:operate` |
-| `kin.media.issueUrl`                                 | `{ _tag: "message", orgId, chatId, messageId, address, mediaKind?, tapped? }` | `{ address, url?, load, expiresAt? }` | 2 | `kin:chat` |
+| Method                                               | Payload                                                                       | Success                                         | Phase | Scope (phase 1)         |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------- | ----- | ----------------------- |
+| `kin.orgs.list`                                      | `{}`                                                                          | `{ orgs: KinOrg[], me: { orgId, personId }[] }` | 1     | `orchestration:read`    |
+| `kin.chats.subscribe` (stream)                       | `{ orgId?: KinOrgId }`                                                        | `KinChatListEvent`                              | 1     | `orchestration:read`    |
+| `kin.chats.createDirect`                             | `{ orgId, agentId }`                                                          | `KinChat`                                       | 1     | `orchestration:operate` |
+| `kin.chat.subscribe` (stream)                        | `{ chatId, afterSeq?: number, afterChangeSeq?: number }`                      | `KinChatStreamEvent`                            | 1     | `orchestration:read`    |
+| `kin.chat.history`                                   | `{ chatId, beforeSeq, limit ≤ 100 }`                                          | `{ messages, widgets, hasMore }`                | 1     | `orchestration:read`    |
+| `kin.messages.send`                                  | `{ chatId, clientMessageId, body, mentions?, replyTo? }`                      | `KinMessage`                                    | 1     | `orchestration:operate` |
+| `kin.messages.markRead`                              | `{ chatId, seq }`                                                             | `{}`                                            | 1     | `orchestration:read`    |
+| `kin.widgets.act`                                    | `{ widgetId, revision, actionId, value?, clientActionId }`                    | `KinMessage`                                    | 1     | `orchestration:operate` |
+| `kin.messages.react`                                 | `{ messageId, emoji, on }`                                                    | `KinReaction`                                   | 1     | `orchestration:operate` |
+| `kin.chats.clear`                                    | `{ chatId }`                                                                  | `{}`                                            | 1     | `kin:chat`              |
+| `kin.widgets.setPinned`                              | `{ widgetId, pinned }`                                                        | `KinWidget`                                     | 2     | `orchestration:operate` |
+| `kin.chats.createGroup`                              | `{ orgId, kind, title, teamId?, members }`                                    | `KinChat`                                       | 2     | `orchestration:operate` |
+| `kin.members.add` / `.remove` / `.setRole` / `.mute` | `{ chatId, ... }`                                                             | `KinChatMember`                                 | 2     | `orchestration:operate` |
+| `kin.suggestions.resolve`                            | `{ messageId, action: "send" \| "dismiss" }`                                  | `KinMessage`                                    | 2     | `orchestration:operate` |
+| `kin.media.issueUrl`                                 | `{ _tag: "message", orgId, chatId, messageId, address, mediaKind?, tapped? }` | `{ address, url?, load, expiresAt? }`           | 2     | `kin:chat`              |
 
 HTTP media proxy: `GET /api/kin/outside-media/*` (`KIN_OUTSIDE_MEDIA_ROUTE`, `apps/server/src/kin/media/http.ts`; also accepts `HEAD` and byte `Range` requests) serves `<signed-token>/<label>` paths minted by `attachOutsideMedia` or `kin.media.issueUrl` (`packages/contracts/src/kinOutsideMediaRpcs.ts`). Every request verifies the HMAC token (`AssetSigner`, `kin-outside-media:` prefix, 1-hour bucketed expiry valid 1–2 h) and checks the live session, `kin:chat` scope, `personCanReadMessage`, and a live `kin_message_outside_media` row (`position >= 0`, requiring `tapped: true` in the token when `load = "tap"`), then delegates fetching, sniffing, streaming, and disk caching to `KinOutsideMedia`.
 
