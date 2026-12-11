@@ -38,8 +38,6 @@ import { KinServer } from "../KinServer.ts";
 import { turnChat } from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { makeTriggerPipeline } from "../runtime/TriggerPipeline.ts";
-import { makeSqlTriggerDedupeStore } from "../triggers/TriggerDedupeStore.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { githubClosed } from "../work/githubEntries.ts";
 import { agentPostLines, signed } from "./agentMark.ts";
@@ -972,56 +970,33 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
       const attempt = `#${(prior?.count ?? 0) + 1}`;
       const delivery = repeat ? `ask:${trigger.key}:${attempt}` : `poll:${trigger.key}`;
       const eventId = eventIdOf(orgId, repeat ? `${trigger.key}:${attempt}` : trigger.key);
-      const encodedEvent = yield* decodeEvent({
-        _tag: "github",
-        orgId,
-        agentId: input.agentId,
-        eventId,
-        receivedAt: iso(now),
-        dedupeKey: delivery,
-        deliveryId: delivery,
-        eventName: trigger.kind,
-        repo: thread.repo,
-        summary: `${trigger.kind} on ${thread.repo}#${thread.number} by ${trigger.author}`,
-        provenance: { _tag: "system" },
-        trigger: {
-          ...facts,
-          ...(input.related === undefined ? {} : { related: input.related }),
-          ...(input.conversation === undefined ? {} : { conversation: input.conversation }),
-        },
-        ...(askedBy === undefined ? {} : { askedBy }),
-        ...(askedBy === undefined || input.asked === undefined
-          ? {}
-          : { chatId: input.asked.chatId, askedIn: [input.asked.wakeupId] }),
-      });
-      const pipeline = makeTriggerPipeline({
-        evaluate: () =>
-          Effect.succeed({
-            recipientId: input.agentId,
-            recipientZone: "UTC",
-            itemKey: `github:${delivery}`,
-            priority: "critical" as const,
-            orgPaused: false,
-            body: encodedEvent,
-          }),
-        dedupeStore: makeSqlTriggerDedupeStore(sql),
-        sink: {
-          deliver: Effect.fn("KinGitHubWatch.enqueueTrigger")(function* () {
-            yield* queue.enqueue(encodedEvent);
-            if (reask)
-              yield* sql`UPDATE kin_events SET json = json_set(json, '$._reask', 1)
-                WHERE org_id = ${orgId} AND event_id = ${eventId}`;
-          }),
-        },
-      });
-      yield* pipeline.process({
-        id: eventId,
-        orgId,
-        kind: "github",
-        dedupeKey: `github:${delivery}`,
-        occurredAtMs: now,
-        payload: undefined,
-      });
+      yield* queue.enqueue(
+        yield* decodeEvent({
+          _tag: "github",
+          orgId,
+          agentId: input.agentId,
+          eventId,
+          receivedAt: iso(now),
+          dedupeKey: delivery,
+          deliveryId: delivery,
+          eventName: trigger.kind,
+          repo: thread.repo,
+          summary: `${trigger.kind} on ${thread.repo}#${thread.number} by ${trigger.author}`,
+          provenance: { _tag: "system" },
+          trigger: {
+            ...facts,
+            ...(input.related === undefined ? {} : { related: input.related }),
+            ...(input.conversation === undefined ? {} : { conversation: input.conversation }),
+          },
+          ...(askedBy === undefined ? {} : { askedBy }),
+          ...(askedBy === undefined || input.asked === undefined
+            ? {}
+            : { chatId: input.asked.chatId, askedIn: [input.asked.wakeupId] }),
+        }),
+      );
+      if (reask)
+        yield* sql`UPDATE kin_events SET json = json_set(json, '$._reask', 1)
+          WHERE org_id = ${orgId} AND event_id = ${eventId}`;
       return outcome;
     }),
   );

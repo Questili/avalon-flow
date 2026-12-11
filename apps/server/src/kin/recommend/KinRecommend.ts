@@ -252,8 +252,6 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
             body: recId,
           }),
         dedupeStore,
-        isOrgPaused: (id) =>
-          isOrgPaused(KinOrgId.make(id)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         sink: {
           deliver: Effect.fn("KinRecommend.deliverCard")(function* () {
             const detail =

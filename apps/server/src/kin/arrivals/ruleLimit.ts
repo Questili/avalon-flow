@@ -4,7 +4,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { validZone } from "../runtime/NotificationPolicy.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 
@@ -13,8 +12,7 @@ export const monthlyMailRuleLimit = (
   at: number,
   zone: string,
 ) => {
-  const safeZone = validZone(zone) ?? "UTC";
-  const month = DateTime.formatIsoDate(DateTime.makeZonedUnsafe(at, { timeZone: safeZone })).slice(
+  const month = DateTime.formatIsoDate(DateTime.makeZonedUnsafe(at, { timeZone: zone })).slice(
     0,
     7,
   );

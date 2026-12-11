@@ -6,7 +6,6 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as MemoryCache from "../memory/MemoryCache.ts";
-import { validZone } from "../runtime/NotificationPolicy.ts";
 import * as TriggerInbox from "../triggers/KinTriggerInbox.ts";
 
 export const dreamRoutines: ReadonlyArray<KinRoutine> = ["dream", "dream_full"];
@@ -33,8 +32,7 @@ export const dreamFireWindow = (
   if (fire.payload.kind !== "time" || fire.payload.subject.type !== "routine") return;
   const { routine } = fire.payload.subject;
   if (routine !== "dream" && routine !== "dream_full") return;
-  const zone = validZone(config.timeZone) ?? "UTC";
-  const due = DateTime.makeZonedUnsafe(Date.parse(fire.dueAt), { timeZone: zone });
+  const due = DateTime.makeZonedUnsafe(Date.parse(fire.dueAt), { timeZone: config.timeZone });
   let cutoff = DateTime.setParts(due, { hour: 8, minute: 0, second: 0, millisecond: 0 });
   if (DateTime.toEpochMillis(cutoff) <= DateTime.toEpochMillis(due))
     cutoff = DateTime.add(cutoff, { days: 1 });

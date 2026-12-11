@@ -21,8 +21,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { makeTriggerPipeline } from "../runtime/TriggerPipeline.ts";
-import { makeSqlTriggerDedupeStore } from "../triggers/TriggerDedupeStore.ts";
 import { mailLine, wakeMatches } from "../pulse/outside.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
@@ -180,55 +178,29 @@ const notice = Effect.fn("KinMailRules.notice")(function* (
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
   const messageId = KinMessageId.make(`mail-rule:${rule.ruleId}:${key}`);
-  const pipeline = makeTriggerPipeline({
-    evaluate: () =>
-      Effect.succeed({
-        recipientId: rule.ruleId,
-        recipientZone: "UTC",
-        itemKey: messageId,
-        priority: "critical" as const,
-        orgPaused: false,
-        body,
-      }),
-    dedupeStore: makeSqlTriggerDedupeStore(sql),
-    sink: {
-      deliver: Effect.fn("KinMailRules.deliverNotice")(function* () {
-        const rows = yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${rule.orgId}
-          AND message_id = ${messageId}`;
-        if (rows.length > 0) return;
-        const message = yield* repo.insertMessage({
-          orgId: rule.orgId,
-          chatId: rule.chatId,
-          messageId,
-          audience: "owner",
-          author: { _tag: "system" },
-          kind: "system",
-          body,
-          intent: null,
-          mentions: [],
-          replyTo: null,
-          widgetId: null,
-          floorRunId: null,
-          status: "posted",
-          sentBy: null,
-          clientMessageId: null,
-          createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
-          editedAt: null,
-        });
-        yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: rule.orgId, message }));
-      }),
-    },
+  const rows = yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${rule.orgId}
+    AND message_id = ${messageId}`;
+  if (rows.length > 0) return;
+  const message = yield* repo.insertMessage({
+    orgId: rule.orgId,
+    chatId: rule.chatId,
+    messageId,
+    audience: "owner",
+    author: { _tag: "system" },
+    kind: "system",
+    body,
+    intent: null,
+    mentions: [],
+    replyTo: null,
+    widgetId: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    clientMessageId: null,
+    createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+    editedAt: null,
   });
-  yield* sql.withTransaction(
-    pipeline.process({
-      id: messageId,
-      orgId: rule.orgId,
-      kind: "mail",
-      dedupeKey: messageId,
-      occurredAtMs: at,
-      payload: undefined,
-    }),
-  );
+  yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: rule.orgId, message }));
 });
 
 export const wakeRuleMail = Effect.fn("KinMailRules.wakeMail")(function* (
