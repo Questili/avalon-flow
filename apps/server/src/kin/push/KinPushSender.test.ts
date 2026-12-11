@@ -3534,6 +3534,30 @@ describe("KinPushDevices", () => {
   });
 
   it.effect(
+    "a T3 Connect phone unused for 30 days gets nothing; one used yesterday still hears",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { sql, devices } = yield* seed;
+        const phone = yield* connectPhone(owner, "relay-a", Duration.hours(1));
+        yield* registerToken(phone, relayToken);
+        yield* TestClock.adjust(Duration.days(30));
+        // It connected yesterday: a new session, and the phone registered again.
+        yield* registerToken(yield* connectPhone(owner, "relay-a", Duration.hours(1)), relayToken);
+        yield* TestClock.adjust(Duration.days(1));
+        assert.isTrue(
+          (yield* devices.forPeople(orgId, [owner])).some((device) => device.token === relayToken),
+        );
+        yield* TestClock.adjust(Duration.days(30));
+        assert.isFalse(
+          (yield* devices.forPeople(orgId, [owner])).some((device) => device.token === relayToken),
+        );
+        assert.deepStrictEqual(yield* holder(sql, relayToken), []);
+      }).pipe(Effect.provide(buildRelay(apns)));
+    },
+  );
+
+  it.effect(
     "hands a T3 Connect phone's token to another person only once reconcile would drop it",
     () => {
       const apns = makeApns();

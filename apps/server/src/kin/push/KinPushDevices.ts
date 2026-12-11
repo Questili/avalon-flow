@@ -12,6 +12,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -22,6 +23,7 @@ import { shortHash } from "../shortHash.ts";
 
 import { type AuthenticatedSession, CLOUD_CONNECT_SUBJECT } from "../../auth/EnvironmentAuth.ts";
 import { revokedBySession } from "../auth/ProofKeySessions.ts";
+import { KIN_MEMBER_SESSION_TTL } from "../auth/sessionHooks.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 
 export type KinPushCaller = {
@@ -116,12 +118,14 @@ const make = Effect.gen(function* () {
     proofKey: sql`kin_push_devices.proof_key_thumbprint`,
   });
   // A device hears only while its session could still sign in. An expired session is over:
-  // neither `renew` nor `extend` brings it back. T3 Connect is the exception: its sessions last an
-  // hour and are never renewed, a new one minted per connect while the phone stays registered
-  // under the first, so one counts while its key is still a trusted Connect device.
+  // neither `renew` nor `extend` brings it back. T3 Connect is the exception: its hour-long sessions
+  // are never renewed, so one counts while its key is a trusted Connect device and the phone
+  // registered (it does on every connect) within the 30 unused days that end any other sign-in.
   const unusable = (now: number) => sql`(${revoked} OR NOT EXISTS (SELECT 1 FROM auth_sessions s
     WHERE s.session_id = kin_push_devices.session_id AND (s.expires_at > ${DateTime.formatIso(DateTime.makeUnsafe(now))}
-      OR (s.subject = ${CLOUD_CONNECT_SUBJECT} AND EXISTS (SELECT 1 FROM auth_connect_devices c
+      OR (s.subject = ${CLOUD_CONNECT_SUBJECT}
+        AND kin_push_devices.updated_at > ${now - Duration.toMillis(KIN_MEMBER_SESSION_TTL)}
+        AND EXISTS (SELECT 1 FROM auth_connect_devices c
         WHERE c.proof_key_thumbprint = kin_push_devices.proof_key_thumbprint)))))`;
   const reconcileSessions = Effect.fn("KinPushDevices.reconcileSessions")(
     function* () {
