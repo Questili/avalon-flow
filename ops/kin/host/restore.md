@@ -65,3 +65,27 @@ systemctl --user start kin-server
 ```
 
 The copy's `statev2.sqlite-wal`, if there is one, belongs with it: it moves together with the database. `cp -a` brings back the hard links Files keeps between an attachment and its restore copy where the backup kept them; where it didn't, each comes back as its own file with the same bytes. Undo before starting the server if you can: once it has run, the restore also rolls back everything since the copy was made (new records and payments, and connections' refreshed sign-in tokens, which may then need signing in again). The chats, their files and the agents' last conversations come back as they were before the clear. Check as in step 5, then delete the `before-restore-*` directory.
+
+## Point-in-time restore (Litestream)
+
+When continuous WAL replication (`kin-litestream.service`) is enabled, you can restore `statev2.sqlite` to the latest replicated transaction or a specific RFC 3339 timestamp. On a bare disk, restore the rest of `~/.t3/userdata` (attachments, `secrets/`, recipes, `environment-id`) and `service.env` from `backup.sh` first, then replace `statev2.sqlite` with Litestream:
+
+```bash
+systemctl --user stop kin-server kin-litestream
+
+T3="$HOME/.t3"
+aside="$T3/before-litestream-restore-$(date +%F-%H%M%S)"
+mkdir -m 700 "$aside"
+mv "$T3/userdata"/statev2.sqlite* "$aside/"
+
+# Load bucket/endpoint/credentials and restore the latest state (or add -timestamp 2026-12-11T10:15:00Z):
+set -a && . /etc/kin-litestream/litestream.env && set +a
+litestream restore -config /etc/kin-litestream/litestream.yml \
+  -o "$T3/userdata/statev2.sqlite" "$T3/userdata/statev2.sqlite"
+
+sqlite3 "$T3/userdata/statev2.sqlite" 'PRAGMA integrity_check;'   # prints: ok
+systemctl --user start kin-server kin-litestream
+journalctl --user -u kin-server -u kin-litestream -n 50 --no-pager
+```
+
+Confirm the checks in step 5 above, then delete the `before-litestream-restore-*` directory.
