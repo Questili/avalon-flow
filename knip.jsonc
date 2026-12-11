@@ -65,11 +65,8 @@
         "verify-windows-desktop-artifact.ts",
       ],
       "ignoreDependencies": ["esbuild"],
-      // Upstream T3 script helpers are kept untouched to avoid merge conflicts.
       "ignoreIssues": {
-        "{lib/!(kin*).ts,merge-update-manifests.ts,metrics/**,mobile-audit/**,mobile-behavior/**}": [
-          "exports",
-        ],
+        "{lib/!(kin*).ts,merge-update-manifests.ts,metrics/**,mobile-*/**}": ["exports"],
       },
       // The `t3` npm package's files: copied into the package, never imported.
       "ignore": ["npm-launcher/**"],
