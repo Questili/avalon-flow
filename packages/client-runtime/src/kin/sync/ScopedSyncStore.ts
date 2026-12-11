@@ -1,5 +1,3 @@
-import type { KinOrgId } from "@t3tools/contracts";
-
 /**
  * Where a scope's rows came from. `cached` is what this device kept from before, shown on a cold
  * start until the host answers; only a live snapshot makes a scope `live`. `resync_needed` means a
@@ -7,9 +5,12 @@ import type { KinOrgId } from "@t3tools/contracts";
  */
 export type SyncState = "cached" | "live" | "resync_needed";
 
-/** One signed-in company session on this device. Nothing is shared across two of them. */
+/**
+ * One signed-in company session on this device. Nothing is shared across two of them. `orgId` is
+ * the company, or, on a client that reaches one company per host, that host's environment.
+ */
 export interface SyncNamespace {
-  readonly orgId: KinOrgId;
+  readonly orgId: string;
   readonly sessionId: string;
 }
 
@@ -190,6 +191,16 @@ export interface ScopedSyncStore<R> {
   readonly applyLiveSnapshot: (namespace: SyncNamespace, snapshot: SyncScopeSnapshot<R>) => void;
   /** Forgets one scope, such as a chat the person lost access to. */
   readonly evictScope: (namespace: SyncNamespace, scopeId: string) => void;
+  /**
+   * The host let one scope in again, such as a chat reopened on a fresh subscribe: its traffic
+   * counts again. An evicted session stays evicted.
+   */
+  readonly admitScope: (namespace: SyncNamespace, scopeId: string) => void;
+  /**
+   * Whether the session was evicted, or with `scopeId`, whether that scope's traffic is refused
+   * (its session evicted, the scope evicted or outside `retainScopes`).
+   */
+  readonly isEvicted: (namespace: SyncNamespace, scopeId?: string) => boolean;
   /** Forgets every scope of the session outside `allowedScopeIds`. */
   readonly retainScopes: (
     namespace: SyncNamespace,
@@ -356,6 +367,15 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
       retained.get(syncNamespaceKey(namespace))?.delete(scopeId);
       dropScopes(namespace, (held) => held === scopeId);
     },
+    admitScope: (namespace, scopeId) => {
+      if (evicted.has(syncNamespaceKey(namespace))) return;
+      evictedScopes.delete(gapKey(namespace, scopeId));
+      retained.get(syncNamespaceKey(namespace))?.add(scopeId);
+    },
+    isEvicted: (namespace, scopeId) =>
+      scopeId === undefined
+        ? evicted.has(syncNamespaceKey(namespace))
+        : isScopeBlocked(namespace, scopeId),
     retainScopes: (namespace, allowedScopeIds) => {
       const allowed = new Set(allowedScopeIds);
       retained.set(syncNamespaceKey(namespace), allowed);

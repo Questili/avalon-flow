@@ -479,6 +479,7 @@ export type KinChatServiceShape = {
     readonly taskId?: NodeId;
     readonly title: string;
     readonly model: string | null;
+    readonly brief?: string;
   }) => Effect.Effect<KinWidget, ServiceError, OrchestratorV2 | ServerEnvironment>;
   readonly reviseChoice: (input: {
     readonly orgId: KinOrgId;
@@ -5143,6 +5144,7 @@ const make = Effect.gen(function* () {
         remoteEnvironmentId: null,
         title: input.title,
         model: input.model,
+        ...(input.brief === undefined ? {} : { brief: input.brief }),
         status: "waiting",
         pullRequests: [],
         lastError: null,
@@ -5573,11 +5575,13 @@ const make = Effect.gen(function* () {
           )
             return yield* invalidState;
           state = {
-            ...Struct.omit(next, ["failure"]),
+            // The brief is what the task was handed: the server's record, never the caller's.
+            ...Struct.omit(next, ["failure", "brief"]),
             status: previous.status,
             pullRequests: previous.pullRequests,
             lastError: previous.lastError,
             ...(previous.failure === undefined ? {} : { failure: previous.failure }),
+            ...(previous.brief === undefined ? {} : { brief: previous.brief }),
             updatedAt: previous.updatedAt,
           };
           if (

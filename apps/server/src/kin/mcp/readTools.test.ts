@@ -50,7 +50,8 @@ import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { handlers as workHandlers } from "../work/mcp/handlers.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
-import { outsideStamp, stampKey } from "../lead/OutsideContent.ts";
+import { markOutside, outsideStamp, stampKey } from "../lead/OutsideContent.ts";
+import { labelledReadByAgent, markLabelledRead } from "../lead/outsideLabels.ts";
 import * as KinToolGate from "./KinToolGate.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { KIN_READ_TOOLS, onToolReader } from "./readTools.ts";
@@ -574,4 +575,80 @@ it.effect("flushes a held refusal after a required read mark dies", () =>
       [{ rule: "tool.shared", attempted: "unknown_tool", wakeupId }],
     );
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("reads entries and docs an outside-read turn wrote, and records the labelled read", () =>
+  Effect.gen(function* () {
+    const { orgId, wake } = yield* startOwner();
+    const sql = yield* SqlClient.SqlClient;
+    const writingWake = yield* wake("Note what the Tidewater page says.");
+    yield* markOutside({ orgId, wakeupId: writingWake }, "web:tidewater.example");
+    const created = yield* call("record_create", {
+      records: [{ title: "Invented: Tidewater rate card" }],
+    });
+    assert.isTrue(created.ok, created.text);
+    const record = (JSON.parse(created.text) as { records: Array<{ key: string }> }).records[0]!;
+    const doc = yield* call("doc_create", {
+      title: "Invented: Tidewater rate notes",
+      body: "## Rates\nHaulage by the pallet.",
+    });
+    assert.isTrue(doc.ok, doc.text);
+    const docKey = (JSON.parse(doc.text) as { key: string }).key;
+    const [recordRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+      WHERE org_id = ${orgId} AND key = ${record.key}`;
+    const [docRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+      WHERE org_id = ${orgId} AND key = ${docKey}`;
+
+    const checks = [
+      ["records_query", { keys: [record.key] }, "record", recordRow!.id],
+      ["record_get", { key: record.key }, "record", recordRow!.id],
+      ["docs_search", { text: "Tidewater rate notes" }, "doc", docRow!.id],
+      ["doc_read", { key: docKey }, "doc", docRow!.id],
+    ] as const;
+    for (const [tool, args, kind, id] of checks) {
+      yield* sql`DELETE FROM kin_event_outside WHERE event_id LIKE 'read-labelled:%'`;
+      const wakeupId = yield* wake(`Read the Tidewater work with ${tool}.`);
+      const result = yield* call(tool, args);
+      assert.isTrue(result.ok, `${tool}: ${result.text}`);
+      assert.include(result.text, "afterReading", tool);
+      assert.isTrue(yield* labelledReadByAgent({ orgId, agentId: chief }, kind, id), tool);
+      assert.strictEqual(
+        stampKey((yield* outsideStamp({ orgId, wakeupId })) ?? ""),
+        "web:tidewater.example",
+        tool,
+      );
+    }
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "fails the read when its labelled-read mark can't be written, and still flushes refusals",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, wake } = yield* startOwner();
+      const wakeupId = yield* wake("Open the fixture entry.");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TRIGGER fail_labelled_mark BEFORE INSERT ON kin_event_outside
+      WHEN NEW.event_id LIKE 'read-labelled:%'
+      BEGIN SELECT RAISE(ABORT, 'fixture'); END`;
+      const result = yield* onToolReader(
+        Effect.gen(function* () {
+          yield* markLabelledRead({ orgId, agentId: chief }, "record", "fixture-entry");
+          yield* KinBlocks.record({
+            orgId,
+            wakeupId,
+            rule: "tool.shared",
+            attempted: "unknown_tool",
+            place: "shared",
+          });
+          return "answer must not escape";
+        }),
+      ).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(result));
+      assert.deepStrictEqual(
+        yield* sql`SELECT rule, attempted, wakeup_id AS "wakeupId"
+      FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
+        [{ rule: "tool.shared", attempted: "unknown_tool", wakeupId }],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

@@ -10,7 +10,9 @@ import {
   type KinSubscriptionUndo,
 } from "@t3tools/client-runtime/kin/kinSubscriptions";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
+import { KIN_MODEL_COST } from "@t3tools/client-runtime/kin/kinModelCost";
 import type { KinListDefinition, KinRecordKey } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { MessageSquareIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -228,6 +230,7 @@ function KinSubscriptionsBody(
   },
 ) {
   const { environmentId, orgId } = props;
+  const m = useMessages();
   const { view, state, entries } = useKinSubscriptions(
     props,
     props.def,
@@ -384,6 +387,11 @@ function KinSubscriptionsBody(
               </KinWorkSection>
             )}
           </>
+        )}
+        {state.loading && state.records.length === 0 ? null : (
+          <p className="px-2 text-pretty text-xs text-muted-foreground">
+            {m(KIN_MODEL_COST.signIns)}
+          </p>
         )}
       </div>
     </div>

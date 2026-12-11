@@ -16,11 +16,27 @@ const labelledReadPrefix = (kind: LabelledItemKind, id: string) =>
 const labelledReadKey = (agentId: KinAgentId, kind: LabelledItemKind, id: string) =>
   `${labelledReadPrefix(kind, id)}${encodeURIComponent(agentId)}`;
 
+export type LabelledReadMark = {
+  readonly turn: { readonly orgId: KinOrgId; readonly agentId: KinAgentId };
+  readonly kind: LabelledItemKind;
+  readonly id: string;
+};
+/** Set while a read tool runs on a reader (`mcp/readTools.ts`), which writes these after it. */
+export const heldLabelledMarks = Context.Reference<Array<LabelledReadMark> | undefined>(
+  "t3/kin/lead/outsideLabels/heldLabelledMarks",
+  { defaultValue: () => undefined },
+);
+
 export const markLabelledRead = Effect.fn("KinOutsideContent.markLabelledRead")(function* (
   turn: { readonly orgId: KinOrgId; readonly agentId: KinAgentId },
   kind: LabelledItemKind,
   id: string,
 ) {
+  const held = yield* heldLabelledMarks;
+  if (held !== undefined) {
+    held.push({ turn: { orgId: turn.orgId, agentId: turn.agentId }, kind, id });
+    return;
+  }
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
     VALUES (${turn.orgId}, ${labelledReadKey(turn.agentId, kind, id)}, ${kind})

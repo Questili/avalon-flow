@@ -63,6 +63,8 @@ import { approvalDedupeKey, approvalEventId } from "../questions/approval.ts";
 import { fixture, orgId, seed } from "../triggers/routines.testkit.ts";
 import { type FakeZernio, makeFakeZernio, memoryStore } from "./FakeZernio.ts";
 import { KinSocial, layer as socialLayer } from "./SocialService.ts";
+import { postsOfCard } from "./rows.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { socialSeatThread } from "./seat.ts";
 import { KinSealed } from "../replay/sealed.ts";
 
@@ -889,8 +891,8 @@ it.effect("Social's full seat and confirmation follow the asking owner-level per
             yield* failure(tap(card!, "confirm", card!.card.digest, owner)),
             "Avalon Flow record not found.",
           );
+          // The tap's own commit wakes the scheduler, so whether it has posted yet is a race.
           assert.equal(yield* probe(tap(card!, "confirm", card!.card.digest, mate)), "allowed");
-          assert.lengthOf(fake.load().posts, 0);
           yield* social.runDue;
           assert.lengthOf(fake.load().posts, 1);
         }
@@ -904,6 +906,117 @@ it.effect("Social's full seat and confirmation follow the asking owner-level per
           edit: "Start a new social draft in your own chat with this agent.",
         },
       ]);
+    }),
+  );
+});
+
+it.effect("a Confirm runs once, as one governed record sealed over the posts it showed", () => {
+  const { fake, run } = harness();
+  return run(
+    Effect.gen(function* () {
+      yield* setUp;
+      const social = yield* KinSocial;
+      const chats = yield* Chat.KinChatService;
+      const sql = yield* SqlClient.SqlClient;
+      const own = yield* connectGroup(fake, { kind: "own" }, OWN);
+      const groupId = own.view.groups[0]!.groupId;
+      const [, li, x] = fake.accountsOf(own.made.profileId);
+      for (const [account, caption, day] of [
+        [li!, "One", 1],
+        [x!, "Two", 2],
+      ] as const)
+        yield* social.draft(scope, {
+          group: "our own",
+          account: account.accountId,
+          caption,
+          at: iso(NOW + day * DAY),
+        });
+      yield* social.week(scope, { group: "our own" });
+      const [card] = yield* weekCard;
+      const governed = sql<{ operation: string; status: string; tappedBy: string; args: string }>`
+        SELECT operation, status, tapped_by AS "tappedBy", args_json AS args FROM kin_operations
+        WHERE org_id = ${orgId} AND operation LIKE 'social.%'`;
+      const rekey = (key: string) =>
+        Effect.gen(function* () {
+          const check = yield* social.check(asOwner, {
+            orgId,
+            kind: "own",
+            groupId,
+            key: Redacted.make(key),
+          });
+          yield* social.connect(asOwner, { orgId, checkId: check.checkId });
+        });
+
+      // A post changed under the drawn card: Confirm runs and records nothing.
+      yield* sql`UPDATE kin_social_posts SET caption = 'Tampered' WHERE caption = 'Two'`;
+      assert.match(yield* failure(tap(card!, "confirm", card!.card.digest)), /changed/);
+      yield* sql`UPDATE kin_social_posts SET caption = 'Two' WHERE caption = 'Tampered'`;
+      // The group's key now reaches another profile: its accounts aren't the card's.
+      yield* rekey(
+        fake.addProfile({
+          name: "Elsewhere",
+          accounts: [{ platform: "linkedin", username: "elsewhere", displayName: "Elsewhere" }],
+        }).key,
+      );
+      assert.equal(
+        yield* failure(tap(card!, "confirm", card!.card.digest)),
+        "A post on this card isn't for one of Our own's accounts, so nothing was scheduled.",
+      );
+      assert.deepStrictEqual(yield* governed, []);
+      yield* rekey(own.made.key);
+
+      // Two phones tap Confirm at once: one runs it, once.
+      const confirm = (clientActionId: string) =>
+        chats
+          .act(
+            { _tag: "person", orgId, personId: owner },
+            {
+              widgetId: KinWidgetId.make(card!.widgetId),
+              revision: card!.revision,
+              actionId: "confirm",
+              value: card!.card.digest,
+              clientActionId,
+            },
+          )
+          .pipe(Effect.result);
+      const taps = yield* Effect.all([confirm("phone-1"), confirm("phone-2")], {
+        concurrency: "unbounded",
+      });
+      assert.lengthOf(
+        taps.filter((one) => one._tag === "Success"),
+        1,
+      );
+      const sealed = (yield* postsOfCard(orgId, card!.widgetId)).map(
+        ({ postId, accountId, caption, mediaJson, atMs }) => ({
+          postId,
+          accountId,
+          caption,
+          mediaJson,
+          atMs,
+        }),
+      );
+      const records = yield* governed;
+      assert.lengthOf(records, 1);
+      assert.deepStrictEqual(
+        { ...records[0]!, args: JSON.parse(records[0]!.args) },
+        {
+          operation: "social.confirm",
+          status: "ok",
+          tappedBy: owner,
+          args: {
+            payloadHash: yield* payloadHashOf(sealed),
+            posts: sealed.map((post) => post.postId),
+          },
+        },
+      );
+      yield* social.runDue;
+      assert.lengthOf(fake.load().posts, 2);
+      // A replayed Confirm on the confirmed card runs nothing more.
+      const [after] = yield* weekCard;
+      assert.match(yield* failure(tap(after!, "confirm", card!.card.digest)), /already confirmed/);
+      yield* social.runDue;
+      assert.lengthOf(fake.load().posts, 2);
+      assert.lengthOf(yield* governed, 1);
     }),
   );
 });

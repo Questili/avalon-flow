@@ -16,6 +16,7 @@ import {
   type KinShell,
 } from "../session.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
+import { KinUnfencedLaunch } from "../../../fence/scope.ts";
 import type { KinProvider } from "./provider.ts";
 
 const DRIVER = "codex";
@@ -512,6 +513,18 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                 ),
               );
             if (plan === undefined) return null;
+            // One app-server serves every thread, so no thread's work can start inside its fence.
+            if (plan.fence !== undefined) {
+              const cause = new KinUnfencedLaunch({
+                reason: "Codex runs every thread in one shared process the fence can't hold.",
+              });
+              yield* plan.recordRefusal?.(method, cause.message) ?? Effect.void;
+              return yield* new CodexErrors.CodexAppServerRequestError({
+                code: -32603,
+                errorMessage: cause.message,
+                cause,
+              });
+            }
             if (plan.seat !== "dream") {
               starting.set(thread, plan);
               // A fork's `threadId` is the thread it copies; its own id comes in the answer.

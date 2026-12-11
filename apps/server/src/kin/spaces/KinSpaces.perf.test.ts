@@ -11,6 +11,7 @@ import {
   type KinSpaceRowsResult,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Config from "effect/Config";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -84,7 +85,9 @@ const seedMany = (count: number, kind: "prospect" | "client") =>
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
     VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
       ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, NULL)`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+    yield* scopesNamed(orgId);
     // One through the services first, so the lists exist as they would.
     const first = yield* Clients.createParty([owner], {
       orgId,
@@ -131,6 +134,7 @@ const seedMany = (count: number, kind: "prospect" | "client") =>
         for (let i = 0; i < rows.length; i += 500) {
           const [first, ...rest] = rows.slice(i, i + 500);
           yield* sql`INSERT INTO kin_records ${sql.insert([first!, ...rest])}`;
+          yield* scopesNamed(orgId);
         }
       });
     yield* insert(clients);

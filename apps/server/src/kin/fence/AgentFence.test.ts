@@ -383,10 +383,13 @@ describe("AgentFence", () => {
               CLAUDE_CODE_OAUTH_TOKEN: "setup-token-value",
               CLAUDE_CONFIG_DIR: "/home/kin/.claude",
               CODEX_HOME: "/home/kin/.codex",
+              ANTHROPIC_CUSTOM_HEADERS: "X-Gateway-Key: secret-gateway-token",
             },
             "claude",
           );
           expect(signIns).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "setup-token-value" });
+          expect(signIns.ANTHROPIC_CUSTOM_HEADERS).toBeUndefined();
+          expect(FENCED_ENV_ALLOWLIST.claude).not.toContain("ANTHROPIC_CUSTOM_HEADERS");
           expect(
             selectFencedEnv({ CODEX_HOME: "/home/kin/.codex", OPENAI_API_KEY: "k" }, "codex"),
           ).toEqual({ OPENAI_API_KEY: "k" });

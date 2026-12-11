@@ -169,6 +169,33 @@ describe("OAuthVault", () => {
     }).pipe(Effect.provide(vaultLayer)),
   );
 
+  it.effect("an unnamed card sends only while the account stays unnamed; names match loosely", () =>
+    Effect.gen(function* () {
+      yield* seedConnection(orgId, "conn_mail");
+      const sql = yield* SqlClient.SqlClient;
+      const vault = yield* OAuthVault.OAuthVault;
+      const named = (label: string | null) =>
+        sql`UPDATE kin_connections SET account_label = ${label} WHERE connection_id = 'conn_mail'`;
+      const check = (label: string | null | undefined) =>
+        vault.verifyGeneration(orgId, "conn_mail", 0, label).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+      // Shown unnamed: a name given since on the same generation is another account's.
+      assert.isTrue(yield* check(null));
+      yield* named("   ");
+      assert.isTrue(yield* check(null), "a blank name is no name");
+      yield* named("rhea@example.test");
+      assert.isFalse(yield* check(null));
+      assert.isTrue(yield* check(undefined), "an omitted account isn't checked");
+      // Case and surrounding space aren't another account; a blank card isn't this one.
+      assert.isTrue(yield* check("  Rhea@Example.TEST "));
+      assert.isFalse(yield* check(" "));
+      yield* named(" RHEA@example.test ");
+      assert.isTrue(yield* check("rhea@example.test"));
+    }).pipe(Effect.provide(vaultLayer)),
+  );
+
   it.effect("keeps the bumped generation when forgetting the credential fails", () =>
     Effect.gen(function* () {
       yield* seedConnection(orgId, "conn_mail");

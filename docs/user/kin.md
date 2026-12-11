@@ -535,15 +535,22 @@ any of them and it opens in place, beside the folder on a wide window or over it
 Ask an agent to write or change a doc and it edits only the sections that change. Every version
 is kept: open **History** to see what changed and, as owner or co-owner, restore an older one. When
 you open a doc, Avalon Flow says what changed since you last opened it. A file's **Versions** shows
-who saved each version, a person or an agent working for someone; for 30 days you can bring back
-the one before. An agent that saves over a file saves its next version, so nothing is lost. A
-version stays with the people who could open the file when it was saved: a teammate who can open
-it only since then sees the versions after that, not the ones before.
+who saved each version, a person or an agent working for someone; **Bring this back** works on any
+earlier version whose copy Files still keeps (for 30 days, or longer while a change names it) and
+saves it as a new version. An agent that saves over a file saves its next version, so nothing is
+lost — unless the agent is in an owner-only turn that read private information, in which case it
+leaves an existing shared file untouched, saves a new **Owners only** file beside it, and keeps
+that file off a shared task's links. A version stays with the people who could open the file when
+it was saved: a teammate who can open it only since then sees the versions after that, not the ones
+before.
 
 Everyone on the team sees Files, except what is kept to the owners (marked **Owners only**, which
 holds in Money too), a doc marked private, money files without **Can see Money**, and mail saved
-from a mailbox that isn't theirs. Mail someone saved from their own mailbox is theirs alone; the
-owner and co-owners don't see it in Files either. A teammate's own draft has **Who reads** on it.
+from a mailbox that isn't theirs. Owners and co-owners can turn **Owners only** on or off from a
+file or folder's item menu (except on docs, Trash, or items Avalon Flow keeps to owners itself);
+turning it off asks you to confirm before opening the item to more people. Mail someone saved from
+their own mailbox is theirs alone; the owner and co-owners don't see it in Files either. A
+teammate's own draft has **Who reads** on it.
 A page someone uploaded is shown as its text, never run; a picture or video shows as itself, as it
 does in a chat; open a PDF or a written doc in place, and download anything else.
 

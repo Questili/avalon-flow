@@ -33,7 +33,7 @@ import { VcsProcess } from "../../vcs/VcsProcess.ts";
 import * as KinBudget from "../lead/KinBudget.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
-import { isCheckoutPath } from "../memory/checkoutPaths.ts";
+import { isAllowedMemoryPath as isCheckoutPath } from "../storage/ScopedMarkdownMemory.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
   memoryWriteFailure,
@@ -338,7 +338,8 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
     dreamId: string,
   ) {
-    const { writer } = yield* memory.ensureCheckouts(orgId);
+    const { writer } = yield* memory.checkoutPaths(orgId);
+    yield* fs.makeDirectory(path.dirname(writer), { recursive: true });
     const dreams = path.join(yield* fs.realPath(path.dirname(writer)), "dreams");
     yield* fs.makeDirectory(dreams, { recursive: true });
     yield* checkScratchParent(dreams);

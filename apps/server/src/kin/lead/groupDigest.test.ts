@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { KinAgentId, KinChatId, KinMemberId, KinWidgetId } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -305,7 +306,9 @@ it.effect(
         owner,
       });
       yield* sql`UPDATE kin_records SET team_shared = 1 WHERE org_id = ${orgId} AND record_id = ${task.recordId}`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = ${hidden.recordId}`;
+      yield* scopesNamed(orgId);
       const taskChatId = KinChatId.make("digest-task-chat");
       yield* repo.createChat({
         orgId,
@@ -414,6 +417,7 @@ it.effect(
       });
       yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${zoya.personId}
         WHERE org_id = ${orgId} AND record_id = ${zoyas.recordId}`;
+      yield* scopesNamed(orgId);
       const taskChatId = KinChatId.make("digest-later-chat");
       yield* repo.createChat({
         orgId,
