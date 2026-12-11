@@ -365,4 +365,23 @@ describe("evict", () => {
     expect(selectByScope(store.getState(), ns, "chat-a")?.cursor).toBe(6);
     expect(notified).toBe(1);
   });
+
+  it("blocks cold-start hydrate, live snapshots, and deltas for scopes outside retainScopes", () => {
+    const store = createScopedSyncStore<Row>();
+    store.retainScopes(ns, ["chat-b"]);
+    store.hydrateFromSnapshot(ns, {
+      scopes: [
+        { scopeId: "chat-a", cursor: 5, entities: { messages: { m1: row("Old") } } },
+        { scopeId: "chat-b", cursor: 2, entities: { messages: { m2: row("Kept") } } },
+      ],
+    });
+    store.applyLiveSnapshot(ns, {
+      scopeId: "chat-a",
+      cursor: 6,
+      entities: { messages: { m3: row("Late") } },
+    });
+    expect(store.applyDelta(ns, delta(0, 1))).toBe("stale");
+    expect(selectByScope(store.getState(), ns, "chat-a")).toBeUndefined();
+    expect(selectByScope(store.getState(), ns, "chat-b")?.cursor).toBe(2);
+  });
 });
