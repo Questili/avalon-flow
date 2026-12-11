@@ -59,6 +59,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isSqlError } from "effect/sql/SqlError";
 
 import { capText, oneLine } from "../text.ts";
 import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
@@ -97,6 +98,8 @@ import { KinRecords, type Writer } from "./KinRecords.ts";
 import { currencyDigits, dayIn, farAbove, largestIn } from "./money.ts";
 import { fold } from "./nameMatch.ts";
 import { asViewer, confirm, ownerOnly, theOwner } from "./ownerWork.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
+import * as Operations from "../operations/Operations.ts";
 import { endOfDay, ownerZone, workFailure } from "./recordRows.ts";
 import { listDef, PRESETS, presetList } from "./registers.ts";
 import { FUNDED_BY, NO_ROOM_FOR_FUNDING, REIMBURSEMENT } from "./reimbursement.ts";
@@ -3411,6 +3414,69 @@ export const list = Effect.fn("KinBills.list")(function* (
 }, workFailure);
 
 /**
+ * A keep, recorded as one governed operation in the keep's own transaction. Its id is the
+ * request's, so a replay of the same request (`storedAnswer`) records nothing new.
+ */
+const governedKeep = Effect.fn("KinBills.governedKeep")(function* <
+  A,
+  E extends { readonly _tag: string },
+  R,
+>(
+  person: PersonIdentity,
+  orgId: KinOrgId,
+  keep: {
+    readonly operation: "bills.keepRead" | "bills.keepEntered" | "bills.addAnyway";
+    /** The `kin_bill_requests` kind its answer is kept under. */
+    readonly receipt: "keepRead" | "addAnyway";
+    readonly clientRequestId: string;
+    readonly target: string;
+    readonly inputHash: string;
+  },
+  write: Effect.Effect<A, E, R>,
+) {
+  const opKey = yield* encodeStored([keep.receipt, person.personId, keep.clientRequestId]);
+  const payloadHash = yield* payloadHashOf({
+    operation: keep.operation,
+    target: keep.target,
+    inputHash: keep.inputHash,
+  });
+  const ops = yield* Operations.resolve();
+  const sql = yield* SqlClient.SqlClient;
+  const { owner } = yield* KinIdentity;
+  // The keeper's level, then the governed check, in one transaction: a refusal's row under the
+  // request's own id rolls back with it, so a retry once allowed again still records.
+  const done = yield* requireOwnerLevel(orgId, person.personId, owner, ownerOnly).pipe(
+    Effect.andThen(
+      ops.run(
+        "bills.keep",
+        {
+          orgId,
+          actor: { kind: "person", personId: person.personId },
+          via: `rpc:kin.${keep.operation}`,
+          tappedBy: person.personId,
+          opId: `op_bills_${sha256(opKey)}`,
+        },
+        {
+          operation: keep.operation,
+          target: keep.target,
+          args: { payloadHash },
+          // As `workFailure` says it; `Operations.run` would make a database fault a defect.
+          execute: () =>
+            write.pipe(
+              Effect.catchIf(
+                (error: E) => isSqlError(error),
+                (error) => workFailure(Effect.fail(error)),
+              ),
+            ),
+        },
+      ),
+    ),
+    sql.withTransaction,
+  );
+  return done.value;
+});
+
+/**
  * `kin.bills.keepRead`: keeps, as `kin.work.confirm` does, every expense of the batch still a
  * suggestion whose bill was read cleanly; the rest are skipped with why. One transaction.
  */
@@ -3421,11 +3487,17 @@ export const keepRead = Effect.fn("KinBills.keepRead")(
       input.expect === undefined
         ? input.batchId
         : sha256(yield* encodeStored([input.batchId, input.expect.count, input.expect.revision]));
-    const sql = yield* SqlClient.SqlClient;
-    return yield* sql.withTransaction(
+    return yield* governedKeep(
+      person,
+      input.orgId,
+      {
+        operation: "bills.keepRead",
+        receipt: "keepRead",
+        clientRequestId: input.clientRequestId,
+        target: input.batchId,
+        inputHash,
+      },
       Effect.gen(function* () {
-        const { owner } = yield* KinIdentity;
-        yield* requireOwnerLevel(input.orgId, person.personId, owner, ownerOnly);
         const again = yield* storedAnswer(
           input.orgId,
           person.personId,
@@ -3573,6 +3645,13 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
   const { personId } = person;
   const inputHash = sha256(`addAnyway:${hash}`);
   const sql = yield* SqlClient.SqlClient;
+  const keep = {
+    operation: "bills.addAnyway",
+    receipt: "addAnyway",
+    clientRequestId,
+    target: hash,
+    inputHash,
+  } as const;
   return yield* asViewer(
     person,
     Effect.gen(function* () {
@@ -3618,7 +3697,7 @@ export const addAnyway = Effect.fn("KinBills.addAnyway")(function* (
       yield* keepAnswer(orgId, personId, "addAnyway", clientRequestId, inputHash, result);
       yield* refreshCard(orgId, row.batchId);
       return result;
-    }),
+    }).pipe((write) => governedKeep(person, orgId, keep, write)),
   );
 }, workFailure);
 
@@ -3644,6 +3723,13 @@ export const keepEntered = Effect.fn("KinBills.keepEntered")(function* (
         ];
   const inputHash = sha256(yield* encodeStored(["keepEntered", hash, normalized]));
   const sql = yield* SqlClient.SqlClient;
+  const keep = {
+    operation: "bills.keepEntered",
+    receipt: "addAnyway",
+    clientRequestId,
+    target: hash,
+    inputHash,
+  } as const;
   return yield* asViewer(
     person,
     Effect.gen(function* () {
@@ -3687,7 +3773,7 @@ export const keepEntered = Effect.fn("KinBills.keepEntered")(function* (
       yield* keepAnswer(orgId, personId, "addAnyway", clientRequestId, inputHash, result);
       yield* refreshCard(orgId, row.batchId);
       return result;
-    }),
+    }).pipe((write) => governedKeep(person, orgId, keep, write)),
   );
 }, workFailure);
 

@@ -2419,13 +2419,41 @@ describe("bills in bulk", () => {
         assert.include(yield* keep("card-2", edited.keepable, zoya).pipe(Effect.flip), {
           reason: "not_allowed",
         });
-        const kept = yield* keep("card-2", edited.keepable, meera);
+        const governed = sql<{ operation: string; status: string; tappedBy: string; args: string }>`
+          SELECT operation, status, tapped_by AS "tappedBy", args_json AS args
+          FROM kin_operations WHERE org_id = ${orgId} AND operation LIKE 'bills.%'`;
+        // Refused or stale keeps ran nothing, so none is on the record.
+        assert.deepStrictEqual(yield* governed, []);
+        // Two taps on one drawn card at once: one keeps it, the other finds it changed.
+        const [first, second] = yield* Effect.all(
+          [
+            keep("card-2", edited.keepable, meera).pipe(Effect.result),
+            keep("card-3", edited.keepable, meera).pipe(Effect.result),
+          ],
+          { concurrency: "unbounded" },
+        );
+        const wins = [first, second].flatMap((one) =>
+          one._tag === "Success" ? [one.success] : [],
+        );
+        assert.lengthOf(wins, 1);
+        const kept = wins[0]!;
         assert.lengthOf(kept.kept, 4);
-        assert.deepStrictEqual(yield* keep("card-2", edited.keepable, meera), kept);
-        assert.include(yield* keep("card-2", settled.keepable, meera).pipe(Effect.flip), {
+        const lost = [first, second].flatMap((one) =>
+          one._tag === "Failure" ? [one.failure] : [],
+        );
+        assert.lengthOf(lost, 1);
+        assert.include(lost[0], changed);
+        const replayId = first._tag === "Success" ? "card-2" : "card-3";
+        assert.deepStrictEqual(yield* keep(replayId, edited.keepable, meera), kept);
+        assert.include(yield* keep(replayId, settled.keepable, meera).pipe(Effect.flip), {
           reason: "not_allowed",
         });
         assert.deepStrictEqual(yield* confirmed, [{ count: 4 }]);
+        // One keep, one record, sealed over what it kept; its replay adds none.
+        const [record, ...more] = yield* governed;
+        assert.deepStrictEqual(more, []);
+        assert.deepInclude(record, { operation: "bills.keepRead", status: "ok", tappedBy: meera });
+        assert.match(JSON.parse(record!.args).payloadHash, /^[0-9a-f]{64}$/);
         const after = yield* stored();
         assert.strictEqual(after.text, "4 kept. 1 still needs you.");
         assert.deepStrictEqual(after.totals, []);
@@ -3696,9 +3724,23 @@ describe("bills in bulk", () => {
     Effect.gen(function* () {
       const { first, second, batchId } = yield* billPair(true);
       assert.strictEqual(yield* homeCurrency(orgId), "EUR");
-      yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep-clean" });
+      const sql = yield* SqlClient.SqlClient;
+      const recorded = sql<{ operation: string; status: string; via: string }>`SELECT operation,
+          status, via FROM kin_operations WHERE org_id = ${orgId} AND operation LIKE 'bills.%'
+        ORDER BY rowid`;
+      const keepClean = Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep-clean" });
+      // Refused by the governed check after the caller's own (a demotion between them), then
+      // allowed again: the retry of the same request still keeps and records.
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${rhea}`;
+      assert.include(yield* keepClean.pipe(Effect.flip), { reason: "not_allowed" });
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${rhea}`;
+      yield* keepClean;
       const entered = { ...enteredBill, tax: "2.50", number: "HC-13" };
       const matched = yield* keepEntered(second.sha256, entered);
+      assert.deepStrictEqual(yield* recorded, [
+        { operation: "bills.keepRead", status: "ok", via: "rpc:kin.bills.keepRead" },
+        { operation: "bills.keepEntered", status: "ok", via: "rpc:kin.bills.keepEntered" },
+      ]);
       assert.deepStrictEqual(yield* keepCounts, { expenses: 1, paid: 1, receipts: 1 });
       assert.deepStrictEqual(matched, { duplicateOf: first.expense!.key });
       assert.deepStrictEqual(yield* keepEntered(second.sha256, entered), matched);

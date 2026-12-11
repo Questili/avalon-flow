@@ -31,9 +31,12 @@ const exceptions: Readonly<Record<string, string>> = {
   "dreaming/retryWindow.ts": "DREAM_DRAIN_LIMIT",
   // The server's own bookkeeping of fenced launches it answers for, not agent work.
   "fence/AgentFence.ts": "MAX_TRACKED_LAUNCHES",
+  "fence/safeGit.ts": "MAX_CACHED_REPOSITORIES SETTLED_MS MAX_INCLUDED_FILES",
   "files/agentReads.ts": "LIMIT",
   "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
+  // How much one turn's sandbox copies out: a host disk and memory bound, not agent work.
+  "files/sandboxEntries.ts": "SANDBOX_MAX_FILES SANDBOX_MAX_BYTES",
   "files/zipParts.ts": "ZIP_CAPS",
   "gendocs/brand.ts": "LOGO_CAPS",
   "gendocs/compute.ts": "COMPUTE_BUDGET",
@@ -90,6 +93,10 @@ const exceptions: Readonly<Record<string, string>> = {
   "memory/MemoryLander.ts": "MAX_BATCHES_PER_RUN",
   "memory/MemoryPullRequests.ts": "MAX_OPEN_PAGES MAX_RUNS CHECK_DEADLINE",
   "memory/decisions.ts": "TITLE_MAX",
+  // Read sizes for one ledger call, how far a number series steps over hand-given numbers, and
+  // the longest digit suffix a series reads as an exact number.
+  "money/MoneyLedger.ts":
+    "MONEY_LIST_LIMIT MONEY_PAYMENTS_LIMIT MONEY_SUMMARY_LIMIT NUMBER_ATTEMPTS MAX_SUFFIX_DIGITS",
   "numbers/words.ts": "SHARED_LIMIT",
   "open/KinOpen.ts": "ROW_CAP FACT_CAP",
   "people/leaver.ts": "LABEL_MAX",
@@ -162,6 +169,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/workPrompt.ts": "CHANGED_CAP",
   "shell/listSections.ts": "PEOPLE_PER_STATEMENT",
   "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
+  // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
+  "storage/ScopedMemoryStore.ts":
+    "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",
   "work/workStream.ts": "REPLAY_LIMIT",
   "work/zipStream.ts": "LIMIT",
 };

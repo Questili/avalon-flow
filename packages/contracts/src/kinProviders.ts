@@ -53,6 +53,8 @@ export interface KinProviderFacts {
   /** Built-ins it lacks; the agent is told, and so is the owner on the agent's page. */
   readonly lacks: ReadonlyArray<KinCapability>;
   readonly limits: ReadonlyArray<KinProviderLimit>;
+  /** Words in a model id that mark its heaviest, costliest models; the owner is told what they cost. */
+  readonly heavyModels: ReadonlyArray<string>;
 }
 
 export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
@@ -64,6 +66,7 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
     devOnly: false,
     lacks: [],
     limits: [],
+    heavyModels: ["opus", "mythos", "fable"],
   },
   {
     driver: "codex",
@@ -74,6 +77,7 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
     // Under full access Codex sends stdin to an open session unasked (`stdin_approval.rs`).
     lacks: ["backgroundShell", "webFetch"],
     limits: [],
+    heavyModels: ["-sol"],
   },
   {
     driver: "acpRegistry",
@@ -84,6 +88,7 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
     // Kin serves an ACP agent no built-ins; what it brings of its own, Kin sees only when it asks.
     lacks: [...KIN_CAPABILITIES],
     limits: ["ownConfigLoads", "ownToolsStay", "hostEnvironment"],
+    heavyModels: [],
   },
   {
     driver: "antigravity",
@@ -93,6 +98,7 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
     devOnly: true,
     lacks: [...KIN_CAPABILITIES],
     limits: ["ownConfigLoads", "ownToolsStay", "hostEnvironment"],
+    heavyModels: [],
   },
 ];
 
@@ -109,4 +115,10 @@ export const kinAgentDriverAllowed = (
   return (
     facts !== undefined && (!facts.behindSwitch || otherProviders) && (!facts.devOnly || devServer)
   );
+};
+
+/** Whether `model` is one of its provider's heaviest models, which use up an allowance fastest. */
+export const kinHeavyModel = (driver: string | undefined, model: string) => {
+  const slug = model.toLowerCase();
+  return kinProviderFacts(driver)?.heavyModels.some((word) => slug.includes(word)) ?? false;
 };

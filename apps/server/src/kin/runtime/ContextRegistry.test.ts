@@ -346,4 +346,107 @@ describe("ContextRegistry", () => {
         assert.deepStrictEqual(listed, ["core"]);
       }),
   );
+
+  it.effect(
+    "assembles structured entries with deterministic order, independent bucket budgets, and fault isolation",
+    () =>
+      Effect.gen(function* () {
+        interface EntryMeta {
+          readonly kind: string;
+        }
+        const providers: ReadonlyArray<ContextProvider<TestCtx, string, never, EntryMeta>> = [
+          {
+            id: "late.dynamic",
+            priority: 30,
+            requiredScopes: [],
+            entries: () =>
+              Effect.succeed([
+                { text: "🚀".repeat(10), bucket: "dynamic", meta: { kind: "emoji" } },
+              ]),
+          },
+          {
+            id: "flaky.optional",
+            priority: 20,
+            requiredScopes: [],
+            entries: () => Effect.fail("optional entry error"),
+          },
+          {
+            id: "early.static",
+            priority: 10,
+            requiredScopes: [],
+            entries: () =>
+              Effect.succeed([
+                { text: "Static heading", bucket: "static", meta: { kind: "heading" } },
+                { text: "Static body", bucket: "static", meta: { kind: "body" } },
+              ]),
+          },
+          {
+            id: "secret.owner",
+            priority: 5,
+            requiredScopes: ["owner"],
+            entries: () =>
+              Effect.succeed([
+                { text: "Owner secret", bucket: "static", meta: { kind: "secret" } },
+              ]),
+          },
+        ];
+
+        const regA = yield* makeContextRegistry(providers);
+        const regB = yield* makeContextRegistry([...providers].toReversed());
+
+        const outA = yield* regA.assemble({
+          context: { orgId: "org-1", viewer: "alice" },
+          allowedScopes: [],
+          maxStaticChars: 100,
+          maxDynamicChars: 5,
+        });
+        const outB = yield* regB.assemble({
+          context: { orgId: "org-1", viewer: "alice" },
+          allowedScopes: [],
+          maxStaticChars: 100,
+          maxDynamicChars: 5,
+        });
+
+        assert.deepStrictEqual(outA, outB);
+        assert.deepStrictEqual(outA.omittedProviderIds, ["secret.owner"]);
+        assert.deepStrictEqual(outA.failedProviderIds, ["flaky.optional"]);
+        assert.deepStrictEqual(
+          outA.entries.map((entry) => ({
+            providerId: entry.providerId,
+            bucket: entry.bucket,
+            truncated: entry.truncated,
+            kind: entry.meta?.kind,
+          })),
+          [
+            { providerId: "early.static", bucket: "static", truncated: false, kind: "heading" },
+            { providerId: "early.static", bucket: "static", truncated: false, kind: "body" },
+            { providerId: "late.dynamic", bucket: "dynamic", truncated: true, kind: "emoji" },
+          ],
+        );
+        assert.isFalse(outA.staticTruncated);
+        assert.isTrue(outA.dynamicTruncated);
+        assert.isAtMost(outA.entries[2]!.text.length, 5);
+        assert.isTrue(outA.entries[2]!.text.isWellFormed());
+
+        // Required structured entry provider failure propagates.
+        const requiredReg = yield* makeContextRegistry<TestCtx, string, never, EntryMeta>([
+          {
+            id: "must.succeed",
+            priority: 1,
+            requiredScopes: [],
+            required: true,
+            entries: () => Effect.fail("fatal entry failure"),
+          },
+        ]);
+        const fatal = yield* Effect.flip(
+          requiredReg.assemble({
+            context: { orgId: "org-1", viewer: "alice" },
+            allowedScopes: [],
+            maxStaticChars: 100,
+            maxDynamicChars: 100,
+          }),
+        );
+        assert.strictEqual(fatal, "fatal entry failure");
+      }),
+  );
 });
