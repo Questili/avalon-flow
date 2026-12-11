@@ -89,6 +89,17 @@ export interface KinReactionChip {
 
 const EMPTY_REACTION_CHIPS: ReadonlyArray<KinReactionChip> = Object.freeze([]);
 
+/** Indexes chat members by member id in one pass, keeping the first entry for duplicate ids. */
+export function indexKinMembersById(
+  members: ReadonlyArray<KinChatMember>,
+): ReadonlyMap<string, KinChatMember> {
+  const byId = new Map<string, KinChatMember>();
+  for (const member of members) {
+    if (!byId.has(member.memberId)) byId.set(member.memberId, member);
+  }
+  return byId;
+}
+
 /** Groups active reactions by message id in one pass, dropping withdrawn entries. */
 export function indexKinReactionsByMessage(
   reactions: ReadonlyArray<KinReaction>,
@@ -148,21 +159,6 @@ export function kinReactionChipsForMessage(
     });
   }
   return chips.length === 0 ? EMPTY_REACTION_CHIPS : chips;
-}
-
-/** One chip per emoji on the message, in the picker's order. */
-export function kinReactionChips(
-  reactions: ReadonlyArray<KinReaction>,
-  messageId: string,
-  viewerMemberId: string | null,
-  /** Who reacted, for the label; the lead's own reaction reads "Lead". */
-  nameOf: (memberId: string) => string | null = () => null,
-): ReadonlyArray<KinReactionChip> {
-  if (reactions.length === 0) return EMPTY_REACTION_CHIPS;
-  const onMessage = reactions.filter(
-    (reaction) => reaction.messageId === messageId && reaction.removedAt === null,
-  );
-  return kinReactionChipsForMessage(onMessage, viewerMemberId, nameOf);
 }
 
 /**

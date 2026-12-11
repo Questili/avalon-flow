@@ -89,6 +89,7 @@ import { kinLatestStop, useKinStopsNow } from "@t3tools/client-runtime/kin/react
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { KIN_MESSAGE_MAX_LENGTH, KIN_COMPOSER_COPY } from "@t3tools/client-runtime/kin/kinOutbox";
 import {
+  indexKinMembersById,
   indexKinReactionsByMessage,
   kinReactionChipsForMessage,
   kinReactionToggle,
@@ -852,16 +853,6 @@ const offlineTime = kinWhenFormat("time");
 const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 const NO_TARGETS: ReadonlyArray<KinMentionTarget> = [];
 const NO_MENTION_NAMES: ReadonlyArray<KinMentionName> = [];
-
-function indexKinMembersById(
-  members: ReadonlyArray<KinChatMember>,
-): ReadonlyMap<string, KinChatMember> {
-  const byId = new Map<string, KinChatMember>();
-  for (const member of members) {
-    if (!byId.has(member.memberId)) byId.set(member.memberId, member);
-  }
-  return byId;
-}
 
 function KinChatFeed(props: {
   readonly orgId: string;

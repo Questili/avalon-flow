@@ -1,9 +1,14 @@
-import { KIN_REACTION_EMOJI, type KinReaction, type KinReactionEmoji } from "@t3tools/contracts";
+import {
+  KIN_REACTION_EMOJI,
+  type KinChatMember,
+  type KinReaction,
+  type KinReactionEmoji,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  indexKinMembersById,
   indexKinReactionsByMessage,
-  kinReactionChips,
   kinReactionChipsForMessage,
 } from "./kinReactions.ts";
 
@@ -23,6 +28,28 @@ const makeReaction = (
     removedAt,
   }) as unknown as KinReaction;
 
+const makeMember = (memberId: string, role: string): KinChatMember =>
+  ({
+    memberId,
+    role,
+    principal: { _tag: "person", personId: `p-${memberId}` },
+  }) as unknown as KinChatMember;
+
+describe("indexKinMembersById", () => {
+  it("indexes members by memberId and keeps the first entry on duplicate ids", () => {
+    const first = makeMember("m1", "owner");
+    const dup = makeMember("m1", "member");
+    const second = makeMember("m2", "member");
+
+    const indexed = indexKinMembersById([first, dup, second]);
+
+    expect(indexed.size).toBe(2);
+    expect(indexed.get("m1")).toBe(first);
+    expect(indexed.get("m2")).toBe(second);
+    expect(indexed.get("m3")).toBeUndefined();
+  });
+});
+
 describe("indexKinReactionsByMessage", () => {
   it("groups active reactions by messageId and excludes withdrawn entries", () => {
     const r1 = makeReaction("m1", "u1", "👍");
@@ -40,7 +67,7 @@ describe("indexKinReactionsByMessage", () => {
   });
 });
 
-describe("kinReactionChipsForMessage and kinReactionChips", () => {
+describe("kinReactionChipsForMessage", () => {
   it("emits chips in canonical KIN_REACTION_EMOJI order with counts, mine, and VoiceOver labels", () => {
     const reactions: ReadonlyArray<KinReaction> = [
       makeReaction("m1", "u2", "💯"),
@@ -55,17 +82,14 @@ describe("kinReactionChipsForMessage and kinReactionChips", () => {
       memberId === "u1" ? "Ada" : memberId === "u2" ? "Ben" : null;
 
     const indexed = indexKinReactionsByMessage(reactions);
-    const fromIndexed = kinReactionChipsForMessage(indexed.get("m1"), "me", names);
-    const fromScan = kinReactionChips(reactions, "m1", "me", names);
+    const chips = kinReactionChipsForMessage(indexed.get("m1"), "me", names);
 
-    const expected = [
+    expect(chips).toEqual([
       { emoji: "👍", count: 1, mine: true, label: "thumbs up, 1, you" },
       { emoji: "❤️", count: 3, mine: true, label: "heart, 3, you and Ada and Ben" },
       { emoji: "💯", count: 1, mine: false, label: "hundred, 1, Ben" },
-    ];
-    expect(fromIndexed).toEqual(expected);
-    expect(fromScan).toEqual(expected);
-    expect(fromIndexed.map((chip) => chip.emoji)).toEqual(
+    ]);
+    expect(chips.map((chip) => chip.emoji)).toEqual(
       KIN_REACTION_EMOJI.filter((emoji) => emoji === "👍" || emoji === "❤️" || emoji === "💯"),
     );
   });
@@ -92,51 +116,10 @@ describe("kinReactionChipsForMessage and kinReactionChips", () => {
     const fromUndefined = kinReactionChipsForMessage(undefined, "me");
     const fromEmpty = kinReactionChipsForMessage([], "me");
     const fromWithdrawn = kinReactionChipsForMessage(withdrawn, "me");
-    const fromScanEmpty = kinReactionChips([], "m1", "me");
-    const fromScanMissing = kinReactionChips(withdrawn, "m1", "me");
 
     expect(fromUndefined).toEqual([]);
     expect(Object.isFrozen(fromUndefined)).toBe(true);
     expect(fromEmpty).toBe(fromUndefined);
     expect(fromWithdrawn).toBe(fromUndefined);
-    expect(fromScanEmpty).toBe(fromUndefined);
-    expect(fromScanMissing).toBe(fromUndefined);
-  });
-
-  it("matches baseline chip output on a 500-message, 500-reaction, 50-member feed", () => {
-    const messageCount = 500;
-    const reactionCount = 500;
-    const memberCount = 50;
-
-    const members = Array.from({ length: memberCount }, (_, index) => ({
-      memberId: `member-${index}`,
-      name: `Member ${index}`,
-    }));
-    const reactions: Array<KinReaction> = Array.from({ length: reactionCount }, (_, index) =>
-      makeReaction(
-        `msg-${index % messageCount}`,
-        `member-${index % memberCount}`,
-        KIN_REACTION_EMOJI[index % KIN_REACTION_EMOJI.length]!,
-        index % 17 === 0 ? "2026-01-01T00:05:00.000Z" : null,
-      ),
-    );
-    const messageIds = Array.from({ length: messageCount }, (_, index) => `msg-${index}`);
-    const viewerMemberId = "member-0";
-
-    const linearNameOf = (memberId: string) =>
-      members.find((member) => member.memberId === memberId)?.name ?? null;
-    const membersById = new Map(members.map((member) => [member.memberId, member]));
-    const indexedNameOf = (memberId: string) => membersById.get(memberId)?.name ?? null;
-
-    const indexedReactions = indexKinReactionsByMessage(reactions);
-
-    const baseline = messageIds.map((messageId) =>
-      kinReactionChips(reactions, messageId, viewerMemberId, linearNameOf),
-    );
-    const optimized = messageIds.map((messageId) =>
-      kinReactionChipsForMessage(indexedReactions.get(messageId), viewerMemberId, indexedNameOf),
-    );
-
-    expect(optimized).toEqual(baseline);
   });
 });

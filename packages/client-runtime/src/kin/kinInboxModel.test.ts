@@ -32,7 +32,11 @@ import {
   type KinInboxEvent,
   type KinInboxState,
 } from "./kinInboxModel.ts";
-import { kinReactionChips, kinReactionToggle } from "./kinReactions.ts";
+import {
+  indexKinReactionsByMessage,
+  kinReactionChipsForMessage,
+  kinReactionToggle,
+} from "./kinReactions.ts";
 
 const at = (minute: number) => `2026-11-08T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
@@ -583,7 +587,11 @@ describe("kin chat feed", () => {
       reaction: reaction("lead-member", "❤️", 0, at(3)),
     });
     const names = (memberId: string) => (memberId === "lead-member" ? "Ada" : null);
-    const chips = kinReactionChips(state.reactions, "m1", "me", names);
+    const chips = kinReactionChipsForMessage(
+      indexKinReactionsByMessage(state.reactions).get("m1"),
+      "me",
+      names,
+    );
     expect(chips).toEqual([
       { emoji: "👍", count: 2, mine: true, label: "thumbs up, 2, you and Ada" },
       { emoji: "❤️", count: 1, mine: false, label: "heart, 1, Ada" },
@@ -598,7 +606,13 @@ describe("kin chat feed", () => {
       _tag: "reaction",
       reaction: reaction("me", "👍", 1, at(4)),
     });
-    expect(kinReactionChips(state.reactions, "m1", "me", names)[0]).toMatchObject({
+    expect(
+      kinReactionChipsForMessage(
+        indexKinReactionsByMessage(state.reactions).get("m1"),
+        "me",
+        names,
+      )[0],
+    ).toMatchObject({
       count: 1,
       mine: false,
     });
