@@ -92,17 +92,21 @@ export function openKinMemoryInstead(history: RouterHistory, find: string, dialo
   );
 }
 
-/** Settings on `section` in place of the dialog `dialogParam` names; Back brings that dialog back. */
+/**
+ * Settings on `section` in place of the dialog `dialogParam` names, Memory filtered to `find`;
+ * Back brings that dialog back.
+ */
 export function openKinSettingsInstead(
   history: RouterHistory,
   section: string,
   dialogParam: string,
+  find?: string,
 ) {
   const { pathname, search, hash, state } = history.location;
   const params = new URLSearchParams(search);
   params.delete(dialogParam);
   const rest = params.toString();
-  history.push(withSection(`${pathname}${rest === "" ? "" : `?${rest}`}${hash}`, section), {
+  history.push(withSection(`${pathname}${rest === "" ? "" : `?${rest}`}${hash}`, section, find), {
     ...state,
     kinSettingsPushed: true,
   });

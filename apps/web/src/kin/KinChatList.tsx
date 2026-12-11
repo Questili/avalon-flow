@@ -55,7 +55,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { BellOffIcon, ChevronDownIcon, ChevronRightIcon, BotIcon, PinIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
-import { type MouseEvent as ReactMouseEvent, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -251,6 +251,11 @@ export function KinChatList() {
 }
 
 const SETTLED_OPEN_KEY = "kin:chats:settled-open";
+const WAITING_OPEN_KEY = "kin:chats:waiting-open";
+/** With this few waiting on you, they show without a click until the fold is closed by hand. */
+const WAITING_OPEN_UP_TO = 3;
+/** Null until the fold is opened or closed by hand. */
+const WaitingOpenKept = Schema.NullOr(Schema.Boolean);
 const NOBODY_KEPT: ReadonlySet<KinChatId> = new Set();
 type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown>;
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(AsyncResult.initial());
@@ -628,6 +633,8 @@ export function KinChatListItem(props: {
         }
         aria-current={props.active ? "page" : undefined}
         data-active={props.active}
+        // Previous and Next chat walk these rows in the order shown (`stepKinChat`).
+        data-kin-chat-row=""
         onClick={props.onOpen}
         className="flex items-center gap-2.5 rounded-md px-2 py-2 outline-none ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset data-[active=true]:bg-sidebar-row-selected"
       >
@@ -747,10 +754,27 @@ export function KinWaiting(props: {
   readonly environmentId: EnvironmentId;
   readonly onReread: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  // As this browser last left it; until then a few show without a click.
+  const [kept, setKept] = useLocalStorage(WAITING_OPEN_KEY, null, WaitingOpenKept);
+  const [askCodeHere, setAskCodeHere] = useState(false);
   const [inPlace, setInPlace] = useState<KinWaitingItem | null>(null);
   const nowMs = useNowMinuteMs();
   const banner = kinWaitingBannerView(props.waiting, props.waitsFor, props.chats);
+  const count = banner?.count ?? 0;
+  const wanted = banner !== null && (kept ?? (count > 0 && count <= WAITING_OPEN_UP_TO));
+  // The rows wait for their asks' code, as a click on the fold does below.
+  const open = wanted && askCodeHere;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a fold that starts open fetches its asks' code from the network before it draws them
+  useEffect(() => {
+    if (!wanted || askCodeHere) return;
+    let live = true;
+    void KinWaitingAsk.load().then(() => {
+      if (live) flushSync(() => setAskCodeHere(true));
+    });
+    return () => {
+      live = false;
+    };
+  }, [wanted, askCodeHere]);
   if (banner === null) return null;
   return (
     <div className="mb-1 flex flex-col">
@@ -764,8 +788,13 @@ export function KinWaiting(props: {
         // while the code arrives or on a deferred update, an ask is read from the host twice.
         onClick={() =>
           open
-            ? setOpen(false)
-            : void KinWaitingAsk.load().then(() => flushSync(() => setOpen(true)))
+            ? setKept(false)
+            : void KinWaitingAsk.load().then(() =>
+                flushSync(() => {
+                  setAskCodeHere(true);
+                  setKept(true);
+                }),
+              )
         }
       >
         {open ? <ChevronDownIcon /> : <ChevronRightIcon />}

@@ -72,7 +72,14 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
                   params: { ...params, list: open.list },
                 })
           }
-          onOpenMoney={() => void navigate({ to: "/kin/$environmentId/$orgId/money", params })}
+          // Straight to what Money wants looked at; Back comes back here.
+          onOpenMoney={() =>
+            void navigate({
+              to: "/kin/$environmentId/$orgId/money",
+              params,
+              search: { money: "look" },
+            })
+          }
         />
       </div>
     </div>

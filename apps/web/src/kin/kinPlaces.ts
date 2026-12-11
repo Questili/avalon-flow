@@ -144,8 +144,14 @@ export interface KinPlaceSearch {
   invalidLink?: KinInvalidLink;
 }
 
-/** `import` is Clients' Import a file, which opens in the place itself. */
-export type KinPlaceDialog = "new" | "search" | "import";
+/**
+ * `import` is Clients' Import a file, which opens in the place itself. `new` on Tasks is a blank
+ * new task; `invoice` and `expense` are Money's forms.
+ */
+const KIN_PLACE_DIALOGS = ["new", "search", "import", "invoice", "expense"] as const;
+export type KinPlaceDialog = (typeof KIN_PLACE_DIALOGS)[number];
+const isDialog = (raw: unknown): raw is KinPlaceDialog =>
+  KIN_PLACE_DIALOGS.some((dialog) => dialog === raw);
 
 /** An agent's page, open over whatever Kin page is under it. */
 export interface KinAgentSearch {
@@ -280,9 +286,7 @@ export function validateKinPlaceSearch(raw: Record<string, unknown>): KinPlaceSe
     ...(isFile(raw.folder) ? { folder: raw.folder } : {}),
     ...(raw.view === "trash" ? { view: "trash" as const } : {}),
     ...(isFile(raw.file) ? { file: raw.file } : {}),
-    ...(raw.open === "new" || raw.open === "search" || raw.open === "import"
-      ? { open: raw.open }
-      : {}),
+    ...(isDialog(raw.open) ? { open: raw.open } : {}),
     ...(raw.tab === "projects" || raw.tab === "deals" ? { tab: raw.tab } : {}),
     ...(isPerson(raw.person) ? { person: raw.person } : {}),
     ...(invalidLink === undefined ? {} : { invalidLink }),

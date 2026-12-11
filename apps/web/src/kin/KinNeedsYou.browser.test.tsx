@@ -649,6 +649,28 @@ describe("The opening screen before Work answers", () => {
   });
 });
 
+describe("The opening screen's Money row", () => {
+  it("opens what Money wants looked at in one step, and Back returns to Chats", async () => {
+    setup({ outline: { open: 2, money: 2, moneyUrgent: false } });
+    fixture.dueAnswers = [AsyncResult.success({ records: [], total: 0 })];
+    work.set({ _tag: "ready", stale: false, live: { seq: 1, lists: {}, unlisted: 0, unnamed: 0 } });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+
+    await userEvent.click(page.getByRole("button", { name: /Money.*2 things need attention/ }));
+
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.href).toBe(`/kin/${env}/${org}/money?money=look`),
+    );
+    screen.router!.history.back();
+    await vi.waitFor(() => expect(screen.router!.state.location.href).toBe("/kin"));
+  });
+});
+
 describe("Needs you when only part of it is in", () => {
   it("says See all couldn't bring the rest, keeps the first rows, and Try again reads the rest", async () => {
     setup({

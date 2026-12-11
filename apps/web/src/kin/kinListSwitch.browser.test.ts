@@ -17,6 +17,8 @@ import {
   registerKinListCommands,
   startKinListTracking,
 } from "./kinListSwitch";
+import { kinClient } from "./kinClient";
+import { kinPlacesAtom } from "./kinPlacesAtom";
 import { kinHostAtom } from "./useKinHost";
 
 const KIN_HOST: KinHost = {
@@ -26,11 +28,19 @@ const KIN_HOST: KinHost = {
   probe: { _tag: "error", message: "offline for a moment", transient: true },
 };
 
+const KIN_TARGET = { environmentId: KIN_HOST.environmentId, orgId: KinOrgId.make("org") };
+/** The host once it has named the company, so the keys know where Tasks is. */
+const KIN_HOST_READY = {
+  ...KIN_HOST,
+  probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId: KIN_TARGET.orgId }] } },
+} as unknown as KinHost;
+
 const keybindings: ResolvedKeybindingsConfig = (
   [
     ["k", "chat.new"],
     ["6", "thread.jump.6"],
     ["]", "thread.next"],
+    ["[", "thread.previous"],
     ["p", "filePicker.toggle"],
     ["f", "projectSearch.toggle"],
     ["s", "kin.switchList"],
@@ -101,6 +111,96 @@ describe("registerKinListCommands", () => {
     press(row.key);
 
     expect(t3).toHaveBeenCalledTimes(row.reaches ? 1 : 0);
+  });
+
+  it.each([
+    { name: "whoever may add a task on Tasks", canAdd: true, tasks: true, opens: true },
+    { name: "someone the host lets add none", canAdd: false, tasks: true, opens: false },
+    { name: "someone without Tasks", canAdd: true, tasks: false, opens: false },
+  ])("New over Kin opens a blank new task for $name: $opens", (row) => {
+    using stack = new DisposableStack();
+    const registry = stack.adopt(
+      AtomRegistry.make({
+        initialValues: [
+          [kinHostAtom, KIN_HOST_READY],
+          [primaryServerKeybindingsAtom, keybindings],
+          [kinClient.workCreate.permissionAtom(KIN_TARGET.environmentId), row.canAdd],
+          [
+            kinPlacesAtom(KIN_TARGET),
+            { destinations: row.tasks ? ["chats", "tasks"] : ["chats"], answered: true },
+          ],
+        ],
+      }),
+      (made) => made.dispose(),
+    );
+    const t3 = vi.fn();
+    const { router, navigate } = fakeRouter("/kin/kin-host/org/chat");
+    stack.defer(registerCommands({ "chat.new": t3 }, { keybindings: () => keybindings }));
+    stack.defer(registerKinListCommands(router, registry));
+
+    const event = press("k");
+
+    // Either way the key never starts a coding thread behind Kin.
+    expect(t3).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(true);
+    if (row.opens)
+      expect(navigate).toHaveBeenCalledExactlyOnceWith({
+        to: "/kin/$environmentId/$orgId/tasks",
+        params: KIN_TARGET,
+        search: { open: "new" },
+      });
+    else expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("Next and Previous step through the chats the list shows, around its ends", () => {
+    using stack = new DisposableStack();
+    const registry = stack.adopt(
+      AtomRegistry.make({
+        initialValues: [
+          [kinHostAtom, KIN_HOST],
+          [primaryServerKeybindingsAtom, keybindings],
+        ],
+      }),
+      (made) => made.dispose(),
+    );
+    const list = stack.adopt(document.body.appendChild(document.createElement("ul")), (made) =>
+      made.remove(),
+    );
+    const opened: Array<string> = [];
+    const rows = ["team", "chief", "folded", "finance"].map((name) => {
+      const row = list.appendChild(document.createElement("a"));
+      row.textContent = name;
+      row.setAttribute("data-kin-chat-row", "");
+      // A chat in a folded group isn't on screen, so the keys pass over it.
+      if (name === "folded") row.style.display = "none";
+      row.addEventListener("click", (event) => {
+        event.preventDefault();
+        opened.push(name);
+        for (const other of rows) other.removeAttribute("aria-current");
+        row.setAttribute("aria-current", "page");
+      });
+      return row;
+    });
+    const t3 = vi.fn();
+    const { router } = fakeRouter("/kin/kin-host/org/tasks");
+    stack.defer(
+      registerCommands(
+        { "thread.next": t3, "thread.previous": t3 },
+        { keybindings: () => keybindings },
+      ),
+    );
+    stack.defer(registerKinListCommands(router, registry));
+
+    // No chat open yet: Next starts at the top.
+    press("]");
+    press("]");
+    press("]");
+    press("]");
+    press("[");
+    press("[");
+
+    expect(opened).toEqual(["team", "chief", "finance", "team", "finance", "chief"]);
+    expect(t3).not.toHaveBeenCalled();
   });
 
   it("keeps ⌘1 to ⌘5 on the destinations and nothing on the digit after them", () => {

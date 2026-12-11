@@ -6,15 +6,19 @@ import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinSynced } from "@t3tools/client-runtime/kin/kinStreams";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, KinLeadsListResult } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react";
+import { KIN_BILLS, kinBillReader } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
+import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
+import { KIN_WORK_NEW } from "@t3tools/client-runtime/kin/kinWork";
 import {
   CalendarClockIcon,
   CalendarDaysIcon,
+  FilePlusIcon,
   FileUpIcon,
   ContactRoundIcon,
   FolderIcon,
@@ -22,18 +26,23 @@ import {
   FolderKanbanIcon,
   ListChecksIcon,
   ListIcon,
+  ListPlusIcon,
   type LucideIcon,
   MessagesSquareIcon,
+  ReceiptIcon,
+  ScanTextIcon,
   WalletIcon,
 } from "lucide-react";
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
+import { toastManager } from "../components/ui/toast";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH } from "./kinPlaces";
 import { useKinListsReach } from "./useKinMoney";
 import { kinClient } from "./kinClient";
+import { useKinOpenBillsChat } from "./useKinOpenChat";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { kinPlacesAtom } from "./kinPlacesAtom";
@@ -264,6 +273,101 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
             ["dates", "calendar", "due", "agenda", "renewals", "gst", "filing"],
             async () => {
               await navigate({ to: KIN_PLACE_PATH.money, params: target, search: { dates: true } });
+            },
+          ),
+        ]
+      : []),
+  ];
+}
+
+type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown>;
+const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(AsyncResult.initial());
+
+/**
+ * What this person may start from anywhere: a task, and Money's invoice, expense and bills, each
+ * behind the gate its own button has on its page.
+ */
+export function useKinCreateRows(): ReadonlyArray<CommandPaletteActionItem> {
+  const navigate = useNavigate();
+  const target = kinHostKeptTarget(useKinHost());
+  const environmentId = target?.environmentId ?? null;
+  const shown = useAtomValue(target === null ? noPlacesAtom : kinPlacesAtom(target));
+  const canTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
+  const invoicesOn = useKinSectionOn(environmentId, "invoices");
+  const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
+  const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId));
+  const canBills = useAtomValue(kinClient.billsAdd.permissionAtom(environmentId));
+  // T3's palette tests answer every atom with [], so the places may be absent there.
+  const destinations = shown?.destinations ?? [];
+  const money = destinations.includes("money");
+  // Bills are added in the chat with the agent that reads them.
+  const leads = useAtomValue(
+    target === null || !canBills || !money
+      ? noLeadsAtom
+      : kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
+  );
+  const openBills = useKinOpenBillsChat();
+  if (target === null || destinations.length === 0) return [];
+  const reader = AsyncResult.isSuccess(leads) ? kinBillReader(leads.value.leads) : null;
+  const row = (
+    value: string,
+    title: string,
+    Icon: LucideIcon,
+    words: ReadonlyArray<string>,
+    run: () => Promise<void>,
+  ): CommandPaletteActionItem => ({
+    kind: "action",
+    value: `action:kin-new-${value}`,
+    searchTerms: ["kin", "new", "add", "create", ...words],
+    title,
+    icon: <Icon className={ITEM_ICON_CLASS} />,
+    run,
+  });
+  return [
+    ...(canTask && destinations.includes("tasks")
+      ? [
+          {
+            ...row("task", KIN_WORK_NEW, ListPlusIcon, ["task", "todo", "work", "ticket"], () =>
+              navigate({ to: KIN_PLACE_PATH.tasks, params: target, search: { open: "new" } }),
+            ),
+            shortcutCommand: "chat.new" as const,
+          },
+        ]
+      : []),
+    ...(money && canInvoice && invoicesOn
+      ? [
+          row(
+            "invoice",
+            KIN_MONEY_FORMS.invoice.title,
+            FilePlusIcon,
+            ["invoice", "bill a client"],
+            () =>
+              navigate({ to: KIN_PLACE_PATH.money, params: target, search: { open: "invoice" } }),
+          ),
+        ]
+      : []),
+    ...(money && canExpense
+      ? [
+          row(
+            "expense",
+            KIN_MONEY_FORMS.expense.title,
+            ReceiptIcon,
+            ["expense", "spent", "cost"],
+            () =>
+              navigate({ to: KIN_PLACE_PATH.money, params: target, search: { open: "expense" } }),
+          ),
+        ]
+      : []),
+    ...(money && canBills && reader !== null
+      ? [
+          row(
+            "bills",
+            KIN_BILLS.add,
+            ScanTextIcon,
+            ["bills", "add bills", "scan", "receipts", "photos", "pdf"],
+            async () => {
+              const problem = await openBills(target.environmentId, target.orgId, reader.agentId);
+              if (problem !== null) toastManager.add({ type: "error", title: problem });
             },
           ),
         ]

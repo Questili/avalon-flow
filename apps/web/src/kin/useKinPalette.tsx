@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_SEARCH, KIN_SEARCH_LIMIT, kinSearchHit } from "@t3tools/client-runtime/kin/kinDocs";
+import {
+  KIN_SETTINGS_PAGE_TITLES,
+  kinSettingsGroups,
+} from "@t3tools/client-runtime/kin/kinNavigation";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
 import {
   BotIcon,
   BrainIcon,
@@ -22,13 +27,17 @@ import {
 import { useOpenKinAgentPage, useKinPaletteAgents } from "./kinAgentPageLink";
 import { KIN_DEVELOPER_COPY } from "@t3tools/client-runtime/kin/kinBlocks";
 import { KIN_DEVELOPER_PANEL_COPY } from "@t3tools/client-runtime/kin/kinDeveloper";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
 import { kinDeveloperOnAtom, openKinDeveloperPanel, setKinDeveloperOn } from "./kinDeveloperState";
 import { kinListShownAt, kinReturnHref } from "./kinListSwitch";
 import { kinSearchHitPlace } from "./kinPlaces";
 import { kinNewLeadTarget, noKinLeadPermissionAtom, openKinLeadForm } from "./KinNewLeadButton";
-import { useKinChatRows, useKinPlaceRows } from "./kinPaletteRows";
+import { useKinChatRows, useKinCreateRows, useKinPlaceRows } from "./kinPaletteRows";
+import { kinOwnerLevelHereAtom } from "./kinPlacesAtom";
 import { openKinSettings } from "./kinSettingsAddress";
+import { kinSettingFound } from "./kinSettingsSearch";
+import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { useKinPaletteHits } from "./useKinDocs";
 import { useKinHost } from "./useKinHost";
 import { useKinListSwitch } from "./useKinListSwitch";
@@ -41,6 +50,9 @@ const KEPT_OVER_KIN = new Set([
   "action:change-theme",
   "action:change-appearance",
 ]);
+
+// How `useCommandPaletteSettingsItems` names a setting's row: this, then its settings-search id.
+const SETTING_VALUE = "setting:";
 
 /** What Kin is asked for: nothing for a command filter or a single letter. */
 const kinPaletteQuery = (query: string) => {
@@ -63,6 +75,9 @@ export function useKinPalette(input: {
   const inKin = kinListShownAt(input.pathname) === "kin";
   const kinListSwitch = useKinListSwitch();
   const kinPlaceRows = useKinPlaceRows();
+  const kinCreateRows = useKinCreateRows();
+  const gt = useGT();
+  const m = useMessages();
   const kinNewLead = kinNewLeadTarget(useKinHost());
   const canCreateKinLead = useAtomValue(
     kinNewLead === null
@@ -94,6 +109,26 @@ export function useKinPalette(input: {
     kinNewLead === null
       ? noKinLeadPermissionAtom
       : kinClient.blocksTopRead.permissionAtom(kinNewLead.environmentId),
+  );
+  const ownerLevel = useAtomValue(
+    kinNewLead === null ? noKinLeadPermissionAtom : kinOwnerLevelHereAtom(kinNewLead.environmentId),
+  );
+  const canSeeKinRecommendations = useAtomValue(
+    kinNewLead === null
+      ? noKinLeadPermissionAtom
+      : kinClient.recommendationAskAgain.permissionAtom(kinNewLead.environmentId),
+  );
+  // The pages Kin's Settings lists for this person; a found setting on any other isn't offered.
+  const settingsPages = new Set(
+    kinSettingsGroups({
+      ownerLevel,
+      computer: false,
+      notifications: true,
+      recommendations: canSeeKinRecommendations,
+      // Settings search already leaves Deal stages out while Deals is off.
+      deals: true,
+      rules: canEditKinRules,
+    }).flatMap((group) => group.pages),
   );
   const developerOn = useAtomValue(kinDeveloperOnAtom);
   const kinAgents = useKinPaletteAgents(kinNewLead, canCreateKinLead);
@@ -140,7 +175,7 @@ export function useKinPalette(input: {
     });
   }
 
-  actionItems.push(...kinChatRows);
+  actionItems.push(...kinCreateRows, ...kinChatRows);
   if (kinNewLead !== null) {
     for (const agent of kinAgents) {
       actionItems.push({
@@ -204,6 +239,8 @@ export function useKinPalette(input: {
       title: "Team: add or invite a teammate",
       icon: <UsersIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
+        // As the list's Add teammate: the Team page opens with its form up.
+        appAtomRegistry.set(kinTeamAddRequestAtom, true);
         openKinSettings(router.history, "team");
       },
     });
@@ -307,12 +344,26 @@ export function useKinPalette(input: {
       items.splice(0, items.length, ...kept);
       recentThreads.length = 0;
     },
-    /** Kin's search hits, and over Kin no coding threads, projects or app settings in search. */
-    searchInput: (inView: boolean) =>
+    /**
+     * Kin's search hits; over Kin no coding threads, projects or app settings in search, and
+     * Kin's own settings open in Kin's Settings, on the page that holds them and at their row.
+     */
+    searchInput: (inView: boolean, settingsItems: ReadonlyArray<CommandPaletteActionItem>) =>
       inKin
         ? {
             projectSearchItems: [],
-            settingsSearchItems: [],
+            settingsSearchItems: settingsItems.flatMap((item) => {
+              const found = kinSettingFound(item.value.slice(SETTING_VALUE.length));
+              if (found === null || !settingsPages.has(found.page)) return [];
+              return [
+                {
+                  ...item,
+                  description: gt`Settings · ${{ section: m(KIN_SETTINGS_PAGE_TITLES[found.page]) }}`,
+                  run: async () =>
+                    openKinSettings(router.history, found.page, undefined, found.target),
+                },
+              ];
+            }),
             threadSearchItems: [],
             threadMessageItems: [],
             extraGroups: kinGroups(inView),

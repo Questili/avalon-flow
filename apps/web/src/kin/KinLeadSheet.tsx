@@ -170,9 +170,9 @@ export function KinLeadSheet(props: {
               agentId={about.lead.agentId}
               activeAgents={props.activeAgents}
               onClose={() => props.onOpenChange(false)}
-              onOpenSettings={(section) => {
+              onOpenSettings={(section, find) => {
                 props.onOpenChange(false);
-                openKinSettings(router.history, section);
+                openKinSettings(router.history, section, find);
               }}
             />
           ) : (

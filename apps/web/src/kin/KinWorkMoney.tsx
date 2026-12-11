@@ -47,6 +47,7 @@ import {
   useKinRates,
   type KinListsHandle,
 } from "./useKinMoney";
+import type { KinPlaceDialog } from "./kinPlaces";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 import { useKinSectionOn, useKinShell } from "./useKinShell";
 
@@ -267,6 +268,9 @@ export function KinMoneyActions(
     readonly lists: KinListsHandle;
     /** Where a new invoice or expense opens once saved. */
     readonly onOpenKey: (key: KinRecordKey) => void;
+    /** The form Money's address asks for (`invoice`, `expense`), and how it leaves the address. */
+    readonly dialog: KinPlaceDialog | null;
+    readonly onDialog: (next: KinPlaceDialog | null) => void;
   },
 ) {
   const { state } = useKinMoneySummary(props, { enabled: true, use: "screen" });
@@ -291,6 +295,8 @@ export function KinMoneyActions(
   const [adding, setAdding] = useState<
     "goal" | "budget" | "receipt" | "invoice" | "expense" | null
   >(null);
+  // A saved form opens its record, which takes the form out of the address by itself.
+  const saved = useRef(false);
   if (!waiting && state._tag !== "ready") return null;
   const addBills = async () => {
     if (reader == null) return;
@@ -298,6 +304,23 @@ export function KinMoneyActions(
     if (problem !== null) toastManager.add({ type: "error", title: problem });
   };
   const records = !waiting;
+  // The palette's New invoice and New expense open the form by Money's address, so Back closes it.
+  const asked =
+    records && props.dialog === "invoice" && canInvoice
+      ? "invoice"
+      : records && props.dialog === "expense" && canExpense
+        ? "expense"
+        : null;
+  const form = adding ?? asked;
+  const openSaved = (key: KinRecordKey) => {
+    saved.current = true;
+    props.onOpenKey(key);
+  };
+  const closeForm = () => {
+    setAdding(null);
+    if (asked !== null && !saved.current) props.onDialog(null);
+    saved.current = false;
+  };
   const anything =
     goals.canSave ||
     (records &&
@@ -371,10 +394,10 @@ export function KinMoneyActions(
         />
       ) : adding === "receipt" ? (
         <KinNewReceiptDialog {...props} onClose={() => setAdding(null)} />
-      ) : adding === "invoice" ? (
-        <KinNewInvoiceDialog {...props} onClose={() => setAdding(null)} />
-      ) : adding === "expense" ? (
-        <KinNewExpenseDialog {...props} onClose={() => setAdding(null)} />
+      ) : form === "invoice" ? (
+        <KinNewInvoiceDialog {...props} onOpenKey={openSaved} onClose={closeForm} />
+      ) : form === "expense" ? (
+        <KinNewExpenseDialog {...props} onOpenKey={openSaved} onClose={closeForm} />
       ) : null}
     </>
   );
