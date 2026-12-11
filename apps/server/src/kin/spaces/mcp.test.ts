@@ -27,7 +27,13 @@ import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvo
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
-import { chatAsker, recordAudience, turnAudience } from "../lead/Audience.ts";
+import {
+  chatAsker,
+  recordAudience,
+  turnAskerIsOwnerLevel,
+  turnAudience,
+  turnHeldAskers,
+} from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -482,6 +488,9 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           status, event_ids, audience)
         VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
@@ -631,6 +640,235 @@ const mcpClient = McpSchema.McpServerClient.of({
 });
 
 it.effect(
+  "a due follow-up names its setter as a due reminder does, so a card held for an owner says who asked; one started again by someone else names nobody",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
+      yield* typedIn("set-wake", "set", zoya);
+      yield* rememberReminder("fol-1", zoya, "started");
+      yield* sql`UPDATE kin_deferral_runs SET on_due = 'start' WHERE item_id = 'fol-1'`;
+      yield* dueNow({ type: "deferral", itemId: "fol-1" }, zoya);
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.strictEqual(yield* chatAsker(turn), zoya);
+      assert.deepStrictEqual(yield* turnHeldAskers(turn), [zoya]);
+      // A teammate's follow-up is never the owner level's own ask.
+      assert.isFalse(yield* turnAskerIsOwnerLevel(turn));
+      // Started again by Dev: it runs as Dev's, not Zoya's, so it names no setter.
+      yield* dueNow({ type: "deferral", itemId: "fol-1" }, dev);
+      assert.isNull(yield* chatAsker(turn));
+      assert.include(yield* turnHeldAskers(turn), zoya);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a due follow-up counts as the owner level's own ask only while its setter is owner level now and still in its chat",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
+      /** An owner-level person's follow-up as arming leaves it: where it was set, in `setFrom`. */
+      const ownersFollowUp = (itemId: string, setter: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids, audience)
+            VALUES (${`set-wake-${itemId}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0,
+              'completed', '[]', 'owner_only')`;
+          yield* typedIn(`set-wake-${itemId}`, `set-${itemId}`, setter);
+          yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+              snapshot_json, updated_at)
+            VALUES (${orgId}, ${itemId}, 'started', 0, 'start',
+              ${JSON.stringify({ setFrom: `set-${itemId}-event` })}, 0)`;
+          yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
+            VALUES (${orgId}, ${`deferral:${itemId}:due`}, ${itemId}, ${setter}, 'own-chat', 'Invented', 'Invented')`;
+        });
+      const asks = (itemId: string, origin?: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* dueNow({ type: "deferral", itemId }, origin);
+          yield* recordAudience(turn, yield* turnAudience(turn));
+          return { asker: yield* chatAsker(turn), ownerLevel: yield* turnAskerIsOwnerLevel(turn) };
+        });
+
+      // The owner's own, still in the chat: named, and the owner level's ask.
+      yield* ownersFollowUp("fol-r", rhea);
+      assert.deepStrictEqual(yield* asks("fol-r"), { asker: rhea, ownerLevel: true });
+      // A teammate started the owner's follow-up again: it runs as Dev's, and names nobody.
+      assert.deepStrictEqual(yield* asks("fol-r", dev), { asker: null, ownerLevel: false });
+      // A co-owner's, then that co-owner demoted: no longer anyone's owner-level ask.
+      yield* ownersFollowUp("fol-m", meera);
+      assert.strictEqual((yield* asks("fol-m")).asker, meera);
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      assert.isNull((yield* asks("fol-m")).asker);
+      // The owner left that chat: owner level still, but no longer asking there.
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-person'`;
+      assert.isNull((yield* asks("fol-r")).asker);
+    }).pipe(Effect.provide(layer)),
+);
+
+/**
+ * This turn's only event, due in the lead's own chat, built as the handlers build it there
+ * (`reminder.ts`, `task.ts`, `nativeTask.ts`, `deferrals.ts`): no origin and no `chatId`.
+ */
+const dueInOwnChat = (subject: { readonly type: string; readonly itemId: string }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const event = {
+      _tag: "deferral.due",
+      orgId,
+      agentId: lead,
+      eventId: "ask-event",
+      receivedAt: at,
+      dedupeKey: `due:${subject.itemId}`,
+      provenance: { _tag: "system" },
+      subject,
+      lateByMs: 0,
+    };
+    yield* sql`UPDATE kin_events SET tag = 'deferral.due', json = ${JSON.stringify(event)}
+      WHERE event_id = 'ask-event'`;
+  });
+
+it.effect(
+  "the owner's own due reminder, routine and follow-up in their chat with the agent name the owner, as on main",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'owner_only')`;
+      yield* typedIn("set-wake", "set", rhea);
+      // A reminder and a follow-up as arming leaves them, and a routine with its setup.
+      for (const [itemId, onDue] of [
+        ["rem-o", "remind"],
+        ["fol-o", "start"],
+      ] as const)
+        yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+            snapshot_json, updated_at)
+          VALUES (${orgId}, ${itemId}, 'reminded', 0, ${onDue},
+            ${JSON.stringify({ setFrom: "set-event" })}, 0)`;
+      yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
+        VALUES (${orgId}, 'deferral:rem-o:due', 'rem-o', ${rhea}, 'own-chat', 'Invented', 'Invented'),
+          (${orgId}, 'deferral:fol-o:due', 'fol-o', ${rhea}, 'own-chat', 'Invented', 'Invented'),
+          (${orgId}, 'schedule:task-o', 'task-o', ${rhea}, 'own-chat', 'Invented', 'Invented')`;
+      yield* sql`INSERT INTO kin_scheduled_tasks (org_id, item_id, chat_id, state, paused,
+          recorded_at, updated_at)
+        VALUES (${orgId}, 'task-o', 'own-chat', 'active', 0, ${at}, 0)`;
+      yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, 'set-wake', 'personal-schedule:task-o:set-event', ${rhea})`;
+      for (const subject of [
+        { type: "reminder", itemId: "rem-o" },
+        { type: "scheduled_task", itemId: "task-o" },
+        { type: "deferral", itemId: "fol-o" },
+      ]) {
+        yield* dueInOwnChat(subject);
+        yield* recordAudience(turn, yield* turnAudience(turn));
+        assert.strictEqual(yield* chatAsker(turn), rhea, subject.type);
+        assert.isUndefined(yield* toolRefusal(turn, "space_shape", { space }), subject.type);
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an owner-level setter named in its origin counts as the owner level's ask only while still in its chat",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
+      const followUp = (itemId: string, setter: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids, audience)
+            VALUES (${`set-wake-${itemId}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0,
+              'completed', '[]', 'owner_only')`;
+          yield* typedIn(`set-wake-${itemId}`, `set-${itemId}`, setter);
+          yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+              snapshot_json, updated_at)
+            VALUES (${orgId}, ${itemId}, 'started', 0, 'start',
+              ${JSON.stringify({ setFrom: `set-${itemId}-event` })}, 0)`;
+          yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
+            VALUES (${orgId}, ${`deferral:${itemId}:due`}, ${itemId}, ${setter}, 'own-chat', 'Invented', 'Invented')`;
+        });
+      const asks = (itemId: string, origin: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* dueNow({ type: "deferral", itemId }, origin);
+          yield* recordAudience(turn, yield* turnAudience(turn));
+          return { asker: yield* chatAsker(turn), ownerLevel: yield* turnAskerIsOwnerLevel(turn) };
+        });
+      // A co-owner who doesn't own the agent: their run's origin names them.
+      // Zoya reads the chat too, so the turn isn't the owner's alone.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* followUp("fol-m", meera);
+      assert.deepStrictEqual(yield* asks("fol-m", meera), { asker: meera, ownerLevel: true });
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-meera'`;
+      assert.deepStrictEqual(yield* asks("fol-m", meera), { asker: null, ownerLevel: false });
+      // The owner, who started their own follow-up again: its origin names them too.
+      yield* followUp("fol-r", rhea);
+      assert.strictEqual((yield* asks("fol-r", rhea)).asker, rhea);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-person'`;
+      assert.isNull((yield* asks("fol-r", rhea)).asker);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a setter who has left the chat is not its asker any more, a teammate or a demoted co-owner alike",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at}),
+          ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
+      const setBy = (itemId: string, setter: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids, audience)
+            VALUES (${`set-wake-${itemId}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0,
+              'completed', '[]', 'shared')`;
+          yield* typedIn(`set-wake-${itemId}`, `set-${itemId}`, setter);
+          yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+              snapshot_json, updated_at)
+            VALUES (${orgId}, ${itemId}, 'reminded', 0, 'remind',
+              ${JSON.stringify({ source: { sourceEvent: `set-${itemId}-event` } })}, 0)`;
+          yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+            VALUES (${orgId}, ${`set-wake-${itemId}`}, ${`personal-deferral:${itemId}:set-${itemId}-event`}, ${setter})`;
+        });
+      const asker = (itemId: string, origin: KinPersonId) =>
+        dueNow({ type: "reminder", itemId }, origin).pipe(Effect.andThen(chatAsker(turn)));
+      // Zoya's reminder: hers while she is in the chat, nobody's once she has left it.
+      yield* setBy("rem-z", zoya);
+      assert.strictEqual(yield* asker("rem-z", zoya), zoya);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-zoya'`;
+      assert.isNull(yield* asker("rem-z", zoya));
+      // Meera's, named in its origin, Meera then made a member and gone from the chat: nobody's.
+      yield* setBy("rem-m", meera);
+      assert.strictEqual(yield* asker("rem-m", meera), meera);
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-meera'`;
+      assert.isNull(yield* asker("rem-m", meera));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "a teammate's own reminder kept in memory passes the live tool gate, which has no Memory service",
   () =>
     Effect.gen(function* () {
@@ -652,6 +890,9 @@ it.effect(
         Effect.catch((refusal) => Effect.succeed(`refused: ${refusal.message}`)),
       );
       yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
       yield* sql`UPDATE kin_wakeups SET thread_id = 'lead-thread' WHERE wakeup_id = 'wake'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           status, event_ids, audience)

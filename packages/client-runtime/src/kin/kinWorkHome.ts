@@ -35,7 +35,7 @@ export const KIN_WORK_HOME = {
   onMeBelow: (count: number) =>
     count === 1 ? "1 is on your list below" : `${count} are on your list below`,
   seeFewer: "Show fewer",
-  search: "Search Work",
+  search: "Search your work",
   add: "Add",
   addReceipt: "Receipt",
   addExpense: "Expense",

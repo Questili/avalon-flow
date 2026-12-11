@@ -59,7 +59,13 @@ export type KinScheduledListInput = typeof KinScheduledListInput.Type;
 export const KinScheduledList = Schema.Struct({
   items: Schema.Array(KinScheduledRow),
   canListEveryone: Schema.Boolean,
-  allowance: Schema.Struct({ usedToday: NonNegativeInt, cap: NonNegativeInt, resetsAt: Instant }),
+  allowance: Schema.Struct({
+    usedToday: NonNegativeInt,
+    cap: NonNegativeInt,
+    resetsAt: Instant,
+    // False when the host enforces no daily run ceiling; absent from a host that predates it.
+    limited: Schema.optional(Schema.Boolean),
+  }),
 });
 export type KinScheduledList = typeof KinScheduledList.Type;
 

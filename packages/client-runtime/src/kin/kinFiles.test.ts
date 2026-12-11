@@ -18,6 +18,7 @@ import {
   kinFileViewerTarget,
   kinFileVersions,
   kinFileActions,
+  kinFileOwnersOnlySwitch,
   kinFileRow,
   kinFilesChangedText,
   kinFilesCrumbs,
@@ -31,6 +32,8 @@ import {
   kinFilesUploadRefused,
   kinFilesWhere,
   kinFilesWiderText,
+  kinFilesWiderTitle,
+  kinFilesWidenLabel,
 } from "./kinFiles.ts";
 
 const maya = KinPersonId.make("p-maya");
@@ -370,6 +373,13 @@ describe("changes and refusals", () => {
   it("names who would gain sight, and what Empty Trash deletes", () => {
     const people = (count: number) =>
       Array.from({ length: count }, (_, index) => ({ name: `P${index + 1}` }));
+    expect(kinFilesWiderText([])).toBe(
+      "Nobody new can open it there now. People given that place later would.",
+    );
+    expect(kinFilesWiderTitle([])).toBe("More people could see this later");
+    expect(kinFilesWidenLabel([])).toBe("Go ahead");
+    expect(kinFilesWiderTitle(people(1))).toBe("More people would see this");
+    expect(kinFilesWidenLabel(people(1))).toBe("Let them see it");
     expect(kinFilesWiderText(people(1))).toBe("P1 would be able to open it there.");
     expect(kinFilesWiderText(people(3))).toBe("P1, P2 and P3 would be able to open it there.");
     expect(kinFilesWiderText(people(5))).toBe(
@@ -381,5 +391,55 @@ describe("changes and refusals", () => {
     expect(kinFilesEmptyTrashDetail(["a", "b", "c", "d", "e"])).toBe(
       "a, b, c and 2 more items will be deleted for good. This can't be undone.",
     );
+  });
+});
+
+describe("the Owners only switch", () => {
+  it("is off on a team item, on where its own label decides, and locked where its folder does", () => {
+    expect(kinFileOwnersOnlySwitch(item({ audience: "team" }))).toEqual({
+      checked: false,
+      off: null,
+    });
+    expect(kinFileOwnersOnlySwitch(item({ audience: "owners", narrower: true }))).toEqual({
+      checked: true,
+      off: null,
+    });
+    expect(kinFileOwnersOnlySwitch(item({ audience: "owners" }))).toEqual({
+      checked: true,
+      off: "Its folder is owners only.",
+    });
+  });
+
+  it("is not offered where nobody may change it here: Kin's own mark, a doc, Trash, the top", () => {
+    for (const role of ["money", "money.bills", "mail", "found"])
+      expect(kinFileOwnersOnlySwitch(item({ kind: "folder", role, narrower: true }))).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ untrusted: true, narrower: true }))).toBeNull();
+    // A copy of a Money bill in Company: the host keeps its mark, so there is no switch to refuse.
+    expect(
+      kinFileOwnersOnlySwitch(item({ audience: "owners", narrower: true, ownersFixed: true })),
+    ).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never } }))).toBeNull();
+    expect(
+      kinFileOwnersOnlySwitch(
+        item({ trashed: { at: "2026-12-05T10:00:00.000Z", by: { _tag: "system" } } }),
+      ),
+    ).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ parentId: null }))).toBeNull();
+  });
+
+  it("says which way it went, from the host's answer", () => {
+    const one = (audience: "team" | "owners") =>
+      kinFilesChangedText("ownersOnly", { items: [item({ name: "Pay.txt", audience })] }, null);
+    expect(one("owners")).toBe("Made Pay.txt owners only");
+    expect(one("team")).toBe("Pay.txt is no longer owners only");
+  });
+});
+
+describe("a file's kind", () => {
+  it("reads an uploaded Markdown file as a Document, as the written docs beside it", () => {
+    const kind = (patch: Partial<KinFileItem>) => kinFileRow(item(patch), names, now).kind;
+    expect(kind({ name: "Notes.md", mimeType: "application/octet-stream" })).toBe("Document");
+    expect(kind({ name: "Notes", mimeType: "text/markdown" })).toBe("Document");
+    expect(kind({ name: "Notes.txt", mimeType: "text/plain" })).toBe("File");
   });
 });

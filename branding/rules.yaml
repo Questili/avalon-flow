@@ -1162,6 +1162,15 @@ text:
   - files: [apps/server/src/provider/CodexAuthCallbackPage.ts]
     from: <strong>T3</strong> Code
     to: <strong>Avalon</strong> Flow
+  # Avalon Flow's palette finds commands, places and chats; it has no coding projects or threads.
+  - files: [apps/web/src/components/CommandPalette.logic.ts]
+    from: Search commands, projects, and threads...
+    to: Search commands, places and chats...
+    exact: true
+  - files: [apps/web/src/components/CommandPaletteResults.tsx]
+    from: No matching commands, projects, or threads.
+    to: No matching commands, places or chats.
+    exact: true
   - files: [apps/web/src/components/CommandPalette.tsx]
     from: Use T3 Code in another app (MCP)
     to: Use Avalon Flow in another app (MCP)
