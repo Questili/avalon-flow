@@ -14,6 +14,7 @@ import {
   KinWorkEvent,
   KinWorkRpcs,
 } from "@t3tools/contracts";
+import { scopesNamed } from "./access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -171,6 +172,7 @@ export const seed = Effect.fn("KinWireBudget.seed")(function* (size: SeedSize) {
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
         sees_docs, sees_clients)
       VALUES (${person}, ${orgId}, ${person}, ${person}, ${created}, ${access}, 1, 1)`;
+  yield* scopesNamed(orgId);
   // Change numbers are kept for teammates who have signed in.
   yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
     VALUES ('session-zoya', ${orgId}, ${memberId}, 0)`;

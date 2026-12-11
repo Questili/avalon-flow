@@ -14,8 +14,59 @@ export const USER_SLOT_CHARS = 1_500;
 export const LARGE_SLOT_CHARS = 256 * 1024;
 
 const PRIVATE_SCOPE_PREFIX = "private:";
-const JOURNAL_PATH_PATTERN = /^journal\/(\d{4})-(\d{2})-(\d{2})\.md$/;
+const JOURNAL_PATH_PATTERN = /^journal\/(\d{4})[-/](\d{2})-(\d{2})\.md$/;
 const FENCE_OPEN_PATTERN = /^(`{3,}|~{3,})/;
+
+export const MEMORY_ITEM_FOLDERS = [
+  "objectives",
+  "commitments",
+  "deferrals",
+  "decisions",
+  "people",
+  "claims",
+  "relationships",
+] as const;
+
+// Lowercased: macOS and Windows resolve `agents.md` to `AGENTS.md`.
+const AGENT_CONFIG_NAMES = new Set([
+  "agents.md",
+  "agents.override.md",
+  "agent.md",
+  "claude.md",
+  "claude.local.md",
+  "gemini.md",
+  "skill.md",
+]);
+// ASCII only: Windows splits on `\` and resolves `:` streams, and APFS opens `AGENTſ.md` as `AGENTS.md`.
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// Windows opens these as devices whatever the extension, so a write to `people/CON.md` never lands.
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+
+export const isMemoryItemPath = (path: string): boolean =>
+  path.endsWith(".md") && MEMORY_ITEM_FOLDERS.some((folder) => path.startsWith(`${folder}/`));
+
+const hasSafeSegments = (path: string): boolean => {
+  const segments = path.split("/");
+  if (!segments.every((segment) => SAFE_SEGMENT.test(segment) && !WINDOWS_DEVICE.test(segment)))
+    return false;
+  return !AGENT_CONFIG_NAMES.has(segments.at(-1)!.toLowerCase());
+};
+
+/** Whether `path` is a valid Kin memory document path (rules, index, item, or journal). */
+export const isAllowedMemoryPath = (path: string): boolean => {
+  if (!hasSafeSegments(path)) return false;
+  if (path === "rules.md" || path === "INDEX.md") return true;
+  if (isMemoryItemPath(path)) return true;
+  const journalMatch = JOURNAL_PATH_PATTERN.exec(path);
+  if (journalMatch !== null) {
+    return isValidCalendarDate(
+      Number(journalMatch[1]),
+      Number(journalMatch[2]),
+      Number(journalMatch[3]),
+    );
+  }
+  return false;
+};
 
 const PINNED_SLOT_ORDER: Readonly<Record<string, number>> = {
   "RULES.md": 0,
@@ -163,7 +214,7 @@ const validateScopeAndSlot = (
     return Effect.fail(new MarkdownInvalidSlotError({ scopeId, path, reason: "invalid_scope" }));
   }
 
-  if (path === "MEMORY.md" || path === "RULES.md") {
+  if (path === "MEMORY.md" || path === "RULES.md" || path === "rules.md" || path === "INDEX.md") {
     return Effect.void;
   }
 
@@ -193,6 +244,10 @@ const validateScopeAndSlot = (
         new MarkdownInvalidSlotError({ scopeId, path, reason: "invalid_journal_date" }),
       );
     }
+    return Effect.void;
+  }
+
+  if (isMemoryItemPath(path) && hasSafeSegments(path)) {
     return Effect.void;
   }
 

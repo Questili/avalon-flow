@@ -1,7 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- staging a doc's text as a file before it is filed.
+// @effect-diagnostics nodeBuiltinImport:off -- hashing a doc's text for its row.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 
 import { type KinChatError, KinDocFile, type KinOrgId, type KinPersonId } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
@@ -13,9 +11,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
+import { collectBlobGarbage } from "../storage/BlobRefs.ts";
+import { BlobStore } from "../storage/BlobStore.ts";
 import { CHARACTER_ORIGIN } from "../work/docs.ts";
 import { iso } from "../work/recordRows.ts";
-import { asChatError, disk, type FilesCore, moneyRole, ownersRole } from "./core.ts";
+import { type FilesCore, moneyRole, ownersRole } from "./core.ts";
 import {
   ancestry,
   chainIn,
@@ -28,9 +28,10 @@ import {
 import { checkName, fileNameOf } from "./names.ts";
 
 /**
- * Kin's own filing on top of the service: the folder a role files into, the Docs mirror, the
+ * Kin's own filing on top of the service: the folder a role files into, each doc's file, the
  * backfill of docs and bills, and the sweep. None of it reads for a person: it files what Kin
- * already keeps, and every step is recorded as the change of whoever made the doc or bill.
+ * already keeps, and every step is recorded as the change of whoever made the doc or bill. A doc's
+ * bytes stay in Docs; its row in Files says where it is filed, and which version it holds.
  */
 
 /** The design's stat sweep. */
@@ -47,6 +48,7 @@ export const withUpkeep = (core: FilesCore) => {
     lockedChange,
     chainOf,
     addFile,
+    keepStoreFile,
     newBatch,
     trashItems,
     restoreOne,
@@ -57,9 +59,9 @@ export const withUpkeep = (core: FilesCore) => {
     chainNow,
     planMove,
     run,
-    stagingDir,
     trashedIn,
     starting,
+    blobs,
   } = core.own;
   const { purgeExpired, check } = core;
   const system: FilesActor = { _tag: "system" };
@@ -139,9 +141,9 @@ export const withUpkeep = (core: FilesCore) => {
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
       WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} AND r.register_id = 'docs'`;
   /**
-   * The mirror files what Docs accepted, on Kin's authority, recorded as its writer's change.
+   * Files files what Docs accepted, on Kin's authority, recorded as its writer's change.
    * "An outside-read turn is read only" is Files' rule for its own changes: Docs' tool policy
-   * governs Docs, so a version Docs took from such a turn is mirrored, marked untrusted.
+   * governs Docs, so a version Docs took from such a turn is filed, marked untrusted.
    */
   const versionActor = (doc: DocRow): FilesActor => ({
     _tag: "system",
@@ -172,30 +174,14 @@ export const withUpkeep = (core: FilesCore) => {
     const name = checkName(file.name);
     return typeof name === "string" ? name : fileNameOf(file.name, "");
   };
-  /** The doc's bytes as a file on disk for the step: its stored file, or its text staged once. */
-  const withSource = <A, E, R>(
-    orgId: KinOrgId,
-    doc: DocRow,
-    file: KinDocFile | undefined,
-    use: (source: { readonly path: string; readonly linkable: boolean }) => Effect.Effect<A, E, R>,
-  ) => {
-    if (file !== undefined) {
-      const path = resolveAttachmentPathById({
-        attachmentsDir: roots.attachmentsDir,
-        attachmentId: file.attachmentId,
-      });
-      return path === null ? Effect.undefined : use({ path, linkable: true });
-    }
-    return Effect.flatMap(stagingDir(orgId), (staging) => {
-      const path = NodePath.join(staging, NodeCrypto.randomUUID());
-      return Effect.acquireUseRelease(
-        disk("stage", () => NodeFS.promises.writeFile(path, doc.body, { flag: "wx" })).pipe(
-          Effect.mapError(asChatError),
-        ),
-        () => use({ path, linkable: false }),
-        () => disk("unstage", () => NodeFS.promises.rm(path, { force: true })).pipe(Effect.ignore),
-      );
-    });
+  /** The doc's bytes as Docs keeps them: its file's, or its text's. */
+  const contentOfDoc = (doc: DocRow, file: KinDocFile | undefined) => {
+    if (file !== undefined) return { sha256: file.sha256, bytes: file.bytes };
+    const data = new TextEncoder().encode(doc.body);
+    return {
+      sha256: NodeCrypto.createHash("sha256").update(data).digest("hex"),
+      bytes: data.byteLength,
+    };
   };
   /** The doc's file is filed where it belongs: under its home's role, a person's subfolder too. */
   const placedAt = (chain: ReadonlyArray<Row>, home: string) => {
@@ -255,32 +241,30 @@ export const withUpkeep = (core: FilesCore) => {
             WHERE org_id = ${orgId} AND source_key = ${sourceKey} LIMIT 1`;
           if (dropped && filed !== undefined && kept === undefined) return true;
           const parent = yield* chainOf(orgId, yield* folderFor(orgId, home));
-          const made = yield* withSource(orgId, doc, file, (source) =>
-            addFile(
-              orgId,
-              actor,
-              batch(),
-              parent,
-              { ...source, name: docName(doc, file) },
-              {
-                mimeType: file?.mimeType ?? "text/markdown",
-                recordId,
-                sourceKey,
-                docVersion: doc.version,
-                ...(ownersRole(home.split(":")[0]!)
-                  ? {
-                      ...(moneyRole(home.split(":")[0]!) ? {} : { audience: "owners" }),
-                      ownersOnly: true,
-                    }
-                  : odd
-                    ? { audience: "owners" }
-                    : {}),
-                untrusted: file?.source?.untrusted === true,
-                ...(doc.outsideSource === null ? {} : { outside: doc.outsideSource }),
-              },
-            ),
+          const made = yield* addFile(
+            orgId,
+            actor,
+            batch(),
+            parent,
+            docName(doc, file),
+            contentOfDoc(doc, file),
+            {
+              mimeType: file?.mimeType ?? "text/markdown",
+              recordId,
+              sourceKey,
+              docVersion: doc.version,
+              ...(ownersRole(home.split(":")[0]!)
+                ? {
+                    ...(moneyRole(home.split(":")[0]!) ? {} : { audience: "owners" }),
+                    ownersOnly: true,
+                  }
+                : odd
+                  ? { audience: "owners" }
+                  : {}),
+              untrusted: file?.source?.untrusted === true,
+              ...(doc.outsideSource === null ? {} : { outside: doc.outsideSource }),
+            },
           );
-          if (made === undefined) return false;
           // Changed when its latest version was written, not when Files first held it.
           yield* sql`UPDATE kin_files SET changed_at = ${doc.versionAt}
             WHERE org_id = ${orgId} AND file_id = ${made}`;
@@ -293,16 +277,11 @@ export const withUpkeep = (core: FilesCore) => {
           yield* trashItems(orgId, mover, { all: true }, batch(), [chain]);
         if (!dropped && held.trashedAt !== null) yield* restoreOne(orgId, mover, batch(), chain);
         chain = yield* chainOf(orgId, held.fileId);
-        if ((held.docVersion ?? 0) < doc.version && !trashedIn(chain)) {
-          const wrote = yield* withSource(orgId, doc, file, (source) =>
-            replaceBytes(orgId, actor, batch(), chain, source.path, {
-              docVersion: doc.version,
-              linkable: source.linkable,
-              ...(doc.outsideSource === null ? {} : { outside: doc.outsideSource }),
-            }).pipe(Effect.as(true)),
-          );
-          if (wrote === undefined) return false;
-        }
+        if ((held.docVersion ?? 0) < doc.version && !trashedIn(chain))
+          yield* replaceBytes(orgId, actor, batch(), chain, contentOfDoc(doc, file), {
+            docVersion: doc.version,
+            ...(doc.outsideSource === null ? {} : { outside: doc.outsideSource }),
+          });
         chain = yield* chainOf(orgId, held.fileId);
         const name = docName(doc, file);
         const placed = chain.at(-1)!;
@@ -318,7 +297,26 @@ export const withUpkeep = (core: FilesCore) => {
         const row = chain.at(-1)!;
         let to = stays ? chain.slice(0, -1) : yield* chainNow(draft, homeId);
         let narrow = false;
-        if (!stays && follow) {
+        let followNow = follow;
+        if (!stays && !follow) {
+          // The sweep's catch-up (the move, or a refile whose filing a crash cut short): home
+          // whenever its home shuts anyone out, kept to the owners there where it would let in
+          // more; left where it is only when its home would just let in more.
+          const after = [...to, { ...row, name, parentId: to.at(-1)!.fileId }];
+          const { gains } = yield* readersOf(orgId, [...chain, ...after]);
+          const wider = gains(chain, after);
+          if (gains(after, chain).length > 0) followNow = true;
+          else if (wider.length > 0) {
+            yield* Effect.logWarning(
+              "Kin left a doc where it is in Files: its home has more readers.",
+              { recordId, home, wouldLetIn: wider.length },
+            );
+            to = chain.slice(0, -1);
+            homeId = placed.parentId;
+            if (placed.name === name && !keep) return true;
+          }
+        }
+        if (!stays && followNow) {
           // A refile just made follows at once; where its home would let in more, it is kept to
           // the owners there, and the log says so.
           const verdict = yield* checkChange({
@@ -342,27 +340,6 @@ export const withUpkeep = (core: FilesCore) => {
                 home,
               },
             );
-        } else if (!stays) {
-          // The sweep's catch-up (the move): home only when exactly the same people read it
-          // there; otherwise it stays put, read as before, and the owners can see why in the log.
-          const after = [...to, { ...row, name, parentId: to.at(-1)!.fileId }];
-          const { gains } = yield* readersOf(orgId, [...chain, ...after]);
-          const wider = gains(chain, after);
-          const narrower = gains(after, chain);
-          if (wider.length > 0 || narrower.length > 0) {
-            yield* Effect.logWarning(
-              "Kin left a doc where it is in Files: its home has other readers.",
-              {
-                recordId,
-                home,
-                wouldLetIn: wider.length,
-                wouldShutOut: narrower.length,
-              },
-            );
-            to = chain.slice(0, -1);
-            homeId = placed.parentId;
-            if (placed.name === name && !keep) return true;
-          }
         }
         yield* planMove(draft, homeId === placed.parentId ? actor : mover, batch(), chain, to, {
           op: homeId === placed.parentId ? "rename" : "move",
@@ -485,11 +462,8 @@ export const withUpkeep = (core: FilesCore) => {
               },
               newBatch(),
               parent,
-              {
-                path,
-                name: typeof name === "string" ? name : fileNameOf(bill.name, ""),
-                linkable: true,
-              },
+              typeof name === "string" ? name : fileNameOf(bill.name, ""),
+              yield* keepStoreFile(orgId, path),
               {
                 mimeType: bill.mimeType,
                 sourceKey: `bill:${bill.sha256}`,
@@ -511,13 +485,14 @@ export const withUpkeep = (core: FilesCore) => {
   const synced = (orgId: KinOrgId, recordId: string) =>
     syncDoc(orgId, recordId).pipe(
       Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't mirror a doc into Files.", cause).pipe(Effect.as(false)),
+        Effect.logWarning("Kin couldn't file a doc in Files.", cause).pipe(Effect.as(false)),
       ),
     );
   /**
-   * The backfill, the one-time move of every doc into Files, and the mirror's catch-up: one pass
-   * per sweep, idempotent and resumable. Each doc gets one file in its home; one filed elsewhere
-   * since goes home. A doc or bill that can't be filed is counted and left for the next sweep.
+   * The backfill, the one-time move of every doc into Files, and the catch-up for any doc whose
+   * filing a write didn't finish (a crash right after its commit): one pass per sweep and at
+   * start, idempotent and resumable. Each doc gets one file in its home; one filed elsewhere since
+   * goes home, never wider. A doc or bill that can't be filed is counted and left for the next sweep.
    */
   const syncDocs = Effect.fn("KinFiles.syncDocs")(function* (orgId: KinOrgId) {
     yield* rootOf(orgId);
@@ -534,15 +509,19 @@ export const withUpkeep = (core: FilesCore) => {
     return failed + (yield* syncBills(orgId));
   });
   /**
-   * The sweep, every ten minutes: Trash past its 30 days, docs the mirror left behind, and the
-   * check, whose disagreements it reports rather than mends.
+   * The sweep, every ten minutes: Trash past its 30 days, docs and bills not yet filed, blobs no
+   * row names any more, and the check, whose findings it reports rather than mends.
    */
   const sweep = Effect.fn("KinFiles.sweep")(function* (orgId: KinOrgId) {
     yield* purgeExpired(orgId);
     yield* syncDocs(orgId);
+    yield* collectBlobGarbage().pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(BlobStore, blobs),
+    );
     const report = yield* check(orgId, { _tag: "system" });
     if (report.problems.length > 0)
-      yield* Effect.logWarning("Kin Files: the disk and the index disagree.", {
+      yield* Effect.logWarning("Kin Files: some files' bytes are missing.", {
         count: report.problems.length,
         problems: report.problems.slice(0, 20),
       });
@@ -553,7 +532,7 @@ export const withUpkeep = (core: FilesCore) => {
       Effect.repeat(Schedule.spaced(SWEEP_EVERY)),
       Effect.asVoid,
     );
-  /** The role a doc files under now: its home folder's, as the mirror places it. */
+  /** The role a doc files under now: its home folder's, as `syncDoc` places it. */
   const homeRoleOf = Effect.fn("KinFiles.homeRoleOf")(function* (
     orgId: KinOrgId,
     recordId: string,
@@ -564,5 +543,13 @@ export const withUpkeep = (core: FilesCore) => {
       doc.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(doc.fileJson));
     return homeOf(doc, file);
   });
-  return { ...core, folderFor, syncDoc, syncDocs, sweep, keepSwept, homeRoleOf };
+  return {
+    ...core,
+    folderFor,
+    syncDoc,
+    syncDocs,
+    sweep,
+    keepSwept,
+    homeRoleOf,
+  };
 };
