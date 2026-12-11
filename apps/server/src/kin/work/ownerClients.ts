@@ -53,7 +53,6 @@ import {
   ownerOnly,
   ownerWriter,
   tellMoved,
-  theOwner,
   type Viewer,
   viewerOf,
   writerOf,
@@ -86,6 +85,7 @@ import {
 } from "./teamView.ts";
 import { lookaheadPage } from "./page.ts";
 import * as Touches from "./touches.ts";
+import { PEOPLE_APART, PEOPLE_KEPT_APART } from "./projectMembers.ts";
 
 /**
  * The light CRM's pages and edits. The owner level does everything; anyone else reads what
@@ -679,16 +679,11 @@ const memberOut = (row: RecordRow, person: PersonIdentity) =>
   );
 
 const looksAfter = (row: RecordRow, personId: KinPersonId) =>
-  row.category !== "vendor" &&
   samePrincipal(principal(row.ownerKind, row.ownerId), { _tag: "person", personId });
 const MEMBER_FIELDS = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner or a co-owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, closes it, or makes it a vendor.",
-});
-const PROSPECTS_ONLY = new KinChatError({
-  reason: "not_allowed",
-  message: "You can add a prospect; the owner or a co-owner adds clients and vendors.",
+    "Only the owner or a co-owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, or closes it.",
 });
 const notTheirs = (key: string) =>
   new KinChatError({
@@ -747,8 +742,9 @@ const projectOut = (row: RecordRow, viewer: KinViewer = KIN_OWNER_LEVEL) =>
   read(Effect.flatMap(Clock.currentTimeMillis, (now) => Crm.projectDetail(row, now, viewer)));
 
 /**
- * What a member adds in Clients, on their own screen or through their agent: a prospect they look
- * after, with its name, where it came from, tags and notes. Read inside the write's transaction.
+ * What a member adds in Clients, on their own screen or through their agent: a client, prospect or
+ * vendor they look after, with its name, where it came from, tags and notes; its terms and tax
+ * details stay the owner level's. Read inside the write's transaction.
  */
 export const memberAdds = Effect.fn("KinWork.crm.memberAdds")(function* (
   orgId: KinOrgId,
@@ -761,7 +757,6 @@ export const memberAdds = Effect.fn("KinWork.crm.memberAdds")(function* (
   },
 ) {
   if (!(yield* switchedOn(orgId, viewerOfPeople([personId])))) return yield* ownerOnly;
-  if (!input.prospect) return yield* PROSPECTS_ONLY;
   if (
     input.ownersFields ||
     (input.owner !== undefined && !samePrincipal(input.owner, { _tag: "person", personId }))
@@ -919,8 +914,7 @@ export const updateParty = Effect.fn("KinWork.updateParty")(function* (
           "sensitive",
           "active",
           "owner",
-        ]) ||
-        input.kind === "vendor"
+        ])
       )
         return yield* MEMBER_FIELDS;
     }
@@ -1100,22 +1094,7 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
   const records = yield* KinRecords;
-  const sql = yield* SqlClient.SqlClient;
   const add = input.add ?? [];
-  const known = yield* read(
-    Effect.forEach(add, (who) =>
-      who._tag === "person"
-        ? sql`SELECT 1 FROM kin_people WHERE org_id = ${input.orgId}
-            AND person_id = ${who.personId}`
-        : sql`SELECT 1 FROM kin_agents WHERE org_id = ${input.orgId}
-            AND agent_id = ${who.agentId} AND retired_at IS NULL`,
-    ),
-  );
-  if (known.some((rows) => rows.length === 0))
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: "Someone you picked isn't on the team any more.",
-    });
   const { before, after } = yield* asViewer(
     viewer,
     Effect.gen(function* () {
@@ -1131,7 +1110,12 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
         .update(input.orgId, writerOf(viewer), input.key, { fields: { members: next } }, before.rev)
         .pipe(
           Effect.mapError((error) =>
-            viewer.teammate && error.reason === "not_allowed" ? PEOPLE_REFUSED : error,
+            viewer.teammate &&
+            error.reason === "not_allowed" &&
+            error !== PEOPLE_APART &&
+            error !== PEOPLE_KEPT_APART
+              ? PEOPLE_REFUSED
+              : error,
           ),
         );
       return { before, after };
@@ -1153,27 +1137,91 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
   };
 });
 
+/** What only the owner level sets on a new project: who it's for, its money and Keep private. */
+const PROJECT_OWNERS_FIELDS = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "A project you start is yours to lead: its name, client, target day, repos, notes and who is on it. Its billing, value and renewal, Keep private and making it a campaign are the owner's or a co-owner's to set.",
+});
+
+/**
+ * Starts a project. The owner level sets any of it; a teammate starts one they lead, which they
+ * and the owner level see (`personSees`), on a client they see.
+ */
 export const createProject = Effect.fn("KinWork.createProject")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinProjectCreateInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
-  const partyId =
-    input.party === undefined
-      ? undefined
-      : (yield* inList(input.orgId, input.party, "clients")).recordId;
-  const row = yield* createIn(person, input.orgId, "projects", input, {
+  const viewer = yield* viewerOf(people, input.orgId);
+  const { person } = viewer;
+  const fields = {
     title: input.name,
     owner: input.owner ?? me(person),
-    ...(partyId === undefined ? {} : { partyId }),
-    ...(yield* targetOf(input.orgId, input.targetAt, input.targetAllDay)),
     ...(input.notes === undefined ? {} : { notes: input.notes }),
     ...(input.sensitive === undefined ? {} : { sensitive: input.sensitive }),
     ...(input.campaign === true ? { category: "campaign" } : {}),
     fields: fieldsOf({ repos: input.repos, ...spineFields(input) }),
-  });
+  };
+  if (!viewer.teammate) {
+    const partyId =
+      input.party === undefined
+        ? undefined
+        : (yield* inList(input.orgId, input.party, "clients")).recordId;
+    const row = yield* createIn(person, input.orgId, "projects", input, {
+      ...fields,
+      ...(partyId === undefined ? {} : { partyId }),
+      ...(yield* targetOf(input.orgId, input.targetAt, input.targetAllDay)),
+    });
+    yield* tellMoved(person, undefined, row);
+    return yield* projectOut(row);
+  }
+  // Projects sit behind a teammate's Clients switch, as their list does.
+  yield* requireClients(input.orgId, person.personId);
+  const row = yield* asViewer(
+    viewer,
+    Effect.gen(function* () {
+      if (
+        (yield* CodingAgentCall) !== undefined ||
+        (input.owner !== undefined &&
+          !samePrincipal(input.owner, { _tag: "person", personId: person.personId })) ||
+        input.sensitive !== undefined ||
+        input.campaign !== undefined ||
+        input.audience !== undefined ||
+        input.billing !== undefined ||
+        input.value !== undefined ||
+        input.renewsOn !== undefined ||
+        input.noticeDays !== undefined
+      )
+        return yield* PROJECT_OWNERS_FIELDS;
+      let partyId: string | undefined;
+      if (input.party !== undefined) {
+        const party = yield* inList(input.orgId, input.party, "clients").pipe(
+          Effect.mapError(() => notFound(input.party!)),
+        );
+        if (
+          !(yield* read(crmVisible(input.orgId, person.personId, [party.recordId]))).has(
+            party.recordId,
+          )
+        )
+          return yield* notFound(input.party);
+        partyId = party.recordId;
+      }
+      return yield* createIn(
+        person,
+        input.orgId,
+        "projects",
+        input,
+        {
+          ...fields,
+          ...(partyId === undefined ? {} : { partyId }),
+          ...(yield* targetOf(input.orgId, input.targetAt, input.targetAllDay)),
+        },
+        true,
+      );
+    }),
+  );
   yield* tellMoved(person, undefined, row);
-  return yield* projectOut(row);
+  return yield* projectOut(row, viewerOfPeople([person.personId]));
 });
 
 export const updateProject = Effect.fn("KinWork.updateProject")(function* (

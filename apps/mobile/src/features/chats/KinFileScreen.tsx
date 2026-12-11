@@ -1,0 +1,451 @@
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import {
+  KIN_FILES,
+  kinFileRow,
+  kinFilesRefusal,
+  kinFileVersions,
+  type KinFileVersionView,
+} from "@t3tools/client-runtime/kin/kinFiles";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { EnvironmentId, KinFileId, KinOrgId, type KinFilesGetResult } from "@t3tools/contracts";
+import { Image as ExpoImage } from "expo-image";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import { useMessages } from "gt-react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, View } from "react-native";
+
+import { AppBar } from "../../components/ui/AppBar";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
+import { ListRow } from "../../components/ui/ListRow";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { ListSection } from "../../components/ui/ListSection";
+import { Notice } from "../../components/ui/Notice";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
+import { useNowMinuteMs } from "../../lib/clock";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
+import { KinWorkLoading } from "./components/KinWorkPieces";
+import { kinFilePreviewKind } from "./state/kinFilesMenu";
+import {
+  kinFiles,
+  kinFilesFetchLocal,
+  kinFilesShare,
+  useKinFileItem,
+  useKinFileLines,
+  useKinFilesChanges,
+} from "./state/useKinFiles";
+import { useKinHostAt } from "./state/useKinHost";
+import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
+
+export type KinFileParams = {
+  readonly environmentId: string;
+  readonly orgId: string;
+  readonly file: string;
+};
+
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
+const decodeFileId = Schema.decodeUnknownOption(KinFileId);
+
+/** Past this a picture isn't fetched to be shown on the page; it is shared or saved instead. */
+const KIN_FILE_SHOWN_MAX_BYTES = 25 * 1024 * 1024;
+
+type Opened = NonNullable<KinFilesGetResult["open"]>;
+
+/**
+ * One file opened from Files: a picture shown on the page, anything else as its row that opens in
+ * the phone's viewer, Share or save, and its versions with who saved each. Back returns to the
+ * folder as it was left.
+ */
+export function KinFileScreen({ route }: StaticScreenProps<KinFileParams>) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
+  const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
+  const fileId = Option.getOrNull(decodeFileId(route.params.file));
+  if (environmentId === null || orgId === null || fileId === null)
+    return (
+      <KinFileFrame title={m(KIN_FILES.title)} onBack={() => navigation.goBack()}>
+        <EmptyState
+          variant="plain"
+          title={m(KIN_FILES.viewerGone)}
+          detail={m(KIN_FILES.viewerGoneDetail)}
+        />
+      </KinFileFrame>
+    );
+  return <KinFileView key={fileId} environmentId={environmentId} orgId={orgId} fileId={fileId} />;
+}
+
+function KinFileFrame(props: {
+  readonly title: string;
+  readonly subtitle?: string | null;
+  readonly onBack: () => void;
+  readonly onShare?: (() => void) | null;
+  readonly children: React.ReactNode;
+}) {
+  const m = useMessages();
+  const bottomInset = useKinBottomInset();
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={props.title}
+        subtitle={props.subtitle ?? null}
+        onBack={props.onBack}
+        actions={
+          props.onShare == null
+            ? []
+            : [
+                {
+                  accessibilityLabel: m(KIN_FILES.share),
+                  icon: "square.and.arrow.up",
+                  onPress: props.onShare,
+                },
+              ]
+        }
+      />
+      <ScreenContent surface="screen">
+        <KinScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ padding: 16, paddingBottom: 32 + bottomInset, gap: 16 }}
+        >
+          {props.children}
+        </KinScrollView>
+      </ScreenContent>
+    </View>
+  );
+}
+
+function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const { environmentId, orgId, fileId } = props;
+  const result = useKinFileItem(props, fileId);
+  const held = Option.getOrNull(AsyncResult.value(result));
+  const host = useKinHostAt(environmentId);
+  const { names } = useKinWorkDirectory(props, true);
+  const now = new Date(useNowMinuteMs());
+  const getFile = useAtomCommand(kinFiles.get, { reportFailure: false });
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The version whose picture this phone couldn't draw: its viewer would be blank too.
+  const [undrawn, setUndrawn] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<{
+    readonly source: FilePreviewSource;
+    readonly dispose: () => void;
+  } | null>(null);
+  const scope = useRef(new AbortController());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the screen cancels its downloads
+  useEffect(() => {
+    if (scope.current.signal.aborted) scope.current = new AbortController();
+    const current = scope.current;
+    return () => current.abort();
+  }, []);
+  const back = () => navigation.goBack();
+  const refresh = () =>
+    appAtomRegistry.refresh(kinFiles.item({ environmentId, input: { orgId, id: fileId } }));
+
+  if (held === null) {
+    const failure = AsyncResult.isFailure(result) ? kinFailure(result.cause, "") : null;
+    const connected = host._tag === "host" && host.connected;
+    return (
+      <KinFileFrame title={m(KIN_FILES.title)} onBack={back}>
+        {failure === null ? (
+          <KinWorkLoading label={m(KIN_FILES.opening)} />
+        ) : failure.kind === "gone" || failure.kind === "refused" ? (
+          <EmptyState
+            variant="plain"
+            title={m(KIN_FILES.viewerGone)}
+            detail={m(KIN_FILES.viewerGoneDetail)}
+          />
+        ) : !connected ? (
+          <EmptyState
+            variant="plain"
+            title={m(KIN_FILES.offline.title)}
+            detail={m(KIN_FILES.offline.detail)}
+          />
+        ) : (
+          <KinLoadFailed
+            title={m(KIN_FILES.openFailed)}
+            cause={AsyncResult.isFailure(result) ? result.cause : null}
+            onRetry={refresh}
+          />
+        )}
+      </KinFileFrame>
+    );
+  }
+
+  const { item, open } = held;
+  const row = kinFileRow(item, names, now, m);
+  const pictureKey = `${item.id}:${item.changedAt}`;
+  const cantDraw = undrawn === pictureKey;
+  const subtitle = [row.kind, row.size].filter((one) => one !== "").join(" · ");
+
+  // Reads the newest bytes again, so a file brought back shows as it is now.
+  const fresh = async () => {
+    const answer = await getFile({ environmentId, input: { orgId, id: fileId } });
+    const opened = AsyncResult.isSuccess(answer) ? answer.value.open : undefined;
+    if (opened !== undefined) return opened;
+    setProblem(
+      kinFilesRefusal(
+        AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null,
+        m(KIN_FILES.openFailed),
+      ),
+    );
+    return null;
+  };
+
+  const share = async () => {
+    setProblem(null);
+    setBusy(true);
+    const opened = await fresh();
+    if (opened === null) return setBusy(false);
+    const said = await kinFilesShare({
+      environmentId,
+      path: opened.url,
+      file: { name: opened.name, mimeType: opened.mimeType },
+      signal: scope.current.signal,
+    });
+    setBusy(false);
+    setProblem(said);
+  };
+
+  const view = async () => {
+    setProblem(null);
+    setBusy(true);
+    const opened = await fresh();
+    if (opened === null) return setBusy(false);
+    const { signal } = scope.current;
+    const local = await kinFilesFetchLocal(environmentId, opened.url, signal);
+    if (signal.aborted) return local?.dispose();
+    setBusy(false);
+    if (local === null) return setProblem(m(KIN_FILES.openFailed));
+    const file = { name: opened.name, mimeType: opened.mimeType };
+    setViewing({
+      source: {
+        kind: kinFilePreviewKind(file),
+        ...file,
+        uri: local.uri,
+        actionsSource: { ...file, uri: local.uri },
+      },
+      dispose: local.dispose,
+    });
+  };
+
+  return (
+    <KinFileFrame
+      title={item.name}
+      subtitle={subtitle === "" ? null : subtitle}
+      onBack={back}
+      onShare={open === undefined || busy ? null : () => void share()}
+    >
+      {item.untrusted === true ? (
+        <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+          {m(KIN_FILES.fromOutsideNote)}
+          {item.afterReading === undefined
+            ? null
+            : ` ${m(KIN_FILES.savedAfterReading(item.afterReading))}`}
+        </Text>
+      ) : null}
+      {problem === null ? null : (
+        <Notice tone="danger" message={problem} onDismiss={() => setProblem(null)} />
+      )}
+      {open === undefined ? (
+        <EmptyState
+          variant="plain"
+          title={m(KIN_FILES.viewerGone)}
+          detail={m(KIN_FILES.viewerGoneDetail)}
+        />
+      ) : open.mimeType.startsWith("image/") && open.bytes <= KIN_FILE_SHOWN_MAX_BYTES ? (
+        <KinFilePicture
+          key={pictureKey}
+          environmentId={environmentId}
+          open={open}
+          name={item.name}
+          onPress={() => void view()}
+          onUndrawable={() => setUndrawn(pictureKey)}
+        />
+      ) : null}
+      {open === undefined ? null : (
+        <ListSection>
+          <ListRow
+            icon={open.mimeType.startsWith("image/") ? "photo" : "doc.text"}
+            label={item.name}
+            {...(subtitle === "" ? {} : { description: subtitle })}
+            disabled={busy}
+            onPress={() => void (cantDraw ? share() : view())}
+          />
+          <ListRow
+            icon="square.and.arrow.up"
+            label={m(KIN_FILES.share)}
+            disabled={busy}
+            onPress={() => void share()}
+          />
+        </ListSection>
+      )}
+      {busy ? <KinWorkLoading label={m(KIN_FILES.opening)} /> : null}
+      <KinFileVersions {...props} names={names} now={now} />
+      <FilePreviewModal
+        source={viewing?.source ?? null}
+        onRequestClose={() => {
+          viewing?.dispose();
+          setViewing(null);
+        }}
+        onOpenError={(cause) => setProblem(nativeViewerErrorMessage(cause))}
+      />
+    </KinFileFrame>
+  );
+}
+
+/** A picture, shown on the page as itself; a tap opens it full screen. */
+function KinFilePicture(props: {
+  readonly environmentId: EnvironmentId;
+  readonly open: Opened;
+  readonly name: string;
+  readonly onPress: () => void;
+  readonly onUndrawable: () => void;
+}) {
+  const [local, setLocal] = useState<{ readonly uri: string } | null | "failed">(null);
+  const { environmentId } = props;
+  const url = props.open.url;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the picture's bytes into this phone's cache while the page shows it
+  useEffect(() => {
+    const controller = new AbortController();
+    let held: { readonly dispose: () => void } | null = null;
+    void kinFilesFetchLocal(environmentId, url, controller.signal).then((fetched) => {
+      if (controller.signal.aborted) return fetched?.dispose();
+      held = fetched;
+      setLocal(fetched === null ? "failed" : { uri: fetched.uri });
+    });
+    return () => {
+      controller.abort();
+      held?.dispose();
+    };
+  }, [environmentId, url]);
+  if (local === "failed") return null;
+  if (local === null) return <KinWorkLoading label={props.name} />;
+  return (
+    <Pressable
+      accessibilityRole="imagebutton"
+      accessibilityLabel={props.name}
+      onPress={props.onPress}
+      className="overflow-hidden rounded-2xl bg-grouped-card active:opacity-80"
+    >
+      <ExpoImage
+        source={{ uri: local.uri }}
+        contentFit="contain"
+        style={{ width: "100%", aspectRatio: 4 / 3 }}
+        // A kind this phone can't draw (TIFF on Android): no empty box, and its row shares it.
+        onError={() => {
+          setLocal("failed");
+          props.onUndrawable();
+        }}
+      />
+    </Pressable>
+  );
+}
+
+/** A file's versions, newest first, each with who saved it; any earlier one can come back. */
+function KinFileVersions(
+  props: KinWorkTarget & {
+    readonly fileId: KinFileId;
+    readonly names: Parameters<typeof kinFileVersions>[1];
+    readonly now: Date;
+  },
+) {
+  const m = useMessages();
+  const result = useKinFileLines(props, props.fileId);
+  const lines = Option.getOrNull(AsyncResult.value(result));
+  const changes = useKinFilesChanges(props, m);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{
+    readonly tone: "default" | "danger";
+    readonly text: string;
+  } | null>(null);
+  const refresh = () =>
+    appAtomRegistry.refresh(
+      kinFiles.activity({
+        environmentId: props.environmentId,
+        input: { orgId: props.orgId, fileId: props.fileId, limit: 50 },
+      }),
+    );
+  const bringBack = async (version: KinFileVersionView) => {
+    if (version.bringBack === null) return;
+    setBusy(true);
+    setSaid(null);
+    const outcome = await changes.bringBack(props.fileId, version.bringBack);
+    setBusy(false);
+    setSaid(
+      outcome._tag === "done"
+        ? { tone: "default", text: m(KIN_FILES.broughtBack) }
+        : { tone: "danger", text: outcome.text },
+    );
+  };
+  if (lines === null)
+    return (
+      <ListSection title={m(KIN_FILES.history)}>
+        {AsyncResult.isFailure(result) ? (
+          <View className="bg-grouped-card p-3">
+            <KinLoadFailed
+              title={m(KIN_FILES.historyFailed)}
+              cause={result.cause}
+              onRetry={refresh}
+            />
+          </View>
+        ) : (
+          <KinWorkLoading label={m(KIN_FILES.history)} />
+        )}
+      </ListSection>
+    );
+  const versions = kinFileVersions(lines.changes, props.names, props.now, m);
+  return (
+    <View className="gap-2">
+      {said === null ? null : (
+        <Notice tone={said.tone} message={said.text} onDismiss={() => setSaid(null)} />
+      )}
+      <ListSection
+        title={m(KIN_FILES.history)}
+        footer={versions.length < 2 ? m(KIN_FILES.historyEmpty) : m(KIN_FILES.historyDetail)}
+      >
+        {versions.map((version) => (
+          <View key={version.id} className="bg-grouped-card">
+            <ListRowLayout
+              label={version.who}
+              description={[version.what, version.when].filter((one) => one !== "").join(" · ")}
+              accessory={
+                version.current ? (
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {m(KIN_FILES.versionNow)}
+                  </Text>
+                ) : version.gone ? (
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {m(KIN_FILES.versionGone)}
+                  </Text>
+                ) : version.bringBack !== null && changes.canChange ? (
+                  <Button
+                    tone="secondary"
+                    size="compact"
+                    label={m(KIN_FILES.bringBack)}
+                    accessibilityLabel={`${m(KIN_FILES.bringBack)}: ${version.who}, ${version.when}`}
+                    loading={busy}
+                    disabled={busy}
+                    onPress={() => void bringBack(version)}
+                  />
+                ) : undefined
+              }
+            />
+          </View>
+        ))}
+      </ListSection>
+    </View>
+  );
+}

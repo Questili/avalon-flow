@@ -16,3 +16,7 @@ Team-list visibility leaves invoice and receipt authority in this model unchange
 Confirmed against `bc0259ac6be`
 
 **Owner cards moved** (2026-12-08, `carry/phone-avatar-answered-line`, re-confirmed, every rule holds, 934,934 states). `statementReview.ts`'s `postCard`, `updateCard` and `ownerOf` moved unchanged to `chat/ownerCards.ts` so T3's secret card can use them; statement review behaves as before.
+
+**Clear every chat** (2026-12-10, `ops/clear-all-chats`, re-confirmed: every rule holds, 934,934 states, 22,684 ms; 9/9 broken variants caught in 7,795 ms). `KinRecords.update` passes the entry's stored fields to `verifyRefs`, so a file already on an entry stays valid after its chat is cleared; confirming a receipt, `pay`, `voidPayment` and the amount guard are as they were.
+
+**Re-confirmed 2026-12-10** on `fix/connection-result-leftovers` (`node scripts/kin-model.ts money` passed across 934,934 states, every rule holds; no spec change). `cardAnswers.showOutcome` now carries a held connection call's `answer` (where its answer went, or why its confirmer got none) onto the send card's outcome, and drops it with the reason where the chat turned shared. Nothing about money, its records or when a tap records it changes.

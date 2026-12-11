@@ -81,6 +81,7 @@ import { billToolAllowed } from "../lead/billsOnly.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
+import { wakeupRun } from "../lead/Audience.testkit.ts";
 import { fullSessionRefusal } from "../lead/AgentSession.ts";
 import { billPhotoMode, FILE_LINE, KinTurnContent } from "../lead/turn/content.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -272,13 +273,25 @@ const claimTurn = (n: number, agentId: KinAgentId = finance, { preparePhotos = t
         )).filter((event) => event !== undefined)
       : claimed;
     // As the runner records the thread and who reads the turn (`turnAudience`).
-    yield* sql`UPDATE kin_wakeups SET thread_id = 'finance-thread', audience = 'owner_only'
+    yield* sql`UPDATE kin_wakeups SET thread_id = 'finance-thread', audience = 'owner_only',
+        run_id = ${`run-${wakeupId}`}
       WHERE wakeup_id = ${wakeupId}`;
+    // And the run Kin started for it, still going.
+    yield* wakeupRun({
+      threadId: "finance-thread",
+      runId: `run-${wakeupId}`,
+      ordinal: n,
+      wakeupId,
+      status: "running",
+    });
     return { wakeupId, events };
   });
 const endTurn = (wakeupId: KinWakeupId, status: "completed" | "failed" = "completed") =>
   Effect.gen(function* () {
     const queue = yield* KinEventQueue.KinEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = ${status}
+      WHERE run_id = ${`run-${wakeupId}`}`;
     yield* queue.finish({ orgId, wakeupId, status });
     yield* Bills.turnEnded(orgId, wakeupId);
   });

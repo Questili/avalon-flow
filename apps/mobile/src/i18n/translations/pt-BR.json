@@ -7649,6 +7649,8 @@
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
   "8824f67a27e92e6e": ["Nada de novo a relatar às ", ["at"], "."],
+  "cf96c16d2ed21fcc": "Membro",
+  "924b3f7a279da83f": ["Alterado após ler: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
   "f53cbcdc3cbec501": "After 12 hours",
@@ -7697,6 +7699,8 @@
     ]
   ],
   "216536fd25102307": ["Fazer isto no ", ["service"], "?"],
+  "e53924ade13b56ba": ["Somente ", ["name"], " pode confirmar isto."],
+  "b48519aabd817ae3": "Somente a pessoa consultada pode confirmar isto.",
   "4fe5d3811db58af3": "\"Off\": os agentes não podem usar. \"Allowed\": os agentes usam quando precisam; eventos com outro convidado, numa agenda compartilhada ou quando não dá para ler o compartilhamento ainda perguntam a você (sua agenda principal pula essa verificação). Perguntar primeiro: nada acontece até você tocar em \"Confirm\" em um cartão que mostra exatamente o que vai fazer.",
   "f9b2b1de6e5fba04": "Permitido",
   "5932fbb44557c363": "Perguntar primeiro",
@@ -7740,6 +7744,11 @@
   "e296fe045eed8b78": "Envia para fora da empresa.",
   "588e1c7205d8e6be": "A descrição mudou de um jeito mais arriscado.",
   "a6b5a72a230811ea": "Você pode revisar em Configurações › Conexões.",
+  "aadab1f6c517e860": "Iniciar novamente",
+  "3590667b393218ce": "Iniciar este acompanhamento novamente",
+  "bba3969e8f075977": "O Avalon Flow não aceitou essa resposta. Avise seu agente no chat.",
+  "74754782915b7d1c": "Este cartão não aceita mais essa resposta.",
+  "3c8b8a0ab4e7e7b0": "Iniciado novamente.",
   "a4518f47f78ddd8f": ["Desconecta em ", ["date"], " se não for usado"],
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
@@ -7750,7 +7759,6 @@
   "d5c8fa1b5d3127db": "Folder name",
   "fb86dd02107edfd9": "Make folder",
   "5fedf2355602d8a6": "Open",
-  "86699d0821ec4cd5": "Open in Docs",
   "a2574f8f3909bcee": "Download",
   "c8f1a564df775b96": "Rename",
   "03f87597b7c94633": "Move to…",
@@ -7783,7 +7791,6 @@
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
   "0b7212069279a896": ["Salvo após ler: ", ["source"]],
-  "4c4a4ddceacb7931": "Rename it or delete it in Docs.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
   "938e3e20efa7bef8": "No folders in here.",
@@ -7793,8 +7800,6 @@
   "0b7affcb3dc00b8f": "More people would see this",
   "a5201084aa4d3517": "Let them see it",
   "dcf2a25880d92bde": "Keep it owners only",
-  "dd4f29549633566b": "Files isn't on here",
-  "bb705ee8e8cc1a60": "This Avalon Flow server doesn't have Files switched on.",
   "0031097ff37faa37": "Avalon Flow",
   "94c2911cee1a3014": "The company's folders and files",
   "393f7472c76e6aa0": "Loading Files",
@@ -7879,6 +7884,7 @@
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
   "1e99e77e5f86c17d": [["name"], " agora gerencia este grupo."],
+  "a183a5c6a43702c6": "Gerencia este grupo",
   "c52549b81a010227": "Menciona os dois",
   "a6077dae8344d8d2": ["Menciona os ", ["count"]],
   "71d13cbd2a5688c9": "Status",
@@ -8140,11 +8146,27 @@
   "4228b4bb3f4bf2df": "Layout alterado. Só você o vê.",
   "2c791fc2a28f3dcf": "Layout restaurado",
   "c26bc34c8856a764": "Isto mostra dados que você não pode ver, então fica vazio.",
+  "558bd7dc2a87b241": "Negócios estão desativados nesta empresa.",
   "13d0e8cd2e9dbb80": "Este espaço não está aberto para você",
   "bc85f8ac74fbe2e7": "Peça ao proprietário ou a um coproprietário para ativar Clientes para você.",
   "7492fd301af0b2f8": "Arraste um cartão para outra coluna, ou pressione Shift e uma seta, para movê-lo.",
   "d453bcb723e74fdf": "Atualize o Avalon Flow para ver esta parte.",
   "c0efcb6ab9159a8f": "Este não está neste espaço.",
+  "7c3c66ec1700c36c": "Ganhos e perdidos",
+  "2259839dca7fd5d5": "Ganhos",
+  "4e29bcf035b0a454": "Perdidos",
+  "6a71a2360ffea8a8": "Não foi possível carregar os negócios ganhos e perdidos",
+  "da603cc4be186e68": "Marcado como ganho",
+  "af1ceba809fcb211": "Marcado como perdido",
+  "3d351df57c2cb22f": "Reaberto",
+  "235f9b5ecf916948": "Cuidado por",
+  "371a14acd78a83ee": "Todos",
+  "f63db6072fadd9e4": "Eu",
+  "889977c14ee9b7df": "Alguém",
+  "880a9b358ea18502": "Outra pessoa",
+  "401c73a6f27db756": "Não foi possível carregar como estão os negócios",
+  "27b90497293caf28": "Não foi possível carregar o que ouvimos",
+  "feb78818de3e0a2c": "Não há negócios para contar com essa escolha. Limpe-a para ver os de todos.",
   "f53c9ccd93f89ca4": "Parar os agentes deste chat?",
   "55557f4866d7f245": ["Parar ", ["name"], "?"],
   "faa5aaa4d6ba348c": "Isso só para os agentes que estão trabalhando neste chat. Não afeta as pessoas daqui nem as mensagens delas.",
@@ -8222,7 +8244,17 @@
   "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " etapas"],
   "380d48f3e9be747f": ["Próximo: ", ["step"]],
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
+  "adf9ae9de29db0b2": "Não foi possível remover este acompanhamento.",
+  "181cb35495fb973f": ["Cancelado por você, ", ["day"], ", ", ["time"], "."],
+  "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "30d41926a851344e": ["Interrompido por você, ", ["day"], ", ", ["time"], "."],
+  "8819eebda1bc04ff": ["Interrompido por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "678c81cbe272c5a2": "Gets invoices",
+  "0c91d47bc90435a9": "As empresas para quem você vende ou trabalha aparecem aqui.",
+  "7bc8dd153c83717e": ["Mostre ", ["rest"], " para ver o resto."],
+  "f904c19d17ef9ec8": "Mostre Qualquer pessoa para ver todos os clientes.",
+  "05ee028bbcd943ae": "Nenhum cliente ainda",
+  "39530f60fe2a5cd6": "Adicione as empresas para quem você vende ou trabalha. Ou cole um contrato em um chat com um agente e peça para ele cadastrar o cliente.",
   "8e2b545288d1034f": "Gets the invoices",
   "5b8220075e7df289": "Invoices and receipts for this client go to them. Turning this on for someone else moves it.",
   "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
@@ -14686,28 +14718,290 @@
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
   "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "e53924ade13b56ba": ["Somente ", ["name"], " pode confirmar isto."],
-  "b48519aabd817ae3": "Somente a pessoa consultada pode confirmar isto.",
-  "aadab1f6c517e860": "Iniciar novamente",
-  "3590667b393218ce": "Iniciar este acompanhamento novamente",
-  "bba3969e8f075977": "O Avalon Flow não aceitou essa resposta. Avise seu agente no chat.",
-  "74754782915b7d1c": "Este cartão não aceita mais essa resposta.",
-  "3c8b8a0ab4e7e7b0": "Iniciado novamente.",
-  "adf9ae9de29db0b2": "Não foi possível remover este acompanhamento.",
-  "181cb35495fb973f": ["Cancelado por você, ", ["day"], ", ", ["time"], "."],
-  "443697d7fc827241": ["Cancelado por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
-  "30d41926a851344e": ["Interrompido por você, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Interrompido por ", ["name"], ", ", ["day"], ", ", ["time"], "."],
-  "0c91d47bc90435a9": "As empresas para quem você vende ou trabalha aparecem aqui.",
-  "7bc8dd153c83717e": ["Mostre ", ["rest"], " para ver o resto."],
-  "f904c19d17ef9ec8": "Mostre Qualquer pessoa para ver todos os clientes.",
-  "05ee028bbcd943ae": "Nenhum cliente ainda",
-  "39530f60fe2a5cd6": "Adicione as empresas para quem você vende ou trabalha. Ou cole um contrato em um chat com um agente e peça para ele cadastrar o cliente.",
-  "7c3c66ec1700c36c": "Ganhos e perdidos",
-  "2259839dca7fd5d5": "Ganhos",
-  "4e29bcf035b0a454": "Perdidos",
-  "6a71a2360ffea8a8": "Não foi possível carregar os negócios ganhos e perdidos",
-  "da603cc4be186e68": "Marcado como ganho",
-  "af1ceba809fcb211": "Marcado como perdido",
-  "3d351df57c2cb22f": "Reaberto"
+  "c3f3e8be67d68cf9": "Tentar novamente",
+  "3f26df4c4183171b": "Tentando novamente…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "outro agente",
+        "other": [["count"], " outros agentes"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "trabalho em segundo plano",
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], ". Tente novamente."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], ". Tente novamente."]
+      }
+    ]
+  ],
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Pausado, mas isto ainda está em execução: ", ["names"], "."],
+        "other": ["Pausado, mas estes ainda estão em execução: ", ["names"], "."]
+      }
+    ]
+  ],
+  "fa82c91cbccc3e44": "Este telefone foi desconectado",
+  "47afa9d5b496e9ed": "Isolar gráficos",
+  "c9512fd45cb7885a": "Desativado. Os gráficos que seus agentes criam podem carregar mapas, imagens e dados de qualquer site, e esse site pode ver o que o gráfico mostra.",
+  "a3b2c4d09d885cda": "Ativado. Os gráficos carregam apenas dos sites que você permitir abaixo.",
+  "2ff3b8863ef46ac7": "Não foi possível alterar.",
+  "2574a5c2b53cb19e": "Um agente fez isto depois de ler conteúdo externo, então nada de fora é carregado até você permitir.",
+  "13c0a1457e929e24": "Carregar conteúdo externo",
+  "2e35fff2f6b1b1e6": "Não foi possível carregar.",
+  "61afec83d0cc1f92": "Atualize o Avalon Flow para ver este cartão.",
+  "f3541a4ed60d9073": "Se não saiu, uma cópia não enviada pode ainda estar nos rascunhos da caixa de correio; apague-a lá para que não saia por engano.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Este e-mail saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Este e-mail saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " saiu em ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " saiu às ",
+          ["time"],
+          " e está nos enviados da conta; marcar e confirmar envia uma segunda cópia."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Uma tentativa anterior deste e-mail em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Uma tentativa anterior deste e-mail às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " em ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ],
+        "today": [
+          "Um e-mail “",
+          ["subject"],
+          "” para ",
+          ["to"],
+          " às ",
+          ["time"],
+          " pode já ter saído. Verifique os enviados da conta antes de confirmar."
+        ]
+      }
+    ]
+  ],
+  "6762a8f0a8394ec0": "Desconectado de propósito. Ele só pode entrar de novo depois que você permitir a volta dele.",
+  "aa3fd36bf3663173": "Permitir volta",
+  "9f1a3dbf02522a3e": "Ele já pode entrar de novo: pareie como sempre.",
+  "c2faeebc86764708": "Não foi possível permitir a volta desse dispositivo.",
+  "5164e7412788d28e": "Ele poderá ser vinculado de novo com um novo link de dispositivo. Se ainda estiver conectado à sua conta do T3 Connect, também poderá entrar de novo por lá na hora, sem link.",
+  "03c57ccdc5349ded": ["Permitir a volta de ", ["name"], "?"],
+  "7bf658f8048ebff7": "Seus dispositivos",
+  "76d455336ce548ad": "Não foi possível carregar os dispositivos",
+  "460b1dfdbad016eb": "Você saiu desta equipe",
+  "0059538a2eef309c": "Este telefone saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "4a9b1e892207d76d": "Este navegador saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "c66ef01e1ef9b918": "Entrar com um novo link",
+  "050f49dac20f6987": "Seu acesso ao Avalon Flow terminou",
+  "c78f941fb7ddf58d": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou desconectou este telefone. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "a99a18b3c434a921": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "c815e6b732003e88": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono permite a volta dele primeiro em Configurações.",
+  "036093e877d1ec68": "Se ele ainda estiver conectado à sua conta do T3 Connect, permitir a volta deixa que ele entre de novo sem um novo link.",
+  "98bec5786ed903a4": "Desconectado de propósito. Só o dono pode permitir a volta dele.",
+  "ebe693ffebc71f82": "Ele não está bloqueado, então já pode parear como sempre.",
+  "e90a5abff6a1b28c": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, peça ao dono que permita a volta deste telefone em Configurações primeiro; depois, um novo link funciona.",
+  "009ee38d93a5b3b0": "Os arquivos ainda não estão disponíveis para você",
+  "720bfb9de982ef26": "Por enquanto, só a pessoa que administra este espaço de trabalho pode lê-los.",
+  "0918f8fb8164c9f4": "Este documento não está mais aqui",
+  "1e9f4ccf76391950": "Abra Arquivos para ver o que há agora.",
+  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
+  "43fcfd1dcb02d09d": "Versions",
+  "c0c2cdd1e2d3babd": "Quem salvou cada versão. Qualquer versão anterior pode voltar por 30 dias.",
+  "1923d4240015f5a3": "No earlier versions.",
+  "2b157b7263a048a4": "Couldn't read this file's versions.",
+  "f1ad5ccb4f51da4b": "First version",
+  "06b1ec0ddfeb7536": "Saved a new version",
+  "d0f9634936fe833c": "Current",
+  "1f798e3dae64548b": "Bring this back",
+  "14f21198c2763cd1": "Brought the earlier version back",
+  "dae2b550842cfb94": "A cópia não existe mais, então não pode voltar",
+  "46e41d41b4371a88": "Back",
+  "f798e6bd2d9d6740": "This file isn't here any more",
+  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "317efee891654e75": "This file is too large to show here.",
+  "3ac13e45944c154c": "No files here yet.",
+  "a9573da51b8d8e66": "Couldn't read these files.",
+  "b8253e1a83519ece": "What we sell",
+  "b5372ce0e57c434d": "See all in Files",
+  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
+  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
+  "cce9417c7bbdc7fa": [["agent"], ", for you"],
+  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
+  "6e1ff0725859ad39": "Your coding agent",
+  "652ae6202385fa9b": [["person"], "'s coding agent"],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
+  "969142aad3170675": "Loading lists",
+  "e86c2e6a159a3f21": "Lists aren't open to you",
+  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
+  "20fd5199e9e8a769": "Search lists",
+  "1f86eb66534159bf": "No list is called that.",
+  "c11f5a659907638c": "As partes do Avalon Flow que sua empresa usa. Desativar uma a oculta para todos; nada é excluído. Chats, Tarefas e Arquivos estão sempre ativos.",
+  "300d6a7353edadc6": "Administra a empresa com você: Tarefas, Dinheiro, Clientes, Arquivos, agentes e Configurações.",
+  "6e8822374c17e17d": "Conversa com qualquer pessoa da empresa, a menos que você restrinja, e vê as Tarefas compartilhadas com ela.",
+  "a5ab05f3e3964a8f": "Documento",
+  "9484fa7744376f67": "Este link não aponta para um documento",
+  "50f1a6d898cfdb6d": "Abra Arquivos para encontrá-lo.",
+  "002022e21ae99ecb": "Everything your agents keep track of",
+  "3ed513c928cf3138": "This link doesn't open anything",
+  "ee4fdad612310e0e": "Open Lists from Chats.",
+  "8ce187f7e3241f74": "Searching",
+  "f3e88408e842ab40": ["A resposta está no chat de ", ["name"], " com ", ["agent"], "."],
+  "4cd852c2326c20d6": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": não é mais proprietário nem coproprietário."
+  ],
+  "030e1e1fd50ca173": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " foi desativado."
+  ],
+  "e5ec062181bbba1d": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": o chat com ",
+    ["agent"],
+    " está arquivado."
+  ],
+  "15c84e3a37655ec0": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": saiu do chat com ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " saiu do chat."
+  ],
+  "51ca55c5ceef8d83": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": outra pessoa agora lê o chat com ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "A resposta não foi entregue a ",
+    ["name"],
+    ": o Avalon Flow não conseguiu entregá-la."
+  ]
 }

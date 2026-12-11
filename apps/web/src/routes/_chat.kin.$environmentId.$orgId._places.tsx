@@ -1,16 +1,29 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { KinPlacesRoute } from "../kin/KinPlaceView";
-import { KIN_PLACE_PATH, validateKinPlaceSearch, type KinPlace } from "../kin/kinPlaces";
+import {
+  KIN_PLACE_PATH,
+  KIN_PROSPECTS_SPACE,
+  kinDealAddress,
+  kinPlaceNamed,
+  validateKinPlaceSearch,
+} from "../kin/kinPlaces";
 
 export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/_places")({
   // What is open rides in the address, so a record can be linked to and Back closes it.
   validateSearch: validateKinPlaceSearch,
   beforeLoad: ({ location, params, search }) => {
+    // Deals live in Prospects now: an old Deals address, or a deal opened over a place, goes there.
+    const deal = kinDealAddress(search);
+    if (deal !== null)
+      throw redirect({
+        ...deal,
+        params: { ...params, space: KIN_PROSPECTS_SPACE },
+        state: { ...location.state, kinDialogPushed: false },
+        replace: true,
+      });
     if (search.invalidLink === undefined) return;
-    const segment = location.pathname.split("/").at(-1);
-    const place: KinPlace =
-      segment === "money" || segment === "clients" || segment === "docs" ? segment : "tasks";
+    const place = kinPlaceNamed(location.pathname.split("/").at(-1));
     const { invalidLink, ...rest } = search;
     throw redirect({
       to: KIN_PLACE_PATH[place],

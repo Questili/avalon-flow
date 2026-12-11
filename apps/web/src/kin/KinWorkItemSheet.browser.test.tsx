@@ -190,7 +190,6 @@ const screen = (key: string, onOpenKey: (key: KinRecordKey | null) => void = () 
         dialog={null}
         onDialog={() => {}}
         docLink={() => ""}
-        onLeave={() => {}}
       />
     </AppAtomRegistryProvider>,
     { router: "/kin/env-1/ambermill/tasks" },

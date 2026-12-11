@@ -26,6 +26,7 @@ import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -45,6 +46,9 @@ import type { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
 import { DAY_MS } from "../durations.ts";
 import {
+  addressHostsIn,
+  markedHostSurvives,
+  webHostKey,
   clearFileOutsideStamp,
   fileOutsideStamps,
   isDirectPersonHandEdit,
@@ -54,6 +58,7 @@ import {
 } from "../lead/OutsideContent.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { fileOpen } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { type AgentSaveTarget, saveMimeType } from "./saveTarget.ts";
@@ -83,19 +88,23 @@ import {
   type FilesActor,
   filingRole,
   type Kind,
+  ownSight,
   peopleOf,
   reachIn,
   released,
   roleRecord,
   type Row,
+  sameSight,
   sees,
   trashedIn,
   TRASH_MS,
   type Viewer,
 } from "./visibility.ts";
 
-/** A restore copy is kept for files up to this size (the design's figure). */
-const COPY_MAX_BYTES = 100 * 1024 * 1024;
+/** The largest file an agent saves in one go ("That file is too large to save."). */
+const SAVE_MAX_BYTES = 100 * 1024 * 1024;
+/** The changes that make a version of a file: who could open it then is kept on each. */
+const VERSION_OPS: ReadonlySet<string> = new Set(["make", "write", "copy"]);
 /** One disk step for a tap; past it the tap says so and the check looks again. An assumption. */
 const DISK_STEP = Duration.seconds(30);
 const TRASH_MIN_RUNNING = Duration.toNanosUnsafe(Duration.days(1));
@@ -115,10 +124,30 @@ export const OUTSIDE_FILES =
   "This turn read text from outside the company, so it can only read files now: it can't move, rename, delete, restore or share one. Say what you'd do; a person can.";
 const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
-export const ownersRole = (role: string) =>
-  role === "found" || role === "money" || role.startsWith("money.") || role === "mail";
-export const OWNERS_ALWAYS = "Money and From mail stay the owners' only, wherever they are.";
-const DOC_IN_DOCS = "Rename, delete or bring back an Avalon Flow document in Docs for now.";
+export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
+export const moneyRole = (role: string) => role === "money" || role.startsWith("money.");
+/**
+ * Kin's own owners-only mark can't be lifted. What can be, on such an item, is a person's own
+ * "owners only" laid over it under Money, which takes it back to Kin's mark: Money's people.
+ */
+const kinMarkFixed = (chain: ReadonlyArray<Row>) => {
+  const row = chain.at(-1);
+  return (
+    row?.ownersOnly === 1 &&
+    !(row.audience === "owners" && chain.some((node) => node.role === "money"))
+  );
+};
+export const OWNERS_ALWAYS =
+  "Money stays with the owners and people with Money, and From mail with the owners, wherever they are.";
+// A doc's own changes go through its doc (`docItems.ts`); these refusals keep any other way out.
+const DOC_IN_DOCS = "Rename, delete or bring back a doc on its own.";
+const DOCS_INSIDE =
+  "A folder with docs in it moves only within where they are filed. Move the docs on their own first.";
+/** The role a node is filed under: the nearest folder above it that Kin files by. */
+const filedUnder = (chain: ReadonlyArray<Row>) =>
+  chain.slice(0, -1).findLast((node) => filingRole(node.role) !== null)?.role ?? null;
+/** A doc's changes Undo reverses through the doc itself (`docItems.ts`); its versions are History's. */
+export const DOC_UNDOABLE: ReadonlySet<string> = new Set(["rename", "move", "trash", "restore"]);
 const TOP = "The top of Files can't be changed.";
 
 // A key's own name is its person's to read; Files names it for no one, so nothing leaks it.
@@ -208,6 +237,9 @@ export const disk = <A>(label: string, run: () => Promise<A>, waitForCompletion 
 };
 export const asChatError = (failure: DiskFailure) => invalid(diskMessage(failure));
 
+// Not `readContained`: that reads a whole file into memory, and this hashes uploads up to their
+// limit. Every path here is in the server's own stores (the attachment store and Files' tree and
+// staging under the state dir), never an agent's workspace, so no agent can plant a link there.
 const sha256Of = (path: string) =>
   disk(
     "hash",
@@ -237,6 +269,8 @@ export function build(
   lock: Semaphore.Semaphore,
   started: { readonly wall: number; readonly monotonic: bigint } | undefined,
 ) {
+  /** Where Files' own bytes live: restore copies, and Files' tree and staging. */
+  const storeRoots = [roots.attachmentsDir, roots.stateDir];
   const rootDir = (orgId: KinOrgId) =>
     NodePath.join(roots.stateDir, "kin", "files", shortHash(orgId, 24));
   const trashDir = (orgId: KinOrgId) =>
@@ -299,7 +333,14 @@ export function build(
         ? { narrower: true as const }
         : {}),
       ...(filingRole(row.role) === null ? {} : { role: row.role! }),
-      ...(row.docKey === null ? {} : { doc: { key: row.docKey } }),
+      ...(row.docKey === null
+        ? {}
+        : {
+            doc: {
+              key: row.docKey,
+              ...(row.whatWeSell === 1 ? { whatWeSell: true as const } : {}),
+            },
+          }),
       ...(row.kind === "file" && row.bytes !== null ? { bytes: row.bytes } : {}),
       ...(row.kind === "file" && row.mimeType !== null ? { mimeType: row.mimeType } : {}),
       ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
@@ -312,7 +353,9 @@ export function build(
             trashed: {
               at: iso(row.trashedAt),
               by: byOf(row.trashedByKind, row.trashedById, row.trashedByKey),
-              daysLeft: Math.max(0, Math.ceil((row.trashedAt + TRASH_MS - now) / DAY_MS)),
+              ...(row.trashKept === 1
+                ? {}
+                : { daysLeft: Math.max(0, Math.ceil((row.trashedAt + TRASH_MS - now) / DAY_MS)) }),
             },
           }),
     };
@@ -334,6 +377,12 @@ export function build(
     const rendered = new Map<string, string>();
     for (const [fileId, stamp] of stamps)
       rendered.set(fileId, renderSource(stamp, viewer.all, reader));
+    // A doc's file carries the outside read of the doc version it holds, as its doc page does.
+    for (const chain of chains) {
+      const row = chain.at(-1);
+      if (row?.afterReading != null && !rendered.has(row.fileId))
+        rendered.set(row.fileId, renderSource(row.afterReading, viewer.all, reader));
+    }
     return rendered;
   });
   const stepsOf = (chain: ReadonlyArray<Row>): ReadonlyArray<KinFileStep> =>
@@ -594,7 +643,6 @@ export function build(
     source: { readonly path: string; readonly name: string; readonly linkable: boolean },
     content: { readonly sha256: string; readonly bytes: number },
   ) {
-    if (content.bytes > COPY_MAX_BYTES) return undefined;
     const held = yield* copyOf(orgId, content.sha256);
     const leaving = dropping.has(`${orgId}/${content.sha256}`);
     // A copy whose removal may still land is never adopted: the content gets a fresh one, and
@@ -698,6 +746,8 @@ export function build(
     readonly sha256?: string | null;
     readonly bytes?: number | null;
     readonly mimeType?: string | null;
+    /** The outside mark its bytes carry (a mirrored doc's version), else the turn's own. */
+    readonly outside?: string;
     readonly identity?: Inode | null;
     readonly untrusted?: boolean;
     readonly trashed?: boolean;
@@ -740,6 +790,21 @@ export function build(
     readonly afterSha?: string | null;
     readonly beforeAudience?: Audience;
     readonly afterAudience?: Audience;
+    /** A write that brought an earlier version back. */
+    readonly broughtBack?: boolean;
+  };
+  const readReaders = Schema.decodeUnknownOption(
+    Schema.fromJsonString(Schema.Array(Schema.String)),
+  );
+  /**
+   * A version line is the owner level's, and theirs who could open the file when it was written
+   * (`readers_json`); a line from before Kin kept that is the owner level's alone.
+   */
+  const versionSeen = (viewer: Viewer, readersJson: string | null) => {
+    if (viewer.all) return true;
+    if (readersJson === null) return false;
+    const readers: ReadonlyArray<string> = Option.getOrElse(readReaders(readersJson), () => []);
+    return viewer.people.length > 0 && viewer.people.every((one) => readers.includes(one.personId));
   };
   const record = Effect.fn("KinFiles.record")(function* (
     orgId: KinOrgId,
@@ -749,16 +814,25 @@ export function build(
     at: number,
   ) {
     const by = actorColumns(actor);
+    // A version's readers, by the one rule as the file stands now that it is written.
+    const readers = VERSION_OPS.has(change.op)
+      ? sql`(SELECT json_group_array(p.person_id) FROM kin_people p
+            WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+              AND NOT (${sql.literal(isOwnerLevelSql("p"))})
+              AND EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = ${orgId}
+                AND s.file_id = ${change.fileId} AND ${fileOpen(sql, sql`p.person_id`)}))`
+      : sql`NULL`;
     yield* sql`INSERT INTO kin_file_changes (org_id, batch_id, file_id, source_key, op, actor_kind,
         actor_id, for_person_id, wakeup_id, chat_id, coding_agent_key, from_parent, from_name,
-        to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at)
+        to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at,
+        readers_json, brought_back)
       VALUES (${orgId}, ${batchId}, ${change.fileId},
         (SELECT source_key FROM kin_files WHERE org_id = ${orgId} AND file_id = ${change.fileId}),
         ${change.op}, ${by.kind}, ${by.id},
         ${by.forPerson}, ${by.wakeup}, ${by.chat}, ${by.key}, ${change.fromParent ?? null},
         ${change.fromName ?? null}, ${change.toParent ?? null}, ${change.toName ?? null},
         ${change.beforeSha ?? null}, ${change.afterSha ?? null}, ${change.beforeAudience ?? null},
-        ${change.afterAudience ?? null}, ${at})`;
+        ${change.afterAudience ?? null}, ${at}, ${readers}, ${change.broughtBack === true ? 1 : null})`;
     yield* announce(orgId);
   });
   const touched = (orgId: KinOrgId, fileId: string, actor: FilesActor, at: number) => {
@@ -1083,9 +1157,10 @@ export function build(
     const team = yield* sql<{
       personId: KinPersonId;
       name: string;
+      money: number;
     }>`SELECT p.person_id AS "personId",
-        p.display_name AS name FROM kin_people p
-      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND COALESCE(p.sees_docs, 0) = 1
+        p.display_name AS name, COALESCE(p.sees_money, 0) AS money FROM kin_people p
+      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
         AND NOT (${sql.literal(isOwnerLevelSql("p"))})
       ORDER BY p.display_name, p.person_id`;
     const all = [...rows];
@@ -1096,7 +1171,8 @@ export function build(
     for (const person of team) {
       const viewer: Viewer = {
         all: false,
-        people: [{ personId: person.personId, owner: false, files: true }],
+        people: [{ personId: person.personId, owner: false, money: person.money === 1 }],
+        who: [person.personId],
       };
       each.push({ viewer, seen: yield* recordsSeen(orgId, viewer, all) });
     }
@@ -1109,7 +1185,9 @@ export function build(
     const gains = (before: ReadonlyArray<Row>, after: ReadonlyArray<Row>) => {
       const had = readers(before);
       const has = readers(after);
-      return team.filter((person) => has.has(person.personId) && !had.has(person.personId));
+      return team
+        .filter((person) => has.has(person.personId) && !had.has(person.personId))
+        .map(({ personId, name }) => ({ personId, name }));
     };
     return { gains };
   });
@@ -1440,9 +1518,9 @@ export function build(
     return false;
   });
   const nameTaken = invalid(diskMessage({ _tag: "DiskFailure", code: "EEXIST" }));
+
   const agentDraftName = (name: string) =>
     suffixed(name.lastIndexOf(".") === 0 ? `Untitled${name}` : name, "agent draft");
-
   const freeNames = Effect.fn("KinFiles.freeNames")(function* (
     draft: Draft,
     parent: ReadonlyArray<Row>,
@@ -1502,8 +1580,9 @@ export function build(
       for (let n = 2; yield* visibleClash(nameKey(shownName)); n += 1)
         shownName = numbered(preferred, n);
     } else if (
+      // Kin's own filing (no viewer) takes a free name on disk beside a file Files never held.
       mode === "change"
-        ? yield* visibleClash(nameKey(name))
+        ? draft.viewer !== undefined && (yield* visibleClash(nameKey(name)))
         : mode === "role" && foreign.has(nameKey(name))
     ) {
       return yield* nameTaken;
@@ -1533,6 +1612,7 @@ export function build(
     role: null,
     recordId: null,
     docKey: null,
+    whatWeSell: 0,
     sourceKey: null,
     docVersion: null,
     sha256: null,
@@ -1548,6 +1628,9 @@ export function build(
     trashedById: null,
     trashedByKey: null,
     trashedReach: null,
+    trashKept: 0,
+    afterReading: null,
+    privateTo: null,
     ...fields,
   });
   /** A new item under `parent`: it opens to no one its folder doesn't, so only its fit is asked. */
@@ -1624,7 +1707,7 @@ export function build(
     );
     const name = fields.role == null ? shownName : diskName;
     const target = NodePath.join(yield* placeOf(orgId, parent), diskName);
-    const outside = yield* outsideTurnStamp(orgId, actor);
+    const outside = fields.outside ?? (yield* outsideTurnStamp(orgId, actor));
     const untrusted = fields.untrusted === true || outside !== undefined;
     const row = sketch({
       fileId,
@@ -1765,7 +1848,8 @@ export function build(
         ? {
             kind: "folder",
             name: fileNameOf(name, ""),
-            audience: "owners",
+            // Money's folders carry Kin's mark alone, which Money opens; mail and found stay shut.
+            audience: moneyRole(role) ? null : "owners",
             ownersOnly: true,
             role,
           }
@@ -1906,6 +1990,15 @@ export function build(
     }
     return out;
   });
+  /** The live folder Kin files a client's or project's work in, by the record's key. */
+  const filedFolder = Effect.fn("KinFiles.filedFolder")(function* (orgId: KinOrgId, key: string) {
+    const [record] = yield* sql<{ recordId: string; registerId: string }>`SELECT
+        record_id AS "recordId", register_id AS "registerId" FROM kin_records
+      WHERE org_id = ${orgId} AND key = ${key} AND register_id IN ('clients', 'projects')`;
+    if (record === undefined) return undefined;
+    const role = `${record.registerId === "clients" ? "client" : "project"}:${record.recordId}`;
+    return (yield* roleRow(orgId, role))?.fileId;
+  });
   const listedTrash = Effect.fn("KinFiles.listedTrash")((orgId: KinOrgId, viewer: Viewer) =>
     firstVisible(
       orgId,
@@ -1923,10 +2016,18 @@ export function build(
     input: {
       readonly folderId?: string | undefined;
       readonly view?: "trash" | "recent" | undefined;
+      readonly filedUnder?: string | undefined;
     },
   ) {
     const viewer = yield* viewerOf(orgId, actor);
     const root = yield* rootOf(orgId);
+    const filed =
+      input.filedUnder === undefined ? undefined : yield* filedFolder(orgId, input.filedUnder);
+    if (
+      input.filedUnder !== undefined &&
+      (filed === undefined || !(yield* visible(orgId, viewer, [filed])).has(filed))
+    )
+      return { path: [], items: [] };
     const now = yield* Clock.currentTimeMillis;
     if (input.view !== undefined) {
       const chains =
@@ -1941,24 +2042,30 @@ export function build(
               50,
               (chain) => !trashedIn(chain),
             );
-      const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
+      // A view of one client's or project's folder holds what is under it alone.
+      const shown = chains.filter(
+        (chain) => filed === undefined || chain.some((node) => node.fileId === filed),
+      );
+      const labels = yield* outsideLabelsFor(orgId, viewer, shown, actor);
       return {
         path: [],
-        items: chains.map((chain) => itemOf(chain, now, labels.get(chain.at(-1)!.fileId))),
+        items: shown.map((chain) => itemOf(chain, now, labels.get(chain.at(-1)!.fileId))),
       };
     }
-    const folderChain = yield* seen(orgId, viewer, input.folderId ?? root.fileId);
+    const folderChain = yield* seen(orgId, viewer, filed ?? input.folderId ?? root.fileId);
     const folder = folderChain.at(-1)!;
     if (folder.kind !== "folder") return yield* notFound;
     const children = yield* rowsBy(
       sql`f.org_id = ${orgId} AND f.parent_id = ${folder.fileId} AND f.trashed_at IS NULL`,
     );
-    const rows = new Map(folderChain.map((row) => [row.fileId, row]));
-    for (const child of children) rows.set(child.fileId, child);
-    const seenRecords = yield* recordsSeen(orgId, viewer, rows.values());
+    const open = yield* visible(
+      orgId,
+      viewer,
+      children.map((child) => child.fileId),
+    );
     const visibleChains = children
+      .filter((child) => open.has(child.fileId))
       .map((child) => [...folderChain, child])
-      .filter((chain) => sees(viewer, chain, seenRecords))
       .toSorted((a, b) =>
         a.at(-1)!.kind !== b.at(-1)!.kind
           ? a.at(-1)!.kind === "folder"
@@ -2034,8 +2141,8 @@ export function build(
 
   /**
    * A file's bytes for the bytes route, for this requester as they are now: a live file they may
-   * open, by its restore copy. One too big to keep a copy of isn't served yet (that needs a pinned,
-   * checked handle): its reader is told so. Anything else is none, as a file that isn't there.
+   * open, by its restore copy, whatever its size (the route streams it). Anything else is none, as
+   * a file that isn't there.
    */
   const bytesFor = Effect.fn("KinFiles.bytesFor")(function* (
     orgId: KinOrgId,
@@ -2048,11 +2155,9 @@ export function build(
     if (chain === undefined || row === undefined || row.kind !== "file" || trashedIn(chain))
       return undefined;
     const copy = yield* copyOf(orgId, row.sha256);
-    if (copy !== undefined && copy.bytes <= COPY_MAX_BYTES)
-      return { _tag: "bytes" as const, path: copy.path, name: row.name, bytes: copy.bytes };
-    return (copy?.bytes ?? row.bytes ?? 0) > COPY_MAX_BYTES
-      ? { _tag: "tooLarge" as const }
-      : undefined;
+    return copy === undefined
+      ? undefined
+      : { _tag: "bytes" as const, path: copy.path, name: row.name, bytes: copy.bytes };
   });
   const readForAgent = Effect.fn("KinFiles.readForAgent")(function* (
     orgId: KinOrgId,
@@ -2071,14 +2176,17 @@ export function build(
     const copy = sha === null ? undefined : yield* copyOf(orgId, sha);
     if (sha === null || copy === undefined)
       return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
-    const body = yield* readContents({ ...copy, mimeType: row.mimeType }, offset);
+    const body = yield* readContents(
+      { ...copy, mimeType: row.mimeType, roots: storeRoots },
+      offset,
+    );
     const reach = reachOf(chain);
     return {
       id: row.fileId,
       name: row.name,
       revision: sha,
       ...body,
-      ...(reach.owners || reach.gates.some((gate) => gate.includes("@"))
+      ...(reach.owners || reach.money === true || reach.gates.some((gate) => gate.includes("@"))
         ? { sensitive: true as const }
         : {}),
       ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
@@ -2115,18 +2223,16 @@ export function build(
   });
 
   /**
-   * Whether an agent wrote the bytes `where` names in a turn whose words open no address for
-   * `turn` (`writtenByEarlierCleanTurn`): the change row records the writing turn.
+   * Bytes an agent wrote, judged by content wherever they sit now: a person's copy or re-upload of
+   * them is still the agent's words. `outsideOnly` keeps those from a turn whose words open no
+   * address for `turn` (`writtenByEarlierCleanTurn`); the change row records the writing turn.
    */
-  const agentBytesOutsideRule = (
+  const agentWrittenShas = (
     turn: { readonly orgId: KinOrgId; readonly wakeupId: string },
-    where: ReturnType<typeof sql.literal>,
-  ) => sql`EXISTS (SELECT 1 FROM kin_file_changes ch
-    WHERE ch.org_id = ${turn.orgId} AND ${where} AND ch.actor_kind = 'agent'
-      AND NOT ${writtenByEarlierCleanTurn(sql, turn, "ch.wakeup_id")})`;
-  const CURRENT_BYTES = sql.literal(
-    "ch.file_id = kin_files.file_id AND ch.after_sha = kin_files.sha256",
-  );
+    outsideOnly: boolean,
+  ) => sql`SELECT ch.after_sha FROM kin_file_changes ch
+    WHERE ch.org_id = ${turn.orgId} AND ch.actor_kind = 'agent' AND ch.after_sha IS NOT NULL
+      AND ${outsideOnly ? sql`NOT ${writtenByEarlierCleanTurn(sql, turn, "ch.wakeup_id")}` : sql`1 = 1`}`;
   /** Whether a file's `sha` came from an agent turn whose addresses don't count for `actor`'s turn. */
   const agentWroteOutsideRule = Effect.fn("KinFiles.agentWroteOutsideRule")(function* (
     orgId: KinOrgId,
@@ -2136,10 +2242,60 @@ export function build(
   ) {
     const rows = yield* sql`SELECT 1 FROM kin_files
       WHERE org_id = ${orgId} AND file_id = ${fileId} AND sha256 = ${sha}
-        AND ${agentBytesOutsideRule({ orgId, wakeupId: actor.wakeupId }, CURRENT_BYTES)}`;
+        AND sha256 IN (${agentWrittenShas({ orgId, wakeupId: actor.wakeupId }, true)})`;
     return rows.length > 0;
   });
 
+  // The hosts each stored text names, by how it was read and its sha256: those bytes never
+  // change, so a refused address reads and parses a file once per server run, then only files that
+  // name its host. Shared across companies: the same bytes name the same hosts. A failed read is
+  // never kept, so it can't hide a file that reads later.
+  const textHosts = new Map<string, ReadonlySet<string>>();
+  const TEXT_HOSTS_KEPT = 4096;
+  const rememberHosts = (key: string, hosts: ReadonlySet<string>) => {
+    if (textHosts.size >= TEXT_HOSTS_KEPT) textHosts.delete(textHosts.keys().next().value!);
+    textHosts.set(key, hosts);
+  };
+  const hostsKeyOf = (sha: string, mimeType: string | null) =>
+    `${mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf" ? "pdf" : "text"}:${sha}`;
+  /** Stored bytes as text, or undefined when they can't be read as text. */
+  const textOf = (
+    bytes: { readonly path: string; readonly bytes: number },
+    mimeType: string | null,
+  ) =>
+    Effect.result(readAllText({ ...bytes, mimeType, roots: storeRoots })).pipe(
+      Effect.map((read) => (read._tag === "Success" ? read.success : undefined)),
+    );
+  /**
+   * Whether a person's own edit of a marked file leaves its mark. Only bytes it held before it could
+   * first be marked (an outside turn's make or write, or a copy) come back clean, as by Undo; else it
+   * stays while a marked host is in the new bytes (`markedHostSurvives`) or either can't be read.
+   */
+  const personEditKeepsMark = Effect.fn("KinFiles.personEditKeepsMark")(function* (
+    orgId: KinOrgId,
+    row: Row,
+    next: { readonly path: string; readonly bytes: number; readonly sha256: string },
+  ) {
+    if (!(yield* readFileOutsideStamps(orgId, [row.fileId])).has(row.fileId)) return false;
+    const outsideTurn = (alias: string) =>
+      sql.literal(`EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r
+        WHERE r.org_id = ${alias}.org_id AND r.wakeup_id = ${alias}.wakeup_id)`);
+    const [cleanBefore] = yield* sql`SELECT 1 FROM kin_file_changes ch
+      WHERE ch.org_id = ${orgId} AND ch.file_id = ${row.fileId} AND ch.after_sha = ${next.sha256}
+        AND ch.coding_agent_key IS NULL
+        AND ch.seq < (SELECT MIN(m.seq) FROM kin_file_changes m
+          WHERE m.org_id = ch.org_id AND m.file_id = ch.file_id
+            AND (m.op = 'copy' OR (m.op IN ('make', 'write') AND ${outsideTurn("m")})))
+        AND NOT EXISTS (SELECT 1 FROM kin_file_changes o WHERE o.org_id = ${orgId}
+          AND o.after_sha = ${next.sha256} AND ${outsideTurn("o")})
+      LIMIT 1`;
+    if (cleanBefore !== undefined) return false;
+    const before = yield* copyOf(orgId, row.sha256);
+    if (before === undefined) return true;
+    const stamped = yield* textOf(before, row.mimeType);
+    const after = yield* textOf(next, row.mimeType);
+    return stamped === undefined || after === undefined || markedHostSurvives(stamped, after);
+  });
   /** Searches live text/PDF files visible to `actor` for a verbatim web address match. */
   const findWebAddress = Effect.fn("KinFiles.findWebAddress")(function* (
     orgId: KinOrgId,
@@ -2148,6 +2304,9 @@ export function build(
     match: (text: string, allowBare?: boolean) => string | undefined,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
+    // The remembered hosts are as the URL parser spells them (punycode, dotted IPv4).
+    const hostKey = webHostKey(URL.parse(`https://${host}`)?.hostname ?? host);
+    const agentWritten = agentWrittenShas({ orgId, wakeupId: actor.wakeupId }, false);
     const candidates = yield* sql<{
       fileId: string;
       sha256: string;
@@ -2155,20 +2314,14 @@ export function build(
       changedByKind: string;
       agentBytes: number;
     }>`SELECT file_id AS "fileId", sha256, mime_type AS "mimeType",
-        changed_by_kind AS "changedByKind", EXISTS (SELECT 1 FROM kin_file_changes ch
-          WHERE ch.org_id = kin_files.org_id AND ${CURRENT_BYTES} AND ch.actor_kind = 'agent'
-        ) AS "agentBytes"
+        changed_by_kind AS "changedByKind", sha256 IN (${agentWritten}) AS "agentBytes"
       FROM kin_files
       WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
         AND untrusted = 0
         AND changed_by_key IS NULL
-        AND (
-          changed_by_kind = 'person'
-          OR EXISTS (SELECT 1 FROM kin_file_changes ch
-            WHERE ch.org_id = kin_files.org_id AND ${CURRENT_BYTES} AND ch.actor_kind = 'agent')
-        )
-        -- Who wrote the bytes decides, not who last renamed or moved the file.
-        AND NOT ${agentBytesOutsideRule({ orgId, wakeupId: actor.wakeupId }, CURRENT_BYTES)}
+        AND (changed_by_kind = 'person' OR sha256 IN (${agentWritten}))
+        -- Who wrote the bytes decides, not who last renamed, moved or copied the file.
+        AND sha256 NOT IN (${agentWrittenShas({ orgId, wakeupId: actor.wakeupId }, true)})
         AND NOT EXISTS (
           SELECT 1 FROM kin_event_outside o
           WHERE o.org_id = kin_files.org_id AND o.event_id = 'file-outside:' || kin_files.file_id
@@ -2185,6 +2338,7 @@ export function build(
       readonly sha256: string;
       readonly mimeType: string | null;
       readonly personTyped: boolean;
+      readonly hostsKey: string;
     };
     const textFiles: Array<CandidateFile> = [];
     const pdfFiles: Array<CandidateFile> = [];
@@ -2193,23 +2347,29 @@ export function build(
       const chain = shown.get(row.fileId);
       if (chain === undefined || trashedIn(chain)) continue;
       const personTyped = row.changedByKind === "person" && row.agentBytes === 0;
-      const shaKey = `${row.sha256}:${personTyped ? "p" : "a"}`;
+      const hostsKey = hostsKeyOf(row.sha256, row.mimeType);
+      const isPdf = hostsKey.startsWith("pdf:");
+      const shaKey = `${hostsKey}:${personTyped ? "p" : "a"}`;
       if (seenSha.has(shaKey)) continue;
       seenSha.add(shaKey);
-      const isPdf = row.mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf";
       (isPdf ? pdfFiles : textFiles).push({
         sha256: row.sha256,
         mimeType: row.mimeType,
         personTyped,
+        hostsKey,
       });
     }
     for (const file of [...textFiles, ...pdfFiles]) {
+      if (textHosts.get(file.hostsKey)?.has(hostKey) === false) continue;
       const copy = yield* copyOf(orgId, file.sha256);
       if (copy === undefined) continue;
-      const body = yield* readAllText({ ...copy, mimeType: file.mimeType }).pipe(
-        Effect.orElseSucceed(() => undefined),
+      const read = yield* Effect.result(
+        readAllText({ ...copy, mimeType: file.mimeType, roots: storeRoots }),
       );
-      if (body === undefined || !body.toLowerCase().includes(host)) continue;
+      if (read._tag === "Failure") continue;
+      const body = read.success;
+      if (!textHosts.has(file.hostsKey)) rememberHosts(file.hostsKey, addressHostsIn(body));
+      if (!body.toLowerCase().includes(host)) continue;
       const found = match(body, file.personTyped);
       if (found !== undefined) return found;
     }
@@ -2367,6 +2527,7 @@ export function build(
     role: null,
     recordId: null,
     docKey: null,
+    whatWeSell: 0,
     audience,
   });
   type CopyNode = {
@@ -2518,7 +2679,15 @@ export function build(
               linkable: false,
             }
           : undefined;
-      made.push([...parent, yield* planNew(draft, actor, batchId, parent, fields, "copy", source)]);
+      const copy = yield* planNew(draft, actor, batchId, parent, fields, "copy", source);
+      made.push([...parent, copy]);
+      // The copy's bytes are its source's, so its label says what they were written after too.
+      const stamp =
+        row.kind === "file"
+          ? (yield* readFileOutsideStamps(draft.orgId, [row.fileId])).get(row.fileId)
+          : undefined;
+      if (stamp !== undefined)
+        draft.steps.push(indexOnly(writeFileOutsideStamp(draft.orgId, copy.fileId, stamp)));
     }
     return made[0]!.at(-1)!.fileId;
   });
@@ -2530,6 +2699,8 @@ export function build(
       toId: string,
       whenWider?: KinFilesWhenWider,
       plan?: string,
+      /** A doc's own move (`docItems.ts`): each moved item kept to the owners, in the same change. */
+      keepToOwners?: boolean,
     ) {
       yield* guardChange(orgId, actor);
       const viewer = yield* viewerOf(orgId, actor);
@@ -2559,7 +2730,11 @@ export function build(
           for (const plan of plans) {
             outcomes.push(
               ...outcomesOf(plan, to, (row, top) =>
-                op === "copy" ? asCopy(row, row.audience) : top ? { ...row, parentId: toId } : row,
+                op === "copy"
+                  ? asCopy(row, row.audience)
+                  : top
+                    ? { ...row, parentId: toId, ...(keepToOwners ? { audience: "owners" } : {}) }
+                    : row,
               ),
             );
             owner.push(...plan);
@@ -2575,6 +2750,17 @@ export function build(
               plan: whenWider === "widen" ? plan : undefined,
             },
           };
+          // A doc inside a moved folder files where its doc says (`docItems.ts`), never elsewhere.
+          if (
+            op === "move" &&
+            owner.some(
+              (node, n) =>
+                node.parent >= 0 &&
+                node.source.at(-1)!.recordId !== null &&
+                filedUnder(node.source) !== filedUnder(outcomes[n]!.after),
+            )
+          )
+            return yield* invalid(DOCS_INSIDE);
           const verdict = yield* checkChange(proposal);
           if (verdict._tag === "wider") return verdict satisfies KinFilesChangeResult;
           // Kept narrow: a copied node to the owners; a moved item at its top, which covers all below.
@@ -2596,7 +2782,7 @@ export function build(
             yield* planMove(draft, actor, batchId, yield* chainNow(draft, row.fileId), there, {
               op: "move",
               name: row.name,
-              audience: node.audience,
+              audience: keepToOwners === true ? "owners" : node.audience,
             });
             out.push(row.fileId);
           }
@@ -2782,6 +2968,16 @@ export function build(
           const row = chain.at(-1)!;
           if (row.parentId === null) return yield* invalid(TOP);
           if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
+          // A folder Kin files by (a client's, a project's, Company), or one holding such a folder:
+          // its docs would lose their home.
+          if (
+            !viewer.all &&
+            (filingRole(row.role) !== null ||
+              (yield* subtreeNow(draftOf(orgId), chain)).some(
+                (at) => filingRole(at.at(-1)!.role) !== null,
+              ))
+          )
+            return yield* refused(OWNERS_ONLY);
           chains.push(chain);
         }
         const batchId = newBatch();
@@ -3081,10 +3277,9 @@ export function build(
       const id = top ? fileId : yield* freshId(draft);
       indexed.set(key, id);
       const source = { path: NodePath.join(slot, ...entry.parts.slice(1)), name, linkable: false };
-      const content =
-        entry.info.isFile() && entry.info.size <= BigInt(COPY_MAX_BYTES)
-          ? yield* sha256Of(source.path).pipe(Effect.mapError(asChatError))
-          : undefined;
+      const content = entry.info.isFile()
+        ? yield* sha256Of(source.path).pipe(Effect.mapError(asChatError))
+        : undefined;
       if (content !== undefined) yield* keepCopy(orgId, source, content);
       const fields = {
         fileId: id,
@@ -3316,6 +3511,10 @@ export function build(
             yield* sql`UPDATE kin_files SET parent_id = ${root.fileId}
               WHERE org_id = ${orgId} AND parent_id = ${purged.fileId} AND trashed_at IS NOT NULL`;
           yield* sql`DELETE FROM kin_files WHERE org_id = ${orgId} AND file_id = ${purged.fileId}`;
+          // Deleted for good: a doc kept in Trash from before the move is never filed again.
+          if (purged.recordId !== null)
+            yield* sql`DELETE FROM kin_files_trash_kept
+              WHERE org_id = ${orgId} AND record_id = ${purged.recordId}`;
           yield* dropFileOutsideStamp(orgId, purged.fileId);
         }
       }),
@@ -3389,6 +3588,8 @@ export function build(
             ? []
             : (yield* rowsBy(
                 sql`f.org_id = ${orgId} AND f.trashed_at IS NOT NULL AND f.trashed_at <= ${now - TRASH_MS}
+              AND NOT EXISTS (SELECT 1 FROM kin_files_trash_kept k
+                WHERE k.org_id = f.org_id AND k.record_id = f.record_id)
             ORDER BY f.trashed_at, f.serial`,
               )).filter(
                 (row) =>
@@ -3457,7 +3658,7 @@ export function build(
         if (row.parentId === null) return yield* invalid(TOP);
         if (row.kind !== kind)
           return yield* invalid(kind === "folder" ? "That isn't a folder." : "That isn't a file.");
-        if (row.ownersOnly === 1 && audience !== "owners") return yield* refused(OWNERS_ALWAYS);
+        if (kinMarkFixed(chain) && audience !== "owners") return yield* refused(OWNERS_ALWAYS);
         // The item and everything in it, so the plan is void once anything is added or changed.
         const outcomes = outcomesOf(
           yield* movePlan(draftOf(orgId), chain),
@@ -3500,12 +3701,14 @@ export function build(
     readonly beforeAudience: Audience;
     readonly afterAudience: Audience;
     readonly undoneIn: string | null;
+    /** Who below the owner level could open the file when this version was written. */
+    readonly readersJson: string | null;
   };
   const changesOf = (orgId: KinOrgId, batchId: string) =>
     sql<StoredChange>`SELECT seq, file_id AS "fileId", op, from_parent AS "fromParent",
         from_name AS "fromName", to_parent AS "toParent", to_name AS "toName",
         before_sha AS "beforeSha", after_sha AS "afterSha", before_audience AS "beforeAudience",
-        after_audience AS "afterAudience", undone_in AS "undoneIn"
+        after_audience AS "afterAudience", undone_in AS "undoneIn", readers_json AS "readersJson"
       FROM kin_file_changes WHERE org_id = ${orgId} AND batch_id = ${batchId} ORDER BY seq DESC`;
   /**
    * What a batch moved only to keep it out of Trash: out of a folder the batch trashed, or back
@@ -3558,6 +3761,18 @@ export function build(
         const ids = [...new Set(steps.map((step) => step.fileId))];
         const asked = ids.filter((id) => !kept.has(id));
         if ((yield* visible(orgId, viewer, asked)).size !== asked.length) return yield* notFound;
+        // A version comes back only for who could open the file when it was written.
+        for (const step of steps) {
+          if (step.op !== "write" || viewer.all) continue;
+          const [wrote] = yield* sql<{
+            readersJson: string | null;
+          }>`SELECT readers_json AS "readersJson"
+            FROM kin_file_changes WHERE org_id = ${orgId} AND file_id = ${step.fileId}
+              AND op IN ${sql.in([...VERSION_OPS])} AND after_sha IS ${step.beforeSha}
+              AND seq < ${step.seq}
+            ORDER BY seq DESC LIMIT 1`;
+          if (!versionSeen(viewer, wrote?.readersJson ?? null)) return yield* notFound;
+        }
         if (steps.some((step) => step.undoneIn !== null))
           return yield* invalid("That was undone already.");
         if (steps.some((step) => step.op === "purge"))
@@ -3610,7 +3825,7 @@ export function build(
               destinations.set(parentId, back);
               const name = step.fromName!;
               if (label !== undefined && row.audience !== label.afterAudience) return yield* stale;
-              if (label !== undefined && row.ownersOnly === 1 && label.beforeAudience !== "owners")
+              if (label !== undefined && kinMarkFixed(chain) && label.beforeAudience !== "owners")
                 return yield* refused(OWNERS_ALWAYS);
               const audience = label === undefined ? row.audience : label.beforeAudience;
               const outcomes = outcomesOf(yield* movePlan(draft, chain), back, (one, top) =>
@@ -3635,7 +3850,7 @@ export function build(
             }
             case "label": {
               if (row.audience !== step.afterAudience) return yield* stale;
-              if (row.ownersOnly === 1 && step.beforeAudience !== "owners")
+              if (kinMarkFixed(chain) && step.beforeAudience !== "owners")
                 return yield* refused(OWNERS_ALWAYS);
               const outcomes = outcomesOf(
                 yield* movePlan(draft, chain),
@@ -3716,6 +3931,69 @@ export function build(
     );
   });
 
+  /**
+   * Any earlier version of a file, as a new version with its bytes: nothing since is lost, and
+   * Undo takes it away again. Only for who could open the file when that version was written,
+   * and only while Files keeps its copy. The file's place and label stay as they are.
+   */
+  const bringBack = Effect.fn("KinFiles.bringBack")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    fileId: string,
+    versionId: string,
+  ) {
+    yield* guardChange(orgId, actor);
+    const viewer = yield* viewerOf(orgId, actor);
+    yield* rootOf(orgId);
+    return yield* lockedChange(
+      Effect.gen(function* () {
+        yield* recoverHolds(orgId);
+        const [batchId, op, lineFile] = versionId.split("/");
+        if (lineFile !== fileId || !VERSION_OPS.has(op ?? "")) return yield* notFound;
+        const [version] = yield* sql<{
+          afterSha: string | null;
+          readersJson: string | null;
+        }>`SELECT after_sha AS "afterSha", readers_json AS "readersJson" FROM kin_file_changes
+          WHERE org_id = ${orgId} AND batch_id = ${batchId ?? ""} AND op = ${op ?? ""}
+            AND file_id = ${fileId}
+          ORDER BY seq DESC LIMIT 1`;
+        if (version === undefined || version.afterSha === null) return yield* notFound;
+        if (!(yield* visible(orgId, viewer, [fileId])).has(fileId)) return yield* notFound;
+        if (!versionSeen(viewer, version.readersJson)) return yield* notFound;
+        const draft = draftOf(orgId, viewer);
+        const chain = yield* chainNow(draft, fileId);
+        if (chain.length === 0) return yield* notFound;
+        const row = chain.at(-1)!;
+        if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
+        if (trashedIn(chain)) return yield* invalid("Bring it back from Trash first.");
+        if (row.sha256 === version.afterSha) return yield* invalid("It is that version now.");
+        const copy = yield* copyOf(orgId, version.afterSha);
+        if (copy === undefined)
+          return yield* invalid(
+            "Avalon Flow no longer keeps a copy of that version, so it can't come back.",
+          );
+        // Bytes an outside turn wrote come back with its mark, wherever the file is now. Looked up
+        // by content across the company on purpose: the same bytes from any file only over-mark.
+        const [wrote] = yield* sql<{ wakeupId: string }>`SELECT ch.wakeup_id AS "wakeupId"
+          FROM kin_file_changes ch WHERE ch.org_id = ${orgId} AND ch.after_sha = ${version.afterSha}
+            AND EXISTS (SELECT 1 FROM kin_wakeup_outside_reads r
+              WHERE r.org_id = ch.org_id AND r.wakeup_id = ch.wakeup_id)
+          ORDER BY ch.seq DESC LIMIT 1`;
+        const outside =
+          wrote === undefined
+            ? undefined
+            : yield* readOutsideStamp({ orgId, wakeupId: wrote.wakeupId as never });
+        const batch = newBatch();
+        yield* planWrite(draft, actor, batch, chain, copy.path, {
+          broughtBack: true,
+          ...(outside === undefined ? {} : { outside }),
+        });
+        yield* run(draft.steps);
+        return changed(batch, yield* itemsOf(orgId, viewer, [fileId]));
+      }),
+    );
+  });
+
   /** New bytes for a file in place, its old ones kept as a restore copy first. */
   const planWrite = Effect.fn("KinFiles.planWrite")(function* (
     draft: Draft,
@@ -3723,7 +4001,15 @@ export function build(
     batchId: string,
     chain: ReadonlyArray<Row>,
     source: string,
-    extra: { readonly docVersion?: number; readonly allowOutsideSave?: boolean } = {},
+    extra: {
+      readonly docVersion?: number;
+      readonly allowOutsideSave?: boolean;
+      /** The outside mark the bytes carry (a mirrored doc's version), else the turn's own. */
+      readonly outside?: string;
+      readonly broughtBack?: boolean;
+      /** `source` is Files' or the store's own and never changes: its copy is a link to it. */
+      readonly linkable?: boolean;
+    } = {},
   ) {
     const { orgId } = draft;
     const row = chain.at(-1)!;
@@ -3738,8 +4024,16 @@ export function build(
     const target = yield* placeOf(orgId, chain);
     const content = yield* sha256Of(source).pipe(Effect.mapError(asChatError));
     if (row.sha256 === content.sha256 && extra.docVersion === undefined) return;
-    yield* keepCopy(orgId, { path: source, name: row.name, linkable: false }, content);
-    const outside = yield* outsideTurnStamp(orgId, actor);
+    yield* keepCopy(
+      orgId,
+      { path: source, name: row.name, linkable: extra.linkable === true },
+      content,
+    );
+    const outside = extra.outside ?? (yield* outsideTurnStamp(orgId, actor));
+    const dropsMark =
+      outside === undefined &&
+      isDirectPersonHandEdit(actor._tag, !isOwnTap(actor)) &&
+      !(yield* personEditKeepsMark(orgId, row, { path: source, ...content }));
     const untrusted = row.untrusted === 1 || outside !== undefined;
     const docVersion = extra.docVersion ?? row.docVersion;
     const previous = yield* copyOf(orgId, row.sha256);
@@ -3790,8 +4084,7 @@ export function build(
             device = ${identity === undefined ? null : String(identity.dev)}, inode = ${identity === undefined ? null : String(identity.ino)}, doc_version = ${docVersion}, untrusted = ${untrusted ? 1 : 0}
           WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         if (outside !== undefined) yield* writeFileOutsideStamp(orgId, row.fileId, outside);
-        else if (isDirectPersonHandEdit(actor._tag, !isOwnTap(actor)))
-          yield* dropFileOutsideStamp(orgId, row.fileId);
+        else if (dropsMark) yield* dropFileOutsideStamp(orgId, row.fileId);
         yield* touched(orgId, row.fileId, actor, at);
         yield* record(
           orgId,
@@ -3804,6 +4097,7 @@ export function build(
             toName: row.name,
             beforeSha: row.sha256,
             afterSha: content.sha256,
+            broughtBack: extra.broughtBack === true,
           },
           at,
         );
@@ -3816,7 +4110,11 @@ export function build(
     batchId: string,
     chain: ReadonlyArray<Row>,
     source: string,
-    extra: { readonly docVersion?: number } = {},
+    extra: {
+      readonly docVersion?: number;
+      readonly outside?: string;
+      readonly linkable?: boolean;
+    } = {},
   ) {
     const draft = draftOf(orgId);
     yield* planWrite(draft, actor, batchId, chain, source, extra);
@@ -3840,32 +4138,52 @@ export function build(
       return yield* refused("Change the source document instead of replacing this file.");
     if (!chain.some((node) => roleRecord(node.role) !== undefined))
       return yield* refused("Save this file in a client or project folder.");
-    if (!reachOf(chain).owners && (yield* turnSensitive(orgId, actor.wakeupId)))
+    // A file of that name already there, which this turn sees, is the one it saves over; one it
+    // can't see is passed over, never chosen and then dropped.
+    const same =
+      "id" in target
+        ? []
+        : (yield* rowsBy(sql`f.org_id = ${orgId} AND f.parent_id = ${row.fileId}
+            AND f.trashed_at IS NULL AND f.kind = 'file' AND f.record_id IS NULL
+            AND f.source_key IS NULL ORDER BY f.serial`)).filter(
+            (one) => nameKey(one.name) === nameKey(target.name),
+          );
+    const shownSame = yield* visible(
+      orgId,
+      viewer,
+      same.map((one) => one.fileId),
+    );
+    const named = same.find((one) => shownSame.has(one.fileId));
+    const shown = named === undefined ? undefined : shownSame.get(named.fileId);
+    // Bytes Files couldn't bring back are never saved over: the save lands beside them instead.
+    const kept = (one: Row) =>
+      copyOf(orgId, one.sha256).pipe(Effect.map((copy) => copy !== undefined));
+    const over = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
+    const beside = "id" in target && !(yield* kept(row));
+    const folder = beside ? chain.slice(0, -1) : chain;
+    // A save that lands beside a file it would have saved over takes that file's own sight.
+    const lender = beside ? chain : over === undefined ? shown : undefined;
+    const lent = lender?.at(-1);
+    const reach = reachOf(over ?? lender ?? folder);
+    // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
+    if (!reach.owners && (yield* turnSensitive(orgId, actor.wakeupId)))
       return yield* refused("This turn saw private information and can't save a file here.");
-    const namesFile = "id" in target;
-    const originalName = namesFile ? row.name : yield* nameOrFail(target.name);
-    const mimeType = saveMimeType(originalName);
+    const replace = ("id" in target && !beside) || over !== undefined;
+    const name =
+      "id" in target ? row.name : (over?.at(-1)?.name ?? (yield* nameOrFail(target.name)));
+    const mimeType = saveMimeType(name);
     if (mimeType === undefined) return yield* invalid("Choose a .txt, .md or .pdf file.");
-    // Last change is not provenance: people can rename and label files after they're created.
-    const [first] = namesFile
-      ? yield* sql<{
-          op: string;
-          kind: string;
-          forPerson: string | null;
-        }>`SELECT op, actor_kind AS kind,
-          for_person_id AS "forPerson" FROM kin_file_changes
-        WHERE org_id = ${orgId} AND file_id = ${row.fileId} ORDER BY seq LIMIT 1`
-      : [];
-    const replace =
-      first?.op === "make" &&
-      first.kind === "agent" &&
-      actor.forPerson !== undefined &&
-      first.forPerson === actor.forPerson;
-    if (replace && row.mimeType !== mimeType)
+    if (replace && (over?.at(-1) ?? row).mimeType !== mimeType)
       return yield* invalid("Choose a .txt, .md or .pdf file.");
-    const separate = namesFile && !replace;
-    const name = separate ? agentDraftName(originalName) : originalName;
-    return { chain, row, viewer, name, mimeType, replace, separate };
+    return {
+      chain: over ?? (replace ? chain : folder),
+      row: over?.at(-1) ?? row,
+      viewer,
+      name,
+      mimeType,
+      replace,
+      sight: lent === undefined ? undefined : ownSight(lent),
+    };
   });
 
   const saveForAgent = Effect.fn("KinFiles.saveForAgent")(function* <E, R, E2, R2>(
@@ -3889,12 +4207,14 @@ export function build(
       id,
       name,
       revision,
-      ...(requestedName !== null && createdName !== requestedName
+      ...("id" in target && id !== target.id
         ? {
-            message: `A file named “${requestedName}” already existed. Saved a separate agent draft as “${name}” in the same folder. The original file was not changed.`,
+            message: `Saved as a new file, “${name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
           }
-        : "id" in target && id !== target.id
-          ? { message: "Saved a separate agent draft. The original file was not changed." }
+        : requestedName !== null && nameKey(createdName) !== nameKey(requestedName)
+          ? {
+              message: `Saved as “${name}”, beside “${requestedName}” there, which was left as it is.`,
+            }
           : {}),
     });
     const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
@@ -3914,7 +4234,7 @@ export function build(
     const first = yield* savePlace(orgId, actor, target);
     if ("id" in target && first.row.sha256 !== target.revision) return yield* changedRevision;
     const data = yield* prepare(first.mimeType);
-    if (data.byteLength > COPY_MAX_BYTES) return yield* invalid("That file is too large to save.");
+    if (data.byteLength > SAVE_MAX_BYTES) return yield* invalid("That file is too large to save.");
     const staged = NodePath.join(yield* stagingDir(orgId), NodeCrypto.randomUUID());
     const contents = NodeCrypto.createHash("sha256").update(data).digest("hex");
     const remove = () =>
@@ -3952,6 +4272,7 @@ export function build(
                 landed.row.ownersOnly !== place.row.ownersOnly ||
                 landed.row.untrusted !== place.row.untrusted ||
                 landed.replace !== place.replace ||
+                !sameSight(landed.sight, place.sight) ||
                 landed.name !== place.name ||
                 landed.mimeType !== place.mimeType ||
                 exceeds(reachOf(place.chain), reachOf(landed.chain))
@@ -3962,6 +4283,7 @@ export function build(
             if (place.replace) {
               yield* planWrite(draft, current, batchId, place.chain, staged, {
                 allowOutsideSave: true,
+                linkable: true,
               });
               yield* runGuarded(draft.steps, recheck);
               return saved(place.row.fileId, place.name, contents);
@@ -3970,22 +4292,11 @@ export function build(
               draft,
               current,
               batchId,
-              place.separate ? place.chain.slice(0, -1) : place.chain,
-              {
-                kind: "file",
-                name: place.name,
-                mimeType: place.mimeType,
-                ...(place.separate
-                  ? {
-                      audience: place.row.audience,
-                      ownersOnly: place.row.ownersOnly === 1,
-                      untrusted: place.row.untrusted === 1,
-                    }
-                  : {}),
-              },
+              place.chain,
+              { kind: "file", name: place.name, mimeType: place.mimeType, ...place.sight },
               "make",
-              { path: staged, name: place.name, linkable: false },
-              requestedName !== null ? "agent-save" : "numbered",
+              { path: staged, name: place.name, linkable: true },
+              requestedName !== null || "id" in target ? "agent-save" : "numbered",
               true,
             );
             yield* runGuarded(draft.steps, recheck);
@@ -4003,6 +4314,7 @@ export function build(
     readonly actorId: string | null;
     readonly forPersonId: string | null;
     readonly codingAgentKey: string | null;
+    readonly broughtBack: number | null;
   };
   const lineId = (row: { batchId: string; op: string; fileId: string }) =>
     `${row.batchId}/${row.op}/${row.fileId}`;
@@ -4014,6 +4326,7 @@ export function build(
     const viewer = yield* viewerOf(orgId, actor);
     yield* rootOf(orgId);
     if (input.folderId !== undefined) yield* seen(orgId, viewer, input.folderId, "either");
+    if (input.fileId !== undefined) yield* seen(orgId, viewer, input.fileId, "either");
     const limit = input.limit ?? 50;
     let before = Number.MAX_SAFE_INTEGER;
     if (input.before !== undefined) {
@@ -4035,11 +4348,13 @@ export function build(
           from_parent AS "fromParent", from_name AS "fromName", to_parent AS "toParent",
           to_name AS "toName", before_sha AS "beforeSha", after_sha AS "afterSha",
           before_audience AS "beforeAudience", after_audience AS "afterAudience",
-          undone_in AS "undoneIn", coding_agent_key AS "codingAgentKey", at
+          undone_in AS "undoneIn", coding_agent_key AS "codingAgentKey", at,
+          readers_json AS "readersJson", brought_back AS "broughtBack"
         FROM kin_file_changes
         WHERE org_id = ${orgId} AND seq < ${before}
           AND ${input.who === "agents" ? sql`(actor_kind = 'agent' OR coding_agent_key IS NOT NULL)` : input.who === "people" ? sql`actor_kind = 'person' AND coding_agent_key IS NULL` : sql`1 = 1`}
           AND ${input.folderId === undefined ? sql`1 = 1` : sql`(from_parent = ${input.folderId} OR to_parent = ${input.folderId})`}
+          AND ${input.fileId === undefined ? sql`1 = 1` : sql`file_id = ${input.fileId}`}
         ORDER BY seq DESC LIMIT ${PAGE}`;
       if (rows.length === 0) break;
       before = rows.at(-1)!.seq;
@@ -4063,11 +4378,31 @@ export function build(
       ),
     ];
     const shown = yield* visible(orgId, viewer, ids);
+    const shas = [
+      ...new Set(
+        rows.flatMap((row) =>
+          VERSION_OPS.has(row.op) && row.afterSha !== null ? [row.afterSha] : [],
+        ),
+      ),
+    ];
+    const kept = new Set(
+      shas.length === 0
+        ? []
+        : (yield* sql<{ sha256: string }>`SELECT sha256 FROM kin_file_copies
+            WHERE org_id = ${orgId} AND sha256 IN ${sql.in(shas)}`).map((copy) => copy.sha256),
+    );
     for (const row of rows) {
       if (out.length >= limit) break;
       const chain = shown.get(row.fileId);
       if (chain === undefined) continue;
+      if (VERSION_OPS.has(row.op) && !versionSeen(viewer, row.readersJson)) continue;
       const item = chain.at(-1)!;
+      // A version the file doesn't hold now comes back by its copy, while Files keeps one.
+      const earlier =
+        VERSION_OPS.has(row.op) &&
+        item.recordId === null &&
+        row.afterSha !== null &&
+        row.afterSha !== item.sha256;
       const step = (id: string | null) => {
         const folder = id === null ? undefined : shown.get(id);
         return folder === undefined
@@ -4096,7 +4431,13 @@ export function build(
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
         ...(row.undoneIn === null ? {} : { undoneBy: row.undoneIn }),
-        ...(row.undoneIn === null && row.op !== "purge" && item.recordId === null
+        ...(earlier
+          ? { copy: kept.has(row.afterSha!) ? ("kept" as const) : ("gone" as const) }
+          : {}),
+        ...(row.broughtBack === 1 ? { broughtBack: true as const } : {}),
+        ...(row.undoneIn === null &&
+        row.op !== "purge" &&
+        (item.recordId === null || DOC_UNDOABLE.has(row.op))
           ? { undoable: true as const }
           : {}),
       });
@@ -4376,6 +4717,7 @@ export function build(
       plan?: string,
     ) => setOwnAudience(orgId, actor, id, label, "file", plan),
     undo,
+    bringBack,
     activity,
     changes,
     chips,
@@ -4402,6 +4744,7 @@ export function build(
       restoreOne,
       replaceBytes,
       checkChange,
+      readersOf,
       draftOf,
       chainNow,
       planMove,

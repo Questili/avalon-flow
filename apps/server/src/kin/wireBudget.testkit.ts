@@ -4,8 +4,6 @@ import "./chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   KinChatError,
-  KinDocsEvent,
-  KinDocsRpcs,
   KinFinanceRpcs,
   KinMoneyEvent,
   KinOrgId,
@@ -36,7 +34,6 @@ import * as Docs from "./work/docs.ts";
 import * as KinImport from "./work/KinImport.ts";
 import * as KinRecords from "./work/KinRecords.ts";
 import * as Clients from "./work/ownerClients.ts";
-import * as OwnerDocs from "./work/ownerDocs.ts";
 import * as Money from "./work/ownerMoney.ts";
 import * as Work from "./work/ownerWork.ts";
 
@@ -226,10 +223,8 @@ export const SCHEMAS = {
   subscribe: KinWorkEvent,
   money: successOf(KinFinanceRpcs, "kin.work.money"),
   lists: successOf(KinFinanceRpcs, "kin.work.lists"),
-  docs: successOf(KinDocsRpcs, "kin.docs.list"),
   pulse: successOf(KinPulseRpcs, "kin.pulse.read"),
   pulseEvent: KinPulseEvent,
-  docsEvent: KinDocsEvent,
   moneyEvent: KinMoneyEvent,
   refreshes: KinRefreshes,
 };
@@ -253,7 +248,6 @@ interface Read {
 }
 
 const endOfToday = new Date(NOW + 86_400_000).toISOString();
-const weekAgo = new Date(NOW - 7 * 86_400_000).toISOString();
 
 /** Each hot read as today's web and phone ask it; `Legacy` ones as an older phone app still does. */
 export const READS: ReadonlyArray<Read> = [
@@ -311,33 +305,6 @@ export const READS: ReadonlyArray<Read> = [
     schema: SCHEMAS.lists,
     rows: "lists",
     run: (people) => Money.lists(people, { orgId }),
-  },
-  {
-    name: "docsPage",
-    paged: true,
-    schema: SCHEMAS.docs,
-    rows: "docs",
-    run: (people) => OwnerDocs.list(people, { orgId, acceptSlimLatest: true }),
-  },
-  {
-    name: "docsPageLegacy",
-    paged: true,
-    schema: SCHEMAS.docs,
-    rows: "docs",
-    run: (people) => OwnerDocs.list(people, { orgId }),
-  },
-  {
-    name: "docsTotal",
-    paged: false,
-    schema: SCHEMAS.docs,
-    run: (people) => OwnerDocs.list(people, { orgId, limit: 1, acceptSlimLatest: true }),
-  },
-  {
-    name: "docsChangedThisWeek",
-    paged: false,
-    schema: SCHEMAS.docs,
-    run: (people) =>
-      OwnerDocs.list(people, { orgId, limit: 1, changedSince: weekAgo, acceptSlimLatest: true }),
   },
   {
     name: "needsYou",

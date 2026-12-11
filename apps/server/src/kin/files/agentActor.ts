@@ -8,8 +8,6 @@ import type { FilesActor } from "./visibility.ts";
 
 export const filesForTurn = Effect.fn("KinFiles.forTurn")(function* (lead: Lead) {
   const files = yield* KinFiles;
-  if (!files.on)
-    return yield* new KinChatError({ reason: "unavailable", message: "Files isn't on." });
   const audience = yield* effectiveAudience(lead);
   const behind = yield* peopleBehind(lead);
   const people = [...new Set([...(behind?.readers ?? []), ...(behind?.askers ?? [])])];

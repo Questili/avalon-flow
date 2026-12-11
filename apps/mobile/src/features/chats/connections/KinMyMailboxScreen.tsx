@@ -186,7 +186,8 @@ function MyMailbox(props: {
                     ? { footer: `${line.text} ${kinOwnMailboxReads(viewer, all.length)}` }
                     : {})}
                 >
-                  {mailbox.state === "needs_sign_in" && mailbox.preset !== null ? (
+                  {(mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true) &&
+                  mailbox.preset !== null ? (
                     <ListActionRow
                       tone="accent"
                       label={COPY.signInAgain}

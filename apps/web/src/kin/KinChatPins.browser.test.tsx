@@ -435,12 +435,14 @@ describe("pinned live cards on web", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
 
     host.pinRefusal = {
-      reason: "invalid_state",
-      message: "This chat has three pins. Unpin one first.",
+      reason: "not_allowed",
+      message: "Not everyone in this chat can see this, so it can't be pinned here.",
     };
     await userEvent.click(companyButton);
     await expect
-      .element(page.getByText("This chat has three pins. Unpin one first."))
+      .element(
+        page.getByText("Not everyone in this chat can see this, so it can't be pinned here."),
+      )
       .toBeVisible();
 
     host.pinRefusal = null;

@@ -200,6 +200,8 @@ export const KinPersonMailbox = Schema.Struct({
   connectionId: KinConnectionId,
   account: Schema.NullOr(Schema.String),
   state: KinConnectionState,
+  /** Signed in without what sending needs: it shows "Sign in again", as a lapsed sign-in does. */
+  needsSignInToSend: Schema.optional(Schema.Boolean),
 });
 export type KinPersonMailbox = typeof KinPersonMailbox.Type;
 
@@ -244,6 +246,8 @@ export const KinOwnMailbox = Schema.Struct({
   preset: Schema.NullOr(KinConnectionPreset),
   account: Schema.NullOr(Schema.String),
   state: KinConnectionState,
+  /** Signed in without what sending needs: it shows "Sign in again", as a lapsed sign-in does. */
+  needsSignInToSend: Schema.optional(Schema.Boolean),
 });
 export type KinOwnMailbox = typeof KinOwnMailbox.Type;
 
@@ -294,14 +298,14 @@ export type KinConnectionDetail = typeof KinConnectionDetail.Type;
 
 /** A key or token, redacted from the moment it is decoded; never sent back. */
 export const KinConnectionKey = Schema.RedactedFromValue(
-  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  Schema.String.check(Schema.isMinLength(1)),
 );
 const HeaderName = Schema.String.check(Schema.isPattern(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/));
 
 export const KinConnectionAddInput = Schema.Struct({
   orgId: KinOrgId,
   service: Schema.Union([KinConnectionPreset, Schema.Literal("custom")]),
-  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  label: Schema.optional(TrimmedNonEmptyString),
   /** Custom only: the server's https URL. */
   url: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
   /** Custom only: `none`, or `key` sent in `header` (default `Authorization: Bearer`). */
@@ -368,7 +372,7 @@ export type KinConnectionAcceptInput = typeof KinConnectionAcceptInput.Type;
 export const KinConnectionUpdateInput = Schema.Struct({
   orgId: KinOrgId,
   connectionId: KinConnectionId,
-  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  label: Schema.optional(TrimmedNonEmptyString),
   note: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(200)))),
   paused: Schema.optional(Schema.Boolean),
 });
@@ -426,7 +430,7 @@ export const KinConnectionSignInStartInput = Schema.Struct({
   orgId: KinOrgId,
   service: Schema.optional(KinConnectionPreset),
   connectionId: Schema.optional(KinConnectionId),
-  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  label: Schema.optional(TrimmedNonEmptyString),
   org: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isPattern(/^[\w.-]{1,100}(\/[\w.-]{1,100})?$/)),
   ),
@@ -583,10 +587,10 @@ export const KinConnectionSendEditedInput = Schema.Struct({
   revision: NonNegativeInt,
   /** One per press: a retry of the same press answers as the first did. */
   clientActionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-  to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-  cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-  subject: Schema.String.check(Schema.isMaxLength(400)),
-  body: Schema.String.check(Schema.isMaxLength(24_000)),
+  to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+  cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+  subject: Schema.String,
+  body: Schema.String,
   /** The try the person checked the sent mail for: the card's or the refusal's `mayHaveGone`. */
   checkedSent: Schema.optional(KinSendTry),
 });
@@ -608,10 +612,10 @@ export const KinConnectionSaveEditedInput = Schema.Struct({
   revision: NonNegativeInt,
   edit: Schema.NullOr(
     Schema.Struct({
-      to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-      cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-      subject: Schema.String.check(Schema.isMaxLength(400)),
-      body: Schema.String.check(Schema.isMaxLength(24_000)),
+      to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+      cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+      subject: Schema.String,
+      body: Schema.String,
     }),
   ),
 });

@@ -340,6 +340,10 @@ const samples = {
   KinReaction: [reaction, { ...reaction, emoji: "❤️", removedAt: at }],
   KinChoiceOption: [...choiceOptions, { optionId: "later", label: "Later" }],
   KinSendTry: [{ tryId: "ask-1", at }],
+  KinSendAnswer: [
+    { status: "elsewhere", personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+    { status: "archived", personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+  ],
   KinSendCard: [
     sendCard,
     { ...sendCard, outcome: { state: "failed", reason: "Google refused.", at } },
@@ -700,7 +704,18 @@ const samples = {
       reason: "conflict",
       message: "Tick first",
       mayHaveGone: { tryId: "ask-1", at },
+    })
+    .concat({
+      _tag: "KinChatError",
+      reason: "unavailable",
+      message: "Paused, but some work could not be stopped",
+      stillRunning: { agents: ["agent-1", "agent-2"], other: true },
     }),
+  KinStillRunning: [
+    { agents: [], other: true },
+    { agents: ["agent-1", "agent-2"], other: false },
+    { agents: ["agent-1"], other: false, hiddenAgents: 2 },
+  ],
   KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   KinChatTaskRef: [
     {
@@ -785,8 +800,17 @@ describe("Kin chat contracts", () => {
     expect(decodeSend(payload)).toEqual(send);
   });
 
-  it.each(["", "  \n ", "x".repeat(16_001), "a\u0000b"])("rejects send body %j", (body) => {
+  it.each(["", "  \n ", "a\u0000b"])("rejects send body %j", (body) => {
     expect(() => decodeSend({ ...send, body })).toThrow();
+  });
+
+  it("rejects a body past the wire's bound", () => {
+    expect(() => decodeSend({ ...send, body: "x".repeat(1_000_001) })).toThrow();
+  });
+
+  it("sends a person's long message whole, past the 16,000 characters once refused", () => {
+    const body = "Invented notes from the site visit. ".repeat(1500);
+    expect(decodeSend({ ...send, body }).body).toBe(body);
   });
 
   it.each([
@@ -828,11 +852,6 @@ describe("Kin chat contracts", () => {
   it.each([
     { schema: Kin.KinMessagesReactInput, value: { messageId: "m", emoji: "🦄", on: true } },
     { schema: Kin.KinChoiceCardState, value: { ...choice, options: choiceOptions.slice(0, 1) } },
-    {
-      schema: Kin.KinChoiceCardState,
-      value: { ...choice, options: Array.from({ length: 5 }, () => choiceOptions).flat() },
-    },
-    { schema: Kin.KinChoiceCardState, value: { ...choice, question: "x".repeat(241) } },
     { schema: Kin.KinPresence, value: { ...presence, label: "x".repeat(61) } },
   ])("rejects out-of-range values %#", ({ schema, value }) => {
     const codec: Schema.Codec<unknown> = schema;
@@ -1014,4 +1033,33 @@ it("requires the inbox checkpoint fields on the wire", () => {
   expect(isInboxInput({ resumeFrom: null })).toBe(true);
   expect(isInboxEvent({ _tag: "snapshot", chats: [], waiting: [] })).toBe(false);
   expect(isInboxEvent({ _tag: "snapshot", chats: [], waiting: [], cursor: null })).toBe(true);
+});
+
+const decodeSendCard = Schema.decodeUnknownSync(Kin.KinSendCard);
+// A phone build from before this decodes the card with its old bounds.
+const isWithinOldBounds = Schema.is(
+  Schema.Struct({
+    to: Schema.Array(Schema.String).check(Schema.isMaxLength(50)),
+    body: Schema.String.check(Schema.isMaxLength(24_000)),
+  }),
+);
+
+it("carries a send card as wide and as long as its provider takes", () => {
+  const decode = decodeSendCard;
+  const wide = {
+    ...sendCard,
+    to: Array.from({ length: 60 }, (_, index) => `buyer${index}@lumen.example`),
+    cc: Array.from({ length: 60 }, (_, index) => `buyer${index}@juniper.example`),
+    subject: "Quarterly figures ".repeat(40),
+    body: "The figures are below.\n".repeat(2_000),
+    attachments: Array.from({ length: 12 }, (_, index) => ({
+      name: `INV-${index}.pdf`,
+      label: null,
+      bytes: 1200,
+    })),
+  };
+  expect(decode(wide)).toEqual(wide);
+  // It fails there, so that phone doesn't draw this one card; the chat and other cards show.
+  expect(isWithinOldBounds(wide)).toBe(false);
+  expect(isWithinOldBounds(sendCard)).toBe(true);
 });

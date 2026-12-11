@@ -15,3 +15,5 @@
 - `apps/server/src/kin/social/rows.ts`: `duePosts`, `digestOf`, `idempotencyKey`, `LATE_MS`, `UNDO_CLOSES_MS`
 
 **Re-confirmed 2026-12-10** on `fix/outside-errors-reach-agents` (`node scripts/kin-model.ts social` passed across 137,620 states, every rule holds; no spec change). Only the reason a post confirmed for a time long past gives changes: it says whether a try was made, no longer whether Avalon Flow was off; it still is never sent late on its own.
+
+**Clear every chat** (2026-12-10, `ops/clear-all-chats`, re-confirmed: every rule holds, 137,620 states, 50,995 ms; 11/11 broken variants caught in 15,574 ms). `cards.showFile` accepts a post's file kept after its chat was cleared and copies it onto the card as before; Confirm, scheduling and Undo are untouched.

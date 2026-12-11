@@ -16,7 +16,6 @@ import {
   WsRpcGroup,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -107,26 +106,21 @@ const MEMBER = [
   "kin.connections.mineSetKey",
   "kin.connections.mineSignInFinish",
   "kin.connections.mineSignInStart",
-  // A delete or its undo: `Docs.deleteByHand` allows exactly whom a hand edit allows, and
-  // never an agent's character or What we sell; the docs test pins who is refused.
-  "kin.docs.delete",
   "kin.docs.diff",
   // A hand edit: `Docs.editSectionByHand` refuses all but the owner level and the doc's project
   // lead, and keeps playbooks and What we sell to the owner level.
   "kin.docs.editSection",
-  "kin.docs.file",
   "kin.docs.get",
   "kin.docs.history",
-  "kin.docs.list",
   // `setReaders` checks the draft's writer and the owner level against stored rows.
   "kin.docs.readers",
   "kin.docs.restore",
   // A teammate's own draft card: `sendUp` checks the card, the chat and the doc from stored rows.
   "kin.docs.sendUp",
-  "kin.docs.subscribe",
   // Files: the gate lets a person through, and `KinFiles` decides every item from stored rows:
   // what their folders' audiences don't give them reads as not found (`files/KinFiles.test.ts`).
   "kin.files.activity",
+  "kin.files.bringBack",
   "kin.files.chips",
   "kin.files.copy",
   "kin.files.get",
@@ -142,6 +136,12 @@ const MEMBER = [
   "kin.files.undo",
   "kin.files.upload",
   "kin.goals.list",
+  "kin.groups.addMember",
+  "kin.groups.create",
+  "kin.groups.delete",
+  "kin.groups.removeMember",
+  "kin.groups.rename",
+  "kin.groups.setLead",
   "kin.lead.interrupt",
   "kin.leads.list",
   "kin.media.issueUrl",
@@ -194,6 +194,8 @@ const MEMBER = [
   "kin.tasksKeys.list",
   "kin.tasksKeys.revoke",
   "kin.triggers.getTimeZone",
+  // A tap on a page the member sees; the server checks they may see it.
+  "kin.visuals.outside.load",
   // What Kin keeps watch on: the service shows and acts on only the watches this person may see.
   "kin.watches.again",
   "kin.watches.followUps",
@@ -216,6 +218,7 @@ const MEMBER = [
   "kin.work.createParty",
   // Both writes of `ownerClients.createParty` and `deals.createIn`, each deciding as alone.
   "kin.work.createPartyWithDeal",
+  "kin.work.createProject",
   "kin.work.dates",
   "kin.work.deal",
   "kin.work.dealStages",
@@ -457,7 +460,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
             );
         }
         const filesMethods = methods.filter((method) => method.startsWith("kin.files."));
-        assert.lengthOf(filesMethods, 19);
+        assert.lengthOf(filesMethods, 20);
         for (const method of filesMethods) {
           assert.strictEqual(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, method), AuthKinChatScope);
           assert.strictEqual(
@@ -618,9 +621,7 @@ it.effect("a coding agent key reaches no RPC: every method T3 and Kin serve refu
   }),
 );
 
-const socketGroupWithFiles = servedWsRpcGroup.pipe(
-  Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_FILES_ENABLED: true }))),
-);
+const socketGroupWithFiles = servedWsRpcGroup;
 
 it.effect("the served socket preserves scope middleware and defers only Kin payload decoding", () =>
   Effect.gen(function* () {

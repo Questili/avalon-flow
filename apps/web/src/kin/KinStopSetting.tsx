@@ -1,4 +1,11 @@
-import { KIN_STOP, KIN_STOP_REASON_MAX } from "@t3tools/client-runtime/kin/kinStop";
+import {
+  KIN_STOP,
+  KIN_STOP_REASON_MAX,
+  KIN_STOP_RETRY,
+  kinStillRunningLine,
+} from "@t3tools/client-runtime/kin/kinStop";
+import { useLocale, useMessages } from "gt-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
@@ -33,7 +40,9 @@ export function KinStopSetting() {
 
 function StopSection(props: KinWorkTarget) {
   const searchableSetting = useSearchableSetting();
-  const { row, canAct, refresh, stop, resume } = useKinStop(props);
+  const { row, canAct, refresh, stop, retry, resume } = useKinStop(props);
+  const locale = useLocale();
+  const messages = useMessages();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const reasonId = useId();
@@ -41,6 +50,9 @@ function StopSection(props: KinWorkTarget) {
   if (!canAct) return null;
   const ready = row._tag === "running" || row._tag === "stopped" ? row : null;
   const action = ready?.action ?? null;
+  // A pause that left work running must not read as all stopped.
+  const left = row._tag === "stopped" ? row.stillRunning : null;
+  const again = row._tag === "stopped" ? row.retry : null;
   return (
     <KinSettingsSection
       title={KIN_STOP.title}
@@ -57,8 +69,22 @@ function StopSection(props: KinWorkTarget) {
         )
       ) : (
         <KinSettingsRow
-          title={row.lines[0]}
+          title={
+            left === null ? (
+              row.lines[0]
+            ) : (
+              <span role="status">{kinStillRunningLine(left, locale, messages)}</span>
+            )
+          }
+          {...(left === null
+            ? {}
+            : {
+                leading: (
+                  <TriangleAlertIcon aria-hidden className="size-4 text-warning-foreground" />
+                ),
+              })}
           wrap
+          {...(again === null ? {} : { stack: "wide" as const })}
           detail={
             row.lines.length < 2 && row.reason === null ? undefined : (
               <>
@@ -71,18 +97,30 @@ function StopSection(props: KinWorkTarget) {
           }
           control={
             action === null ? null : (
-              <Button
-                size="sm"
-                variant={action.kind === "stop" ? "destructive-outline" : "outline"}
-                disabled={action.busy}
-                onClick={() => {
-                  if (action.kind === "resume") return void resume();
-                  setReason("");
-                  setAsking(true);
-                }}
-              >
-                {action.label}
-              </Button>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                {again === null ? null : (
+                  <Button
+                    size="sm"
+                    variant="destructive-outline"
+                    disabled={again.busy}
+                    onClick={() => void retry()}
+                  >
+                    {messages(again.trying ? KIN_STOP_RETRY.busy : KIN_STOP_RETRY.label)}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant={action.kind === "stop" ? "destructive-outline" : "outline"}
+                  disabled={action.busy}
+                  onClick={() => {
+                    if (action.kind === "resume") return void resume();
+                    setReason("");
+                    setAsking(true);
+                  }}
+                >
+                  {action.label}
+                </Button>
+              </div>
             )
           }
         />

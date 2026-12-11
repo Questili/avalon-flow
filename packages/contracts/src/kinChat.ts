@@ -108,7 +108,8 @@ export const KinMessageFileChip = Schema.Union([
   Schema.TaggedStruct("trashed", {
     id: KinFileId,
     name: KinTrimmedText,
-    daysLeft: NonNegativeInt,
+    /** Absent while it is kept until a person deletes it (`KinFileItem.trashed`). */
+    daysLeft: Schema.optional(NonNegativeInt),
     restorable: Schema.Boolean,
   }),
   Schema.TaggedStruct("gone", { id: KinFileId }),
@@ -508,6 +509,12 @@ export const KinMessage = Schema.Struct({
   turnChanges: Schema.optional(KinTurnChanges),
   // Absent on every message its agent didn't take back.
   withdrawn: Schema.optional(KinMessageWithdrawn),
+  /**
+   * What the agent's turn had read from outside (a mail, a web page) when it put new words in this
+   * message's place (`message_replace`), as the chat's people may see it, like `relay.afterReading`.
+   * Absent otherwise, and from older hosts.
+   */
+  afterReading: Schema.optional(Schema.String),
   /** A question this message asked that nobody answered by its day; nothing more was done about it. Absent from older hosts. */
   lapsedQuestion: Schema.optional(Schema.Struct({ question: Schema.String, at: IsoDateTime })),
   /** Kin's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
@@ -618,8 +625,34 @@ export const KinSendTry = Schema.Struct({
   tryId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   at: IsoDateTime,
   seenInSentAt: Schema.optional(IsoDateTime),
+  /** That try's own subject and who it went to: it may differ from this card's. */
+  subject: Schema.optionalKey(KinText),
+  to: Schema.optionalKey(Schema.Array(KinText)),
+  /** That try went through a draft that may still be in the mailbox's Drafts if it didn't go. */
+  draftLeft: Schema.optionalKey(Schema.Literal(true)),
 });
 export type KinSendTry = typeof KinSendTry.Type;
+/**
+ * Where a confirmed held call's answer went when not to the card's own chat (`elsewhere`: the
+ * confirmer's own chat with the agent), or why its confirmer didn't get it. Clients word it.
+ */
+export const KinSendAnswer = Schema.Struct({
+  status: Schema.Literals([
+    "elsewhere",
+    "demoted",
+    "retired",
+    "archived",
+    "person_left",
+    "agent_left",
+    "other_reader",
+    "not_delivered",
+  ]),
+  personId: KinPersonId,
+  name: KinTrimmedText.check(Schema.isMaxLength(200)),
+  agentId: KinAgentId,
+  agent: KinTrimmedText.check(Schema.isMaxLength(200)),
+});
+export type KinSendAnswer = typeof KinSendAnswer.Type;
 export const KinSendCard = Schema.Struct({
   service: KinTrimmedText.check(Schema.isMaxLength(80)),
   action: Schema.Literals(["email", "reply", "event", "call"]),
@@ -653,12 +686,13 @@ export const KinSendCard = Schema.Struct({
   ),
   /** The earlier message quoted under the body, as Gmail quotes it; sent after the body. */
   quoted: Schema.optionalKey(Schema.NullOr(KinText.check(Schema.isMaxLength(6_000)))),
-  to: Schema.Array(KinText.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-  cc: Schema.Array(KinText.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
+  // No count or length here: a mail is as long and as widely sent as its provider takes.
+  to: Schema.Array(KinText.check(Schema.isMaxLength(320))),
+  cc: Schema.Array(KinText.check(Schema.isMaxLength(320))),
   /** The subject, or an event's title, or the tool for a plain call. */
-  subject: KinText.check(Schema.isMaxLength(400)),
+  subject: KinText,
   /** The whole body, an event's time and notes, or a call's arguments. */
-  body: KinText.check(Schema.isMaxLength(24_000)),
+  body: KinText,
   attachments: Schema.Array(
     Schema.Struct({
       name: KinTrimmedText.check(Schema.isMaxLength(200)),
@@ -668,12 +702,14 @@ export const KinSendCard = Schema.Struct({
       /** An invoice's, drawn while the company had no bank account or UPI id to be paid to. */
       bankMissing: Schema.optionalKey(Schema.Literal(true)),
     }),
-  ).check(Schema.isMaxLength(10)),
+  ),
   outcome: Schema.NullOr(
     Schema.Struct({
       state: Schema.Literals(["sending", "sent", "failed"]),
       reason: Schema.NullOr(KinText.check(Schema.isMaxLength(500))),
       at: IsoDateTime,
+      /** On a held call that answered: where its answer went, or why its confirmer got none. */
+      answer: Schema.optionalKey(KinSendAnswer),
     }),
   ),
   /**
@@ -705,7 +741,7 @@ export const KinSendCard = Schema.Struct({
 });
 export type KinSendCard = typeof KinSendCard.Type;
 export const KinChoiceCardState = Schema.Struct({
-  question: KinTrimmedText.check(Schema.isMaxLength(240)),
+  question: KinTrimmedText,
   detail: Schema.NullOr(KinText),
   /** Decode separately with decodeKinAskBlocks; keep question, detail and options for older clients. */
   blocks: Schema.optionalKey(Schema.Unknown),
@@ -739,9 +775,9 @@ export const KinChoiceCardState = Schema.Struct({
   draftDoc: Schema.optionalKey(
     Schema.Struct({ recordId: KinTrimmedText, key: KinRefKey, version: PositiveInt }),
   ),
-  // An agent's kin_ask offers at most four; Kin's own cards, such as a statement's currency, up to eight.
+  // As many options as the asker gives: an agent's kin_ask or one of Kin's own cards, such as a statement's currency.
   /** For one-button asks, include that button plus the ask's other option or "Reply in words". */
-  options: Schema.Array(KinChoiceOption).check(Schema.isMinLength(2), Schema.isMaxLength(8)),
+  options: Schema.Array(KinChoiceOption).check(Schema.isMinLength(2)),
   /** A picture of what is asked about, such as a new logo: a file in this card's chat. */
   image: Schema.optionalKey(
     Schema.Struct({
@@ -771,7 +807,7 @@ export const KinChoiceCardState = Schema.Struct({
    */
   toldTo: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(200))),
   /** What the person wrote: their words (on the card or in chat), else the values they filled in. */
-  answerWords: Schema.optionalKey(KinText.check(Schema.isMaxLength(2000))),
+  answerWords: Schema.optionalKey(KinText),
   /** Who settled the card, by name at the time; set by the host beside `answer`. */
   decidedBy: Schema.optionalKey(
     Schema.Struct({
@@ -985,7 +1021,7 @@ export const KinWaitingAsk = Schema.Struct({
       optionId: KinTrimmedText.check(Schema.isMaxLength(40)),
       label: KinTrimmedText.check(Schema.isMaxLength(80)),
     }),
-  ).check(Schema.isMaxLength(8)),
+  ),
 });
 export type KinWaitingAsk = typeof KinWaitingAsk.Type;
 export const KinWaitingItem = Schema.Struct({
@@ -1267,14 +1303,13 @@ export type KinChatsCreateDirectInput = typeof KinChatsCreateDirectInput.Type;
 export const KinChatsWithPersonInput = Schema.Struct({ orgId: KinOrgId, personId: KinPersonId });
 export type KinChatsWithPersonInput = typeof KinChatsWithPersonInput.Type;
 export const KIN_GROUP_TITLE_MAX_LENGTH = 60;
-export const KIN_GROUP_MAX_MEMBERS = 50;
 export const KinGroupTitle = KinTrimmedText.check(Schema.isMaxLength(KIN_GROUP_TITLE_MAX_LENGTH));
 /** A new group: its name and who is in it besides the owner. The first lead listed leads it. */
 export const KinChatsCreateGroupInput = Schema.Struct({
   orgId: KinOrgId,
   title: KinGroupTitle,
-  agentIds: Schema.Array(KinAgentId).check(Schema.isMaxLength(KIN_GROUP_MAX_MEMBERS)),
-  personIds: Schema.Array(KinPersonId).check(Schema.isMaxLength(KIN_GROUP_MAX_MEMBERS)),
+  agentIds: Schema.Array(KinAgentId),
+  personIds: Schema.Array(KinPersonId),
   /** Optional default answerer; pass `null` for a group where no agent answers unless named. */
   leadAgentId: Schema.optional(Schema.NullOr(KinAgentId)),
 });
@@ -1287,6 +1322,12 @@ export const KinChatMembersResult = Schema.Struct({
   members: Schema.Array(Schema.Struct({ ...KinChatMember.fields, displayName: KinTrimmedText })),
   /** The host would let the caller rename, change and delete this group. Absent from older hosts. */
   canManage: Schema.optional(Schema.Boolean),
+  /** The host would let the caller clear its history. Absent from older hosts. */
+  canClear: Schema.optional(Schema.Boolean),
+  /** The host would let the caller delete it. Absent from older hosts. */
+  canDelete: Schema.optional(Schema.Boolean),
+  /** Members the caller may not take out: owner-level people, for a teammate. Absent from older hosts. */
+  keptIn: Schema.optional(Schema.Array(KinMemberId)),
   /** The host would let the caller stop agents working here. Absent from older hosts. */
   canStopAgents: Schema.optional(Schema.Boolean),
 });
@@ -1389,7 +1430,8 @@ export const KinChatHistoryResult = Schema.Struct({
   reactions: Schema.optional(Schema.Array(KinReaction)),
 });
 export type KinChatHistoryResult = typeof KinChatHistoryResult.Type;
-export const KIN_MESSAGE_BODY_MAX_LENGTH = 16_000;
+/** The wire's bound on one message's words, sized for the WebSocket; no typed message meets it. */
+export const KIN_MESSAGE_BODY_MAX_LENGTH = 1_000_000;
 /** What an agent may post: text, always. Only a person's message can be files alone. */
 export const KinAgentMessageBody = KinText.check(isNonBlankBody);
 export const KinMessagesSendInput = Schema.Struct({
@@ -1505,6 +1547,19 @@ export const KinChatStopAllResult = Schema.Struct({
 });
 export type KinChatStopAllResult = typeof KinChatStopAllResult.Type;
 
+/**
+ * During a company pause, the work still running: the agents with a run that hasn't ended yet, even
+ * one already asked to stop, and whether work with no agent (memory tidy-up, scheduled routines)
+ * still runs too. `hiddenAgents` counts running agents left out of `agents` because the reader may
+ * not see them.
+ */
+export const KinStillRunning = Schema.Struct({
+  agents: Schema.Array(KinAgentId),
+  other: Schema.Boolean,
+  hiddenAgents: Schema.optionalKey(NonNegativeInt),
+});
+export type KinStillRunning = typeof KinStillRunning.Type;
+
 export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatError", {
   reason: Schema.Literals([
     "not_found",
@@ -1533,12 +1588,12 @@ export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatErr
   ),
   /** On a doc filed as the reader's own draft that an owner has since kept to owners only: who. */
   privateNow: Schema.optionalKey(Schema.Struct({ by: Schema.String })),
+  /** On a company pause that couldn't stop everything: what still runs. */
+  stillRunning: Schema.optionalKey(KinStillRunning),
 }) {}
 
 export const KinChatPinId = kinEntityId("KinChatPinId");
 export type KinChatPinId = typeof KinChatPinId.Type;
-
-export const KIN_CHAT_PINS_MAX = 3;
 
 const KinChatPinState = KinChatTaskState;
 const KinChatPinMeta = {
@@ -1596,7 +1651,7 @@ export type KinChatPinInput = typeof KinChatPinInput.Type;
 export const KinChatUnpinInput = Schema.Struct({ ...KinChatPinsInput.fields, pinId: KinChatPinId });
 export type KinChatUnpinInput = typeof KinChatUnpinInput.Type;
 export const KinChatPinsResult = Schema.Struct({
-  pins: Schema.Array(KinChatPin).check(Schema.isMaxLength(KIN_CHAT_PINS_MAX)),
+  pins: Schema.Array(KinChatPin),
 });
 export type KinChatPinsResult = typeof KinChatPinsResult.Type;
 

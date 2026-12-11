@@ -88,6 +88,7 @@ import * as ReplyBridge from "../reply/KinReplyBridge.ts";
 import * as RoutineContent from "./RoutineContent.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import * as KinStop from "./KinStop.ts";
+import { watchPausedRuns } from "./pauseWatch.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as DreamRunner from "../dreaming/DreamRunner.ts";
 import * as DreamSession from "../dreaming/DreamSession.ts";
@@ -320,6 +321,8 @@ const runner = Layer.effectDiscard(
         Effect.catchCause((cause) => Effect.logError("Kin dreams unavailable", { cause })),
       );
       const routines = Context.getOption(context, Routines.KinRoutines);
+      // The watch starts from before the catch-up, so no run it stops can end unseen.
+      yield* watchPausedRuns(stop);
       yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);

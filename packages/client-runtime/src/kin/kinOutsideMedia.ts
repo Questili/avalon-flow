@@ -159,6 +159,14 @@ export const KIN_OUTSIDE_MEDIA_COPY = {
     video: msg("Load video"),
     audio: msg("Load audio"),
   },
+  /** A page an agent built (a visual) after reading outside content: the same tap, for the page. */
+  page: {
+    waits: msg(
+      "An agent made this after reading outside content, so it loads nothing from outside until you allow it.",
+    ),
+    load: msg("Load outside content"),
+    failed: msg("Couldn't load it."),
+  },
 } as const;
 
 /** Signed own-server addresses for outside media, read once per address and shared on screen. */

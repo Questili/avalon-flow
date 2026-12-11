@@ -13,7 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { kinDocCopyText } from "@t3tools/shared/kinDocCopyText";
 
 import { ownerLevelSql } from "../people/KinAccess.ts";
-import { MAIL_BODY_MAX, NOTES_MAX, PLATFORM_RULES } from "../textLimits.ts";
+import { PLATFORM_RULES } from "../textLimits.ts";
 
 /** What a teammate's draft sent up to the owner is (`askPerson`'s `draft`). */
 export const DRAFT_KINDS = ["proposal", "quote", "invoice", "terms", "mail", "post"] as const;
@@ -191,8 +191,8 @@ const headingOf = (draft: string) => {
 
 const count = (n: number) => n.toLocaleString("en-US");
 /**
- * Why a draft's destination would refuse its whole text, by the limits Kin already holds: a post's
- * caption on its service, a mail's body, a quote's or invoice's notes. Undefined when it fits.
+ * Why a draft's destination would refuse its whole text: a post's caption on its service.
+ * Undefined when it fits.
  */
 export const destinationRefusal = (kind: DraftKind, text: string, on?: string) => {
   if (kind === "post") {
@@ -201,18 +201,6 @@ export const destinationRefusal = (kind: DraftKind, text: string, on?: string) =
     return rule === undefined || length <= rule.caption
       ? undefined
       : `This post is ${count(length)} characters, and ${rule.label} takes at most ${count(rule.caption)}. Shorten it, then send it again.`;
-  }
-  if (kind === "mail") {
-    const length = asWords(headingOf(text)?.rest ?? text).length;
-    return length <= MAIL_BODY_MAX
-      ? undefined
-      : `This mail is ${count(length)} characters, and a mail holds at most ${count(MAIL_BODY_MAX)}. Shorten it, then send it again.`;
-  }
-  if (kind === "quote" || kind === "invoice") {
-    const length = asWords(text).length;
-    return length <= NOTES_MAX
-      ? undefined
-      : `This ${DRAFT_WORDS[kind]} is ${count(length)} characters, and its notes hold at most ${count(NOTES_MAX)}. Shorten it, then send it again.`;
   }
   return undefined;
 };

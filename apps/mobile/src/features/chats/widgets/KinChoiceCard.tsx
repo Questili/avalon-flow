@@ -1,4 +1,6 @@
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
+import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "../components/KinFold";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
@@ -99,7 +101,6 @@ import {
   type KinSendEditDraft,
   type KinSendEditAck,
   type KinSendEditing,
-  kinChoiceDetailLong,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import {
   createKinCardActions,
@@ -440,6 +441,14 @@ function SendDetail(props: {
           )}
         >
           {send.outcome.text}
+        </Text>
+      )}
+      {send.answer === null ? null : (
+        <Text
+          textRole="footnote"
+          className={send.answer.warn ? "text-warning-foreground" : "text-foreground-muted"}
+        >
+          {send.answer.text}
         </Text>
       )}
     </View>
@@ -836,6 +845,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
       : null);
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
+  const cardFold = kinCardFold(answered === null && phase === "open");
   const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
   const editable =
     sendTapOwner === null &&
@@ -1173,7 +1183,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           className="font-t3-bold text-foreground"
         />
         {blocks !== null ? (
-          <KinAskShows show={blocks.show} />
+          <KinAskShows show={blocks.show} fold={cardFold} />
         ) : choice.send !== null && shownEdit !== null ? (
           <SendEditor
             send={choice.send}
@@ -1210,7 +1220,13 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
             }
           />
         ) : choice.detail === null ? null : (
-          <KinChoiceDetail text={choice.detail} fold={answered !== null || phase !== "open"} />
+          <KinFoldText text={choice.detail} fold={cardFold}>
+            {(shown) => (
+              <Text textRole="footnote" className="text-foreground-secondary">
+                {shown}
+              </Text>
+            )}
+          </KinFoldText>
         )}
       </View>
       {choice.send !== null && shownEdit === null && choice.send.folds ? (
@@ -1447,35 +1463,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
  * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
  * before Confirm sits behind Show more; a settled long one shows its opening.
  */
-function KinChoiceDetail(props: { readonly text: string; readonly fold: boolean }) {
-  const gt = useGT();
-  const [whole, setWhole] = useState(false);
-  const long = props.fold && kinChoiceDetailLong(props.text);
-  return (
-    <View className="gap-1">
-      <Text
-        textRole="footnote"
-        numberOfLines={long && !whole ? 6 : undefined}
-        className="text-foreground-secondary"
-      >
-        {props.text}
-      </Text>
-      {long ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: whole }}
-          onPress={() => setWhole((current) => !current)}
-          className="min-h-11 justify-center active:opacity-70"
-        >
-          <Text className="text-xs font-t3-medium text-foreground">
-            {whole ? gt`Show less` : gt`Show more`}
-          </Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 /** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
 function KinAskEndedOutcome(props: { readonly text: string; readonly grows: boolean }) {
   const [whole, setWhole] = useState(false);

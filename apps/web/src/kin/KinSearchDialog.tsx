@@ -18,7 +18,7 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
-import { KinSearchHits } from "./KinDocsList";
+import { KinSearchHits } from "./KinSearchHits";
 import { KinWorkNotice } from "./KinWorkParts";
 import { useKinSearch } from "./useKinDocs";
 import type { KinWorkTarget } from "./useKinWork";

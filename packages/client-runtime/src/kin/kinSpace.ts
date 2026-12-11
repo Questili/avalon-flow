@@ -72,6 +72,7 @@ export const KIN_SPACE_COPY = {
   changed: msg("Layout changed. Only you see it."),
   undone: msg("Layout put back"),
   notYours: msg("This shows data you can't see, so it stays empty."),
+  dealsOff: msg("Deals is turned off for this company."),
   noAccessTitle: msg("This space isn't open to you"),
   noAccessDetail: msg("Ask the owner or a co-owner to switch Clients on for you."),
   dragHint: msg("Drag a card to another column, or press Shift and an arrow key, to move it."),
@@ -86,6 +87,15 @@ export const KIN_SPACE_COPY = {
   markedWon: msg("Marked won"),
   markedLost: msg("Marked lost"),
   reopened: msg("Reopened"),
+  lookedAfterBy: msg("Looked after by"),
+  everyone: msg("Everyone"),
+  me: msg("Me"),
+  someone: msg("Someone"),
+  someoneElse: msg("Someone else"),
+  clear: msg("Clear"),
+  figuresFailed: msg("Couldn't load how deals are going"),
+  concernsFailed: msg("Couldn't load what we hear"),
+  narrowedNothing: msg("No deals to count for this choice. Clear it to see everyone's."),
 } as const;
 
 /**

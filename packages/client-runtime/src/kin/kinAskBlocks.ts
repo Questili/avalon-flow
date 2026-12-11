@@ -1,3 +1,4 @@
+import { KIN_COMPOSER_COPY, KIN_MESSAGE_MAX_LENGTH } from "./kinOutbox.ts";
 import {
   decodeKinAskBlocks,
   formatKinWhen,
@@ -559,3 +560,14 @@ export function makeKinAskCards<E, R>(
 
 const isKinChatError = (cause: unknown): cause is KinChatError =>
   typeof cause === "object" && cause !== null && Reflect.get(cause, "_tag") === "KinChatError";
+
+const answerLengthFormat = new Intl.NumberFormat();
+/** Why typed words can't go as they are: longer than any message may be. Null when they can. */
+export function kinAskWordsTooLong(words: string): string | null {
+  return words.length <= KIN_MESSAGE_MAX_LENGTH
+    ? null
+    : KIN_COMPOSER_COPY.tooLong(
+        answerLengthFormat.format(words.length),
+        answerLengthFormat.format(KIN_MESSAGE_MAX_LENGTH),
+      );
+}

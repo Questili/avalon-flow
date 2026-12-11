@@ -1,5 +1,5 @@
 // @effect-diagnostics globalDate:off globalTimers:off - Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mFallback, msg, part, plural, select, type M } from "gt-i18n";
 import {
   kinClaimText,
   kinMarkedParts,
@@ -24,6 +24,7 @@ import {
   KIN_CHOICE_CARD_TTL_MS,
   KinChoiceCardState,
   type KinPersonId,
+  type KinSendAnswer,
   type KinSendCard,
   type KinSendTry,
   type KinWidget,
@@ -204,6 +205,8 @@ export interface KinSendView {
   readonly folds: boolean;
   /** After the tap: "Sending…", "Sent", or why it wasn't sent. */
   readonly outcome: { readonly tone: "pending" | "ok" | "error"; readonly text: string } | null;
+  /** A held call's answer: where it went beyond this chat, or, as a warning, why it went nowhere. */
+  readonly answer: { readonly warn: boolean; readonly text: string } | null;
   /** A mail's words as stored, which a person may change before it goes; null on other cards. */
   readonly edit: KinSendEditDraft | null;
   /** Who saved the words shown over the agent's draft; null while they are the agent's. */
@@ -377,22 +380,83 @@ export const KIN_SEND_COPY = {
 export const KIN_SEND_CHECKED = "I've checked the sent mail";
 
 /**
- * "An earlier try at this mail at 9:52 AM may already have gone…"; once Kin found the mail in the
- * account's sent mail (`seenInSentAt`), when it went and that the tick sends a second copy.
+ * "A mail “Quarterly figures” to ravi@… at 9:52 AM may already have gone…"; once Kin found it in
+ * the account's sent mail (`seenInSentAt`), when it went and that the tick sends a second copy.
+ * A try from a host that names no subject reads as "an earlier try at this mail".
  */
 export function kinMayHaveGoneLine(
-  sendTry: Pick<KinSendTry, "at" | "seenInSentAt">,
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to" | "draftLeft">,
   now: Date = new Date(),
+  resolve: M = mFallback,
 ): string {
-  const when = (at: string) => {
-    const date = new Date(at);
-    return date.toDateString() === now.toDateString()
-      ? `at ${formatKinWhen(date, "time")}`
-      : `on ${formatKinWhen(date, "dayTime")}`;
-  };
-  return sendTry.seenInSentAt === undefined
-    ? `An earlier try at this mail ${when(sendTry.at)} may already have gone. Check the account's sent mail before you confirm.`
-    : `This mail went ${when(sendTry.seenInSentAt)} and is in the account's sent mail; ticking and confirming sends a second copy.`;
+  const line = kinMayHaveGoneSentence(sendTry, now, resolve);
+  return sendTry.draftLeft === true && sendTry.seenInSentAt === undefined
+    ? `${line} ${resolve(msg("If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake."))}`
+    : line;
+}
+
+function kinMayHaveGoneSentence(
+  sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to">,
+  now: Date,
+  resolve: M,
+): string {
+  const at = new Date(sendTry.seenInSentAt ?? sendTry.at);
+  const day = at.toDateString() === now.toDateString() ? "today" : "other";
+  const time = formatKinWhen(at, day === "today" ? "time" : "dayTime");
+  const subject = sendTry.subject;
+  const to =
+    sendTry.to === undefined || sendTry.to.length === 0 ? undefined : sendTry.to.join(", ");
+  if (sendTry.seenInSentAt !== undefined)
+    return resolve(
+      subject === undefined
+        ? msg`${select(
+            { day },
+            {
+              today: part`This mail went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              other: part`This mail went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+            },
+          )}`
+        : to === undefined
+          ? msg`${select(
+              { day },
+              {
+                today: part`A mail “${{ subject }}” went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+                other: part`A mail “${{ subject }}” went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              },
+            )}`
+          : msg`${select(
+              { day },
+              {
+                today: part`A mail “${{ subject }}” to ${{ to }} went at ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+                other: part`A mail “${{ subject }}” to ${{ to }} went on ${{ time }} and is in the account's sent mail; ticking and confirming sends a second copy.`,
+              },
+            )}`,
+    );
+  return resolve(
+    subject === undefined
+      ? msg`${select(
+          { day },
+          {
+            today: part`An earlier try at this mail at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            other: part`An earlier try at this mail on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+          },
+        )}`
+      : to === undefined
+        ? msg`${select(
+            { day },
+            {
+              today: part`A mail “${{ subject }}” at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+              other: part`A mail “${{ subject }}” on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            },
+          )}`
+        : msg`${select(
+            { day },
+            {
+              today: part`A mail “${{ subject }}” to ${{ to }} at ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+              other: part`A mail “${{ subject }}” to ${{ to }} on ${{ time }} may already have gone. Check the account's sent mail before you confirm.`,
+            },
+          )}`,
+  );
 }
 
 /** An open editor: the words as typed, bound to the card revision it was opened on. */
@@ -540,6 +604,8 @@ function kinSendView(
                 tone: "error",
                 text: send.outcome.reason ?? "Not sent: Avalon Flow couldn't send it.",
               },
+    answer:
+      send.outcome?.answer === undefined ? null : kinSendAnswerLine(send.outcome.answer, resolve),
     edit:
       send.action === "email" || send.action === "reply"
         ? {
@@ -554,7 +620,7 @@ function kinSendView(
       send.mayHaveGone === undefined || send.outcome !== null
         ? null
         : {
-            line: kinMayHaveGoneLine(send.mayHaveGone, now),
+            line: kinMayHaveGoneLine(send.mayHaveGone, now, resolve),
             tryId: send.mayHaveGone.tryId,
             at: send.mayHaveGone.at,
             confirmId,
@@ -564,6 +630,67 @@ function kinSendView(
         ? kinSendCall(send, settled, resolve)
         : null,
   };
+}
+
+/** Where a held call's answer went, or why its confirmer got none, in the reader's language. */
+function kinSendAnswerLine(
+  answer: KinSendAnswer,
+  resolve: M = mFallback,
+): { readonly warn: boolean; readonly text: string } {
+  const name = kinVisibleText(answer.name) || answer.name;
+  const agent = kinVisibleText(answer.agent) || answer.agent;
+  switch (answer.status) {
+    case "elsewhere":
+      return {
+        warn: false,
+        text: resolve(msg`Its answer is in ${{ name }}'s own chat with ${{ agent }}.`),
+      };
+    case "demoted":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: they are no longer an owner or co-owner.`,
+        ),
+      };
+    case "retired":
+      return {
+        warn: true,
+        text: resolve(msg`Its answer wasn't given to ${{ name }}: ${{ agent }} is retired.`),
+      };
+    case "archived":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: their chat with ${{ agent }} is archived.`,
+        ),
+      };
+    case "person_left":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: they left their chat with ${{ agent }}.`,
+        ),
+      };
+    case "agent_left":
+      return {
+        warn: true,
+        text: resolve(msg`Its answer wasn't given to ${{ name }}: ${{ agent }} left their chat.`),
+      };
+    case "other_reader":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: someone else now reads their chat with ${{ agent }}.`,
+        ),
+      };
+    case "not_delivered":
+      return {
+        warn: true,
+        text: resolve(
+          msg`Its answer wasn't given to ${{ name }}: Avalon Flow couldn't hand it over.`,
+        ),
+      };
+  }
 }
 
 /** Who asked for a held call and, until it is settled, why it waits, in the reader's language. */
@@ -637,10 +764,6 @@ const callQuestion = (question: string, send: KinSendCard | undefined, resolve: 
 };
 // The lead writes these, so they are shown as plain text on one line.
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
-
-/** A card's detail long enough to show folded, the whole of it a tap away. */
-export const kinChoiceDetailLong = (detail: string) =>
-  detail.length > 600 || detail.split("\n").length > 8;
 
 export function kinChoiceCardView(
   widget: KinWidget,

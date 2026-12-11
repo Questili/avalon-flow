@@ -29,8 +29,9 @@ const FORMATTED = new Set([
   "links",
 ]);
 
-// Words kept as the person said them, however long: where a promise was made.
-const OWN_WORDS = new Set(["from"]);
+// Words kept whole, however long: where a promise was made, and an entry's notes (a quote's or
+// invoice's whole text), which the owner chose to hold as long as the work needs.
+const OWN_WORDS = new Set(["from", "notes"]);
 
 /** Each string property's name whose validated schema states no bound and no allowed values. */
 const unbounded = (schema: unknown, name = ""): ReadonlyArray<string> => {

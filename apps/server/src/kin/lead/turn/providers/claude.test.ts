@@ -1201,8 +1201,47 @@ it.effect(
       assert.isFalse(yield* allows("Bash", shell));
       assert.isFalse(yield* allows("Read", { file_path: "notes.md" }));
       assert.isTrue(yield* allows("mcp__t3-code__memory_read", { id: "M-1" }));
+      // A run T3 started by itself (a finished task's notice) while the owner's turn still runs:
+      // no turn backs it, so every built-in tool is refused as with no turn at all.
       yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
         audience = 'owner_only' WHERE wakeup_id = 'wake-full'`;
+      yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
+          status, requested_at, payload_json)
+        VALUES ('run-notice', 'kin:tech', 9, 'claudeAgent', 'running', '',
+          json_object('userMessageId', 'notice-full'))`;
+      yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id,
+          role, streaming, created_at, updated_at, payload_json)
+        VALUES ('notice-full', 'kin:tech', 'run-notice', 'user', 0, '', '',
+          json_object('createdBy', 'agent', 'creationSource', 'server'))`;
+      for (const [tool, input] of [
+        ["Bash", shell],
+        ["Read", { file_path: "notes.md" }],
+        ["Write", { file_path: "notes.md", content: "x" }],
+        ["Edit", { file_path: "notes.md", old_string: "a", new_string: "b" }],
+        ["Agent", { prompt: "look" }],
+      ] as const)
+        assert.isFalse(yield* allows(tool, input), tool);
+      for (const [tool, input] of [
+        ["WebSearch", { query: "invented vendor" }],
+        ["WebFetch", { url: "https://vendor.example/docs" }],
+      ] as const)
+        assert.strictEqual(
+          yield* Effect.promise(() => hookDenial(full, tool, input)),
+          SESSION_REFUSAL.none,
+          tool,
+        );
+      assert.isTrue(yield* allows("mcp__t3-code__memory_read", { id: "M-1" }));
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        WHERE run_id = 'run-notice'`;
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
+        audience = 'owner_only', run_id = 'run-full' WHERE wakeup_id = 'wake-full'`;
+      yield* wakeupRun({
+        threadId: "kin:tech",
+        runId: "run-full",
+        ordinal: 1,
+        wakeupId: "wake-full",
+        status: "running",
+      });
       assert.isTrue(yield* allows("Bash", shell));
       assert.isTrue(yield* allows("Edit", { file_path: "/work/x/README.md" }));
       const hits = sql<
@@ -1546,9 +1585,18 @@ it.effect(
       yield* sql`INSERT OR IGNORE INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('m-paste-owner', ${orgId}, ${pasteChat}, 'person', ${pasteOwner}, 'owner', '2026-11-08T00:00:00.000Z')`;
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake-full'`;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        WHERE run_id = 'run-full'`;
       yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "wake-pasted" });
-      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech', audience = 'owner_only'
-        WHERE wakeup_id = 'wake-pasted'`;
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech', audience = 'owner_only',
+        run_id = 'run-pasted' WHERE wakeup_id = 'wake-pasted'`;
+      yield* wakeupRun({
+        threadId: "kin:tech",
+        runId: "run-pasted",
+        ordinal: 2,
+        wakeupId: "wake-pasted",
+        status: "running",
+      });
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES ('msg-pasted-claude', ${orgId}, ${pasteChat}, 99, 'human', ${pasteOwner},
@@ -1579,6 +1627,9 @@ it.effect(
       );
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake-pasted'`;
       yield* sql`UPDATE kin_wakeups SET status = 'running' WHERE wakeup_id = 'wake-full'`;
+      yield* sql`UPDATE orchestration_v2_projection_runs
+        SET status = CASE run_id WHEN 'run-full' THEN 'running' ELSE 'completed' END
+        WHERE run_id IN ('run-full', 'run-pasted')`;
       // Once the turn read a connected service's text, Claude Code's own tools (including
       // WebSearch and WebFetch, even for a shown link) are gone for the rest of it.
       yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
@@ -1657,6 +1708,11 @@ it.effect(
       assert.deepStrictEqual(shared?.tools, ["WebSearch"]);
       // Its web search runs at Anthropic; the turn reads as outside-read before results arrive.
       yield* sql`UPDATE kin_wakeups SET thread_id = 'kin-shared:tech' WHERE wakeup_id = 'wake-full'`;
+      for (const table of [
+        "orchestration_v2_projection_runs",
+        "orchestration_v2_projection_messages",
+      ])
+        yield* sql`UPDATE ${sql(table)} SET thread_id = 'kin-shared:tech' WHERE run_id = 'run-full'`;
       const sharedAllows = (tool: string, input: unknown) =>
         Effect.promise(() => hookAllows(shared, tool, input));
       assert.isFalse(yield* sharedAllows("WebFetch", { url: "https://example.com" }));

@@ -308,6 +308,8 @@ const setup = Effect.fn("test.setup")(function* (input: {
   readonly removedSecrets?: Array<string>;
   readonly sendOnly?: true | "default";
   readonly postError?: KinChatError;
+  /** Posting the reply's follow-on figures fails once, or every time. */
+  readonly settleFigures?: "once" | "always";
   readonly onNotice?: () => void;
   readonly leadName?: string;
   /** What the turn was given, as the runner says it on begin. */
@@ -417,8 +419,22 @@ const setup = Effect.fn("test.setup")(function* (input: {
   };
   const gate = Context.get(services, KinLevelGate);
   const { beforeReply, beforeExtend, afterExtend, journalLines, postError, onNotice } = input;
+  let settleFails =
+    input.settleFigures === "always" ? Infinity : input.settleFigures === "once" ? 1 : 0;
   const gated = Context.add(services, KinLevelGate, {
     ...gate,
+    settleFigures: (...args) =>
+      Effect.suspend(() =>
+        settleFails > 0
+          ? Effect.sync(() => (settleFails -= 1)).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new KinChatError({ reason: "unavailable", message: "Invented post failure." }),
+                ),
+              ),
+            )
+          : gate.settleFigures(...args),
+      ),
     postReply:
       beforeReply === undefined && postError === undefined
         ? gate.postReply
@@ -1885,6 +1901,41 @@ it.effect.each<{
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a teammate's check-in under a company brief's id never carries the week's figures", () =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, sql } = yield* setup({
+      lane: "teammate",
+      event: () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [mine] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+            FROM kin_chats WHERE direct_key = ${`mate:${agentId}`}`.pipe(Effect.orDie);
+          const chatId = KinChatId.make(mine!.chatId);
+          return (base: WakeupEventBase): KinEvent => ({
+            ...base,
+            _tag: "pulse",
+            provenance: { _tag: "system" },
+            factKeys: [],
+            chatId,
+            origin: { agentId, chatId, personId: KinPersonId.make("mate") },
+            checkIn: {
+              scheduleId: KinMemoryItemId.make("checkin-weekly"),
+              title: "My week",
+              what: "Look.",
+              slot: "s",
+            },
+          });
+        }),
+    });
+    fake.items = [text("t0", 1, "Invented: two of your tasks are late.", runId)];
+    yield* complete;
+    const bodies = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+      WHERE author_kind = 'agent' ORDER BY seq`;
+    assert.isAbove(bodies.length, 0);
+    for (const { body } of bodies) assert.notInclude(body, WEEK_FIGURES_TITLE);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   {
     name: "the weekly brief",
@@ -2104,6 +2155,79 @@ it.effect.each(["reply", "standalone", "second bubble", "second part"] as const)
         assert.match(rows[0]?.widgetId ?? "", /^chart:/);
       }
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NOT NULL`, 1);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("charts past what the reply holds follow it as messages, never dropped", () =>
+  Effect.gen(function* () {
+    const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted, sql } =
+      yield* setup({ ask: "How were signups this week?" });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    for (let at = 1; at <= 6; at += 1)
+      yield* chats.chart(lead, {
+        chatId,
+        clientMessageId: `signups-${at}`,
+        intent: "answer",
+        chart: "bar",
+        title: `Invented signups ${at}`,
+        unit: { kind: "count" },
+        labels: ["Mon", "Tue"],
+        series: [{ name: "Signups", values: [at, at + 1] }],
+      });
+    fake.items = [text("a", 1, "Signups doubled.", runId)];
+    yield* complete;
+    const rows = (yield* posted).filter((row) => row.authorKind === "agent");
+    assert.include(rows[0]?.body, "Signups doubled.");
+    // The reply holds four; the fifth and sixth are charts of their own after it.
+    assert.lengthOf(
+      rows.filter((row) => (row.widgetId ?? "").startsWith("chart:")),
+      2,
+    );
+    assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NOT NULL`, 6);
+    // Each follow-on is the turn's own, as the reply is: same wake-up, so the same outside mark.
+    const turns = yield* sql<{ source: string | null; posting: string | null }>`SELECT
+        source_wakeup_id AS source, posting_wakeup_id AS posting FROM kin_messages
+      WHERE chat_id = ${chatId} AND author_kind = 'agent'`;
+    assert.isAtLeast(turns.length, 3);
+    for (const turn of turns) assert.strictEqual(turn.source ?? turn.posting, wakeupId);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["once", "always"] as const)(
+  "follow-on figures whose post fails %s are tried again, else the reply's readers are told",
+  (fails) =>
+    Effect.gen(function* () {
+      const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted, sql } =
+        yield* setup({ ask: "How were signups this week?", settleFigures: fails });
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      for (let at = 1; at <= 6; at += 1)
+        yield* chats.chart(lead, {
+          chatId,
+          clientMessageId: `signups-${at}`,
+          intent: "answer",
+          chart: "bar",
+          title: `Invented signups ${at}`,
+          unit: { kind: "count" },
+          labels: ["Mon", "Tue"],
+          series: [{ name: "Signups", values: [at, at + 1] }],
+        });
+      fake.items = [text("a", 1, "Signups doubled.", runId)];
+      yield* complete;
+      const rows = yield* posted;
+      const charts = rows.filter((row) => (row.widgetId ?? "").startsWith("chart:"));
+      const told = rows.filter((row) => row.body === ReplyBridge.figuresUnshownLine(2));
+      if (fails === "once") {
+        assert.lengthOf(charts, 2);
+        assert.lengthOf(told, 0);
+      } else {
+        assert.lengthOf(charts, 0);
+        assert.lengthOf(told, 1);
+      }
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NULL`, 0);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -3704,22 +3828,32 @@ it.effect("a turn that ignored Stop tells its chat once that it was stopped, wit
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("posts nothing for an L0 lead's reply in a chat its owner didn't place it in", () =>
-  Effect.gen(function* () {
-    const { fake, runId, complete, posted, sql, owner } = yield* setup({
-      level: "L0",
-      lane: "group",
-      ask: "Team, status?",
-    });
-    fake.items = [text("a", 1, "Two PRs are waiting on review.", runId)];
-    yield* complete;
-    assert.deepStrictEqual(yield* posted, []);
-    assert.deepStrictEqual(
-      yield* sql`SELECT entry_id FROM kin_shadow_entries WHERE org_id = ${owner.orgId}`,
-      [],
-    );
-    assert.strictEqual(fake.rescues, 0);
-  }).pipe(Effect.provide(layer)),
+it.effect.each([false, true])(
+  "an L0 lead answers in a group a teammate runs, as in their own chat; kept from them, nothing (%s)",
+  (kept) =>
+    Effect.gen(function* () {
+      const { fake, runId, complete, posted, sql, owner } = yield* setup({
+        level: "L0",
+        lane: "group",
+        ask: "Team, status?",
+      });
+      if (kept)
+        yield* sql`INSERT INTO kin_reach_limits (limit_id, org_id, one_kind, one_id, other_kind,
+          other_id, set_by_person_id, set_at)
+        VALUES ('limit', ${owner.orgId}, 'agent', ${agentId}, 'person', 'other', ${owner.personId}, 0)`;
+      fake.items = [text("a", 1, "Two PRs are waiting on review.", runId)];
+      yield* complete;
+      assert.deepStrictEqual(
+        (yield* posted).map((row) => row.body),
+        kept ? [] : ["Two PRs are waiting on review."],
+      );
+      if (!kept) return;
+      assert.deepStrictEqual(
+        yield* sql`SELECT entry_id FROM kin_shadow_entries WHERE org_id = ${owner.orgId}`,
+        [],
+      );
+      assert.strictEqual(fake.rescues, 0);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([

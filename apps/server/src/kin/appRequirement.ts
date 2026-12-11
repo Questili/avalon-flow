@@ -27,6 +27,12 @@ import { KinServer } from "./KinServer.ts";
 export const TOO_OLD =
   "This app is too old for this company's Avalon Flow. Update this app, then open it again.";
 
+/**
+ * The phone level this host needs whatever `KIN_MIN_PHONE_LEVEL` says: 3 draws a send card wider
+ * than a level-2 build can read. A phone build carrying it ships before a host with it.
+ */
+export const KIN_REQUIRED_PHONE_LEVEL = 3;
+
 /** The host's release configuration, read once at start. Nothing in Kin writes it. */
 export interface KinAppRequirementSettings {
   readonly minimumLevel: number | null;
@@ -68,10 +74,13 @@ const setting = Effect.fn("KinAppRequirement.setting")(function* <A>(
 /** Reads `KIN_MIN_PHONE_LEVEL`, `KIN_PHONE_UPDATE_LINK_IOS` and `KIN_PHONE_UPDATE_LINK_ANDROID`. */
 export const loadAppRequirement = Effect.fn("KinAppRequirement.load")(function* () {
   return {
-    minimumLevel: yield* setting(
-      "KIN_MIN_PHONE_LEVEL",
-      parseKinAppLevel,
-      `a whole number from ${KIN_APP_LEVEL_BOUNDS.minimum} to ${KIN_APP_LEVEL_BOUNDS.maximum}`,
+    minimumLevel: Math.max(
+      KIN_REQUIRED_PHONE_LEVEL,
+      (yield* setting(
+        "KIN_MIN_PHONE_LEVEL",
+        parseKinAppLevel,
+        `a whole number from ${KIN_APP_LEVEL_BOUNDS.minimum} to ${KIN_APP_LEVEL_BOUNDS.maximum}`,
+      )) ?? 0,
     ),
     ios: yield* setting("KIN_PHONE_UPDATE_LINK_IOS", httpsLink, "an https link"),
     android: yield* setting("KIN_PHONE_UPDATE_LINK_ANDROID", httpsLink, "an https link"),

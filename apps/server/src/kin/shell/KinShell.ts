@@ -75,7 +75,7 @@ export const sectionName = (shell: Shell, id: SectionId) =>
     deals: "Deals",
     money: "Money",
     invoices: "Invoices and quotes",
-    docs: "Docs",
+    docs: "Files",
   }[id];
 
 // One line of plain text: no line breaks, controls, or direction and other format marks.

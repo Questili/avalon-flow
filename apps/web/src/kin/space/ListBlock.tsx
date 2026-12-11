@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { BlockHeader } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
+import { useUnreadWords } from "./UnreadNote";
 import { ListBoard } from "./ListBoard";
 import { applySpaceRowsDelta, type Drawn } from "./listParts";
 import { ListRows } from "./ListRows";
@@ -75,6 +76,7 @@ interface PagedState {
 export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly kit: Kit }) {
   const { block, kit } = props;
   const canRead = reads(kit, block.source.list);
+  const unread = useUnreadWords(kit, block.source.list);
   const { list, fields, rows, more } = kinSpaceListView(kit.view, block.source.list);
   const listView = kit.view.lists.find((one) => one.list === block.source.list);
   const serverSummary = summaryOf(kit, block.id);
@@ -88,7 +90,9 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   const canPageList = canRead && more > 0 && hasRowsRpc && layout !== "board";
   const needsInitialFetch =
     (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined;
-  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}`;
+  // A list narrowed to someone's deals is read again from the top, never mixed with everyone's.
+  const narrowedTo = list === "deals" && kit.owner !== null ? JSON.stringify(kit.owner) : "";
+  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}:${narrowedTo}`;
   const refreshKey = `${kit.view.rev}:${kit.view.seq ?? 0}:${kit.view.stamp ?? ""}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}:${summarySig}`;
   const [paged, setPaged] = useState<PagedState | null>(null);
   // Bumped when a page answer can't be shown, so the held range is read again.
@@ -351,7 +355,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         data-kin-unread
       >
         <BlockHeader block={block} kit={kit} />
-        <SpaceNote>{kit.m(KIN_SPACE_COPY.notYours)}</SpaceNote>
+        <SpaceNote>{unread}</SpaceNote>
       </section>
     );
   const context = { me: kit.view.me, now: kit.now, param: kit.param, zone: kit.view.zone };
@@ -423,7 +427,8 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       {totalCount === 0 && kept.length === 0 ? (
         <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
       ) : layout === "board" ? (
-        <ListBoard {...drawn} />
+        // A new choice of whose deals is other lanes: the board starts again, never keeps a page.
+        <ListBoard key={scopeKey} {...drawn} />
       ) : layout === "table" ? (
         <ListTable {...drawn} />
       ) : layout === "calendar" ? (

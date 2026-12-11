@@ -333,7 +333,7 @@ it.effect("keeps shared computed invoice totals and counts owner-level", () =>
 );
 
 it.effect(
-  "refuses shared agent reads and writes, but admits a keeper's sourced value after an outside read",
+  "a shared agent turn reads and records only numbers everyone behind it sees; a keeper's sourced value passes after an outside read",
   () =>
     Effect.gen(function* () {
       const sql = yield* setup;
@@ -387,11 +387,28 @@ it.effect(
       assert.strictEqual(entries[0]?.by.name, "Finance");
       yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, person_id, principal_kind, role, joined_at)
       VALUES (${orgId}, 'direct', 'member-meera', ${member.personId}, 'person', 'member', '2026-11-20')`;
+      // Meera reads this chat now: only numbers she sees. The company's computed figures stay
+      // out even when shared with the team and her Money is on.
       assert.strictEqual(
         (yield* Effect.flip(Numbers.record(agent, [given]))).message,
-        SHARED_REFUSAL,
+        "Avalon Flow couldn't find that number.",
       );
-      assert.strictEqual((yield* Effect.flip(Numbers.list(agent))).message, SHARED_REFUSAL);
+      assert.deepStrictEqual(yield* keysOf(agent), []);
+      yield* sql`UPDATE kin_records SET team_shared = 1
+        WHERE org_id = ${orgId} AND key IN ('G-1', 'G-3', 'G-4')`;
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
+      assert.deepStrictEqual(yield* keysOf(agent), ["G-1"]);
+      assert.strictEqual(
+        (yield* Effect.flip(Numbers.values(agent, "G-3", day, day))).message,
+        "Avalon Flow couldn't find that number.",
+      );
+      yield* Numbers.record(agent, [{ ...given, number: "G-1", value: "4300" }]);
+      assert.deepStrictEqual(
+        (yield* Numbers.values(agent, "G-1", day, day)).values
+          .map((entry) => entry.value)
+          .toSorted(),
+        ["4210", "4300"],
+      );
     }).pipe(Effect.provide(layer)),
 );
 

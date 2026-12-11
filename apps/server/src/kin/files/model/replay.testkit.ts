@@ -121,7 +121,9 @@ const show = (model: FilesModel, run: Replay, entry: Entry) => [
   idOf(run, entry.id),
   entry.name,
   entry.kind,
-  model.ancestry(entry).some((part) => part.label === "owners") ? "owners" : "team",
+  model.ancestry(entry).some((part) => part.label === "owners" || part.kin === true)
+    ? "owners"
+    : "team",
 ];
 
 class Mismatch extends Schema.TaggedError<Mismatch>()("FilesMismatch", {

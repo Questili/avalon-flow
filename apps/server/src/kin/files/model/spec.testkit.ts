@@ -23,6 +23,8 @@ export type Entry = Readonly<{
   qualified: boolean;
   kind: "file" | "folder";
   label: Label;
+  /** Kin's own owners-only mark (Money's folders, From mail), apart from a person's label. */
+  kin?: boolean;
   text: string | null;
   trashGate: "team" | "owners" | null;
 }>;
@@ -42,11 +44,12 @@ const starting = [
   folder("root", null, "", "team"),
   folder("company", "root", "Company", "team"),
   folder("clients", "root", "Clients", "team"),
-  folder("money", "root", "Money", "owners"),
-  folder("money.invoices", "money", "Invoices", "owners"),
-  folder("money.quotes", "money", "Quotes", "owners"),
-  folder("money.bills", "money", "Bills and receipts", "owners"),
-  folder("mail", "root", "From mail", "owners"),
+  // Money's folders carry Kin's mark alone; From mail carries an "owners only" label too.
+  { ...folder("money", "root", "Money", null), kin: true },
+  { ...folder("money.invoices", "money", "Invoices", null), kin: true },
+  { ...folder("money.quotes", "money", "Quotes", null), kin: true },
+  { ...folder("money.bills", "money", "Bills and receipts", null), kin: true },
+  { ...folder("mail", "root", "From mail", "owners"), kin: true },
   folder("unfiled", "root", "Unfiled", "team"),
   {
     ...folder("brief", "company", "Brief.md", null),
@@ -95,7 +98,7 @@ export class FilesModel {
 
   reach(entry: Entry): "owners" | "team" {
     return this.ancestry(entry).some(
-      (part) => part.label === "owners" || part.trashGate === "owners",
+      (part) => part.label === "owners" || part.kin === true || part.trashGate === "owners",
     )
       ? "owners"
       : "team";

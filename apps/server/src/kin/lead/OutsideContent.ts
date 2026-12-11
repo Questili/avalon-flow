@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import * as NodeURL from "node:url";
 
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
@@ -137,6 +138,8 @@ export const setUpHere = Effect.fn("KinOutsideContent.setUpHere")(function* (
 
 // Reminders, starts, asks and chases in this turn's own chat carry the read into their wake
 // (`snapshotSource` -> `inheritOutside`). Naming someone else in `ask` would reach another chat.
+// A chase pings whoever set it there, as a notice (`KinPings`), not a wake: its title masked
+// (`chaseTitle`), and a turn reading it or its escalation marked (`markNoticesRead`).
 const defersHere: Condition = (_turn, args) => Effect.succeed(field(args, "ask") === undefined);
 
 export const OUTSIDE_TOOLS = {
@@ -387,10 +390,15 @@ const KINDS = new Set([
   "repo",
   "coding-agent",
 ]);
-const part = (value: unknown) =>
-  typeof value === "string" && value.trim() !== ""
-    ? capText(value.replace(/\s+/g, " ").trim(), PART_MAX)
-    : undefined;
+// Bidi and other control characters would reorder or hide what a label shows.
+const part = (value: unknown) => {
+  if (typeof value !== "string") return undefined;
+  const clean = value
+    .replace(/[\p{Bidi_Control}\p{Cc}]/gu, (char) => (/\s/.test(char) ? " " : ""))
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean === "" ? undefined : capText(clean, PART_MAX);
+};
 /** One read as stored, its parts bounded; anything else is dropped. */
 const cleanRead = (value: unknown): OutsideReadItem | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
@@ -474,7 +482,7 @@ const detailOf = (read: OutsideReadItem): string => {
           : read.account === undefined
             ? "a mail"
             : `mail in ${read.account}`
-        : `mail from ${read.from}${read.subject === undefined ? "" : `: ${read.subject}`}${more(read.more)}`;
+        : `mail from ${read.from}${read.subject === undefined ? "" : `: ${standingTitle(read.subject, true)}`}${more(read.more)}`;
     case "calendar":
       return read.account === undefined ? "a calendar" : `the calendar of ${read.account}`;
     case "service":
@@ -526,16 +534,23 @@ const neutralOf = (read: OutsideReadItem): string => {
 export const renderSource = (stamp: string, detailed: boolean, reader?: string) => {
   const text = [
     ...new Set(
-      stampReads(stamp).map((read) =>
-        (read.own === undefined ? detailed : read.own === reader)
-          ? detailOf(read)
-          : neutralOf(read),
-      ),
+      stampReads(stamp)
+        .map((read) =>
+          (read.own === undefined ? detailed : read.own === reader)
+            ? detailOf(read)
+            : neutralOf(read),
+        )
+        // "; " parts sources (`joinRenderedSources`): a subject never adds one, lookalikes neither.
+        .map((part) => part.replace(/[;\u037E\uFF1B\u061B\uFE54\uFE14\u204F]/g, ",")),
     ),
   ].join("; ");
   // Whole: a person reads every read it names; a client shortens it only for display.
   return text;
 };
+
+/** Rendered labels' sources, each once and at most `READS_MAX`, the earliest kept as a stamp's. */
+export const joinRenderedSources = (labels: ReadonlyArray<string>) =>
+  [...new Set(labels.flatMap((label) => label.split("; ")))].slice(0, READS_MAX).join("; ");
 
 /** Why an ask from a turn that read outside text is refused, by every path that asks. */
 export const OUTSIDE_ASK = "An ask can't carry information from outside the company.";
@@ -825,6 +840,94 @@ export const itemSource = Effect.fn("KinOutsideContent.itemSource")(function* (
 });
 
 /**
+ * The stamp of each item a chase quotes, by item id: the read it was made after (`itemSource`),
+ * or its label. Two reads however many items.
+ */
+export const chasedItemStamps = Effect.fn("KinOutsideContent.chasedItemStamps")(function* (
+  orgId: KinOrgId,
+  items: ReadonlyArray<{ readonly id: string; readonly sourceEvent: string | undefined }>,
+) {
+  const stamps = new Map<string, string | undefined>();
+  if (items.length === 0) return stamps;
+  const sql = yield* SqlClient.SqlClient;
+  const keys = new Set(
+    items.flatMap((item) =>
+      item.sourceEvent === undefined
+        ? [itemSourceKey(item.id)]
+        : [itemSourceKey(item.id), item.sourceEvent],
+    ),
+  );
+  const stored = new Map(
+    (yield* sql<{ key: string; source: string }>`SELECT event_id AS key, outside_from AS source
+      FROM kin_event_outside WHERE org_id = ${orgId} AND event_id IN ${sql.in([...keys])}`).map(
+      (row) => [row.key, row.source],
+    ),
+  );
+  const labels = new Map(
+    (yield* sql<{ id: string; source: string }>`SELECT item_id AS id, outside_source AS source
+      FROM kin_memory_labels
+      WHERE org_id = ${orgId} AND item_id IN ${sql.in([...new Set(items.map((item) => item.id))])}
+        AND outside_source IS NOT NULL`).map((row) => [row.id, row.source]),
+  );
+  for (const { id, sourceEvent } of items) {
+    const snapshot = stored.get(itemSourceKey(id));
+    const made =
+      snapshot !== undefined
+        ? snapshot === ""
+          ? undefined
+          : snapshot
+        : sourceEvent === undefined
+          ? undefined
+          : stored.get(sourceEvent);
+    stamps.set(id, made ?? labels.get(id));
+  }
+  return stamps;
+});
+
+/** An item's title as a chase quotes it: its addresses masked when it was made after a read. */
+export const chaseTitle = Effect.fn("KinOutsideContent.chaseTitle")(function* (
+  orgId: KinOrgId,
+  item: {
+    readonly id: string;
+    readonly title: string;
+    readonly source_event?: string | undefined;
+  },
+) {
+  const stamps = yield* chasedItemStamps(orgId, [{ id: item.id, sourceEvent: item.source_event }]);
+  return standingTitle(item.title, stamps.get(item.id) !== undefined);
+});
+
+const noticeKey = (messageId: string) => `notice-outside:${messageId}`;
+
+/** Keeps on a notice Kin posts the stamps of the items it quotes (`markNoticesRead`). */
+export const stampNotice = Effect.fn("KinOutsideContent.stampNotice")(function* (
+  orgId: KinOrgId,
+  messageId: string,
+  stamps: ReadonlyArray<string>,
+) {
+  const [first] = stamps;
+  if (first === undefined) return;
+  const stamp = outsideSource(stampKey(first), stamps.flatMap(stampReads));
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    VALUES (${orgId}, ${noticeKey(messageId)}, ${stamp})
+    ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from`;
+});
+
+/** A turn that reads a notice quoting an item made after an outside read is marked by it. */
+export const markNoticesRead = Effect.fn("KinOutsideContent.markNoticesRead")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  messageIds: ReadonlyArray<string>,
+) {
+  if (messageIds.length === 0) return;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ source: string }>`SELECT outside_from AS source FROM kin_event_outside
+    WHERE org_id = ${turn.orgId} AND event_id IN ${sql.in(messageIds.map(noticeKey))}
+    ORDER BY event_id`;
+  for (const row of rows) yield* markOutside(turn, row.source, undefined, "wakeup");
+});
+
+/**
  * A turn starts outside-read when it shows outside text itself, or when an event it shows, or the
  * event a reminder it shows was asked in, carries a stamp. Run before the prompt is sent; a failure stops the prompt.
  * Returns the stamp it took from an event, the read this turn follows; none for what it shows.
@@ -899,38 +1002,24 @@ const URL_TOKEN = /(?:^|[\s([<>"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’
 const BARE_DOMAIN_TOKEN =
   /(?:^|[\s([<>"'`“‘«*_~])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::\d{1,5})?(?:[/?#][^\s<>'"`“”‘’»]*)?)/gi;
 const HTML_URL_ATTR = /\b(?:href|src|poster)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
-const TRAILING_PUNCT = /[.,;:!?'"`”’»>*]+$/;
-const CLOSERS = [
-  [")", "("],
-  ["]", "["],
-  ["}", "{"],
-] as const;
+const TRAILING_PUNCT = new Set(".,;:!?'\"`”’»>*");
+const OPENER_OF: Readonly<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
 
-const countChar = (text: string, char: string) => {
-  let count = 0;
-  for (let i = 0; i < text.length; i += 1) if (text[i] === char) count += 1;
-  return count;
-};
-
+/** Drops trailing punctuation and each closer with no opener left, counting brackets once. */
 const stripTrailing = (raw: string) => {
-  let value = raw;
-  for (let step = 0; step < raw.length; step += 1) {
-    const trimmed = value.replace(TRAILING_PUNCT, "");
-    if (trimmed !== value) {
-      value = trimmed;
-      continue;
-    }
-    let changed = false;
-    for (const [close, open] of CLOSERS) {
-      if (value.endsWith(close) && countChar(value, close) > countChar(value, open)) {
-        value = value.slice(0, -1);
-        changed = true;
-        break;
-      }
-    }
-    if (!changed) return value;
+  const count = new Map<string, number>();
+  for (const char of raw) if ("()[]{}".includes(char)) count.set(char, (count.get(char) ?? 0) + 1);
+  let end = raw.length;
+  while (end > 0) {
+    const last = raw[end - 1]!;
+    const opener = OPENER_OF[last];
+    if (TRAILING_PUNCT.has(last)) end -= 1;
+    else if (opener !== undefined && count.get(last)! > (count.get(opener) ?? 0)) {
+      count.set(last, count.get(last)! - 1);
+      end -= 1;
+    } else break;
   }
-  return value;
+  return raw.slice(0, end);
 };
 
 const decodeHrefEntities = (raw: string) =>
@@ -976,28 +1065,37 @@ export const normalizeWebAddress = (raw: string): string | undefined => parseWeb
 export const extractWebLinks = (
   text: string,
   options?: { readonly htmlHref?: boolean },
-): ReadonlyArray<string> => {
+): ReadonlyArray<string> => canonicalLinks(linkTokens(text, options?.htmlHref === true));
+
+const canonicalLinks = (tokens: ReadonlyArray<string>) => {
   const found = new Map<string, string>();
+  for (const token of tokens) {
+    const parsed = parseWebAddress(token);
+    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
+  }
+  return [...found.values()];
+};
+
+const linkTokens = (text: string, htmlHref: boolean) => {
   const source =
-    options?.htmlHref === true && /\b(?:href|src|poster)\s*=/i.test(text)
+    htmlHref && /\b(?:href|src|poster)\s*=/i.test(text)
       ? text.replace(HTML_URL_ATTR, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
           const href = decodeHrefEntities((doubleQ ?? singleQ ?? bare ?? "").trim());
           return /^https?:\/\//i.test(href) ? ` ${href} ` : whole;
         })
       : text;
-  for (const match of source.matchAll(URL_TOKEN)) {
-    const parsed = parseWebAddress(stripTrailing(match[1]!));
-    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
-  }
-  return [...found.values()];
+  return Array.from(source.matchAll(URL_TOKEN), (match) => stripTrailing(match[1]!));
 };
 
 /**
  * Extracts schemeless domains (and optional path/query) typed without `https://`, skipping email
  * addresses (`user@host`) and returning canonical `https://` URLs deduped by `normalizeWebAddress`.
  */
-const extractBareDomains = (text: string): ReadonlyArray<string> => {
-  const found = new Map<string, string>();
+const extractBareDomains = (text: string): ReadonlyArray<string> =>
+  canonicalLinks(bareTokens(text));
+
+const bareTokens = (text: string) => {
+  const tokens: Array<string> = [];
   for (const match of text.matchAll(BARE_DOMAIN_TOKEN)) {
     const full = match[0]!;
     const token = match[1]!;
@@ -1008,10 +1106,36 @@ const extractBareDomains = (text: string): ReadonlyArray<string> => {
       const next = text[afterIndex + 1];
       if (next !== undefined && /[a-z0-9_-]/i.test(next)) continue;
     }
-    const parsed = parseWebAddress(`https://${stripTrailing(token)}`);
-    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
+    tokens.push(`https://${stripTrailing(token)}`);
   }
-  return [...found.values()];
+  return tokens;
+};
+
+/** The addresses `text` names as the opening check reads them: links, HTML `href`s and bare domains. */
+const addressesIn = (text: string) => ({
+  links: extractWebLinks(text, { htmlHref: true }),
+  bare: extractBareDomains(text),
+});
+
+/** A host as the URL parser opens it, so `a.example.` and `a.example` are one host. */
+export const webHostKey = (host: string) => {
+  let end = host.length;
+  while (host[end - 1] === ".") end -= 1;
+  return host.slice(0, end);
+};
+
+/**
+ * Every host an address in `text` has, as `matchWebAddressInText` reads them (`webHostKey`): it
+ * finds nothing for a host not in this set, so a caller may skip that text.
+ */
+export const addressHostsIn = (text: string): ReadonlySet<string> => {
+  const { links, bare } = addressesIn(text);
+  return new Set(
+    [...links, ...bare].flatMap((link) => {
+      const host = URL.parse(link)?.hostname;
+      return host === undefined || host === "" ? [] : [webHostKey(host)];
+    }),
+  );
 };
 
 const matchWebAddressInText = (
@@ -1022,11 +1146,12 @@ const matchWebAddressInText = (
   allowBare: boolean,
 ): string | undefined => {
   if (!text.toLowerCase().includes(host)) return undefined;
-  for (const link of extractWebLinks(text, { htmlHref: true })) {
+  const { links, bare } = addressesIn(text);
+  for (const link of links) {
     if (normalizeWebAddress(link) === wantedKey) return link;
   }
   if (allowBare) {
-    for (const link of extractBareDomains(text)) {
+    for (const link of bare) {
       if (normalizeWebAddress(link) === wantedKey) return link;
       if (wantedProtocol === "http:") {
         const asHttp = `http://${link.slice("https://".length)}`;
@@ -1168,13 +1293,88 @@ const HEADER_REPLY_TO =
   /^(?:reply-to|antworten an|répondre à|responder a|ответить)(?::(?:[ \t]|$)|：)/i;
 const HEADER_EXTRA = /^(?:cc|bcc|kopie|cco|dw|udw|копия|kopia|抄送|密送|참조)(?::(?:[ \t]|$)|：)/i;
 
-const ON_WROTE_LINE =
-  /^[ \t]*(?:on\b.+\bwrote|am\b.+\bschrieb\b.*|le\b.+\ba\s+écrit\b.*|el\b.+\bescribió\b.*|em\b.+\bescreveu\b.*|den\b.+\bskrev\b.*)[:：][ \t]*$/i;
+// An `On … wrote:` line, read in one pass: its opener, then the language's verb, before the colon
+// that ends the line. No `.` in a pattern spans a line break, so neither does the line between.
+const ON_START = /^[ \t]*(on|am|le|el|em|den)\b/i;
+const ON_VERB: Readonly<Record<string, RegExp>> = {
+  am: /\bschrieb\b/gi,
+  le: /\ba\s+écrit\b/gi,
+  // `\b` never holds after `ó`.
+  el: /\bescribió(?![\p{L}\p{N}_])/giu,
+  em: /\bescreveu\b/gi,
+  den: /\bskrev\b/gi,
+};
 // pl, ru, ja, zh and ko put the verb last; a date or address on the line tells it from prose.
-const WROTE_LINE_VERB_LAST =
-  /^[ \t]*(?=[^\r\n]*[\d@])[^\r\n]+(?:napisał\(a\)|napisała|napisał|пишет|написал(?:а)?|書きました|写道|寫道|작성)[ \t]*[:：][ \t]*$/iu;
-const ON_START = /^[ \t]*(?:on|am|le|el|em|den)\b/i;
-const WROTE_END = /(?:wrote|schrieb|a\s+écrit|escribió|escreveu|skrev)[^:：\r\n]*[:：][ \t]*$/i;
+const VERB_LAST =
+  /(?<=[^])(?:napisał\(a\)|napisała|napisał|пишет|написал(?:а)?|書きました|写道|寫道|작성)$/iu;
+const WROTE_VERB = /wrote|schrieb|a\s+écrit|escribió|escreveu|skrev/gi;
+const LINE_BREAK = /[\n\r\u2028\u2029]/g;
+
+/** Where the `:` or `：` that ends `line` (spaces and tabs after it aside) is, else -1. */
+const endingColon = (line: string) => {
+  let end = line.length;
+  while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end -= 1;
+  return end > 0 && (line[end - 1] === ":" || line[end - 1] === "：") ? end - 1 : -1;
+};
+/** The first and last line break in `line` from `start` up to `end`, or none. */
+const breaksBetween = (line: string, start: number, end: number) => {
+  let first = Infinity;
+  let last = -1;
+  LINE_BREAK.lastIndex = start;
+  for (let found = LINE_BREAK.exec(line); found !== null && found.index < end;) {
+    first = Math.min(first, found.index);
+    last = found.index;
+    found = LINE_BREAK.exec(line);
+  }
+  return { first, last };
+};
+/** Whether `verb` starts after `start` and ends by `end`, with every break from `start` inside it. */
+const verbSpanning = (line: string, verb: RegExp, start: number, end: number) => {
+  const breaks = breaksBetween(line, start, end);
+  verb.lastIndex = start + 1;
+  for (let found = verb.exec(line); found !== null && found.index <= breaks.first;) {
+    const after = found.index + found[0].length;
+    if (after > end) return false;
+    if (after > breaks.last) return true;
+    found = verb.exec(line);
+  }
+  return false;
+};
+const isOnWroteLine = (line: string) => {
+  const colon = endingColon(line);
+  const opener = ON_START.exec(line);
+  if (colon < 0 || opener === null) return false;
+  const word = opener[1]!.toLowerCase();
+  const from = opener[0].length;
+  if (word !== "on") return verbSpanning(line, ON_VERB[word]!, from, colon);
+  const verb = colon - "wrote".length;
+  return (
+    verb > from &&
+    line.slice(verb, colon).toLowerCase() === "wrote" &&
+    !/\w/.test(line[verb - 1]!) &&
+    breaksBetween(line, from, colon).last < 0
+  );
+};
+const isWroteLineVerbLast = (line: string) => {
+  const colon = endingColon(line);
+  if (colon < 0 || /[\r\n]/.test(line) || !/[\d@]/.test(line)) return false;
+  let end = colon;
+  while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end -= 1;
+  return VERB_LAST.test(line.slice(0, end));
+};
+const isWroteEnd = (line: string) => {
+  const colon = endingColon(line);
+  if (colon < 0) return false;
+  let stop = colon - 1;
+  while (stop >= 0 && !":：\r\n".includes(line[stop]!)) stop -= 1;
+  WROTE_VERB.lastIndex = 0;
+  for (let found = WROTE_VERB.exec(line); found !== null; found = WROTE_VERB.exec(line)) {
+    const after = found.index + found[0].length;
+    if (after > colon) return false;
+    if (after > stop) return true;
+  }
+  return false;
+};
 
 export const stripWebFragment = (address: string) => {
   const hash = address.indexOf("#");
@@ -1194,47 +1394,51 @@ const mailHeaderKind = (
   return undefined;
 };
 
-const isMailHeaderBlockAt = (lines: ReadonlyArray<string>, start: number): boolean => {
-  const first = mailHeaderKind(lines[start]!);
-  if (first === undefined || first === "extra") return false;
-  // A From: line that begins a block (the message's first line or after a blank one) is mail.
-  if (first === "from" && (start === 0 || unquote(lines[start - 1]!).trim() === "")) return true;
-  // Otherwise require at least two distinct headers (allowing blank lines between them) with at
-  // least one strong header (`date`/`sent`/`reply-to`), so a plain `To:`/`Subject:` draft stays clean.
-  const slots = new Set<string>([first]);
-  let hasStrong = first === "from" || first === "date" || first === "reply-to";
-  let sawBlank = false;
-  for (let j = start + 1; j < lines.length; j += 1) {
-    const line = lines[j]!;
-    if (unquote(line).trim() === "") {
-      if (sawBlank) break;
-      sawBlank = true;
-      continue;
-    }
-    const kind = mailHeaderKind(line);
-    if (kind === undefined) break;
-    sawBlank = false;
-    if (kind === "extra") continue;
-    if (kind === "from" || kind === "date" || kind === "reply-to") hasStrong = true;
-    slots.add(kind);
-    if (hasStrong && slots.size >= 2) return true;
+const HEADER_BIT = { from: 1, to: 2, subject: 4, date: 8, "reply-to": 16, extra: 0 } as const;
+const STRONG_HEADERS = HEADER_BIT.from | HEADER_BIT.date | HEADER_BIT["reply-to"];
+
+/** For each line of a message, whether a block of mail headers starts there. */
+const mailHeaderBlockStarts = (lines: ReadonlyArray<string>) => {
+  const kinds = lines.map(mailHeaderKind);
+  const blank = lines.map((line) => unquote(line).trim() === "");
+  // The headers met reading on from each line, after a header line or after one blank line: a
+  // block ends at a line that is no header or at a second blank one. Built backwards in one pass.
+  const afterHeader = new Uint8Array(lines.length + 1);
+  const afterBlank = new Uint8Array(lines.length + 1);
+  for (let at = lines.length - 1; at >= 0; at -= 1) {
+    const kind = kinds[at];
+    if (blank[at]) afterHeader[at] = afterBlank[at + 1]!;
+    else if (kind !== undefined)
+      afterHeader[at] = afterBlank[at] = HEADER_BIT[kind] | afterHeader[at + 1]!;
   }
-  return false;
+  return (start: number) => {
+    const first = kinds[start];
+    if (first === undefined || first === "extra") return false;
+    // A From: line that begins a block is mail: the message's first line, or after a blank line or a
+    // `---` separator. A forwarded banner before it already starts the pasted part on its own.
+    if (first === "from" && (start === 0 || /^(?:-{3,})?$/.test(unquote(lines[start - 1]!).trim())))
+      return true;
+    // Otherwise require at least two distinct headers (allowing blank lines between them) with at
+    // least one strong header (`date`/`sent`/`reply-to`), so a plain `To:`/`Subject:` draft stays clean.
+    const met = HEADER_BIT[first] | afterHeader[start + 1]!;
+    return (met & STRONG_HEADERS) !== 0 && (met & (met - 1)) !== 0;
+  };
 };
 
 const isOnWroteAt = (lines: ReadonlyArray<string>, start: number): boolean => {
   const line = unquote(lines[start]!);
-  if (ON_WROTE_LINE.test(line) || WROTE_LINE_VERB_LAST.test(line)) return true;
+  if (isOnWroteLine(line) || isWroteLineVerbLast(line)) return true;
   const next = lines[start + 1] === undefined ? undefined : unquote(lines[start + 1]!);
-  return next !== undefined && ON_START.test(line) && next.trim() !== "" && WROTE_END.test(next);
+  return next !== undefined && ON_START.test(line) && next.trim() !== "" && isWroteEnd(next);
 };
 
 // Only mail-shaped pastes flip the web-address rule: forwarded banners, From:/strong mail header
 // blocks (consecutive or separated by blank lines, including bold Markdown and app languages), and
 // `On ... wrote:` reply lines (with or without `>` quotes). Code fences and lone `>` quotes stay
 // in the person's own typed text.
-const splitTypedText = (body: string) => {
+export const splitTypedText = (body: string) => {
   const lines = body.split(/\r?\n/);
+  const startsMailHeaders = mailHeaderBlockStarts(lines);
   const typed: Array<string> = [];
   const quoted: Array<string> = [];
   let fence: { readonly char: string; readonly length: number } | undefined;
@@ -1262,7 +1466,7 @@ const splitTypedText = (body: string) => {
     if (
       FORWARDED_DIVIDER.test(stripped) ||
       FORWARDED_INTRO.test(stripped) ||
-      isMailHeaderBlockAt(lines, i) ||
+      startsMailHeaders(i) ||
       isOnWroteAt(lines, i)
     ) {
       quoted.push(...lines.slice(i).map(unquote));
@@ -1476,16 +1680,79 @@ const outsideTextUnits = (text: string): ReadonlyArray<string> => {
 
 const isWordChar = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
 
-const containsNormalizedUnit = (haystack: string, needle: string): boolean => {
-  let from = 0;
-  while (from <= haystack.length - needle.length) {
-    const idx = haystack.indexOf(needle, from);
-    if (idx === -1) return false;
-    const leftOk = !isWordChar(needle[0]) || !isWordChar(haystack[idx - 1]);
-    const rightOk =
-      !isWordChar(needle[needle.length - 1]) || !isWordChar(haystack[idx + needle.length]);
-    if (leftOk && rightOk) return true;
-    from = idx + 1;
+// Each run of word characters fenced by two marks, so a plain substring search finds a unit only
+// where it starts and ends on a word edge, as the unit check needs.
+const fencedWords = (text: string) => {
+  let out = "";
+  let inWord = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const word = isWordChar(text[at]);
+    if (word !== inWord) out += word ? "\u0000" : "\u0001";
+    out += text[at];
+    inWord = word;
+  }
+  return inWord ? `${out}\u0001` : out;
+};
+
+/** Whether any of `needles` occurs in any of `hays`, in time linear in their lengths (Aho-Corasick). */
+const containsAny = (hays: Iterable<string>, needles: Iterable<string>) => {
+  const words = [...new Set(needles)].filter((word) => word !== "");
+  if (words.length === 0) return false;
+  const nodes = words.reduce((sum, word) => sum + word.length, 1);
+  // A node's first child is kept inline; any further child is in `more`.
+  const firstUnit = new Int32Array(nodes).fill(-1);
+  const firstChild = new Int32Array(nodes);
+  const more = new Map<number, number>();
+  const parent = new Int32Array(nodes);
+  const unitOf = new Int32Array(nodes);
+  const ends = new Uint8Array(nodes);
+  const fail = new Int32Array(nodes);
+  const childOf = (node: number, unit: number) =>
+    firstUnit[node] === unit ? firstChild[node]! : (more.get(node * 0x10000 + unit) ?? -1);
+  let size = 1;
+  const at = new Int32Array(words.length);
+  // Built a level at a time, so each node's id is above every shallower node's.
+  for (let depth = 0, live = words.map((_, i) => i); live.length > 0; depth += 1) {
+    const longer: Array<number> = [];
+    for (const i of live) {
+      const from = at[i]!;
+      const unit = words[i]!.charCodeAt(depth);
+      let node = childOf(from, unit);
+      if (node === -1) {
+        node = size;
+        size += 1;
+        parent[node] = from;
+        unitOf[node] = unit;
+        if (firstUnit[from] === -1) {
+          firstUnit[from] = unit;
+          firstChild[from] = node;
+        } else more.set(from * 0x10000 + unit, node);
+      }
+      at[i] = node;
+      if (depth + 1 < words[i]!.length) longer.push(i);
+      else ends[node] = 1;
+    }
+    live = longer;
+  }
+  const step = (from: number, unit: number) => {
+    let node = from;
+    let next = childOf(node, unit);
+    while (next === -1 && node !== 0) {
+      node = fail[node]!;
+      next = childOf(node, unit);
+    }
+    return next === -1 ? 0 : next;
+  };
+  for (let node = 1; node < size; node += 1) {
+    if (parent[node] !== 0) fail[node] = step(fail[parent[node]!]!, unitOf[node]!);
+    ends[node] = ends[node]! | ends[fail[node]!]!;
+  }
+  for (const hay of hays) {
+    let node = 0;
+    for (let i = 0; i < hay.length; i += 1) {
+      node = step(node, hay.charCodeAt(i));
+      if (ends[node] === 1) return true;
+    }
   }
   return false;
 };
@@ -1503,22 +1770,132 @@ export const stampedTextSurvives = (
   const nextList = typeof next === "string" ? [next] : next;
   const nextNormalized = nextList.map(normalizeOutsideText).filter((value) => value.length > 0);
   if (nextNormalized.length === 0) return false;
-  for (const source of stampedList) {
-    for (const unit of outsideTextUnits(source)) {
-      if (nextNormalized.some((candidate) => containsNormalizedUnit(candidate, unit))) return true;
-    }
-  }
-  // A host the marked text named, kept in the new text, keeps the mark however it is reworded.
-  const nextText = nextList.join("\n").toLowerCase();
-  return stampedList.some((source) => hostsIn(source).some((host) => nextText.includes(host)));
+  return (
+    containsAny(
+      nextNormalized.map(fencedWords),
+      stampedList.flatMap(outsideTextUnits).map(fencedWords),
+    ) || markedHostSurvives(stampedList, nextList)
+  );
 };
 
-/** The hosts text names, as links or bare domains. */
-const hostsIn = (text: string) =>
-  [...extractWebLinks(text), ...extractBareDomains(text)].flatMap((link) => {
-    const host = URL.parse(link)?.hostname.toLowerCase();
-    return host === undefined || host === "" ? [] : [host];
-  });
+// Survival reads more than opening does: keeping a mark it needn't costs a label, never an open.
+// Entities and defanged forms are undone, and a host is read after any character, `//host` too.
+const looseText = (text: string) =>
+  text
+    .replace(/&#(\d+);?|&#x([0-9a-f]+);?|&(colon|sol|period|amp);/gi, (whole, dec, hex, named) => {
+      const code =
+        dec === undefined ? (hex === undefined ? undefined : parseInt(hex, 16)) : Number(dec);
+      if (code !== undefined) return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      return { colon: ":", sol: "/", period: ".", amp: "&" }[String(named).toLowerCase()] ?? whole;
+    })
+    .replace(/\bh(?:xx|\*\*)p(s?)/gi, "http$1")
+    .replace(/[[({]\s*(?:\.|dot)\s*[\])}]/gi, ".")
+    .replace(/\[:\]/g, ":")
+    .toLowerCase();
+const LOOSE_HOST = /\/\/([^\s/?#\\"'<>|()[\]{},;`]+)(?:\s([a-z0-9-]+(?:\.[a-z0-9-]+)*))?/g;
+const LOOSE_RUN = /[a-z0-9.-]+/g;
+const LOOSE_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const LOOSE_TOP = /^[a-z]{2,63}$/;
+/** Bare hosts in loose text: in each run of host characters, whole labels up to the last all-letter one. */
+const looseBareHosts = (loose: string) => {
+  const hosts: Array<string> = [];
+  for (const [run] of loose.matchAll(LOOSE_RUN)) {
+    const labels = run.split(".");
+    let start = 0;
+    let top = -1;
+    for (let at = 0; at <= labels.length; at += 1) {
+      if (at < labels.length && LOOSE_LABEL.test(labels[at]!)) {
+        if (at > start && LOOSE_TOP.test(labels[at]!)) top = at;
+        continue;
+      }
+      if (top > start) hosts.push(labels.slice(start, top + 1).join("."));
+      start = at + 1;
+      top = -1;
+    }
+  }
+  return hosts;
+};
+const looseHost = (token: string) => {
+  const host = token.slice(token.lastIndexOf("@") + 1).replace(/:\d*$/, "");
+  const parsed = URL.parse(`https://${host}`)?.hostname;
+  return [host, ...(parsed === undefined ? [] : [parsed])]
+    .map(webHostKey)
+    .filter((one) => one !== "");
+};
+/** The hosts marked text names, read loosely: `addressHostsIn` and every host-like spelling. */
+const markedHostsIn = (text: string) => {
+  const loose = looseText(text);
+  const hosts = new Set(addressHostsIn(text));
+  for (const match of loose.matchAll(LOOSE_HOST)) {
+    for (const host of looseHost(match[1]!)) hosts.add(host);
+    // A host split by one space or line break, as a wrapped line leaves it.
+    if (match[2] !== undefined) for (const host of looseHost(match[1]! + match[2])) hosts.add(host);
+  }
+  for (const host of looseBareHosts(loose)) hosts.add(webHostKey(host));
+  return hosts;
+};
+
+const squashed = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+// What a person tidying a host takes out: entities nothing here decodes, the word "dot", and
+// `%XX` escapes. Tags such as `<wbr>` too, but only in a second reading: a host may sit inside a
+// tag, an autolink, or prose between a stray `<` and `>`.
+const HTML_TAG = /<(?:\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?|![^<>]*)>/gi;
+const tidiedText = (text: string) =>
+  looseText(text)
+    .replace(/&[a-z][a-z0-9]*;|\bdot\b/g, "")
+    .replace(/(?:%[0-9a-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    });
+/** The host of an address as written: after the scheme and any user, before the path and port. */
+const writtenHost = (token: string) => {
+  const rest = token.replace(/^[a-z]+:[/\\]*/i, "");
+  const authority = rest.slice(0, rest.search(/[/?#\\]|$/));
+  return authority.slice(authority.lastIndexOf("@") + 1).replace(/:\d*$/, "");
+};
+/** Each host the opening check opens in `text`, as written, as parsed and in Unicode, `squashed`. */
+const openedHostSpellings = (text: string) => {
+  const spellings = new Set<string>();
+  for (const token of [...linkTokens(text, true), ...bareTokens(text)]) {
+    const host = parseWebAddress(token) === undefined ? "" : (URL.parse(token)?.hostname ?? "");
+    if (host === "") continue;
+    for (const one of [writtenHost(token), host, NodeURL.domainToUnicode(host)])
+      spellings.add(squashed(one));
+  }
+  spellings.delete("");
+  return spellings;
+};
+
+/**
+ * Whether a person's edit of marked text keeps the mark (docs, records, notes, files): an address
+ * the opening check reads in the new text has its host's letters and digits in the marked text, or
+ * a host the marked text named (`markedHostsIn`) is still in the new text, however it is reworded.
+ */
+export const markedHostSurvives = (
+  stamped: string | ReadonlyArray<string>,
+  next: string | ReadonlyArray<string>,
+): boolean => {
+  const nextText = typeof next === "string" ? next : next.join("\n");
+  const stampedList = typeof stamped === "string" ? [stamped] : stamped;
+  const marked = stampedList.flatMap((source) => [
+    squashed(source),
+    squashed(tidiedText(source)),
+    squashed(tidiedText(source.replace(HTML_TAG, ""))),
+    // And with anything between `<` and `>` gone, tag-shaped or not: `host<1>.example`.
+    squashed(tidiedText(source.replace(/<[^<>]*>/g, ""))),
+  ]);
+  if (containsAny(marked, openedHostSpellings(nextText))) return true;
+  const nextHosts = addressHostsIn(nextText);
+  const hosts = stampedList.flatMap((source) => [...markedHostsIn(source)]);
+  return hosts.some((host) => nextHosts.has(host)) || containsAny([looseText(nextText)], hosts);
+};
 
 /**
  * The one definition of a person's own direct hand edit across memory, records, project notes, and
@@ -1549,24 +1926,89 @@ export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelle
 
 /** What a standing prompt section shows for a web address in a title written after an outside read. */
 export const ADDRESS_IN_TITLE = "[address: open the item to see it]";
-const TITLE_ADDRESS =
-  /[a-z][a-z0-9+.-]*:\/\/\S*|\b(?:data|mailto):\S+|\[[0-9a-f.]*:[0-9a-f:.]*\](?::\d+)?(?:[/?#]\S*)?|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}]\.?(?::\d+)?(?:[/?#]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#]\S*)?/giu;
-// The URL parser reads these as the dot between host labels (UTS #46). Each is one UTF-16 unit,
-// so a match in the copy with plain dots is at the same place in the title.
-const LABEL_DOTS = /[\u3002\uFF0E\uFF61]/gu;
+const NUMERIC_PART = "(?:0x[0-9a-f]*|\\d+)";
+// The URL parser reads a backslash as a slash in a web address. A port masks the rest of its word.
+const PATH_OR_PORT = "(?:(?::\\d+|[/?#\\\\])\\S*)";
+// Host and scheme words start only where a run of their characters starts, and that run may hold
+// empty or hyphen-edged labels, so each run is read once: linear in the title.
+const TITLE_ADDRESS = new RegExp(
+  [
+    "(?<![a-z0-9+.-])[a-z0-9+.-]+:\\/\\/\\S*",
+    "\\b(?:data|mailto):\\S+",
+    `\\[[0-9a-f.]*:[0-9a-f:.]*\\]${PATH_OR_PORT}?`,
+    `(?<![\\p{L}\\p{M}\\p{N}\\p{S}.-])\\.*(?:[\\p{L}\\p{M}\\p{N}\\p{S}-]+\\.+)+\\p{L}[\\p{L}\\p{M}\\p{N}-]*[\\p{L}\\p{M}\\p{N}]\\.?${PATH_OR_PORT}?`,
+    // IPv4 as the URL parser reads it: four numbers in any base, a hex number with a path or
+    // port, or one big decimal (2130706433) or octal number with a path or port. Shorter
+    // decimals stay prices.
+    `\\b${NUMERIC_PART}(?:\\.${NUMERIC_PART}){3}\\b\\.?${PATH_OR_PORT}?`,
+    `\\b(?=(?:[x0-9a-f]*\\.){0,2}0x)(?:${NUMERIC_PART}\\.){0,2}${NUMERIC_PART}\\.?${PATH_OR_PORT}`,
+    `\\b(?:\\d{8,10}|0[0-7]{10,12})\\.?${PATH_OR_PORT}`,
+  ].join("|"),
+  "giu",
+);
+// The URL parser folds a host by NFKC, composing a letter with its combining marks, and reads
+// these as the dot between labels (UTS #46); it decodes `%XX` in a host and drops ignorable
+// characters. The copy does the same, each of its units mapped back to the title span it came from.
+const LABEL_DOT = /^[。．｡]$/u;
+const PERCENT_RUN = /(?:%[0-9a-f]{2})+/iy;
+// Bounded: a longer run of marks is read in pieces, so one run costs its length once.
+const WITH_MARKS = /[^]\p{M}{0,30}/uy;
+const IGNORED_IN_HOST = /^\p{Default_Ignorable_Code_Point}$/u;
+const asHostCopy = (title: string) => {
+  let copy = "";
+  const from: Array<number> = [];
+  const to: Array<number> = [];
+  const emit = (text: string, start: number, end: number) => {
+    for (const one of text.normalize("NFKC")) {
+      if (IGNORED_IN_HOST.test(one)) continue;
+      const out = LABEL_DOT.test(one) ? "." : one;
+      copy += out;
+      // One entry per UTF-16 unit, since match indexes count units, not code points.
+      for (let unit = 0; unit < out.length; unit += 1) {
+        from.push(start);
+        to.push(end);
+      }
+    }
+  };
+  let at = 0;
+  while (at < title.length) {
+    PERCENT_RUN.lastIndex = at;
+    const run = PERCENT_RUN.exec(title)?.[0];
+    let decoded: string | undefined;
+    try {
+      decoded = run === undefined ? undefined : decodeURIComponent(run);
+    } catch {
+      decoded = undefined;
+    }
+    if (run !== undefined) {
+      // A run that isn't UTF-8 is no host: kept as written, read once.
+      if (decoded === undefined)
+        for (let unit = 0; unit < run.length; unit += 1) emit(run[unit]!, at + unit, at + unit + 1);
+      else emit(decoded, at, at + run.length);
+      at += run.length;
+      continue;
+    }
+    WITH_MARKS.lastIndex = at;
+    const cluster = WITH_MARKS.exec(title)![0];
+    emit(cluster, at, at + cluster.length);
+    at += cluster.length;
+  }
+  return { copy, from, to };
+};
 /**
  * A text for a standing prompt section: whole, but when written after an outside read, each web
  * address or host-like word in it reads `ADDRESS_IN_TITLE`. The stored text is untouched.
  */
 export const standingTitle = (title: string, afterOutside: boolean) => {
   if (!afterOutside) return title;
+  const { copy, from, to } = asHostCopy(title);
   let shown = "";
-  let at = 0;
-  for (const match of title.replace(LABEL_DOTS, ".").matchAll(TITLE_ADDRESS)) {
-    shown += title.slice(at, match.index) + ADDRESS_IN_TITLE;
-    at = match.index + match[0].length;
+  let done = 0;
+  for (const match of copy.matchAll(TITLE_ADDRESS)) {
+    shown += title.slice(done, Math.max(done, from[match.index]!)) + ADDRESS_IN_TITLE;
+    done = Math.max(done, to[match.index + match[0].length - 1]!);
   }
-  return shown + title.slice(at);
+  return shown + title.slice(done);
 };
 
 /**

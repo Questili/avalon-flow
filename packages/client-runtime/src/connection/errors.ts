@@ -333,6 +333,10 @@ export function mapRemoteDpopEnvironmentError(
       hop: "server",
       via: connectionMethod,
       ...(error.dpopFailureReason === "time_window" ? { failureCause: "clock_skew" } : {}),
+      // A host refusing a sound proof refused the session itself: it ended or was revoked.
+      ...(connectionMethod === "direct" && error.dpopFailureReason === undefined
+        ? { sessionCredentialRejected: true as const }
+        : {}),
     });
   }
   return mapRemoteEnvironmentError(error, connectionMethod);

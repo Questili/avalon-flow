@@ -18,6 +18,7 @@ import * as Chat from "../chat/KinChatServiceKey.ts";
 import { KinDeferralSweep } from "../handler/kinds/deferral.ts";
 import { makeDeferralReads } from "../handler/kinds/reminder.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
+import { chaseTitle } from "../lead/OutsideContent.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
 import { settleDue } from "../questions/openQuestions.ts";
@@ -67,7 +68,7 @@ const make = Effect.gen(function* () {
           chatId: item.chat,
           owner: owner.ownerPersonId,
           ownerChatId: owner.ownerChatId,
-          nextStep: `${item.title} was due ${ownerDateTime(dueAt, clock)}. What's the status?`,
+          nextStep: `${yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql))} was due ${ownerDateTime(dueAt, clock)}. What's the status?`,
         },
         item,
       )

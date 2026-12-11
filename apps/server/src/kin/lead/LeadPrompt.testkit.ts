@@ -279,6 +279,9 @@ export const seed = Effect.gen(function* () {
     githubLogin: null,
     createdAt: timestamp,
   });
+  // The company's owner: a chat's `owner` role names the owner side only for owner level.
+  yield* (yield* SqlClient.SqlClient)`UPDATE kin_people SET access = 'owner'
+    WHERE org_id = ${orgId} AND person_id = ${personId}`;
   yield* repo.createChat({
     orgId,
     chatId,

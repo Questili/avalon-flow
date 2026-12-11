@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_GROUP_NAME_MAX,
   KIN_GROUP_PEOPLE_NOTE,
+  kinGroupAgentChoices,
   kinGroupNameCheck,
   kinGroupProblem,
   KIN_GROUP_FORM,
@@ -136,7 +137,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
       : [],
   );
   const leads = AsyncResult.isSuccess(leadsResult)
-    ? leadsResult.value.leads.filter((lead) => !inGroup.has(lead.agentId))
+    ? kinGroupAgentChoices(leadsResult.value).filter((lead) => !inGroup.has(lead.agentId))
     : [];
   const people = AsyncResult.isSuccess(peopleResult)
     ? kinPickablePeople(
@@ -145,6 +146,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
         ),
         peopleResult.value.joined,
         invited,
+        peopleResult.value.apart,
       )
     : [];
   const loading =
@@ -250,7 +252,9 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
                             detail={
                               creating && agentIds[0] === lead.agentId
                                 ? KIN_GROUP_FORM.answers
-                                : kinDomainLabel(lead.domain)
+                                : lead.domain === null
+                                  ? null
+                                  : kinDomainLabel(lead.domain)
                             }
                             avatar={kinAgentAvatar(lead.agentId)}
                             checked={agentIds.includes(lead.agentId)}

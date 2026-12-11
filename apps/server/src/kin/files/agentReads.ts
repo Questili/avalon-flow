@@ -19,10 +19,12 @@ const shape = (item: {
   readonly name: string;
   readonly kind: "file" | "folder";
   readonly audience: "owners" | "team";
+  readonly doc?: { readonly key: string } | undefined;
 }) => ({
   id: item.id,
   name: item.name,
   kind: item.kind,
+  ...(item.doc === undefined ? {} : { key: item.doc.key }),
   ...(item.audience === "owners" ? { sensitive: true as const } : {}),
 });
 
@@ -39,6 +41,8 @@ export const ListResult = Schema.Struct({
       name: Schema.String,
       kind: Schema.Literals(["file", "folder"]),
       path: Schema.Array(Schema.String),
+      /** A doc's key, for doc_read. */
+      key: Schema.optional(Schema.String),
       sensitive: Schema.optional(Schema.Literal(true)),
       afterReading: Schema.optional(Schema.String),
     }),
@@ -160,10 +164,11 @@ export const read = leadTool(
     }
     let afterReading: string | undefined;
     // An outside file is text this turn read, unless an agent wrote it under the stored-words
-    // rule's exclusions (this turn, a running one, or one after an outside read); company files
-    // are decided by `findStoredWebAddress`.
+    // rule's exclusions (this turn, a running one, or one after an outside read) or it still
+    // carries that mark; company files are decided by `findStoredWebAddress`.
     if (
       result.untrusted === true &&
+      stamp === undefined &&
       !(yield* files.agentWroteOutsideRule(lead.orgId, actor, result.id, result.revision))
     )
       yield* rememberTextLinks(lead, [result.text]);

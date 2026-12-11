@@ -375,6 +375,8 @@ function Space(props: { readonly openKey?: string }) {
             openPage={open?.page ?? null}
             openKey={open?.key ?? null}
             onOpen={setOpen}
+            owner={null}
+            onOwner={() => {}}
           />
         </div>
       </ToastProvider>
