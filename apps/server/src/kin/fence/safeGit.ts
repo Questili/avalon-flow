@@ -122,6 +122,9 @@ const HELPER_LIST = /^credential\.(?:.+\.)?helper$/;
 const HOOK_COMMAND = /^hook\.(.+)\.command$/;
 const FILTER_COMMAND = /^filter\.(.+)\.(?:clean|smudge|process)$/;
 const INCLUDE = /^include(?:if\..+)?\.path$/;
+const CONDITIONAL_INCLUDE = /^includeif\..+\.path$/;
+/** More files than any checkout's includes name; past it the read fails rather than stop short. */
+const MAX_INCLUDED_FILES = 256;
 
 /** Set on every command: none of these may run a program the checkout names. */
 const ALWAYS: ReadonlyArray<readonly [string, string]> = [
@@ -206,6 +209,8 @@ const GIT_DATA: ReadonlySet<string> = new Set([
   "branches",
   "lfs",
 ]);
+/** A `HEAD` Git's `validate_headref()` accepts: a symbolic ref under `refs/`, or an object id. */
+const VALID_HEAD = /^(?:ref:\s*refs\/|[0-9a-f]{40}(?:[0-9a-f]{24})?\s*$)/;
 
 /** Git's own repository-selecting variables, which it clears before it runs in a submodule. */
 const REPOSITORY_ENV =
@@ -300,7 +305,14 @@ export const kinSafeGit = Effect.gen(function* () {
       const names = new Set(listed.map((entry) => entry.name));
       if (names.has("config") || names.has("config.worktree") || names.has("commondir"))
         found.push(next);
-      const repository = names.has("HEAD");
+      // As Git's `is_git_directory()`: a decoy `HEAD` alone must not hide a module named `hooks`.
+      const repository =
+        next !== folder &&
+        names.has("HEAD") &&
+        (names.has("commondir") || (names.has("objects") && names.has("refs"))) &&
+        VALID_HEAD.test(
+          yield* fs.readFileString(path.join(next, "HEAD")).pipe(Effect.orElseSucceed(() => "")),
+        );
       for (const entry of listed) {
         if (repository && GIT_DATA.has(entry.name)) continue;
         const child = path.join(next, entry.name);
@@ -405,6 +417,67 @@ export const kinSafeGit = Effect.gen(function* () {
     return { gitDirs, gitlinks };
   });
 
+  /**
+   * Every file a repository's `includeIf` names, read whether or not its condition holds now: a
+   * command can make it hold (`worktree add -b`, a submodule's `gitdir:` through a link).
+   */
+  const dormantIncludes = Effect.fnUntraced(function* <E>(
+    entries: ReadonlyArray<ConfigEntry>,
+    top: string,
+    home: string | undefined,
+    cwd: string,
+    env: NodeJS.ProcessEnv | undefined,
+    list: ListConfig<E>,
+  ) {
+    const found: Array<ConfigEntry> = [];
+    if (fs === undefined || path === undefined) return found;
+    const visited = new Set<string>();
+    const pending = [...entries];
+    while (pending.length > 0) {
+      const entry = pending.pop()!;
+      if (
+        TRUSTED_SCOPES.has(entry.scope) ||
+        !CONDITIONAL_INCLUDE.test(entry.key) ||
+        !entry.value ||
+        !entry.origin.startsWith("file:")
+      )
+        continue;
+      const origin = path.resolve(top, entry.origin.slice("file:".length));
+      const target = entry.value.startsWith("~/")
+        ? home === undefined
+          ? undefined
+          : path.join(home, entry.value.slice(2))
+        : path.resolve(path.dirname(origin), entry.value);
+      if (target === undefined) continue;
+      if (!(yield* fs.exists(target).pipe(Effect.orElseSucceed(() => true)))) continue;
+      const real = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
+      if (visited.has(real)) continue;
+      visited.add(real);
+      if (visited.size > MAX_INCLUDED_FILES)
+        return yield* Effect.die(new Error("A checkout's config includes too many files to read."));
+      const listed = yield* list({
+        args: [
+          "config",
+          "--file",
+          target,
+          "--includes",
+          "--list",
+          "--show-scope",
+          "--show-origin",
+          "--null",
+        ],
+        cwd,
+        env,
+      });
+      for (const included of parseList(listed)) {
+        const untrusted = { ...included, scope: "local" };
+        found.push(untrusted);
+        pending.push(untrusted);
+      }
+    }
+    return found;
+  });
+
   const repositoryConfig = Effect.fnUntraced(function* <E>(
     args: ReadonlyArray<string>,
     cwd: string,
@@ -505,7 +578,10 @@ export const kinSafeGit = Effect.gen(function* () {
         for (const entry of parseList(listed)) submoduleEntries.push({ ...entry, scope: "local" });
       }
     }
-    const all = submoduleEntries.length === 0 ? entries : [...entries, ...submoduleEntries];
+    const read = submoduleEntries.length === 0 ? entries : [...entries, ...submoduleEntries];
+    const top = path.resolve(at, located?.[2]?.trim() ?? "");
+    const dormant = yield* dormantIncludes(read, top, base.HOME, cwd, env, list);
+    const all = dormant.length === 0 ? read : [...read, ...dormant];
     const dotGit = path.join(at, ".git");
     if (
       !cacheable ||
@@ -530,7 +606,7 @@ export const kinSafeGit = Effect.gen(function* () {
     files.set(
       base.GIT_INDEX_FILE === undefined
         ? path.join(gitDir ?? commonDir, "index")
-        : path.resolve(cwd, base.GIT_INDEX_FILE),
+        : path.resolve(at, base.GIT_INDEX_FILE),
       "optional",
     );
     if (gitDir !== undefined && gitDir !== commonDir)

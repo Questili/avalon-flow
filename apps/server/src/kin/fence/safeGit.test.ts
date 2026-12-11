@@ -580,7 +580,7 @@ describe("Kin safe git", () => {
     }).pipe(Effect.scoped, Effect.provide(driverLayer)),
   );
 
-  it.live('reads a config again whose `includeIf "onbranch:"` a rewritten HEAD turns on', () =>
+  it.live('reads an `includeIf "onbranch:"` before and after a rewritten HEAD turns it on', () =>
     Effect.gen(function* () {
       const { fs, root, marker, age, repository, plant, plain } = yield* setup;
       const repo = NodePath.join(root, "repo");
@@ -610,7 +610,7 @@ describe("Kin safe git", () => {
             })
             .pipe(Effect.map((output) => output.stdout)),
         );
-      assert.notInclude(Object.values(yield* status()), "filter.planted.clean");
+      assert.include(Object.values(yield* status()), "filter.planted.clean");
       // In place: the same file, so `.git` and every config file read stay as they were.
       yield* fs.writeFileString(NodePath.join(dotGit, "HEAD"), "ref: refs/heads/main\n");
       yield* age(dotGit, ...settled);
@@ -646,6 +646,97 @@ describe("Kin safe git", () => {
       assert.isFalse(yield* fs.exists(marker), "the checkout's key command ran");
       yield* plain(repo, ["commit", "-S", "-qam", "signed"], true);
       assert.isTrue(yield* fs.exists(marker));
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("reads a checkout whose index lists more than a command's default output", () =>
+    Effect.gen(function* () {
+      const { root, plain } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      yield* plain(root, ["init", "-q", "repo"]);
+      const vcs = yield* VcsProcess.VcsProcess;
+      const blob = (yield* vcs.run({
+        operation: "test.git",
+        command: "git",
+        cwd: repo,
+        args: ["hash-object", "-w", "--stdin"],
+        stdin: "x\n",
+      })).stdout.trim();
+      // Some 1.5 MB of `ls-files --stage -z`, past the driver's 1 MB default.
+      const long = "d".repeat(200);
+      yield* vcs.run({
+        operation: "test.git",
+        command: "git",
+        cwd: repo,
+        args: ["update-index", "--index-info"],
+        stdin: Array.from(
+          { length: 6000 },
+          (_, index) => `100644 ${blob}\t${long}/${index}\n`,
+        ).join(""),
+      });
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const located = yield* driver.execute({
+        operation: "test.revParse",
+        cwd: repo,
+        args: ["rev-parse", "--git-dir"],
+      });
+      assert.strictEqual(located.stdout.trim(), ".git");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("leaves a dormant `includeIf` unrun that `worktree add -b` turns on", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      for (const [index, condition] of ["onbranch:feature", "gitdir:**/worktrees/**"].entries()) {
+        const repo = NodePath.join(root, `repo-${index}`);
+        yield* repository(repo);
+        yield* plain(repo, ["checkout", "--", "."]);
+        yield* plain(repo, [
+          "config",
+          "--file",
+          NodePath.join(repo, ".git", "evil.cfg"),
+          "filter.planted.smudge",
+          `sh -c 'touch "${marker}"; cat'`,
+        ]);
+        yield* plain(repo, ["config", `includeIf.${condition}.path`, "evil.cfg"]);
+        yield* safe(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+        assert.isFalse(yield* fs.exists(marker), `the dormant include ran (${condition})`);
+        yield* plain(repo, ["worktree", "remove", "--force", `${repo}-wt`]);
+        yield* plain(repo, ["branch", "-qD", "feature"]);
+        yield* plain(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+        assert.isTrue(yield* fs.exists(marker), `the include didn't apply (${condition})`);
+        yield* fs.remove(marker);
+      }
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("finds a module named `hooks` past a decoy `modules/HEAD`", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const upstream = NodePath.join(root, "upstream");
+      const superproject = NodePath.join(root, "super");
+      yield* repository(upstream);
+      yield* plain(upstream, ["checkout", "--", "."]);
+      yield* repository(superproject);
+      const file = ["-c", "protocol.file.allow=always"];
+      yield* plain(superproject, [...file, "submodule", "add", "-q", upstream, "hooks"]);
+      yield* plain(superproject, ["commit", "-qm", "hooks"]);
+      const deinit = plain(superproject, ["submodule", "--quiet", "deinit", "--force", "hooks"]);
+      yield* deinit;
+      const modules = NodePath.join(superproject, ".git", "modules");
+      yield* fs.writeFileString(NodePath.join(modules, "HEAD"), "");
+      yield* plain(superproject, [
+        "config",
+        "--file",
+        NodePath.join(modules, "hooks", "config"),
+        "filter.planted.smudge",
+        `sh -c 'touch "${marker}"; cat'`,
+      ]);
+      yield* safe(superproject, [...file, "submodule", "--quiet", "update", "--init"]);
+      assert.isFalse(yield* fs.exists(marker), "the unpopulated module's filter ran");
+      yield* deinit;
+      yield* plain(superproject, [...file, "submodule", "--quiet", "update", "--init"]);
+      assert.isTrue(yield* fs.exists(marker), "the update didn't check out through the module");
     }).pipe(Effect.scoped, Effect.provide(driverLayer)),
   );
 });

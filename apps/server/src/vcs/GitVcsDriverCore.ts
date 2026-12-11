@@ -1559,6 +1559,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               cwd: call.cwd,
               args: call.args,
               ...(call.env === undefined ? {} : { env: call.env }),
+              ...(call.maxOutputBytes === undefined ? {} : { maxOutputBytes: call.maxOutputBytes }),
             }).pipe(
               Effect.map((output) => output.stdout),
               Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "all" }),
