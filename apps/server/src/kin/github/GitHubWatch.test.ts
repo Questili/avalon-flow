@@ -3237,4 +3237,271 @@ describe("REST 512 KB output cap handling", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect(
+    "failingChecks falls back to per_page=5 when check-runs exceeds 512 KB and catches failures past item #5",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        yield* start(github, { triage: false });
+        const pr = github.openItem({
+          repo: REPO,
+          pull: true,
+          author: "invented-owner",
+          association: "OWNER",
+          title: "Agent PR with huge check summaries",
+          body: signed("Automated fix", "Tech lead"),
+        });
+        yield* look(github, 1);
+        const head = github.world.items.find((item) => item.number === pr)!.head_sha;
+        // 11 passing checks × 50 KB summary (~550 KB on per_page=20, ~250 KB on per_page=5)
+        // plus failing check #12 on fallback sub-page 3.
+        const largeSummary = "c".repeat(50 * 1024);
+        github.world.checkRuns = {
+          [`${REPO.toLowerCase()}@${head}`]: [
+            ...Array.from({ length: 11 }, (_, index) => ({
+              name: `pass-${index}`,
+              conclusion: "success",
+              summary: largeSummary,
+            })),
+            { name: "typecheck", conclusion: "failure", summary: "TS error" },
+          ],
+        };
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some(
+            (wake) =>
+              wake.kind === "checks" &&
+              wake.number === pr &&
+              wake.failing?.includes("typecheck") === true,
+          ),
+          "expected failing check #12 to wake agent via per_page=5 fallback sub-page 3",
+        );
+        const sql = yield* SqlClient.SqlClient;
+        const [pullRow] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
+          FROM kin_github_agent_pulls
+          WHERE org_id = ${orgId} AND repo = ${REPO.toLowerCase()} AND number = ${pr}`;
+        assert.isNull(
+          pullRow?.etag,
+          "must not store checks_etag from a truncated check-runs response",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "failingChecks never saves checks_etag when even fallback truncates so a later poll catches the failure",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        yield* start(github, { triage: false });
+        const pr = github.openItem({
+          repo: REPO,
+          pull: true,
+          author: "invented-owner",
+          association: "OWNER",
+          title: "Agent PR with giant check outputs",
+          body: signed("Automated fix", "Tech lead"),
+        });
+        yield* look(github, 1);
+        const sql = yield* SqlClient.SqlClient;
+        const head = github.world.items.find((item) => item.number === pr)!.head_sha;
+        const key = `${REPO.toLowerCase()}@${head}`;
+        // 5 checks × 110 KB summary = ~550 KB, so even per_page=5 truncates.
+        const giantSummary = "x".repeat(110 * 1024);
+        github.world.checkRuns = {
+          [key]: [
+            ...Array.from({ length: 4 }, (_, index) => ({
+              name: `pass-${index}`,
+              conclusion: "success",
+              summary: giantSummary,
+            })),
+            { name: "lint", conclusion: "failure", summary: giantSummary },
+          ],
+        };
+        yield* look(github, 1);
+        assert.isFalse(
+          (yield* events).some((wake) => wake.kind === "checks" && wake.number === pr),
+        );
+        const [afterTruncated] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
+          FROM kin_github_agent_pulls
+          WHERE org_id = ${orgId} AND repo = ${REPO.toLowerCase()} AND number = ${pr}`;
+        assert.isNull(
+          afterTruncated?.etag,
+          "must clear checks_etag when check-runs truncates so subsequent polls do not 304",
+        );
+
+        // Once summaries are small again, the next poll catches the failing check and caches ETag.
+        github.world.checkRuns = {
+          [key]: [
+            ...Array.from({ length: 4 }, (_, index) => ({
+              name: `pass-${index}`,
+              conclusion: "success",
+              summary: "ok",
+            })),
+            { name: "lint", conclusion: "failure", summary: "failed" },
+          ],
+        };
+        yield* look(github, 1);
+        assert.isTrue(
+          (yield* events).some(
+            (wake) =>
+              wake.kind === "checks" &&
+              wake.number === pr &&
+              wake.failing?.includes("lint") === true,
+          ),
+          "expected failing check to wake agent once truncation clears",
+        );
+        const [afterClear] = yield* sql<{ etag: string | null }>`SELECT checks_etag AS etag
+          FROM kin_github_agent_pulls
+          WHERE org_id = ${orgId} AND repo = ${REPO.toLowerCase()} AND number = ${pr}`;
+        assert.isNotNull(afterClear?.etag, "expected single-page untruncated checks to cache ETag");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "readThread falls back to per_page=10 when issue comments exceed 512 KB so /kin at comment #15 is not dropped",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: false,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Long issue thread",
+        });
+        yield* start(github, { triage: false });
+        github.tick(MINUTE);
+        // 14 × 40 KB comments (~560 KB on per_page=30, ~400 KB on per_page=10) + /kin at #15.
+        const largeBody = "b".repeat(40 * 1024);
+        for (let index = 0; index < 14; index++)
+          github.comment({
+            repo: REPO,
+            number,
+            author: "teammate-a",
+            association: "MEMBER",
+            body: largeBody,
+          });
+        github.comment({
+          repo: REPO,
+          number,
+          author: "teammate-a",
+          association: "MEMBER",
+          body: "/kin please fix this",
+        });
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some((wake) => wake.number === number && wake.text.includes("please fix this")),
+          "expected /kin issue comment #15 to wake agent via per_page=10 fallback page 2",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "readThread falls back to per_page=10 when PR review comments exceed 512 KB so /kin at comment #15 is not dropped",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: true,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Long PR review thread",
+        });
+        yield* start(github, { triage: false });
+        github.tick(MINUTE);
+        const largeBody = "r".repeat(40 * 1024);
+        for (let index = 0; index < 14; index++)
+          github.comment({
+            repo: REPO,
+            number,
+            author: "teammate-a",
+            association: "MEMBER",
+            body: largeBody,
+            path: "src/app.ts",
+            line: index + 1,
+          });
+        github.comment({
+          repo: REPO,
+          number,
+          author: "teammate-a",
+          association: "MEMBER",
+          body: "/kin check this line",
+          path: "src/app.ts",
+          line: 42,
+        });
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some((wake) => wake.number === number && wake.text.includes("check this line")),
+          "expected /kin review comment #15 to wake agent via per_page=10 fallback page 2",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "readThread holds since_at when even per_page=10 comment fallback truncates so a later poll still catches /kin",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: false,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Giant comments thread",
+        });
+        yield* start(github, { triage: false });
+        const before = yield* watchRow(orgId);
+        github.tick(MINUTE);
+        // 10 × 60 KB comments = ~600 KB, so even per_page=10 truncates.
+        const giantBody = "m".repeat(60 * 1024);
+        const giantIds: number[] = [];
+        for (let index = 0; index < 10; index++)
+          giantIds.push(
+            github.comment({
+              repo: REPO,
+              number,
+              author: "teammate-a",
+              association: "MEMBER",
+              body: giantBody,
+            }),
+          );
+        github.comment({
+          repo: REPO,
+          number,
+          author: "teammate-a",
+          association: "MEMBER",
+          body: "/kin do not drop this comment",
+        });
+        yield* look(github, 1);
+        const afterTruncated = yield* watchRow(orgId);
+        assert.strictEqual(
+          afterTruncated?.sinceAt,
+          before?.sinceAt,
+          "must hold since_at when thread comments still truncate at fallback page size",
+        );
+        assert.isFalse((yield* events).some((wake) => wake.number === number));
+
+        // 6 minutes later (past the 5-minute overlap), giant comments are trimmed; next poll catches /kin.
+        github.tick(6 * MINUTE);
+        for (const id of giantIds) github.editComment(id, "trimmed");
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some(
+            (wake) => wake.number === number && wake.text.includes("do not drop this comment"),
+          ),
+          "expected /kin comment to be caught once truncation clears because since_at stayed put",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });
