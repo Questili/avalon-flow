@@ -63,13 +63,14 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { Fragment, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { File, Paths } from "expo-file-system";
-import { Alert, Pressable, TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { ListSection } from "../../components/ui/ListSection";
@@ -310,16 +311,15 @@ export function useKinDocRestore(
     run,
     /** Asks first. A restore loses nothing, so the question says so. */
     confirm: (version: number, latest: number, then: (doc: KinDocDetail) => void) =>
-      Alert.alert(`Restore version ${version}?`, KIN_DOCS.restoreDetail(version), [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Restore",
-          onPress: () =>
-            void run(version, latest).then((doc) => {
-              if (doc !== null) then(doc);
-            }),
-        },
-      ]),
+      Dialog.confirm({
+        title: `Restore version ${version}?`,
+        message: KIN_DOCS.restoreDetail(version),
+        confirmText: "Restore",
+        onConfirm: () =>
+          void run(version, latest).then((doc) => {
+            if (doc !== null) then(doc);
+          }),
+      }),
   };
 }
 
@@ -372,10 +372,13 @@ function useKinDocEdit(target: KinWorkTarget, onSaved: () => void) {
     save,
     cancel: () => {
       if (editing === null || editing.text === editing.opened.was) return close();
-      Alert.alert(KIN_DOCS.discard.title, undefined, [
-        { text: KIN_DOCS.discard.keep, style: "cancel" },
-        { text: KIN_DOCS.discard.confirm, style: "destructive", onPress: close },
-      ]);
+      Dialog.confirm({
+        title: KIN_DOCS.discard.title,
+        cancelText: KIN_DOCS.discard.keep,
+        confirmText: KIN_DOCS.discard.confirm,
+        destructive: true,
+        onConfirm: close,
+      });
     },
   };
 }
@@ -464,7 +467,7 @@ function KinDocBody(
 
   const point = (section: string | null, asked: KinDocAsk) => {
     if (chatId === null) {
-      Alert.alert("Nobody to ask yet", KIN_DOCS.noAgent);
+      Dialog.alert("Nobody to ask yet", KIN_DOCS.noAgent);
       return;
     }
     const ref = kinDocRef(doc, section);
@@ -510,7 +513,7 @@ function KinDocBody(
     setMaking(false);
     const made = AsyncResult.isSuccess(result) ? result.value.documents[0] : undefined;
     if (made === undefined)
-      return Alert.alert(
+      return Dialog.alert(
         kinFailureText(
           AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
           KIN_DOCS.exportPdfFailed,

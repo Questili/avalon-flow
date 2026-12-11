@@ -16,6 +16,7 @@ import {
   kinActivityTail,
 } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { useKinPendingGuard } from "@t3tools/client-runtime/kin/react/kinPendingGuard";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { KinRecordDetail, KinRecordKey } from "@t3tools/contracts";
@@ -43,6 +44,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Menu, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { KinConfirm } from "./KinConfirm";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
@@ -445,29 +447,31 @@ export function KinTaskLinkRemove(
   props: TaskTarget & { readonly url: string; readonly label: string },
 ) {
   const remove = useAtomCommand(kinClient.workLinkRemove, { reportFailure: false });
-  const [busy, setBusy] = useState(false);
+  const pending = useKinPendingGuard();
+  const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const run = async () => {
-    setBusy(true);
-    setFailed(null);
-    const outcome = await remove({
-      environmentId: props.environmentId,
-      input: { orgId: props.orgId, key: props.itemKey, url: props.url },
+  const run = () =>
+    pending.run(async () => {
+      setFailed(null);
+      const outcome = await remove({
+        environmentId: props.environmentId,
+        input: { orgId: props.orgId, key: props.itemKey, url: props.url },
+      });
+      if (AsyncResult.isFailure(outcome))
+        return setFailed(
+          kinFailureText(squashAtomCommandFailure(outcome), KIN_TASK_LINK.notRemoved),
+        );
+      appAtomRegistry.refresh(itemAtomOf(props));
     });
-    setBusy(false);
-    if (AsyncResult.isFailure(outcome))
-      return setFailed(kinFailureText(squashAtomCommandFailure(outcome), KIN_TASK_LINK.notRemoved));
-    appAtomRegistry.refresh(itemAtomOf(props));
-  };
   return (
     <>
       <Button
         size="icon-xs"
         variant="ghost-muted"
-        disabled={busy}
-        aria-busy={busy}
+        disabled={pending.busy}
+        aria-busy={pending.busy}
         aria-label={failed ?? KIN_TASK_LINK.remove(props.label)}
-        onClick={() => void run()}
+        onClick={() => setConfirming(true)}
       >
         <XIcon />
       </Button>
@@ -476,6 +480,20 @@ export function KinTaskLinkRemove(
           {failed}
         </span>
       )}
+      <KinConfirm
+        ask={
+          confirming
+            ? {
+                title: KIN_TASK_LINK.removeTitle,
+                detail: props.label,
+                action: KIN_TASK_LINK.removeConfirm,
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() => void run()}
+        onClose={() => setConfirming(false)}
+      />
     </>
   );
 }

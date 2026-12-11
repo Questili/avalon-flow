@@ -276,14 +276,25 @@ function KinMemoryItemDialog(
       description={props.hint}
       submitLabel={first?.label ?? ""}
       busy={item.busy}
+      typed={false}
       remove={
-        <Button type="button" variant="ghost-destructive" onClick={props.onForget}>
+        <Button
+          type="button"
+          variant="ghost-destructive"
+          disabled={item.busy}
+          onClick={props.onForget}
+        >
           {item.forget.label}
         </Button>
       }
       secondary={
         second === undefined ? undefined : (
-          <Button type="button" variant="outline" onClick={() => props.onChange(second.to)}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={item.busy}
+            onClick={() => props.onChange(second.to)}
+          >
             {second.label}
           </Button>
         )

@@ -46,11 +46,12 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 
 import { Chip } from "../../components/ui/Chip";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
@@ -242,25 +243,22 @@ function KinClientBody(
   const grows = useKinTextGrows();
   // A logged contact taken back, after a plain confirm; what Kin read from its records stays.
   const askRemoveTouch = (touch: KinTouchView) =>
-    Alert.alert(KIN_CLIENTS.touchRemoveTitle, `${touch.title}, ${touch.when}`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: KIN_CLIENTS.touchRemove,
-        style: "destructive",
-        // A teammate removes only what they logged; the host says so for anyone else's.
-        onPress: () =>
-          void removeTouch({ environmentId, input: { orgId, touchId: touch.id } }).then(
-            (result) => {
-              setRefused(
-                result._tag === "Success"
-                  ? null
-                  : kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed),
-              );
-              props.onRefresh();
-            },
-          ),
-      },
-    ]);
+    Dialog.confirm({
+      title: KIN_CLIENTS.touchRemoveTitle,
+      message: `${touch.title}, ${touch.when}`,
+      confirmText: KIN_CLIENTS.touchRemove,
+      destructive: true,
+      // A teammate removes only what they logged; the host says so for anyone else's.
+      onConfirm: () =>
+        void removeTouch({ environmentId, input: { orgId, touchId: touch.id } }).then((result) => {
+          setRefused(
+            result._tag === "Success"
+              ? null
+              : kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed),
+          );
+          props.onRefresh();
+        }),
+    });
 
   const applied = (records: ReadonlyArray<KinRecord>) =>
     records.map((record) => kinWorkApplied(record, changed));
@@ -397,18 +395,18 @@ function KinClientBody(
             onPress: () =>
               view.closed
                 ? void change({ active: true })
-                : Alert.alert(
-                    KIN_CLIENTS.closeAsk(view.name),
-                    kinClientCloseDetail(owes, page.party, page.weOwe.total + page.theyOwe.total),
-                    [
-                      { text: KIN_WORK_COPY.cancel, style: "cancel" },
-                      {
-                        text: KIN_CLIENTS.close,
-                        style: "destructive",
-                        onPress: () => void change({ active: false }),
-                      },
-                    ],
-                  ),
+                : Dialog.confirm({
+                    title: KIN_CLIENTS.closeAsk(view.name),
+                    message: kinClientCloseDetail(
+                      owes,
+                      page.party,
+                      page.weOwe.total + page.theyOwe.total,
+                    ),
+                    cancelText: KIN_WORK_COPY.cancel,
+                    confirmText: KIN_CLIENTS.close,
+                    destructive: true,
+                    onConfirm: () => void change({ active: false }),
+                  }),
           },
         ]
       : []),
