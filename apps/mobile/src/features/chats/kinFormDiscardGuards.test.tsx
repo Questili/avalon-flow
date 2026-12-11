@@ -73,6 +73,7 @@ vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
 vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
 vi.mock("../../components/ui/ListRowLayout", () => ({ ListRowLayout: () => null }));
 vi.mock("../../components/ui/ListSection", () => ({ ListSection: () => null }));
+vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
 vi.mock("../../components/ui/Notice", () => ({ Notice: () => null }));
 vi.mock("../../components/ui/RefreshControl", () => ({ RefreshControl: () => null }));
 vi.mock("../../components/ui/RowPressable", () => ({ RowPressable: () => null }));

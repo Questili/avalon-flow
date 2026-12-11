@@ -13,6 +13,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 const host = vi.hoisted(() => ({
   page: null as unknown,
   updates: [] as Array<unknown>,
+  settings: [] as Array<ReadonlyArray<unknown>>,
   refuse: null as string | null,
 }));
 
@@ -33,6 +34,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       ...real.kinClient,
       agentPage: () => agentPage,
       leads: () => leads,
+      memorySetVisibility: { ...real.kinClient.memorySetVisibility, permissionAtom: () => allowed },
       leadUpdate: {
         label: "test:leadUpdate",
         permissionAtom: () => allowed,
@@ -83,6 +85,7 @@ function setup(refuse: string | null) {
     playbooks: [],
   };
   host.updates = [];
+  host.settings = [];
   host.refuse = refuse;
 }
 
@@ -93,7 +96,7 @@ const screen = () => (
       agentId={finance.agentId}
       activeAgents={2}
       onClose={() => {}}
-      onOpenSettings={() => {}}
+      onOpenSettings={(...asked) => host.settings.push(asked)}
     />
     <KinLeadDialogHost />
   </AppAtomRegistryProvider>
@@ -109,6 +112,17 @@ async function editRemit(remit: string) {
 }
 
 describe("an agent's page", () => {
+  it("leads straight to what the agent remembers and to what was checked", async () => {
+    setup(null);
+    await using _screen = await render(screen());
+
+    await userEvent.click(page.getByRole("button", { name: "Memory" }));
+    await userEvent.click(page.getByRole("button", { name: "What Avalon Flow checked" }));
+
+    // Memory opens filtered to this agent, by its name.
+    expect(host.settings).toEqual([["memory", "Finance"], ["watches"]]);
+  });
+
   it("saves a changed remit as only that change, once", async () => {
     setup(null);
     await using _screen = await render(screen());

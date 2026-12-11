@@ -328,6 +328,12 @@ export const KIN_CHATS_UNREAD = {
   failed: "Marking this chat unread",
 } as const;
 
+/** Mute or unmute a chat's notifications from its row's long press, as from its details. */
+export const KIN_CHATS_MUTE = {
+  mute: msg({ context: "menu item, silences a chat's notifications" })`Mute`,
+  unmute: msg({ context: "menu item, turns a chat's notifications back on" })`Unmute`,
+} as const;
+
 /** A read chat with something in it; the host moves the mark back to the last message from someone else. */
 export const kinChatListRowMarksUnread = (row: KinChatListRow): boolean =>
   row.view.unread === 0 && !row.fresh;

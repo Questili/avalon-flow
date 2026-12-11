@@ -298,6 +298,30 @@ export const kinWaitingCount = (
   chats: ReadonlyArray<KinChatSummary> = [],
 ) => kinCountedWaiting(waiting, chats).length;
 
+/**
+ * Where a chat that needs the viewer opens: on the oldest card waiting on them there, as from
+ * Waiting; null when nothing there waits on a message.
+ */
+export function kinChatWaitingMessage(
+  waiting: ReadonlyArray<KinWaitingItem>,
+  chat: Pick<KinChatSummary, "orgId" | "chatId">,
+) {
+  let oldest: KinWaitingItem | null = null;
+  for (const item of waiting) {
+    // The host only sets `waitsFor` when a card waits on someone other than the viewer.
+    if (item.waitsFor !== undefined || item.resolvedAt !== null || item.messageId === null)
+      continue;
+    if (item.orgId !== chat.orgId || item.chatId !== chat.chatId) continue;
+    if (
+      oldest === null ||
+      (item.createdAt.localeCompare(oldest.createdAt) ||
+        item.waitingId.localeCompare(oldest.waitingId)) < 0
+    )
+      oldest = item;
+  }
+  return oldest?.messageId ?? null;
+}
+
 const activityAt = (chat: KinChatSummary) => chat.lastMessageAt ?? chat.createdAt;
 
 /**

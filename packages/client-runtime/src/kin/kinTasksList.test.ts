@@ -28,6 +28,8 @@ import {
   kinPersonTasksCount,
   kinTaskLine,
   kinTaskFilter,
+  kinTaskRowMenu,
+  kinTaskRowMenuPick,
   kinTasksNarrowedTo,
   kinTasksScope,
   kinTasksScoped,
@@ -1198,5 +1200,72 @@ describe("kinTasksGroupedBy", () => {
         item.type === "heading" ? `${item.title} ${item.count ?? "-"}` : item.key,
       ),
     ).toEqual(["Kestrel onboarding 3", "C", "B", "Not in a project -", "A"]);
+  });
+});
+
+describe("kinTaskRowMenu", () => {
+  const can = {
+    states: [],
+    edit: true,
+    party: false,
+    project: false,
+    clearProject: false,
+    give: true,
+    takeBack: false,
+    mark: false,
+    unmark: false,
+    share: false,
+    confirm: false,
+  } as const;
+
+  it("offers Due, Give to and Urgent from the list, each only where the host says", () => {
+    const menu = kinTaskRowMenu({
+      record: row("T-1", { can }),
+      now,
+      zone: "UTC",
+      give: true,
+    });
+    expect(menu.map((entry) => entry.id)).toEqual(["due", "give", "urgent"]);
+    // Wednesday: today, tomorrow, Friday, next Monday, two weeks; no "No date" with none set.
+    expect(menu[0]?.subactions?.map((one) => one.title)).toEqual([
+      "Today",
+      "Tomorrow",
+      "Friday",
+      "Next Monday",
+      "In two weeks",
+    ]);
+    expect(kinTaskRowMenuPick(menu, "due:2026-11-19")).toEqual({ type: "due", day: "2026-11-19" });
+    expect(kinTaskRowMenuPick(menu, "give")).toBe("give");
+    expect(kinTaskRowMenuPick(menu, "urgent")).toEqual({ type: "urgent", urgent: true });
+
+    const dated = kinTaskRowMenu({
+      record: row("T-2", { can, urgent: true, dueAt: "2026-11-20T00:00:00.000Z" }),
+      now,
+      zone: "UTC",
+      give: false,
+    });
+    expect(dated.map((entry) => entry.id)).toEqual(["due", "urgent"]);
+    expect(kinTaskRowMenuPick(dated, "due:none")).toEqual({ type: "due", day: null });
+    expect(dated[1]?.title).toBe("Not urgent");
+    expect(kinTaskRowMenuPick(dated, "urgent")).toEqual({ type: "urgent", urgent: false });
+
+    // Assign-only session (`edit: false`, `give: true`) offers Give to without Due or Urgent.
+    const giveOnly = kinTaskRowMenu({
+      record: row("T-2c", { can }),
+      now,
+      zone: "UTC",
+      edit: false,
+      give: true,
+    });
+    expect(giveOnly.map((entry) => entry.id)).toEqual(["give"]);
+  });
+
+  it("offers nothing on a closed task, one the reader can't edit or give, or from an older host", () => {
+    const quiet = (record: KinRecord) =>
+      kinTaskRowMenu({ record, now, zone: "UTC", give: true }).map((entry) => entry.id);
+    expect(quiet(row("T-3", { can, state: "done" }))).toEqual([]);
+    expect(quiet(row("T-4", { can: { ...can, edit: false, give: false } }))).toEqual([]);
+    expect(quiet(row("T-5", { can: { ...can, edit: false } }))).toEqual(["give"]);
+    expect(quiet(row("T-6"))).toEqual([]);
   });
 });

@@ -321,6 +321,7 @@ describe("kinSettingsGroups", () => {
     const owner = [
       "team",
       "agents",
+      "memory",
       "company",
       "sections",
       "deals",
