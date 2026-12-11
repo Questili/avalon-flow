@@ -12,6 +12,8 @@ import {
   type KinWidget,
   kinWhenFormat,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -745,15 +747,35 @@ export function KinDraftBubble(props: Parameters<typeof KinDraftBubbleBody>[0]) 
   );
 }
 
+const noDraftTextAtom = Atom.make<string | null>(null);
+
 function KinDraftBubbleBody(props: {
   readonly row: DraftRow;
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onLinkPress: (href: string) => void;
   readonly direct: boolean;
+  /** The draft's live text, so each token draws this row alone; the row's own text without it. */
+  readonly draftTextAtom?: Atom.Atom<string | null>;
 }) {
   const { row } = props;
-  const text = kinDraftMarkdown(row.draft.text);
-  const page = kinPageShape(text) === "page" || text !== row.draft.text;
+  const liveText = useAtomValue(props.draftTextAtom ?? noDraftTextAtom);
+  const [lastLive, setLastLive] = useState<{
+    readonly draftId: string;
+    readonly text: string;
+  } | null>(null);
+  if (
+    props.draftTextAtom !== undefined &&
+    liveText !== null &&
+    (lastLive?.draftId !== row.draft.draftId || lastLive.text !== liveText)
+  ) {
+    setLastLive({ draftId: row.draft.draftId, text: liveText });
+  }
+  const rawText =
+    props.draftTextAtom === undefined
+      ? row.draft.text
+      : (liveText ?? (lastLive?.draftId === row.draft.draftId ? lastLive.text : row.draft.text));
+  const text = kinDraftMarkdown(rawText);
+  const page = kinPageShape(text) === "page" || text !== rawText;
   return (
     <View className={cn("items-start gap-1 px-4", rowSpacing(row.continues))}>
       {row.showAuthor && !props.direct ? (
