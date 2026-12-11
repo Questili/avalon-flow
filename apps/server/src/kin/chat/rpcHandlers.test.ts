@@ -1191,6 +1191,84 @@ it.effect(
 );
 
 it.effect(
+  "gates extended direct and lastPreview compaction behind acceptCompact so older clients receive uncompacted KinChatSummary rows",
+  () =>
+    Effect.gen(function* () {
+      const { person, repo, direct, agentId } = yield* seed;
+      const agentMember = Option.getOrThrow(
+        yield* repo.activeMember({
+          orgId: person.orgId,
+          chatId: direct.chatId,
+          principal: { _tag: "agent", agentId },
+        }),
+      );
+      const body = `## Needs you\n- Approve the venue deposit\n\n## Money\n${"- An invented invoice, paid in full.\n".repeat(20)}`;
+      yield* repo.insertMessage({
+        orgId: person.orgId,
+        chatId: direct.chatId,
+        audience: "chat",
+        serverPosted: "mail_rule",
+        messageId: KinMessageId.make("direct-preview-compact"),
+        clientMessageId: null,
+        author: {
+          _tag: "agent",
+          agentId,
+          memberId: agentMember.memberId,
+          ownerPersonId: person.personId,
+          threadId: ThreadId.make("direct-preview-thread"),
+        },
+        kind: "text",
+        body,
+        intent: "answer",
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: direct.createdAt,
+        editedAt: null,
+      });
+      const handlers = yield* makeKinHandlers(session);
+      const socket = yield* serveRaw(handlers);
+
+      // Client without acceptCompact receives uncompacted KinChatSummary for the direct chat
+      const legacy = Option.getOrThrow(
+        yield* Stream.runHead(
+          socket["kin.chats.subscribe"]({ acceptPreview: true, resumeFrom: null }),
+        ),
+      );
+      if (legacy._tag !== "snapshot") return assert.fail("Expected legacy snapshot");
+      const legacyDirect = legacy.chats.find((row) => row.chatId === direct.chatId);
+      assert.isDefined(legacyDirect);
+      assert.deepStrictEqual(legacyDirect?.lastPreview, {
+        gist: "Approve the venue deposit",
+        brief: false,
+      });
+      assert.isUndefined(legacy.groups?.find((g) => g.kind === "direct"));
+
+      // Client with acceptCompact receives the direct chat compacted in groups
+      const modern = Option.getOrThrow(
+        yield* Stream.runHead(
+          socket["kin.chats.subscribe"]({
+            acceptPreview: true,
+            acceptCompact: true,
+            resumeFrom: null,
+          }),
+        ),
+      );
+      if (modern._tag !== "snapshot") return assert.fail("Expected modern snapshot");
+      assert.isUndefined(modern.chats.find((row) => row.chatId === direct.chatId));
+      const directGroup = modern.groups?.find((g) => g.kind === "direct");
+      assert.isDefined(directGroup);
+      const compactRow = directGroup?.rows.find(([chatId]) => chatId === direct.chatId);
+      assert.isDefined(compactRow);
+      assert.strictEqual(compactRow?.[7], "Approve the venue deposit");
+      assert.strictEqual(compactRow?.[10], false);
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect(
   "a compact inbox checkpoint never resumes under a fresh server, another company or another person",
   () =>
     Effect.gen(function* () {

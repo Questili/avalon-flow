@@ -411,6 +411,7 @@ export function kinInboxStream(
                   ...input,
                   acceptPreview: true,
                   acceptWaitsFor: true,
+                  acceptCompact: true,
                   resumeFrom: cursor,
                 };
                 leftDuringOpen = new Set();

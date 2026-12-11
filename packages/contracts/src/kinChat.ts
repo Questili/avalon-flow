@@ -1075,7 +1075,8 @@ export const KinChatPreview = Schema.Struct({
 export type KinChatPreview = typeof KinChatPreview.Type;
 const KinInboxLine = Schema.Struct({
   text: KinText,
-  personId: KinPersonId,
+  personId: Schema.optional(KinPersonId),
+  agentId: Schema.optional(KinAgentId),
 });
 
 export const KinChatSummary = Schema.Struct({
@@ -1115,24 +1116,48 @@ export type KinChatSummary = typeof KinChatSummary.Type;
 
 const KinInboxCursor = Schema.String.check(Schema.isMaxLength(64));
 
-// General groups with a plain member message share these fields across the first inbox response.
+/**
+ * Row slot 8, who wrote the last message when it was not the viewer: another person as
+ * `[personId, name]`, an agent by id, or `0` for the group's own `agentId` (saves repeating it).
+ * Absent or `null`: the viewer wrote it.
+ */
+const KinInboxGroupAuthor = Schema.Union([
+  Schema.Tuple([KinPersonId, Schema.NullOr(KinTrimmedText)]),
+  KinAgentId,
+  Schema.Literal(0),
+]);
+
+// General groups and (with acceptCompact) direct, agent-authored and preview-shortened rows share
+// these fields across the first inbox response.
 export const KinInboxGroup = Schema.Struct({
   orgId: KinOrgId,
   personId: KinPersonId,
   role: KinRole,
-  kind: Schema.Literals(["team_group", "project_group"]),
+  kind: Schema.Literals(["team_group", "project_group", "direct"]),
+  /** Shared counterpart agent for `direct` rows, or shared agent author. Absent on legacy groups. */
+  agentId: Schema.optional(KinAgentId),
+  /** Shared counterpart role for `direct` rows when not `"member"`. */
+  agentRole: Schema.optional(KinRole),
+  /** Shared lead agent for groups with a lead. Absent when null or on legacy groups. */
+  leadAgentId: Schema.optional(KinAgentId),
   since: Schema.Int,
+  /**
+   * One chat per row. Trailing slots are left off when empty, so a later slot that is present
+   * writes `null` in the earlier ones (a row with slot 10 always has 8 and 9).
+   */
   rows: Schema.Array(
     Schema.Tuple([
-      KinChatId,
-      KinMemberId,
-      KinTrimmedText,
-      Schema.Int, // creation time, relative to since (also when this member joined)
-      Schema.Int, // last message time, relative to since
-      NonNegativeInt, // last seq
-      NonNegativeInt, // unread
-      KinText, // the line shown in the list
-      Schema.optionalKey(Schema.Tuple([KinPersonId, Schema.NullOr(KinTrimmedText)])), // another author
+      KinChatId, // 0 chatId
+      KinMemberId, // 1 the viewer's memberId
+      Schema.NullOr(KinTrimmedText), // 2 title; null only for direct chats
+      Schema.Int, // 3 creation time, relative to since (also when members joined)
+      Schema.Int, // 4 last message time, relative to since
+      NonNegativeInt, // 5 last seq
+      NonNegativeInt, // 6 unread
+      KinText, // 7 the line shown in the list; with slot 10, lastPreview.gist as written
+      Schema.optionalKey(Schema.NullOr(KinInboxGroupAuthor)), // 8 last author, see above
+      Schema.optionalKey(Schema.NullOr(KinMemberId)), // 9 direct chats: the agent's memberId
+      Schema.optionalKey(Schema.Boolean), // 10 lastPreview.brief; present iff the row has lastPreview
     ]),
   ),
   /** The members drawn in these rows' pictures, each once. Absent from older hosts. */
@@ -1298,6 +1323,8 @@ export const KinChatsSubscribeInput = Schema.Struct({
   acceptPreview: Schema.optional(Schema.Boolean),
   /** The client shows `waitsFor` rows read-only; others get none of them. */
   acceptWaitsFor: Schema.optional(Schema.Boolean),
+  /** The client expands compact direct, agent-authored and preview-shortened rows; older servers ignore it. */
+  acceptCompact: Schema.optional(Schema.Boolean),
   /** Null asks for a checkpoint. Only send a cursor from the inbox this stream still holds. */
   resumeFrom: Schema.NullOr(KinInboxCursor),
 });

@@ -433,6 +433,12 @@ const samples = {
     summary,
     { ...summary, lastMessage: null, working: true, activeWakeups: [activeWakeup] },
     { ...summary, lastPreview: { gist: "Approve the venue deposit", brief: false } },
+    {
+      ...summary,
+      lastMessage: null,
+      lastLine: { text: "Approve the venue deposit", agentId: "agent-1" },
+      lastPreview: { gist: "Approve the venue deposit", brief: false },
+    },
   ],
   KinInboxGroup: [
     {
@@ -450,6 +456,42 @@ const samples = {
         { _tag: "agent", agentId: "agent-1" },
       ],
       faces: [[], [4, 1, 0]],
+    },
+    {
+      orgId: "org-1",
+      personId: "person-1",
+      role: "owner",
+      kind: "direct",
+      agentId: "agent-1",
+      since: 0,
+      rows: [
+        [
+          "chat-3",
+          "member-3",
+          null,
+          0,
+          10,
+          4,
+          1,
+          "Approve the venue deposit",
+          0,
+          "member-4",
+          false,
+        ],
+        ["chat-4", "member-5", null, 5, 15, 2, 0, "Sounds good", null, "member-6"],
+      ],
+    },
+    {
+      orgId: "org-1",
+      personId: "person-1",
+      role: "owner",
+      kind: "project_group",
+      agentId: "agent-1",
+      leadAgentId: "agent-1",
+      since: 0,
+      rows: [
+        ["chat-5", "member-7", "Launch", 0, 20, 8, 2, "Approve the venue deposit", 0, null, true],
+      ],
     },
   ],
   KinChatListEvent: [
@@ -521,6 +563,7 @@ const samples = {
     { resumeFrom: null },
     { orgId: "org-1", resumeFrom: "sample" },
     { acceptPreview: true, resumeFrom: null },
+    { acceptPreview: true, acceptCompact: true, resumeFrom: null },
   ],
   KinChatsCreateDirectInput: [{ orgId: "org-1", agentId: "agent-1" }],
   KinChatsWithPersonInput: [{ orgId: "org-1", personId: "person-1" }],

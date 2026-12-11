@@ -4946,3 +4946,244 @@ it.effect(
       assert.include(subErr, { reason: "not_found" });
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.effect(
+  "subscribeChats omits embeds_json reads for non-waiting preview rows while keeping full bodies for open waiting items",
+  () =>
+    Effect.gen(function* () {
+      const { service, repo, person, agent, chat } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const otherChatId = KinChatId.make("non-waiting-group");
+      yield* repo.createChat({
+        orgId: person.orgId,
+        chatId: otherChatId,
+        kind: "project_group",
+        title: "Non-waiting group",
+        teamId: null,
+        directKey: null,
+        createdAt: timestamp,
+        lastMessageAt: null,
+        archivedAt: null,
+      });
+      yield* repo.addMember({
+        orgId: person.orgId,
+        chatId: otherChatId,
+        memberId: KinMemberId.make("non-waiting-owner"),
+        principal: { _tag: "person", personId: person.personId },
+        role: "owner",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      yield* repo.addMember({
+        orgId: person.orgId,
+        chatId: otherChatId,
+        memberId: KinMemberId.make("non-waiting-agent"),
+        principal: { _tag: "agent", agentId: agent.agentId },
+        role: "member",
+        joinedAt: timestamp,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      const body = `## Needs you\n- Approve the venue deposit\n\n## Money\n${"- An invented invoice, paid in full.\n".repeat(40)}`;
+      const waitingMsg = yield* service.notice({
+        audience: "chat",
+        orgId: person.orgId,
+        chatId: chat.chatId,
+        messageId: KinMessageId.make("waiting-preview-page"),
+        body,
+      });
+      const nonWaitingMsg = yield* service.notice({
+        audience: "chat",
+        orgId: person.orgId,
+        chatId: otherChatId,
+        messageId: KinMessageId.make("non-waiting-preview-page"),
+        body,
+      });
+      const embedJson = JSON.stringify([
+        {
+          _tag: "figure",
+          figureId: "fig-1",
+          kind: "chart",
+          title: "Revenue",
+          caption: null,
+          spec: {},
+        },
+      ]);
+      yield* sql`UPDATE kin_messages SET embeds_json = ${embedJson} WHERE message_id = ${nonWaitingMsg.message.messageId}`;
+      yield* service.addWaiting(agent, {
+        chatId: chat.chatId,
+        personId: person.personId,
+        messageId: waitingMsg.message.messageId,
+        widgetId: null,
+        reason: "question",
+      });
+
+      const statements: Array<string> = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (endTime, exit) => {
+            end(endTime, exit);
+            const query = span.attributes.get("db.query.text");
+            if (typeof query === "string") statements.push(query);
+          };
+          return span;
+        },
+      });
+
+      const first = Option.getOrThrow(
+        yield* Stream.runHead(service.subscribeChats([person], { acceptPreview: true })).pipe(
+          Effect.withTracer(tracer),
+        ),
+      );
+      if (first._tag !== "snapshot") return assert.fail("Expected snapshot");
+      const waitingRow = first.chats.find((row) => row.chatId === chat.chatId);
+      const previewedRow = first.chats.find((row) => row.chatId === otherChatId);
+      assert.strictEqual(waitingRow?.lastMessage?.body, body);
+      assert.isUndefined(waitingRow?.lastPreview);
+      assert.deepStrictEqual(previewedRow?.lastPreview, {
+        gist: "Approve the venue deposit",
+        brief: false,
+      });
+      assert.strictEqual(previewedRow?.lastMessage?.body, "Approve the venue deposit");
+
+      const previewQueries = statements.filter(
+        (query) =>
+          query.includes("FROM kin_messages") && query.includes('length(body) AS "bodyLength"'),
+      );
+      assert.isAtLeast(previewQueries.length, 1);
+      for (const query of previewQueries) {
+        assert.notInclude(query, "embeds_json");
+        assert.include(query, "substr(body, 1,");
+      }
+
+      // When no open waiting items exist, no kin_messages query reads embeds_json at all.
+      const waitingRows = yield* repo.listOpenWaiting(person);
+      for (const row of waitingRows) {
+        yield* sql`UPDATE kin_waiting SET resolved_at = ${timestamp}, resolution = 'done' WHERE waiting_id = ${row.waitingId}`;
+      }
+      statements.length = 0;
+      Option.getOrThrow(
+        yield* Stream.runHead(service.subscribeChats([person], { acceptPreview: true })).pipe(
+          Effect.withTracer(tracer),
+        ),
+      );
+      const messageQueries = statements.filter(
+        (query) => query.includes("FROM kin_messages") && query.includes("message_id IN"),
+      );
+      assert.isAtLeast(messageQueries.length, 1);
+      for (const query of messageQueries) {
+        assert.notInclude(query, "embeds_json");
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "unlinkedRows executes at most one fallback previewMessages call when multiple chats have redacted latest messages",
+  () =>
+    Effect.gen(function* () {
+      const { service, repo, person, agent } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const memberPerson: Identity.PersonIdentity = {
+        _tag: "person",
+        orgId: person.orgId,
+        personId: KinPersonId.make("redacted-fallback-member"),
+      };
+      yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, created_at, access)
+        VALUES (${person.orgId}, ${memberPerson.personId}, 'rfm', 'Member', ${timestamp}, 'member')`;
+
+      const groupIds: Array<KinChatId> = [];
+      for (let i = 0; i < 3; i += 1) {
+        const chatId = KinChatId.make(`redacted-fallback-group-${i}`);
+        groupIds.push(chatId);
+        yield* repo.createChat({
+          orgId: person.orgId,
+          chatId,
+          kind: "project_group",
+          title: `Shared group ${i}`,
+          teamId: null,
+          directKey: null,
+          createdAt: timestamp,
+          lastMessageAt: null,
+          archivedAt: null,
+        });
+        yield* repo.addMember({
+          orgId: person.orgId,
+          chatId,
+          memberId: KinMemberId.make(`rfg-${i}-owner`),
+          principal: { _tag: "person", personId: person.personId },
+          role: "owner",
+          joinedAt: timestamp,
+          leftAt: null,
+          mutedUntil: null,
+        });
+        yield* repo.addMember({
+          orgId: person.orgId,
+          chatId,
+          memberId: KinMemberId.make(`rfg-${i}-agent`),
+          principal: { _tag: "agent", agentId: agent.agentId },
+          role: "member",
+          joinedAt: timestamp,
+          leftAt: null,
+          mutedUntil: null,
+        });
+        yield* service.send(person, {
+          chatId,
+          body: `Visible earlier line ${i}`,
+          clientMessageId: `vis-${i}`,
+        });
+        const card = yield* service.ask(agent, {
+          chatId,
+          clientMessageId: `owner-ask-${i}`,
+          question: `Owner only question ${i}`,
+          options: [{ label: "Yes" }, { label: "No" }],
+        });
+        yield* sql`UPDATE kin_widgets
+          SET state_json = json_set(state_json, '$.addressedTo', json('{"kind":"owner_level"}'))
+          WHERE org_id = ${person.orgId} AND widget_id = ${card.widgetId}`;
+        const memberId = KinMemberId.make(`rfg-${i}-member`);
+        yield* repo.addMember({
+          orgId: person.orgId,
+          chatId,
+          memberId,
+          principal: { _tag: "person", personId: memberPerson.personId },
+          role: "member",
+          joinedAt: timestamp,
+          leftAt: null,
+          mutedUntil: null,
+        });
+        yield* sql`UPDATE kin_chat_members SET joined_seq = 0 WHERE org_id = ${person.orgId} AND member_id = ${memberId}`;
+      }
+
+      let previewMessageCalls = 0;
+      const countingRepo: Repository.KinChatRepository["Service"] = {
+        ...repo,
+        previewMessages: (input) => {
+          previewMessageCalls += 1;
+          return repo.previewMessages(input);
+        },
+      };
+      const countedService = yield* Service.KinChatService.pipe(
+        Effect.provide(
+          Service.layer.pipe(
+            Layer.provide(Layer.succeed(Repository.KinChatRepository, countingRepo)),
+            Layer.provide(Hub.layer),
+          ),
+        ),
+      );
+      const snap = Option.getOrThrow(
+        yield* Stream.runHead(countedService.subscribeChats([memberPerson], {})),
+      );
+      if (snap._tag !== "snapshot") return assert.fail("Expected snapshot");
+      // 1 initial previewMessages call + at most 1 batched fallback call across all 3 chats.
+      assert.isAtMost(previewMessageCalls, 2);
+      for (const [i, chatId] of groupIds.entries()) {
+        const row = snap.chats.find((c) => c.chatId === chatId);
+        if (row === undefined) return assert.fail(`Expected chat row ${chatId}`);
+        if (row.lastMessage === null) return assert.fail(`Expected lastMessage for ${chatId}`);
+        assert.notInclude(row.lastMessage.body, `Owner only question ${i}`);
+      }
+    }).pipe(Effect.provide(layer)),
+);

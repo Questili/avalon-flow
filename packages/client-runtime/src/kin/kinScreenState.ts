@@ -469,9 +469,13 @@ export function kinChatRowView(
   const line = chat.lastLine;
   const author =
     line !== undefined
-      ? directory.me.has(line.personId)
-        ? "You"
-        : (chat.lastAuthorName ?? null)
+      ? line.agentId !== undefined
+        ? (directory.agentNames.get(line.agentId) ?? null)
+        : line.personId !== undefined
+          ? directory.me.has(line.personId)
+            ? "You"
+            : (chat.lastAuthorName ?? null)
+          : null
       : last === null
         ? null
         : last.author._tag === "agent"
