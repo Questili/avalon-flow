@@ -338,9 +338,12 @@ describe("a client's page", () => {
     await expect.element(page.getByText("Prospect · from Harbour trade fair")).toBeVisible();
     await expect.element(page.getByText(/^Looked after by\s*Zoya$/)).toBeVisible();
     await expect.element(page.getByText("No next step")).toHaveClass(/text-warning-foreground/);
-    await userEvent.click(page.getByRole("button", { name: "Add a task for them" }));
+    await userEvent.click(page.getByRole("button", { name: "Add task" }));
     expect(onAddTask).toHaveBeenCalledWith(
-      expect.objectContaining({ party: { key: "C-7", title: "Brightwater Clinics" } }),
+      expect.objectContaining({
+        party: { key: "C-7", title: "Brightwater Clinics" },
+        side: "ours",
+      }),
     );
   });
 

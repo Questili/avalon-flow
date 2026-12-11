@@ -98,7 +98,7 @@ const timeFormat = kinWhenFormat("time");
 export const formatKinMessageTime = (iso: string) => timeFormat.format(new Date(iso));
 const formatTime = formatKinMessageTime;
 
-const ROW = "mx-auto flex w-full max-w-3xl flex-col gap-1 px-4";
+const ROW = "mx-auto flex w-full max-w-4xl flex-col gap-1 px-4";
 /** A card that is one of a reply's figures, drawn as wide as the reply's page. */
 const kinFigureCard = (widget: KinWidget | undefined) =>
   widget?.type === "chart" || widget?.type === KIN_VISUAL_CARD_TYPE;
@@ -624,7 +624,7 @@ function KinWithdrawnRow(props: {
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="mx-auto flex max-w-3xl flex-col items-center gap-1 px-4 py-1">
+    <div className="mx-auto flex max-w-4xl flex-col items-center gap-1 px-4 py-1">
       <div className="flex flex-wrap items-center justify-center gap-2">
         <p className="text-center text-xs text-muted-foreground">{props.line}</p>
         {props.said === null ? null : (
@@ -676,7 +676,7 @@ export function KinSystemRow(props: {
   const onOpenAgents = props.onOpenAgents ?? null;
   if (title !== null)
     return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-2">
+      <div className="mx-auto w-full max-w-4xl px-4 py-2">
         <div className="flex flex-col items-start gap-3 rounded-lg border border-border bg-card p-4">
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium text-foreground">{title}</p>
@@ -691,7 +691,7 @@ export function KinSystemRow(props: {
       </div>
     );
   return (
-    <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 px-4 py-1">
+    <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 px-4 py-1">
       <p className="text-center text-xs text-muted-foreground">
         {kinNoteParts(props.body).map((part, index) =>
           part.href === null ? (
@@ -915,7 +915,7 @@ export function KinDayRow(props: { readonly label: string }) {
   return (
     <p
       role="separator"
-      className="mx-auto max-w-3xl px-4 pt-4 text-center text-xs font-medium text-muted-foreground"
+      className="mx-auto max-w-4xl px-4 pt-4 text-center text-xs font-medium text-muted-foreground"
     >
       {props.label}
     </p>
@@ -929,7 +929,7 @@ export function KinFoldRow(props: { readonly row: FoldRow; readonly onToggle: ()
     .filter(Boolean)
     .join(" · ");
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-1">
+    <div className="mx-auto w-full max-w-4xl px-4 py-1">
       <WorkGroupHeader
         label={label}
         iconName="message-circle"

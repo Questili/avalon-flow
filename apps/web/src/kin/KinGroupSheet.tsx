@@ -213,7 +213,7 @@ export function KinGroupSheet(props: {
             </div>
           </div>
         </SheetHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
           {problem === null || problemAt !== "top" ? null : (
             <Alert variant="error">
               <AlertDescription>{problem}</AlertDescription>

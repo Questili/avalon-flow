@@ -30,7 +30,6 @@ import {
   kinDocEditOpen,
   kinDocEditOutcome,
   kinDocSuggestStarter,
-  kinDocExport,
   kinDocHasContents,
   kinDocOutline,
   kinDocPdfInput,
@@ -62,11 +61,10 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { Fragment, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { File, Paths } from "expo-file-system";
 import { Pressable, TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -83,7 +81,6 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { shareFileFromSource } from "../../lib/shareFileFromSource";
 import {
   SelectableMarkdownText,
   type MarkdownImageRenderer,
@@ -488,18 +485,6 @@ function KinDocBody(
     if (await tryCopyTextWithHaptic(kinDocCopyText(markdown), { target: "text" }))
       setCopied(KIN_DOCS.textCopied);
   };
-  const share = async () => {
-    const exported = kinDocExport(doc);
-    const file = new File(Paths.cache, exported.filename);
-    if (file.exists) file.delete();
-    file.create();
-    file.write(exported.text);
-    await shareFileFromSource(
-      file.uri,
-      { mimeType: "text/markdown", UTI: "net.daringfireball.markdown", dialogTitle: doc.title },
-      "kin-doc",
-    );
-  };
   const exportPdf = async () => {
     const input = kinDocPdfInput(orgId, doc, uuidv4());
     if (input === null || making) return;
@@ -533,6 +518,24 @@ function KinDocBody(
     if (url !== null) void openLink(url);
   };
 
+  const actions: ReadonlyArray<AppBarAction> =
+    byHand && sections.length === 1 && sections[0] !== undefined
+      ? [
+          {
+            icon: "pencil",
+            accessibilityLabel: KIN_DOCS.change,
+            onPress: () => edit.start(doc, sections[0]!.id),
+          },
+        ]
+      : !byHand && chatId !== null
+        ? [
+            {
+              icon: "pencil",
+              accessibilityLabel: kinDocChangeItem({ byHand, ownerLevel }).label,
+              onPress: () => point(null, "change"),
+            },
+          ]
+        : [];
   const menus: ReadonlyArray<AppBarMenu> = [
     ...(kinDocHasContents(doc.outline) && sections !== null
       ? [
@@ -547,35 +550,26 @@ function KinDocBody(
           },
         ]
       : []),
+    ...(byHand && sections.length > 1
+      ? [
+          {
+            title: KIN_DOCS.change,
+            icon: "pencil" as const,
+            items: sections.map((one) => ({
+              id: `change:${one.id}`,
+              title: one.title,
+              onPress: () => {
+                jump(one.id);
+                edit.start(doc, one.id);
+              },
+            })),
+          },
+        ]
+      : []),
     {
       title: "More",
       icon: "ellipsis" as const,
-      // The few used in the day first; the rest fold under More.
       items: [
-        ...(doc.body.trim() === ""
-          ? []
-          : [{ id: "copy", title: KIN_DOCS.copyText, onPress: () => void copyText(doc.body) }]),
-        byHand && sections.length > 1
-          ? {
-              id: "change",
-              title: KIN_DOCS.change,
-              items: sections.map((one) => ({
-                id: `change:${one.id}`,
-                title: one.title,
-                onPress: () => {
-                  jump(one.id);
-                  edit.start(doc, one.id);
-                },
-              })),
-            }
-          : {
-              id: "change",
-              title: kinDocChangeItem({ byHand, ownerLevel }).label,
-              onPress: () =>
-                byHand && sections[0] !== undefined
-                  ? edit.start(doc, sections[0].id)
-                  : point(null, "change"),
-            },
         { id: "ask", title: KIN_DOCS.ask, onPress: () => point(null, "ask") },
         ...(canRender && kinDocPdfInput(orgId, doc, "pdf") !== null
           ? [
@@ -586,23 +580,16 @@ function KinDocBody(
               },
             ]
           : []),
+        { id: "link", title: KIN_DOCS.copyLink, onPress: () => void copyLink(null) },
         {
-          id: "more",
-          title: KIN_DOCS.more,
-          items: [
-            {
-              id: "history",
-              title: KIN_DOCS.history,
-              onPress: () =>
-                navigation.navigate("KinDocHistory", { environmentId, orgId, doc: doc.key }),
-            },
-            { id: "link", title: KIN_DOCS.copyLink, onPress: () => void copyLink(null) },
-            { id: "export", title: KIN_DOCS.export, onPress: () => void share() },
-            ...(label.action === null
-              ? []
-              : [{ id: "label", title: label.action.label, onPress: label.ask }]),
-          ],
+          id: "history",
+          title: KIN_DOCS.history,
+          onPress: () =>
+            navigation.navigate("KinDocHistory", { environmentId, orgId, doc: doc.key }),
         },
+        ...(label.action === null
+          ? []
+          : [{ id: "label", title: label.action.label, onPress: label.ask }]),
       ],
     },
   ];
@@ -692,6 +679,7 @@ function KinDocBody(
         title="Doc"
         onBack={() => navigation.goBack()}
         refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
+        {...(actions.length === 0 ? {} : { actions })}
         menus={menus}
       />
       <ScreenContent surface="screen">

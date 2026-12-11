@@ -1527,7 +1527,7 @@ function KinChatFeed(props: {
               }
             />
             {inPlace.kind === "card" ? (
-              <div className="mx-auto w-full max-w-3xl px-4 pb-1">
+              <div className="mx-auto w-full max-w-4xl px-4 pb-1">
                 <div className="min-w-0 w-full max-w-[85%]">
                   <KinAskInPlaceCard
                     askId={inPlace.askId}
@@ -1623,7 +1623,7 @@ function KinChatFeed(props: {
     ) : null;
 
   const header = (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pb-3 pt-3">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-4 pb-3 pt-3">
       {props.error === null ? null : (
         <div className="flex flex-col items-start gap-2">
           <Alert variant="error">
@@ -1765,7 +1765,7 @@ function KinChatFeed(props: {
         />
         {rail.rail}
       </div>
-      <div className="relative mx-auto w-full max-w-3xl px-4 pb-4">
+      <div className="relative mx-auto w-full max-w-4xl px-4 pb-4">
         {unseen > 0 ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
             <Button
@@ -1912,7 +1912,7 @@ function KinPresenceLines(props: {
           <div
             key={agentId}
             aria-hidden
-            className="mx-auto flex h-9 w-full max-w-3xl items-center px-5"
+            className="mx-auto flex h-9 w-full max-w-4xl items-center px-5"
           >
             <KinAvatar
               avatar={kinAgentAvatar(agentId)}
@@ -1956,7 +1956,7 @@ function KinPresenceLine(props: {
   const { stop } = props;
   const showName = props.showName && props.name !== null;
   return (
-    <div className="mx-auto flex h-9 w-full max-w-3xl items-center gap-2 px-5 text-muted-foreground text-xs">
+    <div className="mx-auto flex h-9 w-full max-w-4xl items-center gap-2 px-5 text-muted-foreground text-xs">
       <div className="shrink-0">
         <KinAvatar
           avatar={kinAgentAvatar(presence.agentId)}

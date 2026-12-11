@@ -114,6 +114,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
+import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
@@ -261,8 +262,6 @@ const CHIP: Record<
     icon: "circle",
   },
 };
-
-const MENU_REPEAT = "repeat:";
 
 /** One task as a full page: where it stands, the next step, details, brief, activity, links. */
 export function KinWorkItemScreen({ route }: StaticScreenProps<KinWorkItemParams>) {
@@ -684,49 +683,12 @@ function KinWorkItemBody(props: ItemTarget) {
   const setLine = kinTaskSetLine({ view, with: withView.people });
   const dated = view.due !== null;
   const repeats = act !== null && view.can.repeat === true && !view.closed;
-  const repeatMenu: ReadonlyArray<AppBarMenuItem> = !repeats
-    ? []
-    : [
-        {
-          id: "repeat",
-          title: KIN_WORK_REPEAT.menu(view.repeat?.text ?? null),
-          items: [
-            ...(dated
-              ? []
-              : [
-                  {
-                    id: `${MENU_REPEAT}needs-due`,
-                    title: KIN_WORK_REPEAT.needsDue,
-                    disabled: true,
-                    onPress: () => undefined,
-                  },
-                ]),
-            ...KIN_WORK_REPEAT.choices.map((choice, index) => ({
-              id: `${MENU_REPEAT}${index}`,
-              title: choice.label,
-              selected: kinSameRepeat(choice.rule, view.repeat?.rule ?? null),
-              disabled: !dated,
-              onPress: () => act({ type: "repeat", rule: choice.rule }),
-            })),
-            ...(view.repeat === null
-              ? []
-              : [
-                  {
-                    id: `${MENU_REPEAT}stop`,
-                    title: KIN_WORK_REPEAT.stop,
-                    onPress: () => act({ type: "repeat", rule: null }),
-                  },
-                ]),
-          ],
-        },
-      ];
   // The less-used moves; each is here only where the host takes it from this viewer.
-  // Giving it to someone is on Held by, so the menu doesn't offer it twice.
+  // Giving it to someone is on Held by, and Repeat sits in Details, so the menu stays flat.
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
     ...(pinActions.canPin
       ? [{ id: "pin-to-chat", title: KIN_PINS_COPY.pinToChat, onPress: () => setPinning(true) }]
       : []),
-    ...repeatMenu,
     ...(controls.menu.handBack
       ? [{ id: "hand-back", title: KIN_WORK_HAND_BACK.button, onPress: handBack }]
       : []),
@@ -1072,6 +1034,59 @@ function KinWorkItemBody(props: ItemTarget) {
               value={view.urgent}
               disabled={saving}
               onValueChange={(urgent) => act({ type: "urgent", urgent })}
+            />
+          )}
+          {view.repeat === null && !(repeats && dated) ? null : repeats &&
+            (dated || view.repeat !== null) ? (
+            <Menu
+              title={KIN_WORK_REPEAT.label}
+              accessibilityRole="button"
+              accessibilityLabel={KIN_WORK_REPEAT.menu(view.repeat?.text ?? null)}
+              actions={[
+                ...(dated
+                  ? KIN_WORK_REPEAT.choices.map((choice, index) => ({
+                      id: `repeat:${index}`,
+                      title: choice.label,
+                      state: kinSameRepeat(choice.rule, view.repeat?.rule ?? null)
+                        ? ("on" as const)
+                        : ("off" as const),
+                    }))
+                  : []),
+                ...(view.repeat === null
+                  ? []
+                  : [{ id: "repeat:stop", title: KIN_WORK_REPEAT.stop }]),
+              ]}
+              onPressAction={({ nativeEvent: { event } }) => {
+                if (saving) return;
+                if (event === "repeat:stop") return act({ type: "repeat", rule: null });
+                const index = Number(event.replace("repeat:", ""));
+                const choice = KIN_WORK_REPEAT.choices[index];
+                if (choice !== undefined) act({ type: "repeat", rule: choice.rule });
+              }}
+            >
+              <View pointerEvents="none">
+                <ListRowLayout
+                  icon="arrow.clockwise"
+                  label={KIN_WORK_REPEAT.label}
+                  detail={view.repeat?.text ?? KIN_WORK_REPEAT.never}
+                  disabled={saving}
+                  accessory={
+                    <SymbolView
+                      name="chevron.right"
+                      size={16}
+                      tintColorClassName="accent-chevron"
+                      type="monochrome"
+                      weight="semibold"
+                    />
+                  }
+                />
+              </View>
+            </Menu>
+          ) : (
+            <ListRowLayout
+              icon="arrow.clockwise"
+              label={KIN_WORK_REPEAT.label}
+              detail={view.repeat?.text ?? KIN_WORK_REPEAT.never}
             />
           )}
           {!hostClients ? null : act === null || !view.can.project ? (

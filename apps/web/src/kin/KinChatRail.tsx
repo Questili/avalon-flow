@@ -17,8 +17,8 @@ import { TimelineMinimap } from "../components/chat/TimelineMinimap";
 import { forwardWheelToTimeline } from "../components/chat/timelineMinimapWheel";
 import { observeResize } from "../lib/observeResize";
 
-// The chat's rows sit in a centred column this wide (`max-w-3xl`); the rail lives in the gutter.
-const COLUMN = 768;
+// The chat's rows sit in a centred column this wide (`max-w-4xl`); the rail lives in the gutter.
+const COLUMN = 896;
 
 /**
  * T3's message rail on a Kin chat: a mark per message of the reader's, with its reply on hover.
