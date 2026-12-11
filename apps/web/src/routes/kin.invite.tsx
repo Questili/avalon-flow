@@ -1,9 +1,16 @@
+import { kinJoinStandingCopy, kinJoinSwitchCopy } from "@t3tools/client-runtime/kin/kinDevice";
 import {
   KIN_JOIN_LINK_BROKEN,
+  kinBrowserJoinStanding,
   kinJoinOffersApp,
   kinJoinReadProblem,
+  type KinBrowserJoinStanding,
 } from "@t3tools/client-runtime/kin/kinJoin";
-import { KIN_INVITE_APP_ROUTE, KinInviteAppResult } from "@t3tools/contracts";
+import {
+  AuthEnvironmentScopes,
+  KIN_INVITE_APP_ROUTE,
+  KinInviteAppResult,
+} from "@t3tools/contracts";
 import {
   buildKinJoinAppLink,
   inspectKinJoinLink,
@@ -16,19 +23,64 @@ import { getTranslationsSnapshot, GTProvider, T, useMessages } from "gt-react";
 import { Suspense, use, useState } from "react";
 
 import { readBrowserClientSettings } from "../clientPersistenceStorage";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { acceptKinInvite, kinInviteMayRetry } from "../kin/kinInviteAccept";
 import { kinInviteLocale } from "../kin/kinInviteLanguage";
 
-async function joinHere(link: string, again = false): Promise<InviteStep> {
+const SESSION_STATE_ROUTE = "/api/auth/session";
+const BrowserSessionStanding = Schema.Struct({
+  authenticated: Schema.Boolean,
+  scopes: Schema.optional(AuthEnvironmentScopes),
+  permissions: Schema.optional(AuthEnvironmentScopes),
+  auth: Schema.optional(Schema.Struct({ serverUpdateScope: Schema.optional(Schema.String) })),
+});
+const decodeBrowserSession = Schema.decodeUnknownOption(BrowserSessionStanding);
+
+async function browserStanding(): Promise<KinBrowserJoinStanding | "unreachable"> {
+  try {
+    const response = await fetch(SESSION_STATE_ROUTE, {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response.ok) return "unreachable";
+    const session = Option.getOrNull(decodeBrowserSession(await response.json()));
+    if (session === null) return "unreachable";
+    return kinBrowserJoinStanding(session);
+  } catch {
+    return "unreachable";
+  }
+}
+
+async function joinHere(
+  link: string,
+  options?: { readonly again?: boolean; readonly replace?: boolean },
+): Promise<InviteStep> {
   const target = resolveKinInviteTarget(link);
   if (target === null) return "broken";
-  const outcome = await acceptKinInvite(target.credential, { again });
+  const outcome = await acceptKinInvite(target.credential, options);
   if (outcome !== "joined") return outcome;
   // A full load, so the connection starts with the new session and the link leaves history.
   window.location.replace("/kin");
   return "accepted";
+}
+
+async function checkStandingAndJoin(
+  link: string,
+  options?: { readonly again?: boolean },
+): Promise<InviteStep> {
+  const standing = await browserStanding();
+  if (standing !== "new") return standing;
+  return joinHere(link, options);
 }
 
 const decodeAppResult = Schema.decodeUnknownOption(KinInviteAppResult);
@@ -58,6 +110,9 @@ const kinJoinFailed = (
 
 type InviteStep =
   | "choose"
+  | "fullAccess"
+  | "member"
+  | "conflict"
   | "accepted"
   | "spent"
   | "insecure"
@@ -107,7 +162,7 @@ async function startInvite(link: string): Promise<InviteStart> {
   if (kinJoinOffersApp(navigator.userAgent)) {
     return { step: "choose", appScheme: await hostAppScheme() };
   }
-  return { step: await joinHere(link), appScheme: null };
+  return { step: await checkStandingAndJoin(link), appScheme: null };
 }
 
 // In the page's language: GT shows the line once that catalog has loaded, never English first.
@@ -134,6 +189,9 @@ function KinInviteRoute() {
   return locale === null ? view : <GTProvider locale={locale}>{view}</GTProvider>;
 }
 
+const standingCopy = kinJoinStandingCopy("browser");
+const switchCopy = kinJoinSwitchCopy(null, "browser");
+
 function KinInviteView() {
   const context = Route.useRouteContext();
   const start = use(context.start);
@@ -141,10 +199,71 @@ function KinInviteView() {
   const [step, setStep] = useState(start.step);
   const [joining, setJoining] = useState(false);
   const [triedApp, setTriedApp] = useState(false);
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
+  const [confirmedReplace, setConfirmedReplace] = useState(false);
   return (
     <StandalonePage>
       {step === "accepted" ? (
         <StandalonePageHeader title={<T>Opening your chats</T>} description={<T>One moment.</T>} />
+      ) : step === "fullAccess" ? (
+        <>
+          <StandalonePageHeader
+            title={m(standingCopy.fullAccessTitle)}
+            description={m(standingCopy.fullAccessDetail)}
+          />
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button render={<a href="/kin" />}>{m(standingCopy.openChats)}</Button>
+          </div>
+        </>
+      ) : step === "member" ? (
+        <>
+          <StandalonePageHeader
+            title={m(standingCopy.alreadyInTitle)}
+            description={m(switchCopy.already)}
+          />
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button render={<a href="/kin" />}>{m(standingCopy.openChats)}</Button>
+            <Button variant="outline" disabled={joining} onClick={() => setConfirmSwitch(true)}>
+              {m(standingCopy.signInInstead)}
+            </Button>
+          </div>
+          <AlertDialog open={confirmSwitch} onOpenChange={setConfirmSwitch}>
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{m(switchCopy.title)}</AlertDialogTitle>
+                <AlertDialogDescription>{m(switchCopy.detail)}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {m(standingCopy.cancel)}
+                </AlertDialogClose>
+                <Button
+                  variant="destructive"
+                  disabled={joining}
+                  onClick={async () => {
+                    setConfirmSwitch(false);
+                    setConfirmedReplace(true);
+                    setJoining(true);
+                    setStep(await joinHere(window.location.href, { replace: true }));
+                    setJoining(false);
+                  }}
+                >
+                  {m(switchCopy.action)}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
+        </>
+      ) : step === "conflict" ? (
+        <>
+          <StandalonePageHeader
+            title={m(standingCopy.alreadyInTitle)}
+            description={m(standingCopy.conflictDetail)}
+          />
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button render={<a href="/kin" />}>{m(standingCopy.openChats)}</Button>
+          </div>
+        </>
       ) : step === "insecure" ||
         step === "broken" ||
         step === "unreachable" ||
@@ -168,7 +287,11 @@ function KinInviteView() {
                 disabled={joining}
                 onClick={async () => {
                   setJoining(true);
-                  setStep(await joinHere(window.location.href, true));
+                  setStep(
+                    confirmedReplace
+                      ? await joinHere(window.location.href, { again: true, replace: true })
+                      : await checkStandingAndJoin(window.location.href, { again: true }),
+                  );
                   setJoining(false);
                 }}
               >
@@ -220,7 +343,8 @@ function KinInviteView() {
               disabled={joining}
               onClick={async () => {
                 setJoining(true);
-                setStep(await joinHere(window.location.href));
+                setStep(await checkStandingAndJoin(window.location.href));
+                setJoining(false);
               }}
             >
               <T>Continue in the browser</T>

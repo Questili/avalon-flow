@@ -6,6 +6,7 @@ describe("kinInviteOutcome", () => {
   it.each([
     [204, "joined", false],
     [400, "spent", false],
+    [409, "conflict", false],
     // The host never read the link: wrong origin, wrong body, or an older host without the route.
     [403, "failed", true],
     [404, "failed", true],
@@ -48,6 +49,28 @@ describe("acceptKinInvite", () => {
       expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toEqual(
         Array(4).fill("manual"),
       );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("sends replace: true only when confirmed and keeps conflict non-retriable", async () => {
+    const statuses = [409, 204];
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(null, { status: statuses.shift() ?? 500 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await acceptKinInvite("switch-link")).toBe("conflict");
+      // Conflict is non-retriable without replace: true.
+      expect(await acceptKinInvite("switch-link", { again: true })).toBe("conflict");
+      // Confirmed replacement sends replace: true in a fresh request.
+      expect(await acceptKinInvite("switch-link", { replace: true })).toBe("joined");
+      expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+        { secret: "switch-link", label: "Browser" },
+        { secret: "switch-link", label: "Browser", replace: true },
+      ]);
     } finally {
       vi.unstubAllGlobals();
     }

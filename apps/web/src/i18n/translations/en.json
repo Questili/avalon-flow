@@ -3235,6 +3235,44 @@
   "bba3969e8f075977": "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
   "74754782915b7d1c": "This card can't take that answer any more.",
   "3c8b8a0ab4e7e7b0": "Started again.",
+  "acd51d8ce1db95b6": "Switch who uses this phone?",
+  "10bdb6142b48c64d": "Switch who uses this browser?",
+  "ade5e996003773ee": ["Switch this phone from ", ["signedIn"], "?"],
+  "7d6d50e2da36d77b": ["Switch this browser from ", ["signedIn"], "?"],
+  "558e9c5fd3c8d719": "This link signs in the person it was made for. Whoever is signed in now is signed out on this phone, and the chats it holds are removed.",
+  "25b1afb32bf763db": "This link signs in the person it was made for. Whoever is signed in now is signed out on this browser.",
+  "efd00eb533875948": [
+    "This link signs in the person it was made for. ",
+    ["signedIn"],
+    " is signed out on this phone, and the chats it holds are removed."
+  ],
+  "49596c9e5e73e3b8": [
+    "This link signs in the person it was made for. ",
+    ["signedIn"],
+    " is signed out on this browser."
+  ],
+  "d67ab30539e7596a": "This phone is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
+  "e12d0c8c6e963d7b": "This browser is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
+  "a3bdac03a3b72c6d": [
+    "This phone is signed in to your team's Avalon Flow as ",
+    ["signedIn"],
+    ". If this link is for someone else, you can sign in with it instead."
+  ],
+  "2f6631224ce39b58": [
+    "This browser is signed in to your team's Avalon Flow as ",
+    ["signedIn"],
+    ". If this link is for someone else, you can sign in with it instead."
+  ],
+  "e169b445a1824e4a": "Switch",
+  "2a7830a4cdb4d1f9": "You're already in",
+  "ac986ad37cde8e7f": "This phone already has full access",
+  "938496ca06ca36ac": "This browser already has full access",
+  "77dc76d7f220b38e": "It's already connected to this Avalon Flow, so it doesn't need a join link.",
+  "8b182f8c5ba0ee8f": "This phone is already signed in to Avalon Flow, so this join link wasn't used.",
+  "779face9c1b4ef94": "This browser is already signed in to Avalon Flow, so this join link wasn't used.",
+  "e357d1e653ebb0ce": "Open chats",
+  "1eff1b3f7992256f": "Sign in with this link instead",
+  "744985ab3a0d1e4e": "Cancel",
   "76d455336ce548ad": "Couldn't load devices",
   "7bf658f8048ebff7": "Your devices",
   "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
@@ -3271,7 +3309,6 @@
   "38cff4f1fa314e4a": "Restore",
   "2a47865656c67e37": "Empty Trash",
   "1830bfecd6cb4f82": "Delete for good",
-  "744985ab3a0d1e4e": "Cancel",
   "c9d86f68f5e2e61f": "Undo",
   "2155bbe204e58369": "This folder is empty",
   "d729c7ec093d957d": "Upload files or drop them here, or make a folder.",
