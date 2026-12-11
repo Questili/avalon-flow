@@ -25,6 +25,7 @@
     ".agents/skills/kin-sim/**",
     ".github/workflows/kin.yml",
     ".github/workflows/kin-pr-reminders.yml",
+    ".github/workflows/release-cli-linux.yml",
     "KIN.md",
     "docs/operations/kin-*",
     "docs/user/kin*",
