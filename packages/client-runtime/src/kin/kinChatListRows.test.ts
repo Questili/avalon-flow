@@ -641,7 +641,7 @@ describe("kinChatListFold", () => {
     expect(kinChatListRowLabel(pinnedRow!, () => "9:30")).toMatch(/Pinned\.$/);
   });
 
-  it("settles read and done task chats immediately unless pinned or written to after closing", () => {
+  it("keeps a read open task chat up while recent and settles done ones unless written to after", () => {
     const recentAt = "2026-11-20T11:55:00.000Z";
     const closedAt = "2026-11-20T11:30:00.000Z";
     const beforeCloseAt = "2026-11-20T11:00:00.000Z";
@@ -662,6 +662,16 @@ describe("kinChatListFold", () => {
         {
           kind: "team_group",
           lastMessageAt: recentAt,
+          unread: 0,
+          task: taskRef("open"),
+        },
+      ),
+      row(
+        "task-read-old",
+        { body: "Earlier", createdAt: "2026-11-08T08:00:00.000Z" },
+        {
+          kind: "team_group",
+          lastMessageAt: "2026-11-08T08:00:00.000Z",
           unread: 0,
           task: taskRef("open"),
         },
@@ -724,10 +734,11 @@ describe("kinChatListFold", () => {
         "chief",
         "task-read-pinned",
         "task-done-pinned",
+        "task-read-recent",
         "task-unread-open",
         "task-done-new-unread",
       ],
-      settled: ["task-read-recent", "task-done-old-unread"],
+      settled: ["task-read-old", "task-done-old-unread"],
     });
   });
 });
