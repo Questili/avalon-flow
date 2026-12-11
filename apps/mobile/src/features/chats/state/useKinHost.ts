@@ -38,8 +38,10 @@ const saveKinHostAtom = connectionAtomRuntime.fn((environmentId: EnvironmentId, 
   ),
 );
 
-const kinCachedOrgs = (get: Atom.AtomContext) => (environmentId: EnvironmentId) =>
-  AsyncResult.getOrElse(get(kinCachedOrgsAtom(environmentId)), () => null);
+const kinCachedOrgs = (get: Atom.AtomContext) => (environmentId: EnvironmentId) => {
+  const cached = get(kinCachedOrgsAtom(environmentId));
+  return cached._tag === "Initial" ? undefined : AsyncResult.getOrElse(cached, () => null);
+};
 
 const kinHostAtoms = makeKinHostAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
