@@ -145,6 +145,7 @@ import { KinListEntryBody } from "./KinListEntry";
 import { kinListsOf, useKinLists } from "./state/useKinMoney";
 import { KinMakeDocumentStep } from "./KinInvoice";
 import type { KinMakeStep } from "./kinMakeStep";
+import { kinTaskPageTyped } from "./kinTaskPageTyped";
 import {
   KIN_URGENT_SYMBOL,
   KinWorkFieldBox,
@@ -310,13 +311,10 @@ function KinWorkItemBody(props: ItemTarget) {
   const openLinked = useKinOpenLinked(props);
   const itemAtom = kinClient.workItem({ environmentId, input: { orgId, key: itemKey } });
   const { state: changed, changes } = useKinWorkChanges(props);
-  // Leaving with a title or brief typed and not saved asks first, as the app's forms do; on iOS
-  // the frame's guarded Back lets the question run before the native Back or swipe.
-  const dirtyEdit =
-    changed.edit !== null &&
-    (changed.edit.title !== changed.edit.from.title ||
-      changed.edit.notes !== changed.edit.from.notes);
-  useKinAskBeforeDiscard(dirtyEdit);
+  // Leaving with a title, brief or step typed and not saved asks first, as the app's forms do.
+  // Native Back and the iOS swipe stay: the stack holds them while this guard is on.
+  const [stepDraft, setStepDraft] = useState("");
+  useKinAskBeforeDiscard(kinTaskPageTyped(changed.edit, stepDraft));
   const state = kinWorkItemState(useAtomValue(itemAtom), useKinWorkAnswer(props, itemKey));
   useKinWorkItemWatch(
     props,
@@ -821,7 +819,6 @@ function KinWorkItemBody(props: ItemTarget) {
       // The page's own title says which task; the bar names the kind, as Client and Project do.
       title={view.heading}
       onBack={back}
-      guardBack={dirtyEdit}
       actions={asker.actions}
       menus={[...asker.menus, ...menus]}
       form={edit !== null}
@@ -1024,6 +1021,8 @@ function KinWorkItemBody(props: ItemTarget) {
       {view.steps === null ? null : (
         <KinTaskSteps
           steps={view.steps}
+          draft={stepDraft}
+          onDraft={setStepDraft}
           disabled={saving}
           onTick={
             act === null || !view.steps.editable
@@ -1304,6 +1303,9 @@ function KinUrgentFlag() {
  */
 function KinTaskSteps(props: {
   readonly steps: KinWorkStepsView;
+  /** Held by the page, so leaving with a step typed asks first. */
+  readonly draft: string;
+  readonly onDraft: (draft: string) => void;
   readonly disabled: boolean;
   readonly onTick: ((index: number, title: string, done: boolean) => void) | null;
   readonly onChange:
@@ -1313,8 +1315,7 @@ function KinTaskSteps(props: {
       ) => void)
     | null;
 }) {
-  const { steps, onTick, onChange } = props;
-  const [draft, setDraft] = useState("");
+  const { steps, onTick, onChange, draft, onDraft: setDraft } = props;
   const [allOpen, setAllOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
   const held = steps.items.map((item) => ({ title: item.title, done: item.done }));
