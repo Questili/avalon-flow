@@ -22,7 +22,9 @@ import {
   KinRoleTags,
   type KinWakeupId,
   formatKinWhen,
+  KIN_CODE_SPAN,
   KIN_TEXT_LOCALE,
+  kinCodeSpan,
   kinWhenFormat,
   type MemoryItemEvery,
 } from "@t3tools/contracts";
@@ -4625,6 +4627,34 @@ const clip = (body: string, limit: number) => {
   return `${text.slice(0, head).join("")} … ${text.slice(head - limit).join("")}`;
 };
 
+/**
+ * A line Avalon Flow wrote, cut to `limit` without cutting across the words it quoted
+ * (`kinCodeSpan`): each quote is shortened inside its own fences, then whole lines go, so no
+ * quoted words can end up outside a quote, where they would read as Avalon Flow's own.
+ */
+const clipQuoted = (body: string, limit: number) => {
+  const length = (text: string) => Array.from(text).length;
+  if (length(body) <= limit || body.search(KIN_CODE_SPAN) < 0) return clip(body, limit);
+  const capped = (cap: number) =>
+    body.replace(KIN_CODE_SPAN, (_, _fence: string, words: string) => {
+      const chars = Array.from(words);
+      return kinCodeSpan(chars.length <= cap ? words : `${chars.slice(0, cap).join("")}…`);
+    });
+  let [low, high, best] = [0, limit, -1];
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (length(capped(mid)) <= limit) [best, low] = [mid, mid + 1];
+    else high = mid - 1;
+  }
+  if (best >= 0) return capped(best);
+  const kept: Array<string> = [];
+  for (const line of capped(0).split("\n")) {
+    if (length([...kept, line, "…"].join("\n")) > limit) break;
+    kept.push(line);
+  }
+  return [...kept, "…"].join("\n");
+};
+
 /** A reminder's stored fields repeat each other; the lead needs each fact once. */
 const reminderFacts = (item: MemoryCache.MemoryItem) => {
   const what = item.head.what ?? item.head.title;
@@ -4777,7 +4807,11 @@ function boundedRecent(
         ? RECENT_BODY_LIMIT.own
         : RECENT_BODY_LIMIT.ownLatest;
     const attached = attachedNames(message).attachments;
-    const line = `${from} ${chatClock(at, options.now, options.timeZone)}: ${encoded(clip(spoken(message), limit))}${
+    const line = `${from} ${chatClock(at, options.now, options.timeZone)}: ${encoded(
+      message.author._tag === "system"
+        ? clipQuoted(message.body, limit)
+        : clip(spoken(message), limit),
+    )}${
       attached === undefined ? "" : ` [attached, not shown: ${encoded(attached.join(", "))}]`
     }${reactions.length === 0 ? "" : ` [${reactions.join(", ")}]`}`;
     if (lines.length > 0 && chars + line.length > window.chars) break;
