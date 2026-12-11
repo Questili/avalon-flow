@@ -1202,38 +1202,68 @@ const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;
 const HTML_OUTSIDE_SOURCE =
   /^<img\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
 
-const FENCE_LINE = /^\s{0,3}(```|~~~)/;
+const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})/;
+const FENCE_CLOSE_TICKS = /^\s{0,3}```\s*$/;
 const MID_LINE_FENCE = /^(\s*\S.*?)\s*(```[\w+#.-]*)\s*$/;
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 const tableCells = (line: string) =>
   line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").length;
 
 /**
- * Words written before a code fence or a table's header on the same line go on a line of their
- * own: renderers read "Note: ```ts" as text and an empty block, and "Note: | A | B |" as a header
- * whose first cell is "Note:". A table splits only where that makes its header fit its rule.
+ * Puts words written before a code fence or table header on their own line, for drawing only:
+ * only when a bare closing ``` is the next fence, or a piped delimiter row fits the header once
+ * the words go. Nothing changes inside a block, which only its own kind of fence closes.
  */
-function kinBlocksOnOwnLines(body: string): string {
+export function kinBlocksOnOwnLines(body: string): string {
   const lines = body.split("\n");
+  // From each line on, whether the first fence line is a bare ``` close: filled from the end, so
+  // the scan stays linear.
+  const closesNext = new Uint8Array(lines.length + 1);
+  for (let at = lines.length - 1; at >= 0; at -= 1) {
+    const line = lines[at]!;
+    closesNext[at] = FENCE_OPEN.test(line)
+      ? FENCE_CLOSE_TICKS.test(line)
+        ? 1
+        : 0
+      : closesNext[at + 1]!;
+  }
   const out: Array<string> = [];
-  let fenced = false;
+  let open: { readonly char: string; readonly length: number } | null = null;
   lines.forEach((line, at) => {
-    if (FENCE_LINE.test(line)) {
-      fenced = !fenced;
+    const mark = FENCE_OPEN.exec(line)?.[1] ?? null;
+    if (open !== null) {
+      if (
+        mark !== null &&
+        mark[0] === open.char &&
+        mark.length >= open.length &&
+        line.trim() === mark
+      )
+        open = null;
       out.push(line);
       return;
     }
-    const fence = fenced ? null : MID_LINE_FENCE.exec(line);
-    if (fence !== null && lines.slice(at + 1).some((next) => FENCE_LINE.test(next))) {
+    if (mark !== null) {
+      open = { char: mark[0]!, length: mark.length };
+      out.push(line);
+      return;
+    }
+    const fence = MID_LINE_FENCE.exec(line);
+    if (
+      fence !== null &&
+      !fence[1]!.includes("```") &&
+      closesNext[at + 1] === 1 &&
+      // A bare ``` ending a sentence is the words' own; one opening code sits on the next line.
+      (fence[2]!.length > 3 || (lines[at + 1] ?? "").trim() !== "")
+    ) {
       out.push(fence[1]!, fence[2]!);
-      fenced = true;
+      open = { char: "`", length: 3 };
       return;
     }
     const rule = lines[at + 1];
     const bar = line.indexOf("|");
-    if (!fenced && rule !== undefined && TABLE_RULE.test(rule) && bar > 0) {
-      const before = line.slice(0, bar).trim();
-      const header = line.slice(bar);
+    if (rule !== undefined && bar > 0 && rule.includes("|") && TABLE_RULE.test(rule)) {
+      const before = line.substring(0, bar).trim();
+      const header = line.substring(bar);
       if (
         before !== "" &&
         tableCells(line) !== tableCells(rule) &&
