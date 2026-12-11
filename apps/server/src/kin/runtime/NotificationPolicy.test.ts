@@ -474,4 +474,39 @@ describe("NotificationPolicy", () => {
     assert.strictEqual(result.rateCapped.length, 1);
     assert.strictEqual(result.rateCapped[0]?.candidate.priority, "low");
   });
+
+  it("deduplicates critical + low for the same item when orgPaused is true", () => {
+    const nowMs = at("2026-01-01T14:00:00Z");
+    const result = coalesceNotificationBatch({
+      nowMs,
+      batchWindowMs: 15 * MINUTE_MS,
+      orgPaused: true,
+      recentDeliveryKeys: [],
+      candidates: [
+        {
+          recipientId: "p-utc",
+          recipientZone: "UTC",
+          itemKey: "incident:99",
+          priority: "low",
+          payload: "Low incident 99",
+        },
+        {
+          recipientId: "p-utc",
+          recipientZone: "UTC",
+          itemKey: "incident:99",
+          priority: "critical",
+          payload: "Critical incident 99",
+        },
+      ],
+    });
+
+    assert.strictEqual(result.deliverableBatches.length, 1);
+    assert.deepStrictEqual(
+      result.deliverableBatches[0]?.items.map((i) => [i.itemKey, i.priority]),
+      [["incident:99", "critical"]],
+    );
+    assert.strictEqual(result.heldPaused.length, 0);
+    assert.strictEqual(result.rateCapped.length, 1);
+    assert.strictEqual(result.rateCapped[0]?.candidate.priority, "low");
+  });
 });

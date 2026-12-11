@@ -107,10 +107,8 @@ export type TriggerOutcome =
 
 export interface DedupeStore<E = never, R = never> {
   /**
-   * Atomically checks and reserves `(orgId, dedupeKey)` and, when `deliveryKey` is provided,
-   * `(orgId, deliveryKey)`. Passing `undefined` for `deliveryKey` (e.g. critical alerts) skips
-   * the daily cap while still deduplicating exact `dedupeKey` retries.
-   * Returns `true` if claimed, or `false` if any checked key is already present.
+   * Atomically reserves `(orgId, dedupeKey)` and optional `(orgId, deliveryKey)`. Omitting
+   * `deliveryKey` (critical alerts) skips the daily cap without consuming a daily slot.
    */
   readonly claim: (
     orgId: string,

@@ -19,7 +19,7 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { WriteAudience } from "../chat/KinChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
-import { evaluateNotificationPolicy, validZone } from "../runtime/NotificationPolicy.ts";
+import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours, workingAt } from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
@@ -123,17 +123,7 @@ export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
   const { zone, own, quiet, workHours, away } = yield* personQuietConfig(orgId, personId);
   const now = at ?? (yield* Clock.currentTimeMillis);
   if (away !== null && stillAway(away, own, now)) return "away" as const;
-  const decision = evaluateNotificationPolicy({
-    recipientId: personId,
-    recipientZone: zone,
-    itemKey: "person_hold",
-    nowMs: now,
-    quietHours: quiet,
-    priority: "normal",
-    orgPaused: false,
-    recentDeliveryKeys: [],
-  });
-  if (decision.action === "defer") return "quiet" as const;
+  if (isInQuietHours(now, zone, quiet)) return "quiet" as const;
   if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
   return undefined;
 });

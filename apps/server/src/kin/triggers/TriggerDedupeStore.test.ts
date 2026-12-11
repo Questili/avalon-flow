@@ -12,7 +12,8 @@ import {
   TriggerDeliveryError,
   type SourceEvent,
 } from "../runtime/TriggerPipeline.ts";
-import { isOrgPausedSql, makeSqlTriggerDedupeStore } from "./TriggerDedupeStore.ts";
+import { isOrgPaused } from "../lead/orgState.ts";
+import { makeSqlTriggerDedupeStore } from "./TriggerDedupeStore.ts";
 
 const provideDb = Effect.provide(
   Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer()),
@@ -51,7 +52,8 @@ describe("SqlTriggerDedupeStore", () => {
               body: event.id,
             }),
           dedupeStore,
-          isOrgPaused: isOrgPausedSql(sql),
+          isOrgPaused: (orgId) =>
+            isOrgPaused(KinOrgId.make(orgId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           sink: {
             deliver: (event) =>
               Effect.suspend(() => {

@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { type PersistenceSqlError, toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { DedupeStore } from "../runtime/TriggerPipeline.ts";
 
+// Reserved fire_id prefixes in kin_trigger_fires; keep distinct from trigger/scheduled/tap fire IDs.
 const DEDUPE_PREFIX = "pipeline:dedupe:";
 const DELIVERY_PREFIX = "pipeline:delivery:";
 
@@ -75,15 +76,3 @@ export const makeSqlTriggerDedupeStore = (
     Effect.mapError(toPersistenceSqlError("SqlTriggerDedupeStore.release")),
   ),
 });
-
-/** Authoritative org-level pause check for `TriggerPipelineConfig.isOrgPaused`. */
-export const isOrgPausedSql =
-  (sql: SqlClient.SqlClient) =>
-  (orgId: string): Effect.Effect<boolean, PersistenceSqlError> =>
-    sql<{ paused: number }>`
-      SELECT COALESCE(paused, 0) AS paused FROM kin_org_state WHERE org_id = ${orgId}
-    `.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.map(([row]) => row?.paused === 1),
-      Effect.mapError(toPersistenceSqlError("SqlTriggerDedupeStore.isOrgPaused")),
-    );

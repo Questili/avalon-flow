@@ -416,20 +416,21 @@ export const coalesceNotificationBatch = <Payload>(
       invalid.push({ candidate, reason: decision.action });
       continue;
     }
-    if (decision.action === "held_paused") {
-      heldPaused.push({ candidate, deliveryKey: decision.deliveryKey });
-      continue;
-    }
-    if (decision.action === "rate_capped") {
-      rateCapped.push({ candidate, deliveryKey: decision.deliveryKey });
-      continue;
-    }
 
-    // Prevent delivering or deferring the same (recipientId, itemKey) twice within one batch
-    // (e.g. critical delivering now and low deferring to tomorrow morning during overnight quiet hours).
+    // Prevent delivering, holding, or deferring the same (recipientId, itemKey) twice within one
+    // batch (e.g. critical delivering now and low holding for unpause or deferring overnight).
     const batchItemKey = JSON.stringify([candidate.recipientId, candidate.itemKey]);
-    if (batchItems.has(batchItemKey) || batchKeys.has(decision.deliveryKey)) {
+    if (
+      decision.action === "rate_capped" ||
+      batchItems.has(batchItemKey) ||
+      batchKeys.has(decision.deliveryKey)
+    ) {
       rateCapped.push({ candidate, deliveryKey: decision.deliveryKey });
+      continue;
+    }
+    if (decision.action === "held_paused") {
+      batchItems.add(batchItemKey);
+      heldPaused.push({ candidate, deliveryKey: decision.deliveryKey });
       continue;
     }
 
