@@ -146,7 +146,7 @@
   "apps/web/src/kin/KinMoneyForms.tsx": 2,
   "apps/web/src/kin/KinMoneyPages.tsx": 4,
   "apps/web/src/kin/KinNav.tsx": 1,
-  "apps/web/src/kin/KinNewLeadButton.tsx": 4,
+  "apps/web/src/kin/KinNewLeadButton.tsx": 3,
   "apps/web/src/kin/KinPage.tsx": 5,
   "apps/web/src/kin/kinPaletteRows.tsx": 1,
   "apps/web/src/kin/KinPeopleChat.tsx": 1,

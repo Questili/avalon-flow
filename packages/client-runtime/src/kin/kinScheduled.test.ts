@@ -184,6 +184,14 @@ describe("Scheduled edit", () => {
       "3 of 20 agent runs used today, resets in 9 h",
     );
   });
+
+  it("says nothing of a ceiling the host doesn't enforce", () => {
+    const allowance = { usedToday: 0, cap: 60, resetsAt: "2026-12-07T16:00:00.000Z" };
+    expect(kinScheduledAllowance({ ...allowance, limited: false }, now)).toBeNull();
+    expect(kinScheduledAllowance({ ...allowance, limited: true }, now)).toBe(
+      "0 of 60 agent runs used today, resets in 9 h",
+    );
+  });
 });
 
 describe("Scheduled on web and phone", () => {

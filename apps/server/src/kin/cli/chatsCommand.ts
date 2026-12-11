@@ -51,6 +51,7 @@ const SERVER_RUNNING =
 const LEFT_ON_DISK =
   "Their old conversations stay in T3's database and their transcripts in the providers' session folders, on disk; nothing in Avalon Flow reads them again.";
 
+const KEPT_WORDS = { done: "stays done", undone: "stays stopped", started: "stays started" };
 const DRY_RUN_PREFIX = "kin-clear-all-dry-run-";
 /** Written into each dry run's folder first: only a folder holding it is ever taken for a leftover. */
 const DRY_RUN_MARKER = "kin-clear-all-dry-run";
@@ -354,6 +355,13 @@ const printClear = Effect.fn("kin.chats.printClear")(function* (
     for (const [what, count] of changed) yield* Console.log(`  ${what}: ${count}`);
     if ((report.changed["sends cancelled"] ?? 0) > 0)
       yield* Console.log(`  (a cancelled send keeps who, when and to whom; its draft is blanked)`);
+    if (report.keptOutcomes.length > 0) {
+      yield* Console.log(`  Reminders and follow-ups whose outcome only their card held:`);
+      for (const kept of report.keptOutcomes)
+        yield* Console.log(
+          `    ${kept.title} (${kept.who ?? "who set it is unknown"}): ${KEPT_WORDS[kept.outcome]}`,
+        );
+    }
   }
   yield* Console.log(
     `\nAgents' old conversations: ${report.oldAgentConversations}, left as they are; every agent starts a new one. ${LEFT_ON_DISK}`,
