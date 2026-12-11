@@ -46,7 +46,16 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinChatsList } from "./KinChatsScreen";
-import { kinHomeEnded, kinHomeTabBody, kinMountedTabs, type KinHomeEnded } from "./kinHomeTabs";
+import {
+  kinHomeEnded,
+  kinHomeTabBody,
+  kinMountedTabs,
+  kinTabThemes,
+  type KinHomeEnded,
+  type KinTabThemes,
+} from "./kinHomeTabs";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { KinListTab } from "./KinListScreen";
 import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
 import { useKinTasksNeedsYou } from "./state/useKinAttention";
@@ -218,6 +227,10 @@ function KinHomeTabs(props: {
   const [mounted, setMounted] = useState<ReadonlyArray<KinDockTab>>(() => [tab]);
   const nextMounted = kinMountedTabs(mounted, tab, tabs);
   if (nextMounted !== mounted) setMounted(nextMounted);
+  const { themeId, themeAppearance } = useAppearancePreferences();
+  const [themes, setThemes] = useState<KinTabThemes<KinDockTab> | null>(null);
+  const nextThemes = kinTabThemes(themes, tab, getMobileUniwindThemeName(themeId, themeAppearance));
+  if (nextThemes !== themes) setThemes(nextThemes);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host took the open place away: let it go, so switching it back on doesn't reopen it
   useEffect(() => {
     if (leave) {
@@ -293,7 +306,10 @@ function KinHomeTabs(props: {
       />
       <KinTabContext value={docked ? { bottomClearance, settings } : null}>
         {nextMounted.map((id) => (
-          <Activity key={id} mode={id === tab ? "visible" : "hidden"}>
+          <Activity
+            key={`${id}:${nextThemes.fresh[id] ?? 0}`}
+            mode={id === tab ? "visible" : "hidden"}
+          >
             <View className="flex-1">{renderTab(id)}</View>
           </Activity>
         ))}
