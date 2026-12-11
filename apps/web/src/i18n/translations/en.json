@@ -2822,6 +2822,7 @@
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
   "b621c5f18bf15dbe": ["Update T3 Code on ", ["host"], " manually; it cannot update itself."],
   "eb5348123c451d7e": [["host"], " did not come back on a compatible T3 Code version."],
+  "c815e6b732003e88": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the owner lets it back in from Settings first.",
   "967e098b5f1cd486": "Available",
   "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Connecting...",
@@ -2949,7 +2950,11 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "61afec83d0cc1f92": "Update Avalon Flow to see this card.",
   "8824f67a27e92e6e": ["Nothing new to report at ", ["at"], "."],
+  "46215f972e430c49": "Guest",
+  "cf96c16d2ed21fcc": "Member",
+  "c269e209043238c5": "Show more",
   "924b3f7a279da83f": ["Changed after reading: ", ["source"]],
   "5558452323257b22": "Right away",
   "85595fb4aeaf441b": "After 6 hours",
@@ -2980,6 +2985,179 @@
         "other": [["count"], " fields"]
       }
     ]
+  ],
+  "f3541a4ed60d9073": "If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "This mail went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "This mail went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "An earlier try at this mail on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "An earlier try at this mail at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "f3e88408e842ab40": ["Its answer is in ", ["name"], "'s own chat with ", ["agent"], "."],
+  "4cd852c2326c20d6": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": they are no longer an owner or co-owner."
+  ],
+  "030e1e1fd50ca173": ["Its answer wasn't given to ", ["name"], ": ", ["agent"], " is retired."],
+  "e5ec062181bbba1d": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": their chat with ",
+    ["agent"],
+    " is archived."
+  ],
+  "15c84e3a37655ec0": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": they left their chat with ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " left their chat."
+  ],
+  "51ca55c5ceef8d83": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": someone else now reads their chat with ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": Avalon Flow couldn't hand it over."
   ],
   "206ff8e10efce204": [["name"], " asked for this."],
   "f5738fd6d5921355": "It may send money, so it waits for an owner or co-owner.",
@@ -3022,6 +3200,10 @@
   "843b64bbd73c0b0d": "Changed since you allowed it.",
   "677be0e3ca6860e2": "Changed since you allowed it, and sends money. Choosing Allowed runs it without your tap.",
   "e8fe244ac0b83be1": "Changed since you allowed it, and sends mail. Choosing Allowed runs it without your tap.",
+  "47afa9d5b496e9ed": "Seal charts",
+  "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
+  "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
+  "2ff3b8863ef46ac7": "Couldn't change that.",
   "7a94d3e20ed28d55": "An event with no other guest can run without a tap on your main calendar (without checking its sharing) and on another calendar you own when its sharing can be read and shows no one else. A repeating series may still ask; anything with another guest, on a shared calendar, or when sharing can't be read asks you first.",
   "7ccf96c0cc4cca88": "Delete an event",
   "6643608ded5cc876": "Decline an invitation",
@@ -3047,11 +3229,29 @@
   "a6b5a72a230811ea": "You can review it in Settings › Connections.",
   "aadab1f6c517e860": "Start again",
   "3590667b393218ce": "Start this follow-up again",
+  "bc3922648940a472": "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
+  "f34b6aa4b1e1d2fc": "The person who set this has left, so no one can start it again.",
+  "021282afe0cd0363": "You can't start this again: it runs with an agent you don't work with.",
   "bba3969e8f075977": "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
   "74754782915b7d1c": "This card can't take that answer any more.",
   "3c8b8a0ab4e7e7b0": "Started again.",
+  "76d455336ce548ad": "Couldn't load devices",
+  "7bf658f8048ebff7": "Your devices",
+  "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
+  "036093e877d1ec68": "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+  "98bec5786ed903a4": "Signed out on purpose. Only the owner can let it back in.",
+  "aa3fd36bf3663173": "Let back in",
+  "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
+  "ebe693ffebc71f82": "It isn't kept out, so it can already pair the usual way.",
+  "c2faeebc86764708": "Couldn't let that device back in.",
+  "5164e7412788d28e": "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+  "03c57ccdc5349ded": ["Let ", ["name"], " back in?"],
   "a4518f47f78ddd8f": ["Signs out ", ["date"], " if unused"],
   "e80ac53c256085a3": "Files",
+  "009ee38d93a5b3b0": "Files aren't available to you yet",
+  "720bfb9de982ef26": "For now only the person who runs this workspace can read them.",
+  "0918f8fb8164c9f4": "This doc isn't here any more",
+  "1e9f4ccf76391950": "Open Files to see what there is now.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -3096,7 +3296,9 @@
   "7c4bc288cfb8e392": "Size",
   "f19e9319e14f738a": "Changed",
   "d884c4fb9a603c6e": "Owners only",
+  "58c99cf09f6c2dc6": "Its folder is owners only.",
   "2b63308d6838fef0": "From outside",
+  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
   "0b7212069279a896": ["Saved after reading: ", ["source"]],
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
@@ -3106,6 +3308,8 @@
   "a17bacb3c02f30a5": "Up one folder",
   "0b7affcb3dc00b8f": "More people would see this",
   "a5201084aa4d3517": "Let them see it",
+  "2ff61e62df6e020d": "More people could see this later",
+  "584a6bf860e87909": "Go ahead",
   "dcf2a25880d92bde": "Keep it owners only",
   "0031097ff37faa37": "Avalon Flow",
   "94c2911cee1a3014": "The company's folders and files",
@@ -3118,12 +3322,42 @@
   "abdb854fbc4f7e17": "Share or save",
   "e544353b2d8a5979": "Opening…",
   "31253057c232a6f6": "Add a file or a photo, or make a folder.",
+  "43fcfd1dcb02d09d": "Versions",
+  "c0c2cdd1e2d3babd": "Who saved each version. Bring back any earlier one for 30 days.",
+  "1923d4240015f5a3": "No earlier versions.",
+  "2b157b7263a048a4": "Couldn't read this file's versions.",
+  "f1ad5ccb4f51da4b": "First version",
+  "06b1ec0ddfeb7536": "Saved a new version",
+  "d0f9634936fe833c": "Current",
+  "1f798e3dae64548b": "Bring this back",
+  "14f21198c2763cd1": "Brought the earlier version back",
+  "dae2b550842cfb94": "Its copy is gone, so it can't come back",
+  "46e41d41b4371a88": "Back",
+  "f798e6bd2d9d6740": "This file isn't here any more",
+  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "8bec121532fc4933": "This folder isn't here any more",
+  "683d465eeb9755ec": "Go to Files",
+  "317efee891654e75": "This file is too large to show here.",
+  "e560fb21f831be9c": "This file can't be shown here.",
+  "6958c12e7c5bf16f": "Retry",
+  "a9c009ddc444e832": "Dismiss",
+  "3ac13e45944c154c": "No files here yet.",
+  "a9573da51b8d8e66": "Couldn't read these files.",
+  "b8253e1a83519ece": "What we sell",
+  "537ce5995300fe02": "Not written yet",
+  "b5372ce0e57c434d": "See all in Files",
+  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
+  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
   "9f06f839d33cb550": ["More actions for ", ["name"]],
-  "e9417cf1171d6dac": [["bytes"], " B"],
   "f0949382a60ecd4a": [["size"], " ", ["unit"]],
+  "cce9417c7bbdc7fa": [["agent"], ", for you"],
+  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
+  "6e1ff0725859ad39": "Your coding agent",
+  "652ae6202385fa9b": [["person"], "'s coding agent"],
   "0603cea023e843a2": ["today ", ["time"]],
   "8ad42fc51cb401ec": ["yesterday ", ["time"]],
   "e03e45edc8d3d881": [["who"], " · ", ["when"]],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
   "3f0e5e36cc8fc8d9": [
     [
       "days",
@@ -3135,6 +3369,8 @@
       }
     ]
   ],
+  "36606f5202398ea9": ["Made ", ["name"], " owners only"],
+  "1f8fc3c4f7b2ada1": [["name"], " is no longer owners only"],
   "3d26a1d817bf08fa": ["Uploaded ", ["name"]],
   "115a585eb11e547f": ["Uploaded ", ["count"], " files"],
   "d454709fb29ab2a8": ["Made the folder ", ["name"]],
@@ -3149,6 +3385,7 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
+  "434548ec647a1aba": "Nobody new can open it there now. People given that place later would.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -3188,8 +3425,43 @@
     ]
   ],
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
+  "19a46ea01ee394da": ["Uploading ", ["name"], "…"],
+  "d1b2dd8e06478965": [
+    "Uploading ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file"],
+        "other": [["count"], " files"]
+      }
+    ],
+    "…"
+  ],
+  "b077e853498813a2": [["name"], " wasn't uploaded, so it isn't in this folder."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " and ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " more file"],
+        "other": [["more"], " more files"]
+      }
+    ],
+    " weren't uploaded, so they aren't in this folder."
+  ],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "88be4a699ebb59fb": ["Copy to ", ["folder"]],
+  "c932be3c932906ef": ["Move to ", ["folder"]],
+  "4aafa58c2d3cda42": [
+    ["folder"],
+    " already has something called ",
+    ["name"],
+    ", so nothing was changed."
+  ],
   "1e99e77e5f86c17d": [["name"], " now manages this group."],
   "a183a5c6a43702c6": "Runs this group",
   "c52549b81a010227": "Names both",
@@ -3228,6 +3500,13 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "That link starts with http://, so it isn't safe to sign in with. Ask whoever sent it for a link that starts with https://.",
   "3ba70ed9c790993c": "This link is cut short or has been changed. Open the whole link your team sent you, or ask them for a new one.",
+  "460b1dfdbad016eb": "You left this team",
+  "0059538a2eef309c": "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "c66ef01e1ef9b918": "Join with a new link",
+  "050f49dac20f6987": "Your access to Avalon Flow has ended",
+  "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+  "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
   "71ee2239a2ea8eb0": "Turn them on in that computer's settings file.",
   "67d60b5a28d6623a": "New list",
@@ -3267,6 +3546,11 @@
   "53d3e2132fc8251f": "Up to 30 choices.",
   "1948fce58199e6e2": "Up to 20 fields.",
   "80674677d369e8d0": "Up to 30 categories.",
+  "969142aad3170675": "Loading lists",
+  "e86c2e6a159a3f21": "Lists aren't open to you",
+  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
+  "20fd5199e9e8a769": "Search lists",
+  "1f86eb66534159bf": "No list is called that.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -3339,6 +3623,9 @@
   "71b1951ffc6117ec": "Load picture",
   "6d5cdc308bd183bd": "Load video",
   "521b2dd933d7da72": "Load audio",
+  "2574a5c2b53cb19e": "An agent made this after reading outside content, so it loads nothing from outside until you allow it.",
+  "13c0a1457e929e24": "Load outside content",
+  "2e35fff2f6b1b1e6": "Couldn't load it.",
   "15ede662e5570f7f": "Your own connections",
   "eb39d46ff8c3cedc": "Connect a service of your own, such as your own analytics or a courier portal. Only your agents use it, and only in your own chat with them.",
   "6859517f2eba4c49": "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. The owner and co-owners can see each one and remove it, never its key.",
@@ -3355,6 +3642,9 @@
   "3dcf57e3fcd00594": ["Remove ", ["label"], "?"],
   "69d31ed7f42e5249": [["name"], "'s own, on ", ["host"]],
   "44420173540ad3f0": ["Yours, on ", ["host"]],
+  "67e5545ea396d3b0": "Paused",
+  "7283697f21aceba9": [["name"], " is paused. Messages wait until it's resumed."],
+  "dc30ee33a06feb89": "Resume",
   "ca31a524af20ad2e": "Scheduled",
   "12c7f146187d3148": "Mine",
   "508bf6373108bff0": "Everyone's",
@@ -3439,6 +3729,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Files are always on.",
   "86e3c959bc93a789": "Couldn't load this space",
   "3a4ab046cab77055": "Your layout couldn't be drawn",
   "a81ada50a1754156": "Go back to the starter layout. Undo brings this one back.",
@@ -3472,7 +3763,6 @@
   "bc85f8ac74fbe2e7": "Ask the owner or a co-owner to switch Clients on for you.",
   "7492fd301af0b2f8": "Drag a card to another column, or press Shift and an arrow key, to move it.",
   "f1a92226021b1db2": "Private",
-  "c269e209043238c5": "Show more",
   "d453bcb723e74fdf": "Update Avalon Flow to see this part.",
   "c0efcb6ab9159a8f": "This one isn't in this space.",
   "7c3c66ec1700c36c": "Won and lost",
@@ -3491,6 +3781,39 @@
   "401c73a6f27db756": "Couldn't load how deals are going",
   "27b90497293caf28": "Couldn't load what we hear",
   "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
+  "c3f3e8be67d68cf9": "Try again",
+  "3f26df4c4183171b": "Trying again…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "another agent",
+        "other": [["count"], " other agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "background work",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], "."],
+        "other": ["Paused, but these are still running: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
+        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Stop agents in this chat?",
   "55557f4866d7f245": ["Stop ", ["name"], "?"],
   "faa5aaa4d6ba348c": "This only stops agents that are working in this chat. It doesn't affect people here or their messages.",
@@ -3568,11 +3891,15 @@
   "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
   "380d48f3e9be747f": ["Next: ", ["step"]],
   "c406c37af4f11a8f": "This link will be refused because it starts with http://. Open Avalon Flow at an https:// address, then make the link there.",
+  "300d6a7353edadc6": "Runs the company with you: Tasks, Money, Clients, Files, agents and Settings.",
+  "6e8822374c17e17d": "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
   "adf9ae9de29db0b2": "Couldn't remove this follow-up.",
   "181cb35495fb973f": ["Cancelled by you, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Cancelled by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Stopped by you, ", ["day"], ", ", ["time"], "."],
   "8819eebda1bc04ff": ["Stopped by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "4822d1ef02ba87f3": ["Cancelled, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Stopped, ", ["day"], ", ", ["time"], "."],
   "678c81cbe272c5a2": "Gets invoices",
   "0c91d47bc90435a9": "Companies you sell to or work for show here.",
   "7bc8dd153c83717e": ["Show ", ["rest"], " to see the rest."],
@@ -7959,7 +8286,6 @@
   "dd3a8796f47ecdb8": "Enjoying T3 Code?",
   "99020a2649fd8ba8": "Give us a star on GitHub to let us know!",
   "0bd1b8f50cb4b363": "Star on GitHub",
-  "a9c009ddc444e832": "Dismiss",
   "6df5a5badc04a75a": "This computer is off",
   "ae659281075cedc6": "No computer connected",
   "3ad17519c118edf8": "Turn it back on, or connect a different computer.",
@@ -8048,7 +8374,6 @@
   "870b48c4ace8376f": ["Cancelled cloning ", ["name"]],
   "0d56a11efaf66ce6": ["Failed to clone ", ["name"]],
   "84d76d3ec5a94203": "The clone failed.",
-  "6958c12e7c5bf16f": "Retry",
   "2722434ea4c58f16": "Failed to retry clone",
   "006696ad3b4cd3fd": "Remove project",
   "f09f5d0ff34c855e": ["Also on ", ["labels"]],
@@ -9511,9 +9836,7 @@
   "f61766fb193b1c87": "Failed to undo unpin",
   "94a54b6af4ff09a7": "Failed to undo settle",
   "d87195520fdeccd9": "Delete thread \"this thread\"?",
-  "460b1dfdbad016eb": "You left this team",
   "5291116150ebdb1c": ["Your access to ", ["company"], " has ended"],
-  "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
   "de0b308528c96ecf": "Pair with a token instead",
   "e56184b482c4f5d6": "Paste your team's join link into Host and leave the pairing code blank.",
   "7ce86e97992f0ffe": "The logo didn't upload. Choose it again.",
@@ -9550,6 +9873,8 @@
   "2d01cb662c30d02e": "Opening the file…",
   "c9c57ada4f259aae": "The file didn't open",
   "54aa046892677e0e": "Try again",
+  "f791f64fa29ba6bf": "Download it to open it on this computer.",
+  "fb4516dffeebe159": "Done",
   "0ef451be9d70b523": "Agents here answer only when a message names them with @.",
   "48915ca5f246d975": "Only when named",
   "f6a455cd320d2694": "A message that names no agent gets no answer. Name one with @ to ask it.",
@@ -9562,6 +9887,7 @@
   "00121305065a85ae": "This didn't load.",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
   "80fefb82a874d4c4": "Allow alerts",
+  "8156362c166eb2a4": ["Loading ", ["place"]],
   "35e369d521618533": [
     "Sealed copy · as ",
     {
@@ -9581,6 +9907,9 @@
       "v": "v"
     }
   ],
+  "8ce187f7e3241f74": "Searching",
+  "63bca945aaf88c61": "Results",
+  "fb8fd9dd7315c43e": "Avalon Flow settings",
   "fab5426401966a29": "Back to the chat",
   "d04daddd8fa18b9a": "Chat",
   "8d7e2dd491423d66": "Pick a teammate to talk it over with.",
@@ -9598,12 +9927,27 @@
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
+  "23721c72d711cf99": "Show everyone's",
+  "567794d19e823f73": "Give it a name to add it.",
   "a51910a198939c9e": "Open from a chat in",
   "59e07f30e19227d2": "Where a record or file you open from a chat shows. Follows you on every device.",
   "e91808ffe30aa3d4": "Couldn't save where things open.",
   "8467ff4782eb3d00": "Side panel",
   "2843b5e02c1d158e": "Main view",
   "e91952ce5869d80c": "now",
+  "ea9d95a5d289f319": "New chat, group, agent or teammate",
+  "b414fd09490b8f1c": "New chat, group or agent",
+  "f32512db61cb3c09": "New chat, group or teammate",
+  "1eb78fc5dfc6b951": "New chat, agent or teammate",
+  "8a59526867f7a912": "New chat or group",
+  "7d234a93183cefba": "New chat or agent",
+  "2799a6282314bb21": "New chat or teammate",
+  "a959d634705a5dc5": "New chat",
+  "f2b2c64b66136b77": "Chats: your agents, rooms and people",
+  "8b5dd86b016d9f04": "Tasks: what's open and who has it",
+  "1eb15968cb8b476f": "Money: who owes you, what came in and what went out",
+  "b0948d9f82028b68": "Clients: who you work for, their projects and contacts",
+  "30a1937feb92099b": "Files: every document and file, in its folder",
   "12a12c5448ea77c7": "Task chat",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -10526,8 +10870,6 @@
   "ec5e89ce54bc1048": "Create link",
   "e2b5f170e6809236": [["guestName"], " is a guest"],
   "012e3236dca5e881": "Guest link active",
-  "46215f972e430c49": "Guest",
-  "cf96c16d2ed21fcc": "Member",
   "360366a33f235a20": [
     [
       "count",
@@ -12532,7 +12874,6 @@
   "24cb12984b89efcc": "Devices that sign in to your T3 Connect account wait until someone already connected here approves them.",
   "830c0d59f168e295": "Mesh your devices together. Publish this environment and connect the rest, all in one place.",
   "caaf2ca5395728f5": "Don't show this again",
-  "fb4516dffeebe159": "Done",
   "a4461ecfdea68985": "No other environments are published to your account yet. Publish one from another device and it will show up here.",
   "f86e7e678621647e": "Could not add machine",
   "8b883c038d6b98a6": "Could not reject machine",
@@ -12822,7 +13163,6 @@
   "0ff2465b58b32b0c": "Not installed",
   "43958d41c4759e96": "Version unknown",
   "75fbeae8ec601c58": "Versions unavailable",
-  "43fcfd1dcb02d09d": "Versions",
   "5ed9495418623c58": "Not running",
   "277c54422507ab47": "None",
   "23ff609ac6345c85": ["Managed by ", ["owner"], "."],
@@ -23571,337 +23911,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "c3f3e8be67d68cf9": "Try again",
-  "3f26df4c4183171b": "Trying again…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "another agent",
-        "other": [["count"], " other agents"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "background work",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
-        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], "."],
-        "other": ["Paused, but these are still running: ", ["names"], "."]
-      }
-    ]
-  ],
-  "47afa9d5b496e9ed": "Seal charts",
-  "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
-  "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
-  "2ff3b8863ef46ac7": "Couldn't change that.",
-  "2574a5c2b53cb19e": "An agent made this after reading outside content, so it loads nothing from outside until you allow it.",
-  "13c0a1457e929e24": "Load outside content",
-  "2e35fff2f6b1b1e6": "Couldn't load it.",
-  "61afec83d0cc1f92": "Update Avalon Flow to see this card.",
-  "f3541a4ed60d9073": "If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.",
-  "75b52e7f68bb0432": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "This mail went on ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ],
-        "today": [
-          "This mail went at ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ]
-      }
-    ]
-  ],
-  "12fc5a5e45b8a917": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "A mail “",
-          ["subject"],
-          "” went on ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ],
-        "today": [
-          "A mail “",
-          ["subject"],
-          "” went at ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ]
-      }
-    ]
-  ],
-  "8e4790361b73c0f5": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "A mail “",
-          ["subject"],
-          "” to ",
-          ["to"],
-          " went on ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ],
-        "today": [
-          "A mail “",
-          ["subject"],
-          "” to ",
-          ["to"],
-          " went at ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ]
-      }
-    ]
-  ],
-  "d2d223cfb7a75b2d": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "An earlier try at this mail on ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ],
-        "today": [
-          "An earlier try at this mail at ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ]
-      }
-    ]
-  ],
-  "042511628310f0be": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "A mail “",
-          ["subject"],
-          "” on ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ],
-        "today": [
-          "A mail “",
-          ["subject"],
-          "” at ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ]
-      }
-    ]
-  ],
-  "5fb930be6c310506": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "A mail “",
-          ["subject"],
-          "” to ",
-          ["to"],
-          " on ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ],
-        "today": [
-          "A mail “",
-          ["subject"],
-          "” to ",
-          ["to"],
-          " at ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ]
-      }
-    ]
-  ],
-  "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
-  "aa3fd36bf3663173": "Let back in",
-  "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
-  "c2faeebc86764708": "Couldn't let that device back in.",
-  "5164e7412788d28e": "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
-  "03c57ccdc5349ded": ["Let ", ["name"], " back in?"],
-  "7bf658f8048ebff7": "Your devices",
-  "76d455336ce548ad": "Couldn't load devices",
-  "0059538a2eef309c": "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
-  "c66ef01e1ef9b918": "Join with a new link",
-  "050f49dac20f6987": "Your access to Avalon Flow has ended",
-  "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
-  "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
-  "c815e6b732003e88": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the owner lets it back in from Settings first.",
-  "036093e877d1ec68": "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
-  "98bec5786ed903a4": "Signed out on purpose. Only the owner can let it back in.",
-  "ebe693ffebc71f82": "It isn't kept out, so it can already pair the usual way.",
-  "009ee38d93a5b3b0": "Files aren't available to you yet",
-  "720bfb9de982ef26": "For now only the person who runs this workspace can read them.",
-  "0918f8fb8164c9f4": "This doc isn't here any more",
-  "1e9f4ccf76391950": "Open Files to see what there is now.",
-  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
-  "c0c2cdd1e2d3babd": "Who saved each version. Bring back any earlier one for 30 days.",
-  "1923d4240015f5a3": "No earlier versions.",
-  "2b157b7263a048a4": "Couldn't read this file's versions.",
-  "f1ad5ccb4f51da4b": "First version",
-  "06b1ec0ddfeb7536": "Saved a new version",
-  "d0f9634936fe833c": "Current",
-  "1f798e3dae64548b": "Bring this back",
-  "14f21198c2763cd1": "Brought the earlier version back",
-  "dae2b550842cfb94": "Its copy is gone, so it can't come back",
-  "46e41d41b4371a88": "Back",
-  "f798e6bd2d9d6740": "This file isn't here any more",
-  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
-  "317efee891654e75": "This file is too large to show here.",
-  "3ac13e45944c154c": "No files here yet.",
-  "a9573da51b8d8e66": "Couldn't read these files.",
-  "b8253e1a83519ece": "What we sell",
-  "b5372ce0e57c434d": "See all in Files",
-  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
-  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
-  "cce9417c7bbdc7fa": [["agent"], ", for you"],
-  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
-  "6e1ff0725859ad39": "Your coding agent",
-  "652ae6202385fa9b": [["person"], "'s coding agent"],
-  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
-  "969142aad3170675": "Loading lists",
-  "e86c2e6a159a3f21": "Lists aren't open to you",
-  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
-  "20fd5199e9e8a769": "Search lists",
-  "1f86eb66534159bf": "No list is called that.",
-  "c11f5a659907638c": "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Files are always on.",
-  "300d6a7353edadc6": "Runs the company with you: Tasks, Money, Clients, Files, agents and Settings.",
-  "6e8822374c17e17d": "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
-  "f791f64fa29ba6bf": "Download it to open it on this computer.",
-  "8156362c166eb2a4": ["Loading ", ["place"]],
-  "8ce187f7e3241f74": "Searching",
-  "63bca945aaf88c61": "Results",
-  "f2b2c64b66136b77": "Chats: your agents, rooms and people",
-  "8b5dd86b016d9f04": "Tasks: what's open and who has it",
-  "1eb15968cb8b476f": "Money: who owes you, what came in and what went out",
-  "30a1937feb92099b": "Files: every document and file, in its folder",
-  "f3e88408e842ab40": ["Its answer is in ", ["name"], "'s own chat with ", ["agent"], "."],
-  "4cd852c2326c20d6": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": they are no longer an owner or co-owner."
-  ],
-  "030e1e1fd50ca173": ["Its answer wasn't given to ", ["name"], ": ", ["agent"], " is retired."],
-  "e5ec062181bbba1d": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": their chat with ",
-    ["agent"],
-    " is archived."
-  ],
-  "15c84e3a37655ec0": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": they left their chat with ",
-    ["agent"],
-    "."
-  ],
-  "da4f52a5a37f30c0": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": ",
-    ["agent"],
-    " left their chat."
-  ],
-  "51ca55c5ceef8d83": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": someone else now reads their chat with ",
-    ["agent"],
-    "."
-  ],
-  "c37e740b206315b7": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": Avalon Flow couldn't hand it over."
-  ],
-  "567794d19e823f73": "Give it a name to add it.",
-  "fb8fd9dd7315c43e": "Avalon Flow settings",
-  "b0948d9f82028b68": "Clients: who you work for, their projects and contacts",
-  "23721c72d711cf99": "Show everyone's",
-  "58c99cf09f6c2dc6": "Its folder is owners only.",
-  "36606f5202398ea9": ["Made ", ["name"], " owners only"],
-  "1f8fc3c4f7b2ada1": [["name"], " is no longer owners only"],
-  "e560fb21f831be9c": "This file can't be shown here.",
-  "19a46ea01ee394da": ["Uploading ", ["name"], "…"],
-  "b077e853498813a2": [["name"], " wasn't uploaded, so it isn't in this folder."],
-  "dfe540faf0d7d68f": [
-    ["name"],
-    " and ",
-    [
-      "more",
-      "plural",
-      {
-        "one": [["more"], " more file"],
-        "other": [["more"], " more files"]
-      }
-    ],
-    " weren't uploaded, so they aren't in this folder."
-  ],
-  "8bec121532fc4933": "This folder isn't here any more",
-  "683d465eeb9755ec": "Go to Files",
-  "2ff61e62df6e020d": "More people could see this later",
-  "584a6bf860e87909": "Go ahead",
-  "434548ec647a1aba": "Nobody new can open it there now. People given that place later would.",
-  "d1b2dd8e06478965": [
-    "Uploading ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " file"],
-        "other": [["count"], " files"]
-      }
-    ],
-    "…"
-  ],
-  "67e5545ea396d3b0": "Paused",
-  "7283697f21aceba9": [["name"], " is paused. Messages wait until it's resumed."],
-  "dc30ee33a06feb89": "Resume",
-  "ea9d95a5d289f319": "New chat, group, agent or teammate",
-  "8a59526867f7a912": "New chat or group",
-  "a959d634705a5dc5": "New chat",
-  "b414fd09490b8f1c": "New chat, group or agent",
-  "f32512db61cb3c09": "New chat, group or teammate",
-  "1eb78fc5dfc6b951": "New chat, agent or teammate",
-  "7d234a93183cefba": "New chat or agent",
-  "2799a6282314bb21": "New chat or teammate",
-  "4822d1ef02ba87f3": ["Cancelled, ", ["day"], ", ", ["time"], "."],
-  "6980633f28ff68ea": ["Stopped, ", ["day"], ", ", ["time"], "."],
-  "bc3922648940a472": "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
-  "f34b6aa4b1e1d2fc": "The person who set this has left, so no one can start it again.",
-  "021282afe0cd0363": "You can't start this again: it runs with an agent you don't work with."
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

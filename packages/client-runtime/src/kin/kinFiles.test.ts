@@ -30,6 +30,9 @@ import {
   kinFilesSorted,
   kinFilesStemEnd,
   kinFilesUploadRefused,
+  kinFilesClashText,
+  kinFilesPutLabel,
+  kinFilesTrail,
   kinFilesWhere,
   kinFilesWiderText,
   kinFilesWiderTitle,
@@ -191,6 +194,22 @@ describe("kinFileRow", () => {
     );
   });
 
+  // The iPhone critique: "1007 B" and "1015 B" sat right above "1 KB".
+  it("counts every size in KB or larger, by one rule", () => {
+    const size = (bytes: number) => kinFileRow(item({ bytes }), names, now).size;
+    expect([0, 1, 1007, 1015, 1024, 1100, 1536, 10_240, 3_500_000].map(size)).toEqual([
+      "0 KB",
+      "1 KB",
+      "1 KB",
+      "1 KB",
+      "1 KB",
+      "1.1 KB",
+      "1.5 KB",
+      "10 KB",
+      "3.3 MB",
+    ]);
+  });
+
   it("says who put it in Trash and how long it stays", () => {
     const trashed = (daysLeft: number) =>
       kinFileRow(
@@ -272,6 +291,47 @@ describe("the folder view", () => {
     expect(kinFilesStemEnd("Price list 2027.pdf", "file")).toBe(15);
     expect(kinFilesStemEnd(".env", "file")).toBe(4);
     expect(kinFilesStemEnd("Q4.reports", "folder")).toBe(10);
+  });
+});
+
+// The iPhone critique: from six deep the bar cut the end, so the real parents never showed.
+describe("kinFilesTrail", () => {
+  it("keeps the top and the nearest two parents, and cuts the middle", () => {
+    expect(kinFilesTrail([])).toBe("");
+    expect(kinFilesTrail(["Files", "Company", "Projects"])).toBe("Files › Company › Projects");
+    expect(
+      kinFilesTrail([
+        "Files",
+        "Company",
+        "Projects",
+        "2026",
+        "Q4",
+        "Orbit",
+        "Dental",
+        "Launch",
+        "Assets",
+      ]),
+    ).toBe("Files › … › Launch › Assets");
+  });
+});
+
+describe("the Move picker's words", () => {
+  it("names the folder it puts it in", () => {
+    expect(kinFilesPutLabel(false, "Archive")).toBe("Move to Archive");
+    expect(kinFilesPutLabel(true, "Archive")).toBe("Copy to Archive");
+  });
+
+  it("says the host's name clash in plain words, and leaves any other refusal as said", () => {
+    expect(
+      kinFilesClashText(
+        "Something of that name is already on Avalon Flow's computer there, so nothing was changed.",
+        "Archive",
+        "Assigning work.md",
+      ),
+    ).toBe("Archive already has something called Assigning work.md, so nothing was changed.");
+    expect(kinFilesClashText("Only owners can change that.", "Archive", "a.md")).toBe(
+      "Only owners can change that.",
+    );
   });
 });
 
