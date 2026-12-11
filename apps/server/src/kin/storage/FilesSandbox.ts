@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads a restore copy's bytes once, without following links, to take it into the blob store.
+// @effect-diagnostics nodeBuiltinImport:off -- reads a legacy restore copy or a doc's file once, without following links, to take it into the blob store.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 
@@ -24,8 +24,8 @@ import * as SandboxMaterializer from "./SandboxMaterializer.ts";
 
 // A turn's read-only view of the company's files: only those Files lets everyone behind the turn
 // and everyone reading its chat open, and whose scope the turn is admitted to (`sandboxEntries`),
-// copied out of the blob store into a fresh folder. A file not yet in the store is taken in from
-// its restore copy, by hash.
+// copied out of the blob store into a fresh folder. A file not yet in the store (a doc, or a file
+// kept before the store) is taken in from Docs or its legacy restore copy, by hash.
 
 export type FilesSandboxSkip = SandboxSkip | "hash_mismatch" | "path_collision";
 
@@ -82,13 +82,14 @@ const errnoCode = (cause: unknown): string | undefined =>
     ? cause.code
     : undefined;
 
-/** A restore copy's bytes, or why it can't stand in for the file. Never follows a link. */
+/** A stored file's bytes, or why it can't stand in for the file. Never follows a link. */
 const readCopy = async (
+  path: string,
   entry: SandboxEntry,
 ): Promise<Uint8Array | "no_copy" | "hash_mismatch" | "over_limit"> => {
   let handle: NodeFS.promises.FileHandle;
   try {
-    handle = await NodeFS.promises.open(entry.copyPath, O_RDONLY | O_NOFOLLOW);
+    handle = await NodeFS.promises.open(path, O_RDONLY | O_NOFOLLOW);
   } catch (cause) {
     const code = errnoCode(cause);
     if (code === "ENOENT") return "no_copy";
@@ -118,8 +119,8 @@ export const layer = (attachmentsDir: string) =>
       const materializer = yield* SandboxMaterializer.SandboxMaterializer;
 
       /**
-       * The file's bytes in the store, taken in from its restore copy if they aren't yet, and the
-       * row that keeps them. Runs under the caller's `withBlobRefGuard`, so a collection can't fall
+       * The file's bytes in the store, taken in from Docs or a legacy copy if they aren't yet, and
+       * the row that keeps them. Runs under the caller's `withBlobRefGuard`, so a collection can't fall
        * between finding the blob and naming it.
        */
       const ingest = Effect.fn("FilesSandbox.ingest")(function* (
@@ -127,10 +128,15 @@ export const layer = (attachmentsDir: string) =>
         entry: SandboxEntry,
       ) {
         if (!(yield* blobs.has(entry.sha256))) {
-          const bytes = yield* Effect.tryPromise({
-            try: () => readCopy(entry),
-            catch: (cause) => new FilesSandboxIngestError({ fileId: entry.fileId, cause }),
-          });
+          const source = entry.source;
+          if (source === null) return "no_copy" as const;
+          const bytes =
+            "data" in source
+              ? source.data
+              : yield* Effect.tryPromise({
+                  try: () => readCopy(source.path, entry),
+                  catch: (cause) => new FilesSandboxIngestError({ fileId: entry.fileId, cause }),
+                });
           if (typeof bytes === "string") return bytes;
           // Checked before the store sees them, so a changed copy never leaves a blob behind.
           const digest = NodeCrypto.createHash("sha256").update(bytes).digest("hex");

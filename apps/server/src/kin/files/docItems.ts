@@ -11,7 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Docs from "../work/docs.ts";
 import { DOC_UNDOABLE } from "./core.ts";
-import { KinDocMirror } from "./docMirror.ts";
+import { filedByCaller } from "./docFiling.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { type FilesActor, filingRole, roleRecord, viewerOf, visible } from "./visibility.ts";
 
@@ -44,8 +44,6 @@ const NOT_FOUND = new KinChatError({
   message: "Avalon Flow couldn't find that file.",
 });
 const CHANGED = invalid("That doc changed since. Look again before undoing.");
-// Files places the file itself, as this person's change, once the doc's write commits.
-const unmirrored = { written: () => Effect.void };
 
 const docItem = Effect.fn("KinFiles.docs.item")(function* (
   orgId: KinOrgId,
@@ -85,7 +83,8 @@ const throughDoc = Effect.fn("KinFiles.docs.change")(function* <E, R>(
   // Seen in Files first: a doc nobody may see there is no doc to change.
   yield* doc.files.get(orgId, actor, { id: doc.fileId });
   const { owner } = yield* KinIdentity;
-  yield* change(personId, owner).pipe(Effect.provideService(KinDocMirror, unmirrored));
+  // Files places the file itself below, as this person's change in this batch, so Undo is theirs.
+  yield* filedByCaller(change(personId, owner));
   // The doc's change is kept; its file catches up on the next sweep if this one fails.
   if (!(yield* doc.files.syncDoc(orgId, doc.recordId, { actor, batchId }))) return yield* LATE;
   const { item } = yield* doc.files.get(orgId, actor, { id: doc.fileId });
