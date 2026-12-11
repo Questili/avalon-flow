@@ -40,7 +40,12 @@ const routine: Verdict = {
 const routineJson = JSON.stringify(routine);
 const textSelection = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
 const background = {
-  instanceId: ProviderInstanceId.make("background-fixture"),
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "background-fixture",
+};
+// A provider agents may not use until the host's switch for other providers is on.
+const refusedBackground = {
+  instanceId: ProviderInstanceId.make("codex"),
   model: "background-fixture",
 };
 
@@ -246,6 +251,7 @@ const selections = [
   ["selected background model", background, background],
   ["built-in background model", undefined, DEFAULT_KIN_BACKGROUND_MODEL_SELECTION],
   ["host text model when each agent uses its own", null, textSelection],
+  ["host text model when agents may not use the chosen provider", refusedBackground, textSelection],
 ] as const;
 it.effect.each(selections.map(([name, selection, expected]) => ({ name, selection, expected })))(
   "reads with the $name and persists only the bounded verdict",

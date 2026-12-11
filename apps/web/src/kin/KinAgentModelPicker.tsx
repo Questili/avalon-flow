@@ -7,8 +7,10 @@ import {
   kinWithMediumEffort,
 } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { kinAgentDriverAllowed } from "@t3tools/client-runtime/kin/kinLeadPresentation";
-import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import { kinModelCostAdvice } from "@t3tools/client-runtime/kin/kinModelCost";
+import type { EnvironmentId, KinWorkLane, ModelSelection } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
+import { useMessages } from "gt-react";
 
 import { ProviderModelPicker } from "../components/chat/ProviderModelPicker";
 import { TraitsPicker } from "../components/chat/TraitsPicker";
@@ -46,21 +48,28 @@ export function useKinAgentModels(environmentId: EnvironmentId) {
 
 /**
  * T3's own model picker and effort control, limited to the models agents can run on, with Kin's
- * effort advice under them: a newly picked model starts at Medium.
+ * effort advice under them: a newly picked model starts at Medium. A heavy model also says what
+ * it costs to run on `lane`'s work (an agent's own work unless given).
  */
 export function KinAgentModelPicker(props: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly selection: ModelSelection;
+  readonly lane?: KinWorkLane;
   readonly disabled?: boolean;
   readonly onChange: (selection: ModelSelection) => void;
 }) {
+  const m = useMessages();
   const { instanceEntries, modelOptionsByInstance, withMediumEffort } = useKinAgentModels(
     props.environmentId,
   );
   const { selection } = props;
   const entry = instanceEntries.find((one) => one.instanceId === selection.instanceId);
   const offAdvice = entry !== undefined && kinEffortOffAdvice(selection, entry.models);
+  const cost = kinModelCostAdvice(
+    { lane: props.lane ?? "lead", driver: entry?.driverKind, model: selection.model },
+    m,
+  );
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -101,6 +110,17 @@ export function KinAgentModelPicker(props: {
           }
         >
           {KIN_AGENT_EFFORT.advice}
+        </p>
+      )}
+      {cost === null ? null : (
+        <p
+          className={
+            cost.tone === "warning"
+              ? "text-xs text-warning-foreground"
+              : "text-xs text-muted-foreground"
+          }
+        >
+          {cost.text}
         </p>
       )}
     </div>

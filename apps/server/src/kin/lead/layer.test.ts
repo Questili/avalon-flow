@@ -117,13 +117,7 @@ vi.mock("../memory/Memory.ts", async (importOriginal) => {
           anchor: () => Effect.die("unused"),
           record: () => Effect.die("unused"),
           recover: () => Effect.die("unused"),
-          withHistoryRewrite: () => Effect.die("unused"),
-          withLandingLock: (_org, effect) => effect,
-          landingState: () => Effect.die("unused"),
-          purgeInFlight: () => Effect.die("unused"),
-          historyGeneration: () => Effect.die("unused"),
           checkoutPaths: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
-          ensureCheckouts: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
           prepareWakeup: () =>
             Effect.sync(() => {
               prepared = true;
@@ -147,7 +141,6 @@ vi.mock("../memory/Memory.ts", async (importOriginal) => {
                 })
               : Effect.die("Prompt and runner must share pinned memory"),
           readIndex: () => Effect.die("unused"),
-          rememberPublished: () => Effect.die("Unused"),
           readRulesBook: () => Effect.die("Unused"),
           readRules: () => Effect.die("unused"),
           query: () => Effect.succeed([]),
@@ -155,7 +148,6 @@ vi.mock("../memory/Memory.ts", async (importOriginal) => {
           readItemQuietly: () => Effect.die("unused"),
           rebuildIndex: () => Effect.die("unused"),
           rebuildCache: () => Effect.die("unused"),
-          syncCheckout: () => Effect.void,
         });
       }),
     ),
@@ -242,7 +234,7 @@ it.effect("starts configured Kin with the real prompt and the runner's pinned me
   }).pipe(provideDeterministicTestRuntime),
 );
 
-it.effect("unconfigured Kin builds no runner and says once in the log why agents can't run", () =>
+it.effect("Kin starts with built-in ScopedMemoryStore without KIN_MEMORY_REPOSITORIES", () =>
   Effect.gen(function* () {
     const entries: Array<{ readonly message: unknown }> = [];
     yield* Layer.build(KinLead.layerRuntime).pipe(
@@ -254,9 +246,8 @@ it.effect("unconfigured Kin builds no runner and says once in the log why agents
         ),
       ),
     );
-    assert.deepStrictEqual(
-      entries.map((entry) => String(entry.message)),
-      ["Kin agents can't run: no memory repository is set (KIN_MEMORY_REPOSITORIES)"],
+    assert.isFalse(
+      entries.some((entry) => String(entry.message).includes("KIN_MEMORY_REPOSITORIES")),
     );
   }).pipe(Effect.provide(Layer.mergeAll(harness(), external)), provideDeterministicTestRuntime),
 );

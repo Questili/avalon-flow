@@ -46,6 +46,7 @@ export const replayColumns = new Map([
     "kin_bill_senders",
     "address card_day created_at decided_at decided_by_person_id first_seen_at known_biller last_seen_at name org_id seen_count state widget_id",
   ],
+  ["kin_blob_refs", "bytes made_at org_id ref_key ref_kind scope_id sha256"],
   [
     "kin_budget",
     "day exhausted_notified_at lead_units org_id teammates_notified_at warned_at worker_units",
@@ -62,7 +63,7 @@ export const replayColumns = new Map([
   ["kin_chat_pins", "chat_id org_id pin_id pinned_at pinned_by_person_id record_id"],
   [
     "kin_chats",
-    "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at default_answerer direct_key kind last_message_at last_seq lead_agent_id made_by_teammate_id org_id shared_at shared_from_seq task_record_id team_id title",
+    "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at default_answerer direct_key kind last_message_at last_seq lead_agent_id made_by_teammate_id org_id scope_id shared_at shared_from_seq task_record_id team_id title",
   ],
   [
     "kin_client_builds",
@@ -116,7 +117,7 @@ export const replayColumns = new Map([
   ["kin_file_plans", "ask expires_at made_at org_id person_id plan_id seal used_at"],
   [
     "kin_files",
-    "audience bytes chain_json changed_at changed_by_id changed_by_key changed_by_kind created_at device disk_key disk_name doc_version file_id inode kind mime_type name name_key org_id owners_only parent_id record_id role serial sha256 source_key trashed_at trashed_by_id trashed_by_key trashed_by_kind trashed_reach_json untrusted",
+    "audience bytes chain_json changed_at changed_by_id changed_by_key changed_by_kind created_at device disk_key disk_name doc_version file_id inode kind mime_type name name_key org_id owners_only parent_id record_id role scope_id serial sha256 source_key trashed_at trashed_by_id trashed_by_key trashed_by_kind trashed_reach_json untrusted",
   ],
   ["kin_files_trash_kept", "org_id record_id"],
   ["kin_floor_notices", "agent_id chat_id message_id org_id posted_at"],
@@ -193,6 +194,7 @@ export const replayColumns = new Map([
     "kin_mail_rules",
     "activation agent_id cap_told chat_id connection_id content_sha256 created_at edited_by fired last_wake_at match_json month monthly_cap org_id paused_why rule_id said_by source_event state updated_at what",
   ],
+  ["kin_memory_chunks", "chunk_hash heading ordinal org_id path scope_id text"],
   ["kin_memory_heads", "branch head org_id"],
   [
     "kin_memory_labels",
@@ -200,6 +202,17 @@ export const replayColumns = new Map([
   ],
   ["kin_memory_reads", "item_id last_read_at org_id"],
   ["kin_memory_shared_writes", "bytes item_id org_id person_id wakeup_id written_at"],
+  ["kin_memory_slot_versions", "at by_kind org_id path previous_sha256 scope_id seq sha256"],
+  ["kin_memory_slots", "bytes org_id path scope_id sha256 updated_at"],
+  [
+    "kin_money_entries",
+    "counterparty_id created_at currency due_date entry_id issued_date kind number org_id paid_minor rev scope_id source_record_id status subtotal_minor tax_minor title total_minor updated_at void_reason voided_at",
+  ],
+  [
+    "kin_money_payments",
+    "amount_minor created_at currency entry_id method org_id paid_date payment_id reference reversed_by_payment_id reverses_payment_id source_payment_id",
+  ],
+  ["kin_money_sequences", "kind next_value org_id prefix"],
   ["kin_message_attachments", "attachment_id chat_id message_id org_id"],
   ["kin_message_names", "message_id names_json org_id"],
   ["kin_message_outside_media", "address fetch_url host kind load message_id org_id position"],
@@ -321,7 +334,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_records",
-    "amount_minor asked_by_person_id assigned_at assigned_by_agent_id assigned_by_person_id category closed_at confirmed created_at created_by_id created_by_kind currency date_all_day date_at due_all_day due_at end_at fields_json handed_back_at handed_back_id handed_back_kind key marked_by_person_id notes notes_by org_id origin_key outside_cleared_seq owner_id owner_kind party_id project_id record_id register_id repeat_json repo request_hash rev sensitive side source_chat_id source_message_id state steps_json team_shared title title_by updated_at urgent waiting_on_id waiting_on_kind",
+    "amount_minor asked_by_person_id assigned_at assigned_by_agent_id assigned_by_person_id category closed_at confirmed created_at created_by_id created_by_kind currency date_all_day date_at due_all_day due_at end_at fields_json handed_back_at handed_back_id handed_back_kind key marked_by_person_id notes notes_by org_id origin_key outside_cleared_seq owner_id owner_kind party_id project_id record_id register_id repeat_json repo request_hash rev scope_id sensitive side source_chat_id source_message_id state steps_json team_shared title title_by updated_at urgent waiting_on_id waiting_on_kind",
   ],
   [
     "kin_reference_rate_status",
@@ -341,6 +354,8 @@ export const replayColumns = new Map([
     "kin_schedules",
     "agent_id asked_sha256 audience chat_id check_in content_sha256 created_at deleted_at inbox_thread_id loose_at org_id owner_time_json pending_enabled run_now_at said_by schedule_id scheduled_zone source_event task_id updated_at",
   ],
+  ["kin_scope_members", "derived_role granted_at granted_by org_id person_id role scope_id"],
+  ["kin_scopes", "created_at kind label org_id ref_id scope_id"],
   ["kin_search_rows", "id org_id part record_id"],
   [
     "kin_session_seen",

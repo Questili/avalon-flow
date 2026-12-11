@@ -22,6 +22,7 @@ import {
   stampKey,
   stampReads,
 } from "./OutsideContent.ts";
+import { inHostSpace } from "./hostSpace.ts";
 import { t3CallArguments } from "./t3Calls.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
@@ -35,6 +36,10 @@ export const OUTSIDE_WORK_REFUSAL = {
     "Company work browses only in a clean browser, so nothing opened. Call preview_open again with profileId set to incognito.",
   ended_thread:
     "This was an Avalon Flow agent's thread and it has ended, so its tools no longer run. It can be read but not continued.",
+  host_space:
+    "That folder holds Avalon Flow's own data, so nothing was cloned there. Choose a new folder outside it.",
+  pull_request_guide:
+    "A pull request guide would be written without saying what it read, so company work doesn't start one and none was started. Read the pull request yourself, or ask the person in chat to open its guide.",
 } as const satisfies Record<string, string>;
 
 export type OutsideWorkDetail = keyof typeof OUTSIDE_WORK_REFUSAL;
@@ -211,8 +216,34 @@ const UNKNOWN_TASK_STAMP = "delegated-task";
 
 export const mayReturnChildText = (tool: string) => CHILD_RESULT_TOOLS.has(tool);
 
+/** Places files somewhere of its choosing, possibly inside Avalon Flow's own folders. */
+const PLACES_FILES: ReadonlyMap<string, string> = new Map([
+  ["t3_project_clone", "destinationPath"],
+  ["t3_project_create", "workspaceRoot"],
+]);
+/** The folders a call places files in; `undefined` in the list is one it named unreadably. */
+const placesFiles = (tool: string, args: unknown) => {
+  const key = PLACES_FILES.get(tool);
+  if (key === undefined) return undefined;
+  const placed = field(args, key);
+  const tracked = tool === "t3_project_create" ? field(args, "trackedFolders") : undefined;
+  if (tracked === undefined) return placed === undefined ? undefined : [placed];
+  const folders = Array.isArray(tracked)
+    ? tracked.map((entry: unknown) => {
+        const folder = field(entry, "path");
+        return typeof folder === "string" ? folder : undefined;
+      })
+    : [undefined];
+  return placed === undefined ? folders : [placed, ...folders];
+};
+/** Writes text outside the turn that no outside-read label follows. */
+const WRITES_UNLABELLED: ReadonlySet<string> = new Set(["write_pull_request_guides"]);
+
 /** Whether a call lists threads, names one, moves work, changes configuration or browses. */
 export const actsOutsideWork = (tool: string, args: unknown) =>
+  tool === "t3_project_clone" ||
+  placesFiles(tool, args) !== undefined ||
+  WRITES_UNLABELLED.has(tool) ||
   LISTS_THREADS.has(tool) ||
   MOVES_WORK.has(tool) ||
   CHANGES_CONFIG.has(tool) ||
@@ -248,6 +279,10 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
     if (MOVES_WORK.has(tool)) return outsideWork("move");
     if (CHANGES_CONFIG.has(tool) || plantsScripts(tool, args)) return outsideWork("config");
     if (usesProfile(tool, args)) return outsideWork("browser_profile");
+    if (WRITES_UNLABELLED.has(tool)) return outsideWork("pull_request_guide");
+    for (const placed of placesFiles(tool, args) ?? [])
+      if (placed === undefined || (yield* inHostSpace(caller, placed)))
+        return outsideWork("host_space");
     if (LISTS_THREADS.has(tool)) return outsideWork("thread");
     const named = namedThreads(args);
     if (named.length > 0 && caller === undefined) return outsideWork("thread");

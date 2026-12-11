@@ -1,12 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
+import { isInQuietHours, nextQuietEndMs } from "../runtime/NotificationPolicy.ts";
 import {
   hoursEndAfter,
   hoursStartAfter,
-  isQuiet,
   KIN_DEFAULT_QUIET_HOURS,
-  quietEndAfter,
   workingAt,
 } from "./quietHours.ts";
 
@@ -63,16 +62,35 @@ it("hours past midnight run from each of their days into the next morning, on th
 it("the nudge fallback opens when default quiet hours end on the person's clock", () => {
   for (const moment of ["2026-11-16T21:59:50Z", "2026-11-17T01:29:50Z"])
     assert.strictEqual(
-      iso(quietEndAfter(KIN_DEFAULT_QUIET_HOURS, IST, at(moment))),
+      iso(nextQuietEndMs(at(moment), IST, KIN_DEFAULT_QUIET_HOURS)),
       "2026-11-17T01:30:00.000Z",
       moment,
     );
 });
 
-it("isQuiet checks quiet hours on the person's own clock, including spans across midnight", () => {
-  assert.isTrue(isQuiet(at("2026-11-16T22:00:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
-  assert.isTrue(isQuiet(at("2026-11-17T06:59:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
-  assert.isFalse(isQuiet(at("2026-11-17T07:00:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
-  assert.isTrue(isQuiet(at("2026-11-17T00:00:00Z"), IST, { from: "05:00", to: "13:00" }));
-  assert.isFalse(isQuiet(at("2026-11-17T08:30:00Z"), IST, { from: "05:00", to: "13:00" }));
+it("isInQuietHours checks quiet hours on the person's own clock, including spans across midnight", () => {
+  assert.isTrue(isInQuietHours(at("2026-11-16T22:00:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
+  assert.isTrue(isInQuietHours(at("2026-11-17T06:59:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
+  assert.isFalse(isInQuietHours(at("2026-11-17T07:00:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
+  assert.isTrue(isInQuietHours(at("2026-11-17T00:00:00Z"), IST, { from: "05:00", to: "13:00" }));
+  assert.isFalse(isInQuietHours(at("2026-11-17T08:30:00Z"), IST, { from: "05:00", to: "13:00" }));
+});
+
+it("nextQuietEndMs resolves DST fall-back second pass and spring-forward gap without drift", () => {
+  const NYC = "America/New_York";
+  // Fall-back day: 2026-11-01 in America/New_York, quiet hours 22:00-01:30.
+  // At 01:15 EST (second pass, 06:15Z), 01:30 EDT (05:30Z) already passed;
+  // must resolve to 01:30 EST (06:30Z, +15m), not the next day (+24h15m).
+  assert.strictEqual(
+    iso(nextQuietEndMs(at("2026-11-01T06:15:00Z"), NYC, { from: "22:00", to: "01:30" })),
+    "2026-11-01T06:30:00.000Z",
+  );
+
+  // Spring-forward day: 2026-03-08 in America/New_York, quiet hours 22:00-02:30.
+  // 02:30 does not exist (02:00 EST jumps to 03:00 EDT = 07:00Z);
+  // must resolve to exact transition instant 07:00Z, not 07:30Z (+30m drift).
+  assert.strictEqual(
+    iso(nextQuietEndMs(at("2026-03-08T04:00:00Z"), NYC, { from: "22:00", to: "02:30" })),
+    "2026-03-08T07:00:00.000Z",
+  );
 });

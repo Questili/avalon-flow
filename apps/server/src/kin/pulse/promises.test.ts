@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { KinAgentId, KinOrgId, KinPersonId, type KinPulseFact } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -61,6 +62,7 @@ const insert = Effect.fn("test.insert")(function* (entry: Entry) {
       ${entry.origin ?? `origin-${entry.id}`}, ${created}, ${created},
       ${entry.fields === undefined ? (entry.list === "deals" ? '{"stage":"new"}' : "{}") : JSON.stringify(entry.fields)},
       ${entry.closedAt ?? null})`;
+  yield* scopesNamed(orgId);
 });
 
 const seed = Effect.gen(function* () {
@@ -75,6 +77,7 @@ const seed = Effect.gen(function* () {
       (${zoya}, ${orgId}, 'zoya', 'Zoya', 'member', 1, ${stamp}),
       (${arjun}, ${orgId}, 'arjun', 'Arjun', 'member', 1, ${stamp}),
       (${dev}, ${orgId}, 'dev', 'Dev', 'member', 0, ${stamp})`;
+  yield* scopesNamed(orgId);
   for (const [agent, domain] of [
     [chief, "chief-of-staff"],
     [growth, "growth"],
@@ -99,6 +102,7 @@ const seed = Effect.gen(function* () {
   ] as const)
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, ${id}, ${id}, ${prefix}, 1, 0)`;
+  yield* scopesNamed(orgId);
   yield* insert({ id: "C-1", list: "clients", title: "Corran Tiles", category: "client" });
   // Expected by Sunday 8 November, the end of that day in the company's zone.
   yield* insert({
@@ -253,6 +257,7 @@ describe("promises both ways", () => {
           dueAt: Date.UTC(2026, 10, 2, 16),
         });
         yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'r-DL-1'`;
+        yield* scopesNamed(orgId);
         yield* tickAt(MONDAY);
         assert.deepStrictEqual(yield* pagesTo(zoya), [
           {
@@ -276,6 +281,7 @@ describe("promises both ways", () => {
         assert.deepStrictEqual(keys((yield* read(late)).facts), ["theirs_late"]);
         // Kept private no more: Zoya hears it once, as the one who holds it.
         yield* sql`UPDATE kin_records SET sensitive = 0 WHERE record_id = 'r-DL-1'`;
+        yield* scopesNamed(orgId);
         yield* tickAt(late + HOUR);
         yield* tickAt(late + 2 * HOUR);
         assert.deepStrictEqual(keys((yield* asZoya(late + 2 * HOUR)).facts), ["theirs_late"]);
@@ -395,19 +401,24 @@ describe("promises both ways", () => {
         yield* sql`UPDATE kin_records SET state = 'open' WHERE record_id = 'r-P-1'`;
         yield* sql`UPDATE kin_records SET owner_kind = 'agent', owner_id = ${growth}
           WHERE record_id = 'r-C-1'`;
+        yield* scopesNamed(orgId);
         const actors = Effect.map(read(at), (read) =>
           notices(read.facts).map((fact) => fact.actor),
         );
         assert.deepStrictEqual(yield* actors, [{ _tag: "person", personId: rhea }]);
         yield* sql`UPDATE kin_records SET owner_kind = 'agent', owner_id = ${growth}
           WHERE record_id = 'r-P-1'`;
+        yield* scopesNamed(orgId);
         assert.deepStrictEqual(yield* actors, [{ _tag: "owner" }]);
         yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${rhea}
           WHERE record_id = 'r-P-1'`;
+        yield* scopesNamed(orgId);
         // A private project's notice day is the owner level's alone.
         yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${zoya},
           sensitive = 0 WHERE record_id = 'r-C-1'`;
+        yield* scopesNamed(orgId);
         yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'r-P-1'`;
+        yield* scopesNamed(orgId);
         assert.lengthOf(notices((yield* asZoya(at)).facts), 0);
         assert.lengthOf(notices((yield* read(at)).facts), 1);
       }).pipe(Effect.provide(chatLayer)),
