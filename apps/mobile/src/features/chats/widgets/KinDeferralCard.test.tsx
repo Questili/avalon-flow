@@ -1,4 +1,5 @@
 import { kinReminderCardView } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { kinDeferralCardView } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
 import type { EnvironmentId, KinWidget } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -7,7 +8,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const phone = vi.hoisted(() => ({ fontScale: 1 }));
+const phone = vi.hoisted(() => ({ fontScale: 1, refusal: null as string | null }));
 
 vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: phone.fontScale }),
@@ -19,7 +20,19 @@ vi.mock("@effect/atom-react", () => ({ useAtomValue: () => true }));
 vi.mock("../state/kinClient", () => ({
   kinClient: { widgetAction: { permissionAtom: () => ({}) } },
 }));
-vi.mock("../../../state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
+vi.mock("../../../state/use-atom-command", async () => {
+  const { AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const { KinChatError } = await import("@t3tools/contracts");
+  return {
+    useAtomCommand: () => async () =>
+      phone.refusal === null
+        ? AsyncResult.success({})
+        : AsyncResult.failure(
+            Cause.fail(new KinChatError({ reason: "not_allowed", message: phone.refusal })),
+          ),
+  };
+});
 vi.mock("../../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
 vi.mock("../../../lib/uuid", () => ({ uuidv4: () => "tap-1" }));
 vi.mock("../../../components/ui/AppText", () => ({
@@ -34,6 +47,7 @@ vi.mock("../../../components/ui/Button", () => ({
       data-tone={props.tone as string}
       data-full={String(props.fullWidth === true)}
       aria-label={props.accessibilityLabel as string}
+      onClick={props.onPress as () => void}
     >
       {props.label as string}
     </button>
@@ -134,4 +148,77 @@ it('each reminder tap takes the whole row, so "Tomorrow 9 AM" never wraps', () =
   const taps = [...screen.container.querySelectorAll("button")];
   expect(taps).toHaveLength(5);
   expect(taps.every((one) => one.dataset.full === "true")).toBe(true);
+});
+
+const closedFollowUp = (
+  actions: ReadonlyArray<string>,
+  shared?: { readonly asker: string; readonly viewer: string; readonly ownerLevel: boolean },
+) =>
+  kinDeferralCardView(
+    {
+      orgId: "org-1",
+      chatId: "chat-1",
+      widgetId: "deferral:org-1:d-1",
+      messageId: "m-2",
+      widgetClass: "native",
+      type: "deferral",
+      revision: 2,
+      state: {
+        itemId: "d-1",
+        title: "Check the invented dispatch",
+        text: "Deferred.",
+        dueAt: "2026-12-01T12:30:00.000Z",
+        onDue: shared === undefined ? "start" : "remind",
+        closed: "cancelled",
+        actions,
+        ...(shared === undefined ? {} : { askedBy: { personId: shared.asker, name: "Zoya" } }),
+      },
+      source: null,
+      feed: null,
+      awaiting: [],
+      pinnedAt: null,
+      closedAt: "2026-12-01T10:00:00.000Z",
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    } as unknown as KinWidget,
+    "Asia/Kolkata",
+    shared?.ownerLevel,
+    shared === undefined ? null : (shared.viewer as never),
+  )!;
+
+it("a stopped follow-up's card offers Start again; one its agent cancelled offers nothing", () => {
+  const buttons = (actions: ReadonlyArray<string>) => {
+    using screen = render(
+      <KinDeferralCard
+        deferral={closedFollowUp(actions)}
+        environmentId={"env-1" as EnvironmentId}
+      />,
+    );
+    return [...screen.container.querySelectorAll("button")].map((one) => one.textContent);
+  };
+  expect(buttons(["start_again"])).toEqual(["Start again"]);
+  expect(buttons([])).toEqual([]);
+});
+
+it("a teammate who didn't set a shared reminder isn't offered Start again; a refused tap says why", async () => {
+  const draw = (viewer: string) =>
+    render(
+      <KinDeferralCard
+        deferral={closedFollowUp(["start_again"], { asker: "zoya", viewer, ownerLevel: false })}
+        environmentId={"env-1" as EnvironmentId}
+      />,
+    );
+  {
+    using screen = draw("arjun");
+    expect(screen.container.querySelectorAll("button")).toHaveLength(0);
+  }
+  phone.refusal =
+    "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
+  using screen = draw("zoya");
+  const startAgain = screen.container.querySelector("button");
+  expect(startAgain?.textContent).toBe("Start again");
+  await act(async () => startAgain?.click());
+  expect(screen.container.textContent).toContain(
+    "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
+  );
+  phone.refusal = null;
 });

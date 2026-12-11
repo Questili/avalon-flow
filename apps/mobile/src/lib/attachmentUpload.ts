@@ -35,7 +35,10 @@ import {
   attachmentUploadError,
   type AttachmentUploadError,
 } from "@t3tools/client-runtime/state/attachment-uploads";
-import { mayUploadAttachments } from "@t3tools/client-runtime/kin/kinAttachmentAccess";
+import {
+  mayCheckUploads,
+  mayUploadAttachments,
+} from "@t3tools/client-runtime/kin/kinAttachmentAccess";
 
 const mayUpload = (environmentId: EnvironmentId) =>
   mayUploadAttachments((scope) => readEnvironmentScope(environmentId, scope));
@@ -306,6 +309,8 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
     attachment.uploadEnvironmentId === environmentId &&
     attachment.uploadedAttachmentId !== undefined
   ) {
+    if (!mayCheckUploads((scope) => readEnvironmentScope(environmentId, scope)))
+      return attachment.uploadedAttachmentId;
     const verification = yield* verifyPersistedAttachmentUpload({
       registry: appAtomRegistry,
       createAssetUrl: assetEnvironment.createUrl,

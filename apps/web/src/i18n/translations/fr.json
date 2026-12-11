@@ -24317,5 +24317,10 @@
   "f32512db61cb3c09": "Nouveau chat, groupe ou coéquipier",
   "1eb78fc5dfc6b951": "Nouveau chat, agent ou coéquipier",
   "7d234a93183cefba": "Nouveau chat ou agent",
-  "2799a6282314bb21": "Nouveau chat ou coéquipier"
+  "2799a6282314bb21": "Nouveau chat ou coéquipier",
+  "4822d1ef02ba87f3": ["Annulé, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Arrêté, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Seule la personne qui l’a créé ou arrêté, ou le propriétaire ou un copropriétaire dans sa discussion, peut le relancer.",
+  "f34b6aa4b1e1d2fc": "La personne qui l’a créé est partie, donc personne ne peut le relancer.",
+  "021282afe0cd0363": "Vous ne pouvez pas le relancer : il fonctionne avec un agent avec lequel vous ne travaillez pas."
 }

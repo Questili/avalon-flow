@@ -352,13 +352,14 @@ describe("a follow-up", () => {
       onDue: "start",
       agent: { agentId: "lead-a", name: "Chief of staff" },
       askedBy: { personId: "zoya", name: "Zoya" },
+      mayStop: true,
       ...patch,
     }) as KinFollowUp;
   const rhea = { ownerLevel: true, personId: "rhea" };
   const zoya = { ownerLevel: false, personId: "zoya" };
   const arjun = { ownerLevel: false, personId: "arjun" };
 
-  it("reads what, when, who does it and who asked; a held one waits; anyone who sees it can stop it, and a stopped one shows who stopped it with Start again", () => {
+  it("reads what, when, who does it and who asked; a held one waits; Stop where the host allows it, and a stopped one shows who stopped it, with Start again where the host allows it", () => {
     expect(kinFollowUpView(followUp(), rhea, words)).toEqual({
       itemId: "def-1",
       title: "Check the Tidewater Freight draft",
@@ -384,6 +385,12 @@ describe("a follow-up", () => {
       start: false,
       remove: false,
     });
+    // The host says Arjun may not stop it (not his, and no owner in its chat): no Stop.
+    expect(kinFollowUpView(followUp({ mayStop: undefined }), arjun, words)).toMatchObject({
+      stop: false,
+      start: false,
+      remove: false,
+    });
     expect(
       kinFollowUpView(
         followUp({
@@ -391,6 +398,7 @@ describe("a follow-up", () => {
             at: at("16:30"),
             by: { personId: KinPersonId.make("arjun"), name: "Arjun", you: false },
           },
+          startAgain: true,
         }),
         zoya,
         words,
@@ -401,6 +409,27 @@ describe("a follow-up", () => {
       start: true,
       remove: true,
     });
+    // Arjun stopped it, but it isn't his to start again: the host says so, and he isn't offered it.
+    expect(
+      kinFollowUpView(
+        followUp({
+          stopped: {
+            at: at("16:30"),
+            by: { personId: KinPersonId.make("arjun"), name: "Arjun", you: true },
+          },
+        }),
+        arjun,
+        words,
+      ),
+    ).toMatchObject({ stop: false, start: false, remove: true });
+    // Stopped by no person (its agent, or Avalon Flow when a restarter left): no name.
+    expect(kinFollowUpView(followUp({ stopped: { at: at("16:30") } }), zoya, words).lines[0]).toBe(
+      "Stopped, Wed 25 Nov, 16:30.",
+    );
+    expect(
+      kinFollowUpView(followUp({ stopped: { at: at("16:30"), cancelled: true } }), zoya, words)
+        .lines[0],
+    ).toBe("Cancelled, Wed 25 Nov, 16:30.");
     // A follow-up whose card was cancelled uses the card's word.
     expect(
       kinFollowUpView(

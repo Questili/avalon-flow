@@ -24207,5 +24207,10 @@
   "f32512db61cb3c09": "Nuevo chat, grupo o compañero",
   "1eb78fc5dfc6b951": "Nuevo chat, agente o compañero",
   "7d234a93183cefba": "Nuevo chat o agente",
-  "2799a6282314bb21": "Nuevo chat o compañero"
+  "2799a6282314bb21": "Nuevo chat o compañero",
+  "4822d1ef02ba87f3": ["Cancelado, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Detenido, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Solo quien lo creó o lo detuvo, o el propietario o un copropietario en su chat, puede volver a iniciarlo.",
+  "f34b6aa4b1e1d2fc": "La persona que lo creó ya no está, así que nadie puede volver a iniciarlo.",
+  "021282afe0cd0363": "No puedes volver a iniciarlo: funciona con un agente con el que no trabajas."
 }

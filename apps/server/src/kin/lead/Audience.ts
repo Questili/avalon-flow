@@ -289,7 +289,7 @@ type DueSetter = { readonly setter: string | null; readonly also: ReadonlyArray<
 const nobody: DueSetter = { setter: null, also: [] };
 
 /**
- * Who set a reminder or routine kept in memory: the item still stands, its setter is the person
+ * Who set a reminder, follow-up or routine kept in memory: the item still stands, its setter is the person
  * bound to its setup (or its owner-level owner), and it came from that person's own typed message
  * or card tap, the only one in that wake-up. Otherwise nobody, with whoever typed there `also`.
  */
@@ -299,14 +299,16 @@ const memorySetter = Effect.fn("KinAudience.memorySetter")(function* (
   itemId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const reminder = type === "reminder";
+  // A reminder and a follow-up are both a one-time deferral run, set up the same way.
+  const reminder = type === "reminder" || type === "deferral";
   const control = reminder ? `deferral:${itemId}:due` : `schedule:${itemId}`;
   const deleted = sql`EXISTS (SELECT 1 FROM kin_scheduled_control x WHERE x.org_id = ${orgId}
     AND x.id = ${control} AND x.deleted_at IS NOT NULL)`;
   const setupKey = `personal-schedule:${itemId}:`;
   const sources = reminder
     ? yield* sql<{ source: string | null }>`SELECT CASE WHEN json_valid(d.snapshot_json)
-          THEN json_extract(d.snapshot_json, '$.source.sourceEvent') END AS source
+          THEN COALESCE(json_extract(d.snapshot_json, '$.source.sourceEvent'),
+            json_extract(d.snapshot_json, '$.setFrom')) END AS source
         FROM kin_deferral_runs d WHERE d.org_id = ${orgId} AND d.item_id = ${itemId}
           AND d.state NOT IN ('disarmed', 'undone') AND NOT ${deleted}`
     : yield* sql<{ source: string | null }>`SELECT DISTINCT
@@ -364,13 +366,18 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
     saidBy: string | null;
     source: string | null;
     deleted: number;
+    chat: string | null;
   }>`
     SELECT json_extract(e.json, '$.subject.itemId') AS "itemId",
       json_extract(e.json, '$.subject.type') AS type,
       json_extract(e.json, '$.origin.personId') AS origin,
+      -- The chat the turn answers: an event in the lead's own chat names none, as in peopleBehind.
+      COALESCE(json_extract(e.json, '$.origin.chatId'), json_extract(e.json, '$.chatId'),
+        l.owner_chat_id) AS chat,
       s.schedule_id IS NOT NULL AS native, s.said_by AS "saidBy", s.source_event AS source,
       COALESCE(s.deleted_at IS NOT NULL, 0) AS deleted
     FROM kin_events e
+    LEFT JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
     LEFT JOIN kin_schedules s ON s.org_id = e.org_id AND s.agent_id = e.agent_id
       AND s.schedule_id = json_extract(e.json, '$.subject.itemId')
     WHERE e.org_id = ${turn.orgId}
@@ -381,7 +388,7 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
     ORDER BY e.event_id`;
   return yield* Effect.forEach(due, (one) =>
     Effect.gen(function* () {
-      if (one.itemId === null || one.type === "deferral") return nobody;
+      if (one.itemId === null) return nobody;
       // A schedule row decides for its own runs, even once deleted: then nobody asked.
       const found: DueSetter =
         one.native === 1
@@ -399,10 +406,24 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
           : yield* memorySetter(turn.orgId, one.type, one.itemId);
       if (found.setter === null) return found;
       // An owner-level setter's run carries no person in its origin; anyone else's names them.
+      // Any setter counts only while still in the chat the turn answers, an owner-level one also
+      // owner level now: the same test as `ownerInChatSql`.
+      const named = one.origin === null || one.origin === found.setter;
+      const [level] = yield* sql<{ owner: number; inChat: number }>`SELECT ${sql.literal(
+        ownerLevelSql("p.org_id", "p.person_id"),
+      )} AS owner, ${
+        one.chat === null
+          ? sql`0`
+          : sql`EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.org_id = p.org_id
+              AND cm.chat_id = ${one.chat} AND cm.principal_kind = 'person'
+              AND cm.person_id = p.person_id AND cm.left_at IS NULL)`
+      } AS "inChat" FROM kin_people p WHERE p.org_id = ${turn.orgId}
+        AND p.person_id = ${found.setter} AND p.removed_at IS NULL`;
       const agrees =
-        one.origin === null
-          ? yield* ownerRoutineSetter(sql, turn.orgId, found.setter)
-          : one.origin === found.setter;
+        named &&
+        level !== undefined &&
+        (one.origin === null ? level.owner === 1 : true) &&
+        level.inChat === 1;
       return agrees ? found : { setter: null, also: [...found.also, found.setter] };
     }),
   );

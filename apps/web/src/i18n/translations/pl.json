@@ -25848,5 +25848,10 @@
   "f32512db61cb3c09": "Nowy czat, grupa lub członek zespołu",
   "1eb78fc5dfc6b951": "Nowy czat, agent lub członek zespołu",
   "7d234a93183cefba": "Nowy czat lub agent",
-  "2799a6282314bb21": "Nowy czat lub członek zespołu"
+  "2799a6282314bb21": "Nowy czat lub członek zespołu",
+  "4822d1ef02ba87f3": ["Anulowane, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Zatrzymane, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Ponownie uruchomić może tylko osoba, która to ustawiła lub zatrzymała, albo właściciel lub współwłaściciel w tym czacie.",
+  "f34b6aa4b1e1d2fc": "Osoba, która to ustawiła, odeszła, więc nikt nie może tego ponownie uruchomić.",
+  "021282afe0cd0363": "Nie możesz tego ponownie uruchomić: działa z agentem, z którym nie pracujesz."
 }

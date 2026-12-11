@@ -24278,5 +24278,10 @@
   "f32512db61cb3c09": "Neuer Chat, neue Gruppe oder neues Teammitglied",
   "1eb78fc5dfc6b951": "Neuer Chat, neuer Agent oder neues Teammitglied",
   "7d234a93183cefba": "Neuer Chat oder neuer Agent",
-  "2799a6282314bb21": "Neuer Chat oder neues Teammitglied"
+  "2799a6282314bb21": "Neuer Chat oder neues Teammitglied",
+  "4822d1ef02ba87f3": ["Abgebrochen, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Gestoppt, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Nur wer ihn angelegt oder gestoppt hat oder der Besitzer oder ein Mitbesitzer in diesem Chat kann ihn neu starten.",
+  "f34b6aa4b1e1d2fc": "Die Person, die das angelegt hat, ist nicht mehr dabei, daher kann es niemand neu starten.",
+  "021282afe0cd0363": "Du kannst das nicht neu starten: Es läuft mit einem Agenten, mit dem du nicht arbeitest."
 }
