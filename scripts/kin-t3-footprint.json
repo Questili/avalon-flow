@@ -361,6 +361,7 @@
     "apps/mobile/src/native/useOpenPullRequest.ts",
     "apps/mobile/src/persistence/mobile-database.ts",
     "apps/mobile/src/state/attachments.ts",
+    "apps/mobile/src/state/composer-attachment-uploads.ts",
     "apps/mobile/src/state/use-composer-attachment-actions.ts",
     "apps/mobile/src/state/use-composer-drafts.test.ts",
     "apps/mobile/src/state/use-composer-drafts.ts",
