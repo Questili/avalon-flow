@@ -3519,7 +3519,7 @@ describe("KinPushDevices", () => {
     }).pipe(Effect.provide(buildRelay(apns)));
   });
 
-  it.effect("revoking a T3 Connect session after it expired keeps its device", () => {
+  it.effect("a T3 Connect phone keeps its device past a late revoke, until its trust ends", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
       const { sql, devices } = yield* seed;
@@ -3530,6 +3530,19 @@ describe("KinPushDevices", () => {
       yield* sessions.revoke(phone.session.sessionId);
       yield* devices.reconcileSessions();
       assert.deepStrictEqual(yield* holder(sql, relayToken), [{ person_id: owner }]);
+      // Removed from Connect devices: the next send drops it.
+      yield* sql`DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = 'relay-a'`;
+      yield* devices.reconcileSessions();
+      assert.deepStrictEqual(yield* holder(sql, relayToken), []);
+      // Trusted again, then its key kept out: dropped too.
+      const again = yield* connectPhone(owner, "relay-a", Duration.minutes(1));
+      yield* registerToken(again, relayToken);
+      yield* TestClock.adjust(Duration.minutes(2));
+      yield* sessions.revoke(
+        (yield* connectPhone(owner, "relay-a", Duration.hours(1))).session.sessionId,
+      );
+      yield* devices.reconcileSessions();
+      assert.deepStrictEqual(yield* holder(sql, relayToken), []);
     }).pipe(Effect.provide(buildRelay(apns)));
   });
 
