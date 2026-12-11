@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - Synchronous source and Git checks in a standalone CLI.
 
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -8,6 +7,19 @@ import * as NodeURL from "node:url";
 import ts from "typescript-legacy";
 
 import { ownership } from "./kin-footprint-ownership.ts";
+import {
+  type Counts,
+  checkBaselineCounts,
+  collectEffectImports,
+  countTotal,
+  createGitBaselineRunner,
+  importedEffectMethod,
+  isEffectNamespace,
+  memberAccess,
+  nodeText,
+  risingCounts,
+  unwrapExpression,
+} from "./lib/kin-baseline.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "..");
 const baselinePath = "scripts/kin-bounded-work-baseline.json";
@@ -25,74 +37,44 @@ export function scanBoundedWork(file: string, source: string) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const hits = new Set<ts.Node>();
   const report = (node: ts.Node) => hits.add(node);
-  const imports = new Map<string, string>();
+  const imports = collectEffectImports(ast);
   for (const node of ast.statements) {
     if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) continue;
     const module = node.moduleSpecifier.text;
     if (!node.importClause?.isTypeOnly && /^(?:node:)?timers(?:\/promises)?$/.test(module))
       report(node);
-    const bindings = node.importClause?.namedBindings;
-    if (!bindings || !module.startsWith("effect")) continue;
-    if (ts.isNamedImports(bindings)) {
-      for (const specifier of bindings.elements) {
-        imports.set(
-          specifier.name.text,
-          module + "/" + (specifier.propertyName ?? specifier.name).text,
-        );
-      }
-    } else {
-      imports.set(bindings.name.text, module);
-    }
   }
-  const unwrap = (node: ts.Expression): ts.Expression =>
-    ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)
-      ? unwrap(node.expression)
-      : node;
-  const name = (node: ts.Node | undefined) =>
-    node && (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) ? node.text : undefined;
-  const member = (node: ts.Expression) => {
-    const item = unwrap(node);
-    if (ts.isPropertyAccessExpression(item))
-      return { object: item.expression, key: item.name.text };
-    if (ts.isElementAccessExpression(item) && ts.isStringLiteralLike(item.argumentExpression)) {
-      return { object: item.expression, key: item.argumentExpression.text };
-    }
-  };
-  const namespace = (item: ts.Expression, expected: string) => {
-    const id = name(item);
-    return id !== undefined && (id === expected || imports.get(id) === "effect/" + expected);
-  };
   const positiveCount = (node: ts.Expression | undefined) =>
     node !== undefined &&
     ts.isNumericLiteral(node) &&
     Number.isSafeInteger(Number(node.text)) &&
     Number(node.text) >= 0;
   const finiteSchedule = (node: ts.Expression): boolean => {
-    const value = unwrap(node);
+    const value = unwrapExpression(node);
     if (!ts.isCallExpression(value)) return false;
-    const method = member(value.expression);
+    const method = memberAccess(value.expression);
     return (
       method !== undefined &&
-      namespace(method.object, "Schedule") &&
+      isEffectNamespace(imports, method.object, "Schedule") &&
       method.key === "recurs" &&
       positiveCount(value.arguments[0])
     );
   };
   const finite = (node: ts.Expression) => {
-    const value = unwrap(node);
+    const value = unwrapExpression(node);
     return (
       finiteSchedule(value) ||
       (ts.isObjectLiteralExpression(value) &&
         value.properties.some(
           (property) =>
             ts.isPropertyAssignment(property) &&
-            ((name(property.name) === "times" && positiveCount(property.initializer)) ||
-              (name(property.name) === "schedule" && finiteSchedule(property.initializer))),
+            ((nodeText(property.name) === "times" && positiveCount(property.initializer)) ||
+              (nodeText(property.name) === "schedule" && finiteSchedule(property.initializer))),
         ))
     );
   };
   const always = (node: ts.Expression) => {
-    const value = unwrap(node);
+    const value = unwrapExpression(node);
     return (
       value.kind === ts.SyntaxKind.TrueKeyword ||
       (ts.isNumericLiteral(value) && Number(value.text) !== 0)
@@ -107,29 +89,29 @@ export function scanBoundedWork(file: string, source: string) {
       if (!ts.isTypeQueryNode(node.parent)) report(node);
     }
     if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-      const method = member(node);
+      const method = memberAccess(node);
       if (
         method &&
         (timer.test(method.key) ||
-          (method.key === "forever" && namespace(method.object, "Schedule")))
+          (method.key === "forever" && isEffectNamespace(imports, method.object, "Schedule")))
       )
         report(node);
     }
     if (ts.isCallExpression(node)) {
-      const method = member(node.expression);
-      const imported = imports
-        .get(name(node.expression) ?? "")
-        ?.match(/^effect\/Effect\/(.+)$/)?.[1];
+      const method = memberAccess(node.expression);
+      const imported = importedEffectMethod(imports, node.expression);
       if (
-        ((method && effectLoop.test(method.key) && namespace(method.object, "Effect")) ||
+        ((method &&
+          effectLoop.test(method.key) &&
+          isEffectNamespace(imports, method.object, "Effect")) ||
           (imported && effectLoop.test(imported))) &&
         !node.arguments.some(finite)
       )
         report(node);
       if (
         (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-          name(node.expression) === "require") &&
-        /^(?:node:)?timers(?:\/promises)?$/.test(name(node.arguments[0]) ?? "")
+          nodeText(node.expression) === "require") &&
+        /^(?:node:)?timers(?:\/promises)?$/.test(nodeText(node.arguments[0]) ?? "")
       )
         report(node);
     }
@@ -144,39 +126,12 @@ export function scanBoundedWork(file: string, source: string) {
   return [...hits].map((node) => ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1);
 }
 
-type Counts = Record<string, number>;
-const size = (counts: Counts) => Object.values(counts).reduce((sum, count) => sum + count, 0);
-const readCounts = (file: string, contents: string): Counts => {
-  const data: unknown = JSON.parse(contents);
-  if (
-    typeof data !== "object" ||
-    data === null ||
-    Array.isArray(data) ||
-    !Object.values(data).every((count) => Number.isSafeInteger(count) && count > 0)
-  ) {
-    throw new Error(`${file}: each baseline entry must be a path with a positive integer count.`);
-  }
-  return data as Counts;
-};
-
-function risingCounts(baseline: Counts, previous: Counts, label: string) {
-  return Object.entries(baseline).flatMap(([file, count]) =>
-    count > (previous[file] ?? 0)
-      ? [
-          `${file}: the ${label} baseline can only shrink. Remove the new violation instead of raising the count.`,
-        ]
-      : [],
-  );
-}
-
 export function baselineProblems(current: Counts, baseline: Counts, previous?: Counts) {
-  const problems = previous ? risingCounts(baseline, previous, "bounded-work") : [];
-  for (const [file, found] of Object.entries(current)) {
-    const allowed = baseline[file] ?? 0;
-    if (found > allowed)
-      problems.push(`${file}: ${found} violations, ${allowed} baseline. ${boundedWorkMessage}`);
-  }
-  return problems;
+  return checkBaselineCounts(current, baseline, {
+    label: "bounded-work",
+    message: boundedWorkMessage,
+    previous,
+  });
 }
 
 export function ownedSource(kinOwned: readonly string[]) {
@@ -196,20 +151,14 @@ export const countCopySuppressions = (source: string) =>
   }).length;
 
 function run(base: string | undefined) {
-  const git = (...args: string[]) =>
-    NodeChildProcess.execFileSync("git", args, {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: 8 * 1024 * 1024,
-    }).trim();
+  const runner = createGitBaselineRunner(root);
   const config = JSON.parse(
     NodeFS.readFileSync(NodePath.join(root, "scripts/kin-t3-footprint.json"), "utf8"),
   ) as { kinOwned: string[] };
-  const files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0");
   const counts: Counts = {};
   const copySuppressions = new Map<string, number>();
   const inScope = ownedSource(config.kinOwned);
-  for (const file of [...new Set(files)].sort()) {
+  for (const file of runner.listFiles()) {
     if (!inScope(file)) continue;
     const absolute = NodePath.join(root, file);
     if (!NodeFS.existsSync(absolute)) continue;
@@ -229,34 +178,28 @@ function run(base: string | undefined) {
     console.log(JSON.stringify(counts, null, 2));
     return;
   }
-  const workingCounts = (file: string) =>
-    readCounts(file, NodeFS.readFileSync(NodePath.join(root, file), "utf8"));
-  const baseline = workingCounts(baselinePath);
-  const mergeBase = base && git("merge-base", base, "HEAD");
-  const previousFile = (file: string) =>
-    mergeBase && git("--literal-pathspecs", "ls-tree", mergeBase, "--", file)
-      ? git("show", `${mergeBase}:${file}`)
-      : undefined;
-  const previousCounts = (file: string) => {
-    const contents = previousFile(file);
-    return contents === undefined ? undefined : readCounts(file, contents);
-  };
+  const baseline = runner.workingCounts(baselinePath);
+  const mergeBase = runner.resolveMergeBase(base);
   console.log(
-    `Bounded work baseline: ${size(baseline)} violations across ${Object.keys(baseline).length} files.`,
+    `Bounded work baseline: ${countTotal(baseline)} violations across ${Object.keys(baseline).length} files.`,
   );
-  const problems = baselineProblems(counts, baseline, previousCounts(baselinePath));
+  const problems = baselineProblems(
+    counts,
+    baseline,
+    runner.previousCounts(mergeBase, baselinePath),
+  );
   for (const [file, count] of copySuppressions) {
-    if (count <= countCopySuppressions(previousFile(file) ?? "")) continue;
+    if (count <= countCopySuppressions(runner.previousFile(mergeBase, file) ?? "")) continue;
     problems.push(
       `${file}: Suppressing untranslated-copy lint hides strings from the catalogs. Translate the visible copy rather than disabling the rule.`,
     );
   }
   const copyPath = "scripts/kin-untranslated-copy-baseline.json";
   if (NodeFS.existsSync(NodePath.join(root, copyPath))) {
-    const copy = workingCounts(copyPath);
-    const previous = previousCounts(copyPath);
+    const copy = runner.workingCounts(copyPath);
+    const previous = runner.previousCounts(mergeBase, copyPath);
     console.log(
-      `Untranslated copy baseline: ${size(copy)} violations across ${Object.keys(copy).length} files.`,
+      `Untranslated copy baseline: ${countTotal(copy)} violations across ${Object.keys(copy).length} files.`,
     );
     if (previous) problems.push(...risingCounts(copy, previous, "untranslated copy"));
   }

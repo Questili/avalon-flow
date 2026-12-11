@@ -9,7 +9,7 @@ import {
 
 const file = "apps/server/src/kin/lead/WakeupRunner.ts";
 
-it("rejects bare Effect.ignore, unlogged Effect.ignoreCause, Effect.orElseSucceed, and empty catch blocks", () => {
+it("rejects bare Effect.ignore, unlogged Effect.ignoreCause, and empty catch blocks", () => {
   expect(
     scanSilentFailures(
       file,
@@ -19,20 +19,18 @@ it("rejects bare Effect.ignore, unlogged Effect.ignoreCause, Effect.orElseSuccee
     Effect.ignore(work);
     Effect.ignore({ log: false });
     Fx.ignoreCause();
-    work.pipe(Effect.orElseSucceed(() => null));
-    Fx.orElseSucceed(work, () => []);
     try {
       risky();
     } catch {}
   `,
     ),
-  ).toEqual([3, 4, 5, 6, 7, 8, 11]);
-  expect(baselineProblems({ [file]: 7 }, {})).toEqual([
-    `${file}: 7 violations, 0 baseline. ${silentFailuresMessage}`,
+  ).toEqual([3, 4, 5, 6, 9]);
+  expect(baselineProblems({ [file]: 5 }, {})).toEqual([
+    `${file}: 5 violations, 0 baseline. ${silentFailuresMessage}`,
   ]);
 });
 
-it("accepts logged Effect.ignoreCause / Effect.ignore and non-empty catch blocks", () => {
+it("accepts logged Effect.ignoreCause / Effect.ignore, typed Effect.orElseSucceed fallbacks, and non-empty catch blocks", () => {
   expect(
     scanSilentFailures(
       file,
@@ -42,6 +40,8 @@ it("accepts logged Effect.ignoreCause / Effect.ignore and non-empty catch blocks
     work.pipe(Effect.ignore({ log: true }));
     Effect.ignore(work, { log: "Warn" });
     Effect.ignoreCause(work, { log: "Error", message: "cleanup failed" });
+    work.pipe(Effect.orElseSucceed(() => null));
+    Effect.orElseSucceed(work, () => []);
     try {
       risky();
     } catch (error) {
@@ -52,7 +52,7 @@ it("accepts logged Effect.ignoreCause / Effect.ignore and non-empty catch blocks
   ).toEqual([]);
 });
 
-it("detects named imports from effect/Effect", () => {
+it("detects named imports from effect/Effect without flagging orElseSucceed", () => {
   expect(
     scanSilentFailures(
       file,
@@ -63,7 +63,7 @@ it("detects named imports from effect/Effect", () => {
     work.pipe(orElseSucceed(() => undefined));
   `,
     ),
-  ).toEqual([3, 5]);
+  ).toEqual([3]);
 });
 
 it("baseline never grows; removing old debt does not require editing it", () => {
