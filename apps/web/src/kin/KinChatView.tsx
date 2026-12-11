@@ -89,7 +89,9 @@ import { kinLatestStop, useKinStopsNow } from "@t3tools/client-runtime/kin/react
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { KIN_MESSAGE_MAX_LENGTH, KIN_COMPOSER_COPY } from "@t3tools/client-runtime/kin/kinOutbox";
 import {
-  kinReactionChips,
+  indexKinMembersById,
+  indexKinReactionsByMessage,
+  kinReactionChipsForMessage,
   kinReactionToggle,
   kinViewerMemberId,
 } from "@t3tools/client-runtime/kin/kinReactions";
@@ -1063,9 +1065,10 @@ function KinChatFeed(props: {
     canReactHere &&
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
+  const membersById = indexKinMembersById(props.members);
   const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
-    const member = props.members.find((candidate) => candidate.memberId === memberId);
+    const member = membersById.get(memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
       ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
@@ -1395,6 +1398,7 @@ function KinChatFeed(props: {
         connected: props.connected,
       })
     : null;
+  const reactionsByMessage = indexKinReactionsByMessage(streamed.reactions);
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
     group?: Extract<KinChatRow, { readonly type: "cards" }>,
@@ -1402,9 +1406,8 @@ function KinChatFeed(props: {
     const { message } = item;
     const shown = display.get(item.key);
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
-    const chips = kinReactionChips(
-      streamed.reactions,
-      message.messageId,
+    const chips = kinReactionChipsForMessage(
+      reactionsByMessage.get(message.messageId),
       viewerMemberId,
       reactorName,
     );
