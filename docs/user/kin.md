@@ -137,6 +137,11 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   or illustrated picture, an owner or co-owner first connects a picture service under **Settings →
   Connections → Pictures** with the company's own key and a monthly limit; each generated picture
   counts toward it, whoever asked. Designed pictures need no key and count toward nothing.
+- **Charts and pages an agent builds.** By default, a chart an agent builds can load outside
+  `https:` styles, images, fonts, media and data unless an owner or co-owner turns on **Seal
+  charts** under **Settings → Connections → Charts**. A chart made after the agent read outside
+  content waits instead until you tap **Load outside content**; each viewer taps for themselves,
+  so opening it for your session does not open it for anyone else.
 - **It asks with cards.** A question with choices, a chart, or something to confirm comes as a card
   in the chat. Tapping an answer answers the agent; it is never an approval. An answer with a line
   under it, such as Mark W-4 “Set up the API” done, does exactly that when you tap it, with no
@@ -579,6 +584,17 @@ If an earlier try at a mail may already have gone (the account gave no clear ans
 restarted while sending), every card for that mail says so, in any chat. Check the account's sent
 mail, then tick **I've checked the sent mail** to Confirm. From Tasks, open the card with
 **Review**.
+
+### Charts
+
+Agent-built charts load outside `https:` styles, images, fonts, media and data by default. Under
+**Settings → Connections → Charts**, an owner or co-owner can turn on **Seal charts** to stop
+charts from reaching the internet except for approved hosts.
+
+When **Seal charts** is on, **Websites charts can load from** appears below it so you can add or
+remove the websites charts are allowed to load from (with none added, charts stay offline).
+Whenever an owner or co-owner changes **Seal charts** or updates **Websites charts can load from**,
+open chart pages refresh automatically under the new rule.
 
 ### GitHub
 
