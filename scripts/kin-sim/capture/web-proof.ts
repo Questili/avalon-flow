@@ -19,7 +19,7 @@ const controlTarget = (action: WebAction) =>
 
 const fixtureActionKinds = new Set<SimRule["action"]["kind"]>(["replace", "synth", "tape"]);
 
-export const isFixtureDataRule = (rule: SimRule) => fixtureActionKinds.has(rule.action.kind);
+const isFixtureDataRule = (rule: SimRule) => fixtureActionKinds.has(rule.action.kind);
 
 export const fixtureDataRules = (rules: ReadonlyArray<SimRule>): ReadonlyArray<SimRule> =>
   rules.filter(isFixtureDataRule);

@@ -35,7 +35,8 @@
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
         "kin-sim/panel/static/main.js",
-        // The simulator loads scenario files by glob.
+        // The simulator loads scenario files by glob and preloads its HTTP fault hook with --import.
+        "kin-sim/core/preload.ts",
         "kin-sim/scenarios/**/*.ts",
         "kin-bench.ts",
         "kin-bench/startup.ts",
@@ -64,6 +65,12 @@
         "verify-windows-desktop-artifact.ts",
       ],
       "ignoreDependencies": ["esbuild"],
+      // Upstream T3 script helpers are kept untouched to avoid merge conflicts.
+      "ignoreIssues": {
+        "{lib/!(kin*).ts,merge-update-manifests.ts,metrics/**,mobile-audit/**,mobile-behavior/**}": [
+          "exports",
+        ],
+      },
       // The `t3` npm package's files: copied into the package, never imported.
       "ignore": ["npm-launcher/**"],
     },

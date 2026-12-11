@@ -36,7 +36,7 @@ export function pathOutside(root: string, parent: string) {
   if (NodeFS.existsSync(parent)) safe(parent);
 }
 
-export function rejectLiveSnapshot(snapshot: string) {
+function rejectLiveSnapshot(snapshot: string) {
   const source = NodeFS.realpathSync(snapshot);
   const info = NodeFS.statSync(source);
   if (
@@ -71,7 +71,7 @@ const columns = (db: NodeSqlite.DatabaseSync, table: string) =>
     .all(table)
     .map(({ name }) => String(name));
 
-export function verifyReplaySchema(db: NodeSqlite.DatabaseSync) {
+function verifyReplaySchema(db: NodeSqlite.DatabaseSync) {
   const objects = db
     .prepare(
       "SELECT name FROM pragma_table_list WHERE schema = 'main' AND name NOT GLOB 'sqlite_*' ORDER BY name",

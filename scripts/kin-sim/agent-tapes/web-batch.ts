@@ -7,7 +7,7 @@ import { instanceBrand } from "../core/instance.ts";
 import { requireMotionBrand } from "../review/prove-web.ts";
 import { verifyReplay } from "./replay.ts";
 
-export const visualPlan = [
+const visualPlan = [
   { id: "one-line", anchor: "contains:The proof is ready.", motion: true },
   { id: "handover" },
   { id: "mixed-markdown", motion: true },

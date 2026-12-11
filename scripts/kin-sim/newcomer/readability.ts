@@ -178,7 +178,7 @@ export async function renderReadabilityScreen(screen: ReadabilityScreen): Promis
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-export function tesseractRead(png: Buffer, timeoutMs = 5_000): Promise<string> {
+function tesseractRead(png: Buffer, timeoutMs = 5_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = NodeChildProcess.execFile(
       "tesseract",

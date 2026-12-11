@@ -38,7 +38,7 @@ const CONTROL = new Set(["Ping", "Pong", "Ack", "Interrupt", "Eof"]);
  * Names frames of one socket: a request by its tag, an answer or chunk by the request it answers.
  * Effect RPC frames are JSON objects, or arrays of them on a batched socket.
  */
-export class FrameNamer {
+class FrameNamer {
   private readonly calls = new Map<string, string>();
 
   name(dir: "in" | "out", raw: string, binary = false): string {

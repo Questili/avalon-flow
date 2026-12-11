@@ -9,12 +9,12 @@ export const paintOpportunity = (page: Page) =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 
-export async function raster(cdp: CDPSession) {
+async function raster(cdp: CDPSession) {
   const { data } = await cdp.send("Page.captureScreenshot", { format: "png", fromSurface: true });
   return Buffer.from(data, "base64");
 }
 
-export async function locatePress(page: Page, target: Locator) {
+async function locatePress(page: Page, target: Locator) {
   await target.click({ trial: true });
   const box = await target.boundingBox();
   if (!box) throw new Error("Press target disappeared before dispatch");

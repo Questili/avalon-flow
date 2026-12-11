@@ -38,7 +38,7 @@ import {
   writeManifest,
 } from "./manifest.ts";
 
-export const INSTANCE = "lookbook";
+const INSTANCE = "lookbook";
 /**
  * Tuesday 4 June 2030, 08:05 in Kolkata: a working morning before the default check-ins (the
  * weekly brief is Mondays), and after the session expiry the browser checks against real time.
@@ -77,7 +77,7 @@ interface Screen {
 
 const place = (path: string) => (context: Context) => `${context.base}/${path}`;
 
-export const SCREENS: ReadonlyArray<Screen> = [
+const SCREENS: ReadonlyArray<Screen> = [
   { name: "chats-list", person: "owner", url: (c) => `${c.web}/kin`, shows: "Chief of staff" },
   {
     name: "chat-agent",

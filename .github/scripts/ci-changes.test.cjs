@@ -20,6 +20,23 @@ const fullWithNative = [...fullLinux, "mobile_native_static_analysis", "release_
 
 for (const [name, files, event, tier, jobs] of [
   ["docs only", ["docs/user/install.md"], pr, "fast", core],
+  ["non-fork agent skill stays inert", [".agents/skills/test-t3-app/SKILL.md"], pr, "fast", core],
+  ["editor folder stays inert", [".cursor/rules/example.mdc"], pr, "fast", core],
+  ["fork kin-sim skill", [".agents/skills/kin-sim/SKILL.md"], pr, "fast", build],
+  [
+    "fork verify-kin shell script",
+    [".agents/skills/verify-kin/scripts/run-all.sh"],
+    pr,
+    "fast",
+    build,
+  ],
+  [
+    "fork verify-kin-models skill",
+    [".agents/skills/verify-kin-models/SKILL.md"],
+    pr,
+    "fast",
+    build,
+  ],
   [
     "one web component",
     ["apps/web/src/components/chat/ChatView.tsx"],
@@ -186,5 +203,24 @@ test("the labeled event promotes the same revision and writes the full-tier summ
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fork-owned agent skill edits route specifically to @t3tools/scripts", () => {
+  for (const file of [
+    ".agents/skills/kin-sim/SKILL.md",
+    ".agents/skills/verify-kin/scripts/run-all.sh",
+    ".agents/skills/verify-kin-models/SKILL.md",
+  ]) {
+    const { affected, outputs } = decideCI([file], packages, pr);
+    assert.deepEqual(affected, ["@t3tools/scripts"]);
+    assert.equal(outputs.test, true);
+    assert.equal(outputs.test_packages, "@t3tools/scripts");
+  }
+  for (const file of [".agents/skills/test-t3-app/SKILL.md", ".cursor/rules/example.mdc"]) {
+    const { affected, outputs } = decideCI([file], packages, pr);
+    assert.deepEqual(affected, []);
+    assert.equal(outputs.test, false);
+    assert.equal(outputs.test_packages, "");
   }
 });

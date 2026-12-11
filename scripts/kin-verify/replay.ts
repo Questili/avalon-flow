@@ -37,7 +37,7 @@ import {
 import { exchangePairing, RpcConnection, VerifyError } from "./rpc.ts";
 import * as Web from "./web.ts";
 
-export const REPLAY_HELP = `replay import <snapshot> [--dir <new directory>]
+const REPLAY_HELP = `replay import <snapshot> [--dir <new directory>]
   replay [--dir <directory>] up | down | doctor | people | moments
   replay [--dir <directory>] as <person-id-or-role>
   replay [--dir <directory>] open <moment-number>`;

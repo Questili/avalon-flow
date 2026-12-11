@@ -69,7 +69,7 @@ function siteOf(marker: string): string | undefined {
   return undefined;
 }
 
-export function repeatableBytes(seed: string) {
+function repeatableBytes(seed: string) {
   const counters = new Map<string, number>();
   return (site: string, size: number): Buffer => {
     const count = counters.get(site) ?? 0;
@@ -83,7 +83,7 @@ export function repeatableBytes(seed: string) {
   };
 }
 
-export function uuidOf(bytes: Uint8Array): string {
+function uuidOf(bytes: Uint8Array): string {
   const b = Buffer.from(bytes.subarray(0, 16));
   b[6] = (b[6]! & 0x0f) | 0x40;
   b[8] = (b[8]! & 0x3f) | 0x80;

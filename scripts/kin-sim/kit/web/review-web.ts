@@ -27,7 +27,7 @@ const overlaps = (a: Rect, b: Rect) =>
 const sameColor = (a: ScreenNode, b: ScreenNode) => a.bg.every((c, i) => c === b.bg[i]);
 const normalName = (value: string) => value.split(/\s+/).slice(0, 12).join(" ");
 
-export function webReviewInputs(screen: Screen) {
+function webReviewInputs(screen: Screen) {
   const allVisible = screen.nodes.filter((n) => n.visibleRect !== null);
   const ancestor = (n: ScreenNode, matches: (one: ScreenNode) => boolean) => {
     for (let a: ScreenNode | undefined = n; a; a = screen.nodes[a.parent]) if (matches(a)) return a;

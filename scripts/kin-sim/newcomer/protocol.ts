@@ -14,7 +14,7 @@ export const pointerActions = [
 ] as const;
 export const surfaces = ["web", "phone"] as const;
 export type SurfaceName = (typeof surfaces)[number];
-export const coordinateCount = (command: string) =>
+const coordinateCount = (command: string) =>
   command === "swipe" ? 4 : command === "scroll" ? 3 : 2;
 export const actions = [
   ...pointerActions,

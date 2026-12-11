@@ -4,8 +4,6 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-export const UPSTREAM_NAME = "T3 Code";
-
 export class KinBrandError extends Schema.TaggedError<KinBrandError>()("KinBrandError", {
   message: Schema.String,
 }) {}
@@ -77,7 +75,7 @@ export const parseBrandRules = (source: string) =>
  * Identity strings that must be gone from the branded copy. A hit fails `--check` unless
  * `leaks.allow` in rules.yaml covers it, with a reason.
  */
-export const LEAK_PATTERNS = [
+const LEAK_PATTERNS = [
   { id: "scheme-link", pattern: /\bt3code(?:-dev|-preview)?:\/\// },
   // A literal that is only the scheme or protocol, or a regex anchored on it.
   { id: "scheme-name", pattern: /^\^?t3code(?:-dev|-preview)?(?::?$|\()/ },
@@ -214,7 +212,7 @@ const NAME_FIELD: Record<string, string> = {
 
 const MODULE_CALLEES = new Set(["require", "require.resolve", "import.meta.resolve"]);
 
-export function isCodeString(node: SgNode): boolean {
+function isCodeString(node: SgNode): boolean {
   const parent = node.parent();
   if (!parent) return false;
   const kind = String(parent.kind());

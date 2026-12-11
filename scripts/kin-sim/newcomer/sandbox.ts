@@ -167,7 +167,7 @@ export function buildLinuxSandboxCommand(
   return { platform: "linux", command: resolvedBwrap, args: bwrapArgs };
 }
 
-export function buildSandboxCommand(
+function buildSandboxCommand(
   config: WorkerBoxConfig,
   command: string,
   args: readonly string[],

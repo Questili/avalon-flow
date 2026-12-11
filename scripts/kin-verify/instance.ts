@@ -9,7 +9,7 @@ import { VerifyError } from "./rpc.ts";
 export const ROOT = NodePath.resolve(import.meta.dirname, "..", "..");
 export const ORG = "kin-default";
 export const OWNER_PERSON = "kin-default-owner";
-export const FAKE_MAIL = "google:accounts@ambermill.example,microsoft:hello@ambermill.example";
+const FAKE_MAIL = "google:accounts@ambermill.example,microsoft:hello@ambermill.example";
 
 export interface Instance {
   readonly name: string;

@@ -45,7 +45,7 @@ const kinPart = (prompt: string) => {
 const agentName = (prompt: string) => /^Agent name: "([^"]+)"/m.exec(prompt)?.[1] ?? "?";
 
 /** Splits on `# ` headings and the turn divider; the lines right under the divider are the header. */
-export function sectionsOf(text: string): Array<{ name: string; text: string }> {
+function sectionsOf(text: string): Array<{ name: string; text: string }> {
   const out: Array<{ name: string; text: string }> = [];
   let name = "(preamble)";
   let lines: Array<string> = [];

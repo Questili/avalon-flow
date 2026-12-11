@@ -52,7 +52,7 @@ export function compareLines(
   });
 }
 
-export const formatValue = (value: number, unit: string) => {
+const formatValue = (value: number, unit: string) => {
   if (!Number.isFinite(value)) return "–";
   if (unit === "bytes")
     return value >= 1_048_576
@@ -81,7 +81,7 @@ const LABELS: Record<string, string> = {
   idle30sList: "30 s idle on the Chats list",
   idle30sChat: "30 s idle in the long chat",
 };
-export const labelOf = (metric: Pick<Metric, "key" | "label">) =>
+const labelOf = (metric: Pick<Metric, "key" | "label">) =>
   LABELS[metric.key] ?? metric.label;
 
 /** Which reads the clients sent back after a change, summed over everyone. */

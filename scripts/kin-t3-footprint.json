@@ -645,6 +645,7 @@
     "scripts/build-desktop-artifact.ts",
     "scripts/check-changed.test.ts",
     "scripts/check-changed.ts",
+    "scripts/knip-check.ts",
     "scripts/lib/cli-executable-imports.ts",
     "scripts/lib/cli-external-packages.test.ts",
     "scripts/lib/cli-external-packages.ts",

@@ -6,6 +6,39 @@ import type { SimState } from "./kin-sim/types.ts";
 import { instanceOf } from "./kin-verify/instance.ts";
 import { addresses, controlRequest, down, panelFileSource, up } from "./kin-sim/core/instance.ts";
 
+export const KIN_SIM_SUBCOMMANDS = [
+  "up",
+  "down",
+  "rules",
+  "http-rules",
+  "tape",
+  "clock",
+  "offline",
+  "online",
+  "drop",
+  "stall",
+  "client-offline",
+  "faults",
+  "prove-packed-seam",
+  "prove-faults",
+  "prove-web",
+  "prove-wire",
+  "prove-tape",
+  "prove-synth",
+  "agent-tapes",
+  "scenario",
+  "prove-time",
+  "panel",
+  "capture",
+  "multi",
+  "motion-review",
+  "brand-sweep",
+  "preflight-web",
+  "state",
+  "methods",
+  "help",
+] as const;
+
 const HELP = `kin-sim [--instance name] <command>
   up [--seed lifecycle] [--unbranded]         start the isolated simulator
   down                          stop this simulator and its browsers

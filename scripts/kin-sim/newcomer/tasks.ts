@@ -106,7 +106,7 @@ export async function markTask(paths: SessionPaths, input: EventInput) {
     : undefined;
 }
 
-export const rowsFor = (rows: readonly Truth[], range: TaskRange) =>
+const rowsFor = (rows: readonly Truth[], range: TaskRange) =>
   rows.filter((row) => range.begin.time <= row.time && (!range.end || row.time < range.end.time));
 
 const isCountedAction = (row: Truth) => !row.refused && isAction(row.command);

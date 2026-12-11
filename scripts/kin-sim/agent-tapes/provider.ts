@@ -40,7 +40,7 @@ const str = (value: unknown) => (typeof value === "string" ? value : "");
 const amount = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 
-export class ProviderFailure extends Error {
+class ProviderFailure extends Error {
   readonly kind: string;
   constructor(kind: string) {
     super(`OpenCode turn stopped: ${kind}`);

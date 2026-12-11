@@ -2,7 +2,7 @@
 
 export const CLOCK_STOPS = [0, 0.1, 0.25, 0.5, 1, 2];
 
-export const SYNTH_PROFILES = [
+const SYNTH_PROFILES = [
   { profile: "empty", label: "Empty" },
   { profile: "one", label: "One" },
   { profile: "typical", label: "Typical" },
@@ -65,7 +65,7 @@ export function fuzzy(query, text) {
   return { score: score - t.length / 100, marks };
 }
 
-export function globToRegExp(glob) {
+function globToRegExp(glob) {
   const body = glob
     .split("*")
     .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
@@ -155,7 +155,7 @@ export function describeAction(action) {
 }
 
 let ruleCounter = 0;
-export function newRuleId(now = Date.now()) {
+function newRuleId(now = Date.now()) {
   ruleCounter += 1;
   return `p-${now.toString(36)}-${ruleCounter}`;
 }
@@ -170,14 +170,14 @@ export function buildRule({ method, action, person, times, payloadContains, id }
 }
 
 /** The first catalogue state word: "failed:network" → "failed". */
-export const stateKind = (state) => String(state).split(":")[0];
+const stateKind = (state) => String(state).split(":")[0];
 
-export function areaOf(scenario) {
+function areaOf(scenario) {
   const dot = scenario.id.indexOf(".");
   return dot === -1 ? "other" : scenario.id.slice(0, dot);
 }
 
-export function scenarioKinds(scenario, byId) {
+function scenarioKinds(scenario, byId) {
   const kinds = new Set();
   for (const id of scenario.covers) {
     const entry = byId.get(id);

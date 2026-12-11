@@ -7,7 +7,7 @@ import { matchUpstreamMarks, type BrandRect } from "./marks.ts";
 const troubleshooting = new URL(t3ConnectTroubleshootingUrl("the-hosts-tunnel-is-offline"));
 const upstreamRepo =
   troubleshooting.host + troubleshooting.pathname.split("/").slice(0, 3).join("/");
-export const upstreamText =
+const upstreamText =
   RegExp.escape(upstreamRepo) +
   "\\b|(?:[a-z0-9-]+\\.)*t3\\.codes\\b|\\bT3(?:[ \\t]+(?:Code|Chat))?\\b";
 

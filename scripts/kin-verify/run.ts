@@ -21,7 +21,7 @@ import {
 import { mailSentJson, pushSentJson } from "./observe.ts";
 import { VerifyError } from "./rpc.ts";
 
-export const SCENARIO_DIR = NodePath.join(ROOT, ".agents", "skills", "verify-kin", "scripts");
+const SCENARIO_DIR = NodePath.join(ROOT, ".agents", "skills", "verify-kin", "scripts");
 
 function scenarioPath(name: string): string {
   const candidates = [

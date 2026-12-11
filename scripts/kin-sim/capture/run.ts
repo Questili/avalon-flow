@@ -190,7 +190,7 @@ export interface CaptureOptions {
 const defaultOut = (commit: string) =>
   NodePath.join(NodeOS.homedir(), ".kin-sim", "runs", commit.slice(0, 10));
 
-export async function capture(options: CaptureOptions): Promise<CaptureManifest> {
+async function capture(options: CaptureOptions): Promise<CaptureManifest> {
   if (options.poses && options.surface !== "phone")
     throw new Error("--poses requires --surface phone");
   if (options.webPoses && options.surface !== "web")
@@ -906,7 +906,7 @@ const command = Command.make(
     }),
 );
 
-export const compareCommand = Command.make(
+const compareCommand = Command.make(
   "compare",
   { before: Argument.String("runA"), after: Argument.String("runB") },
   ({ before, after }) =>
@@ -952,7 +952,7 @@ const phoneCommand = Command.make(
     }),
 );
 
-export const captureCommand = command.pipe(Command.withSubcommands([compareCommand, phoneCommand]));
+const captureCommand = command.pipe(Command.withSubcommands([compareCommand, phoneCommand]));
 
 export const runCaptureCli = (argv: ReadonlyArray<string>) =>
   Command.runWith(captureCommand, { version: "1.0.0" })(argv).pipe(

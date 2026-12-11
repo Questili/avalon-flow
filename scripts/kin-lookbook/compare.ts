@@ -184,7 +184,7 @@ function figure(src: string, label: string, boxes: ReadonlyArray<Box>, size: Pix
 }
 
 /** The page: counts, then each changed screen side by side with its changes outlined. */
-export function renderReport(comparison: Comparison, sizes: (file: string) => Pixels | null) {
+function renderReport(comparison: Comparison, sizes: (file: string) => Pixels | null) {
   const { counts } = comparison;
   const changed = comparison.screens.filter((screen) => screen.verdict === "changed");
   const added = comparison.screens.filter((screen) => screen.verdict === "new");

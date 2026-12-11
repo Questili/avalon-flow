@@ -3,7 +3,7 @@ import { dateSource } from "./date-source.ts";
 import { scenarioTime, type ScenarioTime } from "./settings.ts";
 
 const key = "kin-sim.scenario-date";
-export const restorePhoneDate = `(() => {
+const restorePhoneDate = `(() => {
   const key = Symbol.for(${JSON.stringify(key)});
   if (!globalThis[key]) return false;
   globalThis.Date = globalThis[key];
@@ -11,7 +11,7 @@ export const restorePhoneDate = `(() => {
   return true;
 })()`;
 
-export function phoneDateExpression(time: ScenarioTime) {
+function phoneDateExpression(time: ScenarioTime) {
   const { epoch, locale, timeZone } = scenarioTime(time);
   if (epoch === undefined) throw new Error("Phone clock needs a scenario instant");
   return `(() => {

@@ -402,7 +402,7 @@ export async function assertControlScreenReady(
   }
 }
 
-export async function runWebBaseControl(
+async function runWebBaseControl(
   host: Host,
   signedIn: SignedIn,
   scenario: SimScenario,

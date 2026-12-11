@@ -1,6 +1,6 @@
 import type { Box, KitFile, KitFinding, Severity } from "../../types.ts";
 
-export const reviewChecks = {
+const reviewChecks = {
   rows: "Rows",
   feedback: "Feedback",
   typeScale: "Type scale",
@@ -21,7 +21,7 @@ const checks: ReadonlyArray<readonly [Check, RegExp]> = [
   ["groups", /^group-|button-heights|button-alignment|multiple-primary-buttons/],
   ["size", /^small-|hit-area|close-targets|crowded-targets/],
 ];
-export const checkOf = (finding: KitFinding): Check =>
+const checkOf = (finding: KitFinding): Check =>
   checks.find(([, matches]) => matches.test(finding.kind))?.[0] ?? "other";
 export const scorecard = (findings: ReadonlyArray<KitFinding>) =>
   Object.fromEntries(

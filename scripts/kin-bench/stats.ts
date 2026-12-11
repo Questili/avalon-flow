@@ -86,7 +86,7 @@ export interface BenchResult {
   readonly notes: ReadonlyArray<string>;
 }
 
-export const percentile = (values: ReadonlyArray<number>, p: number) => {
+const percentile = (values: ReadonlyArray<number>, p: number) => {
   if (values.length === 0) return Number.NaN;
   const sorted = [...values].sort((a, b) => a - b);
   const rank = (p / 100) * (sorted.length - 1);

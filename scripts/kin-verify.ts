@@ -68,6 +68,42 @@ import { SEEDS, type SeedName, seed, seedTurns } from "./kin-verify/seed.ts";
 import * as Web from "./kin-verify/web.ts";
 import { Probe } from "./kin-bench/web.ts";
 
+export const KIN_VERIFY_SUBCOMMANDS = {
+  topLevel: [
+    "replay",
+    "up",
+    "verify",
+    "journeys",
+    "doctor",
+    "down",
+    "people",
+    "as",
+    "web",
+    "rpc",
+    "wire",
+    "tool",
+    "mail",
+    "social",
+    "vendor",
+    "push",
+    "device",
+    "prompt",
+    "clock",
+    "week-measure",
+    "db",
+    "phone",
+    "help",
+  ],
+  web: ["open", "snapshot", "back", "click", "type", "attach", "wait", "screenshot", "view"],
+  mail: ["sent", "deliver", "expire", "signin"],
+  push: ["sent", "tap"],
+  device: ["add"],
+  prompt: ["wait"],
+  clock: ["show", "set", "set-date", "advance", "age"],
+  vendor: ["set", "calls", "url"],
+  phone: ["pair", "metro"],
+} as const;
+
 const HELP = `kin-verify [--instance <name>] <command>
   replay <command>                        sealed developer replay (replay help lists commands)
   up [--seed lifecycle|empty|bench|lookbook] [--fresh] start (or reuse) an isolated Kin, seeded; prints when ready
@@ -941,15 +977,17 @@ async function main() {
   }
 }
 
-main().then(
-  () => process.exit(process.exitCode ?? 0),
-  (error: unknown) => {
-    const message =
-      error instanceof VerifyError || error instanceof RpcFailure
-        ? error.message
-        : // Playwright's call logs run to dozens of lines; the first says what failed.
-          ((error as Error).message.split("\n")[0] ?? String(error));
-    console.error(`kin-verify: ${message}`);
-    process.exit(1);
-  },
-);
+if (import.meta.main) {
+  main().then(
+    () => process.exit(process.exitCode ?? 0),
+    (error: unknown) => {
+      const message =
+        error instanceof VerifyError || error instanceof RpcFailure
+          ? error.message
+          : // Playwright's call logs run to dozens of lines; the first says what failed.
+            ((error as Error).message.split("\n")[0] ?? String(error));
+      console.error(`kin-verify: ${message}`);
+      process.exit(1);
+    },
+  );
+}

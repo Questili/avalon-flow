@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-export const STATIC_DIR = NodePath.join(
+const STATIC_DIR = NodePath.join(
   NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
   "static",
 );

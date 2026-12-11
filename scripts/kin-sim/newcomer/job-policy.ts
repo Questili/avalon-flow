@@ -2,7 +2,7 @@ import { isAction, type Input } from "./protocol.ts";
 import { taskRanges, type TaskEvent } from "./tasks.ts";
 import type { Temperament } from "./temperament.ts";
 
-export function budget(rules: Temperament, start: string, now: number, used: number) {
+function budget(rules: Temperament, start: string, now: number, used: number) {
   const time = rules.jobClock ? Math.max(0, Date.parse(start) + rules.jobClock * 1000 - now) : null;
   const actions = rules.jobActions ? Math.max(0, rules.jobActions - used) : null;
   return {
@@ -11,7 +11,7 @@ export function budget(rules: Temperament, start: string, now: number, used: num
   };
 }
 
-export const sameAction = (a: Input, b: Input) =>
+const sameAction = (a: Input, b: Input) =>
   a.command === b.command &&
   a.args.length === b.args.length &&
   a.args.every((arg, i) => arg === b.args[i]);

@@ -15,7 +15,7 @@ const roles = (prompt: Prompt) =>
   prompt.mode === "group" || prompt.mode === "overlap"
     ? (["chief", "finance"] as const)
     : [prompt.agent];
-export const individual = (prompts: ReadonlyArray<Prompt>) =>
+const individual = (prompts: ReadonlyArray<Prompt>) =>
   prompts.flatMap((prompt) => roles(prompt).map((agent) => ({ ...prompt, agent })));
 const key = (prompt: Prompt) => `${prompt.id}-${prompt.agent}`;
 const file = (out: string, prompt: Prompt) =>
@@ -33,7 +33,7 @@ function readText(path: string): string | undefined {
     return undefined;
   }
 }
-export function cachedGeneration(out: string, prompt: Prompt) {
+function cachedGeneration(out: string, prompt: Prompt) {
   const contents = readText(file(out, prompt));
   if (contents === undefined) return undefined;
   const saved = JSON.parse(contents) as { model: string; input: string; generation: Generation };

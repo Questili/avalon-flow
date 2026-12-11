@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 
 export const clockFile = (meta: string) => NodePath.join(meta, "scenario-clock");
 
-export const wallMillis = () => Math.trunc(performance.timeOrigin + performance.now());
+const wallMillis = () => Math.trunc(performance.timeOrigin + performance.now());
 
 export async function writeEpoch(meta: string, epoch: number, origin = wallMillis()) {
   if (!Number.isSafeInteger(epoch) || !Number.isFinite(new Date(epoch).getTime()))

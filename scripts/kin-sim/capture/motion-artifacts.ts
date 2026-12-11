@@ -138,7 +138,7 @@ export async function packet(
   return NodePath.basename(dir);
 }
 
-export async function summarizeMotion(
+async function summarizeMotion(
   action: Action,
   store: (name: string, image: Buffer) => Promise<void>,
 ) {

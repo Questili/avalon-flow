@@ -12,7 +12,7 @@ export function useJavaScriptBundle(manifest: unknown, metro: number) {
   return { ...value, launchAsset: { ...value.launchAsset, url: asset.href } };
 }
 
-export function serveJavaScriptManifest(metro: number, port: number) {
+function serveJavaScriptManifest(metro: number, port: number) {
   const manifestOrigin = `http://127.0.0.1:${metro}/`;
   return NodeHttp.createServer((request, response) => {
     if (request.method !== "GET" || request.url !== "/") {

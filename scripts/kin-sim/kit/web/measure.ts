@@ -173,7 +173,7 @@ export type WebKit = Awaited<ReturnType<typeof measure>>;
 
 const box = ({ x, y, width, height }: Rect): Box => [x, y, width, height];
 
-export const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
+const webKitFile = (kit: WebKit, screen: Screen): ReviewedKit => {
   const nodes = new Map(screen.nodes.map((n) => [n.selector, n]));
   const modal = screen.nodes.findLast((n) => n.modal && n.visibleRect !== null);
   const inScope = (selector: string) => {

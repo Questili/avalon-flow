@@ -22,7 +22,7 @@ import { type Instance, ORG, OWNER_PERSON, readSeed, serverCli, sleep } from "./
 import { type RpcConnection, VerifyError } from "./rpc.ts";
 
 /** The check-in's answer, as Chief of staff writes the owner's morning brief. */
-export const LOOKBOOK_BRIEF = `Good morning Rhea. One thing needs you before lunch.
+const LOOKBOOK_BRIEF = `Good morning Rhea. One thing needs you before lunch.
 
 ## Needs you
 - Orbit Dental Care's retainer invoice INV-1 (₹47,200) is 12 days late. A reminder to Anita is drafted for your Confirm in Finance's chat.
@@ -110,7 +110,7 @@ async function checkInTurn(
  * Automatic check-ins never run a fixture script. They can wait for the owner's chat to go quiet
  * even with no `not_before`; only count them once a turn actually starts.
  */
-export async function lookbookSettle(instance: Instance, quietMs = 12_000, timeoutMs = 360_000) {
+async function lookbookSettle(instance: Instance, quietMs = 12_000, timeoutMs = 360_000) {
   const db = database(instance);
   try {
     const deadline = performance.now() + timeoutMs;

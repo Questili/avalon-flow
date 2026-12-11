@@ -27,7 +27,7 @@ export type Reply =
       readonly look?: Look;
     };
 
-export const socketRequest = (
+const socketRequest = (
   socketPath: string,
   input: Input | null | { readonly notification: string },
   bossKey?: string,

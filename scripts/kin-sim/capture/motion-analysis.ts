@@ -59,7 +59,7 @@ interface Animated {
   readonly transform: string;
 }
 
-export const MAX_CURVE_GAP_MS = 34;
+const MAX_CURVE_GAP_MS = 34;
 const MAX_ONSET_WINDOW_MS = 50;
 
 export function trajectory(observed: ReadonlyArray<Animated>, origin: number) {

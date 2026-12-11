@@ -27,7 +27,7 @@ const hex = (c: Rgba) =>
     .map((v) => Math.round(v).toString(16).padStart(2, "0"))
     .join("");
 
-export function sample(png: PNG, x: number, y: number): Rgba {
+function sample(png: PNG, x: number, y: number): Rgba {
   const index = (Math.floor(y) * png.width + Math.floor(x)) * 4;
   return [png.data[index]!, png.data[index + 1]!, png.data[index + 2]!, png.data[index + 3]! / 255];
 }

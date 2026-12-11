@@ -1,4 +1,4 @@
-export const emptyKinTables = new Set([
+const emptyKinTables = new Set([
   "kin_approver_key_confirmations",
   "kin_approver_keys",
   "kin_auth_key_repairs",

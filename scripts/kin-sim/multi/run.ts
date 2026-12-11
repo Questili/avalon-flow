@@ -18,7 +18,7 @@ import { actorIds, type MultiScenario, type Session, type Walk } from "./types.t
 const write = (file: string, value: unknown) =>
   NodeFSP.writeFile(file, JSON.stringify(value, null, 2) + "\n");
 
-export async function runPose(
+async function runPose(
   browser: Browser,
   name: string,
   scenario: MultiScenario,

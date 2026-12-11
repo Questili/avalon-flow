@@ -101,7 +101,7 @@ export async function applyControls(sim: SimHandle, scenario: SimScenario, sourc
   if (scenario.rules !== undefined) await sim.setRules(scenario.rules);
 }
 
-export async function verifyCommand(name: string, args: ReadonlyArray<string>, env = process.env) {
+async function verifyCommand(name: string, args: ReadonlyArray<string>, env = process.env) {
   return (
     await exec(process.execPath, ["scripts/kin-verify.ts", "--instance", name, ...args], {
       cwd: ROOT,
