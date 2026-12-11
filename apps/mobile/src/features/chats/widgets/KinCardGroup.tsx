@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "../components/KinFold";
 import {
   kinCardView,
   kinTaskCardWithoutThread,
@@ -6,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import {
   kinChoiceAnswered,
+  kinChoicePhase,
   kinChoiceCardView,
   kinChoiceUndoneLine,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
@@ -85,6 +88,7 @@ const KinGroupQuestion = memo(function KinGroupQuestion(props: {
   const choice = kinChoiceCardView(props.widget);
   if (choice === null) return null;
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, null);
+  const cardFold = kinCardFold(answered === null && kinChoicePhase(choice, nowMs) === "open");
   const undone = kinChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
   return (
     <Pressable
@@ -104,9 +108,13 @@ const KinGroupQuestion = memo(function KinGroupQuestion(props: {
         {choice.question}
       </Text>
       {expanded && choice.detail !== null ? (
-        <Text textRole="footnote" className="text-foreground-secondary">
-          {choice.detail}
-        </Text>
+        <KinFoldText text={choice.detail} fold={cardFold}>
+          {(shown) => (
+            <Text textRole="footnote" className="text-foreground-secondary">
+              {shown}
+            </Text>
+          )}
+        </KinFoldText>
       ) : null}
       {answered?.text == null ? null : (
         <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">

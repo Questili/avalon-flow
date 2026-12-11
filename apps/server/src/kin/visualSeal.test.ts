@@ -14,6 +14,7 @@ import {
   KIN_VISUAL_FILE_ROUTE,
   KIN_VISUAL_LIBRARIES,
   KIN_VISUAL_LIBRARY_ROUTE,
+  KIN_VISUAL_OPEN,
   KIN_VISUAL_OUTER_DOCUMENT,
   KIN_VISUAL_PRELUDE,
   kinVisualContentSecurityPolicy,
@@ -499,6 +500,114 @@ it.live("no session rides along on what the page loads from Kin in WebKit", (ctx
     yield* openInWebKit(runner, `http://localhost:${port}/app`);
     yield* Deferred.await(loaded.app);
     yield* Deferred.await(loaded.page);
+    assertNoSessionReaches(requests);
+  }).pipe(Effect.scoped),
+);
+
+/**
+ * An open visual in the app's own frame, with the app's session cookie set. Kin answers on https in
+ * use, where the page's `https:` source covers Kin itself; served on http here, the page's policy
+ * names this origin too, so its calls reach the app's routes exactly as they would there.
+ */
+const openHost = Effect.gen(function* () {
+  const requests: Array<{ readonly path: string; readonly headers: NodeHttp.IncomingHttpHeaders }> =
+    [];
+  const loaded = { app: yield* Deferred.make<void>(), page: yield* Deferred.make<string>() };
+  const page = `<!doctype html><html><body><p>open</p><script>
+var tried = [];
+function blocked(name, read) { try { read(); tried.push(name + "=read"); } catch (e) { tried.push(name + "=blocked"); } }
+blocked("parent", function () { return window.parent.document.body.innerHTML; });
+blocked("top", function () { return window.top.location.href; });
+blocked("storage", function () { return window.localStorage.length; });
+blocked("cookie", function () { return document.cookie; });
+Promise.all([
+  fetch(location.origin + "/api/kin/secret", { credentials: "include" }).then(function (r) { return r.text(); }, function () { return "refused"; }),
+  fetch("/api/kin/secret?relative", { credentials: "include" }).then(function (r) { return r.text(); }, function () { return "refused"; }),
+]).then(function (answers) {
+  new Image().src = "${REPORT}/open?" + tried.concat(answers).join(",");
+});
+</script></body></html>`;
+  const server = NodeHttp.createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://kin.test");
+    requests.push({ path: url.pathname + url.search, headers: request.headers });
+    const origin = `http://${request.headers.host}`;
+    if (url.pathname === "/app") {
+      response
+        .writeHead(200, {
+          "content-type": "text/html",
+          "set-cookie": "t3_session=secret; Path=/; HttpOnly; SameSite=Lax",
+        })
+        .end(
+          `<!doctype html><script>localStorage.setItem("t3-token","kin-secret");new Image().src = "/app-image";</script><iframe sandbox="allow-scripts" src="/visual"></iframe>`,
+        );
+      return;
+    }
+    if (url.pathname === "/app-image") Deferred.doneUnsafe(loaded.app, Effect.void);
+    if (url.pathname === `${REPORT}/open`)
+      Deferred.doneUnsafe(loaded.page, Effect.succeed(url.search.slice(1)));
+    if (url.pathname === "/api/kin/secret") {
+      // As careless as a route could be: it answers any origin, with credentials.
+      const session = request.headers.cookie?.includes("t3_session=secret") === true;
+      response
+        .writeHead(session ? 200 : 401, {
+          "content-type": "text/plain",
+          "access-control-allow-origin": request.headers.origin ?? "*",
+          "access-control-allow-credentials": "true",
+        })
+        .end(session ? "kin-secret" : "no-session");
+      return;
+    }
+    if (url.pathname !== "/visual") {
+      response.writeHead(204).end();
+      return;
+    }
+    const inner = url.searchParams.has("frame") && request.headers["sec-fetch-dest"] === "iframe";
+    response
+      .writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": inner
+          ? kinVisualContentSecurityPolicy("page", KIN_VISUAL_OPEN).replace(
+              "connect-src https:",
+              `connect-src https: ${origin}`,
+            )
+          : kinVisualContentSecurityPolicy("outer"),
+      })
+      .end(inner ? kinVisualPageDocument(page, KIN_VISUAL_OPEN) : KIN_VISUAL_OUTER_DOCUMENT);
+  });
+  yield* Effect.acquireRelease(
+    Effect.callback<void>((resume) => {
+      server.listen(0, "127.0.0.1", () => resume(Effect.void));
+    }),
+    () =>
+      Effect.sync(() => {
+        server.closeAllConnections();
+        server.close();
+      }),
+  );
+  return { port: (server.address() as NodeNet.AddressInfo).port, requests, loaded };
+});
+
+it.live("an open visual reaches no session on the app's routes and no part of the app", (ctx) =>
+  Effect.gen(function* () {
+    const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+    if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+    const { port, requests, loaded } = yield* openHost;
+    const browser = yield* Effect.acquireRelease(
+      Effect.promise(() => chromium.launch({ executablePath: executable, headless: true })),
+      (opened) => Effect.promise(() => opened.close()),
+    );
+    const tab = yield* Effect.promise(() => browser.newPage());
+    yield* Effect.promise(() => tab.goto(`http://127.0.0.1:${port}/app`));
+    yield* Deferred.await(loaded.app);
+    const report = yield* Deferred.await(loaded.page);
+    assert.strictEqual(
+      report,
+      "parent=blocked,top=blocked,storage=blocked,cookie=blocked,no-session,no-session",
+    );
+    // Both calls reached the app's route: what stopped them is that no session rode along.
+    const calls = requests.filter((request) => request.path.startsWith("/api/kin/secret"));
+    assert.strictEqual(calls.length, 2);
+    for (const call of calls) assert.strictEqual(call.headers.origin, "null");
     assertNoSessionReaches(requests);
   }).pipe(Effect.scoped),
 );

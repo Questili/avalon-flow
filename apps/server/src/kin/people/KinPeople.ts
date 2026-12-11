@@ -4,13 +4,13 @@ import {
   AuthAccessWriteScope,
   AuthKinChatScope,
   AuthStandardClientScopes,
-  KIN_DEVICE_LIMIT,
   KIN_DEVICE_LINKED_NOTICE,
   KIN_DEVICE_LINK_TTL_MINUTES,
   KIN_INVITE_DEFAULT_TTL_HOURS,
   KinChatError,
-  type KinChatId,
+  KinChatId,
   KinInviteId,
+  KinMemberId,
   KinMessageId,
   KIN_TEXT_LOCALE,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -33,6 +33,7 @@ import {
   type KinPeopleListDevicesInput,
   type KinPeopleListDevicesResult,
   type KinPeopleRevokeDeviceInput,
+  type KinPeopleLetDeviceBackInInput,
   type KinPeopleLinkDeviceInput,
   type KinPeopleLinkDeviceResult,
   type KinPeopleRemoveAccessInput,
@@ -62,6 +63,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
+import {
+  deviceBlockState,
+  keptOutSince,
+  letBackIn,
+  proofKeyRevoked,
+} from "../auth/ProofKeySessions.ts";
 import { KIN_MEMBER_SESSION_TTL, KIN_MEMBER_SUBJECT } from "../auth/sessionHooks.ts";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { iso } from "../dayText.ts";
@@ -88,7 +95,7 @@ import {
   onPersonRemoved,
   settleCards,
 } from "../lead/ChatSharing.ts";
-import { recordJoin } from "../chat/sharing.ts";
+import { advanceSharedFloor, recordJoin } from "../chat/sharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { KinPushSender } from "../push/KinPushSender.ts";
@@ -96,13 +103,21 @@ import { KinRecords, type Writer } from "../work/KinRecords.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
 import { KIN_OWNER_LEVEL, placesOf, viewerOfPeople } from "../work/teamView.ts";
 import { shellFor } from "../shell/listSections.ts";
-import { accessOf, accessSql, isOwnerHimself, mayActAsOwner, ownerLevel } from "./KinAccess.ts";
+import {
+  accessOf,
+  accessSql,
+  isOwnerHimself,
+  isOwnerLevelSql,
+  mayActAsOwner,
+  ownerLevel,
+} from "./KinAccess.ts";
 import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { companyMoney, countryNeeded } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
+import { TEAM_ROOM_MUTED } from "../team/teamRoom.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
@@ -112,6 +127,7 @@ import { KinConnections, MAILBOX_GONE } from "../connections/ConnectionsService.
 
 const isKinError = Schema.is(KinChatError);
 const isSqlError = Schema.is(PersistenceSqlError);
+const decodeScopes = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 const sqlError = (operation: string) => (e: unknown) =>
   isKinError(e) || isSqlError(e) ? e : toPersistenceSqlError(operation)(e);
 type Failure = KinChatError | PersistenceSqlError;
@@ -142,10 +158,6 @@ const decodeSees = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonPla
   onExcessProperty: "error",
 });
 const hash = (secret: string) => NodeCrypto.createHash("sha256").update(secret).digest();
-const deviceLimit = new KinChatError({
-  reason: "limit",
-  message: `You have ${KIN_DEVICE_LIMIT} devices linked. Remove one in Your devices first.`,
-});
 const decodePersonRow = Schema.decodeUnknownSync(KinPerson);
 const decodePerson = (row: Record<string, unknown>) => decodePersonRow(row);
 const decodeProfileRow = Schema.decodeUnknownSync(KinPersonProfile);
@@ -205,6 +217,7 @@ export class KinPeople extends Context.Service<
       {
         people: ReadonlyArray<KinPerson>;
         joined: ReadonlyArray<KinPersonId>;
+        apart?: ReadonlyArray<KinPersonId>;
         /** Owner level only: a member reads names. */
         places?: ReadonlyArray<KinPersonPlaces>;
         removed?: KinPeopleListResult["removed"];
@@ -219,6 +232,11 @@ export class KinPeople extends Context.Service<
       session: AuthenticatedSession,
       input: KinPeopleRevokeDeviceInput,
     ) => Effect.Effect<{ revoked: boolean }, Failure>;
+    /** Lets a device signed out on purpose pair again; it signs nothing in. */
+    readonly letDeviceBackIn: (
+      session: AuthenticatedSession,
+      input: KinPeopleLetDeviceBackInInput,
+    ) => Effect.Effect<{ letBackIn: boolean }, Failure>;
     /** A link for one more of the caller's own devices. */
     readonly linkDevice: (
       session: AuthenticatedSession,
@@ -492,15 +510,11 @@ export const make = Effect.gen(function* () {
       expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAt)),
     };
   });
-  const gainedChat = Effect.fn("KinPeople.gainedChat")(function* (
-    input: {
-      readonly orgId: KinOrgId;
-      readonly chatId: string;
-      readonly memberId: string;
-      readonly personId: KinPersonId;
-    },
-    preserveHistory: boolean,
-  ) {
+  const settleSharedChat = Effect.fn("KinPeople.settleSharedChat")(function* (input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: string;
+    readonly personId: KinPersonId;
+  }) {
     const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
     const withChat = <A, E>(
       effect: Effect.Effect<A, E, SqlClient.SqlClient | KinChatRepository | KinChatHub>,
@@ -510,10 +524,6 @@ export const make = Effect.gen(function* () {
         Effect.provideService(KinChatRepository, repo),
         Effect.provideService(KinChatHub, hub),
       );
-    yield* recordJoin(sql, {
-      ...input,
-      ...(preserveHistory ? { preserveHistory: true as const } : {}),
-    }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")));
     const joined = yield* onPersonJoined(input).pipe(
       provideSql,
       Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")),
@@ -538,6 +548,21 @@ export const make = Effect.gen(function* () {
       ...(Option.isSome(presence) ? { presence: presence.value } : {}),
     }).pipe(provideSql, Effect.mapError(sqlError("KinPeople.gainedChatNotice")));
   });
+  const gainedChat = Effect.fn("KinPeople.gainedChat")(function* (
+    input: {
+      readonly orgId: KinOrgId;
+      readonly chatId: string;
+      readonly memberId: string;
+      readonly personId: KinPersonId;
+    },
+    preserveHistory: boolean,
+  ) {
+    yield* recordJoin(sql, {
+      ...input,
+      ...(preserveHistory ? { preserveHistory: true as const } : {}),
+    }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.gainedChat")));
+    yield* settleSharedChat(input);
+  });
   /**
    * The same person let back in: the level, places, leads and chats their access was removed
    * from come back as they were, history included, and their tasks note who let them back.
@@ -560,7 +585,6 @@ export const make = Effect.gen(function* () {
     yield* sql`UPDATE kin_people
       SET access = COALESCE(json_extract(removed_access_json, '$.access'), access),
         sees_clients = COALESCE(json_extract(removed_access_json, '$.clients'), sees_clients),
-        sees_docs = COALESCE(json_extract(removed_access_json, '$.docs'), sees_docs),
         sees_money = COALESCE(json_extract(removed_access_json, '$.money'), sees_money),
         removed_access_json = NULL, removed_at = NULL
       WHERE org_id = ${orgId} AND person_id = ${personId}`.pipe(
@@ -624,22 +648,6 @@ export const make = Effect.gen(function* () {
     );
     return rows.length > 0;
   });
-  const devicesSignedIn = Effect.fn("KinPeople.devicesSignedIn")(function* (
-    orgId: string,
-    personId: string,
-    now: number,
-  ) {
-    const [{ devices } = { devices: 0 }] = yield* sql<{
-      devices: number;
-    }>`SELECT COUNT(*) AS devices
-      FROM kin_session_bindings b JOIN auth_sessions a ON a.session_id = b.session_id
-      WHERE b.org_id = ${orgId} AND b.person_id = ${personId}
-      AND b.revoked_at IS NULL AND a.revoked_at IS NULL
-      AND a.expires_at > ${DateTime.formatIso(DateTime.makeUnsafe(now))}`.pipe(
-      Effect.mapError(toPersistenceSqlError("KinPeople.countDevices")),
-    );
-    return devices;
-  });
   const accept = Effect.fn("KinPeople.accept")(function* (input: KinInviteAcceptRequest) {
     const parts = input.secret.split(".");
     if (parts.length !== 3 || parts[0] !== identity.owner.orgId) return yield* missing;
@@ -683,12 +691,6 @@ export const make = Effect.gen(function* () {
             )
               return yield* missing;
           }
-          // However a device joins an existing person, the limit holds.
-          if (
-            row.person_id !== null &&
-            (yield* devicesSignedIn(orgId, row.person_id, now)) >= KIN_DEVICE_LIMIT
-          )
-            return yield* deviceLimit;
           const consumed = yield* sql`UPDATE kin_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.consume")),
@@ -709,9 +711,9 @@ export const make = Effect.gen(function* () {
                 (yield* level(identity.owner.orgId, KinPersonId.make(chooser))));
             const sees = granted ? chosen.value : KIN_NEW_TEAMMATE_SEES;
             yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
-            sees_clients, sees_docs, sees_money)
+            sees_clients, sees_money)
           VALUES (${personId}, ${orgId}, ${handle}, ${row.display_name}, ${DateTime.formatIso(DateTime.makeUnsafe(now))}, 'member',
-            ${sees.clients ? 1 : 0}, ${sees.docs ? 1 : 0}, ${sees.money ? 1 : 0})`.pipe(
+            ${sees.clients ? 1 : 0}, ${sees.money ? 1 : 0})`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.insertPerson")),
             );
           }
@@ -859,7 +861,23 @@ export const make = Effect.gen(function* () {
     const people = rows.map(decodePerson);
     // A member reads who is on the team, as their profiles already say, and who the owner is;
     // everyone else's access and places stay the owner's.
-    if (!full)
+    if (!full) {
+      // Who this teammate may not message, as `Reach.mayReach` answers "restricted": both live,
+      // neither owner level, and a live limit on the pair, in one read.
+      const apart = yield* sql<{ personId: KinPersonId }>`SELECT p.person_id AS "personId"
+          FROM kin_people p JOIN kin_people c ON c.org_id = p.org_id
+            AND c.person_id = ${caller.personId}
+          WHERE p.org_id = ${orgId} AND p.person_id <> c.person_id
+            AND p.removed_at IS NULL AND c.removed_at IS NULL
+            AND NOT ${sql.literal(isOwnerLevelSql("p"))} AND NOT ${sql.literal(isOwnerLevelSql("c"))}
+            AND EXISTS (SELECT 1 FROM kin_reach_limits rl WHERE rl.org_id = p.org_id
+              AND rl.one_kind = 'person' AND rl.other_kind = 'person' AND rl.lifted_at IS NULL
+              AND ((rl.one_id = c.person_id AND rl.other_id = p.person_id)
+                OR (rl.one_id = p.person_id AND rl.other_id = c.person_id)))
+          ORDER BY p.handle, p.person_id`.pipe(
+        Effect.map((found) => found.map((row) => row.personId)),
+        Effect.mapError(toPersistenceSqlError("KinPeople.apart")),
+      );
       return {
         people: people.map(({ access, ...one }) => ({
           ...one,
@@ -867,7 +885,9 @@ export const make = Effect.gen(function* () {
           githubLogin: null,
         })),
         joined: reachable,
+        apart,
       };
+    }
     const places = yield* Effect.forEach(people, (one) => placesFor(orgId, one.personId));
     const kept = yield* sql<{
       personId: KinPersonId;
@@ -895,7 +915,8 @@ export const make = Effect.gen(function* () {
     return {
       personId,
       clients: places.clients,
-      docs: places.docs,
+      // Files is everyone's; kept on the wire for apps that still show the switch.
+      docs: true,
       money: places.money,
       leads: places.leads,
     } satisfies KinPersonPlaces;
@@ -1120,15 +1141,142 @@ export const make = Effect.gen(function* () {
       ];
     });
   });
+  /** As `pairedOwnerDevices`: a standard session, never a teammate's chat or a key's. */
+  const ownerScoped = (scopes: string) => {
+    const granted: ReadonlyArray<string> = Option.getOrElse(
+      decodeScopes(scopes),
+      (): ReadonlyArray<string> => [],
+    );
+    return (
+      !granted.includes(AuthKinChatScope) &&
+      AuthStandardClientScopes.every((scope) => granted.includes(scope))
+    );
+  };
+  /**
+   * Whether a session is the owner's device row: the newest owner-scope session on its device key,
+   * as the owner's list draws it. A later narrower session doesn't replace it; a later pairing does.
+   */
+  const ownerKeyedDevice = Effect.fn("KinPeople.ownerKeyedDevice")(function* (sessionId: string) {
+    const rows = yield* sql<{ session_id: string; scopes: string }>`SELECT s.session_id, s.scopes
+      FROM kin_auth_session_keys k JOIN auth_sessions s ON s.session_id = k.session_id
+      WHERE k.proof_key_thumbprint = (SELECT proof_key_thumbprint FROM kin_auth_session_keys
+          WHERE session_id = ${sessionId})
+        AND s.subject <> ${KIN_MEMBER_SUBJECT}
+      ORDER BY s.issued_at DESC, s.session_id DESC`.pipe(
+      Effect.mapError(sqlError("KinPeople.ownerKeyedDevice")),
+    );
+    return rows.find((row) => ownerScoped(row.scopes))?.session_id === sessionId;
+  });
+  /** Each device key's newest session among a person's `rows` (oldest first): that key's row. */
+  const newestOnKeys = Effect.fn("KinPeople.newestOnKeys")(function* (
+    rows: ReadonlyArray<{ readonly session_id: string }>,
+  ) {
+    const keyed =
+      rows.length === 0
+        ? []
+        : yield* sql<{ session_id: string; key: string }>`SELECT session_id,
+              proof_key_thumbprint AS key FROM kin_auth_session_keys
+            WHERE session_id IN ${sql.in(rows.map((row) => row.session_id))}`.pipe(
+            Effect.mapError(sqlError("KinPeople.newestOnKeys")),
+          );
+    const keyOf = new Map(keyed.map((row) => [row.session_id, row.key]));
+    const newest = new Map<string, string>();
+    for (const row of rows) {
+      const key = keyOf.get(row.session_id);
+      if (key !== undefined) newest.set(key, row.session_id);
+    }
+    return newest;
+  });
+  /** A person still in the company: a removed person's devices are neither shown kept out nor let in. */
+  const present = Effect.fn("KinPeople.present")(function* (
+    orgId: KinOrgId,
+    personId: KinPersonId,
+  ) {
+    const rows = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
+      AND person_id = ${personId} AND removed_at IS NULL`.pipe(
+      Effect.mapError(sqlError("KinPeople.present")),
+    );
+    return rows.length > 0;
+  });
+  /**
+   * The owner's own devices signed out on purpose and still kept out (`proofKeyRevoked`, as the
+   * lift reads it), one per device key: its newest owner session, however narrow a later one is.
+   * Signing out drops their pairing marks, so they are found by their keys.
+   */
+  const blockedOwnerDevices = Effect.fn("KinPeople.blockedOwnerDevices")(function* () {
+    const rows = yield* sql<{
+      sessionId: AuthSessionId;
+      scopes: string;
+      label: string | null;
+      deviceType: string | null;
+      issuedAt: string;
+      expiresAt: string;
+      revokedAt: string | null;
+      lastConnectedAt: string | null;
+      key: string;
+      since: number | null;
+    }>`SELECT s.session_id AS "sessionId", s.scopes, s.client_label AS label,
+        s.client_device_type AS "deviceType", s.issued_at AS "issuedAt", s.expires_at AS "expiresAt",
+        s.revoked_at AS "revokedAt", s.last_connected_at AS "lastConnectedAt",
+        k.proof_key_thumbprint AS key, ${keptOutSince(sql, sql`k.proof_key_thumbprint`)} AS since
+      FROM kin_auth_session_keys k JOIN auth_sessions s ON s.session_id = k.session_id
+      WHERE s.subject <> ${KIN_MEMBER_SUBJECT}
+        AND ${proofKeyRevoked(sql, sql`k.proof_key_thumbprint`)}
+      ORDER BY s.issued_at DESC, s.session_id DESC`.pipe(
+      Effect.mapError(sqlError("KinPeople.blockedOwnerDevices")),
+    );
+    // Each key's newest owner-scope session is its row, as the lift reads it (`ownerKeyedDevice`).
+    const shown = new Set<string>();
+    return rows.flatMap((row) => {
+      if (!ownerScoped(row.scopes) || shown.has(row.key)) return [];
+      shown.add(row.key);
+      if (row.revokedAt === null) return [];
+      return [
+        {
+          sessionId: row.sessionId,
+          label: row.label,
+          deviceType: row.deviceType,
+          boundAt: row.issuedAt,
+          expiresAt: row.expiresAt,
+          revokedAt: row.revokedAt,
+          lastConnectedAt: row.lastConnectedAt,
+          current: false,
+          linkedFrom: null,
+          linkId: null,
+          removable: false,
+          keysMade: 0,
+          blocked: true,
+          ...(row.since === null ? {} : { keptOutSince: row.since }),
+        },
+      ];
+    });
+  });
   const listDevices = Effect.fn("KinPeople.listDevices")(function* (
     session: AuthenticatedSession,
     input: KinPeopleListDevicesInput,
   ) {
     const caller = yield* deviceViewer(session, input.orgId, input.personId);
     if (isOwnerHimself(identity.owner, caller.personId) && caller.personId === input.personId)
-      return { devices: yield* pairedOwnerDevices(session, input.orgId) };
+      return {
+        devices: [
+          ...(yield* pairedOwnerDevices(session, input.orgId)),
+          ...(yield* blockedOwnerDevices()),
+        ],
+      };
     yield* person(input.orgId, input.personId);
     const rows = yield* deviceRows(input.orgId, input.personId);
+    // Signed out on purpose and kept out, by the reading the lift uses: each device key's newest
+    // session (rows run oldest first, ties as the owner's list breaks them), offering Let back in
+    // with the sign-out it was shown for.
+    const blocked = new Map<string, number | null>();
+    if (yield* present(input.orgId, input.personId))
+      for (const sessionId of (yield* newestOnKeys(rows)).values()) {
+        const state = yield* deviceBlockState(sessionId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(sqlError("KinPeople.deviceBlockState")),
+        );
+        if (state.state === "blocked") blocked.set(sessionId, state.since);
+      }
     return {
       devices: rows.map((r) => {
         // Signed out by any path, binding or session: the list never shows it as signed in.
@@ -1147,6 +1295,14 @@ export const make = Effect.gen(function* () {
           linkId: r.link_id,
           removable: true,
           keysMade: r.keys_made,
+          ...(blocked.has(r.session_id)
+            ? {
+                blocked: true,
+                ...(blocked.get(r.session_id) == null
+                  ? {}
+                  : { keptOutSince: blocked.get(r.session_id)! }),
+              }
+            : {}),
         };
       }),
     };
@@ -1259,6 +1415,50 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.mapError(sqlError("KinPeople.revokeDevice")));
     return { revoked: gone.length > 0 };
   });
+  /**
+   * An owner lets a device that was signed out on purpose pair again: its key's block is lifted
+   * (`letBackIn`), nothing more. Only from a session that manages access (the RPC's scope, read
+   * again here) and only by the owner level, for the devices it may sign out; the owner's own
+   * devices are the owner's alone.
+   */
+  const letDeviceBackIn = Effect.fn("KinPeople.letDeviceBackIn")(function* (
+    session: AuthenticatedSession,
+    input: KinPeopleLetDeviceBackInInput,
+  ) {
+    if (!session.scopes.includes(AuthAccessWriteScope))
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "This session cannot let devices back in.",
+      });
+    // Who may, whose device, and the lift: one transaction, so a sign-out or a change of access
+    // that lands meanwhile is seen before anything is written.
+    const outcome = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const caller = yield* owner(session, input.orgId);
+          if (isOwnerHimself(identity.owner, input.personId)) {
+            if (!isOwnerHimself(identity.owner, caller.personId)) return yield* denied;
+            if (!(yield* ownerKeyedDevice(input.sessionId))) return yield* missing;
+          } else {
+            yield* mayActOn(caller, input.orgId, input.personId);
+            yield* person(input.orgId, input.personId);
+            if (!(yield* present(input.orgId, input.personId))) return yield* missing;
+            const rows = yield* deviceRows(input.orgId, input.personId);
+            const newest = yield* newestOnKeys(rows);
+            if (![...newest.values()].includes(input.sessionId)) return yield* missing;
+          }
+          return yield* letBackIn(input.sessionId, input.keptOutSince ?? null).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(sqlError("KinPeople.letDeviceBackIn")),
+          );
+        }),
+      )
+      .pipe(Effect.mapError(sqlError("KinPeople.letDeviceBackIn")));
+    // A row drawn before a newer session on that device: what it names is no longer the device's state.
+    if (outcome === "stale") return yield* missing;
+    if (outcome === "lifted") yield* refresh.touch(input.orgId, "people");
+    return { letBackIn: outcome === "lifted" };
+  });
   const linkDevice = Effect.fn("KinPeople.linkDevice")(function* (
     session: AuthenticatedSession,
     input: KinPeopleLinkDeviceInput,
@@ -1282,8 +1482,6 @@ export const make = Effect.gen(function* () {
           if (!(yield* deviceLive(input.orgId, caller.personId, session.sessionId, now)))
             return yield* denied;
           const me = yield* person(input.orgId, caller.personId);
-          if ((yield* devicesSignedIn(input.orgId, caller.personId, now)) >= KIN_DEVICE_LIMIT)
-            return yield* deviceLimit;
           // One open link per device: a new one replaces the last this device made, and no
           // other device can cancel it.
           yield* sql`UPDATE kin_people_invites SET revoked_at = ${now}
@@ -1355,8 +1553,8 @@ export const make = Effect.gen(function* () {
           if (before === null) {
             // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
             yield* sql`UPDATE kin_people SET removed_access_json = json_object('access', access,
-                'clients', sees_clients, 'docs', sees_docs, 'money', sees_money),
-                access = 'member', sees_clients = 1, sees_docs = 1, sees_money = 0,
+                'clients', sees_clients, 'money', sees_money),
+                access = 'member', sees_clients = 1, sees_money = 0,
                 removed_at = ${now}
               WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.removeAccessReset")),
@@ -1673,16 +1871,57 @@ export const make = Effect.gen(function* () {
           if (before === "co_owner" && input.access === "member")
             yield* closeStranded(input.orgId, was);
           if (input.access === "co_owner") {
-            // A demoted member can retain their Team row, but could not read the room at that level.
-            const rooms = yield* sql<{ chatId: string; memberId: string }>`
-              SELECT c.chat_id AS "chatId", m.member_id AS "memberId"
-              FROM kin_chats c JOIN kin_chat_members m USING (org_id, chat_id)
+            const joinedAt = DateTime.formatIso(
+              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+            ) as never;
+            const rooms = yield* sql<{
+              chatId: string;
+              memberId: string | null;
+              leftAt: string | null;
+              mutedUntil: string | null;
+            }>`
+              SELECT c.chat_id AS "chatId", m.member_id AS "memberId",
+                m.left_at AS "leftAt", m.muted_until AS "mutedUntil"
+              FROM kin_chats c
+              LEFT JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+                AND m.principal_kind = 'person' AND m.person_id = ${input.personId}
               WHERE c.org_id = ${input.orgId} AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
-                AND c.archived_at IS NULL AND m.person_id = ${input.personId}
-                AND m.principal_kind = 'person' AND m.left_at IS NULL ORDER BY c.chat_id`.pipe(
+                AND c.archived_at IS NULL
+              ORDER BY c.chat_id, m.member_id`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.teamAccess")),
             );
-            for (const room of rooms) yield* gainedChat({ ...input, ...room }, false);
+            for (const room of rooms) {
+              if (room.memberId !== null && room.leftAt === null) {
+                yield* gainedChat(
+                  { ...input, chatId: room.chatId, memberId: room.memberId },
+                  false,
+                );
+                continue;
+              }
+              const added = yield* repo.addMember({
+                orgId: input.orgId,
+                chatId: KinChatId.make(room.chatId),
+                memberId: KinMemberId.make(room.memberId ?? NodeCrypto.randomUUID()),
+                principal: { _tag: "person", personId: input.personId },
+                role: "member",
+                joinedAt,
+                leftAt: null,
+                mutedUntil: (room.mutedUntil ?? TEAM_ROOM_MUTED) as never,
+              });
+              yield* settleSharedChat({
+                orgId: input.orgId,
+                chatId: room.chatId,
+                personId: input.personId,
+              });
+              yield* sql.afterCommit(
+                hub.publish({
+                  type: "member.updated",
+                  orgId: input.orgId,
+                  chatId: added.chatId,
+                  member: added,
+                }),
+              );
+            }
           }
           // A co-owner talks to every agent in their own chat with it, never in the owner's.
           if (input.access === "co_owner" && Option.isSome(chats)) {
@@ -1696,11 +1935,30 @@ export const make = Effect.gen(function* () {
                 { orgId: input.orgId, agentId: lead.agentId },
               );
           }
-          // Their turns were built at the owner's level; none may finish at it.
+          // Their turns were built at the owner's level; none may finish at it. Any owner-only
+          // group this demotion turns shared also advances its shared floor and expires queued
+          // owner-only events, while keeping the demoted person's own history start.
           const turns: Array<{ agentId: string; wakeupId: string }> = [];
           if (input.access === "member")
             for (const member of yield* repo.listMembersByPerson(input)) {
               if (member.leftAt !== null) continue;
+              const becameShared =
+                before === "co_owner" &&
+                (yield* advanceSharedFloor(sql, {
+                  orgId: input.orgId,
+                  chatId: member.chatId,
+                  memberId: member.memberId,
+                  groupOnly: true,
+                  preserveOwnerFloor: true,
+                }).pipe(Effect.mapError(toPersistenceSqlError("KinPeople.setAccessFloor"))));
+              if (becameShared) {
+                yield* settleSharedChat({
+                  orgId: input.orgId,
+                  chatId: member.chatId,
+                  personId: input.personId,
+                });
+                continue;
+              }
               turns.push(
                 ...(yield* abortChatTurns({
                   orgId: input.orgId,
@@ -1713,8 +1971,37 @@ export const make = Effect.gen(function* () {
               );
             }
           // A member writes only to the leads they were let message; after the aborts, so
-          // what those turns held is dropped too, not queued again.
+          // what those turns held is dropped too, not queued again. Also leave the Team room so
+          // agent turns there stay owner-only.
           if (before === "co_owner" && input.access === "member") {
+            const leftAt = DateTime.formatIso(
+              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+            ) as never;
+            const teamRows = yield* sql<{ chatId: string; memberId: string }>`
+              SELECT c.chat_id AS "chatId", m.member_id AS "memberId"
+              FROM kin_chats c JOIN kin_chat_members m USING (org_id, chat_id)
+              WHERE c.org_id = ${input.orgId} AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
+                AND m.principal_kind = 'person' AND m.person_id = ${input.personId}
+                AND m.left_at IS NULL
+              ORDER BY c.chat_id, m.member_id`.pipe(
+              Effect.mapError(toPersistenceSqlError("KinPeople.teamLeave")),
+            );
+            for (const room of teamRows) {
+              const target = {
+                orgId: input.orgId,
+                chatId: KinChatId.make(room.chatId),
+                memberId: KinMemberId.make(room.memberId),
+              };
+              for (const item of yield* repo.leaveChat({ ...target, leftAt }))
+                yield* sql.afterCommit(
+                  hub.publish({ type: "waiting.updated", orgId: input.orgId, item }),
+                );
+              const gone = yield* repo.getMember(target);
+              if (Option.isSome(gone))
+                yield* sql.afterCommit(
+                  hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
+                );
+            }
             yield* closeUngranted({ repo, hub, presence }, input.orgId, input.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );
@@ -1760,7 +2047,7 @@ export const make = Effect.gen(function* () {
       access,
       places: all
         ? { clients: true, docs: true, money: true }
-        : { clients: places.clients, docs: places.docs, money: places.money },
+        : { clients: places.clients, docs: true, money: places.money },
       leads: places.leads,
       refused,
       shell: yield* shellFor(
@@ -1802,7 +2089,6 @@ export const make = Effect.gen(function* () {
           const kept = yield* sql`UPDATE kin_people SET removed_access_json = json_set(
                 removed_access_json,
                 '$.clients', COALESCE(${flag(input.clients)}, json_extract(removed_access_json, '$.clients')),
-                '$.docs', COALESCE(${flag(input.docs)}, json_extract(removed_access_json, '$.docs')),
                 '$.money', COALESCE(${flag(input.money)}, json_extract(removed_access_json, '$.money')))
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
               AND removed_at IS NOT NULL AND removed_access_json IS NOT NULL
@@ -1815,7 +2101,6 @@ export const make = Effect.gen(function* () {
           }
           const changed = yield* sql`UPDATE kin_people SET
               sees_clients = COALESCE(${flag(input.clients)}, sees_clients),
-              sees_docs = COALESCE(${flag(input.docs)}, sees_docs),
               sees_money = COALESCE(${flag(input.money)}, sees_money)
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
             RETURNING person_id`.pipe(
@@ -2098,6 +2383,7 @@ export const make = Effect.gen(function* () {
     list,
     listDevices,
     revokeDevice,
+    letDeviceBackIn,
     linkDevice,
     removeAccess,
     setGithubLogin,

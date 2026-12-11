@@ -3,7 +3,6 @@ import { manualScheduledFire } from "../scheduled/runs.ts";
 import { scheduledId } from "../scheduled/rows.ts";
 import {
   CommandId,
-  DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
   KinAgentId,
   KinEventId,
   type KinEvent,
@@ -26,6 +25,7 @@ import {
   ThreadId,
   type TurnTokenUsage,
   kinCharacterSeat,
+  kinRouteModel,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -53,6 +53,7 @@ import * as ThreadManagementService from "../../orchestration-v2/ThreadManagemen
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { absorbFinishedTasks } from "./outsideWork.ts";
 import { noticeState } from "./TaskWake.ts";
 import * as KinIdentity from "../chat/KinIdentity.ts";
 import { KinRefreshHub, KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -94,6 +95,7 @@ import {
   effectiveAudience,
   recordedAudience,
   destination,
+  peopleBehind,
   turnAudience,
   turnChat,
 } from "./Audience.ts";
@@ -137,7 +139,13 @@ import { bootstrapLeadProject } from "./leadProject.ts";
 import * as RoutineContent from "./RoutineContent.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import { trackedCardTapIds } from "./cardTapDeliveries.ts";
-import { clearStopRequest, KinStop, PAUSE_POLL_INTERVAL_MS, requestedStopRun } from "./KinStop.ts";
+import {
+  clearStopRequest,
+  isMissingThread,
+  KinStop,
+  PAUSE_POLL_INTERVAL_MS,
+  requestedStopRun,
+} from "./KinStop.ts";
 import { isOrgPaused } from "./orgState.ts";
 import { RoutineHasNowState } from "../pulse/nowState.ts";
 import { isEveningCheckIn, isMorningCheckIn } from "../pulse/weekly.ts";
@@ -169,7 +177,7 @@ import {
   troubleCause,
   troubleDetail,
 } from "../host/troubleCauses.ts";
-import { ownerLevelPeople } from "../people/KinAccess.ts";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
@@ -212,9 +220,18 @@ import {
   type PromptFingerprint,
 } from "./sessionCarry.ts";
 import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
-import { inheritSession, markFileRead, outsideRead } from "./OutsideContent.ts";
+import {
+  inheritSession,
+  markFileRead,
+  markOutside,
+  outsideRead,
+  storedStamp,
+} from "./OutsideContent.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 
+/** Said where a stopped turn answered when what it was saving couldn't be kept. */
+export const STOPPED_MEMORY_LOST =
+  "Avalon Flow couldn't save what this turn was adding to memory when it was stopped. If it mattered, tell the agent again.";
 const isSteerRun = (wakeupId: KinWakeupId, run: { readonly userMessageId: string }) =>
   KinIdentity.isSteerMessage(wakeupId, run.userMessageId);
 type ActiveWakeups = Map<KinWakeupId, KinAgentId>;
@@ -495,15 +512,17 @@ const make = Effect.gen(function* () {
   const admitEvents = Effect.fn("WakeupRunner.admitEvents")(function* <
     E extends KinEvent & { readonly priority: "P0" | "P1" | "P2" | "P3" },
   >(orgId: KinOrgId, agentId: KinAgentId, events: ReadonlyArray<E>) {
-    const [agent] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
-      FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId} ORDER BY agent_id`;
-    const ownerLevel = new Set(
-      yield* ownerLevelPeople(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    if (events.length === 0) return { atLimit: false, held: [] };
+    // Read from the stored events, as their charge will be; one not found counts as a teammate's.
+    const owners = new Set(
+      (yield* sql<{ eventId: string }>`SELECT e.event_id AS "eventId" FROM kin_events e
+        WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId}
+          AND e.event_id IN ${sql.in(events.map((event) => event.eventId))}
+          AND NOT ${KinBudget.askedByTeammateSql(sql, "e")}`).map((row) => row.eventId),
     );
-    if (agent !== undefined) ownerLevel.add(agent.owner);
     const groups = new Map<string, Array<E>>();
     for (const event of events) {
-      const asker = KinBudget.askedByTeammate(event, ownerLevel) ? "teammate" : "owner";
+      const asker = owners.has(event.eventId) ? "owner" : "teammate";
       const key = `${event.priority}:${asker}`;
       groups.set(key, [...(groups.get(key) ?? []), event]);
     }
@@ -624,6 +643,34 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
     );
   });
+  /**
+   * A finished task's run is claimed with the task's text already in it: the turn carries the
+   * task's own outside mark (`TaskWake` stamps the event) from the claim, before any tool call.
+   */
+  const markFinishedTasks = Effect.fn("WakeupRunner.markFinishedTasks")(function* (
+    row: { readonly orgId: KinOrgId; readonly wakeupId: string },
+    claimedEvents: ReadonlyArray<{ readonly _tag: string; readonly eventId: string }>,
+  ) {
+    for (const event of claimedEvents) {
+      if (event._tag !== "task.finished") continue;
+      const stamp = yield* storedStamp(row.orgId, event.eventId).pipe(provideSql);
+      if (stamp !== undefined)
+        yield* markOutside(
+          { orgId: row.orgId, wakeupId: row.wakeupId },
+          stamp,
+          undefined,
+          "wakeup",
+        ).pipe(provideSql);
+    }
+  });
+
+  /**
+   * A turn that takes up a run carries every finished task whose text its session already holds
+   * there, so each check in the run sees the mark, not only a page decision.
+   */
+  const absorbTaken = (turn: { readonly orgId: KinOrgId; readonly wakeupId: string }) =>
+    absorbFinishedTasks({ orgId: turn.orgId, wakeupId: turn.wakeupId }).pipe(provideSql);
+
   const inheritTaken = Effect.fn("WakeupRunner.inheritTaken")(function* (
     row: typeof RunningRow.Type,
     run: OrchestrationV2Run,
@@ -1693,6 +1740,9 @@ const make = Effect.gen(function* () {
         yield* startSteeringTurn();
         yield* steerWhileWaiting.pipe(Effect.forkScoped);
         while (true) {
+          // A later run of its own may follow one T3 ran with no wake-up, in the same session.
+          // A mark that can't be written fails the wait: no run goes on unmarked.
+          if (followUp || current !== initial) yield* absorbTaken(row);
           const result = yield* waitForTurn(current, followUp);
           yield* Deferred.succeed(steering.turnEnded, undefined);
           // Under the steer lock, so no steer lands once the wake-up stops waiting.
@@ -1932,9 +1982,15 @@ const make = Effect.gen(function* () {
                 Effect.as(true),
                 Effect.catchCause((cause) =>
                   Effect.logError("Kin couldn't land a stopped wake-up's memory", {
+                    orgId: row.orgId,
+                    agentId: row.agentId,
                     wakeupId: row.wakeupId,
                     cause,
-                  }).pipe(Effect.as(false)),
+                  }).pipe(
+                    // The agent may have said it saved this; the chat it answered hears it didn't.
+                    Effect.andThen(postMemoryNotice(row, "lost", STOPPED_MEMORY_LOST)),
+                    Effect.as(false),
+                  ),
                 ),
               )
             : false;
@@ -1945,16 +2001,30 @@ const make = Effect.gen(function* () {
         yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId} AND status = 'running'`;
       if (running === undefined) return;
       if (row.threadId !== null) {
-        const projection = yield* threads.getThreadRecords(row.threadId, []).pipe(Effect.option);
-        if (Option.isSome(projection))
-          yield* threads
-            .interruptThread({
-              projectId: projection.value.thread.projectId,
-              threadId: row.threadId,
+        const threadId = row.threadId;
+        // The wake-up ends here either way; a run left going is at least named in the log.
+        yield* threads.getThreadRecords(threadId, []).pipe(
+          Effect.flatMap((projection) =>
+            threads.interruptThread({
+              projectId: projection.thread.projectId,
+              threadId,
               ...(row.runId === null ? {} : { runId: row.runId }),
               commandId: CommandId.make(`kin-exit:${row.wakeupId}`),
-            })
-            .pipe(Effect.ignore);
+            }),
+          ),
+          // A thread that's gone has no run left; clearMissingThread below tidies it.
+          Effect.catchIf(isMissingThread, () => Effect.void),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't stop an ended wake-up's run", {
+              orgId: row.orgId,
+              agentId: row.agentId,
+              wakeupId: row.wakeupId,
+              threadId,
+              runId: row.runId,
+              cause,
+            }),
+          ),
+        );
       }
       if (row.threadId?.startsWith(OWNER_FORK_THREAD_PREFIX) !== true)
         yield* clearMissingThread(row).pipe(Effect.ignore);
@@ -2257,24 +2327,29 @@ const make = Effect.gen(function* () {
             const missingFromProvider = (candidate: ModelSelection) =>
               providerModelProblem(hostSettings, providerOf(candidate), candidate.model) !==
               undefined;
-            let own = current.model;
-            let background = false;
-            const backgroundModel =
-              hostSettings.kinBackgroundModelSelection === undefined
-                ? DEFAULT_KIN_BACKGROUND_MODEL_SELECTION
-                : hostSettings.kinBackgroundModelSelection;
-            if (backgroundModel !== null && backgroundWake(events.map((event) => event._tag))) {
-              const listed = providerOf(backgroundModel);
-              const reason =
-                problemOf(backgroundModel) ??
-                (listed?.auth.status === "unauthenticated"
-                  ? `${listed.displayName ?? listed.instanceId} is signed out.`
-                  : undefined);
-              if (reason === undefined) {
-                own = backgroundModel;
-                background = true;
-              } else yield* Effect.logInfo("Kin background model not used", { reason });
-            }
+            const route = kinRouteModel({
+              lane: backgroundWake(events.map((event) => event._tag)) ? "background" : "lead",
+              flagship: current.model,
+              routineSetting: hostSettings.kinBackgroundModelSelection,
+              driverOf: (candidate) => driverOf(hostSettings, candidate),
+              otherProviders: hostSettings.kinNonClaudeAgents,
+              devServer,
+              problemOf: (candidate) => {
+                const listed = providerOf(candidate);
+                return (
+                  problemOf(candidate) ??
+                  (listed?.auth.status === "unauthenticated"
+                    ? `${listed.displayName ?? listed.instanceId} is signed out.`
+                    : undefined)
+                );
+              },
+            });
+            if (route.passedOver !== undefined)
+              yield* Effect.logInfo("Kin background model not used", {
+                reason: route.passedOver,
+              });
+            const own = route.model;
+            const background = route.tier === "routine";
             const { model: modelSelection } = chooseLeadModel({
               own,
               companyDefault: yield* companyDefaultModel(orgId).pipe(
@@ -2306,9 +2381,11 @@ const make = Effect.gen(function* () {
               yield* sql.withTransaction(
                 Effect.gen(function* () {
                   yield* inheritTaken(claimed, state.run);
+                  yield* markFinishedTasks(claimed, [event]);
                   yield* sql`UPDATE kin_wakeups SET thread_id = ${event.threadId}, run_id = ${state.run.id}
                     WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND agent_id = ${agentId}
                       AND status = 'running'`;
+                  yield* absorbTaken(claimed);
                 }),
               );
               row = claimed;
@@ -2817,15 +2894,45 @@ const make = Effect.gen(function* () {
               ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
                   FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
               : [];
-            const folder = ownFolder
-              ? yield* memory.chatCheckout(orgId, agentId, reply?.chatId ?? "")
-              : null;
-            const ownerScoped = !shared && ownerAtBuild !== undefined;
-            const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
+            const folderChat = reply?.chatId ?? "";
             // A stranger's pull request is reviewed, and bills are read, on a thread that lists
             // only that turn's tools.
             const outside = shared ? yield* outsideReview(row).pipe(provideSql) : undefined;
             const triage = shared ? yield* outsideTriage(row).pipe(provideSql) : undefined;
+            // Turns reading outside content work in a fresh folder of their own, apart from the
+            // chat's kept one. The chat's folder is kept only while the people behind its turns
+            // (`peopleBehind`, the sight a turn runs with) and their level hold. Someone removed
+            // stays in the key: a turn still runs at their sight, narrower than without them.
+            const outsideContent = bills || outside !== undefined || triage !== undefined;
+            const behind =
+              ownFolder && !outsideContent && folderChat !== ""
+                ? yield* peopleBehind({ orgId, agentId, wakeupId }).pipe(provideSql)
+                : undefined;
+            const behindIds = behind === undefined ? [] : [...behind.readers, ...behind.askers];
+            const folderReaders =
+              behindIds.length === 0
+                ? []
+                : yield* sql<{ reader: string }>`SELECT p.person_id || ':' ||
+                      CASE WHEN p.removed_at IS NOT NULL THEN 'removed'
+                        WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 'owner' ELSE 'teammate' END
+                      AS reader
+                    FROM kin_people p
+                    WHERE p.org_id = ${orgId} AND p.person_id IN ${sql.in([...new Set(behindIds)])}
+                    ORDER BY reader`;
+            const folder = ownFolder
+              ? yield* memory.chatCheckout(
+                  orgId,
+                  agentId,
+                  folderChat,
+                  outsideContent
+                    ? { reset: true, outside: true }
+                    : folderReaders.length === 0
+                      ? { reset: true }
+                      : { audienceKey: folderReaders.map((member) => member.reader).join(",") },
+                )
+              : null;
+            const ownerScoped = !shared && ownerAtBuild !== undefined;
+            const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
             const issueHash =
               triage === undefined
                 ? undefined
@@ -2967,6 +3074,7 @@ const make = Effect.gen(function* () {
                   ...(chatId === null ? {} : { chatId }),
                 });
                 if (taken !== undefined) yield* inheritTaken(claimed, taken);
+                yield* markFinishedTasks(claimed, events);
                 // The most recent thread is used by lead-level views.
                 yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
                 yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}, model = ${modelSelection.model},
@@ -2975,6 +3083,7 @@ const make = Effect.gen(function* () {
                   THEN json_set(COALESCE(carry_json, '{}'), '$.background', json('true'))
                   ELSE carry_json END
               WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND agent_id = ${agentId} AND status = 'running'`;
+                if (claimed.runId !== null) yield* absorbTaken(claimed);
               }),
             );
             row = claimed;

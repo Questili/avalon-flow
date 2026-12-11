@@ -32,7 +32,7 @@ function importsMarkdown(text: string) {
   });
 }
 
-describe("outside pictures stay unloaded on every web screen", () => {
+describe("outside media loads only through our own server on every web screen", () => {
   it("Avalon Flow's screens render agent text through KinMarkdown, never ChatMarkdown itself", () => {
     const direct = sources
       .filter(({ path }) => avalonScreen(path) && path !== "kin/KinMarkdown.tsx")
@@ -41,35 +41,42 @@ describe("outside pictures stay unloaded on every web screen", () => {
     expect(direct).toEqual([]);
   });
 
-  it("the block is on by default and no screen provides another value", () => {
-    const blocked = sources.find(({ path }) => path === "kin/KinBlockedImage.tsx")!.text;
-    expect(blocked).toMatch(/export const KinRemoteImagesBlocked = createContext\(true\);/);
-    // Only KinMarkdown provides it, and only as on; nothing renders it under another name.
-    const providers = sources
-      .filter(({ text }) => /<KinRemoteImagesBlocked\b|KinRemoteImagesBlocked\.Provider/.test(text))
+  it("every outside picture, video and audio file in markdown goes to KinOutsideMarkdownMedia", () => {
+    const markdown = sources.find(({ path }) => path === "components/ChatMarkdown.tsx")!.text;
+    expect(markdown).toMatch(
+      /if \(kinLoadsOutside\(imageSource, sourceControlMedia\)\)\s*return \(\s*<KinOutsideMarkdownMedia\b/,
+    );
+    // The check runs before any branch that hands a Direct source to an element.
+    const check = markdown.indexOf("kinLoadsOutside(imageSource");
+    expect(check).toBeGreaterThan(0);
+    expect(markdown.indexOf('imageSource._tag === "Direct"', check)).toBeGreaterThan(check);
+    expect(markdown.lastIndexOf('imageSource._tag === "Direct"', check)).toBeLessThan(
+      markdown.indexOf("function MarkdownImage"),
+    );
+  });
+
+  it("a site icon or tool logo is never asked of an outside favicon service or the site itself", () => {
+    // The in-app browser shows a page the person opened, which loads from the site anyway.
+    const favicons = sources
+      .filter(({ text }) => /\bfaviconUrlForOrigin\b|\bfaviconUrlForPage\b/.test(text))
       .map(({ path }) => path);
-    expect(providers).toEqual(["kin/KinMarkdown.tsx"]);
-    const markdown = sources.find(({ path }) => path === "kin/KinMarkdown.tsx")!.text;
-    for (const tag of markdown.match(/<KinRemoteImagesBlocked\b[^>]*>/g) ?? []) {
-      expect(tag).toMatch(/^<KinRemoteImagesBlocked\s+value(?:=\{true\})?\s*>$/);
-    }
-    // Read with use(), provided above, or imported: never handed on under another name.
-    const passedOn = sources
-      .filter(({ text }) =>
-        /\bKinRemoteImagesBlocked\b/.test(
-          text
-            .replace(/import\s[^;]*?from\s*["'][^"']*["'];?/g, "")
-            .replace(/export const KinRemoteImagesBlocked = createContext\(true\);/, "")
-            .replace(/\buse\(KinRemoteImagesBlocked\)|<\/?KinRemoteImagesBlocked\b/g, ""),
-        ),
-      )
-      .map(({ path }) => path);
-    expect(passedOn).toEqual([]);
+    expect(favicons).toEqual(["components/RightPanelTabs.tsx"]);
+    const link = sources.find(({ path }) => path === "components/chat/MarkdownExternalLink.tsx")!;
+    expect(link.text).toContain("useKinOutsideFavicon(");
+    const tool = sources.find(
+      ({ path }) => path === "components/chat/TimelineToolActivityIcon.tsx",
+    )!;
+    // The image icon reads only the swapped props, never the raw address it was given.
+    expect(tool.text).toContain("const props = kinToolIconProps(outer);");
+    expect(tool.text.match(/\bouter\./g)).toBeNull();
   });
 
   it("outside is decided by the shared address reader, not a pattern of its own", () => {
-    const blocked = sources.find(({ path }) => path === "kin/KinBlockedImage.tsx")!.text;
-    expect(blocked).toContain('from "@t3tools/shared/kinOutsideAddress"');
-    expect(blocked).not.toMatch(/\/\^[^/]*https\?/);
+    const media = sources.find(({ path }) => path === "kin/KinOutsideMedia.tsx")!.text;
+    expect(media).toContain('from "@t3tools/shared/kinOutsideAddress"');
+    expect(media).not.toMatch(/\/\^[^/]*https\?/);
+    // An element is only ever given our server's address, resolved from what it signed.
+    expect(media).toContain("resolveAssetUrl(base, relative)");
+    expect(media).not.toMatch(/<(?:img|video|audio|source)\b[^>]*\bsrc=\{(?!url\b)/);
   });
 });

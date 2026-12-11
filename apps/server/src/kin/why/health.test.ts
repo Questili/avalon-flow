@@ -30,8 +30,6 @@ it.effect(
       VALUES (${orgId}, 'admitted', 'pat', '2026-11-20'),
       (${orgId}, 'previous-day', 'pat', '2026-11-19'),
       ('other', 'other-company', 'pat', '2026-11-20')`;
-      yield* sql`INSERT INTO kin_memory_shared_writes (org_id, wakeup_id, item_id, person_id, bytes, written_at)
-      VALUES (${orgId}, 'example', 'example', 'pat', 42, ${now - 1000})`;
       yield* sql`INSERT INTO kin_troubles (trouble_id, org_id, cause, opened_at, detail)
       VALUES ('space-one', ${orgId}, 'space', ${now - 1000}, 'Private invented trouble details'),
       ('elsewhere', 'other', 'space', ${now}, 'Not our trouble')`;
@@ -41,14 +39,6 @@ it.effect(
       probe.handlerErrors.set(orgId, 3);
       const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
       const { entries } = yield* diagnostics.health({ orgId });
-      assert.include(
-        entries.find((one) => one.kind === "shared_memory_writes"),
-        { used: 1, limit: 20, personName: "Pat" },
-      );
-      assert.include(
-        entries.find((one) => one.kind === "shared_memory_bytes"),
-        { used: 42, limit: 20_000 },
-      );
       const scheduled = entries.filter((one) => one.kind === "scheduled_runs");
       assert.lengthOf(scheduled, 2);
       const [owner, member] = scheduled;
@@ -82,9 +72,8 @@ it.effect(
       assert.isFalse(entries.some((one) => one.id === "elsewhere"));
       // While the host switches limits off, each allowance shows its count and no limit.
       const off = yield* diagnostics.health({ orgId }).pipe(withWorkLimitsForTest(false));
-      for (const kind of ["shared_memory_writes", "shared_memory_bytes", "scheduled_runs"])
-        for (const one of off.entries.filter((entry) => entry.kind === kind))
-          assert.include(one, { code: "allowance", limit: null });
+      for (const one of off.entries.filter((entry) => entry.kind === "scheduled_runs"))
+        assert.include(one, { code: "allowance", limit: null });
       assert.include(
         off.entries.find((one) => one.kind === "scheduled_runs" && one.id === "pat"),
         { used: 1 },

@@ -5,12 +5,17 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { KinFiles } from "../files/KinFiles.ts";
+import { storedWebFileFinder, storedWebMemoryReader } from "../lead/OutsideContent.ts";
+import * as Memory from "../memory/Memory.ts";
+import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { PipelineInput, PipelineResult, pipelineRead } from "./pipeline.ts";
 import { WebPageInput, WebPageResult, webPage } from "./read.ts";
@@ -62,18 +67,41 @@ const failure = (error: unknown) =>
       });
 
 // Kin's services check the persisted lead and wake-up, rather than T3 thread-control grants.
-const handlers = McpToolAccess.toLayer(KinSalesToolkit, {
-  pipeline_read: McpToolAccess.reads(
-    Effect.fn("KinSalesToolkit.pipeline")(function* (input) {
-      return yield* pipelineRead(yield* McpInvocationContext, input);
-    }, Effect.mapError(failure)),
-  ),
-  web_page: McpToolAccess.reads(
-    Effect.fn("KinSalesToolkit.webPage")(function* (input) {
-      return yield* webPage(yield* McpInvocationContext, input);
-    }, Effect.mapError(failure)),
-  ),
-});
+const handlers = McpToolAccess.toLayer(
+  KinSalesToolkit,
+  Effect.gen(function* () {
+    const memory = yield* Effect.serviceOption(Memory.Memory);
+    const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
+    const files = yield* Effect.serviceOption(KinFiles);
+    const fileFinder = Option.isSome(files)
+      ? { findWebAddress: files.value.findWebAddress }
+      : undefined;
+    const memoryReader =
+      Option.isSome(memoryChanges) && memoryChanges.value.currentItems !== undefined
+        ? { currentItems: memoryChanges.value.currentItems }
+        : undefined;
+    const withStoredSources = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+      let next = effect.pipe(
+        Effect.provideService(storedWebFileFinder, fileFinder),
+        Effect.provideService(storedWebMemoryReader, memoryReader),
+      );
+      if (Option.isSome(memory)) next = Effect.provideService(next, Memory.Memory, memory.value);
+      return next;
+    };
+    return {
+      pipeline_read: McpToolAccess.reads(
+        Effect.fn("KinSalesToolkit.pipeline")(function* (input) {
+          return yield* pipelineRead(yield* McpInvocationContext, input);
+        }, Effect.mapError(failure)),
+      ),
+      web_page: McpToolAccess.reads(
+        Effect.fn("KinSalesToolkit.webPage")(function* (input) {
+          return yield* webPage(yield* McpInvocationContext, input).pipe(withStoredSources);
+        }, Effect.mapError(failure)),
+      ),
+    };
+  }),
+);
 
 export const registration = registerLeadToolkit(KinSalesToolkit, handlers).pipe(
   Layer.provide(WebPages.layer),

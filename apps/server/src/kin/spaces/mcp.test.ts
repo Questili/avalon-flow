@@ -12,20 +12,33 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
-import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { recordAudience, turnAudience } from "../lead/Audience.ts";
+import { KinServer, type Services } from "../KinServer.ts";
+import {
+  chatAsker,
+  recordAudience,
+  turnAskerIsOwnerLevel,
+  turnAudience,
+  turnHeldAskers,
+} from "../lead/Audience.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { sharedToolAllowed } from "../lead/SharedTools.ts";
+import { SPACE_ASKER_REFUSAL, sharedToolAllowed, toolRefusal } from "../lead/SharedTools.ts";
+import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Deals from "../work/deals.ts";
@@ -34,6 +47,7 @@ import * as Clients from "../work/ownerClients.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as SpaceTools from "./mcp.ts";
+import * as KinSpaces from "./KinSpaces.ts";
 
 // Invented company, people, prospects and deals only.
 const orgId = KinOrgId.make("org");
@@ -172,7 +186,7 @@ const refused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 it.effect(
-  "the space tools act only for the one person in their own direct chat, never in a chat others read",
+  "the space tools work in a group chat for the one person who asked, changing only their own page",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -182,29 +196,771 @@ it.effect(
       assert.strictEqual(mine.rev, 0);
       assert.isTrue(yield* sharedToolAllowed(turn, "space_read", {}));
 
-      // Dev joins her chat and the turn is read by two: nothing of hers reaches it, and nothing
-      // of hers changes from it.
+      // Turn the chat into a group with Rhea, Zoya and Dev; Zoya asks to change her page.
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-        VALUES ('own-chat-dev', ${orgId}, 'own-chat', 'person', ${dev}, 'member', ${at})`;
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at}),
+          ('own-chat-dev', ${orgId}, 'own-chat', 'person', ${dev}, 'member', ${at})`;
       yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
+      yield* sql`UPDATE kin_messages SET author_person_id = ${zoya}, author_role = 'member'
+        WHERE message_id = 'ask'`;
+      yield* sql`UPDATE kin_events SET json = json_set(json, '$.provenance.personId', ${zoya})
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+
+      for (const tool of ["space_read", "space_shape", "space_catalogue"])
+        assert.isTrue(yield* sharedToolAllowed(turn, tool, { space }), tool);
+
+      const shaped = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "set", part: "pipeline", props: { layout: "table", groupBy: "owner" } }],
+        why: "Zoya asked in group chat",
+      });
+      assert.isTrue(shaped.ok);
+
+      // Only Zoya's page changed; Rhea's and Dev's stay at rev 0 (starter).
+      const zoyaView = yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], {
+        orgId,
+        space,
+      });
+      const rheaView = yield* KinSpaces.view([owner], { orgId, space });
+      const devView = yield* KinSpaces.view([{ _tag: "person", orgId, personId: dev }], {
+        orgId,
+        space,
+      });
+      assert.strictEqual(zoyaView.rev, 1);
+      assert.strictEqual(zoyaView.from, "mine");
+      assert.strictEqual(rheaView.rev, 0);
+      assert.strictEqual(rheaView.from, "starter");
+      assert.strictEqual(devView.rev, 0);
+      assert.strictEqual(devView.from, "starter");
+
+      // When two people asked in the same turn, the asker is ambiguous and the tool refuses.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('ask-2', ${orgId}, 'own-chat', 2, 'human', ${rhea}, 'own-chat-person', 'owner',
+          'text', 'Change mine too.', '[]', 'posted', ${at})`;
+      const secondEvent = {
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event-2",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: rhea, memberId: "own-chat-person" },
+        chatId: "own-chat",
+        messageId: "ask-2",
+      };
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('ask-event-2', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(secondEvent)}, 1, 1,
+          'claimed', 'wake')`;
       yield* recordAudience(turn, yield* turnAudience(turn));
       for (const tool of ["space_read", "space_shape", "space_catalogue"])
         assert.isFalse(yield* sharedToolAllowed(turn, tool, { space }), tool);
       assert.strictEqual(
-        yield* refused(SpaceTools.read(scope, { space, behind: "open-value" })),
-        "not_allowed",
-      );
-      assert.strictEqual(yield* refused(SpaceTools.catalogue(scope, {})), "not_allowed");
-      assert.strictEqual(
         yield* refused(
-          SpaceTools.shape(scope, { space, ops: [{ op: "name", name: "Not hers to rename" }] }),
+          SpaceTools.shape(scope, { space, ops: [{ op: "name", name: "Ambiguous" }] }),
         ),
         "not_allowed",
       );
-      const [{ shapes } = { shapes: -1 }] = yield* sql<{ shapes: number }>`SELECT COUNT(*) AS shapes
-        FROM kin_space_shapes`;
-      assert.strictEqual(shapes, 0);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "H1: in a group chat with a teammate without Money, space_read and space_shape hide confidential deals and other people's deal values just like records_query",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const party = (yield* Clients.parties([owner], { orgId })).parties[0]!.key;
+      // Add a non-confidential deal owned by Rhea (€3,000) alongside her confidential deal (€9,000) and Zoya's (€1,000).
+      yield* Deals.create([owner], {
+        orgId,
+        party,
+        title: "Invented open owner deal",
+        clientRequestId: "open-owner-deal",
+        value: { minor: 300_000, currency: "EUR" },
+        owner: { _tag: "person", personId: rhea },
+      });
+      // Group chat with Rhea (owner, asks) and Zoya (member, Clients on, Money off).
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+
+      const queried = JSON.stringify(yield* RecordReads.query(scope, { list: "deals" }));
+      assert.notInclude(queried, "Invented stealth merger");
+      assert.notInclude(queried, "9,000");
+      assert.notInclude(queried, "3,000");
+      assert.include(queried, "1,000");
+
+      const readOpenValue = yield* SpaceTools.read(scope, { space, behind: "open-value" });
+      const readText = JSON.stringify(readOpenValue);
+      assert.notInclude(readText, "Invented stealth merger");
+      assert.notInclude(readText, "9,000");
+      assert.notInclude(readText, "900000");
+      assert.notInclude(readText, "10,000");
+      assert.notInclude(readText, "13,000");
+      assert.notInclude(readText, "3,000");
+      assert.notInclude(readText, "300000");
+      assert.include(readText, "1,000");
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+
+      const shaped = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "name", name: "Rhea Prospects" }],
+      });
+      assert.isTrue(shaped.ok);
+      const shapedText = JSON.stringify(shaped);
+      assert.notInclude(shapedText, "Invented stealth merger");
+      assert.notInclude(shapedText, "9,000");
+      assert.notInclude(shapedText, "3,000");
+      assert.include(shapedText, "1,000");
+      assert.isFalse(yield* turnSensitive(orgId, "wake"));
+      // Rhea's own layout changed; Zoya's did not.
+      assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 1);
+      assert.strictEqual(
+        (yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], { orgId, space })).rev,
+        0,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "H2: a record change, reaction, or scheduled wake without a chat message or card tap cannot read or change anyone's page",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      // Replace the chat.message event with a record.changed event caused by Zoya waking Rhea's agent.
+      const recordChangeEvent = {
+        _tag: "record.changed",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: zoya },
+        chatId: "own-chat",
+        recordId: "rec-1",
+      };
+      yield* sql`UPDATE kin_events SET tag = 'record.changed', json = ${JSON.stringify(recordChangeEvent)}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+
+      for (const tool of ["space_read", "space_shape", "space_catalogue"])
+        assert.isFalse(yield* sharedToolAllowed(turn, tool, { space }), tool);
+
+      const err = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "name", name: "Changed unasked" }],
+      }).pipe(Effect.flip);
+      assert.isTrue(isChatError(err));
+      assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 0);
+      assert.strictEqual(
+        (yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], { orgId, space })).rev,
+        0,
+      );
+
+      // Even in Rhea's own owner-only turn, a reaction is not an asker.
+      const reactionEvent = {
+        _tag: "chat.reaction",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: rhea },
+        chatId: "own-chat",
+        messageId: "ask",
+      };
+      yield* sql`UPDATE kin_events SET tag = 'chat.reaction', json = ${JSON.stringify(reactionEvent)}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      const reactionErr = yield* SpaceTools.read(scope, { space }).pipe(Effect.flip);
+      assert.isTrue(isChatError(reactionErr));
+      if (isChatError(reactionErr)) {
+        assert.strictEqual(reactionErr.message, SPACE_ASKER_REFUSAL);
+        assert.notInclude(reactionErr.message.toLowerCase(), "owner");
+      }
+
+      // Item 5: in a shared group turn with a record change, toolRefusal returns SPACE_ASKER_REFUSAL (never owner-only advice).
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES ('group-chat', ${orgId}, 'team_group', 1, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('gm-rhea', ${orgId}, 'group-chat', 'person', ${rhea}, 'member', ${at}),
+          ('gm-zoya', ${orgId}, 'group-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* sql`UPDATE kin_events SET tag = 'record.changed', json = ${JSON.stringify({ ...recordChangeEvent, chatId: "group-chat" })}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      const groupRefusal = yield* toolRefusal(turn, "space_shape", { space });
+      assert.strictEqual(groupRefusal, SPACE_ASKER_REFUSAL);
+      assert.notInclude(groupRefusal!.toLowerCase(), "owner");
+
+      // A scheduled run with no single person behind it gets SPACE_ASKER_REFUSAL (both via toolRefusal in a shared room and via SpaceTools).
+      const systemSchedule = {
+        _tag: "deferral.due",
+        orgId,
+        agentId: lead,
+        eventId: "ask-event",
+        receivedAt: at,
+        dedupeKey: null,
+        chatId: "group-chat",
+        subject: { type: "scheduled_task", itemId: "sys-1" },
+      };
+      yield* sql`UPDATE kin_events SET tag = 'deferral.due', json = ${JSON.stringify(systemSchedule)}
+        WHERE event_id = 'ask-event'`;
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.strictEqual(yield* toolRefusal(turn, "space_shape", { space }), SPACE_ASKER_REFUSAL);
+    }).pipe(Effect.provide(layer)),
+);
+
+/** A wake-up's own typed message, as `chatAsker` reads one. */
+let typedSeq = 1;
+const typedIn = (wake: string, id: string, by: KinPersonId, tag = "chat.message") =>
+  Effect.gen(function* () {
+    typedSeq += 1;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+        author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES (${id}, ${orgId}, 'own-chat', ${typedSeq}, 'human', ${by}, 'own-chat-person', 'member', 'text',
+        'Every Monday, sum up my prospects page.', '[]', 'posted', ${at})`;
+    const event = {
+      _tag: tag,
+      orgId,
+      agentId: lead,
+      eventId: `${id}-event`,
+      receivedAt: at,
+      dedupeKey: null,
+      provenance: { _tag: "human", personId: by, memberId: "own-chat-person" },
+      chatId: "own-chat",
+      messageId: id,
+    };
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES (${`${id}-event`}, ${orgId}, ${lead}, ${tag}, 'P0', ${JSON.stringify(event)}, 0, 0,
+        'done', ${wake})`;
+  });
+
+/** This turn's only event, now a due reminder or routine. */
+const dueNow = (
+  subject: { readonly type: string; readonly itemId: string },
+  origin?: KinPersonId,
+) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const event = {
+      _tag: "deferral.due",
+      orgId,
+      agentId: lead,
+      eventId: "ask-event",
+      receivedAt: at,
+      dedupeKey: null,
+      provenance: { _tag: "system" },
+      chatId: "own-chat",
+      subject,
+      lateByMs: 0,
+      origin: {
+        agentId: lead,
+        chatId: "own-chat",
+        ...(origin === undefined ? {} : { personId: origin }),
+      },
+    };
+    yield* sql`UPDATE kin_events SET tag = 'deferral.due', json = ${JSON.stringify(event)}
+      WHERE event_id = 'ask-event'`;
+  });
+
+/** A reminder kept in memory, as its firing leaves it in SQL, set up by `setter`. */
+const rememberReminder = (itemId: string, setter: KinPersonId, state = "reminded") =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due, snapshot_json,
+        updated_at)
+      VALUES (${orgId}, ${itemId}, ${state}, 0, 'remind',
+        ${JSON.stringify({ source: { sourceEvent: "set-event" } })}, 0)`;
+    yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+      VALUES (${orgId}, 'set-wake', ${`personal-deferral:${itemId}:set-event`}, ${setter})`;
+  });
+
+it.effect(
+  "a due reminder or routine opens only its one live setter's page: never a reaction, a second asker, a removed person or a gone item",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
+      yield* typedIn("set-wake", "set", zoya);
+      const asker = chatAsker(turn);
+
+      // Kept in memory, made from Zoya's own typed message: hers, and her page alone changes.
+      yield* rememberReminder("rem-1", zoya);
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.strictEqual(yield* asker, zoya);
+      assert.isUndefined(yield* toolRefusal(turn, "space_shape", { space }));
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space, ops: [{ op: "name", name: "Zoya Mondays" }] })).ok,
+      );
+      const zoyaView = yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], {
+        orgId,
+        space,
+      });
+      assert.strictEqual(zoyaView.body.name, "Zoya Mondays");
+      assert.strictEqual((yield* KinSpaces.view([owner], { orgId, space })).rev, 0);
+
+      // Its origin naming someone else, a disarmed, undone, deleted or missing item: nobody.
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, dev);
+      assert.isNull(yield* asker);
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
+      for (const state of ["disarmed", "undone"]) {
+        yield* sql`UPDATE kin_deferral_runs SET state = ${state} WHERE item_id = 'rem-1'`;
+        assert.isNull(yield* asker, state);
+      }
+      yield* sql`UPDATE kin_deferral_runs SET state = 'reminded' WHERE item_id = 'rem-1'`;
+      assert.strictEqual(yield* asker, zoya);
+      yield* sql`INSERT INTO kin_scheduled_control (org_id, id, deleted_at)
+        VALUES (${orgId}, 'deferral:rem-1:due', 1)`;
+      assert.isNull(yield* asker);
+      yield* sql`DELETE FROM kin_scheduled_control WHERE id = 'deferral:rem-1:due'`;
+      // Its setup bound to someone else: nobody.
+      yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${dev}
+        WHERE call_key = 'personal-deferral:rem-1:set-event'`;
+      assert.isNull(yield* asker);
+      yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${zoya}
+        WHERE call_key = 'personal-deferral:rem-1:set-event'`;
+      yield* sql`DELETE FROM kin_deferral_runs WHERE item_id = 'rem-1'`;
+      assert.isNull(yield* asker);
+      yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due, snapshot_json,
+          updated_at)
+        VALUES (${orgId}, 'rem-1', 'reminded', 0, 'remind',
+          ${JSON.stringify({ source: { sourceEvent: "set-event" } })}, 0)`;
+      // A scheduled task kept in memory follows the same rule, through its own setup.
+      yield* sql`INSERT INTO kin_scheduled_tasks (org_id, item_id, chat_id, state, paused,
+          recorded_at, updated_at)
+        VALUES (${orgId}, 'task-1', 'own-chat', 'active', 0, ${at}, 0)`;
+      yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, 'set-wake', 'personal-schedule:task-1:set-event', ${zoya})`;
+      yield* dueNow({ type: "scheduled_task", itemId: "task-1" }, zoya);
+      assert.strictEqual(yield* asker, zoya);
+      yield* sql`UPDATE kin_scheduled_tasks SET state = 'deleted' WHERE item_id = 'task-1'`;
+      assert.isNull(yield* asker);
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
+
+      // Two people typed in the wake-up that set it: nobody.
+      yield* typedIn("set-wake", "set-dev", dev);
+      assert.isNull(yield* asker);
+      yield* sql`DELETE FROM kin_events WHERE event_id = 'set-dev-event'`;
+      assert.strictEqual(yield* asker, zoya);
+
+      // Set from a reaction, not a typed message: nobody.
+      yield* sql`UPDATE kin_events SET tag = 'chat.reaction' WHERE event_id = 'set-event'`;
+      assert.isNull(yield* asker);
+      yield* sql`UPDATE kin_events SET tag = 'chat.message' WHERE event_id = 'set-event'`;
+
+      // A removed setter's own due reminder names nobody; beside a live person's message, that person.
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${zoya}`;
+      assert.isNull(yield* asker);
+      yield* typedIn("wake", "rhea-now", rhea);
+      assert.strictEqual(yield* asker, rhea);
+      yield* sql`DELETE FROM kin_events WHERE event_id = 'rhea-now-event'`;
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${zoya}`;
+
+      // A native schedule decides for its own runs: its live setter, nobody once deleted.
+      const schedule = (id: string, saidBy: KinPersonId, audience = "shared") =>
+        sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id, source_event,
+            said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
+          VALUES (${`task-${id}`}, ${orgId}, ${id}, ${lead}, 'own-chat', 'set-event', ${saidBy},
+            ${audience}, 'sha', 'inbox', 0, 0)`;
+      yield* schedule("weekly", zoya);
+      yield* dueNow({ type: "scheduled_task", itemId: "weekly" }, zoya);
+      assert.strictEqual(yield* asker, zoya);
+      yield* dueNow({ type: "scheduled_task", itemId: "weekly" }, dev);
+      assert.isNull(yield* asker);
+      yield* dueNow({ type: "scheduled_task", itemId: "weekly" }, zoya);
+      yield* sql`UPDATE kin_schedules SET deleted_at = 1 WHERE schedule_id = 'weekly'`;
+      assert.isNull(yield* asker);
+      // Hard-deleted, with no item behind it in memory either: nobody.
+      yield* sql`DELETE FROM kin_schedules WHERE schedule_id = 'weekly'`;
+      assert.isNull(yield* asker);
+      // No person named in its origin and a member's: nobody.
+      yield* schedule("members", zoya);
+      yield* dueNow({ type: "scheduled_task", itemId: "members" });
+      assert.isNull(yield* asker);
+
+      // The owner's own routine carries no person in its origin, and opens her own page in a
+      // wake-up of its own (this one became shared for good once Zoya's run read it).
+      yield* schedule("owners", rhea, "owner_only");
+      yield* sql`UPDATE kin_wakeups SET audience = 'owner_only', shared_since = NULL
+        WHERE wakeup_id = 'wake'`;
+      yield* dueNow({ type: "scheduled_task", itemId: "owners" });
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.strictEqual(yield* asker, rhea);
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space, ops: [{ op: "name", name: "Rhea Mondays" }] })).ok,
+      );
+      assert.strictEqual(
+        (yield* KinSpaces.view([owner], { orgId, space })).body.name,
+        "Rhea Mondays",
+      );
+      assert.strictEqual(
+        (yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], { orgId, space })).body
+          .name,
+        "Zoya Mondays",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+const GatedRead = Toolkit.make(
+  Tool.make("space_read", {
+    parameters: SpaceTools.SpaceReadInput,
+    success: Schema.Struct({ ran: Schema.String }),
+    failure: KinChatError,
+    failureMode: "return",
+  }).annotateMerge(SpaceTools.spaceReadTool.annotations),
+);
+const gatedReadHandlers = McpToolAccess.toLayer(GatedRead, {
+  space_read: McpToolAccess.reads(() => Effect.succeed({ ran: "read" })),
+});
+const mcpClient = McpSchema.McpServerClient.of({
+  clientId: 1,
+  clientCapabilities: {},
+  clientInfo: { name: "test", version: "1" },
+  protocolVersion: "2025-06-18",
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+it.effect(
+  "a due follow-up names its setter as a due reminder does, so a card held for an owner says who asked; one started again by someone else names nobody",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
+      yield* typedIn("set-wake", "set", zoya);
+      yield* rememberReminder("fol-1", zoya, "started");
+      yield* sql`UPDATE kin_deferral_runs SET on_due = 'start' WHERE item_id = 'fol-1'`;
+      yield* dueNow({ type: "deferral", itemId: "fol-1" }, zoya);
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.strictEqual(yield* chatAsker(turn), zoya);
+      assert.deepStrictEqual(yield* turnHeldAskers(turn), [zoya]);
+      // A teammate's follow-up is never the owner level's own ask.
+      assert.isFalse(yield* turnAskerIsOwnerLevel(turn));
+      // Started again by Dev: it runs as Dev's, not Zoya's, so it names no setter.
+      yield* dueNow({ type: "deferral", itemId: "fol-1" }, dev);
+      assert.isNull(yield* chatAsker(turn));
+      assert.include(yield* turnHeldAskers(turn), zoya);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a due follow-up counts as the owner level's own ask only while its setter is owner level now and still in its chat",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
+      /** An owner-level person's follow-up as arming leaves it: where it was set, in `setFrom`. */
+      const ownersFollowUp = (itemId: string, setter: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids, audience)
+            VALUES (${`set-wake-${itemId}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0,
+              'completed', '[]', 'owner_only')`;
+          yield* typedIn(`set-wake-${itemId}`, `set-${itemId}`, setter);
+          yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+              snapshot_json, updated_at)
+            VALUES (${orgId}, ${itemId}, 'started', 0, 'start',
+              ${JSON.stringify({ setFrom: `set-${itemId}-event` })}, 0)`;
+          yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
+            VALUES (${orgId}, ${`deferral:${itemId}:due`}, ${itemId}, ${setter}, 'own-chat', 'Invented', 'Invented')`;
+        });
+      const asks = (itemId: string, origin?: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* dueNow({ type: "deferral", itemId }, origin);
+          yield* recordAudience(turn, yield* turnAudience(turn));
+          return { asker: yield* chatAsker(turn), ownerLevel: yield* turnAskerIsOwnerLevel(turn) };
+        });
+
+      // The owner's own, still in the chat: named, and the owner level's ask.
+      yield* ownersFollowUp("fol-r", rhea);
+      assert.deepStrictEqual(yield* asks("fol-r"), { asker: rhea, ownerLevel: true });
+      // A teammate started the owner's follow-up again: it runs as Dev's, and names nobody.
+      assert.deepStrictEqual(yield* asks("fol-r", dev), { asker: null, ownerLevel: false });
+      // A co-owner's, then that co-owner demoted: no longer anyone's owner-level ask.
+      yield* ownersFollowUp("fol-m", meera);
+      assert.strictEqual((yield* asks("fol-m")).asker, meera);
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      assert.isNull((yield* asks("fol-m")).asker);
+      // The owner left that chat: owner level still, but no longer asking there.
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-person'`;
+      assert.isNull((yield* asks("fol-r")).asker);
+    }).pipe(Effect.provide(layer)),
+);
+
+/**
+ * This turn's only event, due in the lead's own chat, built as the handlers build it there
+ * (`reminder.ts`, `task.ts`, `nativeTask.ts`, `deferrals.ts`): no origin and no `chatId`.
+ */
+const dueInOwnChat = (subject: { readonly type: string; readonly itemId: string }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const event = {
+      _tag: "deferral.due",
+      orgId,
+      agentId: lead,
+      eventId: "ask-event",
+      receivedAt: at,
+      dedupeKey: `due:${subject.itemId}`,
+      provenance: { _tag: "system" },
+      subject,
+      lateByMs: 0,
+    };
+    yield* sql`UPDATE kin_events SET tag = 'deferral.due', json = ${JSON.stringify(event)}
+      WHERE event_id = 'ask-event'`;
+  });
+
+it.effect(
+  "the owner's own due reminder, routine and follow-up in their chat with the agent name the owner, as on main",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'owner_only')`;
+      yield* typedIn("set-wake", "set", rhea);
+      // A reminder and a follow-up as arming leaves them, and a routine with its setup.
+      for (const [itemId, onDue] of [
+        ["rem-o", "remind"],
+        ["fol-o", "start"],
+      ] as const)
+        yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+            snapshot_json, updated_at)
+          VALUES (${orgId}, ${itemId}, 'reminded', 0, ${onDue},
+            ${JSON.stringify({ setFrom: "set-event" })}, 0)`;
+      yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
+        VALUES (${orgId}, 'deferral:rem-o:due', 'rem-o', ${rhea}, 'own-chat', 'Invented', 'Invented'),
+          (${orgId}, 'deferral:fol-o:due', 'fol-o', ${rhea}, 'own-chat', 'Invented', 'Invented'),
+          (${orgId}, 'schedule:task-o', 'task-o', ${rhea}, 'own-chat', 'Invented', 'Invented')`;
+      yield* sql`INSERT INTO kin_scheduled_tasks (org_id, item_id, chat_id, state, paused,
+          recorded_at, updated_at)
+        VALUES (${orgId}, 'task-o', 'own-chat', 'active', 0, ${at}, 0)`;
+      yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, 'set-wake', 'personal-schedule:task-o:set-event', ${rhea})`;
+      for (const subject of [
+        { type: "reminder", itemId: "rem-o" },
+        { type: "scheduled_task", itemId: "task-o" },
+        { type: "deferral", itemId: "fol-o" },
+      ]) {
+        yield* dueInOwnChat(subject);
+        yield* recordAudience(turn, yield* turnAudience(turn));
+        assert.strictEqual(yield* chatAsker(turn), rhea, subject.type);
+        assert.isUndefined(yield* toolRefusal(turn, "space_shape", { space }), subject.type);
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an owner-level setter named in its origin counts as the owner level's ask only while still in its chat",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
+      const followUp = (itemId: string, setter: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids, audience)
+            VALUES (${`set-wake-${itemId}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0,
+              'completed', '[]', 'owner_only')`;
+          yield* typedIn(`set-wake-${itemId}`, `set-${itemId}`, setter);
+          yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+              snapshot_json, updated_at)
+            VALUES (${orgId}, ${itemId}, 'started', 0, 'start',
+              ${JSON.stringify({ setFrom: `set-${itemId}-event` })}, 0)`;
+          yield* sql`INSERT INTO kin_scheduled_memory (org_id, id, item_id, owner_person_id, chat_id, title, words)
+            VALUES (${orgId}, ${`deferral:${itemId}:due`}, ${itemId}, ${setter}, 'own-chat', 'Invented', 'Invented')`;
+        });
+      const asks = (itemId: string, origin: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* dueNow({ type: "deferral", itemId }, origin);
+          yield* recordAudience(turn, yield* turnAudience(turn));
+          return { asker: yield* chatAsker(turn), ownerLevel: yield* turnAskerIsOwnerLevel(turn) };
+        });
+      // A co-owner who doesn't own the agent: their run's origin names them.
+      // Zoya reads the chat too, so the turn isn't the owner's alone.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* followUp("fol-m", meera);
+      assert.deepStrictEqual(yield* asks("fol-m", meera), { asker: meera, ownerLevel: true });
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-meera'`;
+      assert.deepStrictEqual(yield* asks("fol-m", meera), { asker: null, ownerLevel: false });
+      // The owner, who started their own follow-up again: its origin names them too.
+      yield* followUp("fol-r", rhea);
+      assert.strictEqual((yield* asks("fol-r", rhea)).asker, rhea);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-person'`;
+      assert.isNull((yield* asks("fol-r", rhea)).asker);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a setter who has left the chat is not its asker any more, a teammate or a demoted co-owner alike",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at}),
+          ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
+      const setBy = (itemId: string, setter: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids, audience)
+            VALUES (${`set-wake-${itemId}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0,
+              'completed', '[]', 'shared')`;
+          yield* typedIn(`set-wake-${itemId}`, `set-${itemId}`, setter);
+          yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+              snapshot_json, updated_at)
+            VALUES (${orgId}, ${itemId}, 'reminded', 0, 'remind',
+              ${JSON.stringify({ source: { sourceEvent: `set-${itemId}-event` } })}, 0)`;
+          yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+            VALUES (${orgId}, ${`set-wake-${itemId}`}, ${`personal-deferral:${itemId}:set-${itemId}-event`}, ${setter})`;
+        });
+      const asker = (itemId: string, origin: KinPersonId) =>
+        dueNow({ type: "reminder", itemId }, origin).pipe(Effect.andThen(chatAsker(turn)));
+      // Zoya's reminder: hers while she is in the chat, nobody's once she has left it.
+      yield* setBy("rem-z", zoya);
+      assert.strictEqual(yield* asker("rem-z", zoya), zoya);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-zoya'`;
+      assert.isNull(yield* asker("rem-z", zoya));
+      // Meera's, named in its origin, Meera then made a member and gone from the chat: nobody's.
+      yield* setBy("rem-m", meera);
+      assert.strictEqual(yield* asker("rem-m", meera), meera);
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-meera'`;
+      assert.isNull(yield* asker("rem-m", meera));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a teammate's own reminder kept in memory passes the live tool gate, which has no Memory service",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const server = yield* McpServer.McpServer;
+      // What KinServer hands the gate in production: no Memory among them.
+      const services = Context.make(KinIdentity, yield* KinIdentity).pipe(
+        Context.add(SqlClient.SqlClient, sql),
+      ) as unknown as Context.Context<Services>;
+      const read = server.callTool({ name: "space_read", arguments: { space } }).pipe(
+        Effect.provideService(McpSchema.McpServerClient, mcpClient),
+        Effect.provideService(McpInvocationContext, scope),
+        Effect.provideService(KinServer, {
+          services: Option.some(services),
+          subscribeForViewer: Option.none(),
+          taskCardUpdater: Layer.empty,
+        }),
+        Effect.map((result) => JSON.stringify(result)),
+        Effect.catch((refusal) => Effect.succeed(`refused: ${refusal.message}`)),
+      );
+      yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      yield* sql`UPDATE kin_wakeups SET thread_id = 'lead-thread' WHERE wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
+      yield* typedIn("set-wake", "set", zoya);
+      yield* rememberReminder("rem-1", zoya);
+      yield* dueNow({ type: "reminder", itemId: "rem-1" }, zoya);
+      yield* recordAudience(turn, yield* turnAudience(turn));
+      assert.include(yield* read, '"ran":"read"');
+      // Once the reminder is undone, nobody asked: the plain refusal.
+      yield* sql`UPDATE kin_deferral_runs SET state = 'undone' WHERE item_id = 'rem-1'`;
+      const refused = yield* read;
+      assert.notInclude(refused, '"ran":"read"');
+      assert.include(refused, SPACE_ASKER_REFUSAL);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          KinToolGate.layer,
+          McpHttpServer.toolkitRegistration(GatedRead, gatedReadHandlers, { kin: true }),
+        ).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(layer),
+        ),
+      ),
+    ),
+);
+
+it.effect("stores a 500-character agent change note whole without slicing at 200", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const longWhy = "Invented agent rationale: " + "a".repeat(480);
+    assert.isAbove(longWhy.length, 500);
+    const out = yield* SpaceTools.shape(scope, {
+      space,
+      ops: [{ op: "name", name: "Prospects Wide" }],
+      why: longWhy,
+    });
+    assert.isTrue(out.ok);
+    const readBack = yield* SpaceTools.read(scope, { space });
+    assert.strictEqual(readBack.history[0]?.why, longWhy);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("space_read pages back through every layout change, with no change left out", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    for (let n = 1; n <= 12; n += 1) {
+      const out = yield* SpaceTools.shape(scope, {
+        space,
+        ops: [{ op: "name", name: `Invented Prospects ${n}` }],
+        why: `change ${n}`,
+      });
+      assert.isTrue(out.ok);
+    }
+    const first = yield* SpaceTools.read(scope, { space });
+    assert.strictEqual(first.history.length, 5);
+    const whys = first.history.map((note) => note.why);
+    let before = first.historyBefore;
+    while (before !== undefined) {
+      const older = yield* SpaceTools.read(scope, { space, historyBefore: before });
+      whys.push(...older.history.map((note) => note.why));
+      before = older.historyBefore;
+    }
+    assert.deepStrictEqual(
+      whys,
+      Array.from({ length: 12 }, (_, n) => `change ${12 - n}`),
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a removed person's own turn reads and changes nothing of the space", () =>

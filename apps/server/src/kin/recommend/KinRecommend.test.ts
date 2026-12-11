@@ -527,6 +527,12 @@ it.effect(
         // Never in Rhea's quiet hours.
         yield* TestClock.adjust("13 hours");
         assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "quiet_hours" });
+        // Paused org holds recommendations without posting or claiming a trigger fire.
+        yield* TestClock.adjust("11 hours");
+        yield* ctx.sql`INSERT INTO kin_org_state (org_id, paused, paused_at, paused_by)
+          VALUES (${ctx.orgId}, 1, ${yield* Clock.currentTimeMillis}, ${ctx.owner.personId})
+          ON CONFLICT (org_id) DO UPDATE SET paused = 1`;
+        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "paused" });
       }),
     ),
 );

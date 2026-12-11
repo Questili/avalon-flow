@@ -8,6 +8,7 @@ import {
   codingAgentSource,
   codingAgentTextShown,
   markLabelledRecordsShown,
+  standingTitle,
 } from "../lead/OutsideContent.ts";
 import { dayIn, dayWords, timeIn } from "./money.ts";
 import { requireOwnerZone } from "./recordRows.ts";
@@ -302,13 +303,25 @@ export const buildWorkSection = Effect.fn("KinWorkPrompt.build")(function* (inpu
       if (key !== undefined) factKeys.push(key);
     }
   }
-  yield* markLabelledRecordsShown(
+  const afterOutside = yield* markLabelledRecordsShown(
     { orgId, agentId },
     {
       recordIds: [...shown.map(({ row }) => row.recordId), ...helping.map((task) => task.recordId)],
       keys: factKeys,
     },
   );
+  // A linked record is named `title (key)`; its title is masked the same way when outside-written.
+  const named = (name: string) =>
+    standingTitle(name, afterOutside.has(name.match(/\(([^)]+)\)$/)?.[1] ?? ""));
+  const namedFacts = (facts: TaskFacts | undefined) =>
+    facts === undefined
+      ? undefined
+      : {
+          ...facts,
+          ...(facts.client === undefined ? {} : { client: named(facts.client) }),
+          ...(facts.project === undefined ? {} : { project: named(facts.project) }),
+          ...(facts.contacts === undefined ? {} : { contacts: facts.contacts.map(named) }),
+        };
   const dueOf = (dueAt: number | null, allDay: boolean) =>
     dueAt === null ? null : allDay ? dayIn(dueAt, zone) : timeIn(dueAt, zone);
   return {
@@ -320,12 +333,12 @@ export const buildWorkSection = Effect.fn("KinWorkPrompt.build")(function* (inpu
     dueThisWeek: counts?.dueThisWeek ?? 0,
     changed: shown.map(({ row, lines }) => ({
       key: row.key,
-      title: row.title,
+      title: standingTitle(row.title, afterOutside.has(row.recordId)),
       state: row.state,
       due: dueOf(row.dueAt, row.dueAllDay === 1),
       ...(row.dueAt === null ? {} : { dueDay: dayWords(row.dueAt, zone) }),
-      changes: lines.slice(-4),
-      ...about.get(row.recordId),
+      changes: lines.slice(-4).map((line) => standingTitle(line, afterOutside.has(row.recordId))),
+      ...namedFacts(about.get(row.recordId)),
     })),
     moreChanged: Math.max(0, all.length - CHANGED_CAP),
     ...(helping.length === 0
@@ -333,7 +346,7 @@ export const buildWorkSection = Effect.fn("KinWorkPrompt.build")(function* (inpu
       : {
           helpingOn: helping.map((task) => ({
             key: task.key,
-            title: task.title,
+            title: standingTitle(task.title, afterOutside.has(task.recordId)),
             state: task.state,
             holder: task.holder ?? "someone",
             due: dueOf(task.dueAt, task.dueAllDay === 1),

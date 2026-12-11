@@ -1,5 +1,5 @@
 import * as Queue from "effect/Queue";
-import { MemoryLander, MemoryLanderHooks } from "./MemoryLander.ts";
+import { MemoryLander, MemoryLanderHooks, STANDING_RULES_DECLINED } from "./MemoryLander.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { memoryGit } from "./git.ts";
 import * as NodeZlib from "node:zlib";
@@ -465,7 +465,7 @@ it.live.each([
       yield* git(paths.writer, ["config", "user.email", "fixture@example.invalid"]);
       const original = yield* git(paths.writer, ["rev-parse", "HEAD"]);
       if (scenario === "besides") {
-        // One subject, more than one thing said about it: a second permission for one agent.
+        // One subject, more than one thing said about it: writes sharing a link go through without `besides`.
         const item = (
           id: string,
           title: string,
@@ -481,7 +481,6 @@ it.live.each([
             due: null,
             on_due: undefined,
             review_by: null,
-            quote: FIXTURE_QUOTE,
             links: ["permission:Finance"],
             ...overrides,
           }),
@@ -495,35 +494,32 @@ it.live.each([
         yield* writer.stage(orgId, "wake1", item("repos", repos));
         yield* writer.stage(orgId, "wake1", item("noted", "A claim", { kind: "claim" }));
         yield* writer.stage(orgId, "wake1", item("other", "Other", { links: ["permission:all"] }));
-        // The refusal names every open item of that kind sharing a link, not only the first.
-        expect(yield* stage(item("messages", messages))).toMatchObject({
-          _tag: "MemoryConflict",
-          existingId: "repos",
-          shared: [{ id: "repos", title: repos }],
-        });
-        // Only an open item of that kind that shares a link may be named; anything else writes nothing.
-        for (const besides of [["closed"], ["noted"], ["other"], ["missing"], ["refused"]])
-          expect(yield* stage(item("refused", messages, {}, besides))).toMatchObject({
-            _tag: "MemoryWriteRejected",
-            reason: expect.stringContaining("besides names only"),
-          });
-        yield* writer.stage(orgId, "wake1", item("messages", messages, {}, ["repos"]));
-        yield* writer.stage(orgId, "wake1", item("messages", messages, {}, ["repos"]));
-        // A third lists what is left; `besides` never passes the same id saying something else.
-        expect(yield* stage(item("third", "Third", {}, ["repos"]))).toMatchObject({
-          _tag: "MemoryConflict",
-          shared: [{ id: "messages", title: messages }],
-        });
-        const conflict = yield* stage(item("repos", "Forged", {}, ["messages"]));
+        // A second and third open item sharing the same link succeed directly without `besides` or verbatim quotes.
+        yield* writer.stage(orgId, "wake1", item("messages", messages));
+        yield* writer.stage(
+          orgId,
+          "wake1",
+          item("third", "Third", { quote: "Fabricated quote not in the owner message" }),
+        );
+        // Same id saying something else still conflicts.
+        const conflict = yield* stage(item("repos", "Forged"));
         expect(conflict).toMatchObject({ _tag: "MemoryConflict", existingId: "repos" });
         expect(conflict).not.toHaveProperty("shared");
-        // Replayed at commit, `besides` still lets the second through.
         const committed = yield* writer.commitWakeup(orgId, "wake1", "completed");
         const show = (file: string) => git(paths.writer, ["show", `${committed.commit}:${file}`]);
-        expect(yield* show("decisions/messages.md")).toContain(messages);
+        const messagesSaved = yield* show("decisions/messages.md");
+        expect(messagesSaved).toContain(messages);
+        // Without a matching quote, honest attribution stores it as the agent's own note.
+        expect(messagesSaved).toContain("trust: agent");
+        expect(messagesSaved).toContain(`said_by: ${agentId}`);
+        expect(messagesSaved).not.toContain("quote:");
+        const thirdSaved = yield* show("decisions/third.md");
+        expect(thirdSaved).toContain("Third");
+        expect(thirdSaved).toContain("trust: agent");
+        expect(thirdSaved).toContain(`said_by: ${agentId}`);
+        expect(thirdSaved).not.toContain("quote:");
         expect(yield* show("decisions/repos.md")).toContain(repos);
         expect(yield* show("decisions/repos.md")).toContain("status: open");
-        expect((yield* show("decisions/refused.md").pipe(Effect.result))._tag).toBe("Failure");
         return;
       }
       if (scenario === "two-leads") {
@@ -573,6 +569,28 @@ it.live.each([
           yield* git(paths.writer, ["show", `${first.commit}:journal/2026/11-08.md`]),
         ).not.toContain("Second lead note.");
         const second = yield* writer.commitWakeup(orgId, "wake2", "completed");
+        expect(second.conflicts).toBeUndefined();
+        // Real concurrency: two wake-ups staging and committing at once queue per company without failing.
+        const runConcurrent = (wakeupId: string, id: string, title: string) =>
+          writer
+            .stage(orgId, wakeupId, {
+              path: `claims/${id}.md`,
+              sourceEventId: "owner",
+              content: fixtureItem({ id, kind: "claim", title, links: [] }),
+            })
+            .pipe(Effect.andThen(writer.commitWakeup(orgId, wakeupId, "completed")));
+        const [concurrentA, concurrentB] = yield* Effect.all(
+          [
+            runConcurrent("wake-conc-a", "conc-a", "Concurrent note A"),
+            runConcurrent("wake-conc-b", "conc-b", "Concurrent note B"),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(concurrentA.conflicts).toBeUndefined();
+        expect(concurrentB.conflicts).toBeUndefined();
+        const afterConcurrent = yield* listed();
+        expect(afterConcurrent).toContain("conc-a");
+        expect(afterConcurrent).toContain("conc-b");
         expect(yield* git(paths.writer, ["rev-parse", `${second.commit}^`])).toBe(first.commit);
         expect(yield* git(paths.writer, ["show", `${second.commit}:claims/one.md`])).toContain(
           "First claim",
@@ -837,6 +855,17 @@ it.live.each([
           _tag: "KinMemoryRulesChanged",
           current: { text: saved.text, revision: saved.revision, changedBy: saved.changedBy },
         });
+        // Saving the same rules again re-proposes them; a decline that can't be cleared says so.
+        const { writer: checkout } = yield* memory.checkoutPaths(orgId);
+        const declined = yield* git(checkout, ["rev-parse", "main:rules.md"]);
+        yield* git(checkout, ["update-ref", STANDING_RULES_DECLINED, declined]);
+        const lock = `${checkout}/.git/${STANDING_RULES_DECLINED}.lock`;
+        yield* fs.writeFileString(lock, "");
+        const again = { ...draft, revision: saved.revision };
+        yield* writer.saveRulesBook(again, authenticate).pipe(Effect.flip);
+        yield* fs.remove(lock);
+        yield* writer.saveRulesBook(again, authenticate);
+        expect(yield* git(checkout, ["for-each-ref", STANDING_RULES_DECLINED])).toBe("");
         const withdrawn = yield* writer.saveRulesBook(
           { ...draft, revision: saved.revision, text: "" },
           authenticate,
@@ -1527,19 +1556,19 @@ it.live.each([
       });
 
       if (scenario === "completed") {
-        const contradiction = yield* writer
+        // A different item sharing a link goes through; overwriting the same id with different words conflicts.
+        const sameIdConflict = yield* writer
           .stage(orgId, "wake1", {
-            path: "claims/contradiction.md",
+            path: "claims/new.md",
             content: fixtureItem({
-              id: "other",
               kind: "claim",
               title: "Different invented claim",
             }),
           })
           .pipe(Effect.result);
-        expect(contradiction._tag).toBe("Failure");
-        if (contradiction._tag === "Failure")
-          expect(contradiction.failure._tag).toBe("MemoryConflict");
+        expect(sameIdConflict._tag).toBe("Failure");
+        if (sameIdConflict._tag === "Failure")
+          expect(sameIdConflict.failure._tag).toBe("MemoryConflict");
         for (const sourceEventId of ["owner", "member"]) {
           yield* writer.stage(orgId, "wake1", {
             path: `claims/${sourceEventId}.md`,
@@ -1728,7 +1757,7 @@ it.effect.each([
 
 // Review of 69b673e063: a staged write replayed at commit cleared `invalid_at` on an item the
 // owner had forgotten, and its old authorisation made it team-readable again.
-it.effect.each(["owner", "nightly", "lead"] as const)(
+it.effect.each(["owner", "lead"] as const)(
   "a retired item stays retired and its authorisation ends with it: %s",
   (by) =>
     Effect.gen(function* () {

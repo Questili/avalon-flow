@@ -38,9 +38,8 @@ describe("kin setup.sh agent fence", () => {
     expect(stdout).toContain(
       "+ install -d -m 0700 -o kinagentdry -g kinagentdry /var/lib/kin-agent/work",
     );
-    expect(stdout).toContain(
-      "+ install -d -m 0700 -o kinagentdry -g kinagentdry /var/lib/kin-agent/homes",
-    );
+    // A run's home lives in its unit's private /tmp, so setup makes no homes/ folder.
+    expect(stdout).not.toContain("/var/lib/kin-agent/homes");
     expect(stdout).toContain(
       "+ install -d -m 2750 -o kintestdry -g kinagentdry /var/lib/kin-agent/in",
     );
@@ -56,6 +55,12 @@ describe("kin setup.sh agent fence", () => {
     expect(stdout).not.toContain("firewall.nft");
     expect(stdout).toContain("+ systemctl daemon-reload");
     expect(stdout).toContain("+ systemctl enable --now kin-agent.socket");
+    // The version file goes in last, once the units it names are installed and loaded.
+    const versionInstall = stdout.search(/^\+ install -m 0644 .* \/etc\/kin-agent\/version$/m);
+    expect(versionInstall).toBeGreaterThan(stdout.indexOf("+ systemctl daemon-reload"));
+    expect(versionInstall).toBeGreaterThan(
+      stdout.indexOf("+ systemctl enable --now kin-agent.socket"),
+    );
     expect(stdout).toContain("agent user kinagentdry exists, no login, no extra groups");
     expect(stdout).toContain("agent folders owned correctly (/var/lib/kin-agent)");
     expect(stdout).toContain(
@@ -94,7 +99,7 @@ describe("kin setup.sh agent fence", () => {
     expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "kin-agent-firewall.service"))).toBe(false);
 
     const version = NodeFS.readFileSync(NodePath.join(HOST_DIR, "fence-version"), "utf8").trim();
-    expect(version).toContain("FENCE_VERSION=1");
+    expect(version).toContain("FENCE_VERSION=5");
     expect(version).toContain("FENCE_MCP_PORT=@T3CODE_PORT@");
 
     const slice = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent.slice"), "utf8");
@@ -137,7 +142,7 @@ describe("kin setup.sh agent fence", () => {
     );
     expect(service).toContain("TemporaryFileSystem=/mnt:ro");
     expect(service).toContain("BindReadOnlyPaths=-/mnt/wsl/resolv.conf");
-    expect(service).toContain("ReadWritePaths=/var/lib/kin-agent/work /var/lib/kin-agent/homes");
+    expect(service).toContain("ReadWritePaths=/var/lib/kin-agent/work\n");
     expect(service).toContain("ReadOnlyPaths=/var/lib/kin-agent/in /var/lib/kin-agent/tools");
     expect(service).toContain("PrivateTmp=yes");
     expect(service).toContain("PrivateIPC=yes");

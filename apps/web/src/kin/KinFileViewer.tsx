@@ -1,0 +1,378 @@
+import { KIN_OFFLINE_PAGE, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_FILES, kinFileVersions } from "@t3tools/client-runtime/kin/kinFiles";
+import { type KinFileId, type KinFilesGetResult } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
+import { T, useGT, useMessages } from "gt-react";
+import { ArrowLeftIcon, DownloadIcon, HistoryIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { Alert, AlertDescription } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
+import { Spinner } from "../components/ui/spinner";
+import { toastManager } from "../components/ui/toast";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { kinFileDownloadUrl } from "./kinFileDownload";
+import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
+import { kinSafePreview } from "./kinSafePreview";
+import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
+import { useNowMinuteMs } from "./useKinClock";
+import { kinFiles, useKinFileItem, useKinFileLines, useKinFilesChanges } from "./useKinFiles";
+import { kinHostConnected } from "./useKinHost";
+import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
+
+/** Past this a file is not read into the page to be shown; it is downloaded instead. */
+export const KIN_FILE_VIEW_MAX_BYTES = 25 * 1024 * 1024;
+
+type Bytes =
+  | { readonly _tag: "reading" }
+  | { readonly _tag: "ready"; readonly blob: Blob }
+  | { readonly _tag: "large" }
+  /** Not a kind this page shows: known from its name and type, before any bytes are read. */
+  | { readonly _tag: "unshown" }
+  | { readonly _tag: "failed" };
+
+type Opened = NonNullable<KinFilesGetResult["open"]>;
+
+/** The file's bytes, read on the viewer's own session; a newer open drops an older read. */
+function useKinFileBytes(
+  target: KinWorkTarget,
+  open: Opened | null,
+  version: string,
+  attempt: number,
+) {
+  const [held, setHeld] = useState<{ readonly key: string; readonly bytes: Bytes } | null>(null);
+  const url = open?.url ?? null;
+  const size = open?.bytes ?? 0;
+  // A Retry reads again: the same file and version, one more attempt.
+  const key = url === null ? "" : `${url}:${version}:${attempt}`;
+  const { environmentId } = target;
+  const large = size > KIN_FILE_VIEW_MAX_BYTES;
+  const unshown =
+    open !== null && kinSafePreview(open).mimeType === "application/octet-stream" && !large;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the file's bytes from the host whenever the open file or its version changes
+  useEffect(() => {
+    if (url === null || large || unshown) return;
+    let stale = false;
+    void (async () => {
+      const link = await kinFileDownloadUrl(environmentId, url);
+      const response =
+        link === null ? null : await fetch(link, { credentials: "include" }).catch(() => null);
+      const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
+      if (stale) return;
+      setHeld({
+        key,
+        bytes: blob === null ? { _tag: "failed" } : { _tag: "ready", blob },
+      });
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [key, url, large, unshown, environmentId]);
+  if (large) return { _tag: "large" } as const;
+  if (unshown) return { _tag: "unshown" } as const;
+  return held?.key === key ? held.bytes : ({ _tag: "reading" } as const);
+}
+
+async function download(target: KinWorkTarget, open: Opened, failed: string) {
+  const url = await kinFileDownloadUrl(target.environmentId, open.url);
+  if (url === null) return toastManager.add({ type: "error", title: failed });
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = open.name;
+  anchor.rel = "noreferrer";
+  anchor.click();
+}
+
+/**
+ * One file opened in Files: what it is, shown in place, its Download, and its versions with who
+ * saved each. Back returns to the folder it was opened from.
+ */
+export function KinFileViewer(
+  props: KinWorkTarget & {
+    readonly fileId: KinFileId;
+    readonly directory: KinWorkDirectory;
+    /** Back to the folder; absent where the folder is already beside it. */
+    readonly onBack: (() => void) | null;
+    readonly backLabel: string;
+  },
+) {
+  const m = useMessages();
+  const gt = useGT();
+  const result = useKinFileItem(props, props.fileId);
+  const held = Option.getOrNull(AsyncResult.value(result));
+  const [versions, setVersions] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // The previewer's own actions sit in this header, not under a second "Attachment" row.
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const open = held?.open ?? null;
+  const bytes = useKinFileBytes(props, open, held?.item.changedAt ?? "", attempt);
+  const refresh = () =>
+    appAtomRegistry.refresh(
+      kinFiles.item({
+        environmentId: props.environmentId,
+        input: { orgId: props.orgId, id: props.fileId },
+      }),
+    );
+
+  const back =
+    props.onBack === null ? null : (
+      <Button size="icon-sm" variant="ghost" aria-label={props.backLabel} onClick={props.onBack}>
+        <ArrowLeftIcon />
+      </Button>
+    );
+
+  if (held === null) {
+    const failure = AsyncResult.isFailure(result) ? kinFailure(result.cause, "") : null;
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {back === null ? null : <div className="px-2 pt-2">{back}</div>}
+        {failure === null ? (
+          <div className="flex flex-1 items-center justify-center p-6" role="status">
+            <Spinner className="size-4" />
+            <span className="sr-only">{m(KIN_FILES.opening)}</span>
+          </div>
+        ) : failure.kind === "gone" || failure.kind === "refused" ? (
+          <KinWorkNotice title={m(KIN_FILES.viewerGone)} detail={m(KIN_FILES.viewerGoneDetail)} />
+        ) : !kinHostConnected(props.environmentId) ? (
+          <KinWorkNotice {...KIN_OFFLINE_PAGE} />
+        ) : (
+          <KinLoadFailed
+            what={m(KIN_FILES.openFailed)}
+            cause={AsyncResult.isFailure(result) ? result.cause : null}
+            onRetry={refresh}
+            className="mx-auto w-full max-w-3xl p-4"
+          />
+        )}
+      </div>
+    );
+  }
+
+  const { item } = held;
+  let shown: ReactNode;
+  if (open === null) {
+    shown = (
+      <KinWorkNotice title={m(KIN_FILES.viewerGone)} detail={m(KIN_FILES.viewerGoneDetail)} />
+    );
+  } else if (bytes._tag === "large" || bytes._tag === "unshown") {
+    shown = (
+      <KinWorkNotice
+        title={m(bytes._tag === "large" ? KIN_FILES.tooLarge : KIN_FILES.cantShow)}
+        detail={gt`Download it to open it on this computer.`}
+        action={
+          <Button size="sm" onClick={() => void download(props, open, m(KIN_FILES.openFailed))}>
+            <DownloadIcon />
+            {m(KIN_FILES.download)}
+          </Button>
+        }
+      />
+    );
+  } else if (bytes._tag === "failed") {
+    shown = (
+      <KinLoadFailed
+        what={m(KIN_FILES.openFailed)}
+        cause={null}
+        onRetry={() => {
+          setAttempt((count) => count + 1);
+          refresh();
+        }}
+        className="mx-auto w-full max-w-3xl p-4"
+      />
+    );
+  } else if (bytes._tag === "reading") {
+    shown = (
+      <div className="flex flex-1 items-center justify-center p-6" role="status">
+        <Spinner className="size-4" />
+        <span className="sr-only">{m(KIN_FILES.opening)}</span>
+      </div>
+    );
+  } else {
+    shown = (
+      <LazyAttachmentFilePreview
+        key={`${item.id}:${item.changedAt}`}
+        name={open.name}
+        mimeType={open.mimeType}
+        sizeBytes={open.bytes}
+        file={bytes.blob}
+        actionsTarget={actions}
+      />
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
+        {back}
+        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground">
+          {item.name}
+        </h2>
+        <Button
+          size="sm"
+          variant={versions ? "secondary" : "ghost"}
+          aria-label={m(KIN_FILES.history)}
+          aria-pressed={versions}
+          onClick={() => setVersions(!versions)}
+        >
+          <HistoryIcon />
+          <span className="hidden sm:inline">{m(KIN_FILES.history)}</span>
+        </Button>
+        {/* The previewer's Save is hidden here: it saves the preview's name (a page's source as
+            .txt) and goes when Versions opens. This header's Download saves the file as it is. */}
+        <div
+          ref={setActions}
+          className="flex items-center gap-1 empty:hidden [&_button:has(>svg.lucide-download)]:hidden"
+        />
+        {/* One Download: the middle one for a file this page can't show, else this one. */}
+        {open === null ||
+        (!versions && (bytes._tag === "large" || bytes._tag === "unshown")) ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={m(KIN_FILES.download)}
+            onClick={() => void download(props, open, m(KIN_FILES.openFailed))}
+          >
+            <DownloadIcon />
+            <span className="hidden sm:inline">{m(KIN_FILES.download)}</span>
+          </Button>
+        )}
+      </div>
+      {item.untrusted === true ? (
+        <p className="border-b border-border/60 px-4 py-1.5 text-xs text-muted-foreground">
+          {m(KIN_FILES.fromOutsideNote)}
+          {item.afterReading === undefined
+            ? null
+            : ` ${m(KIN_FILES.savedAfterReading(item.afterReading))}`}
+        </p>
+      ) : null}
+      {versions ? (
+        <KinFileVersionsPanel {...props} onClose={() => setVersions(false)} />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{shown}</div>
+      )}
+    </div>
+  );
+}
+
+/** A file's versions, newest first, each with who saved it; any earlier one can come back. */
+export function KinFileVersionsPanel(
+  props: KinWorkTarget & {
+    readonly fileId: KinFileId;
+    readonly directory: KinWorkDirectory;
+    readonly onClose: () => void;
+  },
+) {
+  const m = useMessages();
+  const result = useKinFileLines(props, props.fileId);
+  const lines = Option.getOrNull(AsyncResult.value(result));
+  const changes = useKinFilesChanges(props, m);
+  const now = new Date(useNowMinuteMs());
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const refresh = () =>
+    appAtomRegistry.refresh(
+      kinFiles.activity({
+        environmentId: props.environmentId,
+        input: { orgId: props.orgId, fileId: props.fileId, limit: 50 },
+      }),
+    );
+  let body: ReactNode;
+  if (lines === null) {
+    body = AsyncResult.isFailure(result) ? (
+      <KinLoadFailed what={m(KIN_FILES.historyFailed)} cause={result.cause} onRetry={refresh} />
+    ) : (
+      <div className="flex justify-center p-4" role="status">
+        <Spinner className="size-4" />
+      </div>
+    );
+  } else {
+    const versions = kinFileVersions(lines.changes, props.directory.names, now, m);
+    body =
+      versions.length < 2 ? (
+        <>
+          {versions.map((one) => (
+            <VersionRow key={one.id} version={one} />
+          ))}
+          <p className="px-2 py-2 text-xs text-muted-foreground">{m(KIN_FILES.historyEmpty)}</p>
+        </>
+      ) : (
+        versions.map((one) => (
+          <VersionRow
+            key={one.id}
+            version={one}
+            action={
+              one.gone ? (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {m(KIN_FILES.versionGone)}
+                </span>
+              ) : one.bringBack === null || !changes.canChange ? null : (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  aria-busy={busy}
+                  aria-label={`${m(KIN_FILES.bringBack)}: ${one.who}, ${one.when}`}
+                  onClick={async () => {
+                    const version = one.bringBack;
+                    if (version === null) return;
+                    setBusy(true);
+                    setProblem(null);
+                    const outcome = await changes.bringBack(props.fileId, version);
+                    setBusy(false);
+                    if (outcome._tag === "done")
+                      toastManager.add({ type: "success", title: m(KIN_FILES.broughtBack) });
+                    else setProblem(outcome.text);
+                  }}
+                >
+                  {m(KIN_FILES.bringBack)}
+                </Button>
+              )
+            }
+          />
+        ))
+      );
+  }
+  return (
+    <section
+      aria-label={m(KIN_FILES.history)}
+      className="mx-auto flex w-full max-w-3xl flex-col gap-2 overflow-y-auto p-4"
+    >
+      <div className="flex items-start justify-between gap-2 px-2">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="text-sm font-medium text-foreground">{m(KIN_FILES.history)}</h3>
+          <p className="text-xs text-muted-foreground">{m(KIN_FILES.historyDetail)}</p>
+        </div>
+        <Button size="xs" variant="ghost" onClick={props.onClose}>
+          <T>Done</T>
+        </Button>
+      </div>
+      {problem === null ? null : (
+        <Alert variant="error">
+          <AlertDescription role="alert">{problem}</AlertDescription>
+        </Alert>
+      )}
+      <ul className="flex flex-col">{body}</ul>
+    </section>
+  );
+}
+
+function VersionRow(props: {
+  readonly version: ReturnType<typeof kinFileVersions>[number];
+  readonly action?: ReactNode;
+}) {
+  const m = useMessages();
+  const { version } = props;
+  return (
+    <li className="flex items-center gap-3 border-b border-border/60 px-2 py-2">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-sm text-foreground">{version.who}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {[version.what, version.when].filter((one) => one !== "").join(" · ")}
+        </span>
+      </span>
+      {version.current ? (
+        <span className="shrink-0 text-xs text-muted-foreground">{m(KIN_FILES.versionNow)}</span>
+      ) : null}
+      {props.action ?? null}
+    </li>
+  );
+}

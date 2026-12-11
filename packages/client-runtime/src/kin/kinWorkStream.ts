@@ -4,7 +4,6 @@ import {
   kinRestoreWorkList,
   kinWorkRowsStart,
   type EnvironmentId,
-  type KinDocsListInput,
   type KinOrgId,
   type KinWorkEvent,
   type KinWorkListInput,
@@ -192,10 +191,6 @@ export const kinWorkListLean = (input: KinWorkListInput) =>
   requestGuarded("kin.work.list", { ...input, acceptCompactRows: true }).pipe(
     Effect.map((result) => kinRestoreWorkList(result, input.orgId)),
   );
-
-/** `kin.docs.list` with slim rows: what the row's line says of the latest version. */
-export const kinDocsListLean = (input: KinDocsListInput) =>
-  requestGuarded("kin.docs.list", { ...input, acceptSlimLatest: true });
 
 /** Asks the counts stream to read again now, inside the running stream. */
 export const KIN_WORK_RETRY = { _tag: "retry" } as const;

@@ -20,6 +20,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { prefillKinDraft } from "./kinDraft";
 import { kinClient } from "./kinClient";
 import { kinHookApp } from "./kinHookApp";
+import { kinFiles } from "./useKinFiles";
 import { useKinOpenChat } from "./useKinOpenChat";
 import { useKinInbox } from "./useKinHost";
 import { kinSchedule, useKinPagedList, type KinWorkTarget } from "./useKinWork";
@@ -27,16 +28,13 @@ import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
 export const {
   useKinDocLabelAction,
-  useKinDocsLive,
-  useKinDocsList,
-  useKinDocsUnder,
   useKinWhatWeSell,
   useKinWhatWeSellAnswer,
   useKinWhatWeSellStart,
   useKinDoc,
   useKinDocHistory,
   useKinSearch,
-} = makeKinDocsHooks(kinHookApp, { useKinOpenChat, useKinPagedList });
+} = makeKinDocsHooks(kinHookApp, { useKinOpenChat, useKinPagedList, files: kinFiles });
 
 /** The work items and docs matching what is typed in the command palette; none without a host. */
 export function useKinPaletteHits(target: KinWorkTarget | null, text: string) {

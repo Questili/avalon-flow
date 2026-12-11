@@ -4,7 +4,11 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId, KinSendTry } from "./kinChat.ts";
-import { KinConnectionToolHold, KinConnectionToolMarks } from "./kinDecisionModel.ts";
+import {
+  KinConnectionToolAudience,
+  KinConnectionToolHold,
+  KinConnectionToolMarks,
+} from "./kinDecisionModel.ts";
 
 /**
  * Connections: an owner's sign-in to an outside service, reached by Kin's server as an MCP client.
@@ -86,6 +90,8 @@ export const KinConnection = Schema.Struct({
   urlHost: Schema.String,
   auth: Schema.Literals(["none", "key", "oauth"]),
   reach: KinConnectionReach,
+  /** Company remote connections only: false restricts the whole connection to owner-level asks. */
+  teammatesAllowed: Schema.optional(Schema.Boolean),
   state: KinConnectionState,
   /** The owner paused it: agents can't reach it, and nothing else about it changes. */
   paused: Schema.Boolean,
@@ -138,6 +144,10 @@ export const KinConnectionTool = Schema.Struct({
   marks: Schema.optional(KinConnectionToolMarks),
   /** Set while each call waits for a tap that no owner-level person chose; absent otherwise. */
   hold: Schema.optional(KinConnectionToolHold),
+  /** Who may ask an agent to run this tool on a company connection. */
+  audience: Schema.optional(KinConnectionToolAudience),
+  /** True when the owner level explicitly set `audience` (survives vendor rewording). */
+  audienceOwnerSet: Schema.optional(Schema.Boolean),
   openWorld: Schema.Boolean,
   changed: Schema.Boolean,
   firstSeenAt: NonNegativeInt,
@@ -190,6 +200,8 @@ export const KinPersonMailbox = Schema.Struct({
   connectionId: KinConnectionId,
   account: Schema.NullOr(Schema.String),
   state: KinConnectionState,
+  /** Signed in without what sending needs: it shows "Sign in again", as a lapsed sign-in does. */
+  needsSignInToSend: Schema.optional(Schema.Boolean),
 });
 export type KinPersonMailbox = typeof KinPersonMailbox.Type;
 
@@ -234,6 +246,8 @@ export const KinOwnMailbox = Schema.Struct({
   preset: Schema.NullOr(KinConnectionPreset),
   account: Schema.NullOr(Schema.String),
   state: KinConnectionState,
+  /** Signed in without what sending needs: it shows "Sign in again", as a lapsed sign-in does. */
+  needsSignInToSend: Schema.optional(Schema.Boolean),
 });
 export type KinOwnMailbox = typeof KinOwnMailbox.Type;
 
@@ -284,14 +298,14 @@ export type KinConnectionDetail = typeof KinConnectionDetail.Type;
 
 /** A key or token, redacted from the moment it is decoded; never sent back. */
 export const KinConnectionKey = Schema.RedactedFromValue(
-  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  Schema.String.check(Schema.isMinLength(1)),
 );
 const HeaderName = Schema.String.check(Schema.isPattern(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/));
 
 export const KinConnectionAddInput = Schema.Struct({
   orgId: KinOrgId,
   service: Schema.Union([KinConnectionPreset, Schema.Literal("custom")]),
-  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  label: Schema.optional(TrimmedNonEmptyString),
   /** Custom only: the server's https URL. */
   url: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
   /** Custom only: `none`, or `key` sent in `header` (default `Authorization: Bearer`). */
@@ -325,6 +339,23 @@ export const KinConnectionSetToolModesInput = Schema.Struct({
 });
 export type KinConnectionSetToolModesInput = typeof KinConnectionSetToolModesInput.Type;
 
+export const KinConnectionSetToolAudienceInput = Schema.Struct({
+  orgId: KinOrgId,
+  connectionId: KinConnectionId,
+  tool: Schema.String,
+  audience: KinConnectionToolAudience,
+  digest: Schema.optional(Schema.String),
+});
+export type KinConnectionSetToolAudienceInput = typeof KinConnectionSetToolAudienceInput.Type;
+
+export const KinConnectionSetTeammatesAllowedInput = Schema.Struct({
+  orgId: KinOrgId,
+  connectionId: KinConnectionId,
+  teammatesAllowed: Schema.Boolean,
+});
+export type KinConnectionSetTeammatesAllowedInput =
+  typeof KinConnectionSetTeammatesAllowedInput.Type;
+
 export const KinConnectionAcceptInput = Schema.Struct({
   orgId: KinOrgId,
   connectionId: KinConnectionId,
@@ -341,7 +372,7 @@ export type KinConnectionAcceptInput = typeof KinConnectionAcceptInput.Type;
 export const KinConnectionUpdateInput = Schema.Struct({
   orgId: KinOrgId,
   connectionId: KinConnectionId,
-  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  label: Schema.optional(TrimmedNonEmptyString),
   note: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(200)))),
   paused: Schema.optional(Schema.Boolean),
 });
@@ -399,7 +430,7 @@ export const KinConnectionSignInStartInput = Schema.Struct({
   orgId: KinOrgId,
   service: Schema.optional(KinConnectionPreset),
   connectionId: Schema.optional(KinConnectionId),
-  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  label: Schema.optional(TrimmedNonEmptyString),
   org: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isPattern(/^[\w.-]{1,100}(\/[\w.-]{1,100})?$/)),
   ),
@@ -556,10 +587,10 @@ export const KinConnectionSendEditedInput = Schema.Struct({
   revision: NonNegativeInt,
   /** One per press: a retry of the same press answers as the first did. */
   clientActionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-  to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-  cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-  subject: Schema.String.check(Schema.isMaxLength(400)),
-  body: Schema.String.check(Schema.isMaxLength(24_000)),
+  to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+  cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+  subject: Schema.String,
+  body: Schema.String,
   /** The try the person checked the sent mail for: the card's or the refusal's `mayHaveGone`. */
   checkedSent: Schema.optional(KinSendTry),
 });
@@ -581,10 +612,10 @@ export const KinConnectionSaveEditedInput = Schema.Struct({
   revision: NonNegativeInt,
   edit: Schema.NullOr(
     Schema.Struct({
-      to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-      cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))).check(Schema.isMaxLength(50)),
-      subject: Schema.String.check(Schema.isMaxLength(400)),
-      body: Schema.String.check(Schema.isMaxLength(24_000)),
+      to: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+      cc: Schema.Array(Schema.String.check(Schema.isMaxLength(320))),
+      subject: Schema.String,
+      body: Schema.String,
     }),
   ),
 });
@@ -908,6 +939,16 @@ export const KinConnectionRpcs = [
     success: KinConnectionDetail,
     error: KinError,
   }),
+  Rpc.make("kin.connections.setToolAudience", {
+    payload: KinConnectionSetToolAudienceInput,
+    success: KinConnectionDetail,
+    error: KinError,
+  }),
+  Rpc.make("kin.connections.setTeammatesAllowed", {
+    payload: KinConnectionSetTeammatesAllowedInput,
+    success: KinConnectionDetail,
+    error: KinError,
+  }),
   Rpc.make("kin.connections.acceptToolChanges", {
     payload: KinConnectionAcceptInput,
     success: KinConnectionDetail,
@@ -1073,6 +1114,8 @@ export const KIN_CONNECTION_RPC_SCOPES = {
   "kin.connections.setKey": AuthKinChatScope,
   "kin.connections.refreshTools": AuthKinChatScope,
   "kin.connections.setToolModes": AuthKinChatScope,
+  "kin.connections.setToolAudience": AuthKinChatScope,
+  "kin.connections.setTeammatesAllowed": AuthKinChatScope,
   "kin.connections.acceptToolChanges": AuthKinChatScope,
   "kin.connections.update": AuthKinChatScope,
   "kin.connections.setReach": AuthKinChatScope,

@@ -34,10 +34,17 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { chatShared, historyFloor } from "../chat/sharing.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { sendClientMessageId } from "../reply/turnVoice.ts";
-import { cardTapFailureId, decodeCardTapAnswer } from "./cardTapDeliveries.ts";
+import {
+  cardTapFailureId,
+  decodeCardTapAnswer,
+  LATE_NOTICE_PREFIX,
+  lateNoticeId,
+  runsLate,
+} from "./cardTapDeliveries.ts";
 import { directChatWith, theirDirectChat } from "../triggers/deferralOrigin.ts";
 import { iso } from "../dayText.ts";
 
@@ -290,6 +297,128 @@ const make = Effect.gen(function* () {
     yield* cards.update(widget.value, yield* encodeScheduledCard({ ...card, lastRun }), now);
   });
 
+  /** Why a scheduled run can't land where it was set, or undefined when it still can. */
+  const unreachedSchedule = Effect.fnUntraced(function* (
+    delivery: Delivery,
+    card: KinScheduledTaskCard,
+  ) {
+    const { orgId } = delivery;
+    const source = yield* readSchedule(sql, orgId, card.itemId);
+    const [nativeEvent] =
+      source === undefined
+        ? yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
+          AND event_id = ${delivery.eventId}
+          AND json_extract(json, '$.subject.triggerId') = ${`native:${card.itemId}`}
+          ORDER BY event_id`
+        : [];
+    const lane =
+      source === undefined
+        ? nativeEvent === undefined
+          ? "owner"
+          : "missing"
+        : yield* nativeLane(sql, source);
+    if (lane === "missing" || (source !== undefined && source.deletedAt !== null))
+      return LOST_SETUP;
+    if (
+      lane === "closed" ||
+      (lane === "personal" &&
+        (delivery.chatId !== source?.chatId || delivery.agentId !== source.agentId))
+    )
+      return "The schedule can't reach its original chat.";
+    return undefined;
+  });
+
+  /**
+   * A scheduled run or card tap past its time: tells the person it is running late and leaves
+   * the event queued, so the agent still does it and says it is late. False when it can't land
+   * anyway, so the caller gives it up as before. Idempotent on `lateNoticeId`.
+   */
+  const lateIn = Effect.fn("KinLeadDelivery.lateIn")(function* (delivery: Delivery, now: number) {
+    const { orgId } = delivery;
+    const messageId = lateNoticeId(delivery.eventId);
+    if (Option.isSome(yield* repo.getMessage({ orgId, messageId }))) return true;
+    const why = Option.isSome(care)
+      ? yield* care.value.causeFor(orgId, delivery.agentId)
+      : undefined;
+    // A pause holds the queue until it is lifted, so the line says which one it waits on.
+    const [held] = yield* sql<{ agent: string | null; company: number }>`SELECT
+        (SELECT display_name FROM kin_agents WHERE org_id = ${orgId}
+          AND agent_id = ${delivery.agentId} AND paused_at IS NOT NULL) AS agent,
+        EXISTS (SELECT 1 FROM kin_org_state WHERE org_id = ${orgId} AND paused = 1) AS company`;
+    const because =
+      held?.company === 1
+        ? ": Avalon Flow is paused until the owner resumes it"
+        : held?.agent != null
+          ? `: ${held.agent} is paused until the owner resumes it`
+          : why === undefined
+            ? ""
+            : `: ${KIN_TROUBLE_WHY[why.cause]}`;
+    let body: string;
+    let audience: Repository.WriteAudience;
+    if (delivery.kind === "card_tap") {
+      if (Option.isNone(chat)) return false;
+      if (yield* chatShared(sql, { orgId, chatId: delivery.chatId })) {
+        const [below] = yield* sql<{ ok: number }>`SELECT 1 AS ok
+          FROM kin_widgets w
+          JOIN kin_messages anchor ON anchor.org_id = w.org_id AND anchor.message_id = w.message_id
+          WHERE w.org_id = ${orgId} AND w.widget_id = ${delivery.widget.widgetId}
+            AND anchor.seq < COALESCE(${historyFloor(sql, orgId, delivery.chatId)}, 0)
+          LIMIT 1`;
+        if (below !== undefined) return false;
+      }
+      const { agentName, label } = yield* decodeCardTapAnswer(delivery.widget.state);
+      body = `${agentName} hasn't got to your “${label}” yet${because}. It will act on it when it can and say it's late; no need to tap again.`;
+      audience = "chat";
+    } else {
+      const card = Option.getOrUndefined(
+        yield* decodeScheduledCard(delivery.widget.state).pipe(Effect.option),
+      );
+      if (card === undefined || (yield* unreachedSchedule(delivery, card)) !== undefined)
+        return false;
+      const [agent] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_agents
+        WHERE org_id = ${orgId} AND agent_id = ${delivery.agentId}`;
+      const name = agent?.name ?? "The agent";
+      const title = /"(.*)"/.exec(delivery.fallbackBody)?.[1];
+      const asker = askedByOf(delivery.widget.state);
+      // A room's own routine: its title stays out of the room, as in the fallback.
+      body =
+        asker !== undefined
+          ? `A routine ${asker.left === true ? "someone who has left" : asker.name} set is running late. It will still run.`
+          : title === undefined
+            ? `A scheduled run is running late${because}. ${name} will still do it and post when it does.`
+            : `"${title}" is running late${because}. ${name} will still do it and post when it does.`;
+      audience = cardAudience(
+        delivery.widget.state,
+        (yield* theirDirectChat(sql, orgId, delivery.chatId, delivery.agentId)) === undefined
+          ? "owner"
+          : "chat",
+      );
+    }
+    const message = yield* repo.insertMessage({
+      orgId,
+      chatId: delivery.chatId,
+      audience,
+      messageId,
+      author: { _tag: "system" },
+      kind: "system",
+      body,
+      intent: null,
+      mentions: [],
+      replyTo: null,
+      widgetId: null,
+      floorRunId: null,
+      status: "posted",
+      sentBy: null,
+      clientMessageId: null,
+      createdAt: iso(now),
+      editedAt: null,
+      ...(why?.told === true ? { silent: true as const } : {}),
+    });
+    if (Option.isSome(hub))
+      yield* sql.afterCommit(hub.value.publish({ type: "message.posted", orgId, message }));
+    return true;
+  });
+
   const fallbackIn = Effect.fn("KinLeadDelivery.fallbackIn")(function* (
     delivery: Delivery,
     now: number,
@@ -297,6 +426,15 @@ const make = Effect.gen(function* () {
     const { orgId } = delivery;
     if (delivery.kind === "card_tap") {
       if (Option.isNone(chat)) return;
+      if (yield* chatShared(sql, { orgId, chatId: delivery.chatId })) {
+        const [below] = yield* sql<{ ok: number }>`SELECT 1 AS ok
+          FROM kin_widgets w
+          JOIN kin_messages anchor ON anchor.org_id = w.org_id AND anchor.message_id = w.message_id
+          WHERE w.org_id = ${orgId} AND w.widget_id = ${delivery.widget.widgetId}
+            AND anchor.seq < COALESCE(${historyFloor(sql, orgId, delivery.chatId)}, 0)
+          LIMIT 1`;
+        if (below !== undefined) return;
+      }
       const answer = yield* decodeCardTapAnswer(delivery.widget.state);
       const messageId = cardTapFailureId(delivery.eventId);
       if (Option.isSome(yield* repo.getMessage({ orgId, messageId }))) return;
@@ -352,30 +490,9 @@ const make = Effect.gen(function* () {
           },
           now,
         );
-      const source = yield* readSchedule(sql, orgId, card.itemId);
-      const [nativeEvent] =
-        source === undefined
-          ? yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
-            AND event_id = ${delivery.eventId}
-            AND json_extract(json, '$.subject.triggerId') = ${`native:${card.itemId}`}
-            ORDER BY event_id`
-          : [];
-      const lane =
-        source === undefined
-          ? nativeEvent === undefined
-            ? "owner"
-            : "missing"
-          : yield* nativeLane(sql, source);
-      if (lane === "missing" || (source !== undefined && source.deletedAt !== null)) {
-        yield* settleFailure(LOST_SETUP);
-        return;
-      }
-      if (
-        lane === "closed" ||
-        (lane === "personal" &&
-          (delivery.chatId !== source?.chatId || delivery.agentId !== source.agentId))
-      ) {
-        yield* settleFailure("The schedule can't reach its original chat.");
+      const unreached = yield* unreachedSchedule(delivery, card);
+      if (unreached !== undefined) {
+        yield* settleFailure(unreached);
         return;
       }
       // Why the run didn't happen, when an open trouble knows it; once the owner was told of
@@ -633,8 +750,11 @@ const make = Effect.gen(function* () {
           return yield* fallback;
         if (event.state === "claimed") return;
         if (event.state === "queued") {
-          // Out of budget, or waiting past the deadline: Kin says it now, and the lead won't later.
           if (event.budgetDeferred !== 1 && now < row.deadlineAt) return;
+          // Past its time: a scheduled run or a card tap still happens late. A reminder's moment
+          // has passed and a brief's fallback carries all of it, so those, and anything out of
+          // budget, Kin says now and the lead won't later.
+          if (runsLate(row.kind, event.budgetDeferred) && (yield* lateIn(delivery, now))) return;
           const expired = yield* sql`UPDATE kin_events SET state = 'expired'
             WHERE org_id = ${orgId} AND event_id = ${row.eventId} AND state = 'queued'
             RETURNING event_id`;
@@ -712,7 +832,13 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<Row>`SELECT event_id AS "eventId", kind, agent_id AS "agentId",
           chat_id AS "chatId", widget_id AS "widgetId", widget_type AS "widgetType",
           state_json AS state, fallback_body AS "fallbackBody", deadline_at AS "deadlineAt"
-        FROM kin_lead_deliveries WHERE org_id = ${orgId} AND status = 'pending'
+        FROM kin_lead_deliveries d WHERE org_id = ${orgId} AND status = 'pending'
+          -- Skips what has nothing to settle yet, so runs waiting late never crowd out the rest.
+          AND NOT EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = d.org_id
+            AND e.event_id = d.event_id AND (e.state = 'claimed' OR (e.state = 'queued'
+              AND COALESCE(e.budget_deferred, 0) <> 1 AND (d.deadline_at > ${now}
+                OR EXISTS (SELECT 1 FROM kin_messages m WHERE m.org_id = d.org_id
+                  AND m.message_id = ${LATE_NOTICE_PREFIX} || d.event_id)))))
         ${
           cardTapIds === undefined
             ? sql`ORDER BY created_at, event_id LIMIT 100`

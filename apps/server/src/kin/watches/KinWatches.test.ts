@@ -491,6 +491,24 @@ describe("Kin watches", () => {
         (yield* looks).map((one) => one.why),
         ["routine", "asked", "asked"],
       );
+      // Stopped again, it stays listed past 30 days until its subject closes.
+      yield* KinWatches.stop(orgId, owner, watch!.watchId);
+      yield* TestClock.setTime(T0 + 45 * DAY);
+      assert.isTrue(
+        (yield* WatchReads.list(orgId, owner, {})).watches.some(
+          (one) => one.watchId === watch!.watchId && one.state === "stopped",
+        ),
+      );
+      assert.deepInclude(yield* WatchReads.lineOn(orgId, owner, "r-INV-11"), {
+        watchId: watch!.watchId,
+        state: "stopped",
+      });
+      yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+      assert.isFalse(
+        (yield* WatchReads.list(orgId, owner, {})).watches.some(
+          (one) => one.watchId === watch!.watchId,
+        ),
+      );
     }).pipe(Effect.provide(layer)),
   );
 
@@ -514,6 +532,33 @@ describe("Kin watches", () => {
         ["nothing_new"],
       );
       assert.isNull((yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.aside);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the watch list pages past 500, saying how many more there are", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* runAt(T0);
+      yield* sql`CREATE TEMP TABLE copies AS
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 504)
+        SELECT w.* FROM kin_watches w JOIN n WHERE w.org_id = ${orgId}
+          AND w.watch_id = (SELECT MIN(watch_id) FROM kin_watches WHERE org_id = ${orgId})`;
+      yield* sql`UPDATE copies SET watch_id = watch_id || '-' || rowid,
+        source_key = source_key || '-' || rowid`;
+      const [{ n } = { n: 0 }] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_watches`;
+      assert.strictEqual(n, 1);
+      yield* sql`INSERT INTO kin_watches SELECT * FROM copies`;
+      const first = yield* WatchReads.list(orgId, owner, {});
+      assert.strictEqual(first.watches.length, 500);
+      assert.strictEqual(first.more, 5);
+      const rest = yield* WatchReads.list(orgId, owner, { offset: 500 });
+      assert.strictEqual(rest.watches.length, 5);
+      assert.strictEqual(rest.more, 0);
+      assert.strictEqual(
+        new Set([...first.watches, ...rest.watches].map((one) => one.watchId)).size,
+        505,
+      );
     }).pipe(Effect.provide(layer)),
   );
 

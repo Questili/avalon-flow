@@ -2,7 +2,6 @@ import { assert, it } from "@effect/vitest";
 import { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { QUOTE_MISSING, quoteRefusal } from "./keeping.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
   memoryWriteFailure,
@@ -11,6 +10,9 @@ import {
   saveMemoryWriteFailure,
   type MemoryWriteFailure,
 } from "./writeFailure.ts";
+
+const LEGACY_QUOTE_MISSING =
+  "this says what someone said, so pass quote: their exact words from that message that say it, at most 400 characters; quote it exactly or don't save it";
 
 const rejections = [
   ["Invalid server context", "which turn"],
@@ -41,11 +43,20 @@ const rejections = [
   ["Supersession requires the same source and kind", "same source and type"],
   ["besides names only open items of the same kind that share a link with it", "unrelated notes"],
   ["Cannot replace a different item", "another note's place"],
-  [QUOTE_MISSING, "needed an exact quote"],
-  [quoteRefusal("x".repeat(1000), "Tidewater Freight"), "quote was too long"],
-  [quoteRefusal("Tidewater Freight", undefined), "source had no words"],
-  [quoteRefusal("Juniper Cold Chain", "Tidewater Freight"), "quote wasn't in the source"],
-  [quoteRefusal("Tide", "Tidewater Freight"), "quote was too short"],
+  [LEGACY_QUOTE_MISSING, "needed an exact quote"],
+  ["a quote is at most 400 characters; quote only the words that say it", "quote was too long"],
+  [
+    "that event has no words to quote; cite the person's own message that says it",
+    "source had no words",
+  ],
+  [
+    "that quote isn't in the message; quote it exactly or don't save it",
+    "quote wasn't in the source",
+  ],
+  [
+    "that quote is too short to show where this came from; quote the words that say it",
+    "quote was too short",
+  ],
   ["Different wake-up retry", "retry differed"],
   ["Invalid dream branch", "temporary location for the nightly update"],
   ["INDEX.md is built by code", "index automatically"],
@@ -153,12 +164,12 @@ it.effect.each([
 
 // The agent's own memory_write gets these refusals as its tool result and can fix them itself.
 it.effect.each([
-  ["stage-note", "MemoryWriteRejected", QUOTE_MISSING, undefined],
+  ["stage-note", "MemoryWriteRejected", LEGACY_QUOTE_MISSING, undefined],
   ["stage-note", "MemoryWriteRejected", "Kind does not match path", undefined],
   ["stage-note", "MemorySecretBlocked", "fixture diagnostic", undefined],
   ["stage-journal", "MemoryJournalError", "fixture diagnostic", undefined],
   ["stage-note", "MemoryCheckoutInvalid", "fixture diagnostic", "checkout"],
-  ["wake-up", "MemoryWriteRejected", QUOTE_MISSING, "quote-missing"],
+  ["wake-up", "MemoryWriteRejected", LEGACY_QUOTE_MISSING, "quote-missing"],
 ] as const)("%s refused by %s (%s) tells the owner %s", ([operation, _tag, reason, told]) =>
   Effect.gen(function* () {
     const seen: Array<MemoryWriteFailure | undefined> = [];

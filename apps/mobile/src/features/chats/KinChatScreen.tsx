@@ -1,21 +1,34 @@
+import { msg, useLocale, useMessages } from "gt-react-native";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
 import {
+  KIN_KEEP_READER_PLACE,
   KIN_LAND_MARK_MS,
   kinChatFeedFollow,
   kinChatReads,
   kinChatScreen,
+  kinReadsEarlierAtTop,
   type KinChatRow,
 } from "@t3tools/client-runtime/kin/kinChatScreen";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
-import { useKinAppShell, useKinOwnerLevel } from "./state/kinChatOnly";
+import {
+  useKinAccessEnded,
+  useKinAppShell,
+  useKinOwnerLevel,
+  useKinRevoked,
+} from "./state/kinChatOnly";
 import { environmentSession } from "../../state/session";
 import { KIN_ONLY } from "../../lib/kinOnly";
-import { KIN_ONLY_NO_HOST, KIN_ONLY_UNAUTHORIZED, KIN_ONLY_UNPAIRED } from "./kinOnlyCopy";
+import {
+  KIN_ONLY_NO_HOST,
+  KIN_ONLY_UNAUTHORIZED,
+  KIN_ONLY_UNPAIRED,
+  KIN_SIGNED_OUT,
+} from "./kinOnlyCopy";
 import { kinListRoute } from "./state/kinHome";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -61,6 +74,7 @@ import {
   useState,
   type ComponentPropsWithRef,
   type ComponentRef,
+  type ReactNode,
 } from "react";
 import {
   AppState,
@@ -76,6 +90,7 @@ import {
   KeyboardController,
   KeyboardEvents,
   KeyboardStickyView,
+  useKeyboardHandler,
   useKeyboardState,
 } from "react-native-keyboard-controller";
 import Animated, { useSharedValue } from "react-native-reanimated";
@@ -116,6 +131,7 @@ import {
 import { KinEmptyChat } from "./components/KinEmptyChat";
 import { KinFoldLine } from "./components/KinFoldLine";
 import { KinFeedReveal } from "./components/kinFeedReveal";
+import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
 import { KinScrollToEnd } from "./components/KinScrollToEnd";
 import { askForKinNotifications } from "./notifications/installKinNotifications";
 import { kinStackWithoutChat } from "./state/kinChatStack";
@@ -166,6 +182,7 @@ import {
   type KinPaging,
   KIN_CHAT_COPY,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { kinMessageCopyText } from "@t3tools/client-runtime/kin/kinMessagePage";
 import { useLocalDayStartMs } from "./state/useLocalDayStartMs";
 import { kinClient, type KinSynced } from "./state/kinClient";
@@ -173,6 +190,8 @@ import { deliverKinOutbox, kinOutbox } from "./state/kinOutboxDelivery";
 import {
   initialKinFeedFollow,
   kinFeedAtEnd,
+  kinKeyboardMoving,
+  kinLeftEndByHand,
   kinRepinsEnd,
   resolveKinFeedFollow,
   type KinFeedFollowEvent,
@@ -228,7 +247,10 @@ import { useKinHostAt } from "./state/useKinHost";
 import { useKinReconnect } from "./state/useKinReconnect";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
-import { useKinStopLine } from "./state/useKinStop";
+import { useKinPauseNow, useKinStopLine } from "./state/useKinStop";
+import { kinChatStateWhilePaused, kinPausedLineAgent } from "./state/kinPausedPresence";
+import { kinChatFeedShown } from "./state/kinChatEnded";
+import { KinPausedLine } from "./components/KinPausedLine";
 import { kinMemberNames, type KinMentionCandidate } from "@t3tools/client-runtime/kin/kinGroups";
 import {
   kinReactionChips,
@@ -356,7 +378,7 @@ function KinLiveChat(props: {
   // A task-only change keeps the rest of the chat as it was; the task goes its own way.
   const chatResult = useKinChatTaskApart(streamed);
   const inbox = useAtomValue(inboxAtom);
-  const state: KinChatScreenState =
+  const streamedState: KinChatScreenState =
     chatId === null ? { _tag: "gone", reason: "not_found" } : kinChatScreenState(host, chatResult);
   const viewer = kinFeedViewer(
     host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
@@ -394,6 +416,25 @@ function KinLiveChat(props: {
     group: groupRead,
   });
   const { summary, teamRoomId, ownedAgentId, contact, pairWith, muted } = screen;
+  // While agents are stopped, a message waiting for one is not work under way.
+  const pauseNow = useKinPauseNow(
+    environmentId === null || summary === undefined
+      ? null
+      : { environmentId, orgId: summary.orgId },
+  );
+  const state = kinChatStateWhilePaused(streamedState, pauseNow);
+  // A chat with one paused agent says its messages wait, with Resume where allowed; a company
+  // stop has its own line.
+  const pausedAgent = kinPausedLineAgent({ summary, pause: pauseNow, name: screen.agentName });
+  const pausedLine =
+    environmentId === null || summary === undefined || pausedAgent === null ? null : (
+      <KinPausedLine
+        environmentId={environmentId}
+        orgId={summary.orgId}
+        agentId={pausedAgent.agentId}
+        name={pausedAgent.name}
+      />
+    );
   const group = screen.isGroup;
   const groupMembers = groupRead?.members ?? null;
   const pairProfiles = useKinProfiles(
@@ -405,11 +446,16 @@ function KinLiveChat(props: {
       ? undefined
       : pairProfiles.profiles.find((profile) => profile.personId === pairWith);
   const away = pairProfile === undefined ? null : kinAwayLine(pairProfile, { mine: false });
+  const stopWords = useMessages();
+  const feedWords = useMessages();
+  const stopLocale = useLocale();
   // A chat between people goes on while agents are stopped.
   const stopLine = useKinStopLine(
     environmentId === null || summary === undefined || pairWith !== null
       ? null
       : { environmentId, orgId: summary.orgId },
+    stopWords,
+    stopLocale,
   );
   const navigation = useNavigation();
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
@@ -519,7 +565,11 @@ function KinLiveChat(props: {
                 }).then((result) => result._tag === "Success")
         }
         state={state}
-        viewer={group ? { ...viewer, memberNames: kinMemberNames(groupMembers) } : viewer}
+        viewer={
+          group
+            ? { ...viewer, resolve: feedWords, memberNames: kinMemberNames(groupMembers) }
+            : { ...viewer, resolve: feedWords }
+        }
         members={groupMembers ?? summary?.members ?? []}
         mentionable={group ? screen.mentionable : undefined}
         retired={
@@ -531,6 +581,7 @@ function KinLiveChat(props: {
                 restore: restorable === null ? null : () => retire.restore(restorable),
               }
         }
+        pausedLine={pausedLine}
         groupNotice={kinStopNotice(
           stopLine,
           screen.silentAnswerer === null
@@ -856,6 +907,8 @@ function KinChatPage(props: {
   readonly readOnly?: string | null;
   readonly retired?: KinRetiredChat | null;
   readonly groupNotice?: string | null;
+  /** A paused agent's line over the composer (`KinPausedLine`). */
+  readonly pausedLine?: ReactNode;
   /** Opens a group's details; null for any other chat. */
   readonly group?: (() => void) | null;
   /** A chat between two people: who may read it, and the other one's profile. */
@@ -889,6 +942,9 @@ function KinChatPage(props: {
   const topInset = useContentTopInset();
   const pageFocused = useIsFocused();
   const { state } = props;
+  // A chat already on screen gives way to the ended message once its company's session ends.
+  const revoked = useKinRevoked();
+  const endedHere = props.environmentId !== undefined && revoked.includes(props.environmentId);
   const tasks = state._tag === "ready" ? kinChatStatusLine(state.chat.value.widgets) : null;
   const avatar = props.avatar ?? { kind: "agent", seed: `chat:${props.chatId}` };
   const messages = state._tag === "ready" ? state.chat.value.messages : null;
@@ -923,7 +979,7 @@ function KinChatPage(props: {
         muted={mute?.muted === true}
       />
       <ScreenContent surface="screen">
-        {state._tag === "ready" ? (
+        {state._tag === "ready" && kinChatFeedShown(state, endedHere) ? (
           <KinChatFeed
             // Paging, folds and follow belong to one chat.
             key={`${state.environmentId}:${props.chatId}`}
@@ -959,6 +1015,7 @@ function KinChatPage(props: {
             readOnly={props.readOnly ?? null}
             retired={props.retired ?? null}
             groupNotice={props.groupNotice ?? null}
+            pausedLine={props.pausedLine ?? null}
             mentionable={props.mentionable}
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
@@ -966,7 +1023,7 @@ function KinChatPage(props: {
           />
         ) : (
           <KinChatStateView
-            state={state}
+            state={state._tag === "ready" ? ENDED_CHAT : state}
             orgId={props.orgId}
             chatId={props.chatId}
             environmentId={props.environmentId ?? null}
@@ -984,6 +1041,8 @@ function KinChatPage(props: {
 }
 
 const ACCESS_ENDED = kinAccessEndedCopy("phone");
+// A loaded chat whose session ended: the state view says so before it reads this.
+const ENDED_CHAT = { _tag: "loading" } as const;
 const NO_CHATS: ReadonlyArray<string> = [];
 const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 
@@ -1001,6 +1060,9 @@ function KinChatStateView(props: {
   const lost = state._tag === "gone" && state.reason === "not_found";
   const environmentId = props.environmentId;
   const lostDraft = useKinTaskDiscussWords().lostDraft;
+  const ended = useKinRevoked();
+  const teammateEnded = useKinAccessEnded();
+  const endedWords = useMessages();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there, and copy out what they were writing
   useEffect(() => {
     if (!lost) return;
@@ -1010,6 +1072,21 @@ function KinChatStateView(props: {
     if (rescued) Dialog.alert(lostDraft);
   }, [lost, navigation, environmentId, props.orgId, props.chatId, lostDraft]);
   const body = (() => {
+    // The host ended this phone's session: say so, not "offline" with a Reconnect that can't help.
+    if (environmentId !== null && ended.includes(environmentId)) {
+      const copy = teammateEnded.includes(environmentId) ? ACCESS_ENDED : KIN_SIGNED_OUT;
+      return (
+        <EmptyState
+          variant="plain"
+          title={endedWords(copy.title)}
+          detail={endedWords(copy.detail)}
+          actionLabel={endedWords(copy.action)}
+          onAction={() =>
+            navigation.navigate(copy === ACCESS_ENDED ? "KinJoin" : "SettingsEnvironmentNew")
+          }
+        />
+      );
+    }
     switch (state._tag) {
       case "loading":
         return null;
@@ -1050,9 +1127,9 @@ function KinChatStateView(props: {
         return teammate ? (
           <EmptyState
             variant="plain"
-            title={ACCESS_ENDED.title}
-            detail={ACCESS_ENDED.detail}
-            actionLabel={ACCESS_ENDED.action}
+            title={m(ACCESS_ENDED.title)}
+            detail={m(ACCESS_ENDED.detail)}
+            actionLabel={m(ACCESS_ENDED.action)}
             onAction={() => navigation.navigate("KinJoin")}
           />
         ) : (
@@ -1154,6 +1231,7 @@ function KinChatFeed(props: {
   readonly retired: KinRetiredChat | null;
   /** Said over the composer of a group whose answering agent is retired. */
   readonly groupNotice: string | null;
+  readonly pausedLine: ReactNode;
   readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
   readonly canInterrupt: boolean;
   readonly workingChats: ReadonlyArray<string>;
@@ -1264,6 +1342,40 @@ function KinChatFeed(props: {
     setKeyboardSuspect(false);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Any keyboard visibility or height report clears the suspect flag set when the app resumed.
   }, [keyboardVisible, keyboardHeight]);
+  // The keyboard scroll view carries the list's end with the keyboard; it must not be re-pinned
+  // meanwhile. When it began, or null: a lost finished event expires (`kinKeyboardMoving`).
+  const keyboardSince = useRef<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the native keyboard's moves, and the app's return, so the feed's re-pin waits for them
+  useEffect(() => {
+    const began = () => {
+      keyboardSince.current = Date.now();
+    };
+    const settled = () => {
+      keyboardSince.current = null;
+    };
+    const subscriptions = [
+      KeyboardEvents.addListener("keyboardWillShow", began),
+      KeyboardEvents.addListener("keyboardWillHide", began),
+      KeyboardEvents.addListener("keyboardDidShow", settled),
+      KeyboardEvents.addListener("keyboardDidHide", settled),
+      AppState.addEventListener("change", (state) => {
+        if (state === "active") settled();
+      }),
+    ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, []);
+  const keyboardMoving = () => kinKeyboardMoving(keyboardSince.current, Date.now());
+  // iOS sends no will-hide until the finger lets go of an interactive close; read at the drag's end.
+  const keyboardDragged = useSharedValue(false);
+  useKeyboardHandler(
+    {
+      onInteractive: () => {
+        "worklet";
+        keyboardDragged.value = true;
+      },
+    },
+    [],
+  );
   const onComposerFocus = (focused: boolean) => {
     composerFocused.current = focused;
     if (focused) setKeyboardSuspect(false);
@@ -1340,12 +1452,13 @@ function KinChatFeed(props: {
     canReactHere &&
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
+  const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
     const member = props.members.find((candidate) => candidate.memberId === memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
-      ? (props.viewer.agentNames.get(member.principal.agentId) ?? "Agent")
-      : (props.viewer.memberNames?.get(memberId) ?? (member.role === "owner" ? "Owner" : "Member"));
+      ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
+      : (props.viewer.memberNames?.get(memberId) ?? reactorWords(msg("Member")));
   };
   // Per wake-up, so a new run starts with a fresh Stop and one agent's Stop never shows on another.
   const [stops, setStops] = useState<ReadonlyMap<string, KinStopState>>(new Map());
@@ -1603,10 +1716,12 @@ function KinChatFeed(props: {
     if (isAtEnd && endRoom.current > 0) endReleased.current = list.contentLength;
     return isAtEnd;
   };
-  const checkEnd = () => {
+  const checkEnd = (glide = false) => {
     const isAtEnd = atEnd();
     // The list skips its own re-pin while its opening scroll runs; following, pin it ourselves.
-    if (!dragging.current && kinRepinsEnd(followRef.current, isAtEnd)) pinToEnd(false);
+    if (kinRepinsEnd(followRef.current, isAtEnd, dragging.current || keyboardMoving())) {
+      pinToEnd(glide);
+    }
     transition({ type: "end-check", isAtEnd });
   };
   const leftEndByHand = () => transition({ type: "navigated", seq: reading.current.latestSeq });
@@ -1618,18 +1733,31 @@ function KinChatFeed(props: {
     const movedUp =
       offset < lastScroll.current.offset - 1 && content === lastScroll.current.content;
     lastScroll.current = { offset, content };
-    if ((dragging.current || movedUp) && !atEnd()) {
-      leftEndByHand();
-    }
+    const by = { dragging: dragging.current, movedUp, keyboardMoving: keyboardMoving() };
+    if ((by.dragging || movedUp) && kinLeftEndByHand({ ...by, atEnd: atEnd() })) leftEndByHand();
     checkEnd();
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the list's own signal that it re-pinned to its end, which a scroll event can read a frame early
   useEffect(
-    () => listRef.current?.getState().listen("isAtEnd", checkEnd),
+    () => listRef.current?.getState().listen("isAtEnd", () => checkEnd()),
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- checkEnd and transition read only refs and the stable setFollow.
     [],
   );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- no scroll follows the keyboard's last frame, and an iOS drag that closed it can leave the list short of the end the model follows
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const settled = () => {
+      keyboardSince.current = null;
+      checkEnd(true);
+    };
+    const subscriptions = [
+      KeyboardEvents.addListener("keyboardDidShow", settled),
+      KeyboardEvents.addListener("keyboardDidHide", settled),
+    ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- checkEnd and transition read only refs and the stable setFollow.
+  }, []);
 
   const markSeen = ({ viewableItems }: OnViewableItemsChangedInfo<KinChatRow>) => {
     const seq = Math.max(
@@ -2231,7 +2359,11 @@ function KinChatFeed(props: {
             ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
             : false
         }
-        maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
+        maintainVisibleContentPosition={followsEnd ? false : KIN_KEEP_READER_PLACE}
+        onStartReached={() => {
+          const at = { following: followRef.current.following, hiddenEarlier: feed.hiddenEarlier };
+          if (kinReadsEarlierAtTop({ ...at, pageFailed: paging.error !== null })) loadEarlier();
+        }}
         onScroll={onScroll}
         onScrollToTop={() => {
           leftEndByHand();
@@ -2240,11 +2372,13 @@ function KinChatFeed(props: {
         viewabilityConfigCallbackPairs={seenPairs}
         onScrollBeginDrag={() => {
           dragging.current = true;
+          keyboardDragged.value = false;
           endReleased.current = null;
           transition({ type: "drag-begin" });
         }}
         onScrollEndDrag={() => {
           dragging.current = false;
+          if (keyboardDragged.value) transition({ type: "keyboard-dragged" });
           checkEnd();
         }}
         onMomentumScrollBegin={() => {
@@ -2283,6 +2417,23 @@ function KinChatFeed(props: {
         style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
         offset={{ closed: 0, opened: keyboardOffset }}
       >
+        {unseen > 0 ? (
+          // Above the measured overlay, so the pill never moves the feed; in the flow, not drawn
+          // outside its parent, so Android's accessibility bounds and taps match where it is.
+          <View
+            pointerEvents="box-none"
+            className="items-center pb-4"
+            style={{ marginBottom: pillShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0 }}
+          >
+            <ControlPill
+              variant="pill"
+              icon="chevron.down"
+              label="New messages"
+              accessibilityLabel={KIN_CHAT_COPY.unseen(unseen)}
+              onPress={jumpToEnd}
+            />
+          </View>
+        ) : null}
         <View ref={overlayRef} onLayout={onComposerLayout} pointerEvents="box-none">
           <FloatingWorkingControl
             colorScheme={themeAppearance}
@@ -2300,25 +2451,6 @@ function KinChatFeed(props: {
           {showScrollToEnd ? (
             <KinScrollToEnd colorScheme={themeAppearance} onPress={jumpToEnd} />
           ) : null}
-          {unseen > 0 ? (
-            // Out of the overlay's measured height, so the pill never moves the feed.
-            <View
-              pointerEvents="box-none"
-              className="absolute inset-x-0 items-center pb-4"
-              style={{
-                bottom: "100%",
-                marginBottom: pillShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0,
-              }}
-            >
-              <ControlPill
-                variant="pill"
-                icon="chevron.down"
-                label="New messages"
-                accessibilityLabel={KIN_CHAT_COPY.unseen(unseen)}
-                onPress={jumpToEnd}
-              />
-            </View>
-          ) : null}
           {noticeBar}
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">
@@ -2327,6 +2459,7 @@ function KinChatFeed(props: {
               </AppText>
             </View>
           )}
+          {props.pausedLine}
           {composer}
         </View>
       </KeyboardStickyView>
@@ -2414,25 +2547,30 @@ function KinFeedMessageActions(props: {
     props.canReact &&
     message.status === "posted" &&
     (message.widgetId === null || (widget !== undefined && REACTABLE_WIDGETS.has(widget.type)));
+  // Its words are the message's: each outside picture in them follows that message's decision.
   return (
-    <KinMessageSheet
-      body={message.status === "deleted" ? "" : kinMessageCopyText(message)}
-      markdownStyle={props.markdownStyle}
-      mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
-      onReact={
-        reactable
-          ? (emoji) =>
-              void react({
-                environmentId: props.environmentId,
-                input: kinReactionToggle(chips, message.messageId, emoji),
-              })
-          : null
-      }
-      opens={kinReplyButtons(message)}
-      onOpen={openTarget}
-      developer={developer}
-      onClose={props.onClose}
-    />
+    <KinOutsideMediaPlaceContext
+      value={{ place: kinMessageOutsideMedia(message), environmentId: props.environmentId }}
+    >
+      <KinMessageSheet
+        body={message.status === "deleted" ? "" : kinMessageCopyText(message)}
+        markdownStyle={props.markdownStyle}
+        mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
+        onReact={
+          reactable
+            ? (emoji) =>
+                void react({
+                  environmentId: props.environmentId,
+                  input: kinReactionToggle(chips, message.messageId, emoji),
+                })
+            : null
+        }
+        opens={kinReplyButtons(message)}
+        onOpen={openTarget}
+        developer={developer}
+        onClose={props.onClose}
+      />
+    </KinOutsideMediaPlaceContext>
   );
 }
 

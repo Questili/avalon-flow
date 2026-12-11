@@ -32,6 +32,7 @@ import {
   KIN_WORK_STEPS_MAX,
   KIN_DISMISSED_FIELD,
   KIN_TAKEN_DEFAULT_FIELD,
+  kinOwnerLevel,
   kinWhenFormat,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -105,13 +106,14 @@ export function kinWorkStaleNotice(
   };
 }
 /** Kin's work pages, each reached from the sidebar. */
-export type KinWorkPageName = "tasks" | "money" | "clients" | "docs";
+export type KinWorkPageName = "tasks" | "money" | "clients" | "files" | "lists";
 
 const PLACE_NOUN: Record<KinWorkPageName, { readonly name: string; readonly plural: boolean }> = {
   tasks: { name: "Tasks", plural: true },
   money: { name: "Money", plural: false },
   clients: { name: "Clients", plural: true },
-  docs: { name: "Docs", plural: true },
+  files: { name: "Files", plural: true },
+  lists: { name: "Lists", plural: true },
 };
 
 /** Clients refused a teammate: their switch is off, the same words as on a client's page. */
@@ -146,14 +148,14 @@ export interface KinWorkEntryKind {
   /** Heading / bar title: "Task", "Invoice", "Client", "Bank transaction", "Entry". */
   readonly title: string;
   /** The web sidebar's and the phone dock's place that shows entries of this kind. */
-  readonly place: "Tasks" | "Money" | "Clients" | "Docs";
+  readonly place: "Tasks" | "Money" | "Clients" | "Files" | "Lists";
 }
 
-// Docs shows every list Money doesn't (`kinPlaceLists`), so an entry of a list people made is there.
+// Lists shows every list Money doesn't (`kinPlaceLists`), so an entry of a list people made is there.
 const KIN_ENTRY_FALLBACK_KIND: KinWorkEntryKind = {
   noun: "entry",
   title: "Entry",
-  place: "Docs",
+  place: "Lists",
 };
 
 const KIN_ENTRY_KINDS: Readonly<Record<string, KinWorkEntryKind>> = {
@@ -162,12 +164,12 @@ const KIN_ENTRY_KINDS: Readonly<Record<string, KinWorkEntryKind>> = {
   EXP: { noun: "expense", title: "Expense", place: "Money" },
   RCT: { noun: "receipt", title: "Receipt", place: "Money" },
   QT: { noun: "quote", title: "Quote", place: "Money" },
-  CN: { noun: "credit note", title: "Credit note", place: "Docs" },
-  BNK: { noun: "Bank transaction", title: "Bank transaction", place: "Docs" },
-  BTX: { noun: "Bank transaction", title: "Bank transaction", place: "Docs" },
-  BANK: { noun: "Bank transaction", title: "Bank transaction", place: "Docs" },
-  BKTX: { noun: "Bank transaction", title: "Bank transaction", place: "Docs" },
-  BK9: { noun: "Bank transaction", title: "Bank transaction", place: "Docs" },
+  CN: { noun: "credit note", title: "Credit note", place: "Lists" },
+  BNK: { noun: "Bank transaction", title: "Bank transaction", place: "Lists" },
+  BTX: { noun: "Bank transaction", title: "Bank transaction", place: "Lists" },
+  BANK: { noun: "Bank transaction", title: "Bank transaction", place: "Lists" },
+  BKTX: { noun: "Bank transaction", title: "Bank transaction", place: "Lists" },
+  BK9: { noun: "Bank transaction", title: "Bank transaction", place: "Lists" },
   DT: { noun: "date", title: "Date", place: "Money" },
   G: { noun: "goal", title: "Goal", place: "Money" },
   C: { noun: "client", title: "Client", place: "Clients" },
@@ -175,7 +177,7 @@ const KIN_ENTRY_KINDS: Readonly<Record<string, KinWorkEntryKind>> = {
   P: { noun: "project", title: "Project", place: "Clients" },
   M: { noun: "milestone", title: "Milestone", place: "Clients" },
   DL: { noun: "deal", title: "Deal", place: "Clients" },
-  D: { noun: "doc", title: "Doc", place: "Docs" },
+  D: { noun: "doc", title: "Doc", place: "Files" },
 };
 
 /** What kind of entry a link key names from its prefix, else a plain entry. */
@@ -190,7 +192,7 @@ export function kinWorkEntryKind(key: string | null | undefined): KinWorkEntryKi
 export const KIN_UNAVAILABLE_LINK = {
   doc: "This doc doesn't exist or isn't shared with you.",
   task: "This task doesn't exist or isn't shared with you.",
-  /** A key opened in Money, Clients or Docs: a bill, an invoice or any list's entry. */
+  /** A key opened in Money, Clients or Lists: a bill, an invoice or any list's entry. */
   entry: "This entry doesn't exist or isn't shared with you.",
   client: "This client doesn't exist or isn't shared with you.",
   project: "This project doesn't exist or isn't shared with you.",
@@ -205,7 +207,9 @@ const KIN_PLACE_DESTINATION: Readonly<Record<KinWorkEntryKind["place"], KinDesti
   Tasks: "tasks",
   Money: "money",
   Clients: "clients",
-  Docs: "docs",
+  Files: "files",
+  // Lists has no place in the dock; whoever reads Tasks opens it.
+  Lists: "tasks",
 };
 
 /** A missing-link screen's kind when the link carries no valid record key. */
@@ -249,7 +253,7 @@ function kinWorkPlaceDetail(
 
 /**
  * Where to look on a malformed link, from the same table as `kinWorkGone`. When `open` lists the
- * viewer's destinations and the kind's place is off for them, falls back to Docs if open, else Chats.
+ * viewer's destinations and the kind's place is off for them, falls back to Lists if open, else Chats.
  */
 export function kinWorkMissingLinkDetail(
   kind: KinMissingLinkKind | null,
@@ -309,6 +313,8 @@ export interface KinWorkNames {
   readonly agents: ReadonlyMap<string, string>;
   /** Agents the host marks retired: named as before, with nothing running. Absent reads as none. */
   readonly retired?: ReadonlySet<string>;
+  /** People and agents the viewer may not message: a picker leaves them out. Absent reads as none. */
+  readonly apart?: ReadonlySet<string>;
   readonly me: KinPersonId | null;
   /** The company's owner; absent from a host older than kinds, where the reader reads as owner. */
   readonly owner?: KinPersonId | null;
@@ -322,10 +328,15 @@ export function kinWorkNames(input: {
   readonly orgs: KinOrgsListResult | null;
   readonly orgId: KinOrgId;
   readonly people: ReadonlyArray<KinPerson> | null;
+  /** The people list's `apart`: who an owner keeps this teammate from messaging. */
+  readonly apart?: ReadonlyArray<KinPersonId> | null;
   readonly zone: string | null;
   readonly readerZone?: string | null;
 }): KinWorkNames {
   const org = input.orgs?.orgs.find((held) => held.orgId === input.orgId);
+  const me = input.orgs?.me.find((held) => held.orgId === input.orgId)?.personId ?? null;
+  // The host accepts any agent from someone at owner level, so only a teammate's picker hides them.
+  const ownerLevel = kinOwnerLevel(input.people?.find((person) => person.personId === me)?.access);
   return {
     people: new Map((input.people ?? []).map((person) => [person.personId, person.displayName])),
     // Every agent by name, the ones this person may not message too: who holds a task is no secret.
@@ -339,7 +350,11 @@ export function kinWorkNames(input: {
       ...kinRetiredAgentIds(input.orgs, input.orgId),
       ...(org?.otherAgents ?? []).flatMap((agent) => (agent.retired ? [agent.agentId] : [])),
     ]),
-    me: input.orgs?.me.find((me) => me.orgId === input.orgId)?.personId ?? null,
+    apart: new Set<string>([
+      ...(input.apart ?? []),
+      ...(ownerLevel ? [] : (org?.otherAgents ?? []).map((agent) => agent.agentId)),
+    ]),
+    me,
     owner: input.people?.find((person) => person.access === "owner")?.personId ?? null,
     zone: input.zone,
     readerZone: input.readerZone ?? null,
@@ -1369,7 +1384,7 @@ export function kinWorkAudience(
     names === undefined || current !== "me" ? null : markerWord(view.markedBy ?? null, names);
   const answer =
     current === "me"
-      ? `Only ${marker ?? "you"}, co-owners and whoever has it or is with it`
+      ? `Only ${marker ?? "you"}, the owners and whoever has it or is with it`
       : current === "team"
         ? "Everyone on the team"
         : view.project === null
@@ -1378,7 +1393,8 @@ export function kinWorkAudience(
   const label = {
     people,
     team: "The whole team",
-    me: "Private",
+    // The owner and co-owners see every task, so the narrowest choice names them.
+    me: "Owners and people on it",
   };
   const now = { private: view.privacy.private && !view.privacy.inherited, shared: view.shared };
   // A choice is offered only when the host takes every change it makes.
@@ -1410,19 +1426,6 @@ export const KIN_ENTRY_SHARE: typeof KIN_WORK_SHARE = {
   off: "Only the owner and co-owners see this, and the lead of its project.",
   failed: "Couldn't change who sees this.",
 };
-
-export const KIN_DOC_SHARE: typeof KIN_WORK_SHARE = {
-  label: "Share with team",
-  on: "Teammates who can see Docs read this one.",
-  off: "Only the owner and co-owners see this doc, and the people on its project.",
-  failed: "Couldn't change who sees this.",
-};
-
-/** A company doc, such as a playbook: the team's to read, with no switch. Private hides it. */
-export const KIN_DOC_COMPANY = {
-  label: "Who can read this",
-  note: "Everyone on the team with Docs, and the agents working for them: it's a company doc. Marked private, only the owner and co-owners see it.",
-} as const;
 
 const CATEGORY_LABEL = {
   task: null,
@@ -2328,11 +2331,6 @@ export function kinWorkDraftCheck(draft: KinWorkDraft): KinWorkDraftCheck {
     return { ok: false, problem: KIN_WORK_REPEAT.needsDue };
   const promise = draft.side !== null && draft.party !== null;
   const from = promise ? (draft.from ?? "").trim() : "";
-  if (from.length > KIN_WORK_FROM_MAX)
-    return {
-      ok: false,
-      problem: `Say where it was promised in under ${KIN_WORK_FROM_MAX} characters.`,
-    };
   return {
     ok: true,
     input: {
@@ -2356,7 +2354,6 @@ export function kinWorkDraftCheck(draft: KinWorkDraft): KinWorkDraftCheck {
     },
   };
 }
-const KIN_WORK_FROM_MAX = 280;
 
 // The owner's changes
 

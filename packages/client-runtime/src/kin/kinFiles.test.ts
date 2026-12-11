@@ -1,5 +1,11 @@
 // @effect-diagnostics globalDate:off - Fixtures read times relative to a fixed local date.
-import { KinAgentId, KinChatError, KinPersonId, type KinFileItem } from "@t3tools/contracts";
+import {
+  KinAgentId,
+  KinChatError,
+  KinPersonId,
+  type KinFileChange,
+  type KinFileItem,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -7,7 +13,12 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KIN_FILES_MAX_BYTES,
   kinFileActionLabel,
+  kinFileAuthor,
+  kinFileViewerSearch,
+  kinFileViewerTarget,
+  kinFileVersions,
   kinFileActions,
+  kinFileOwnersOnlySwitch,
   kinFileRow,
   kinFilesChangedText,
   kinFilesCrumbs,
@@ -18,10 +29,14 @@ import {
   kinFilesRefusal,
   kinFilesSorted,
   kinFilesStemEnd,
-  kinFilesSwitch,
   kinFilesUploadRefused,
+  kinFilesClashText,
+  kinFilesPutLabel,
+  kinFilesTrail,
   kinFilesWhere,
   kinFilesWiderText,
+  kinFilesWiderTitle,
+  kinFilesWidenLabel,
 } from "./kinFiles.ts";
 
 const maya = KinPersonId.make("p-maya");
@@ -43,23 +58,121 @@ const item = (patch: Partial<KinFileItem>): KinFileItem => ({
   ...patch,
 });
 
-describe("kinFilesSwitch", () => {
-  it("reads Files as on once the host answers, off only when it lacks the call", () => {
-    expect(kinFilesSwitch(AsyncResult.initial())).toBe("unknown");
-    expect(kinFilesSwitch(AsyncResult.success({}))).toBe("on");
+describe("kinFileViewerTarget", () => {
+  it("opens a file by id, else a doc by key with its section, as old Docs links carry", () => {
+    expect(kinFileViewerTarget({ file: "F-12" })).toEqual({ _tag: "file", id: "F-12" });
+    expect(kinFileViewerTarget({ doc: "D-4", section: "pricing" })).toEqual({
+      _tag: "doc",
+      key: "D-4",
+      section: "pricing",
+    });
+    expect(kinFileViewerTarget({ doc: "D-4", section: "" })).toEqual({ _tag: "doc", key: "D-4" });
+    expect(kinFileViewerTarget({ doc: "not a key" })).toBeNull();
+    expect(kinFileViewerTarget({})).toBeNull();
+    expect(kinFileViewerSearch({ _tag: "doc", key: "D-4" as never, section: "pricing" })).toEqual({
+      doc: "D-4",
+      section: "pricing",
+    });
+  });
+});
+
+describe("kinFileVersions", () => {
+  const line = (patch: Partial<KinFileChange>): KinFileChange => ({
+    id: "b/write/F-1",
+    batchId: "b",
+    at: new Date(2026, 11, 5, 14, 2).toISOString(),
+    by: { _tag: "person", personId: maya },
+    op: "write",
+    item: { id: "F-1", name: "Brief.txt", kind: "file" },
+    ...patch,
+  });
+  it("counts a copy as the copied file's first version, which an edit can bring back", () => {
+    const versions = kinFileVersions(
+      [
+        line({ id: "b1/write/F-1", batchId: "b1", undoable: true }),
+        line({ id: "b0/copy/F-1", batchId: "b0", op: "copy", copy: "kept" }),
+      ],
+      names,
+      now,
+    );
+    expect(versions.map((one) => [one.what, one.current, one.bringBack])).toEqual([
+      ["Saved a new version", true, null],
+      ["First version", false, "b0/copy/F-1"],
+    ]);
+  });
+  it("names who saved each version, an agent for the person it worked for, and brings any earlier one back", () => {
+    const versions = kinFileVersions(
+      [
+        line({
+          id: "b3/write/F-1",
+          batchId: "b3",
+          by: { _tag: "agent", agentId: KinAgentId.make("a-fin"), for: maya },
+          undoable: true,
+        }),
+        line({
+          id: "b2/write/F-1",
+          batchId: "b2",
+          by: { _tag: "agent", agentId: KinAgentId.make("a-fin"), for: maya },
+          copy: "kept",
+        }),
+        line({ id: "b1/rename/F-1", batchId: "b1", op: "rename" }),
+        line({ id: "b0/make/F-1", batchId: "b0", op: "make", copy: "kept" }),
+      ],
+      names,
+      now,
+    );
+    // Two agent saves over Maya's upload: her upload still comes back, not only the save before.
+    expect(versions.map((one) => [one.who, one.what, one.current, one.bringBack])).toEqual([
+      ["Finance, for Maya Rossi", "Saved a new version", true, null],
+      ["Finance, for Maya Rossi", "Saved a new version", false, "b2/write/F-1"],
+      ["Maya Rossi", "First version", false, "b0/make/F-1"],
+    ]);
+    // A save already undone is no version; one whose copy is gone says so and offers nothing.
     expect(
-      kinFilesSwitch(AsyncResult.failure(Cause.die("Unknown request tag: kin.files.list"))),
-    ).toBe("off");
-    // A refusal or an outage still comes from a host that has Files.
-    expect(
-      kinFilesSwitch(
-        AsyncResult.failure(Cause.fail(new KinChatError({ reason: "unavailable", message: "x" }))),
-      ),
-    ).toBe("on");
+      kinFileVersions(
+        [
+          line({ batchId: "b3", undoneBy: "b4" }),
+          line({ id: "b2/write/F-1", batchId: "b2" }),
+          line({ id: "b0/make/F-1", op: "make", copy: "gone" }),
+        ],
+        names,
+        now,
+      ).map((one) => [one.bringBack, one.gone]),
+    ).toEqual([
+      [null, false],
+      [null, true],
+    ]);
+    // Brought back is a new version: what it came back over is still listed, and can come back.
+    const back = kinFileVersions(
+      [
+        line({ id: "b5/write/F-1", batchId: "b5", undoable: true, broughtBack: true }),
+        line({ id: "b4/write/F-1", batchId: "b4", copy: "kept" }),
+        line({ id: "b3/write/F-1", batchId: "b3", undoneBy: "b9" }),
+        line({ id: "b0/make/F-1", batchId: "b0", op: "make" }),
+      ],
+      names,
+      now,
+    );
+    expect(back.map((one) => [one.what, one.bringBack])).toEqual([
+      ["Brought the earlier version back", null],
+      ["Saved a new version", "b4/write/F-1"],
+      ["First version", null],
+    ]);
+    expect(kinFileAuthor({ _tag: "person", personId: maya, codingAgent: "key" }, names)).toBe(
+      "Maya Rossi's coding agent",
+    );
+    expect(kinFileAuthor({ _tag: "system" }, names)).toBe("Avalon Flow");
   });
 });
 
 describe("kinFileRow", () => {
+  it("marks a doc saved after an outside read as from outside, as main's Docs list did", () => {
+    expect(kinFileRow(item({}), names, now).untrusted).toBe(false);
+    expect(
+      kinFileRow(item({ afterReading: "mail from Lena Rao: Launch terms" }), names, now).untrusted,
+    ).toBe(true);
+    expect(kinFileRow(item({ untrusted: true }), names, now).untrusted).toBe(true);
+  });
   it("says what a row is, who changed it and when, in a person's words", () => {
     const row = kinFileRow(
       item({ bytes: 3_500_000, mimeType: "application/pdf", name: "Price list.pdf" }),
@@ -79,6 +192,22 @@ describe("kinFileRow", () => {
     expect(kinFileRow(item({ changedBy: { _tag: "system" } }), names, now).changed).toMatch(
       /^Avalon Flow/,
     );
+  });
+
+  // The iPhone critique: "1007 B" and "1015 B" sat right above "1 KB".
+  it("counts every size in KB or larger, by one rule", () => {
+    const size = (bytes: number) => kinFileRow(item({ bytes }), names, now).size;
+    expect([0, 1, 1007, 1015, 1024, 1100, 1536, 10_240, 3_500_000].map(size)).toEqual([
+      "0 KB",
+      "1 KB",
+      "1 KB",
+      "1 KB",
+      "1 KB",
+      "1.1 KB",
+      "1.5 KB",
+      "10 KB",
+      "3.3 MB",
+    ]);
   });
 
   it("says who put it in Trash and how long it stays", () => {
@@ -101,30 +230,24 @@ describe("kinFileRow", () => {
 });
 
 describe("kinFileActions", () => {
-  it("offers documents no rename or Trash here, with the reason, and Trash only Restore", () => {
+  it("offers a document everything but a copy, and Trash only Restore", () => {
     const offered = (patch: Partial<KinFileItem>) =>
       kinFileActions(item(patch)).map(({ action, off }) =>
         off === null ? action : `${action}:off`,
       );
     expect(offered({})).toEqual(["open", "rename", "move", "copy", "trash"]);
-    expect(offered({ doc: { key: "D-1" as never } })).toEqual([
-      "open",
-      "rename:off",
-      "move",
-      "copy",
-      "trash:off",
-    ]);
+    expect(offered({ doc: { key: "D-1" as never } })).toEqual(["open", "rename", "move", "trash"]);
     expect(offered({ trashed: { at: "", by: { _tag: "system" }, daysLeft: 3 } })).toEqual([
       "restore",
     ]);
     expect(offered({ parentId: null })).toEqual(["open"]);
   });
 
-  it("opens a file as each app does: the web downloads it, the phone opens it", () => {
+  it("opens a file as each app asks, and a document always in place", () => {
     expect(kinFileActionLabel("open", item({}), "download")).toBe("Download");
     expect(kinFileActionLabel("open", item({}), "open")).toBe("Open");
-    expect(kinFileActionLabel("open", item({ doc: { key: "D-1" as never } }), "open")).toBe(
-      "Open in Docs",
+    expect(kinFileActionLabel("open", item({ doc: { key: "D-1" as never } }), "download")).toBe(
+      "Open",
     );
     expect(kinFileActionLabel("open", item({ kind: "folder" }), "download")).toBe("Open");
     expect(kinFileActionLabel("trash", item({}), "open")).toBe("Move to Trash");
@@ -168,6 +291,47 @@ describe("the folder view", () => {
     expect(kinFilesStemEnd("Price list 2027.pdf", "file")).toBe(15);
     expect(kinFilesStemEnd(".env", "file")).toBe(4);
     expect(kinFilesStemEnd("Q4.reports", "folder")).toBe(10);
+  });
+});
+
+// The iPhone critique: from six deep the bar cut the end, so the real parents never showed.
+describe("kinFilesTrail", () => {
+  it("keeps the top and the nearest two parents, and cuts the middle", () => {
+    expect(kinFilesTrail([])).toBe("");
+    expect(kinFilesTrail(["Files", "Company", "Projects"])).toBe("Files › Company › Projects");
+    expect(
+      kinFilesTrail([
+        "Files",
+        "Company",
+        "Projects",
+        "2026",
+        "Q4",
+        "Orbit",
+        "Dental",
+        "Launch",
+        "Assets",
+      ]),
+    ).toBe("Files › … › Launch › Assets");
+  });
+});
+
+describe("the Move picker's words", () => {
+  it("names the folder it puts it in", () => {
+    expect(kinFilesPutLabel(false, "Archive")).toBe("Move to Archive");
+    expect(kinFilesPutLabel(true, "Archive")).toBe("Copy to Archive");
+  });
+
+  it("says the host's name clash in plain words, and leaves any other refusal as said", () => {
+    expect(
+      kinFilesClashText(
+        "Something of that name is already on Avalon Flow's computer there, so nothing was changed.",
+        "Archive",
+        "Assigning work.md",
+      ),
+    ).toBe("Archive already has something called Assigning work.md, so nothing was changed.");
+    expect(kinFilesClashText("Only owners can change that.", "Archive", "a.md")).toBe(
+      "Only owners can change that.",
+    );
   });
 });
 
@@ -269,6 +433,13 @@ describe("changes and refusals", () => {
   it("names who would gain sight, and what Empty Trash deletes", () => {
     const people = (count: number) =>
       Array.from({ length: count }, (_, index) => ({ name: `P${index + 1}` }));
+    expect(kinFilesWiderText([])).toBe(
+      "Nobody new can open it there now. People given that place later would.",
+    );
+    expect(kinFilesWiderTitle([])).toBe("More people could see this later");
+    expect(kinFilesWidenLabel([])).toBe("Go ahead");
+    expect(kinFilesWiderTitle(people(1))).toBe("More people would see this");
+    expect(kinFilesWidenLabel(people(1))).toBe("Let them see it");
     expect(kinFilesWiderText(people(1))).toBe("P1 would be able to open it there.");
     expect(kinFilesWiderText(people(3))).toBe("P1, P2 and P3 would be able to open it there.");
     expect(kinFilesWiderText(people(5))).toBe(
@@ -280,5 +451,55 @@ describe("changes and refusals", () => {
     expect(kinFilesEmptyTrashDetail(["a", "b", "c", "d", "e"])).toBe(
       "a, b, c and 2 more items will be deleted for good. This can't be undone.",
     );
+  });
+});
+
+describe("the Owners only switch", () => {
+  it("is off on a team item, on where its own label decides, and locked where its folder does", () => {
+    expect(kinFileOwnersOnlySwitch(item({ audience: "team" }))).toEqual({
+      checked: false,
+      off: null,
+    });
+    expect(kinFileOwnersOnlySwitch(item({ audience: "owners", narrower: true }))).toEqual({
+      checked: true,
+      off: null,
+    });
+    expect(kinFileOwnersOnlySwitch(item({ audience: "owners" }))).toEqual({
+      checked: true,
+      off: "Its folder is owners only.",
+    });
+  });
+
+  it("is not offered where nobody may change it here: Kin's own mark, a doc, Trash, the top", () => {
+    for (const role of ["money", "money.bills", "mail", "found"])
+      expect(kinFileOwnersOnlySwitch(item({ kind: "folder", role, narrower: true }))).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ untrusted: true, narrower: true }))).toBeNull();
+    // A copy of a Money bill in Company: the host keeps its mark, so there is no switch to refuse.
+    expect(
+      kinFileOwnersOnlySwitch(item({ audience: "owners", narrower: true, ownersFixed: true })),
+    ).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never } }))).toBeNull();
+    expect(
+      kinFileOwnersOnlySwitch(
+        item({ trashed: { at: "2026-12-05T10:00:00.000Z", by: { _tag: "system" } } }),
+      ),
+    ).toBeNull();
+    expect(kinFileOwnersOnlySwitch(item({ parentId: null }))).toBeNull();
+  });
+
+  it("says which way it went, from the host's answer", () => {
+    const one = (audience: "team" | "owners") =>
+      kinFilesChangedText("ownersOnly", { items: [item({ name: "Pay.txt", audience })] }, null);
+    expect(one("owners")).toBe("Made Pay.txt owners only");
+    expect(one("team")).toBe("Pay.txt is no longer owners only");
+  });
+});
+
+describe("a file's kind", () => {
+  it("reads an uploaded Markdown file as a Document, as the written docs beside it", () => {
+    const kind = (patch: Partial<KinFileItem>) => kinFileRow(item(patch), names, now).kind;
+    expect(kind({ name: "Notes.md", mimeType: "application/octet-stream" })).toBe("Document");
+    expect(kind({ name: "Notes", mimeType: "text/markdown" })).toBe("Document");
+    expect(kind({ name: "Notes.txt", mimeType: "text/plain" })).toBe("File");
   });
 });

@@ -64,7 +64,7 @@ export type KinDealCan = typeof KinDealCan.Type;
 /** A worry raised on a deal: a short label in the company's own words, and what was said. */
 export const KinDealConcern = Schema.Struct({
   label: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
-  heard: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(200))),
+  heard: Schema.optional(KinTrimmedText),
 });
 export type KinDealConcern = typeof KinDealConcern.Type;
 /** One concern across the deals the reader sees: how many raised it, and how those stand. */
@@ -196,6 +196,19 @@ export const KinDealsInput = Schema.Struct({
   state: Schema.optional(KinDealState),
   /** The deals a campaign's results count: those at clients and prospects that came from it. */
   campaign: Schema.optional(KinRecordKey),
+  /**
+   * A page of at most `limit` deals after the first `offset`, without the figures and concerns;
+   * an older host answers with its first `KIN_DEALS_CAP` and they're left out of the page.
+   */
+  offset: Schema.optional(NonNegativeInt),
+  limit: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: KIN_DEALS_CAP })),
+  ),
+  /**
+   * Only the figures and concerns, no deals, with `owner` narrowing the figures too; an older host
+   * answers with its deals and figures for everyone.
+   */
+  figuresOnly: Schema.optional(Schema.Literal(true)),
 });
 export type KinDealsInput = typeof KinDealsInput.Type;
 export const KinDealsResult = Schema.Struct({
@@ -214,8 +227,8 @@ export const KinDealsResult = Schema.Struct({
    */
   concerns: Schema.optional(Schema.Array(KinDealConcernCount)),
   /**
-   * The figures, whatever the filters: only without `party`, and only once the reader sees a deal;
-   * absent from older hosts.
+   * The figures, whatever the filters but `figuresOnly`'s owner: only without `party`, and only
+   * once the reader sees a deal; absent from older hosts.
    */
   numbers: Schema.optional(KinDealNumbers),
   seq: NonNegativeInt,

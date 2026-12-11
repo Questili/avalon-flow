@@ -65,6 +65,22 @@ export const OPERATION_REGISTRY = {
     transactional: true,
     humanOnly: true,
   },
+  "connections.setToolAudience": {
+    name: "connections.setToolAudience",
+    rpcTag: "kin.connections.setToolAudience",
+    access: accessFromRpc("kin.connections.setToolAudience"),
+    mark: "changesAccess",
+    transactional: true,
+    humanOnly: true,
+  },
+  "connections.setTeammatesAllowed": {
+    name: "connections.setTeammatesAllowed",
+    rpcTag: "kin.connections.setTeammatesAllowed",
+    access: accessFromRpc("kin.connections.setTeammatesAllowed"),
+    mark: "changesAccess",
+    transactional: true,
+    humanOnly: true,
+  },
   "connections.keyReplaced": {
     name: "connections.keyReplaced",
     rpcTag: "kin.connections.setKey",
@@ -146,6 +162,35 @@ export const OPERATION_REGISTRY = {
     access: accessFromRpc("kin.spaces.shape"),
     mark: "change",
     transactional: true,
+  },
+  /**
+   * A person's go-ahead on a card whose payload the server sealed and holds itself (a week of
+   * posts, a money plan, a batch of bills): its own state machine keeps the hold, and this records
+   * what ran, sealed by `payloadHashOf`. The recorded operation names the card's own action.
+   */
+  "social.confirm": {
+    name: "social.confirm",
+    rpcTag: "kin.widgets.act",
+    access: "owner_level",
+    mark: "change",
+    transactional: true,
+    humanOnly: true,
+  },
+  "money.confirm": {
+    name: "money.confirm",
+    rpcTag: "kin.widgets.act",
+    access: "owner_level",
+    mark: "change",
+    transactional: true,
+    humanOnly: true,
+  },
+  "bills.keep": {
+    name: "bills.keep",
+    rpcTag: "kin.bills.keepRead",
+    access: accessFromRpc("kin.bills.keepRead"),
+    mark: "change",
+    transactional: true,
+    humanOnly: true,
   },
 } as const satisfies Record<
   string,

@@ -12,6 +12,7 @@ import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
+import * as DocItems from "./docItems.ts";
 import { type FilesActor, KinFiles } from "./KinFiles.ts";
 
 const group = RpcGroup.make(...KinFilesRpcs);
@@ -108,19 +109,19 @@ export const makeKinFilesHandlers = Effect.fn("makeKinFilesHandlers")(function* 
         ),
       ),
     "kin.files.move": (input) =>
-      call(input.orgId, (files, actor) =>
-        files.move(input.orgId, actor, input.ids, input.toId, input.whenWider, input.plan),
+      call(input.orgId, (_, actor) =>
+        DocItems.move(input.orgId, actor, input.ids, input.toId, input.whenWider, input.plan),
       ),
     "kin.files.copy": (input) =>
       call(input.orgId, (files, actor) =>
         files.copy(input.orgId, actor, input.ids, input.toId, input.whenWider, input.plan),
       ),
     "kin.files.rename": (input) =>
-      call(input.orgId, (files, actor) => files.rename(input.orgId, actor, input.id, input.name)),
+      call(input.orgId, (_, actor) => DocItems.rename(input.orgId, actor, input.id, input.name)),
     "kin.files.trash": (input) =>
-      call(input.orgId, (files, actor) => files.trash(input.orgId, actor, input.ids)),
+      call(input.orgId, (_, actor) => DocItems.trash(input.orgId, actor, input.ids)),
     "kin.files.restore": (input) =>
-      call(input.orgId, (files, actor) => files.restore(input.orgId, actor, input.ids)),
+      call(input.orgId, (_, actor) => DocItems.restore(input.orgId, actor, input.ids)),
     "kin.files.emptyTrash": (input) =>
       call(input.orgId, (files, actor) => files.emptyTrash(input.orgId, actor, input.count)),
     "kin.files.setAudience": (input) =>
@@ -132,8 +133,10 @@ export const makeKinFilesHandlers = Effect.fn("makeKinFilesHandlers")(function* 
         files.label(input.orgId, actor, input.id, input.label, input.plan),
       ),
     "kin.files.undo": (input) =>
+      call(input.orgId, (_, actor) => DocItems.undo(input.orgId, actor, input.batchId, input.plan)),
+    "kin.files.bringBack": (input) =>
       call(input.orgId, (files, actor) =>
-        files.undo(input.orgId, actor, input.batchId, input.plan),
+        files.bringBack(input.orgId, actor, input.fileId, input.version),
       ),
     "kin.files.activity": (input) =>
       call(input.orgId, (files, actor) => files.activity(input.orgId, actor, input)),

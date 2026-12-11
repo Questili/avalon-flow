@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- one source guard reads the runner file.
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as UsageService from "../../usage/UsageService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -104,7 +105,9 @@ import {
   outsideStamp,
   OUTSIDE_TOOLS,
   outsideToolAllowed,
+  stampEvent,
 } from "./OutsideContent.ts";
+import { finishedTasksStamp } from "./outsideWork.ts";
 import { recordUse } from "../host/cacheParts.ts";
 import { onPersonJoined } from "./ChatSharing.ts";
 import { wakeEvent } from "./ChatWake.ts";
@@ -297,8 +300,38 @@ const taskNotice = Effect.fn("test.taskNotice")(function* (
   const sink = yield* EventSink.EventSinkV2;
   const notice = MessageId.make(`delegated-completion:${key}`);
   const completion = { generation: 1, taskIds: [NodeId.make(`task-${key}`)] };
+  const now = yield* DateTime.now;
   yield* sink.write({
     events: [
+      // The task itself, as a delegation records it: linked to its own run, which read nothing.
+      {
+        id: EventId.make(`task-linked:${key}`),
+        type: "subagent.updated",
+        threadId,
+        runId: parent.id,
+        occurredAt: now,
+        payload: {
+          id: NodeId.make(`task-${key}`),
+          threadId,
+          runId: parent.id,
+          parentNodeId: NodeId.make(`task-parent-${key}`),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerThreadId: null,
+          childThreadId: ThreadId.make(`child-task-${key}`),
+          nativeTaskRef: null,
+          prompt: "Invented: tidy the notes",
+          title: null,
+          model: null,
+          status: "completed",
+          result: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        },
+      },
       {
         id: EventId.make(`task-delivery-ready:${key}`),
         type: "run.updated",
@@ -931,6 +964,7 @@ describe("WakeupRunner", () => {
         discard: (_org, wakeupId) => Effect.sync(() => memory.push(`discard:${wakeupId}`)),
         staged: () => Effect.sync(() => saved),
       });
+      const checkouts: Array<{ readonly chat: string; readonly reset: boolean }> = [];
       return Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
@@ -1027,6 +1061,10 @@ describe("WakeupRunner", () => {
         assert.strictEqual(reviewed?.audience, "shared");
         assert.isTrue(reviewed!.threadId.startsWith(REVIEW_THREAD_PREFIX));
         assert.deepStrictEqual(kept(reviewed!.wakeupId), []);
+        // The stranger's content is read in a fresh folder of its own, never the chat's kept one.
+        const review = checkouts.at(-1);
+        assert.isTrue(review?.reset === true && review.chat.endsWith("#outside"));
+        assert.isFalse(checkouts.some((call) => !call.reset && call.chat.endsWith("#outside")));
         // Bills to read run on a confined thread of their own too, which no other turn takes.
         yield* sql`INSERT INTO kin_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
             name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
@@ -1054,7 +1092,22 @@ describe("WakeupRunner", () => {
         assert.isTrue(billsTurn!.threadId.startsWith(BILLS_THREAD_PREFIX));
         yield* sql`UPDATE kin_chat_members SET left_at = NULL WHERE member_id = 'teammate-member'`;
         assert.strictEqual((yield* turn("after-review")).threadId, shared.threadId);
-      }).pipe(Effect.provide(harness({ writer })), provideDeterministicTestRuntime);
+      }).pipe(
+        Effect.provide(
+          harness({
+            writer,
+            chatCheckout: (_orgId, _lead, chat, options) =>
+              Effect.sync(() => {
+                checkouts.push({
+                  chat: "outside" in options ? `${chat}#outside` : chat,
+                  reset: "reset" in options,
+                });
+                return NodeOS.tmpdir();
+              }),
+          }),
+        ),
+        provideDeterministicTestRuntime,
+      );
     },
   );
   it.effect("runs each teammate's chat on its own thread and keeps the owner's", () =>
@@ -1809,6 +1862,48 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime);
   });
 
+  it.effect("tells the turn's chat when a stopped turn's memory could not be saved at all", () => {
+    const memory: Array<string> = [];
+    return Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        yield* seed;
+        yield* seedDirectChats;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        yield* queue.enqueue(yield* ownerSays("stopped-lost", "direct"));
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'direct'`;
+        const fiber = yield* run();
+        yield* Deferred.await(entered);
+        yield* Fiber.interrupt(fiber);
+        assert.include(memory, "discard");
+        assert.deepStrictEqual(
+          yield* sql`SELECT chat_id, body FROM kin_messages WHERE message_id LIKE 'kin-memory-lost:%'`,
+          [{ chat_id: "direct", body: WakeupRunner.STOPPED_MEMORY_LOST }],
+        );
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              writer: Layer.mock(Writer.MemoryWriter)({
+                appendJournal: () => Effect.void,
+                staged: () => Effect.succeed(true),
+                commitWakeup: () =>
+                  Effect.sync(() => void memory.push("commit")).pipe(
+                    Effect.andThen(Effect.die("invented commit failure")),
+                  ),
+                discard: () => Effect.sync(() => void memory.push("discard")),
+              }),
+              prepare: () =>
+                Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+            },
+            chatLayers,
+          ),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime);
+  });
+
   it("writes a turn's memory commit only through recordMemory", () => {
     const source = NodeFS.readFileSync(new URL("./WakeupRunner.ts", import.meta.url), "utf8");
     assert.lengthOf(source.match(/memory_commit\s*=/g) ?? [], 1);
@@ -2199,6 +2294,210 @@ describe("WakeupRunner", () => {
         ),
         provideDeterministicTestRuntime,
       ),
+  );
+  it.effect.each([
+    ["a teammate who owns the agent", "teammates", "tara", false, "done"],
+    ["a teammate who owns the agent", "the owner", "tara", false, "queued"],
+    ["the owner", "the owner", "owner", false, "done"],
+    ["a co-owner", "the owner", "cora", false, "done"],
+    ["a co-owner demoted while it waits", "the owner", "asha", true, "queued"],
+    ["a co-owner demoted while it waits", "teammates", "asha", true, "done"],
+  ] as const)(
+    "a turn %s asked for, with room left only for %s, spends from the right budget",
+    ([, room, personId, demoted, state]) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const budget = yield* Budget.KinBudget;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        const at = "2026-11-08T00:00:00.000Z";
+        // The company's owner is the owner; Tara, a teammate, owns this agent.
+        yield* sql`UPDATE kin_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = 'owner'`;
+        yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, access, created_at)
+          VALUES (${orgId}, 'tara', 'tara', 'Tara', 'member', ${at}),
+            (${orgId}, 'cora', 'cora', 'Cora', 'co_owner', ${at}),
+            (${orgId}, 'asha', 'asha', 'Asha', 'co_owner', ${at})`;
+        yield* sql`UPDATE kin_agents SET owner_person_id = 'tara' WHERE agent_id = ${agentId}`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('owner-chat-agent', ${orgId}, 'owner-chat', 'agent', ${agentId}, 'member', ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES (${`owner-chat-${personId}`}, ${orgId}, 'owner-chat', 'person', ${personId}, 'member', ${at})`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('asks', ${orgId}, 'owner-chat', 1, 'human', ${personId}, ${`owner-chat-${personId}`},
+            'member', 'text', 'Invented question', '[]', 'posted', ${at})`;
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+        yield* budget.set([{ _tag: "person", orgId, personId: KinPersonId.make("owner") }], {
+          orgId,
+          limits:
+            room === "the owner"
+              ? { leadUnits: 1000, workerUnits: 1000, teammateUnits: 0 }
+              : { leadUnits: 0, workerUnits: 0, teammateUnits: 1000 },
+        });
+        yield* queue.enqueue(laneMessage("asks", "owner-chat", personId, `owner-chat-${personId}`));
+        if (demoted)
+          yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${personId}`;
+        yield* Fiber.join(yield* run());
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, budget_deferred AS held FROM kin_events
+            WHERE org_id = ${orgId} AND event_id = 'asks'`,
+          [{ state, held: state === "queued" ? 1 : 0 }],
+        );
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
+  // Every branch of the budget's rule, through the real admission and the real charge. Each row
+  // leaves room only for the side it should spend, so the wrong side holds it.
+  it.effect.each(
+    (
+      [
+        ["their message in the chat", "message"],
+        ["their task change, which names no chat", "task"],
+        ["their GitHub review ask", "github"],
+        ["a follow-up they started again, from a chat they are not in", "restarted"],
+        ["a reminder from a turn their task change woke, in the owner's chat", "woken"],
+        ["their routine for a shared chat they have left", "left"],
+      ] as const
+    ).flatMap(([what, kind]) =>
+      (
+        [
+          ["the owner", "owner"],
+          ["a co-owner", "cora"],
+          ["a teammate who owns the agent", "tara"],
+        ] as const
+      ).map(([who, personId]) => [what, who, kind, personId] as const),
+    ),
+  )("%s, by %s, spends that person's side of the budget", ([, , kind, personId]) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const budget = yield* Budget.KinBudget;
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      const at = "2026-11-08T00:00:00.000Z";
+      const teammate = personId === "tara";
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = 'owner'`;
+      yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, access, created_at)
+        VALUES (${orgId}, 'tara', 'tara', 'Tara', 'member', ${at}),
+          (${orgId}, 'cora', 'cora', 'Cora', 'co_owner', ${at})`;
+      yield* sql`UPDATE kin_agents SET owner_person_id = 'tara' WHERE agent_id = ${agentId}`;
+      for (const chat of ["mate-chat", "shared"])
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+          VALUES (${chat}, ${orgId}, 'team_group', 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('owner-chat-agent', ${orgId}, 'owner-chat', 'agent', ${agentId}, 'member', ${at})`;
+      yield* budget.set([{ _tag: "person", orgId, personId: KinPersonId.make("owner") }], {
+        orgId,
+        limits: teammate
+          ? { leadUnits: 0, workerUnits: 0, teammateUnits: 1000 }
+          : { leadUnits: 1000, workerUnits: 1000, teammateUnits: 0 },
+      });
+      const base = {
+        orgId,
+        agentId,
+        eventId: "asks",
+        receivedAt: at,
+        dedupeKey: "asks",
+        provenance: { _tag: "system" },
+      } as const;
+      const due = (chatId: string) =>
+        ({
+          ...base,
+          _tag: "deferral.due",
+          subject: { type: "scheduled_task", itemId: "schedule-item", runId: "fire-1" },
+          lateByMs: 0,
+          origin: { agentId, chatId, personId },
+        }) as const;
+      if (kind === "message") {
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES (${`owner-chat-${personId}`}, ${orgId}, 'owner-chat', 'person', ${personId}, 'member', ${at})`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('asks', ${orgId}, 'owner-chat', 1, 'human', ${personId}, ${`owner-chat-${personId}`},
+            'member', 'text', 'Invented question', '[]', 'posted', ${at})`;
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+      }
+      if (kind === "left")
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
+          VALUES (${`shared-${personId}`}, ${orgId}, 'shared', 'person', ${personId}, 'member', ${at}, ${at})`;
+      yield* queue.enqueue(
+        kind === "message"
+          ? laneMessage("asks", "owner-chat", personId, `owner-chat-${personId}`)
+          : decodeEvent(
+              kind === "task"
+                ? ({
+                    ...base,
+                    _tag: "record.changed",
+                    provenance: { _tag: "human", personId, memberId: `direct-${personId}` },
+                    recordId: "record-1",
+                    key: "W-1",
+                    seq: 1,
+                    reason: "assigned",
+                  } as const)
+                : kind === "github"
+                  ? ({
+                      ...base,
+                      _tag: "github",
+                      deliveryId: "asks",
+                      eventName: "pull_request",
+                      repo: "invented/repo",
+                      summary: "Review asked for",
+                      askedBy: personId,
+                    } as const)
+                  : due(
+                      kind === "restarted"
+                        ? "mate-chat"
+                        : kind === "woken"
+                          ? "owner-chat"
+                          : "shared",
+                    ),
+            ),
+      );
+      if (kind === "github") {
+        // Past admission, an asked-for review checks GitHub, which this harness doesn't answer, so
+        // it ends there unrun; a held one would still be queued.
+        const running = yield* run();
+        yield* TestClock.adjust("5 seconds");
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, budget_deferred AS held FROM kin_events
+            WHERE org_id = ${orgId} AND event_id = 'asks'`,
+          [{ state: "expired", held: 0 }],
+        );
+        yield* Fiber.interrupt(running);
+      } else {
+        yield* Fiber.join(yield* run());
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, budget_deferred AS held FROM kin_events
+            WHERE org_id = ${orgId} AND event_id = 'asks'`,
+          [{ state: "done", held: 0 }],
+        );
+      }
+      // Some of these end without a turn of their own (nothing to run): charge one that held it.
+      const charged = KinWakeupId.make("charged");
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+        VALUES (${orgId}, ${charged}, ${agentId}, 'cheap', 0, 'completed', '["asks"]')`;
+      yield* sql`UPDATE kin_events SET wakeup_id = ${charged} WHERE org_id = ${orgId} AND event_id = 'asks'`;
+      yield* budget.charge({
+        orgId,
+        wakeupId: charged,
+        usage: [
+          {
+            providerTurnId: "turn",
+            usedTokens: 30,
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              hasSubagents: false,
+              inputTokens: 20,
+              cachedInputTokens: 5,
+              outputTokens: 10,
+            },
+          },
+        ],
+      });
+      assert.deepStrictEqual(
+        yield* sql`SELECT teammate FROM kin_budget_charges WHERE org_id = ${orgId} AND wakeup_id = ${charged}`,
+        [{ teammate: teammate ? 1 : 0 }],
+      );
+    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
   it.effect(
     "defers P3 until the owner-local reset without attempts and re-admits it after limits rise or go",
@@ -9549,6 +9848,11 @@ describe("WakeupRunner", () => {
       const leadFolder = `${folders}/memory-read-lead`;
       yield* fs.makeDirectory(leadFolder);
       const cwds = yield* Queue.unbounded<string | null>();
+      const checkoutCalls: Array<{
+        readonly chat: string;
+        readonly reset: boolean;
+        readonly audienceKey: string | undefined;
+      }> = [];
       const filesIn = (folder: string) =>
         fs
           .readDirectory(folder, { recursive: true })
@@ -9715,6 +10019,52 @@ describe("WakeupRunner", () => {
         const [shared] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
           FROM kin_wakeups WHERE org_id = ${orgId} AND audience = 'shared'`;
         assert.strictEqual(shared?.n, 6);
+        // Shared chat turns pass the sorted active readers and their level; bills turns get a
+        // fresh folder of their own with no key.
+        const bothReaders = "owner:owner,teammate:teammate";
+        assert.deepStrictEqual(checkoutCalls, [
+          { chat: "teammate-direct", reset: false, audienceKey: "teammate:teammate" },
+          { chat: "team-room", reset: false, audienceKey: bothReaders },
+          { chat: "task-room", reset: false, audienceKey: bothReaders },
+          { chat: "direct#outside", reset: true, audienceKey: undefined },
+          { chat: "teammate-direct#outside", reset: true, audienceKey: undefined },
+          { chat: "team-room", reset: false, audienceKey: bothReaders },
+          { chat: "task-room", reset: false, audienceKey: bothReaders },
+        ]);
+        // A teammate made co-owner, then removed from the company: each changes the readers.
+        const reactAgain = (eventId: string, done: number, personId = "owner") =>
+          Effect.gen(function* () {
+            yield* queue.enqueue(
+              decodeEvent({
+                _tag: "chat.reaction",
+                orgId,
+                agentId,
+                eventId,
+                receivedAt: DateTime.formatIso(yield* DateTime.now),
+                dedupeKey: eventId,
+                provenance: { _tag: "human", personId, memberId: `${personId}-in-task-room` },
+                chatId: "task-room",
+                messageId: "teammate-ask-task-room",
+                emoji: "👍",
+              }),
+            );
+            yield* settle(done);
+            return checkoutCalls.at(-1)?.audienceKey;
+          });
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = 'teammate'`;
+        assert.strictEqual(yield* reactAgain("promoted", 9), "owner:owner,teammate:owner");
+        yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = 'teammate'`;
+        assert.strictEqual(yield* reactAgain("demoted", 10), bothReaders);
+        yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = 'teammate'`;
+        // Removed, they stay behind its turns at their own narrower sight: never the owner's folder.
+        assert.strictEqual(yield* reactAgain("removed", 11), "owner:owner,teammate:removed");
+        // Someone not in the chat whose act the turn carries out is behind it too (`peopleBehind`).
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('outsider', ${orgId}, 'outsider', 'Outsider', ${at}, 'member')`;
+        assert.strictEqual(
+          yield* reactAgain("outsider-reacts", 12, "outsider"),
+          "outsider:teammate,owner:owner,teammate:removed",
+        );
       }).pipe(
         Effect.provide(
           harnessWith(
@@ -9731,8 +10081,13 @@ describe("WakeupRunner", () => {
                     Effect.as({ head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: leadFolder }),
                     Effect.orDie,
                   ),
-              chatCheckout: (_orgId, _lead, chat) =>
+              chatCheckout: (_orgId, _lead, chat, options) =>
                 Effect.gen(function* () {
+                  checkoutCalls.push({
+                    chat: "outside" in options ? `${chat}#outside` : chat,
+                    reset: "reset" in options,
+                    audienceKey: "audienceKey" in options ? options.audienceKey : undefined,
+                  });
                   const folder = `${folders}/memory-read-lead-c${chat}`;
                   yield* fs.remove(folder, { recursive: true, force: true });
                   yield* fs.makeDirectory(folder);
@@ -9918,9 +10273,24 @@ describe("WakeupRunner", () => {
       "local-marks",
     ],
     ["fails a finished task at the run attempt limit", true, true, false, "exhausted"],
+    [
+      "a finished task whose own run read outside text is outside-read from its claim",
+      true,
+      false,
+      false,
+      "child-read",
+    ],
+    [
+      "a finished task started during preparation whose own run read outside text is outside-read from the second claim",
+      true,
+      false,
+      false,
+      "late-child-read",
+    ],
   ] as const)("%s", ([, live, outside, sensitive, timing]) =>
     Effect.gen(function* () {
-      const startsDuringPreparation = timing === "late";
+      const startsDuringPreparation = timing === "late" || timing === "late-child-read";
+      const childRead = timing === "child-read" || timing === "late-child-read";
       const endsDuringPreparation =
         timing === "ends" || timing === "local-marks" || timing === "exhausted";
       const wholeThreadReads: Array<ThreadId> = [];
@@ -10018,6 +10388,10 @@ describe("WakeupRunner", () => {
         assert.strictEqual(source.outsideRead, outside);
         assert.strictEqual(source.sensitive, sensitive);
         const task = yield* taskNotice(threadId, parent, "1");
+        // The task's own run read a web page: its finish carries that mark to whoever answers it.
+        if (childRead)
+          yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+            VALUES (${orgId}, 'task:child-task-1', 0, 'web:child.example.com')`;
         let noticeRunId: RunId | undefined;
         const dispatch = Effect.gen(function* () {
           const { run: noticeRun, message } = yield* task.dispatch;
@@ -10073,6 +10447,13 @@ describe("WakeupRunner", () => {
             taskIds: task.taskIds,
             chatId: KinChatId.make("owner-chat"),
           });
+          // Stamped as TaskWake stamps a finished task's event: with the task's own run's mark.
+          if (childRead)
+            yield* stampEvent(
+              orgId,
+              event("late-task").eventId,
+              yield* finishedTasksStamp(orgId, threadId, task.taskIds),
+            );
           inspectEarly = Effect.gen(function* () {
             assert.deepStrictEqual(
               yield* sql`SELECT run_id FROM kin_wakeups WHERE status = 'running'`,
@@ -10235,6 +10616,14 @@ describe("WakeupRunner", () => {
           assert.notStrictEqual(runs[2]!.providerThreadId, parent.providerThreadId);
         }
         assert.deepStrictEqual(calls, ["allowed"]);
+        if (childRead) {
+          // Marked at the claim, before preparation finished and before the prompt was built.
+          assert.isTrue(early!.outsideRead);
+          assert.include(early!.stamp, "web:child.example.com");
+          assert.isTrue((yield* marks(wakeups[1]!.wakeupId)).outsideRead);
+          assert.deepStrictEqual(refusals, [SESSION_REFUSAL.outside]);
+          return;
+        }
         assert.deepStrictEqual(
           { early, marks: yield* marks(wakeups[1]!.wakeupId), refusals },
           {
@@ -10454,6 +10843,187 @@ describe("WakeupRunner", () => {
           Effect.scoped,
           Effect.provide(harness({ onTurn: () => Effect.suspend(() => onTurn) })),
         );
+      }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect(
+    "two tasks finish together, the marked one steered into the clean one's run before the claim: the claimer is outside-read from the claim",
+    () =>
+      Effect.gen(function* () {
+        let onTurn: Effect.Effect<void> = Effect.void;
+        let atClaim: Effect.Effect<void> = Effect.void;
+        let prepares = 0;
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const taskWake = yield* TaskWake.make;
+          yield* wake("first", "owner-chat");
+          const [first] = yield* sql<{ threadId: ThreadId }>`
+            SELECT thread_id AS "threadId" FROM kin_wakeups`;
+          const threadId = first!.threadId;
+          const parent = (yield* threads.getThreadProjection(threadId)).runs[0]!;
+          yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+            VALUES (${orgId}, 'task:child-task-marked', 0, 'web:news.example.com')`;
+          const started = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          onTurn = Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+          );
+          // The clean task's notice starts its run at once; the marked one is steered into it.
+          const clean = yield* taskNotice(threadId, parent, "clean");
+          const { run: noticeRun, message: cleanNotice } = yield* clean.dispatch;
+          yield* Deferred.await(started);
+          const marked = yield* taskNotice(threadId, parent, "marked");
+          // As T3 records a notice it steered into a running turn: the message, in that run.
+          const now = yield* DateTime.now;
+          const markedNotice = {
+            id: marked.notice,
+            threadId,
+            runId: noticeRun.id,
+            nodeId: null,
+            role: "user" as const,
+            text: "A delegated task finished.",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: "agent" as const,
+            creationSource: "server" as const,
+            delegatedCompletion: { parentRunId: parent.id, generation: 1, taskIds: marked.taskIds },
+          };
+          yield* (yield* EventSink.EventSinkV2).write({
+            events: [
+              {
+                id: EventId.make("steered-notice:marked"),
+                type: "message.updated",
+                threadId,
+                runId: noticeRun.id,
+                occurredAt: now,
+                payload: markedNotice,
+              },
+            ],
+          });
+          // Kin hears both before it claims the run: nobody owns it yet, so nothing is marked.
+          yield* taskWake.enqueue(cleanNotice);
+          yield* taskWake.enqueue(markedNotice);
+          let claimRead: boolean | undefined;
+          atClaim = Effect.gen(function* () {
+            const [claim] = yield* sql<{ wakeupId: string }>`
+              SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
+              WHERE status = 'running' AND run_id = ${noticeRun.id}`;
+            claimRead = yield* outsideRead({ orgId, wakeupId: claim!.wakeupId });
+          }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+          const fiber = yield* run();
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(fiber);
+          onTurn = Effect.void;
+          // Read during preparation, after the claim and before any page decision.
+          assert.isTrue(claimRead, "outside-read from the claim");
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            harness({
+              onTurn: () => Effect.suspend(() => onTurn),
+              prepare: () =>
+                Effect.gen(function* () {
+                  if (++prepares === 2) yield* atClaim;
+                  return { head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: "/private/tmp" };
+                }),
+            }),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect(
+    "a marked notice T3 starts with no wake-up behind the turn's run, then a rescue: the turn is outside-read once it takes up the rescue",
+    () =>
+      Effect.gen(function* () {
+        let turns = 0;
+        let atRescue: boolean | undefined;
+        let db: SqlClient.SqlClient | undefined;
+        let threadsRef: ThreadManagement.ThreadManagementService["Service"] | undefined;
+        const ownStarted = yield* Deferred.make<void>();
+        const ownRelease = yield* Deferred.make<void>();
+        const noticeStarted = yield* Deferred.make<void>();
+        const noticeRelease = yield* Deferred.make<void>();
+        const onTurn = () =>
+          Effect.suspend(() => {
+            const turn = ++turns;
+            if (turn === 1)
+              return Deferred.succeed(ownStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(ownRelease)),
+              );
+            if (turn === 2)
+              return Deferred.succeed(noticeStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(noticeRelease)),
+              );
+            // The rescue's first step: what every outside check in it reads.
+            return Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              const [turnRow] = yield* sql<{ wakeupId: string }>`
+                SELECT wakeup_id AS "wakeupId" FROM kin_wakeups`;
+              atRescue = yield* outsideRead({ orgId, wakeupId: turnRow!.wakeupId });
+            }).pipe(Effect.provideService(SqlClient.SqlClient, db!), Effect.orDie);
+          });
+        // The turn ended owing a reply: Kin sends a rescue, queued behind T3's notice run.
+        const bridge = Layer.mock(KinReplyBridge)({
+          lane: () =>
+            Effect.succeedSome({
+              chatId: KinChatId.make("owner-chat"),
+              mode: "reply" as const,
+              owed: true,
+              voice: "text",
+              leadName: "Lead",
+            }),
+          preparing: () => Effect.void,
+          begin: () => Effect.void,
+          complete: (input) =>
+            Effect.gen(function* () {
+              yield* Deferred.await(noticeStarted);
+              const [turnRow] = yield* db!<{ threadId: ThreadId }>`
+                SELECT thread_id AS "threadId" FROM kin_wakeups`;
+              const sent = yield* threadsRef!.sendToThread({
+                commandId: CommandId.make(`kin-rescue:${input.wakeupId}`),
+                projectId: input.projectId,
+                threadId: turnRow!.threadId,
+                messageId: MessageId.make(`kin-rescue-msg:${input.wakeupId}`),
+                text: "Invented: answer the owner",
+                attachments: [],
+                mode: "queue",
+                createdBy: "system",
+                creationSource: "server",
+              });
+              yield* Deferred.succeed(noticeRelease, undefined);
+              yield* input.waitForFollowUp!(sent.run.id);
+            }).pipe(Effect.orDie),
+          end: () => Effect.void,
+          failed: () => Effect.void,
+        });
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          db = sql;
+          threadsRef = threads;
+          yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+            VALUES (${orgId}, 'task:child-task-marked', 0, 'web:news.example.com')`;
+          yield* (yield* KinEventQueue.KinEventQueue).enqueue(yield* ownerSays("ask"));
+          const fiber = yield* run();
+          yield* Deferred.await(ownStarted);
+          const [turnRow] = yield* sql<{ threadId: ThreadId }>`
+            SELECT thread_id AS "threadId" FROM kin_wakeups`;
+          const parent = (yield* threads.getThreadProjection(turnRow!.threadId)).runs[0]!;
+          // T3 queues the marked task's notice as a run of its own behind the turn's run.
+          const notice = yield* taskNotice(turnRow!.threadId, parent, "marked");
+          const { run: noticeRun } = yield* notice.dispatch;
+          assert.strictEqual(noticeRun.status, "queued");
+          yield* Deferred.succeed(ownRelease, undefined);
+          yield* Fiber.join(fiber);
+          assert.strictEqual(turns, 3);
+          assert.isTrue(atRescue, "outside-read before the rescue's first step");
+        }).pipe(Effect.provide(harness({ onTurn }).pipe(Layer.provide(bridge))));
       }).pipe(provideDeterministicTestRuntime),
   );
 

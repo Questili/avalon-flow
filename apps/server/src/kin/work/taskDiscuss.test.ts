@@ -6,7 +6,7 @@ import {
   KIN_TASK_DISCUSSION_DETAIL_PREVIEW_MAX,
   KIN_TASK_DISCUSSION_PREVIEW_MAX,
   KinAgentId,
-  type KinChatId,
+  KinChatId,
   type KinChatListEvent,
   type KinChatSummary,
   type KinMemberId,
@@ -40,6 +40,7 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinGroups } from "../chat/KinGroups.ts";
+import { KinFiles } from "../files/KinFiles.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
@@ -2375,7 +2376,8 @@ it.effect.each([
           WHERE r.key = ${task.key}`;
         assert.isAbove(changesAfter.length, changesBefore.length, "the task change is recorded");
         const bodies = yield* historyBodies(ctx, ctx.zoya, opened.chat.chatId);
-        assert.strictEqual(bodies.includes("Invented: audit starts Monday"), showEarlier);
+        // Task chats share full shared task history with everyone put on the task.
+        assert.isTrue(bodies.includes("Invented: audit starts Monday"));
         yield* ctx.chats.send(ctx.zoya, {
           chatId: opened.chat.chatId,
           body: "Invented: I can make Monday",
@@ -3102,4 +3104,195 @@ it.effect(
         assert.strictEqual(yield* refusedBy(ctx.rhea), "not_found");
       }),
     ),
+);
+
+// Files follows main's floor: a file sent in a task chat's owner-only stretch is a message
+// attachment, never an item in the task's folder, and the floor keeps it from a later teammate.
+it.effect(
+  "a file the owner sent in a task chat before it was shared stays out of a later teammate's history, its download and the task's Files folder",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        // Zoya's task: she sees it, and its folder in Files.
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: launch budget",
+          owner: { _tag: "person", personId: zoyaId },
+          clientRequestId: "floor-files",
+        });
+        const recordId = task.recordId;
+        const chatId = KinChatId.make("tc_floor_files");
+        yield* ctx.sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at,
+            task_record_id) VALUES (${chatId}, ${ctx.orgId}, 'team_group',
+            'Invented: launch budget', 0, ${ISO}, ${recordId})`;
+        yield* ctx.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at) VALUES ('m_floor_r', ${ctx.orgId}, ${chatId}, 'person',
+            ${ctx.rhea.personId}, 'owner', ${ISO})`;
+        // The owner-only stretch: the owner sends a file.
+        const early = yield* ctx.chats.send(ctx.rhea, {
+          chatId,
+          body: "Invented: the salary sheet",
+          clientMessageId: "floor-early",
+        });
+        // Its stored bytes don't matter here, only whose the message is (as `KinGroups.test.ts`).
+        yield* ctx.sql`PRAGMA foreign_keys = OFF`;
+        yield* ctx.sql`INSERT INTO kin_message_attachments (attachment_id, org_id, chat_id, message_id)
+          VALUES ('kin-chat-floor-sheet', ${ctx.orgId}, ${chatId}, ${early.messageId})`;
+        yield* ctx.sql`PRAGMA foreign_keys = ON`;
+        // Shared from here on; Zoya, whose task it is, joins at the floor.
+        const [chat] = yield* ctx.sql<{ seq: number }>`SELECT last_seq AS seq FROM kin_chats
+          WHERE chat_id = ${chatId}`;
+        const floor = chat!.seq + 1;
+        yield* ctx.sql`UPDATE kin_chats SET shared_at = ${NOW}, shared_from_seq = ${floor}
+          WHERE chat_id = ${chatId}`;
+        yield* ctx.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at, joined_seq) VALUES ('m_floor_z', ${ctx.orgId}, ${chatId},
+            'person', ${zoyaId}, 'member', ${ISO}, ${floor})`;
+        yield* ctx.chats.send(ctx.rhea, {
+          chatId,
+          body: "Invented: over to you",
+          clientMessageId: "floor-late",
+        });
+        const bodies = (who: PersonIdentity) =>
+          ctx.chats
+            .history(who, { chatId, beforeSeq: Number.MAX_SAFE_INTEGER, limit: 20 })
+            .pipe(Effect.map((read) => read.messages.map((m) => m.body)));
+        assert.deepStrictEqual(yield* bodies(ctx.zoya), ["Invented: over to you"]);
+        assert.deepStrictEqual(yield* bodies(ctx.rhea), [
+          "Invented: the salary sheet",
+          "Invented: over to you",
+        ]);
+        // The file: the owner fetches it; Zoya, past the floor, does not.
+        assert.isTrue(yield* ctx.chats.attachmentReadable([ctx.rhea], "kin-chat-floor-sheet"));
+        assert.isFalse(yield* ctx.chats.attachmentReadable([ctx.zoya], "kin-chat-floor-sheet"));
+        // Zoya sees her task's folder in Files, and nothing of that file in it or anywhere.
+        const files = yield* KinFiles;
+        const folder = yield* files.folderFor(ctx.orgId, `task:${recordId}`);
+        for (const who of [ctx.zoya, ctx.rhea]) {
+          const actor = { _tag: "person" as const, personId: who.personId, ownTap: true };
+          const listed = yield* files.list(ctx.orgId, actor, { folderId: folder });
+          assert.deepStrictEqual(
+            listed.items,
+            [],
+            `${who.personId}: the folder holds no chat file`,
+          );
+          const found = yield* files.search(ctx.orgId, actor, "salary", 50);
+          assert.deepStrictEqual(found.hits, [], `${who.personId}: no Files item for it`);
+        }
+      }),
+    ),
+);
+
+it.effect("task chats share full history with task people from the task chat floor", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      // 1. Shared task chat: adding Arjun via groups.addMember (no showEarlier) or reassigning
+      //    must still show earlier shared task messages in chat history and previews.
+      const sharedTask = yield* OwnerWork.create([ctx.rhea], {
+        orgId: ctx.orgId,
+        title: "Invented: shared task history",
+        owner: { _tag: "person", personId: zoyaId },
+        clientRequestId: "j2-shared-1",
+      });
+      const sharedOpened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: sharedTask.key });
+      if (sharedOpened._tag !== "chat") return assert.fail("expected chat");
+      yield* ctx.chats.send(ctx.zoya, {
+        chatId: sharedOpened.chat.chatId,
+        body: "Invented: shared kickoff context",
+        clientMessageId: "j2-shared-msg-1",
+      });
+      yield* ctx.groups.addMember([ctx.rhea], {
+        chatId: sharedOpened.chat.chatId,
+        principal: { _tag: "person", personId: arjunId },
+      });
+      const arjunHist = yield* ctx.chats.history([ctx.arjun], {
+        chatId: sharedOpened.chat.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        arjunHist.messages.map((m) => m.body),
+        ["Invented: shared kickoff context"],
+      );
+      const arjunDetail = yield* OwnerWork.get([ctx.arjun], {
+        orgId: ctx.orgId,
+        key: sharedTask.key,
+      });
+      assert.strictEqual(
+        arjunDetail.discussion?.lastMessage?.body,
+        "Invented: shared kickoff context",
+      );
+
+      // 2. A task chat whose start was written for owner level alone (K279 raises its
+      //    `shared_from_seq` past it): teammates given the task read from that floor on.
+      const ownerTask = yield* OwnerWork.create([ctx.rhea], {
+        orgId: ctx.orgId,
+        title: "Invented: owner-only then shared task",
+        owner: { _tag: "person", personId: meeraId },
+        clientRequestId: "j2-owner-1",
+      });
+      const ownerOpened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: ownerTask.key });
+      if (ownerOpened._tag !== "chat") return assert.fail("expected chat");
+      yield* ctx.chats.send(ctx.rhea, {
+        chatId: ownerOpened.chat.chatId,
+        body: "Invented: owner-only margin note",
+        clientMessageId: "j2-owner-msg-1",
+      });
+      yield* ctx.sql`UPDATE kin_chats SET shared_from_seq = last_seq + 1
+          WHERE org_id = ${ctx.orgId} AND chat_id = ${ownerOpened.chat.chatId}`;
+      const updatedOwnerTask = yield* OwnerWork.assign([ctx.rhea], {
+        orgId: ctx.orgId,
+        key: ownerTask.key,
+        rev: ownerTask.rev,
+        to: { _tag: "person", personId: zoyaId },
+      });
+      const zoyaHist = yield* ctx.chats.history([ctx.zoya], {
+        chatId: ownerOpened.chat.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        zoyaHist.messages.map((m) => m.body),
+        [],
+        "the owner-only stretch stays hidden from a teammate given the task",
+      );
+      const zoyaDetail = yield* OwnerWork.get([ctx.zoya], {
+        orgId: ctx.orgId,
+        key: ownerTask.key,
+      });
+      assert.isNull(zoyaDetail.discussion?.lastMessage ?? null);
+
+      // Later messages are visible to another teammate given the task (Arjun); the owner-only
+      // stretch stays hidden, and owner level still reads it all.
+      yield* ctx.chats.send(ctx.zoya, {
+        chatId: ownerOpened.chat.chatId,
+        body: "Invented: shared work update",
+        clientMessageId: "j2-shared-after-1",
+      });
+      yield* OwnerWork.update([ctx.rhea], {
+        orgId: ctx.orgId,
+        key: ownerTask.key,
+        rev: updatedOwnerTask.rev,
+        alsoOn: [{ _tag: "person", personId: arjunId }],
+      });
+      const arjunOwnerTaskHist = yield* ctx.chats.history([ctx.arjun], {
+        chatId: ownerOpened.chat.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        arjunOwnerTaskHist.messages.map((m) => m.body),
+        ["Invented: shared work update"],
+      );
+      const meeraHist = yield* ctx.chats.history([ctx.meera], {
+        chatId: ownerOpened.chat.chatId,
+        beforeSeq: Number.MAX_SAFE_INTEGER,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        meeraHist.messages.map((m) => m.body),
+        ["Invented: owner-only margin note", "Invented: shared work update"],
+      );
+    }),
+  ),
 );

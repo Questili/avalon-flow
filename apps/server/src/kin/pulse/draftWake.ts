@@ -29,13 +29,14 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { touchesOf } from "../work/touches.ts";
 import * as KinShell from "../shell/KinShell.ts";
-import { personQuietUntil, validZone } from "../triggers/quietHold.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
+import { personQuietUntil } from "../triggers/quietHold.ts";
 import { fieldList, parseFields } from "../work/lists.ts";
 import { DEFAULT_STAGES, stagesOf } from "../work/dealStages.ts";
 import { dayIn, formatMoneyPlain } from "../work/money.ts";
 import { principalOfText } from "../work/projectSpine.ts";
 import { labelledNow, owedInvoices, ownerZone, startOfDay } from "../work/recordRows.ts";
-import { crmSeenBy, placesOf, seenBy, viewerOfPeople } from "../work/teamView.ts";
+import { crmSeenBy, seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { plainFactCardTap } from "./plainFactCardTap.ts";
 import { HEAD_STARTS_PER_DAY } from "./prepareSenses.ts";
 import { daysText, iso, type SenseContext } from "./senses/shared.ts";
@@ -176,11 +177,9 @@ const stillDue = Effect.fnUntraced(function* (
     if (yield* chasedSince(orgId, personId, recordId, band, dayIn(at, zone))) return undefined;
   }
   // A doc they can open, linked to it since its day began, is its first piece: a later wake
-  // writes nothing. Without Docs they could open none, so none is made.
+  // writes nothing.
   if (row.client === 0) {
     if (row.linkedAt !== null && row.linkedAt >= startOfDay(dayIn(row.dueAt, zone), zone))
-      return undefined;
-    if (viewer._tag !== "ownerLevel" && !(yield* placesOf(orgId, personId)).reaches.docs)
       return undefined;
     return { zone, path: "doc" as const, of: "task" as const };
   }
@@ -306,8 +305,6 @@ const stillAhead = Effect.fnUntraced(function* (
         AND r.record_id = ${meetingId} AND ${seenBy(sql, viewer)} AND NOT ${labelledNow(sql)})`;
   if (row === undefined || row.client !== 1 || row.since === null) return undefined;
   if (row.linkedAt !== null && row.linkedAt >= row.since) return undefined;
-  if (viewer._tag !== "ownerLevel" && !(yield* placesOf(orgId, personId)).reaches.docs)
-    return undefined;
   const zone = validZone(row.zone) ?? (yield* ownerZone(orgId));
   return { zone, path: "doc" as const, of: "meeting" as const };
 });

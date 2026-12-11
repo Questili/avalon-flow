@@ -68,7 +68,8 @@ import { randomUUID } from "../lib/utils";
 import { KinAsideNote } from "./KinAttention";
 import { KinWatchLine } from "./KinWatchLine";
 import { kinClient } from "./kinClient";
-import { KinDealLostDialog, KinDealMoveMenu, KinDealNextLine } from "./KinDeals";
+import { KinDealNextLine } from "./KinDealRow";
+import { KinDealLostDialog, KinDealMoveMenu } from "./KinDeals";
 import { Field, FormShell, oneParagraph, PrivateSwitch } from "./KinWorkForms";
 import { GiveItems } from "./KinWorkItemSheet";
 import {
@@ -99,6 +100,8 @@ type DealPageProps = KinWorkTarget & {
   readonly onStartProject: ((party: { key: KinRecordKey; title: string }) => void) | null;
   /** Opens the new-task form already for this deal; null where tasks can't be added here. */
   readonly onAddTask?: ((draft: KinWorkDraft) => void) | null;
+  /** After a move went through: the deal as the host now has it, and the move. */
+  readonly onMoved?: (deal: KinDealRow, to: KinDealMove) => void;
   readonly onClose: () => void;
 };
 
@@ -189,6 +192,7 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
     if (!outcome.ok) return setProblem(outcome.problem);
     if (outcome.value.becameClient === true) setBecameClient(true);
     setLosing(false);
+    props.onMoved?.(outcome.value.deal, to);
   };
   const change = async (input: Omit<KinDealUpdateInput, "orgId">) => {
     setBusy(true);

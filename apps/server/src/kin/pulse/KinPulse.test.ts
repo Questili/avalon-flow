@@ -2225,13 +2225,8 @@ describe("KinPulse", () => {
       const at = B + 3 * DAY + 12 * HOUR;
       yield* TestClock.setTime(at);
       const late = `task_late:W-8:due=${B + 2 * DAY}`;
-      // Without Docs she could open no doc, so none is started for her.
-      assert.notDeepInclude((yield* KinPulse.tick(orgId, at)).drafted, {
-        personId: mate,
-        key: late,
-      });
-      yield* matesDocs;
-      assert.deepInclude((yield* KinPulse.tick(orgId, at + MINUTE)).drafted, {
+      // Files is everyone's: a doc is started for her, whatever her switches.
+      assert.deepInclude((yield* KinPulse.tick(orgId, at)).drafted, {
         personId: mate,
         key: late,
       });
@@ -2240,8 +2235,10 @@ describe("KinPulse", () => {
       const read = yield* draftWakeText(orgId, made!);
       assert.strictEqual(read?.text, DRAFT_DOCUMENT("Meera"));
       assert.deepStrictEqual(read?.data, { task: "W-8", title: "Invented W-8", late: true });
-      // A doc linked to it that she can't open is no first piece of hers: the next day still wakes.
+      // A doc linked to it that she can't open (labelled) is no first piece of hers: the next day
+      // still wakes.
       yield* insert({ id: "D-9", list: "docs", createdAt: at });
+      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'r-D-9'`;
       yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
           created_at)
         VALUES (${orgId}, 'r-D-9', 'record', 'r-W-8', 'relates', ${at + HOUR})`;
@@ -2250,8 +2247,8 @@ describe("KinPulse", () => {
         personId: mate,
         key: late,
       });
-      // Shared with the team, she opens it: it is the first piece, and the next day adds nothing.
-      yield* sql`UPDATE kin_records SET team_shared = 1 WHERE record_id = 'r-D-9'`;
+      // Its label lifted, she opens it: it is the first piece, and the next day adds nothing.
+      yield* sql`UPDATE kin_records SET sensitive = 0 WHERE record_id = 'r-D-9'`;
       yield* TestClock.setTime(at + 2 * DAY);
       assert.notDeepInclude((yield* KinPulse.tick(orgId, at + 2 * DAY)).drafted, {
         personId: mate,

@@ -7,7 +7,12 @@ import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
+import { AuthStandardClientScopes } from "@t3tools/contracts";
+import * as SqlClient from "effect/sql/SqlClient";
+
 import * as ServerConfig from "../config.ts";
+import { deviceBlockState, letBackIn } from "../kin/auth/ProofKeySessions.ts";
+import { layerKinAuthTest } from "../kin/auth/ProofKeySessions.testkit.ts";
 import { filesRequestSession } from "../kin/files/http.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -213,3 +218,127 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
     );
   },
 );
+
+it.layer(
+  Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer, layerKinAuthTest("kin-phone-key-")),
+)("A phone on a Kin host", (it) => {
+  it.effect(
+    "a T3 Connect phone signed out on purpose, let back in, waits for approval once approval is on, even after retrying while it was off",
+    () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        const phone = { deviceType: "mobile" as const, os: "iOS" };
+        const key = makeDpopKey();
+        const owner = yield* serverAuth.issueSession({ label: "Owner" });
+        const connect = (requireApproval: boolean) =>
+          serverAuth.issueConnectCredential({
+            proofKeyThumbprint: key.thumbprint,
+            requireApproval,
+          });
+        const exchange = (credential: string) =>
+          serverAuth.exchangeBootstrapCredentialForAccessToken(credential, undefined, phone, {
+            proofKeyThumbprint: key.thumbprint,
+          });
+        const trusted = () =>
+          serverAuth
+            .listConnectDevices()
+            .pipe(Effect.map((devices) => devices.map((device) => device.proofKeyThumbprint)));
+
+        // In through T3 Connect while approval is off, then signed out on purpose.
+        const first = yield* exchange((yield* connect(false)).credential);
+        const { sessionId } = yield* sessions.verify(first.access_token);
+        expect(yield* serverAuth.revokeClientSession(owner.sessionId, sessionId)).toBe(true);
+        expect(yield* trusted()).toEqual([]);
+        // It retries through the relay while approval is still off: kept out, and yet trusted
+        // again, as T3 remembers every Connect key that gets that far.
+        expect((yield* exchange((yield* connect(false)).credential).pipe(Effect.flip))._tag).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+        expect(yield* trusted()).toEqual([key.thumbprint]);
+
+        // The owner lets it back in (as Settings does), then turns Connect device approval on.
+        const kept = yield* deviceBlockState(sessionId);
+        expect(kept.state).toBe("blocked");
+        expect(
+          yield* sql.withTransaction(
+            letBackIn(sessionId, kept.state === "blocked" ? kept.since : null),
+          ),
+        ).toBe("lifted");
+        expect(yield* trusted()).toEqual([]);
+        // It waits for an approval like any new device, instead of signing straight in.
+        expect((yield* exchange((yield* connect(true)).credential).pipe(Effect.flip))._tag).toBe(
+          "ServerAuthConnectApprovalPendingError",
+        );
+      }),
+  );
+  it.effect(
+    "keeps a key-bound phone signed in while used, and no longer once idle or revoked",
+    () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        const phone = { deviceType: "mobile" as const, os: "iOS" };
+        const key = makeDpopKey();
+        const exchange = (credential: string, proofKeyThumbprint?: string) =>
+          serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            phone,
+            proofKeyThumbprint ? { proofKeyThumbprint } : undefined,
+          );
+        const renew = (token: string) =>
+          serverAuth.renewAccessToken(token, key.thumbprint, Effect.void);
+        const refusal = <A, E extends { readonly _tag: string }>(effect: Effect.Effect<A, E>) =>
+          effect.pipe(
+            Effect.flip,
+            Effect.map((error) => error._tag),
+          );
+        const keyBound = Effect.gen(function* () {
+          const link = yield* serverAuth.issuePairingCredential({
+            scopes: AuthStandardClientScopes,
+          });
+          return yield* exchange(link.credential, key.thumbprint);
+        });
+
+        // A pairing without a key keeps its fixed 30 days.
+        const old = yield* exchange((yield* serverAuth.issuePairingCredential()).credential);
+        expect(old.token_type).toBe("Bearer");
+        expect(old.expires_in).toBe(30 * 24 * 60 * 60);
+
+        const paired = yield* keyBound;
+        expect(paired.token_type).toBe("DPoP");
+        const { sessionId } = yield* sessions.verify(paired.access_token);
+        // Recorded as paired, so Kin still knows it as the owner's device.
+        expect(
+          yield* sql`SELECT via FROM kin_auth_paired_sessions WHERE session_id = ${sessionId}`,
+        ).toEqual([{ via: "one-time-token" }]);
+
+        // Used every few weeks, it is still signed in long after a keyless pairing ended.
+        yield* TestClock.adjust("20 days");
+        const day20 = yield* renew(paired.access_token);
+        yield* TestClock.adjust("20 days");
+        expect(yield* refusal(sessions.verify(old.access_token))).toBe("SessionTokenExpiredError");
+        const day40 = yield* renew(day20.access_token);
+        expect((yield* sessions.verify(day40.access_token)).sessionId).toBe(sessionId);
+
+        // Left unused for the whole window, it pairs again.
+        yield* TestClock.adjust("31 days");
+        expect(yield* refusal(renew(day40.access_token))).toBe("ServerAuthInvalidCredentialError");
+
+        // Revoked, a live one is refused at once, its token and its renewal both.
+        const owner = yield* serverAuth.issueSession({ label: "Owner" });
+        const revoked = yield* keyBound;
+        const revokedId = (yield* sessions.verify(revoked.access_token)).sessionId;
+        expect(yield* serverAuth.revokeClientSession(owner.sessionId, revokedId)).toBe(true);
+        expect(yield* refusal(sessions.verify(revoked.access_token))).toBe(
+          "SessionTokenRevokedError",
+        );
+        expect(yield* refusal(renew(revoked.access_token))).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+      }),
+  );
+});

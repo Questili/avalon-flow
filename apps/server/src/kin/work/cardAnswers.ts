@@ -3,6 +3,7 @@ import {
   KinAgentId,
   KinChatError,
   type KinOrgId,
+  type KinSendAnswer,
   type KinPersonId,
   KinWidgetId,
   mentionsKinMoney,
@@ -383,18 +384,24 @@ const showOutcome = Effect.fn("KinCardAnswers.outcome")(function* (
   reason: string | null,
   fresh: StaleAsk | undefined,
   now: number,
+  answer?: KinSendAnswer,
 ) {
   const chat = yield* KinChatService;
   const connections = yield* KinConnections;
   const card = { orgId, widgetId: KinWidgetId.make(widgetId) };
-  const outcome = { state, reason, at: iso(yield* Clock.currentTimeMillis) };
+  const said =
+    fresh === undefined || reason === null
+      ? reason
+      : yield* connections.freshOutcome(orgId, fresh, reason);
+  const at = iso(yield* Clock.currentTimeMillis);
+  const outcome = { state, reason: said, at, ...(answer === undefined ? {} : { answer }) };
   // A chat that turned shared since the Confirm refuses the owner-only write: the status still
-  // lands, without its reason, and the mail is not drawn there again.
+  // lands, without its reason or who an answer went to, and the mail is not drawn there again.
   const told = yield* chat.setSendOutcome({ ...card, outcome }).pipe(
     Effect.as(true),
     Effect.catchIf(isPrivateWriteRefused, () =>
       chat
-        .setSendOutcome({ ...card, outcome: { ...outcome, reason: null }, audience: "chat" })
+        .setSendOutcome({ ...card, outcome: { state, reason: null, at }, audience: "chat" })
         .pipe(Effect.as(false)),
     ),
   );
@@ -438,6 +445,7 @@ const drawAgain = Effect.fn("KinCardAnswers.drawAgain")(function* (
           { label: "Cancel", kind: "no" },
         ],
         send: again.card.send,
+        ...(again.addressedTo === undefined ? {} : { addressedTo: again.addressedTo }),
       });
       yield* again.bind(drawn.widgetId);
     }),
@@ -468,7 +476,15 @@ const sendAsked = Effect.fn("KinCardAnswers.send")(function* (
     );
   yield* showOutcome(input.orgId, widgetId, "sending", null, undefined, input.now);
   const done = yield* connections.sendAsk(input.orgId, asked.askId);
-  yield* showOutcome(input.orgId, widgetId, done.state, done.reason, done.fresh, input.now);
+  yield* showOutcome(
+    input.orgId,
+    widgetId,
+    done.state,
+    done.reason,
+    done.fresh,
+    input.now,
+    done.answer,
+  );
 });
 
 /** After a Confirm on an ask's card: what the tap left its proposal as, sent or shown failed. */
@@ -487,7 +503,15 @@ export const resumeInterruptedSends = Effect.fn("KinCardAnswers.resume")(functio
 ) {
   const outcomes = yield* (yield* KinConnections).interruptedSends(orgId, startedAt);
   for (const one of outcomes)
-    yield* showOutcome(orgId, one.widgetId, one.state, one.reason, one.fresh, startedAt).pipe(
+    yield* showOutcome(
+      orgId,
+      one.widgetId,
+      one.state,
+      one.reason,
+      one.fresh,
+      startedAt,
+      one.answer,
+    ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Kin couldn't reopen a cut-off send", { cause }),
       ),

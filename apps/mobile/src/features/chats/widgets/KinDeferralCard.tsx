@@ -9,7 +9,6 @@ import { useWindowDimensions, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
-import { useKinTextGrows } from "../components/kinTextGrows";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -126,6 +125,22 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
             {status.notice.text}
           </Text>
         )}
+        {deferral.actions.length === 0 || !canAct ? null : (
+          <View className="flex-row flex-wrap gap-2 pt-1.5">
+            {deferral.actions.map((action) => (
+              <Button
+                key={action.id}
+                label={action.label}
+                accessibilityLabel={action.accessibilityLabel}
+                tone="outline"
+                size="compact"
+                loading={pending === action.id}
+                disabled={status?.holding === true || (pending !== null && pending !== action.id)}
+                onPress={() => void press(action.id)}
+              />
+            ))}
+          </View>
+        )}
       </View>
     );
   }
@@ -179,7 +194,10 @@ export const KinDeferralCard = memo(function KinDeferralCard(props: {
   );
 });
 
-/** The card's taps two to a row; a reminder's Change follows as a quiet full-width tap. */
+/**
+ * The card's taps, one to a row so none wraps: the first (Done on a reminder) as the main button,
+ * the rest outlined, and a reminder's Change as a quiet tap last.
+ */
 function KinDeferralActionGrid(props: {
   readonly actions: ReadonlyArray<KinDeferralAction>;
   readonly pending: KinDeferralActionId | null;
@@ -187,14 +205,12 @@ function KinDeferralActionGrid(props: {
   readonly onPress: (id: KinDeferralActionId) => void;
 }) {
   const rows = kinDeferralActionRows(props.actions);
-  // Set larger, two to a row breaks "Snooze" and "Tomorrow" mid-word, so each takes the row.
-  const grows = useKinTextGrows();
-  const button = (action: KinDeferralAction, quiet: boolean) => (
+  const button = (action: KinDeferralAction, tone: "primary" | "text") => (
     <Button
       key={action.id}
       label={action.label}
       accessibilityLabel={action.accessibilityLabel}
-      tone={quiet ? "text" : "outline"}
+      tone={tone}
       size="compact"
       fullWidth
       loading={props.pending === action.id}
@@ -204,17 +220,8 @@ function KinDeferralActionGrid(props: {
   );
   return (
     <View className="gap-2 pt-1">
-      <View className="flex-row flex-wrap gap-2">
-        {rows.grid.map((action) => (
-          <View
-            key={action.id}
-            className={cn("min-w-0 grow", grows ? "basis-full" : "basis-[45%]")}
-          >
-            {button(action, false)}
-          </View>
-        ))}
-      </View>
-      {rows.quiet.map((action) => button(action, true))}
+      {rows.grid.map((action, index) => button(action, index === 0 ? "primary" : "text"))}
+      {rows.quiet.map((action) => button(action, "text"))}
     </View>
   );
 }

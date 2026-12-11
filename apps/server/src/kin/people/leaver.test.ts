@@ -355,7 +355,7 @@ it.effect(
     ),
 );
 
-it.effect("promotion fences the Team room if the member's row never left", () =>
+it.effect("demotion removes the Team room row and re-promotion restores and fences it", () =>
   run((ctx) =>
     Effect.gen(function* () {
       const { orgId, sql } = ctx;
@@ -388,9 +388,9 @@ it.effect("promotion fences the Team room if the member's row never left", () =>
         });
       yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "member" });
       const member = { orgId, personId: meeraId };
-      const [row] = yield* sql`SELECT left_at FROM kin_chat_members WHERE org_id = ${orgId}
-        AND chat_id = ${chatId} AND person_id = ${meeraId}`;
-      assert.deepStrictEqual(row, { left_at: null });
+      const [row] = yield* sql<{ left_at: string | null }>`SELECT left_at FROM kin_chat_members
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${meeraId}`;
+      assert.isNotNull(row?.left_at);
       const page = { chatId, beforeSeq: 1_000, limit: 100 };
       assert.strictEqual(
         (yield* ctx.chats.history(ctx.person(meeraId), page).pipe(Effect.result))._tag,
@@ -399,6 +399,9 @@ it.effect("promotion fences the Team room if the member's row never left", () =>
       const threadId = ThreadId.make("kin-shared:ambermill-team");
       yield* identity.registerAgentThread({ orgId, agentId: chief, threadId, chatId });
       yield* ctx.people.setAccess(ownerSession, { ...member, access: "co_owner" });
+      const [restored] = yield* sql<{ left_at: string | null }>`SELECT left_at FROM kin_chat_members
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${meeraId}`;
+      assert.isNull(restored?.left_at);
       assert.isFalse(identity.isLeadThread(threadId));
       assert.strictEqual(
         (yield* ctx.chats.history(ctx.person(meeraId), page).pipe(Effect.result))._tag,
@@ -1220,7 +1223,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_client_touches: "logged_by_id person_id",
   kin_company_profile: "updated_by_id",
   kin_company_shell: "set_by",
-  kin_connection_asks: "agent_id decided_by",
+  // A teammate's held card names its asker; once she leaves it goes stale at Confirm and runs nothing.
+  kin_connection_asks: "agent_id asked_by decided_by",
   kin_connection_calls: "agent_id",
   // A person's own mailbox: removing them removes it and stales its asks (`KinPeople.test.ts`).
   kin_connections: "person_id",
@@ -1244,6 +1248,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_holds: "for_person_id lifted_by_id set_by_id",
   kin_import_runs: "person_id",
   kin_issued_numbers: "issued_by_id",
+  // Who could open a kept file: no longer once removed (`keptReaderChat`, clearAllChats.test.ts).
+  kin_kept_file_readers: "person_id",
   kin_lead_access: "agent_id granted_by person_id",
   kin_lead_deliveries: "agent_id",
   kin_leads: "agent_id created_by_person_id",
@@ -1301,6 +1307,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_scheduled_control: "paused_by",
   kin_scheduled_memory: "owner_person_id",
   kin_schedules: "agent_id said_by",
+  // A removed person's rows open nothing (every scope read asks `removed_at`); the next sync drops them.
+  kin_scope_members: "granted_by person_id",
   kin_session_bindings: "person_id",
   kin_shadow_entries: "agent_id",
   kin_social_posts: "agent_id confirmed_by",
@@ -1313,6 +1321,7 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_trouble_agents: "agent_id",
   kin_turn_figures: "agent_id",
   kin_visual_hosts: "added_by",
+  kin_visual_seal: "sealed_by",
   kin_waiting: "person_id",
   kin_wakeups: "agent_id",
   kin_watches: "agent_id closed_by_id for_person_id latest_by set_by_id",

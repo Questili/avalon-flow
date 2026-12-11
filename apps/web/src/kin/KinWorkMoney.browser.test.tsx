@@ -20,6 +20,9 @@ const host = vi.hoisted(() => ({
   cash: { _tag: "loading" } as unknown,
   summaryStale: false,
   summaryRefused: false,
+  summaryLoading: false,
+  ownerLevel: true,
+  reach: null as { readonly money: boolean; readonly clients: boolean } | null,
   agent: false,
   /** The one invoice owed, when the host says there is only one. */
   only: null as unknown,
@@ -32,17 +35,19 @@ vi.mock(import("./useKinMoney"), async (importOriginal) => {
     useKinMoneySummary: (() => ({
       state: host.summaryRefused
         ? { _tag: "refused" }
-        : {
-            _tag: "ready",
-            value:
-              host.only === null
-                ? summary
-                : {
-                    ...summary,
-                    owed: { ...summary.owed, invoices: 1, overdueInvoices: 1, only: host.only },
-                  },
-            stale: host.summaryStale,
-          },
+        : host.summaryLoading
+          ? { _tag: "loading" }
+          : {
+              _tag: "ready",
+              value:
+                host.only === null
+                  ? summary
+                  : {
+                      ...summary,
+                      owed: { ...summary.owed, invoices: 1, overdueInvoices: 1, only: host.only },
+                    },
+              stale: host.summaryStale,
+            },
       refresh: () => {},
     })) as never,
     useKinLists: (() => ({
@@ -108,7 +113,8 @@ vi.mock(import("./useKinPlaces"), () => ({
 }));
 vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinOwnerLevel: () => true,
+  useKinOwnerLevel: (() => host.ownerLevel) as never,
+  useKinPlaceReach: (() => host.reach) as never,
   useKinSeesClients: () => true,
 }));
 // Money's other sections read the host for themselves; their own tests cover them.
@@ -322,6 +328,9 @@ function setup(over: Partial<typeof host> = {}) {
   host.cash = ready(cash([balance, moved, partner]));
   host.summaryStale = false;
   host.summaryRefused = false;
+  host.summaryLoading = false;
+  host.ownerLevel = true;
+  host.reach = null;
   host.agent = false;
   host.only = null;
   Object.assign(host, over);
@@ -349,7 +358,6 @@ function Money(props: { readonly start?: KinRecordWhere }) {
       dialog={null}
       onDialog={() => {}}
       docLink={() => ""}
-      onLeave={() => {}}
     />
   );
 }
@@ -451,6 +459,30 @@ describe("Money's home", () => {
     expect(page.getByText("Harbourline Logistics").elements()).toHaveLength(0);
   });
 
+  it("never mounts the bank or the next 30 days for a lead, even while they load", async () => {
+    setup({ cash: { _tag: "loading" }, ownerLevel: false, reach: { money: true, clients: true } });
+    await page.viewport(1280, 900);
+    await using screen = await mount();
+    await expect.element(page.getByText("Clients owe you")).toBeVisible();
+    expect(bank().elements()).toHaveLength(0);
+    expect(screen.container.textContent).not.toContain("In the bank");
+    expect(screen.container.textContent).not.toContain("Next 30 days");
+  });
+
+  it("tells a teammate without Money at once, before the host has answered", async () => {
+    setup({
+      cash: { _tag: "loading" },
+      summaryLoading: true,
+      ownerLevel: false,
+      reach: { money: false, clients: true },
+    });
+    await page.viewport(1280, 900);
+    await using screen = await mount();
+    await expect.element(page.getByText("Money isn't open to you")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("In the bank");
+    expect(screen.container.textContent).not.toContain("Next 30 days");
+  });
+
   it("opens from each row what the phone opens", async () => {
     setup();
     await page.viewport(1280, 900);
@@ -523,21 +555,6 @@ describe("a Money page's address", () => {
     await expect.element(page.getByRole("heading", { name: "Money", exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Ishan");
     expect(page.getByText(/behind this figure/).elements()).toHaveLength(0);
-  });
-
-  it("returns to where the home was scrolled, by Back", async () => {
-    setup();
-    await page.viewport(390, 600);
-    await using _screen = await mount();
-    const home = () => document.querySelector<HTMLElement>("[data-kin-money-home]")!;
-    await expect.element(page.getByRole("button", { name: /^More in Money/ })).toBeInTheDocument();
-    home().scrollTop = home().scrollHeight;
-    const left = home().scrollTop;
-    expect(left).toBeGreaterThan(0);
-    await userEvent.click(page.getByRole("button", { name: /^More in Money/ }));
-    await back();
-    await expect.element(page.getByRole("button", { name: /^More in Money/ })).toBeVisible();
-    expect(home().scrollTop).toBe(left);
   });
 });
 

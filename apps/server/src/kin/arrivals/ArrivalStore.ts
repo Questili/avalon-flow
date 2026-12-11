@@ -27,11 +27,15 @@ export const mailKeyOf = (orgId: KinOrgId, from: string, internetId: string | nu
     ? null
     : shortHash([orgId, from.toLowerCase(), internetId.trim()].join("\0"), 32);
 
-/** Kin's rows that classify decides on, read in the feed's transaction. */
+/**
+ * Kin's rows that classify decides on, read in the feed's transaction. With `senders` (as
+ * `senderOf` gives them), only those addresses' contacts: classify looks up no other.
+ */
 export const rowsFor = Effect.fn("KinArrivalStore.rows")(function* (
   orgId: KinOrgId,
   connectionId: string,
   own: ReadonlyArray<string>,
+  senders?: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const addresses = new Set(own.map((address) => address.toLowerCase()));
@@ -46,21 +50,33 @@ export const rowsFor = Effect.fn("KinArrivalStore.rows")(function* (
     FROM kin_connection_asks
     WHERE org_id = ${orgId} AND connection_id = ${connectionId} AND state = 'sent'
     ORDER BY done_at, ask_id`;
-  const contacts = yield* sql<ArrivalContact & { email: string; main: number }>`SELECT
+  const fromSender = (value: string) =>
+    senders === undefined ? sql`1 = 1` : sql`${sql.literal(value)} IN ${sql.in(senders)}`;
+  // A main address is found by index (K286), others among contacts that keep several, and each
+  // contact by its key: never a walk of every contact. INDEXED BY and CROSS JOIN hold that plan.
+  const contacts =
+    senders?.length === 0
+      ? []
+      : yield* sql<ArrivalContact & { email: string; main: number }>`SELECT
       lower(e.value) AS email, e.key = 'email' AS main, r.key, r.title,
       c.record_id AS "clientId", c.key AS "clientKey", c.title AS "clientTitle"
-    FROM kin_records r
-      JOIN (SELECT r2.record_id, 'email' AS key, json_extract(r2.fields_json, '$.email') AS value
-          FROM kin_records r2 WHERE r2.org_id = ${orgId} AND r2.register_id = 'contacts'
+    FROM (SELECT r2.record_id, 'email' AS key, json_extract(r2.fields_json, '$.email') AS value
+          FROM kin_records r2 INDEXED BY idx_kin_records_contact_email
+          WHERE r2.org_id = ${orgId} AND r2.register_id = 'contacts'
+            AND ${fromSender("lower(json_extract(r2.fields_json, '$.email'))")}
         UNION ALL SELECT r2.record_id, 'emails', j.value
-          FROM kin_records r2, json_each(r2.fields_json, '$.emails') j
-          WHERE r2.org_id = ${orgId} AND r2.register_id = 'contacts') e
-        ON e.record_id = r.record_id
+          FROM kin_records r2 INDEXED BY idx_kin_records_contact_emails,
+            json_each(r2.fields_json, '$.emails') j
+          WHERE r2.org_id = ${orgId} AND r2.register_id = 'contacts'
+            AND json_type(r2.fields_json, '$.emails') IS NOT NULL
+            AND ${fromSender("lower(j.value)")}) e
+      CROSS JOIN kin_records r ON r.org_id = ${orgId} AND r.record_id = e.record_id
       LEFT JOIN kin_records c ON c.org_id = r.org_id AND c.record_id = r.party_id
         AND c.register_id = 'clients'
-    WHERE r.org_id = ${orgId} AND r.register_id = 'contacts' AND r.state = 'open'
+    WHERE r.register_id = 'contacts' AND r.state = 'open'
       AND e.value IS NOT NULL
     ORDER BY main, r.key`;
+  // `+r.key`: sort the open entries the register index finds, never walk every entry by key.
   const money = yield* sql<{ key: string; list: string; number: unknown; shown: number }>`SELECT
       r.key, r.register_id AS list, json_extract(r.fields_json, '$.number') AS number,
       (SELECT COUNT(*) FROM kin_records o WHERE o.org_id = r.org_id
@@ -68,7 +84,7 @@ export const rowsFor = Effect.fn("KinArrivalStore.rows")(function* (
         AS shown
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id IN ('invoices', 'quotes')
       AND r.state IN ('open', 'waiting')
-    ORDER BY r.key`;
+    ORDER BY +r.key`;
   return {
     own: addresses,
     sentThreads: new Map(

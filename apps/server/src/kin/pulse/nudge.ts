@@ -10,15 +10,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
-import {
-  isQuiet,
-  KIN_DEFAULT_QUIET_HOURS,
-  storedWorkHours,
-  workingAt,
-} from "../triggers/quietHours.ts";
+import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
+import { KIN_DEFAULT_QUIET_HOURS, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
+import * as Reach from "../lead/Reach.ts";
 import { nudgeDeclined } from "./declines.ts";
 
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -33,11 +30,11 @@ export const inHoursAt = (
   ownerZoneId: string,
   at: number,
 ) => {
-  const zone = person.timeZone ?? ownerZoneId;
+  const zone = validZone(person.timeZone) ?? validZone(ownerZoneId) ?? "UTC";
   const hours = storedWorkHours(person.workHours);
   return hours !== undefined
     ? workingAt(hours, zone, at)
-    : !isQuiet(at, zone, KIN_DEFAULT_QUIET_HOURS);
+    : !isInQuietHours(at, zone, KIN_DEFAULT_QUIET_HOURS);
 };
 
 /** Each teammate (not the owner), and whether they are inside their hours now. */
@@ -74,6 +71,8 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   readonly person: string;
   readonly factKey: string;
   readonly text: string;
+  /** In a turn others read, the people behind it: each of them must see the fact too. */
+  readonly alsoSeenBy?: ReadonlyArray<KinPersonId>;
   readonly chatFor: (personId: KinPersonId) => Effect.Effect<KinChatId, KinChatError>;
   /** Writes the nudge line now. */
   readonly post: (
@@ -107,18 +106,41 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
   if (person.isOwner === 1)
     return yield* refuse("That's the owner: tell them in your own chat instead of nudging.");
   const personId = KinPersonId.make(person.personId);
-  const theirs = yield* KinPulse.read({
-    orgId,
-    at,
-    viewer: { _tag: "people", people: [personId] },
-    limit: 200,
-  });
-  const fact = theirs.facts.find((one) => one.key === input.factKey);
   const unavailable = () =>
     refuse(
       `${person.name} can't see that fact, or it no longer needs attention. Nudge only about their own open Work; tell the owner about anything else.`,
     );
+  // In a turn others read, their own view first, and one answer whichever of them can't see the
+  // fact: a refusal never tells them a colleague has one they don't.
+  if (input.alsoSeenBy !== undefined) {
+    // The one fact by its key: no count of other open facts ever hides it.
+    const ours = yield* KinPulse.read({
+      orgId,
+      at,
+      viewer: { _tag: "people", people: input.alsoSeenBy },
+      factKeys: new Set([input.factKey]),
+    });
+    if (!ours.facts.some((one) => one.key === input.factKey)) return yield* unavailable();
+  }
+  const theirs = yield* KinPulse.read({
+    orgId,
+    at,
+    viewer: { _tag: "people", people: [personId] },
+    factKeys: new Set([input.factKey]),
+  });
+  const fact = theirs.facts.find((one) => one.key === input.factKey);
   if (fact === undefined) return yield* unavailable();
+  if (input.alsoSeenBy !== undefined) {
+    // And may message them: a nudge is never a way round a pair the owner kept apart.
+    for (const asker of input.alsoSeenBy)
+      if (
+        asker !== personId &&
+        (yield* Reach.mayReach(orgId, Reach.person(asker), Reach.person(personId))) !== "allowed"
+      )
+        return yield* refuse(
+          `Someone you are working for here can't message ${person.name}, so nothing was sent.`,
+        );
+  }
   const recordId = fact.subject.recordId;
   const declined = () =>
     refuse(
@@ -126,7 +148,7 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
     );
   if (recordId !== undefined && (yield* nudgeDeclined(orgId, recordId, personId, at)))
     return yield* declined();
-  const zone = person.timeZone ?? (yield* ownerZone(orgId));
+  const zone = validZone(person.timeZone) ?? (yield* ownerZone(orgId));
   // Counts against the day the nudge actually posts on their clock, so off-hours nudges never
   // consume tomorrow's slot.
   const day = dayIn(at, zone);

@@ -1,5 +1,10 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import type { KinSpaceActions, KinSpaceBlock, KinSpacePage } from "@t3tools/contracts";
+import {
+  KinRecordKey,
+  type KinSpaceActions,
+  type KinSpaceBlock,
+  type KinSpacePage,
+} from "@t3tools/contracts";
 
 import { ActionsBlock, actionItems } from "./ActionsBlock";
 import { BlockHeader } from "./BlockHeader";
@@ -8,6 +13,8 @@ import { FigureBlock } from "./FigureBlock";
 import type { Kit } from "./kit";
 import { ListBlock } from "./ListBlock";
 import { RecordBlock } from "./RecordBlock";
+import { SpaceClosedDeals, SpaceDeal } from "./SpaceDeal";
+import { SpaceDealConcerns, SpaceDealFigures, SpaceDealFilters } from "./SpaceDealFigures";
 import { SpaceNote } from "./surfaces";
 
 /** One block, by its kind; a kind this client doesn't draw says to update. */
@@ -25,15 +32,30 @@ function SpaceBlock(props: { readonly block: KinSpaceBlock; readonly kit: Kit })
       return <ActionsBlock block={block} kit={kit} />;
     case "record":
       return <RecordBlock block={block} kit={kit} />;
-    case "chart":
     case "slot":
-      return (
-        <section className="flex flex-col gap-3" data-kin-block={block.id}>
-          <BlockHeader block={block} kit={kit} />
-          <SpaceNote>{kit.m(KIN_SPACE_COPY.notHere)}</SpaceNote>
-        </section>
-      );
+      // A page's whole deal; on a page without a record it has nothing to draw.
+      if (block.slot === "deal")
+        return kit.param === undefined ? null : (
+          <SpaceDeal kit={kit} dealKey={KinRecordKey.make(kit.param)} />
+        );
+      if (block.slot === "closedDeals") return <SpaceClosedDeals block={block} kit={kit} />;
+      if (block.slot === "dealFilters") return <SpaceDealFilters block={block} kit={kit} />;
+      if (block.slot === "dealFigures") return <SpaceDealFigures block={block} kit={kit} />;
+      if (block.slot === "dealConcerns") return <SpaceDealConcerns block={block} kit={kit} />;
+      return <NotDrawn block={block} kit={kit} />;
+    case "chart":
+      return <NotDrawn block={block} kit={kit} />;
   }
+}
+
+/** A kind this client doesn't draw yet: it says to update. */
+function NotDrawn(props: { readonly block: KinSpaceBlock; readonly kit: Kit }) {
+  return (
+    <section className="flex flex-col gap-3" data-kin-block={props.block.id}>
+      <BlockHeader block={props.block} kit={props.kit} />
+      <SpaceNote>{props.kit.m(KIN_SPACE_COPY.notHere)}</SpaceNote>
+    </section>
+  );
 }
 
 /** The page's leading actions, which the page's header carries instead of its body. */

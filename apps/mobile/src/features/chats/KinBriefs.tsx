@@ -13,10 +13,12 @@ import {
   kinWeeklyBrief,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinBrief, KinCheckInsResult, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -70,6 +72,7 @@ function BriefsWithCheckIns(props: Target) {
 /** `checkIns` is null where none are shown, undefined while they load. */
 function Briefs(props: Target & { readonly checkIns: KinCheckInsResult | null | undefined }) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { result, value } = useBriefs(props);
   const briefs = value?.briefs ?? [];
   const checkIns = props.checkIns ?? null;
@@ -102,7 +105,13 @@ function Briefs(props: Target & { readonly checkIns: KinCheckInsResult | null | 
               icon={brief.on ? "clock" : "moon"}
               label={kinBriefTitle(brief)}
               valuePosition="below"
-              value={[kinBriefLine(brief), kinCoveredLine(brief)]
+              // Off reads "Paused", as Scheduled calls the same item.
+              value={[
+                brief.on
+                  ? kinBriefLine(brief)
+                  : `${m(KIN_SCHEDULED.paused)} · ${kinBriefLine({ ...brief, on: true })}`,
+                kinCoveredLine(brief),
+              ]
                 .filter((line) => line !== null)
                 .join("\n")}
               onPress={() =>

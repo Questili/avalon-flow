@@ -4,9 +4,9 @@ import * as Schema from "effect/Schema";
 
 import { isCheckoutPath, isItemPath } from "../memory/checkoutPaths.ts";
 import { changedKeys, parseFrontMatter } from "../memory/frontMatter.ts";
-import { QUOTE_MISSING, quoteRefusal } from "../memory/keeping.ts";
+import { quoteMatches } from "../memory/keeping.ts";
 import { kinShapeFailure } from "../memory/lint.ts";
-import { withLabel, withRecordedAt } from "./labels.ts";
+import { withAttribution, withLabel, withRecordedAt } from "./labels.ts";
 import type { MaterialEntry } from "./material.ts";
 
 const Sources = Schema.Array(Schema.String).check(Schema.isMinLength(1));
@@ -195,7 +195,7 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
                 edit.trust === author.trust
               );
             })
-          : (author.changed ?? []).some((part) => quoteRefusal(quote, part.now) === undefined);
+          : (author.changed ?? []).some((part) => quoteMatches(quote, part.now));
       if (!typed) {
         failures.push(`${path} quote: ${EDIT_QUOTE}`);
         untyped.set(path, { id: fm.id, reason: EDIT_QUOTE });
@@ -211,25 +211,40 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
       }
       continue;
     }
-    // A relationship item is the agent's own note on a client (rule 1b): it may claim less than
-    // what it cites, under the dream's name or its source's but no other person's, without a quote.
-    const ownNote =
-      fm.kind === "relationship" &&
-      rank(fm.trust) <= Math.min(rank(author.trust), rank("agent")) &&
-      (fm.said_by === author.saidBy || !people.has(fm.said_by));
-    if (!ownNote && (author.trust !== fm.trust || author.saidBy !== fm.said_by))
+    // Never allow escalating trust above the source or attributing to a different person.
+    const personTrust = fm.trust === "owner" || fm.trust === "member";
+    if (
+      rank(fm.trust) > rank(author.trust) ||
+      (personTrust && fm.said_by !== author.saidBy) ||
+      (!personTrust && fm.said_by !== author.saidBy && people.has(fm.said_by))
+    ) {
       failures.push(
         `${path} claims ${fm.trust} from ${fm.said_by}; the source was ${author.trust} from ${author.saidBy}`,
       );
-    // As for an agent's write: what a person said holds their words from that message.
+      continue;
+    }
+    // Same honest attribution rule as agent writes: never refuse for quote rules; without a
+    // matching quote from the cited message, store as the dream's own note (trust agent) and
+    // drop any unverified quote string.
     if (fm.kind !== "deferral") {
-      const refusal =
-        fm.quote !== undefined
-          ? quoteRefusal(fm.quote, author.text)
-          : author.kind === "chat" && author.trust !== "agent" && !ownNote
-            ? QUOTE_MISSING
-            : undefined;
-      if (refusal !== undefined) failures.push(`${path} quote: ${refusal}`);
+      const verifiedQuote = quoteMatches(fm.quote, author.text);
+      const downgraded = personTrust && !verifiedQuote;
+      const dropQuote = fm.quote !== undefined && !verifiedQuote;
+      const needsDreamAuthor =
+        downgraded ||
+        (fm.trust === "agent" &&
+          (author.trust === "owner" || author.trust === "member") &&
+          people.has(fm.said_by));
+      if (downgraded || dropQuote || needsDreamAuthor) {
+        const attributed = withAttribution(text, {
+          ...(downgraded ? { trust: "agent" } : {}),
+          ...(needsDreamAuthor ? { saidBy: "kin-dream" } : {}),
+          ...(dropQuote ? { dropQuote: true } : {}),
+        });
+        if (attributed === undefined)
+          failures.push(`${path} can't be attributed as it is formatted`);
+        else changes.set(path, attributed);
+      }
     }
   }
 

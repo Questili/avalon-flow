@@ -7,6 +7,8 @@ import { render } from "../../../test/render";
 import { FigureBlock } from "./FigureBlock";
 import type { Kit } from "./kit";
 
+const TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["target"];
+
 const STAGE: KinSpaceField = {
   name: "stage",
   label: "Stage",
@@ -50,6 +52,7 @@ function Figure(props: { readonly rows: ReadonlyArray<KinSpaceRow> }) {
     lists: [{ list: "deals", fields: [STAGE, VALUE], rows: props.rows, more: 0 }],
   };
   const kit: Kit = {
+    target: TEST_TARGET,
     view,
     m,
     now: 0,
@@ -63,6 +66,8 @@ function Figure(props: { readonly rows: ReadonlyArray<KinSpaceRow> }) {
     send: {} as Kit["send"],
     openKey: null,
     open: () => undefined,
+    owner: null,
+    narrowTo: () => undefined,
   };
   return <FigureBlock block={FIGURE} kit={kit} />;
 }

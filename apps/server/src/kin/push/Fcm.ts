@@ -6,15 +6,25 @@ import { KIN_PUSH_KEPT_MS, type KinPushSendingStatus, type KinPushToken } from "
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 
 import { signJwt } from "../signJwt.ts";
-import { retryPushOnce } from "./retryPushOnce.ts";
+import {
+  isTransientPushStatus,
+  noSlot,
+  type PushSlot,
+  retryAfterHeader,
+  retryPush,
+  retryTransient,
+  type StillWanted,
+} from "./retryPush.ts";
 
 export const FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const FCM_ORIGIN = "https://fcm.googleapis.com";
@@ -36,14 +46,26 @@ export type KinFcmPush = {
   readonly priority: "HIGH" | "NORMAL";
 };
 
-/** `status` 0 means Google never answered; `reason` is FCM's `errorCode`, else the error's status. */
-export type KinFcmResult = { readonly status: number; readonly reason: string | undefined };
+/**
+ * `status` 0 means FCM never answered; `reason` is FCM's `errorCode`, else the error's status.
+ * `retryAfter` is FCM's `Retry-After` on a refusal that names one.
+ */
+export type KinFcmResult = {
+  readonly status: number;
+  readonly reason: string | undefined;
+  readonly retryAfter?: Duration.Duration;
+};
 
 export class KinFcmTransport extends Context.Service<
   KinFcmTransport,
   {
     readonly status: KinPushSendingStatus;
-    readonly send: (push: KinFcmPush) => Effect.Effect<KinFcmResult>;
+    /** `wanted` is asked before each retry after a wait; false keeps the last answer. */
+    readonly send: (
+      push: KinFcmPush,
+      slot?: PushSlot,
+      wanted?: StillWanted,
+    ) => Effect.Effect<KinFcmResult>;
   }
 >()("t3/kin/push/Fcm/KinFcmTransport") {}
 
@@ -110,15 +132,19 @@ export const makeFcmTransport = Effect.fn("KinFcm.makeTransport")(function* (
 ) {
   const http = yield* HttpClient.HttpClient;
   let access: { readonly value: string; readonly until: number } | undefined;
-  // Sends run side by side; one exchange serves them all.
-  const lock = yield* Semaphore.make(1);
+  // Sends run side by side; one exchange serves them all, whatever it ends in.
+  let asking: Deferred.Deferred<string | undefined> | undefined;
 
   const post = (request: HttpClientRequest.HttpClientRequest) =>
     http.execute(request).pipe(
       Effect.flatMap((response) =>
         response.json.pipe(
           Effect.orElseSucceed(() => null),
-          Effect.map((body: unknown) => ({ status: response.status, body })),
+          Effect.map((body: unknown) => ({
+            status: response.status,
+            body,
+            retryAfter: retryAfterHeader(response.headers["retry-after"]),
+          })),
         ),
       ),
       Effect.timeout(REQUEST_TIMEOUT),
@@ -134,20 +160,28 @@ export const makeFcmTransport = Effect.fn("KinFcm.makeTransport")(function* (
       iat,
       exp: iat + ASSERTION_TTL_S,
     };
-    const answer = yield* post(
+    const ask = post(
       HttpClientRequest.post(FCM_TOKEN_URL).pipe(
         HttpClientRequest.bodyUrlParams({
           grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
           assertion: signJwt({ alg: "RS256", key: credentials.key }, claims),
         }),
       ),
-    ).pipe(Effect.option);
-    const token = Option.isSome(answer) ? field(answer.value.body, "access_token") : undefined;
-    const lasts = Option.isSome(answer) ? field(answer.value.body, "expires_in") : undefined;
-    if (Option.isNone(answer) || answer.value.status !== 200 || typeof token !== "string") {
+    ).pipe(Effect.orElseSucceed(() => ({ status: 0, body: null, retryAfter: undefined })));
+    // No answer, throttling or the server's own trouble is asked again; a refusal (400, 401, 403) isn't.
+    const answer = yield* Effect.flatMap(ask, (first) => retryTransient(ask, first));
+    const token = field(answer.body, "access_token");
+    const lasts = field(answer.body, "expires_in");
+    if (isTransientPushStatus(answer.status)) {
+      yield* Effect.logWarning("Kin couldn't get an FCM access token.", {
+        status: answer.status,
+      });
+      return undefined;
+    }
+    if (answer.status !== 200 || typeof token !== "string") {
       yield* Effect.logError(
         "Google refused Kin's FCM service account: check KIN_FCM_SERVICE_ACCOUNT_FILE.",
-        { status: Option.isSome(answer) ? answer.value.status : 0 },
+        { status: answer.status },
       );
       return undefined;
     }
@@ -156,13 +190,26 @@ export const makeFcmTransport = Effect.fn("KinFcm.makeTransport")(function* (
     return access.value;
   });
 
-  const accessToken = lock.withPermits(1)(
-    Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      if (access !== undefined && now < access.until) return access.value;
-      return yield* exchange;
-    }),
-  );
+  // A send that finds an exchange under way takes its answer, a token or none; only a send that
+  // comes after it has ended asks Google again.
+  const accessToken = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (access !== undefined && now < access.until) return access.value;
+    if (asking !== undefined) return yield* Deferred.await(asking);
+    const answer = Deferred.makeUnsafe<string | undefined>();
+    asking = answer;
+    return yield* exchange.pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          asking = undefined;
+          Deferred.doneUnsafe(
+            answer,
+            Effect.succeed(Exit.isSuccess(exit) ? exit.value : undefined),
+          );
+        }),
+      ),
+    );
+  });
 
   const url = `${FCM_ORIGIN}/v1/projects/${encodeURIComponent(credentials.projectId)}/messages:send`;
   const attempt = Effect.fnUntraced(function* (push: KinFcmPush, token: string) {
@@ -186,25 +233,32 @@ export const makeFcmTransport = Effect.fn("KinFcm.makeTransport")(function* (
       ),
     );
     if (answer === undefined) return unreachable;
+    if (answer.status === 200) return { status: 200, reason: undefined } satisfies KinFcmResult;
     return {
       status: answer.status,
-      reason: answer.status === 200 ? undefined : fcmReason(answer.body),
+      reason: fcmReason(answer.body),
+      ...(answer.retryAfter === undefined ? {} : { retryAfter: answer.retryAfter }),
     } satisfies KinFcmResult;
   });
 
   return KinFcmTransport.of({
     status: "ready",
-    send: Effect.fn("KinFcmTransport.send")(function* (push: KinFcmPush) {
+    send: Effect.fn("KinFcmTransport.send")(function* (
+      push: KinFcmPush,
+      slot: PushSlot = noSlot,
+      wanted?: StillWanted,
+    ) {
       const token = yield* accessToken;
       if (token === undefined) return { status: 0, reason: "auth" };
-      return yield* retryPushOnce(
-        attempt(push, token),
+      return yield* retryPush(
+        slot(attempt(push, token)),
         Effect.fnUntraced(function* (result: KinFcmResult) {
           if (result.status !== 401) return result;
           if (access?.value === token) access = undefined;
           const renewed = yield* accessToken;
-          return renewed === undefined ? result : yield* attempt(push, renewed);
+          return renewed === undefined ? result : yield* slot(attempt(push, renewed));
         }),
+        wanted,
       );
     }),
   });

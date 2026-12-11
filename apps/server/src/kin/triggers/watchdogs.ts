@@ -7,6 +7,7 @@ import {
   KinOrgId,
   KinPersonId,
   KinWatchdog,
+  formatKinWhen,
   type KinLeadDomain,
   type MemoryItemHead,
 } from "@t3tools/contracts";
@@ -38,6 +39,9 @@ import * as KinTriggerInbox from "./KinTriggerInbox.ts";
 import * as KinTriggerService from "./KinTriggerService.ts";
 import * as KinTriggerStore from "./KinTriggerStore.ts";
 import * as Pings from "./pings.ts";
+import { chaseTitle } from "../lead/OutsideContent.ts";
+import { textLocale, type TextClock } from "../work/companyProfile.ts";
+import { ownerDateTime } from "./deferrals.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 
 const WATCHDOG_EVERY_MS: Readonly<Record<KinWatchdog, number>> = {
@@ -178,6 +182,13 @@ interface Lead {
   readonly chatId: KinChatId;
 }
 
+/** A memory due as the reminder line writes it: "Fri, 13 Nov, 9:00 am", or the day alone for a date. */
+function dueWords(due: string, clock: TextClock) {
+  return due.length === 10
+    ? formatKinWhen(Date.parse(`${due}T12:00:00Z`), "day", { zone: "UTC", locale: clock.locale })
+    : ownerDateTime(memoryDateMillis(due), clock);
+}
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const inbox = yield* KinTriggerInbox.KinTriggerInbox;
@@ -187,6 +198,7 @@ const make = Effect.gen(function* () {
   const memory = yield* Memory.Memory;
   const chat = yield* Chat.KinChatService;
   const pings = yield* Pings.KinPings;
+  const cache = yield* MemoryCache.MemoryCache;
   const ticks = yield* Scheduler.Scheduler;
   // GitHub findings go to the engineering lead; overdue promises to the chief of staff.
   const leadOf = Effect.fn("KinWatchdogs.lead")(function* (
@@ -416,8 +428,13 @@ const make = Effect.gen(function* () {
     const lead = yield* leadOf(orgId, CHIEF_OF_STAFF_DOMAIN);
     if (lead === undefined) return;
     const now = yield* Clock.currentTimeMillis;
+    const clock = {
+      zone: yield* cache.ownerTimeZone(orgId),
+      locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    };
     for (const item of yield* openItems(orgId)) {
-      if (item.kind !== "commitment" || !(memoryDateMillis(item.due) < now)) continue;
+      const due = item.due;
+      if (item.kind !== "commitment" || due === null || !(memoryDateMillis(due) < now)) continue;
       const handle = item.owner ?? item.said_by;
       const [person] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
         FROM kin_people WHERE org_id = ${orgId} AND handle = ${handle} ORDER BY person_id`.pipe(
@@ -435,7 +452,7 @@ const make = Effect.gen(function* () {
         lead,
         item,
         KinPersonId.make(person.personId),
-        `Was due ${item.due}. What's the status? ${Pings.quoted(item.title)}`,
+        `${yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql))} was due ${dueWords(due, clock)}. What's the status?`,
         memoryDateMillis(item.due),
       );
     }
@@ -468,7 +485,7 @@ const make = Effect.gen(function* () {
             lead,
             item,
             KinPersonId.make(person.personId),
-            `Your review is requested on ${githubUrl(link.repo, state)}. Can you review it? ${Pings.quoted(item.title)}`,
+            `Your review is requested on ${githubUrl(link.repo, state)} for ${yield* chaseTitle(orgId, item).pipe(Effect.provideService(SqlClient.SqlClient, sql))}. Can you review it?`,
             request.requestedAt,
           );
         }

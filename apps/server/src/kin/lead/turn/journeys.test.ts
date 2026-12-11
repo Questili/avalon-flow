@@ -14,6 +14,7 @@ import {
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { createPendingAttachmentId } from "../../../attachmentStore.ts";
 import {
@@ -28,7 +29,7 @@ import { askTurnText } from "../../questions/KinAsks.ts";
 import { started } from "../../questions/KinAsks.testkit.ts";
 import { admits } from "../../rpcHandlers.ts";
 import { REFUSAL_WORDS } from "../../refusalWords.ts";
-import { outsideStamp, OUTSIDE_REFUSAL, OUTSIDE_SCHEDULE_REFUSAL } from "../OutsideContent.ts";
+import { itemSource, outsideStamp } from "../OutsideContent.ts";
 import { KinLeadPrompt } from "../LeadPrompt.ts";
 import * as Memory from "../../memory/Memory.ts";
 import * as NodePath from "node:path";
@@ -357,12 +358,17 @@ journey(
 );
 
 journey(
-  "7. Read the newsletter and set up a weekly summary (known blocked: OUTSIDE_TOOLS.kin_schedule (friction #10))",
+  "7. Read the newsletter and set up a weekly summary (allowed after outside read, stored with outside mark)",
   (ctx) =>
     Effect.gen(function* () {
-      const { agent, ask, play, sql, taps } = ctx;
+      const { agent, ask, orgId, play, savedSchedules, sql, taps } = ctx;
       const lead = yield* agent("Finance", "finance");
-      yield* ask(lead, "Read the port newsletter, then summarize it for me every Monday at 09:00.");
+      const wake = yield* ask(
+        lead,
+        "Read the port newsletter, then summarize it for me every Monday at 09:00.",
+      );
+      const [event] = yield* sql<{ eventId: string }>`
+        SELECT event_id AS "eventId" FROM kin_events WHERE wakeup_id = ${wake} LIMIT 1`;
       const [read, scheduled] = yield* play(lead.threadId, [
         readMail(ctx, "Port newsletter", "Starting Friday, gate 3 is closed."),
         {
@@ -372,19 +378,24 @@ journey(
             at: "09:00",
             days: [1],
             chatId: lead.chatId,
+            sourceEventId: event!.eventId,
           },
         },
       ]);
       assert.include(JSON.stringify(read), "gate 3 is closed");
-      assert.strictEqual(scheduled?.response?.error?.message, OUTSIDE_SCHEDULE_REFUSAL);
-      assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_schedules`, []);
+      assert.isUndefined(scheduled?.response?.error, JSON.stringify(scheduled));
+      assert.lengthOf(savedSchedules, 1);
+      const marked = yield* itemSource(orgId, savedSchedules[0]!.itemId, undefined).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      assert.isDefined(marked);
       assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_asks WHERE ending IS NULL`, []);
       assert.strictEqual(taps(), 0);
     }),
 );
 
 journey(
-  "8. Start, check and cancel a build after a web read (task_status allowed; task_cancel blocked by OUTSIDE_TOOLS)",
+  "8. Start, check and cancel a build after a web read (task_status and task_cancel allowed)",
   (ctx) =>
     Effect.gen(function* () {
       const { agent, ask, play, buildStatus, taps } = ctx;
@@ -405,8 +416,8 @@ journey(
       assert.deepInclude(status?.response?.result?.structuredContent, { status: "running" });
       assert.include(JSON.stringify(web), pickup);
       assert.deepInclude(statusAfter?.response?.result?.structuredContent, { status: "running" });
-      assert.strictEqual(cancel?.response?.error?.message, OUTSIDE_REFUSAL);
-      assert.strictEqual(buildStatus(), "running");
+      assert.isUndefined(cancel?.response?.error, JSON.stringify(cancel));
+      assert.strictEqual(buildStatus(), "cancelled");
       assert.strictEqual(taps(), 0);
     }),
 );

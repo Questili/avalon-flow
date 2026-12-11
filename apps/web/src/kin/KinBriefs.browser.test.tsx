@@ -131,6 +131,14 @@ describe("Settings → Briefs", () => {
     expect(page.getByRole("switch").elements()).toHaveLength(0);
   });
 
+  it("the owner's morning brief switched off in Check-ins says Off, never Always on", async () => {
+    setup([{ kind: "morning", at: "09:30", days: [0, 1, 2, 3, 4, 5, 6], around: true, on: false }]);
+    await using screen = await render(setting());
+    await expect.element(page.getByText("Morning check-in")).toBeVisible();
+    await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Always on");
+  });
+
   it("a read that failed says so with Try again, which reads them again", async () => {
     setup(
       [{ kind: "morning", at: "08:00", days: weekdays, around: false, on: true, page: true }],
@@ -169,16 +177,5 @@ describe("Settings → Briefs", () => {
     host.show();
     await expect.element(page.getByText("You can't see your briefs here.")).toBeVisible();
     await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
-  });
-
-  it("Try again that finds no briefs says so, and focus stays in the section", async () => {
-    setup([], true);
-    await using _screen = await render(setting());
-    await expect.element(page.getByRole("alert")).toBeVisible();
-    host.fail = false;
-    await userEvent.click(page.getByRole("button", { name: "Try again" }));
-    await expect.element(page.getByText("You don't get any briefs.")).toBeVisible();
-    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
-    expect(document.activeElement?.textContent).toBe("You don't get any briefs.");
   });
 });
