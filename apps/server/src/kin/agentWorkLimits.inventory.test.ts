@@ -50,9 +50,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "gendocs/toolchain.ts": "MAX_FONT_BYTES MAX_DOWNLOAD_BYTES MAX_UNPACKED_BYTES MAX_MEMBERS",
   "gendocs/workspace.ts": "MAX_RECIPE_BYTES MAX_RECIPE_MD_BYTES MAX_RECIPES MAX_RECIPE_FILES",
   // PER_THREAD_HOURLY and TRIAGE_REPLIES: loop guards on public threads, someone else's space; always on.
-  // REPOS_* and EVENTS_*: REST page sizes to stay under KinGitHubLogin's 512 KB output cap.
+  // REPOS_* and EVENTS_*: REST page caps and page sizes to stay under KinGitHubLogin's 512 KB output cap.
   "github/GitHubWatch.ts":
-    "THREADS_PER_LOOK DIFF_CAP PER_THREAD_HOURLY REPOS_MAX REPOS_PER_PAGE REPOS_FALLBACK_PER_PAGE EVENTS_PER_PAGE EVENTS_FALLBACK_PER_PAGE",
+    "THREADS_PER_LOOK DIFF_CAP PER_THREAD_HOURLY REPOS_MAX REPOS_PER_PAGE REPOS_FALLBACK_PER_PAGE EVENTS_MAX EVENTS_PER_PAGE EVENTS_FALLBACK_PER_PAGE",
   "github/KinGitHubApp.ts": "COMMAND_CAP READ_LIMIT",
   "github/appSetup.ts": "NAME_MAX",
   "github/askedFor.ts": "TITLE_MAX",

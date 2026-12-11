@@ -117,6 +117,7 @@ const LIST_PAGE = 100;
 const REPOS_MAX = 500;
 const REPOS_PER_PAGE = 30;
 const REPOS_FALLBACK_PER_PAGE = 10;
+const EVENTS_MAX = 100;
 const EVENTS_PER_PAGE = 30;
 const EVENTS_FALLBACK_PER_PAGE = 10;
 /** How long a repo whose reviewed PRs were all closed goes unlisted. */
@@ -1251,8 +1252,9 @@ export const make = Effect.gen(function* () {
       ).pipe(Option.getOrUndefined);
     const readRepos = Effect.fn("KinGitHubWatch.readRepos")(function* (perPage: number) {
       const found: Array<KnownRepo> = [];
+      let seen = 0;
       const maxPages = Math.ceil(REPOS_MAX / perPage);
-      for (let page = 1; page <= maxPages; page++) {
+      for (let page = 1; page <= maxPages && seen < REPOS_MAX; page++) {
         const answer = yield* get(
           `user/repos?per_page=${perPage}&page=${page}&affiliation=owner,organization_member&sort=pushed`,
         );
@@ -1260,7 +1262,9 @@ export const make = Effect.gen(function* () {
           return { ok: false as const, truncated: true as const, answer };
         const repos = answer.status === 200 ? decodeRepos(answer.body) : Option.none();
         if (Option.isNone(repos)) return { ok: false as const, truncated: false as const, answer };
-        for (const repo of repos.value)
+        for (const repo of repos.value) {
+          if (seen >= REPOS_MAX) break;
+          seen += 1;
           if (repo.permissions?.push !== false && owners.has(repo.owner.login.toLowerCase()))
             found.push({
               repo: repo.full_name,
@@ -1275,6 +1279,7 @@ export const make = Effect.gen(function* () {
                   ? { ownerOrg: false }
                   : {}),
             });
+        }
         if (repos.value.length < perPage) break;
       }
       return { ok: true as const, found };
@@ -1966,37 +1971,90 @@ export const make = Effect.gen(function* () {
     }
 
     // His own comments and labels never notify him, so his events carry what he does himself.
-    const eventsHeaders = row.eventsEtag === null ? undefined : { "If-None-Match": row.eventsEtag };
-    let events = yield* get(
-      `users/${account.login}/events?per_page=${EVENTS_PER_PAGE}`,
-      eventsHeaders,
-    );
-    if (events.truncated === true) {
-      yield* Effect.logWarning(
-        "KinGitHubWatch.look: user events response truncated; retrying with smaller page size",
-        {
-          login: account.login,
-          perPage: EVENTS_PER_PAGE,
-          fallbackPerPage: EVENTS_FALLBACK_PER_PAGE,
-        },
-      );
-      events = yield* get(
-        `users/${account.login}/events?per_page=${EVENTS_FALLBACK_PER_PAGE}`,
-        eventsHeaders,
-      );
-      if (events.truncated === true)
-        yield* Effect.logWarning(
-          "KinGitHubWatch.look: user events response still truncated at fallback page size; keeping previous etag",
-          { login: account.login, perPage: EVENTS_FALLBACK_PER_PAGE },
+    const readEvents = Effect.fn("KinGitHubWatch.readEvents")(function* () {
+      const collected: Array<typeof OwnEvent.Type> = [];
+      let nextEtag: string | null | undefined = undefined;
+      let truncated = false;
+      const maxPages = Math.ceil(EVENTS_MAX / EVENTS_PER_PAGE);
+      const subPagesPerPage = EVENTS_PER_PAGE / EVENTS_FALLBACK_PER_PAGE;
+      for (let page = 1; page <= maxPages && collected.length < EVENTS_MAX; page++) {
+        const headers =
+          page === 1 && row.eventsEtag !== null ? { "If-None-Match": row.eventsEtag } : undefined;
+        const answer = yield* get(
+          `users/${account.login}/events?per_page=${EVENTS_PER_PAGE}&page=${page}`,
+          headers,
         );
-    }
-    for (const event of Option.getOrElse(
-      events.status === 200 && events.truncated !== true
-        ? decodeEvents(events.body)
-        : Option.none(),
-      () => [],
-    )) {
-      if (parsed(event.created_at) < since) continue;
+        if (page === 1 && answer.status === 304)
+          return {
+            events: collected,
+            nextEtag: answer.headers.etag ?? row.eventsEtag,
+            truncated: false,
+          };
+        if (answer.truncated === true) {
+          yield* Effect.logWarning(
+            "KinGitHubWatch.look: user events response truncated; retrying page with smaller page size",
+            {
+              login: account.login,
+              page,
+              perPage: EVENTS_PER_PAGE,
+              fallbackPerPage: EVENTS_FALLBACK_PER_PAGE,
+            },
+          );
+          const startSub = (page - 1) * subPagesPerPage + 1;
+          const endSub = page * subPagesPerPage;
+          let stop = false;
+          for (let sub = startSub; sub <= endSub && collected.length < EVENTS_MAX; sub++) {
+            const subAnswer = yield* get(
+              `users/${account.login}/events?per_page=${EVENTS_FALLBACK_PER_PAGE}&page=${sub}`,
+            );
+            if (subAnswer.truncated === true) {
+              yield* Effect.logWarning(
+                "KinGitHubWatch.look: user events response still truncated at fallback page size; skipping events and holding cursors",
+                { login: account.login, page: sub, perPage: EVENTS_FALLBACK_PER_PAGE },
+              );
+              truncated = true;
+              stop = true;
+              break;
+            }
+            const decoded = subAnswer.status === 200 ? decodeEvents(subAnswer.body) : Option.none();
+            if (Option.isNone(decoded)) {
+              stop = true;
+              break;
+            }
+            for (const event of decoded.value) {
+              if (collected.length >= EVENTS_MAX) break;
+              if (parsed(event.created_at) < since) {
+                stop = true;
+                break;
+              }
+              collected.push(event);
+            }
+            if (stop || decoded.value.length < EVENTS_FALLBACK_PER_PAGE) {
+              stop = true;
+              break;
+            }
+          }
+          if (stop) break;
+          continue;
+        }
+        const decoded = answer.status === 200 ? decodeEvents(answer.body) : Option.none();
+        if (Option.isNone(decoded)) break;
+        if (page === 1) nextEtag = answer.headers.etag ?? row.eventsEtag;
+        let hitSince = false;
+        for (const event of decoded.value) {
+          if (collected.length >= EVENTS_MAX) break;
+          if (parsed(event.created_at) < since) {
+            hitSince = true;
+            break;
+          }
+          collected.push(event);
+        }
+        if (hitSince || decoded.value.length < EVENTS_PER_PAGE) break;
+      }
+      return { events: collected, nextEtag, truncated };
+    });
+    const eventsResult = yield* readEvents();
+    for (const event of eventsResult.events) {
       const number =
         event.payload.issue?.number ?? event.payload.pull_request?.number ?? event.payload.number;
       if (number !== undefined) note(event.repo.name, number, false, parsed(event.created_at));
@@ -2036,7 +2094,8 @@ export const make = Effect.gen(function* () {
       if (!tally.later) read.set(keyOf(thread.repo, thread.number), thread.activeAt ?? 0);
       tally.later ||= before;
     }
-    const later = tally.later || ordered.slice(THREADS_PER_LOOK).some(due);
+    const later =
+      tally.later || ordered.slice(THREADS_PER_LOOK).some(due) || eventsResult.truncated;
     if (later) weighed.set(orgId, read);
     else weighed.delete(orgId);
     const asked = Number(notifications.headers["x-poll-interval"]);
@@ -2048,7 +2107,7 @@ export const make = Effect.gen(function* () {
       : sql`UPDATE kin_github_watch SET problem = NULL, checked_at = ${now}, since_at = ${now},
           next_at = ${now + interval},
           notifications_modified = ${notifications.headers["last-modified"] ?? row.notificationsModified},
-          events_etag = ${(events.status === 200 && events.truncated !== true) || events.status === 304 ? (events.headers.etag ?? row.eventsEtag) : row.eventsEtag}
+          events_etag = ${eventsResult.nextEtag ?? row.eventsEtag}
         WHERE org_id = ${orgId}`;
     if (row.checkedAt === null || row.problem !== null || reposChanged)
       yield* refresh.touch(orgId, "connections");
