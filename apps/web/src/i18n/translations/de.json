@@ -3333,10 +3333,32 @@
   "3c8b8a0ab4e7e7b0": "Erneut gestartet.",
   "acd51d8ce1db95b6": "Wechseln, wer dieses Telefon nutzt?",
   "10bdb6142b48c64d": "Wechseln, wer diesen Browser nutzt?",
+  "ade5e996003773ee": ["Dieses Telefon von ", ["signedIn"], " auf jemand anderen wechseln?"],
+  "7d6d50e2da36d77b": ["Diesen Browser von ", ["signedIn"], " auf jemand anderen wechseln?"],
   "558e9c5fd3c8d719": "Dieser Link meldet die Person an, für die er erstellt wurde. Wer jetzt angemeldet ist, wird auf diesem Telefon abgemeldet und die gespeicherten Chats werden entfernt.",
   "25b1afb32bf763db": "Dieser Link meldet die Person an, für die er erstellt wurde. Wer jetzt angemeldet ist, wird in diesem Browser abgemeldet.",
+  "efd00eb533875948": [
+    "Dieser Link meldet die Person an, für die er erstellt wurde. ",
+    ["signedIn"],
+    " wird auf diesem Telefon abgemeldet und die gespeicherten Chats werden entfernt."
+  ],
+  "49596c9e5e73e3b8": [
+    "Dieser Link meldet die Person an, für die er erstellt wurde. ",
+    ["signedIn"],
+    " wird in diesem Browser abgemeldet."
+  ],
   "d67ab30539e7596a": "Dieses Telefon ist beim Avalon Flow deines Teams angemeldet. Wenn dieser Link für jemand anderen ist, kannst du dich stattdessen damit anmelden.",
   "e12d0c8c6e963d7b": "Dieser Browser ist beim Avalon Flow deines Teams angemeldet. Wenn dieser Link für jemand anderen ist, kannst du dich stattdessen damit anmelden.",
+  "a3bdac03a3b72c6d": [
+    "Dieses Telefon ist beim Avalon Flow deines Teams als ",
+    ["signedIn"],
+    " angemeldet. Wenn dieser Link für jemand anderen ist, kannst du dich stattdessen damit anmelden."
+  ],
+  "2f6631224ce39b58": [
+    "Dieser Browser ist beim Avalon Flow deines Teams als ",
+    ["signedIn"],
+    " angemeldet. Wenn dieser Link für jemand anderen ist, kannst du dich stattdessen damit anmelden."
+  ],
   "e169b445a1824e4a": "Wechseln",
   "2a7830a4cdb4d1f9": "Du bist bereits angemeldet",
   "ac986ad37cde8e7f": "Dieses Telefon hat bereits Vollzugriff",

@@ -3318,10 +3318,32 @@
   "3c8b8a0ab4e7e7b0": "Iniciado de nuevo.",
   "acd51d8ce1db95b6": "¿Cambiar quién usa este teléfono?",
   "10bdb6142b48c64d": "¿Cambiar quién usa este navegador?",
+  "ade5e996003773ee": ["¿Cambiar este teléfono de ", ["signedIn"], " a otra persona?"],
+  "7d6d50e2da36d77b": ["¿Cambiar este navegador de ", ["signedIn"], " a otra persona?"],
   "558e9c5fd3c8d719": "Este enlace inicia sesión con la persona para quien se creó. Quien tenga la sesión iniciada ahora saldrá de este teléfono y se eliminarán los chats guardados.",
   "25b1afb32bf763db": "Este enlace inicia sesión con la persona para quien se creó. Quien tenga la sesión iniciada ahora saldrá de este navegador.",
+  "efd00eb533875948": [
+    "Este enlace inicia sesión con la persona para quien se creó. ",
+    ["signedIn"],
+    " saldrá de este teléfono y se eliminarán los chats guardados."
+  ],
+  "49596c9e5e73e3b8": [
+    "Este enlace inicia sesión con la persona para quien se creó. ",
+    ["signedIn"],
+    " saldrá de este navegador."
+  ],
   "d67ab30539e7596a": "Este teléfono ya tiene sesión iniciada en el Avalon Flow de tu equipo. Si este enlace es para otra persona, puedes iniciar sesión con él.",
   "e12d0c8c6e963d7b": "Este navegador ya tiene sesión iniciada en el Avalon Flow de tu equipo. Si este enlace es para otra persona, puedes iniciar sesión con él.",
+  "a3bdac03a3b72c6d": [
+    "Este teléfono ya tiene sesión iniciada en el Avalon Flow de tu equipo como ",
+    ["signedIn"],
+    ". Si este enlace es para otra persona, puedes iniciar sesión con él."
+  ],
+  "2f6631224ce39b58": [
+    "Este navegador ya tiene sesión iniciada en el Avalon Flow de tu equipo como ",
+    ["signedIn"],
+    ". Si este enlace es para otra persona, puedes iniciar sesión con él."
+  ],
   "e169b445a1824e4a": "Cambiar",
   "2a7830a4cdb4d1f9": "Ya estás dentro",
   "ac986ad37cde8e7f": "Este teléfono ya tiene acceso completo",

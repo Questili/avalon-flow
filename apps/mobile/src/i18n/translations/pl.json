@@ -8700,10 +8700,36 @@
   "3c8b8a0ab4e7e7b0": "Uruchomiono ponownie.",
   "acd51d8ce1db95b6": "Zmienić osobę korzystającą z tego telefonu?",
   "10bdb6142b48c64d": "Zmienić osobę korzystającą z tej przeglądarki?",
+  "ade5e996003773ee": ["Zmienić osobę korzystającą z tego telefonu (teraz: ", ["signedIn"], ")?"],
+  "7d6d50e2da36d77b": [
+    "Zmienić osobę korzystającą z tej przeglądarki (teraz: ",
+    ["signedIn"],
+    ")?"
+  ],
   "558e9c5fd3c8d719": "Ten link loguje osobę, dla której został utworzony. Obecnie zalogowana osoba zostanie wylogowana z tego telefonu, a zapisane czaty zostaną usunięte.",
   "25b1afb32bf763db": "Ten link loguje osobę, dla której został utworzony. Obecnie zalogowana osoba zostanie wylogowana z tej przeglądarki.",
+  "efd00eb533875948": [
+    "Ten link loguje osobę, dla której został utworzony. Konto ",
+    ["signedIn"],
+    " zostanie wylogowane z tego telefonu, a zapisane czaty zostaną usunięte."
+  ],
+  "49596c9e5e73e3b8": [
+    "Ten link loguje osobę, dla której został utworzony. Konto ",
+    ["signedIn"],
+    " zostanie wylogowane z tej przeglądarki."
+  ],
   "d67ab30539e7596a": "Ten telefon jest zalogowany w Avalon Flow Twojego zespołu. Jeśli ten link jest dla kogoś innego, możesz zalogować się nim zamiast tego.",
   "e12d0c8c6e963d7b": "Ta przeglądarka jest zalogowana w Avalon Flow Twojego zespołu. Jeśli ten link jest dla kogoś innego, możesz zalogować się nim zamiast tego.",
+  "a3bdac03a3b72c6d": [
+    "Ten telefon jest zalogowany w Avalon Flow Twojego zespołu jako ",
+    ["signedIn"],
+    ". Jeśli ten link jest dla kogoś innego, możesz zalogować się nim zamiast tego."
+  ],
+  "2f6631224ce39b58": [
+    "Ta przeglądarka jest zalogowana w Avalon Flow Twojego zespołu jako ",
+    ["signedIn"],
+    ". Jeśli ten link jest dla kogoś innego, możesz zalogować się nim zamiast tego."
+  ],
   "e169b445a1824e4a": "Przełącz",
   "2a7830a4cdb4d1f9": "Już tu jesteś",
   "ac986ad37cde8e7f": "Ten telefon ma już pełny dostęp",

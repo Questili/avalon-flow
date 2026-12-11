@@ -3330,10 +3330,40 @@
   "3c8b8a0ab4e7e7b0": "Redémarré.",
   "acd51d8ce1db95b6": "Changer la personne qui utilise ce téléphone ?",
   "10bdb6142b48c64d": "Changer la personne qui utilise ce navigateur ?",
+  "ade5e996003773ee": [
+    "Changer la personne qui utilise ce téléphone à la place de ",
+    ["signedIn"],
+    " ?"
+  ],
+  "7d6d50e2da36d77b": [
+    "Changer la personne qui utilise ce navigateur à la place de ",
+    ["signedIn"],
+    " ?"
+  ],
   "558e9c5fd3c8d719": "Ce lien connecte la personne pour qui il a été créé. La personne actuellement connectée sera déconnectée de ce téléphone et les discussions enregistrées seront supprimées.",
   "25b1afb32bf763db": "Ce lien connecte la personne pour qui il a été créé. La personne actuellement connectée sera déconnectée de ce navigateur.",
+  "efd00eb533875948": [
+    "Ce lien connecte la personne pour qui il a été créé. La session de ",
+    ["signedIn"],
+    " sera fermée sur ce téléphone et les discussions enregistrées seront supprimées."
+  ],
+  "49596c9e5e73e3b8": [
+    "Ce lien connecte la personne pour qui il a été créé. La session de ",
+    ["signedIn"],
+    " sera fermée sur ce navigateur."
+  ],
   "d67ab30539e7596a": "Ce téléphone est connecté à l'Avalon Flow de votre équipe. Si ce lien est destiné à quelqu'un d'autre, vous pouvez l'utiliser pour vous connecter à la place.",
   "e12d0c8c6e963d7b": "Ce navigateur est connecté à l'Avalon Flow de votre équipe. Si ce lien est destiné à quelqu'un d'autre, vous pouvez l'utiliser pour vous connecter à la place.",
+  "a3bdac03a3b72c6d": [
+    "Ce téléphone est connecté à l'Avalon Flow de votre équipe en tant que ",
+    ["signedIn"],
+    ". Si ce lien est destiné à quelqu'un d'autre, vous pouvez l'utiliser pour vous connecter à la place."
+  ],
+  "2f6631224ce39b58": [
+    "Ce navigateur est connecté à l'Avalon Flow de votre équipe en tant que ",
+    ["signedIn"],
+    ". Si ce lien est destiné à quelqu'un d'autre, vous pouvez l'utiliser pour vous connecter à la place."
+  ],
   "e169b445a1824e4a": "Changer",
   "2a7830a4cdb4d1f9": "Vous êtes déjà connecté",
   "ac986ad37cde8e7f": "Ce téléphone dispose déjà d'un accès complet",

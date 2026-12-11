@@ -193,8 +193,16 @@ describe("kinJoinSwitchCopy and kinJoinStandingCopy", () => {
     expect(mFallback(browserSwitch.already)).toContain("This browser is signed in");
 
     const namedBrowser = kinJoinSwitchCopy("Arjun", "browser");
-    expect(namedBrowser.title).toBe("Switch this browser from Arjun?");
-    expect(namedBrowser.detail).not.toContain("chats it holds are removed");
+    expect(mFallback(namedBrowser.title)).toBe("Switch this browser from Arjun?");
+    expect(mFallback(namedBrowser.detail)).toBe(
+      "This link signs in the person it was made for. Arjun is signed out on this browser.",
+    );
+    expect(mFallback(namedBrowser.already)).toContain("as Arjun.");
+    const namedPhone = kinJoinSwitchCopy("Arjun", "phone");
+    expect(mFallback(namedPhone.title)).toBe("Switch this phone from Arjun?");
+    expect(mFallback(namedPhone.detail)).toContain(
+      "Arjun is signed out on this phone, and the chats it holds are removed.",
+    );
 
     expect(mFallback(kinJoinStandingCopy("phone").fullAccessTitle)).toContain("This phone");
     expect(mFallback(kinJoinStandingCopy("browser").fullAccessTitle)).toContain("This browser");

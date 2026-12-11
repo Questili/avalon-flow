@@ -82,7 +82,9 @@ export const kinJoinSwitchCopy = (signedIn: string | null, device: KinDevice = "
         ? device === "phone"
           ? msg("Switch who uses this phone?")
           : msg("Switch who uses this browser?")
-        : `Switch this ${device} from ${signedIn}?`,
+        : device === "phone"
+          ? msg`Switch this phone from ${{ signedIn }}?`
+          : msg`Switch this browser from ${{ signedIn }}?`,
     detail:
       signedIn === null
         ? device === "phone"
@@ -92,9 +94,9 @@ export const kinJoinSwitchCopy = (signedIn: string | null, device: KinDevice = "
           : msg(
               "This link signs in the person it was made for. Whoever is signed in now is signed out on this browser.",
             )
-        : `This link signs in the person it was made for. ${signedIn} is signed out on this ${device}${
-            device === "phone" ? ", and the chats it holds are removed" : ""
-          }.`,
+        : device === "phone"
+          ? msg`This link signs in the person it was made for. ${{ signedIn }} is signed out on this phone, and the chats it holds are removed.`
+          : msg`This link signs in the person it was made for. ${{ signedIn }} is signed out on this browser.`,
     already:
       signedIn === null
         ? device === "phone"
@@ -104,7 +106,9 @@ export const kinJoinSwitchCopy = (signedIn: string | null, device: KinDevice = "
           : msg(
               "This browser is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
             )
-        : `This ${device} is signed in to your team's Avalon Flow as ${signedIn}. If this link is for someone else, you can sign in with it instead.`,
+        : device === "phone"
+          ? msg`This phone is signed in to your team's Avalon Flow as ${{ signedIn }}. If this link is for someone else, you can sign in with it instead.`
+          : msg`This browser is signed in to your team's Avalon Flow as ${{ signedIn }}. If this link is for someone else, you can sign in with it instead.`,
     action: msg("Switch"),
   }) as const;
 

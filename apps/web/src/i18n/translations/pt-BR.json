@@ -3301,10 +3301,32 @@
   "3c8b8a0ab4e7e7b0": "Iniciado novamente.",
   "acd51d8ce1db95b6": "Trocar quem usa este telefone?",
   "10bdb6142b48c64d": "Trocar quem usa este navegador?",
+  "ade5e996003773ee": ["Trocar quem usa este telefone no lugar de ", ["signedIn"], "?"],
+  "7d6d50e2da36d77b": ["Trocar quem usa este navegador no lugar de ", ["signedIn"], "?"],
   "558e9c5fd3c8d719": "Este link entra na conta da pessoa para quem foi criado. Quem estiver conectado agora sairá deste telefone e as conversas salvas serão removidas.",
   "25b1afb32bf763db": "Este link entra na conta da pessoa para quem foi criado. Quem estiver conectado agora sairá deste navegador.",
+  "efd00eb533875948": [
+    "Este link entra na conta da pessoa para quem foi criado. ",
+    ["signedIn"],
+    " sairá deste telefone e as conversas salvas serão removidas."
+  ],
+  "49596c9e5e73e3b8": [
+    "Este link entra na conta da pessoa para quem foi criado. ",
+    ["signedIn"],
+    " sairá deste navegador."
+  ],
   "d67ab30539e7596a": "Este telefone já está conectado ao Avalon Flow da sua equipe. Se este link for para outra pessoa, você pode entrar com ele em vez disso.",
   "e12d0c8c6e963d7b": "Este navegador já está conectado ao Avalon Flow da sua equipe. Se este link for para outra pessoa, você pode entrar com ele em vez disso.",
+  "a3bdac03a3b72c6d": [
+    "Este telefone já está conectado ao Avalon Flow da sua equipe como ",
+    ["signedIn"],
+    ". Se este link for para outra pessoa, você pode entrar com ele em vez disso."
+  ],
+  "2f6631224ce39b58": [
+    "Este navegador já está conectado ao Avalon Flow da sua equipe como ",
+    ["signedIn"],
+    ". Se este link for para outra pessoa, você pode entrar com ele em vez disso."
+  ],
   "e169b445a1824e4a": "Trocar",
   "2a7830a4cdb4d1f9": "Você já está conectado",
   "ac986ad37cde8e7f": "Este telefone já tem acesso total",

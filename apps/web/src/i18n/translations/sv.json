@@ -3292,10 +3292,32 @@
   "3c8b8a0ab4e7e7b0": "Startad igen.",
   "acd51d8ce1db95b6": "Byta vem som använder den här telefonen?",
   "10bdb6142b48c64d": "Byta vem som använder den här webbläsaren?",
+  "ade5e996003773ee": ["Byta från ", ["signedIn"], " på den här telefonen?"],
+  "7d6d50e2da36d77b": ["Byta från ", ["signedIn"], " i den här webbläsaren?"],
   "558e9c5fd3c8d719": "Den här länken loggar in personen den skapades för. Den som är inloggad nu loggas ut från den här telefonen och de sparade chattarna tas bort.",
   "25b1afb32bf763db": "Den här länken loggar in personen den skapades för. Den som är inloggad nu loggas ut från den här webbläsaren.",
+  "efd00eb533875948": [
+    "Den här länken loggar in personen den skapades för. ",
+    ["signedIn"],
+    " loggas ut från den här telefonen och de sparade chattarna tas bort."
+  ],
+  "49596c9e5e73e3b8": [
+    "Den här länken loggar in personen den skapades för. ",
+    ["signedIn"],
+    " loggas ut från den här webbläsaren."
+  ],
   "d67ab30539e7596a": "Den här telefonen är inloggad på ditt teams Avalon Flow. Om länken är för någon annan kan du logga in med den istället.",
   "e12d0c8c6e963d7b": "Den här webbläsaren är inloggad på ditt teams Avalon Flow. Om länken är för någon annan kan du logga in med den istället.",
+  "a3bdac03a3b72c6d": [
+    "Den här telefonen är inloggad på ditt teams Avalon Flow som ",
+    ["signedIn"],
+    ". Om länken är för någon annan kan du logga in med den istället."
+  ],
+  "2f6631224ce39b58": [
+    "Den här webbläsaren är inloggad på ditt teams Avalon Flow som ",
+    ["signedIn"],
+    ". Om länken är för någon annan kan du logga in med den istället."
+  ],
   "e169b445a1824e4a": "Byt",
   "2a7830a4cdb4d1f9": "Du är redan inloggad",
   "ac986ad37cde8e7f": "Den här telefonen har redan full åtkomst",
