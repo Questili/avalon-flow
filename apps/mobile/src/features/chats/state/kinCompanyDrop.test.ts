@@ -92,9 +92,12 @@ describe("kinEndSessions", () => {
     warn.mockRestore();
   });
 
-  it("on an identity switch keeps only the new person's messages and leaves the rest", async () => {
+  it("on an identity switch keeps only the new person's messages, the cache that noticed, and nothing else", async () => {
     await kinEndSessions([a], "sign_out", "p-ben");
     expect(done.toSorted()).toEqual([
+      "drafts:env-a",
+      "files:",
+      "notifications:env-a",
       "outbox-identity:env-a:p-ben:true",
       "waiting-keep:env-a:p-ben",
     ]);

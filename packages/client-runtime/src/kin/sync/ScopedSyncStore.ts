@@ -196,6 +196,11 @@ export interface ScopedSyncStore<R> {
    * counts again. An evicted session stays evicted.
    */
   readonly admitScope: (namespace: SyncNamespace, scopeId: string) => void;
+  /**
+   * Whether the session was evicted, or with `scopeId`, whether that scope's traffic is refused
+   * (its session evicted, the scope evicted or outside `retainScopes`).
+   */
+  readonly isEvicted: (namespace: SyncNamespace, scopeId?: string) => boolean;
   /** Forgets every scope of the session outside `allowedScopeIds`. */
   readonly retainScopes: (
     namespace: SyncNamespace,
@@ -363,9 +368,14 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
       dropScopes(namespace, (held) => held === scopeId);
     },
     admitScope: (namespace, scopeId) => {
+      if (evicted.has(syncNamespaceKey(namespace))) return;
       evictedScopes.delete(gapKey(namespace, scopeId));
       retained.get(syncNamespaceKey(namespace))?.add(scopeId);
     },
+    isEvicted: (namespace, scopeId) =>
+      scopeId === undefined
+        ? evicted.has(syncNamespaceKey(namespace))
+        : isScopeBlocked(namespace, scopeId),
     retainScopes: (namespace, allowedScopeIds) => {
       const allowed = new Set(allowedScopeIds);
       retained.set(syncNamespaceKey(namespace), allowed);

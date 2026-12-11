@@ -200,10 +200,13 @@ export function useKinLeaving(): {
   const { removeEnvironment } = useConnectionController();
   const letGo = async (environmentIds: ReadonlyArray<EnvironmentId>) => {
     const outcomes = new Map<EnvironmentId, KinPushLeave>();
-    // Signed out: what the phone held of each goes in the same pass a removal takes.
+    // Signed out: what the phone held of each goes before the removal's own clean-up, so the
+    // cache that notices the next person never goes ahead of the outbox.
     await kinLetGo(environmentIds, (id) =>
-      removeEnvironment(id, (outcome) => outcomes.set(id, outcome)).then(() =>
-        kinEndSessions([id], "sign_out"),
+      removeEnvironment(
+        id,
+        (outcome) => outcomes.set(id, outcome),
+        () => kinEndSessions([id], "sign_out"),
       ),
     );
     return outcomes;

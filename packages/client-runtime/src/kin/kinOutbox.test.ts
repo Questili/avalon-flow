@@ -625,6 +625,18 @@ describe("kinOutbox", () => {
     expect(disk.saved().map((entry: { body: string }) => entry.body)).toContain("Rent for April");
   });
 
+  it("fails a session's sweep when the outbox can't be saved, so the cache that notices stays", async () => {
+    const disk = makeStorage();
+    const failing = {
+      ...disk,
+      storage: { ...disk.storage, save: () => Promise.reject(new Error("disk full")) },
+    };
+    const { outbox } = setup(makeHost(), failing, undefined, { warn: () => undefined });
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Rent for March" });
+    await expect(outbox.clearEnvironment(ENV)).rejects.toThrow();
+    await expect(outbox.syncIdentity(ENV, "person-dev", true)).rejects.toThrow();
+  });
+
   it("forgets acked entries the stream holds, and a removed environment's entries", async () => {
     const { host, disk, outbox, chat } = setup();
     host.setOnline(true);

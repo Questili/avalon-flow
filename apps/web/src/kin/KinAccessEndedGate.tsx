@@ -1,13 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useRouteContext } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { peekPairingTokenFromUrl } from "../environments/primary";
 import { kinPrimaryAccessEndedAtom } from "./kinPrimaryAccessEnded";
 import { leftKinTeam, wasKinTeammate } from "./kinTeammateMark";
 import { kinCachedOrgs } from "./useKinHost";
+
+// Lazy: the sweep reaches the outbox, which a host that never ends a session need not load.
+const startKinSessionEnds = () =>
+  void import("./kinSessionEnd").then((ends) => ends.startKinSessionEnds());
 
 /** A Kin teammate whose session ended hears that, and whom to ask, before any pairing form. */
 function KinAccessEndedGate(props: { readonly children: ReactNode }) {
@@ -40,6 +44,12 @@ export function withKinAccessEndedGate(PairPage: () => ReactNode) {
 /** Covers the authenticated teammate shell, so its chat, sheets and settings unmount together. */
 export function KinLiveAccessEndedGate({ view }: { readonly view: ReactNode }) {
   const environmentId = useAtomValue(kinPrimaryAccessEndedAtom);
+  // A reload straight onto this page never mounts the chat that starts the sweep; this browser's
+  // copy of the ended session must still go.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the app registry's session-end listener, which sweeps this browser's storage
+  useEffect(() => {
+    if (environmentId !== null) startKinSessionEnds();
+  }, [environmentId]);
   if (environmentId === null) return view;
   const company = kinCachedOrgs(environmentId)?.orgs[0]?.name;
   return <KinAccessEndedPage company={company} />;

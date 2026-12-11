@@ -120,11 +120,24 @@ const sleepUntilNextSession = (delay: Duration.Duration) =>
 const isKinDisabled = (error: unknown): error is KinChatError =>
   isKinChatError(error) && error.reason === "disabled";
 
-/** The next change of session: the current one ended, replaced or not. */
-const sessionEnded = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
-  Effect.flatMap((supervisor) =>
-    SubscriptionRef.changes(supervisor.session).pipe(Stream.drop(1), Stream.runHead),
-  ),
+/** The first session other than `before` (connected, when asked); a change already made counts. */
+const sessionAfter = (before: unknown, connected: boolean) =>
+  EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+    Effect.flatMap((supervisor) =>
+      SubscriptionRef.changes(supervisor.session).pipe(
+        Stream.filter((session) => session !== before && (!connected || Option.isSome(session))),
+        Stream.runHead,
+      ),
+    ),
+  );
+
+/**
+ * The session as it stands, and a wait for the next change from it: the current one ended,
+ * replaced or not. Read before anything is emitted, so a change meanwhile is never missed.
+ */
+const sessionEndedFromNow = EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+  Effect.flatMap((supervisor) => SubscriptionRef.get(supervisor.session)),
+  Effect.map((before) => sessionAfter(before, false)),
 );
 
 /**
@@ -140,21 +153,29 @@ export function resubscribeWhenKinReturns<A, E, R>(
   const run = (): Stream.Stream<A, E, R | EnvironmentSupervisor.EnvironmentSupervisor> =>
     stream.pipe(
       Stream.catchIf(isKinDisabled, () =>
-        onDisabled.pipe(
-          Stream.concat(
-            Stream.fromEffect(sessionEnded).pipe(
-              Stream.flatMap((next) =>
-                onSessionEnd.pipe(
-                  Stream.concat(
-                    Option.exists(next, Option.isSome)
-                      ? Stream.empty
-                      : Stream.fromEffect(nextSession).pipe(Stream.drain),
+        Stream.unwrap(
+          sessionEndedFromNow.pipe(
+            Effect.map((sessionEnded) =>
+              onDisabled.pipe(
+                Stream.concat(
+                  Stream.fromEffect(sessionEnded).pipe(
+                    Stream.flatMap((next) =>
+                      onSessionEnd.pipe(
+                        Stream.concat(
+                          Option.exists(next, Option.isSome)
+                            ? Stream.empty
+                            : Stream.fromEffect(
+                                sessionAfter(Option.getOrUndefined(next), true),
+                              ).pipe(Stream.drain),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
+                Stream.concat(Stream.suspend(run)),
               ),
             ),
           ),
-          Stream.concat(Stream.suspend(run)),
         ),
       ),
     );
@@ -341,7 +362,10 @@ export const onKinDirectChatsChange =
       }),
     );
 
-export function kinInboxStream(input: Omit<KinChatsSubscribeInput, "resumeFrom">) {
+export function kinInboxStream(
+  input: Omit<KinChatsSubscribeInput, "resumeFrom">,
+  sessionEnds: KinSessionEnds = kinSessionEnds,
+) {
   return Stream.unwrap(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
@@ -392,11 +416,36 @@ export function kinInboxStream(input: Omit<KinChatsSubscribeInput, "resumeFrom">
         ),
       );
       const accessEnding = kinAccessEndSignals(supervisor.state).pipe(
-        Stream.map((event) => ({ request: undefined, event })),
+        Stream.map((event) => ({ request: undefined, event, keepCache: false })),
       );
-      const updates = Stream.merge(events, accessEnding).pipe(
+      // This device ended the session (removal, sign-out, a new person): nothing more of it saves.
+      // An identity switch leaves the cache, which notices the next person, in place.
+      const sessionEnding = Stream.callback<{
+        readonly request: undefined;
+        readonly event: { readonly _tag: "ended" };
+        readonly keepCache: boolean;
+      }>((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() =>
+            sessionEnds.onEnd((end) => {
+              if (end.orgId !== environmentId) return;
+              Queue.offerUnsafe(queue, {
+                request: undefined,
+                event: { _tag: "ended" },
+                keepCache: end.successor !== undefined,
+              });
+            }),
+          ),
+          (unsubscribe) => Effect.sync(unsubscribe),
+        ),
+      );
+      const updates = Stream.merge(events, Stream.merge(accessEnding, sessionEnding)).pipe(
         Stream.takeUntil(({ event }) => event._tag === "ended"),
-        Stream.tap(({ event }) => (event._tag === "ended" ? saver.discardAnd(evict) : Effect.void)),
+        Stream.tap((update) =>
+          update.event._tag !== "ended"
+            ? Effect.void
+            : saver.discardAnd("keepCache" in update && update.keepCache ? Effect.void : evict),
+        ),
         Stream.map(({ request, event }): ReadonlyArray<KinSynced<KinInboxState>> => {
           if (event._tag === "ended") return [kinEndedView(emptyKinInbox)];
           // An old socket may have queued another event before the new one took its cursor.
@@ -486,12 +535,14 @@ export function makeKinChatStream<E, R>(
         const key = queryPersistenceKey(KIN_CHAT_LABEL, input);
         // Taken before the disk read, so a session that ends during it keeps its rows off screen.
         const scope = sessionEnds.chatScope(environmentId, input.chatId);
-        const cached = yield* chatCache.load(environmentId, key);
         const mark = (chat: KinChatState) => ({
           contiguousSeq: chat.contiguousSeq,
           changeSeq: chat.changeSeq,
         });
-        if (Option.isSome(cached) && !scope.hydrate(mark(cached.value.chat))) {
+        const cached = Option.filter(yield* chatCache.load(environmentId, key), (c) =>
+          scope.hydrate(mark(c.chat)),
+        );
+        if (scope.isGone()) {
           return Stream.succeed<KinSynced<KinChatState>>(kinEndedView(emptyKinChat));
         }
         // Set once the session ended or the chat was revoked: nothing more shows or saves.
@@ -504,9 +555,12 @@ export function makeKinChatStream<E, R>(
         const clearUpdatesSub = yield* PubSub.subscribe(clearUpdatesOf(environmentId));
         const saver = yield* throttledSave(
           (value: { chat: KinChatState; savedAt: string; accessStamp?: string }) =>
-            chatCache.save(environmentId, key, value),
+            Effect.suspend(() =>
+              gone || scope.isGone() ? Effect.void : chatCache.save(environmentId, key, value),
+            ),
         );
         const save = (chat: KinChatState, savedAt: string) => {
+          if (gone || scope.isGone()) return;
           const trimmed = trimKinChatForCache(chat);
           // A reset empties the feed until history refills it; keep the cached messages.
           if (trimmed.messages.length > 0 || !savedMessages) {
@@ -520,14 +574,15 @@ export function makeKinChatStream<E, R>(
         };
         const restamp = (stamp: string) =>
           Effect.sync(() => {
+            if (gone || scope.isGone()) return;
             accessStamp = stamp;
             save(state, shownAt ?? nowIso());
           });
         const forget = Effect.suspend(() => {
           gone = true;
-          saver.discard();
           scope.revoke();
-          return KinCacheEviction.use((evict) => evict(environmentId, key));
+          // After any save already writing, so the eviction is the cache's last word.
+          return saver.discardAnd(KinCacheEviction.use((evict) => evict(environmentId, key)));
         });
         const endedView = (): KinSynced<KinChatState> => {
           gone = true;
@@ -535,12 +590,13 @@ export function makeKinChatStream<E, R>(
           return kinEndedView(emptyKinChat);
         };
         const ended = (): ReadonlyArray<KinSynced<KinChatState>> => [endedView()];
-        // The session ended or the chat was revoked elsewhere: the feed goes now, not on next traffic.
-        const sessionGone = Stream.callback<ReadonlyArray<KinSynced<KinChatState>>>((queue) =>
+        // The session ended or the chat was revoked elsewhere: the feed goes now, not on next
+        // traffic, even while the stream waits out `disabled` or `unavailable`.
+        const sessionGone = Stream.callback<KinSynced<KinChatState>>((queue) =>
           Effect.acquireRelease(
             Effect.sync(() =>
               scope.onGone(() => {
-                if (!gone) Queue.offerUnsafe(queue, ended());
+                if (!gone) Queue.offerUnsafe(queue, endedView());
               }),
             ),
             (unsubscribe) => Effect.sync(unsubscribe),
@@ -562,7 +618,7 @@ export function makeKinChatStream<E, R>(
           return [{ value: next, live: true, savedAt }];
         };
         const onClearUpdates = (clearUpdates: boolean): ReadonlyArray<KinSynced<KinChatState>> => {
-          if (gone || (state.clearUpdates ?? false) === clearUpdates) return [];
+          if (gone || scope.isGone() || (state.clearUpdates ?? false) === clearUpdates) return [];
           const next = { ...state, clearUpdates };
           const savedAt = nowIso();
           shownAt = savedAt;
@@ -592,6 +648,8 @@ export function makeKinChatStream<E, R>(
           // A cleared chat's cached messages go too, even though the feed is empty for now.
           if (event._tag === "reset" && event.cleared === true) savedMessages = false;
           const views = [...step(applyKinChatEvent(state, event))];
+          // Ended or revoked: nothing after the ended view may read again or restamp the cache.
+          if (gone) return views;
           if (state.left) {
             yield* forget;
             yield* PubSub.publish(leftChats(environmentId), input.chatId);
@@ -639,7 +697,7 @@ export function makeKinChatStream<E, R>(
                 : accessMoves(environmentId).pipe(
                     Stream.changes,
                     Stream.drop(1),
-                    Stream.filter(() => state.contiguousSeq > 0),
+                    Stream.filter(() => !gone && state.contiguousSeq > 0),
                     Stream.mapEffect(() => rereadLatest()),
                   ),
               // The chat's own subscription decides when this stream ends.
@@ -649,7 +707,6 @@ export function makeKinChatStream<E, R>(
               Stream.fromSubscription(clearUpdatesSub).pipe(Stream.map(onClearUpdates)),
               { haltStrategy: "left" },
             ),
-            Stream.merge(sessionGone, { haltStrategy: "left" }),
             Stream.flattenIterable,
           ),
         );
@@ -669,6 +726,11 @@ export function makeKinChatStream<E, R>(
                 return closedView(error.reason);
               }),
             ),
+          ),
+          Stream.merge(sessionGone, { haltStrategy: "left" }),
+          // A save already writing finishes before the stream ends; none starts after it.
+          Stream.tap((view) =>
+            view.access === "ended" ? saver.discardAnd(Effect.void) : Effect.void,
           ),
           Stream.takeUntil(
             (view) =>

@@ -51,11 +51,15 @@ export function createKinSessionEnds(options?: {
   const chats = createScopedSyncStore<KinChatMark>();
   // Bumped by each destructive end: streams that started before it are a gone session's traffic.
   const epochs = new Map<EnvironmentId, number>();
+  // The latest end per host still running; the next destructive end's pass starts after it.
   const ending = new Map<
     EnvironmentId,
-    { readonly namespace: SyncNamespace; report: Promise<SessionEvictionReport<EnvironmentId>> }
+    { readonly sessionId: string; readonly report: Promise<SessionEvictionReport<EnvironmentId>> }
   >();
+  // Each destructive end retires its own session, so a successor never outlives its end.
   const successors = new Map<string, string | null>();
+  const endListeners = new Set<(end: KinSessionEnd) => void>();
+  const revokeListeners = new Set<() => void>();
 
   const namespaceOf = (environmentId: EnvironmentId): SyncNamespace => ({
     orgId: environmentId,
@@ -78,28 +82,37 @@ export function createKinSessionEnds(options?: {
     reason: SessionEndReason,
     successor?: string | null,
   ): Promise<SessionEvictionReport<EnvironmentId>> => {
-    const held = ending.get(environmentId);
-    const namespace = held?.namespace ?? namespaceOf(environmentId);
-    // A lapse keeps the same person's feed; only a destructive end retires the session.
-    if (
-      reason !== "session_lapsed" &&
-      namespace.sessionId === namespaceOf(environmentId).sessionId
-    ) {
+    const namespace = namespaceOf(environmentId);
+    const target = { orgId: environmentId, sessionId: namespace.sessionId, reason };
+    const destructive = reason !== "session_lapsed";
+    // A lapse keeps the same person's feed; any other end retires the session now.
+    if (destructive) {
       chats.evict(namespace);
       epochs.set(environmentId, Number(namespace.sessionId) + 1);
+      if (successor !== undefined) successors.set(keyOf(target), successor);
+      const ended: KinSessionEnd = successor === undefined ? target : { ...target, successor };
+      for (const listener of endListeners) listener(ended);
     }
-    const target = { orgId: environmentId, sessionId: namespace.sessionId, reason };
-    if (successor !== undefined) successors.set(keyOf(target), successor);
-    const report = evictor.evict(target);
-    const entry = held ?? { namespace, report };
-    entry.report = report;
+    const held = ending.get(environmentId);
+    // Only an end escalating a lapse shares its session (`SessionEvictor` orders those); any other
+    // waits for the pass before it, so a later full wipe always runs last.
+    const report =
+      held === undefined || held.sessionId === namespace.sessionId
+        ? evictor.evict(target)
+        : held.report.then(() => evictor.evict(target));
+    const entry = { sessionId: namespace.sessionId, report };
     ending.set(environmentId, entry);
     void report.finally(() => {
-      if (entry.report !== report) return;
-      ending.delete(environmentId);
-      successors.delete(keyOf(target));
+      if (ending.get(environmentId) === entry) ending.delete(environmentId);
+      if (destructive) successors.delete(keyOf(target));
     });
     return report;
+  };
+
+  /** Hears each destructive end as it begins, before any adapter runs; returns the unsubscribe. */
+  const onEnd = (listener: (end: KinSessionEnd) => void) => {
+    endListeners.add(listener);
+    return () => void endListeners.delete(listener);
   };
 
   /**
@@ -111,45 +124,63 @@ export function createKinSessionEnds(options?: {
     const namespace = namespaceOf(environmentId);
     const held = () => selectByScope(chats.getState(), namespace, chatId);
     const entities = (mark: KinChatMark) => ({ [CHAT_KIND]: { [chatId]: mark } });
-    chats.admitScope(namespace, chatId);
-    let everHeld = false;
-    const noteHeld = () => {
-      everHeld ||= held() !== undefined;
-      return held() !== undefined;
-    };
+    const sessionGone = () =>
+      namespaceOf(environmentId).sessionId !== namespace.sessionId || chats.isEvicted(namespace);
+    // A chat revoked earlier in this session counts again only once the host answers for it.
+    let admitted = !chats.isEvicted(namespace, chatId);
+    const isGone = () => sessionGone() || (admitted && chats.isEvicted(namespace, chatId));
     return {
-      /** Shows what the device kept; false when the session already ended. */
+      /** Records what the device kept; true when it may show. */
       hydrate: (mark: KinChatMark) => {
+        if (isGone()) return false;
         chats.hydrateFromSnapshot(namespace, {
           scopes: [{ scopeId: chatId, cursor: 0, entities: entities(mark) }],
         });
-        return noteHeld();
+        return held() !== undefined;
       },
+      /** The host answered; false once the session ended or the chat was revoked. */
       live: (mark: KinChatMark) => {
+        if (sessionGone()) return false;
+        if (!admitted) {
+          chats.admitScope(namespace, chatId);
+          admitted = true;
+        }
         chats.applyLiveSnapshot(namespace, {
           scopeId: chatId,
           cursor: (held()?.cursor ?? 0) + 1,
           entities: entities(mark),
         });
-        return noteHeld();
+        return held() !== undefined;
       },
-      /** Whether this scope was held and is now wiped: its session ended or the chat was revoked. */
-      isGone: () => everHeld && held() === undefined,
+      /** Whether its session ended or the chat was revoked, held or not. */
+      isGone,
       /** The viewer left or lost the chat. */
-      revoke: () => chats.evictScope(namespace, chatId),
-      /** Calls `onGone` once this scope is wiped; returns the unsubscribe. */
+      revoke: () => {
+        admitted = true;
+        chats.evictScope(namespace, chatId);
+        for (const listener of revokeListeners) listener();
+      },
+      /** Calls `onGone` once this scope is gone, at once if it already is; returns the unsubscribe. */
       onGone: (onGone: () => void) => {
-        let was = held() !== undefined;
-        return chats.subscribe(() => {
-          const now = held() !== undefined;
-          if (was && !now) onGone();
-          was = now;
-        });
+        let fired = false;
+        const check = () => {
+          if (fired || !isGone()) return;
+          fired = true;
+          onGone();
+        };
+        check();
+        if (fired) return () => {};
+        const unsubscribe = onEnd(check);
+        revokeListeners.add(check);
+        return () => {
+          unsubscribe();
+          revokeListeners.delete(check);
+        };
       },
     };
   };
 
-  return { register, end, chatScope, chats, namespaceOf };
+  return { register, end, onEnd, chatScope, chats, namespaceOf };
 }
 
 export type KinSessionEnds = ReturnType<typeof createKinSessionEnds>;

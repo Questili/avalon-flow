@@ -11,14 +11,16 @@ import type { EnvironmentId } from "@t3tools/contracts";
 const outbox = () => import("./kinOutboxDelivery").then((kin) => kin.kinOutbox);
 const waiting = () => import("./kinWaiting").then((kin) => kin.kinWaiting);
 
-/** What only a sign-out or removal takes: an identity switch or a lapse leaves it. */
+/**
+ * What any end but a lapse takes. None of it is kept per person, so an identity switch takes it
+ * too: the next person never sees the last one's drafts, files or alerts.
+ */
 const onDeparture = (
   name: string,
   run: (environmentId: EnvironmentId) => Promise<void>,
 ): KinSessionAdapter => ({
   name,
-  evict: ({ orgId, reason, successor }) =>
-    reason === "session_lapsed" || successor !== undefined ? undefined : run(orgId),
+  evict: ({ orgId, reason }) => (reason === "session_lapsed" ? undefined : run(orgId)),
 });
 
 /**

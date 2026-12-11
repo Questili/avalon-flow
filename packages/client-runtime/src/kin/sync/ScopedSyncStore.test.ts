@@ -369,12 +369,17 @@ describe("evict", () => {
   it("admits one revoked scope again on a fresh grant, but never an evicted session", () => {
     const store = seeded();
     store.evictScope(ns, "chat-a");
+    expect(store.isEvicted(ns, "chat-a")).toBe(true);
+    expect(store.isEvicted(ns)).toBe(false);
     store.admitScope(ns, "chat-a");
+    expect(store.isEvicted(ns, "chat-a")).toBe(false);
     store.applyLiveSnapshot(ns, { scopeId: "chat-a", cursor: 6, entities: {} });
     expect(selectByScope(store.getState(), ns, "chat-a")?.cursor).toBe(6);
 
     store.evict(ns);
     store.admitScope(ns, "chat-a");
+    expect(store.isEvicted(ns)).toBe(true);
+    expect(store.isEvicted(ns, "chat-a")).toBe(true);
     store.applyLiveSnapshot(ns, { scopeId: "chat-a", cursor: 7, entities: {} });
     expect(selectByScope(store.getState(), ns, "chat-a")).toBeUndefined();
   });

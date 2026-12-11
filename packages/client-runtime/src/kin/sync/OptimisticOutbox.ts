@@ -155,14 +155,16 @@ export function createOptimisticOutbox<P>(): OptimisticOutbox<P> {
       return item;
     },
     next: (orgId, chatId, authorPersonId) => {
-      const head = items.find(
+      const line = items.filter(
         (item) =>
           item.orgId === orgId &&
           item.chatId === chatId &&
           item.authorPersonId === authorPersonId &&
           item.state !== "failed",
       );
-      return head?.state === "pending" ? head : undefined;
+      // A retried earlier item waits while a later one is with the host: one in flight at a time.
+      if (line.some((item) => item.state === "sending")) return undefined;
+      return line[0]?.state === "pending" ? line[0] : undefined;
     },
     markSending: (key) => {
       const claimed = items.some((item) => isItem(item, key) && item.state === "pending");
@@ -192,7 +194,10 @@ export function createOptimisticOutbox<P>(): OptimisticOutbox<P> {
     retry: (key) =>
       set(
         items.map((item) =>
-          isItem(item, key) && (item.state === "failed" || item.state === "queued")
+          isItem(item, key) &&
+          (item.state === "failed" ||
+            item.state === "queued" ||
+            (item.state === "pending" && item.tries !== undefined))
             ? fresh(item)
             : item,
         ),
@@ -224,7 +229,9 @@ export function createOptimisticOutbox<P>(): OptimisticOutbox<P> {
         items.map((item) =>
           item.orgId === orgId &&
           item.authorPersonId === personId &&
-          (item.state === "queued" || item.state === "paused_auth")
+          (item.state === "queued" ||
+            item.state === "paused_auth" ||
+            (item.state === "pending" && item.tries !== undefined))
             ? fresh(item)
             : item,
         ),

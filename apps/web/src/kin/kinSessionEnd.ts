@@ -22,10 +22,11 @@ const decodePeople = Schema.decodeUnknownOption(People);
 const encodePeople = Schema.encodeSync(People);
 
 const previewsAndDrafts: KinSessionAdapter = {
-  // Blob copies of sent images and the composer's unsent words are this person's alone.
+  // Blob copies of sent images and the composer's unsent words are not kept per person: an
+  // identity switch takes them too.
   name: "previews and drafts",
-  evict: ({ orgId, reason, successor }) => {
-    if (reason === "session_lapsed" || successor !== undefined) return;
+  evict: ({ orgId, reason }) => {
+    if (reason === "session_lapsed") return;
     kinLocalPreviews.clear();
     clearKinDraftsEnvironment(orgId);
   },
@@ -37,45 +38,72 @@ for (const adapter of [
   kinSessionEnds.register(adapter);
 }
 
-/** Ends what this browser holds of a host's session, in one pass (`kinSessionEnds`). */
+/**
+ * Ends what this browser holds of a host's session, in one pass (`kinSessionEnds`). True when the
+ * outbox went, so whatever notices the next person may move on.
+ */
 export async function endKinSession(
   environmentId: EnvironmentId,
   reason: SessionEndReason,
   successor?: string | null,
-): Promise<void> {
+): Promise<boolean> {
   const report = await kinSessionEnds.end(environmentId, reason, successor);
   const problems = kinSessionEndProblems(report);
   if (problems.length > 0) console.warn("[kin] session end left some steps unfinished", problems);
+  return !problems.includes("outbox");
 }
+
+const readPeople = (): Record<EnvironmentId, string | null> => {
+  try {
+    return Option.getOrElse(
+      decodePeople(window.localStorage.getItem(PEOPLE_KEY) ?? "{}"),
+      () => ({}),
+    );
+  } catch {
+    return {};
+  }
+};
+
+const notePerson = (environmentId: EnvironmentId, identity: string | null) => {
+  try {
+    window.localStorage.setItem(
+      PEOPLE_KEY,
+      encodePeople({ ...readPeople(), [environmentId]: identity }),
+    );
+  } catch {}
+};
+
+const switching = new Map<
+  EnvironmentId,
+  { readonly identity: string | null; readonly done: Promise<void> }
+>();
 
 /**
  * The host said who this session is. A different person than this browser last noted ends the
- * previous one's session here: their unsent and waiting messages and open feeds go.
+ * previous one's session here: their unsent and waiting messages and open feeds go. The new
+ * person is noted only once the previous one's outbox is gone, so a failed sweep runs again.
  */
 export async function syncKinOutboxIdentity(
   environmentId: EnvironmentId,
   identity: string | null,
 ): Promise<void> {
-  let people: Record<EnvironmentId, string | null> = {};
-  try {
-    people = Option.getOrElse(
-      decodePeople(window.localStorage.getItem(PEOPLE_KEY) ?? "{}"),
-      () => ({}),
-    );
-  } catch {}
-  const previous = people[environmentId];
-  if (previous !== identity) {
-    try {
-      window.localStorage.setItem(
-        PEOPLE_KEY,
-        encodePeople({ ...people, [environmentId]: identity }),
-      );
-    } catch {}
-  }
+  const previous = readPeople()[environmentId];
   // A browser that never noted a person here held only that session's messages.
   if (previous !== undefined && previous !== identity) {
-    return endKinSession(environmentId, "sign_out", identity);
+    // Every orgs read lands here; one switch's sweep is enough, or each would end the new session.
+    const held = switching.get(environmentId);
+    if (held?.identity === identity) return held.done;
+    const done: Promise<void> = endKinSession(environmentId, "sign_out", identity)
+      .then((swept) => {
+        if (swept) notePerson(environmentId, identity);
+      })
+      .finally(() => {
+        if (switching.get(environmentId)?.done === done) switching.delete(environmentId);
+      });
+    switching.set(environmentId, { identity, done });
+    return done;
   }
+  if (previous === undefined) notePerson(environmentId, identity);
   await Promise.all([
     kinWaiting.keepPerson(environmentId, identity),
     kinOutbox.syncIdentity(environmentId, identity, false),

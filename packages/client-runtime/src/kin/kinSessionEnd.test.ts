@@ -171,4 +171,83 @@ describe("kin session ends", () => {
     expect(await signOut).toMatchObject({ reason: "sign_out", sessionId: "0" });
     expect(seen).toEqual(["session_lapsed", "sign_out"]);
   });
+
+  /** A device whose outbox step holds the first identity switch open until `release`. */
+  const stalledSwitch = () => {
+    const releases: Array<() => void> = [];
+    const seen: Array<string> = [];
+    const ends = createKinSessionEnds();
+    ends.register({
+      name: "outbox",
+      evict: ({ reason, successor }) => {
+        seen.push(successor === undefined ? reason : `${reason}:${successor}`);
+        if (successor === "p-ben") return new Promise<void>((r) => releases.push(r));
+      },
+    });
+    return { ends, seen, release: () => releases.forEach((r) => r()) };
+  };
+
+  it("wipes everything on a removal during an identity switch", async () => {
+    const { ends, seen, release } = stalledSwitch();
+    const switching = ends.end(env, "sign_out", "p-ben");
+    const removed = ends.end(env, "removed");
+    release();
+    await switching;
+    expect(await removed).toMatchObject({ reason: "removed", ok: true });
+    expect(seen).toEqual(["sign_out:p-ben", "removed"]);
+  });
+
+  it("never swallows a full sign-out or a second switch during an identity switch", async () => {
+    const { ends, seen, release } = stalledSwitch();
+    const switching = ends.end(env, "sign_out", "p-ben");
+    const second = ends.end(env, "sign_out", "p-carol");
+    const full = ends.end(env, "sign_out");
+    release();
+    await Promise.all([switching, second, full]);
+    expect(seen).toEqual(["sign_out:p-ben", "sign_out:p-carol", "sign_out"]);
+  });
+
+  it("wipes a new session's chats when it ends while the last end still settles", async () => {
+    const { ends, release } = stalledSwitch();
+    void ends.end(env, "sign_out", "p-ben");
+    const fresh = ends.chatScope(env, chat);
+    expect(fresh.live({ contiguousSeq: 1, changeSeq: 1 })).toBe(true);
+    let gone = 0;
+    fresh.onGone(() => gone++);
+    const removed = ends.end(env, "removed");
+    expect(gone).toBe(1);
+    expect(fresh.isGone()).toBe(true);
+    expect(ends.chats.getState().namespaces).toEqual({});
+    release();
+    await removed;
+  });
+
+  it("ends a stream that never held anything, and tells it at once if it subscribes late", () => {
+    const ends = createKinSessionEnds();
+    const cold = ends.chatScope(env, chat);
+    let gone = 0;
+    cold.onGone(() => gone++);
+    void ends.end(env, "removed");
+    expect(gone).toBe(1);
+    expect(cold.isGone()).toBe(true);
+    expect(cold.hydrate({ contiguousSeq: 1, changeSeq: 1 })).toBe(false);
+    let late = 0;
+    cold.onGone(() => late++);
+    expect(late).toBe(1);
+  });
+
+  it("lets a chat revoked earlier in the session back in only once the host answers", () => {
+    const ends = createKinSessionEnds();
+    const mark = { contiguousSeq: 1, changeSeq: 1 };
+    const first = ends.chatScope(env, chat);
+    expect(first.live(mark)).toBe(true);
+    first.revoke();
+    expect(first.isGone()).toBe(true);
+
+    const reopened = ends.chatScope(env, chat);
+    expect(reopened.isGone()).toBe(false);
+    // The device's copy of a revoked chat never shows before the host lets it in again.
+    expect(reopened.hydrate(mark)).toBe(false);
+    expect(reopened.live(mark)).toBe(true);
+  });
 });

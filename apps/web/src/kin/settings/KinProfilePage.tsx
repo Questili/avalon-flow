@@ -61,9 +61,10 @@ function KinLeaveTeam(props: {
       setFailed(true);
       return;
     }
+    // Noted first, so the access-ended page never flashes before "You left this team".
+    rememberKinTeammate("left");
     // Signed out: nothing of this session stays in the browser for whoever uses it next.
     await endKinSession(props.environmentId, "sign_out");
-    rememberKinTeammate("left");
     window.location.assign("/pair");
   };
   return (

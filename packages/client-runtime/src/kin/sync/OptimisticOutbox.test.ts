@@ -276,4 +276,28 @@ describe("terminal and retryable failures", () => {
     outbox.markSending(key("c1"));
     expect(outbox.release(key("c1"))).toBe(5_000);
   });
+
+  it("holds a retried earlier item while a later one is with the host", () => {
+    const outbox = seeded();
+    outbox.markSending(key("c1"));
+    outbox.reject(key("c1"), "not_allowed");
+    expect(outbox.markSending(key("c2"))).toBe(true);
+    outbox.retry(key("c1"));
+    expect(outbox.next(org, chat, ana)).toBeUndefined();
+    outbox.ack(key("c2"));
+    expect(outbox.next(org, chat, ana)?.clientRequestId).toBe("c1");
+  });
+
+  it("starts a waiting retry's count over on Try again or a new session", () => {
+    const outbox = seeded();
+    outbox.markSending(key("c1"));
+    outbox.release(key("c1"));
+    expect(outbox.items()[0]).toMatchObject({ state: "pending", tries: 1 });
+    outbox.retry(key("c1"));
+    expect(outbox.items()[0]).not.toHaveProperty("tries");
+    outbox.markSending(key("c1"));
+    outbox.release(key("c1"));
+    outbox.resume(org, ana);
+    expect(outbox.items()[0]).not.toHaveProperty("tries");
+  });
 });
