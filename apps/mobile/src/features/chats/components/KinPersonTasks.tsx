@@ -72,7 +72,7 @@ export function KinPersonTasks(
                 onPress={() => navigation.navigate("KinWorkItem", { ...base, task: record.key })}
               />
             );
-            if (chat === null) return row;
+            if (chat === null || (grows && chat.unread === 0)) return row;
             const pill = (
               <KinUnreadButton count={chat.unread} label={chat.label} onPress={chat.onOpen} />
             );

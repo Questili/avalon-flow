@@ -18,7 +18,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -46,10 +46,13 @@ import { kinPlacesOutOfDock } from "@t3tools/client-runtime/kin/kinShell";
 import { kinPlacesAtom } from "./state/kinChatOnly";
 import { useKinShell } from "./state/useKinShell";
 import { KinAvatar } from "./components/KinAvatar";
-import { KinChatRow, KinChatRowSkeletons } from "./components/KinChatRow";
+import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
 import { KinInboxNotice, KinScreenState } from "./components/KinScreenState";
 import { KinWaitingBanner } from "./components/KinWaitingBanner";
-import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
+import {
+  kinChatWaitingMessage,
+  selectKinInboxView,
+} from "@t3tools/client-runtime/kin/kinInboxModel";
 import { kinPausedAgents, type KinPausedAgents } from "@t3tools/client-runtime/kin/kinStop";
 import {
   kinChatListAgents,
@@ -193,6 +196,7 @@ function KinChatsForHost({
       : [];
   const openAgentChat = useKinOpenAgentChat();
   const docked = useKinTab() !== null;
+  const jumpedWaiting = useRef(new Map<string, string>());
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       {newLeadAt === null ? (
@@ -234,6 +238,13 @@ function KinChatsForHost({
               {newLeadAt === null || !docked ? null : (
                 <KinOutOfDock environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
               )}
+              {newLeadAt === null || !(KIN_ONLY || docked) ? null : (
+                <KinMemoryEntry
+                  environmentId={newLeadAt.environmentId}
+                  orgId={newLeadAt.orgId}
+                  waitingOnly
+                />
+              )}
               {
                 // Where Kin is the whole app, or a dock is drawn under the list, these are
                 // Settings pages and tabs, and the list is chats.
@@ -270,10 +281,20 @@ function KinChatsForHost({
             if (state._tag !== "ready") return;
             const chat = state.inbox.value.chats.find((held) => held.chatId === chatId);
             if (chat === undefined) return;
+            const waiting = kinChatWaitingMessage(state.inbox.value.waiting, chat);
+            // Land on the oldest waiting card the first time; repeat opens go to the bottom.
+            const key = String(chatId);
+            const message =
+              waiting === null
+                ? (jumpedWaiting.current.delete(key), null)
+                : jumpedWaiting.current.get(key) === waiting
+                  ? null
+                  : (jumpedWaiting.current.set(key, waiting), waiting);
             navigation.navigate("KinChat", {
               environmentId: state.environmentId,
               orgId: chat.orgId,
               chatId,
+              ...(message === null ? {} : { message }),
             });
           }}
         />
@@ -598,6 +619,21 @@ function KinChatsFoldedList(props: {
           });
         }
       : undefined;
+  const canMute = useAtomValue(kinClient.mute.permissionAtom(state.environmentId));
+  const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
+  // The Team room is muted for good: it offers no unmute.
+  const muteOf = (row: KinChatListRow) =>
+    canMute && !row.teamRoom
+      ? {
+          muted: row.view.muted,
+          onToggle: () => {
+            void runMute({
+              environmentId: state.environmentId,
+              input: { chatId: row.chat.chatId, muted: !row.view.muted },
+            });
+          },
+        }
+      : undefined;
   const chat = (row: KinChatListRow): KinChatsItem => ({
     type: "chat",
     row,
@@ -640,6 +676,7 @@ function KinChatsFoldedList(props: {
           );
         const pin = item.pinnable ? pinOf(item.row) : undefined;
         const onMarkUnread = markUnreadOf(item.row);
+        const mute = muteOf(item.row);
         return (
           <>
             {item.row.company ? (
@@ -648,6 +685,7 @@ function KinChatsFoldedList(props: {
                 environmentId={state.environmentId}
                 me={props.directory.me}
                 onPress={() => onOpenChat(item.row.chat.chatId)}
+                {...(mute === undefined ? {} : { mute })}
               />
             ) : (
               <KinListChatRow
@@ -656,6 +694,7 @@ function KinChatsFoldedList(props: {
                 onPress={() => onOpenChat(item.row.chat.chatId)}
                 {...(pin === undefined ? {} : { pin })}
                 {...(onMarkUnread === undefined ? {} : { onMarkUnread })}
+                {...(mute === undefined ? {} : { mute })}
               />
             )}
             {items[index + 1]?.type === "chat" ? (
@@ -732,6 +771,7 @@ function KinListChatRow(props: {
   readonly onPress: () => void;
   readonly pin?: { readonly pinned: boolean; readonly onToggle: () => void };
   readonly onMarkUnread?: () => void;
+  readonly mute?: KinChatRowMute;
 }) {
   const waiting = useKinWaitingCount(kinWaiting, {
     environmentId: props.environmentId,
@@ -748,6 +788,7 @@ function KinListChatRow(props: {
       onPress={props.onPress}
       {...(props.pin === undefined ? {} : { pin: props.pin })}
       {...(props.onMarkUnread === undefined ? {} : { onMarkUnread: props.onMarkUnread })}
+      {...(props.mute === undefined ? {} : { mute: props.mute })}
     />
   );
 }
@@ -758,6 +799,7 @@ function KinCompanyChatRow(props: {
   readonly environmentId: EnvironmentId;
   readonly me: ReadonlySet<string>;
   readonly onPress: () => void;
+  readonly mute?: KinChatRowMute;
 }) {
   const members = Option.getOrNull(
     AsyncResult.value(
@@ -780,6 +822,7 @@ function KinCompanyChatRow(props: {
         .filter((part) => part !== null)
         .join(" ")}
       onPress={props.onPress}
+      {...(props.mute === undefined ? {} : { mute: props.mute })}
     />
   );
 }

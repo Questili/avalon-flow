@@ -20,6 +20,7 @@ import {
   kinNeedsYouCount,
   kinTaskGroupedChip,
   kinTaskLine,
+  kinTaskRowMenu,
   kinTaskStep,
   kinTaskStepStatusShown,
   kinTasksByMove,
@@ -39,6 +40,7 @@ import {
   KIN_WORK_SEARCH_PLACEHOLDER,
   kinWorkAvatar,
   kinWorkByMove,
+  kinWorkDueChoices,
   kinWorkHostEdits,
   kinWorkListFooter,
   kinWorkNothing,
@@ -177,11 +179,13 @@ export function KinTasksList(
   const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const canAnswer = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const canNudge = useAtomValue(kinClient.workNudge.permissionAtom(environmentId));
+  const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const { state: changed, changes } = useKinWorkChanges(props);
   const agent = useKinAskAgent(props, "tasks");
   const hostEdits = kinWorkHostEdits(live.summary);
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId)) && hostEdits;
   const now = new Date(useNowMinuteMs());
+  const dueChoices = kinWorkDueChoices(now, names.zone);
   const chatsLive = useKinTaskChatsLive(environmentId);
   const rowChat = useKinTaskRowChat(environmentId, orgId);
   const viewer =
@@ -722,6 +726,22 @@ export function KinTasksList(
                     onGive={() =>
                       navigation.navigate("KinWorkAssign", { ...base, task: record.key })
                     }
+                    {...(canChange || canGive
+                      ? {
+                          menu: kinTaskRowMenu({
+                            record,
+                            now,
+                            zone: names.zone,
+                            edit: canChange,
+                            give: canGive,
+                            dueChoices,
+                          }),
+                          onMenu: (pick: KinWorkAction | "give") =>
+                            pick === "give"
+                              ? navigation.navigate("KinWorkAssign", { ...base, task: record.key })
+                              : act(item.key, pick),
+                        }
+                      : {})}
                     discussion={rowChat(record.key, record.discussion)}
                   />
                 );

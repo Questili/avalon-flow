@@ -58,6 +58,7 @@ const COMPANY_ROWS: Partial<
       readonly icon:
         | "person.2"
         | "robot"
+        | "brain"
         | "doc.text"
         | "square.grid.2x2"
         | "chart.bar.xaxis"
@@ -66,6 +67,7 @@ const COMPANY_ROWS: Partial<
       readonly route:
         | "KinTeam"
         | "KinAgents"
+        | "KinMemory"
         | "KinCompany"
         | "KinSections"
         | "KinDealStages"
@@ -77,6 +79,7 @@ const COMPANY_ROWS: Partial<
 > = {
   team: { icon: "person.2", route: "KinTeam", title: KIN_SETTINGS_PAGE_TITLES.team },
   agents: { icon: "robot", route: "KinAgents", title: KIN_SETTINGS_PAGE_TITLES.agents },
+  memory: { icon: "brain", route: "KinMemory", title: KIN_SETTINGS_PAGE_TITLES.memory },
   company: { icon: "doc.text", route: "KinCompany", title: KIN_SETTINGS_PAGE_TITLES.company },
   sections: {
     icon: "square.grid.2x2",

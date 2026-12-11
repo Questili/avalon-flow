@@ -459,9 +459,13 @@ export function kinMemoryView(
   };
 }
 
+/** How many suggestions wait for the owner's yes; 0 before the list is read. */
+export const kinMemoryWaitingCount = (list: KinMemoryListResult | null): number =>
+  list?.items.filter((item) => item.visibility === "suggested").length ?? 0;
+
 /** The second line of the way in, which is where the owner sees that suggestions wait. */
 export function kinMemoryEntrySummary(list: KinMemoryListResult | null): string {
-  const waiting = list?.items.filter((item) => item.visibility === "suggested").length ?? 0;
+  const waiting = kinMemoryWaitingCount(list);
   return waiting === 0
     ? "What your agents remember"
     : waiting === 1

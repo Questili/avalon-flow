@@ -9,6 +9,7 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
 import { KIN_RETIRED_LABEL } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import {
+  KIN_CHATS_MUTE,
   KIN_CHATS_PIN,
   KIN_CHATS_UNREAD,
   type KinChatListRow,
@@ -18,6 +19,11 @@ import { KinAvatar } from "./KinAvatar";
 import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./KinWorkStateSymbol";
 import { useKinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
+
+export interface KinChatRowMute {
+  readonly muted: boolean;
+  readonly onToggle: () => void;
+}
 
 // The thread list row's insets (`THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME`).
 const ROW_CLASS_NAME = "min-h-16 flex-row items-center gap-3 px-5 py-2.5";
@@ -39,6 +45,8 @@ export function KinChatRow(props: {
   readonly pin?: { readonly pinned: boolean; readonly onToggle: () => void };
   /** Mark a read chat unread from the same long press; opening it reads it again. */
   readonly onMarkUnread?: () => void;
+  /** Mute or unmute from the same long press; unset where the chat can't be muted. */
+  readonly mute?: KinChatRowMute;
   /** Messages this phone keeps to send after the agent's reply: "2 waiting" or "2 held". */
   readonly waiting?: string | null;
 }) {
@@ -171,8 +179,9 @@ export function KinChatRow(props: {
       </View>
     );
   }
-  const { pin, onMarkUnread } = props;
+  const { pin, onMarkUnread, mute } = props;
   const unreadLabel = resolve(KIN_CHATS_UNREAD.mark);
+  const muteLabel = resolve(mute?.muted === true ? KIN_CHATS_MUTE.unmute : KIN_CHATS_MUTE.mute);
   const actions = [
     ...(pin === undefined
       ? []
@@ -184,8 +193,12 @@ export function KinChatRow(props: {
     ...(onMarkUnread === undefined
       ? []
       : [{ id: "unread", title: unreadLabel, image: "envelope.badge" }]),
+    ...(mute === undefined
+      ? []
+      : [{ id: "mute", title: muteLabel, image: mute.muted ? "bell" : "bell.slash" }]),
   ];
-  const act = (id: string) => (id === "unread" ? onMarkUnread?.() : pin?.onToggle());
+  const act = (id: string) =>
+    id === "unread" ? onMarkUnread?.() : id === "mute" ? mute?.onToggle() : pin?.onToggle();
   const pressable = (
     <KinPressableRow
       accessibilityLabel={accessibilityLabel}

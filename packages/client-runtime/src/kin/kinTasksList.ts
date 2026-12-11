@@ -25,13 +25,20 @@ import {
 } from "./kinAttention.ts";
 import { mFallback, type M } from "gt-i18n";
 import { kinMayHaveGoneLine } from "./kinChoicePresentation.ts";
-import { kinLateWords } from "./kinTaskRecord.ts";
+import { KIN_TASK_RECORD, kinLateWords } from "./kinTaskRecord.ts";
 import { kinWorkFilterCleared, kinWorkFilterLabel } from "./kinWorkHome.ts";
-import type { KinWorkAction, KinWorkChangesState, KinWorkNotice } from "./kinWorkChanges.ts";
+import {
+  KIN_WORK_COPY,
+  type KinWorkAction,
+  type KinWorkChangesState,
+  type KinWorkNotice,
+} from "./kinWorkChanges.ts";
 import {
   KIN_WORK_DEFAULT_FILTER,
   KIN_WORK_STEPS,
+  KIN_WORK_URGENT,
   kinWorkClosed,
+  kinWorkDueChoices,
   kinWorkDueDays,
   kinWorkDueText,
   kinMidSentence,
@@ -996,3 +1003,96 @@ export function kinTasksTick<R extends KinRecord>(input: {
     undo: false,
   };
 }
+
+/** A task row's long press: a change sent from the list, or Give to's own screen. */
+export interface KinTaskRowMenuEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly image?: string;
+  readonly pick?: KinWorkAction | "give";
+  readonly subactions?: ReadonlyArray<KinTaskRowMenuEntry>;
+}
+
+/**
+ * What a task row's long press offers, each only where the host says this reader may (`can`):
+ * a due day, Give to, and the urgent mark. A closed task, or one from a host that doesn't say,
+ * offers nothing; its own page still has every control.
+ */
+export function kinTaskRowMenu(input: {
+  readonly record: KinRecord;
+  readonly now: Date;
+  readonly zone: string | null;
+  /** `kin.work.update` for this session; defaults to true. */
+  readonly edit?: boolean;
+  /** `kin.work.assign` for this session. */
+  readonly give: boolean;
+  /** Precomputed quick due choices for this render, avoiding recomputation per row. */
+  readonly dueChoices?: ReadonlyArray<{ readonly day: string; readonly label: string }>;
+}): ReadonlyArray<KinTaskRowMenuEntry> {
+  const { record } = input;
+  const can = record.can;
+  if (can === undefined || kinWorkClosed(record.state)) return [];
+  const canEdit = (input.edit ?? true) && can.edit;
+  const urgent = record.urgent === true;
+  const dueChoices = canEdit ? (input.dueChoices ?? kinWorkDueChoices(input.now, input.zone)) : [];
+  return [
+    ...(canEdit
+      ? [
+          {
+            id: "due",
+            title: KIN_TASK_RECORD.due,
+            image: "clock",
+            subactions: [
+              ...dueChoices.map((choice) => ({
+                id: `due:${choice.day}`,
+                title: choice.label,
+                pick: { type: "due" as const, day: choice.day },
+              })),
+              ...(record.dueAt === null
+                ? []
+                : [
+                    {
+                      id: "due:none",
+                      title: KIN_WORK_COPY.noDate,
+                      pick: { type: "due" as const, day: null },
+                    },
+                  ]),
+            ],
+          },
+        ]
+      : []),
+    ...(can.give && input.give
+      ? [
+          {
+            id: "give",
+            title: KIN_TASKS.giveTo,
+            image: "person.crop.circle",
+            pick: "give" as const,
+          },
+        ]
+      : []),
+    ...(canEdit
+      ? [
+          {
+            id: "urgent",
+            title: urgent ? KIN_WORK_URGENT.unmark : KIN_WORK_URGENT.mark,
+            image: "flag",
+            pick: { type: "urgent" as const, urgent: !urgent },
+          },
+        ]
+      : []),
+  ];
+}
+
+/** The pick behind a menu id, at any depth. */
+export const kinTaskRowMenuPick = (
+  entries: ReadonlyArray<KinTaskRowMenuEntry>,
+  id: string,
+): KinWorkAction | "give" | null => {
+  for (const entry of entries) {
+    if (entry.id === id) return entry.pick ?? null;
+    const inner = kinTaskRowMenuPick(entry.subactions ?? [], id);
+    if (inner !== null) return inner;
+  }
+  return null;
+};

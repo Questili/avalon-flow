@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { nav, rpc, alerts, dims } = vi.hoisted(() => ({
+const { nav, rpc, alerts, dims, inbox } = vi.hoisted(() => ({
   nav: {
     routes: [] as Array<{ name: string; params?: Record<string, unknown> }>,
     dispatched: [] as Array<unknown>,
@@ -29,6 +29,7 @@ const { nav, rpc, alerts, dims } = vi.hoisted(() => ({
   },
   alerts: [] as Array<string>,
   dims: { fontScale: 1 },
+  inbox: { value: null as unknown },
 }));
 
 vi.mock("react-native", () => ({
@@ -59,7 +60,7 @@ vi.mock("@react-navigation/native", () => ({
       nav.dispatched.push({ type: "navigate", name, params }),
   }),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => inbox.value }));
 vi.mock("../../../state/use-atom-command", () => ({
   useAtomCommand: () => async (value: unknown) => {
     rpc.calls.push(value);
@@ -141,6 +142,7 @@ import {
   KinTaskDiscussRow,
   kinTaskChatOpen,
   useKinTaskDiscuss,
+  useKinTaskRowChat,
 } from "./KinTaskDiscuss";
 import { KinUnreadButton } from "./KinUnreadPill";
 
@@ -568,5 +570,61 @@ describe("a task row's unread pill", () => {
     expect(button?.textContent).toBe("3");
     await press("3 unread messages");
     expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("stays a quiet chat mark once the chat is read, still one tap from it", async () => {
+    const open = vi.fn();
+    await render(<KinUnreadButton count={0} label="Task chat" onPress={open} />);
+    const button = host.querySelector("button");
+    expect(button?.textContent).toBe("");
+    expect(button?.querySelector("[data-symbol]")?.getAttribute("data-symbol")).toBe("bubble.left");
+    await press("Task chat");
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("hides the read chat mark when the viewer is not in the task chat, and shows it for members", async () => {
+    function Probe(props: { readonly discussion: KinTaskDiscussion }) {
+      const rowChat = useKinTaskRowChat(environmentId, orgId);
+      const chat = rowChat(itemKey, props.discussion);
+      return chat === null ? null : (
+        <KinUnreadButton count={chat.unread} label={chat.label} onPress={chat.onOpen} />
+      );
+    }
+
+    // Non-member: host includes chatId with unread 0, inbox does not hold the chat.
+    inbox.value = AsyncResult.success({ value: { chats: [], waiting: [] } });
+    await render(<Probe discussion={discussion({ unread: 0, lastMessage: null })} />);
+    expect(host.querySelector("button")).toBeNull();
+
+    // Member: inbox holds the chat even when all messages are read.
+    inbox.value = AsyncResult.success({
+      value: {
+        chats: [
+          {
+            chatId,
+            orgId,
+            kind: "task",
+            task: { key: itemKey },
+            unread: 0,
+            lastMessagePreview: null,
+          },
+        ],
+        waiting: [],
+      },
+    });
+    await render(<Probe discussion={discussion({ unread: 0, lastMessage: null })} />);
+    const button = host.querySelector("button");
+    expect(button?.getAttribute("aria-label")).toBe("Task chat. Opens the chat");
+    await press("Task chat. Opens the chat");
+    expect(nav.dispatched.at(-1)).toEqual({
+      type: "navigate",
+      name: "KinChat",
+      params: {
+        environmentId: String(environmentId),
+        orgId: String(orgId),
+        chatId: String(chatId),
+      },
+    });
+    inbox.value = null;
   });
 });
