@@ -8,6 +8,7 @@ import { shouldHandleAppLink } from "./appLinking";
 import {
   isHomeLinkState,
   kinOnlyLinkState,
+  kinOnlyPairingScreen,
   kinOnlyRouteNames,
   kinOnlyScreens,
 } from "./kinOnlyRoutes";
@@ -24,6 +25,22 @@ describe("kinOnlyScreens", () => {
 
   it("registers no coding screen, and no second chat list, in a Kin-only build", () => {
     expect(Object.keys(kinOnlyScreens(screens, allowed))).toEqual(["Home", "KinChat"]);
+  });
+});
+
+describe("kinOnlyPairingScreen", () => {
+  it("opens the pairing form as a full page with its own way back, not a half-height sheet", () => {
+    const sheet = {
+      screen: "form",
+      linking: "connections/new",
+      options: { presentation: "formSheet", sheetAllowedDetents: [0.55, 0.7], title: "Add" },
+    };
+    const page = { headerTransparent: true };
+    expect(kinOnlyPairingScreen(sheet, page, "Connect to your team")).toEqual({
+      screen: "form",
+      linking: "connections/new",
+      options: { headerTransparent: true, title: "Connect to your team" },
+    });
   });
 });
 

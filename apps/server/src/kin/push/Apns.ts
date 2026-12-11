@@ -18,7 +18,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { signJwt } from "../signJwt.ts";
-import { isRetryablePushServerError, noSlot, type PushSlot, retryPush } from "./retryPush.ts";
+import {
+  isRetryablePushServerError,
+  noSlot,
+  type PushSlot,
+  retryPush,
+  type StillWanted,
+} from "./retryPush.ts";
 
 const ORIGINS: Record<KinApsEnvironment, string> = {
   development: "https://api.sandbox.push.apple.com",
@@ -64,7 +70,12 @@ export class KinApnsTransport extends Context.Service<
   KinApnsTransport,
   {
     readonly status: KinPushSendingStatus;
-    readonly send: (push: KinApnsPush, slot?: PushSlot) => Effect.Effect<KinApnsResult>;
+    /** `wanted` is asked before each retry after a wait; false keeps the last answer. */
+    readonly send: (
+      push: KinApnsPush,
+      slot?: PushSlot,
+      wanted?: StillWanted,
+    ) => Effect.Effect<KinApnsResult>;
   }
 >()("t3/kin/push/Apns/KinApnsTransport") {}
 
@@ -261,6 +272,7 @@ export const makeApnsTransport = Effect.fn("KinApns.makeTransport")(function* (
     send: Effect.fn("KinApnsTransport.send")(function* (
       push: KinApnsPush,
       slot: PushSlot = noSlot,
+      wanted?: StillWanted,
     ) {
       const body = yield* encodeJson(push.payload).pipe(Effect.option);
       if (Option.isNone(body)) {
@@ -288,6 +300,7 @@ export const makeApnsTransport = Effect.fn("KinApns.makeTransport")(function* (
           jwt = { value: apnsProviderToken(credentials, now), at: now };
           return yield* send(jwt.value);
         }),
+        wanted,
       );
     }),
   });
