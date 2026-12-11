@@ -123,7 +123,9 @@ export function KinFileViewer(
     );
 
   if (held === null) {
-    const failure = AsyncResult.isFailure(result) ? kinFailure(result.cause, "") : null;
+    const failure = AsyncResult.isFailure(result)
+      ? kinFailure(result.cause, "", undefined, m)
+      : null;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {back === null ? null : <div className="px-2 pt-2">{back}</div>}
@@ -135,7 +137,7 @@ export function KinFileViewer(
         ) : failure.kind === "gone" || failure.kind === "refused" ? (
           <KinWorkNotice title={m(KIN_FILES.viewerGone)} detail={m(KIN_FILES.viewerGoneDetail)} />
         ) : !kinHostConnected(props.environmentId) ? (
-          <KinWorkNotice {...KIN_OFFLINE_PAGE} />
+          <KinWorkNotice title={m(KIN_OFFLINE_PAGE.title)} detail={m(KIN_OFFLINE_PAGE.detail)} />
         ) : (
           <KinLoadFailed
             what={m(KIN_FILES.openFailed)}

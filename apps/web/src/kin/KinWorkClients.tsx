@@ -713,10 +713,11 @@ function KinListMore(props: {
   readonly shown: string;
   readonly onMore: () => void;
 }) {
+  const m = useMessages();
   return (
     <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 py-3">
       <p className="text-xs text-muted-foreground" role="status">
-        {props.failed ? KIN_MORE_FAILED : props.shown}
+        {props.failed ? m(KIN_MORE_FAILED) : props.shown}
       </p>
       <Button
         size="xs"
@@ -725,7 +726,7 @@ function KinListMore(props: {
         aria-busy={props.loading}
         onClick={props.onMore}
       >
-        {props.failed ? KIN_RETRY : "Show more"}
+        {props.failed ? m(KIN_RETRY) : "Show more"}
       </Button>
     </div>
   );
@@ -853,6 +854,7 @@ function ClientPage(
     readonly onRefresh: () => void;
   },
 ) {
+  const m = useMessages();
   const taskChat = { environmentId: props.environmentId, onOpen: useKinOpenTaskChat(props) };
   const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
   const { environmentId, orgId, page } = props;
@@ -1395,7 +1397,7 @@ function ClientPage(
             ) : history.state.failed !== null ? (
               <div>
                 <Button size="xs" variant="outline" onClick={history.list.refresh}>
-                  {KIN_RETRY}
+                  {m(KIN_RETRY)}
                 </Button>
               </div>
             ) : history.state.records.length === 0 ? (
@@ -1415,7 +1417,7 @@ function ClientPage(
                   aria-busy={history.state.loadingMore}
                   onClick={() => void history.list.loadMore()}
                 >
-                  {history.state.moreFailed ? KIN_RETRY : KIN_CLIENTS.earlier}
+                  {history.state.moreFailed ? m(KIN_RETRY) : KIN_CLIENTS.earlier}
                 </Button>
               </div>
             ) : null}

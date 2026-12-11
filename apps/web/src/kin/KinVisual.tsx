@@ -268,6 +268,7 @@ function KinVisualBlockedHost(props: {
   readonly onAllowed: () => void;
   readonly onDismiss: () => void;
 }) {
+  const m = useMessages();
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<KinFailure | null>(null);
@@ -283,7 +284,10 @@ function KinVisualBlockedHost(props: {
     });
     setSaving(false);
     if (AsyncResult.isSuccess(result)) props.onAllowed();
-    else setProblem(kinFailure(squashAtomCommandFailure(result), KIN_VISUAL_HOSTS.allowFailed));
+    else
+      setProblem(
+        kinFailure(squashAtomCommandFailure(result), m(KIN_VISUAL_HOSTS.allowFailed), undefined, m),
+      );
   };
   return (
     <div ref={rowRef} className="flex flex-col gap-1.5 text-xs text-muted-foreground">
@@ -302,7 +306,7 @@ function KinVisualBlockedHost(props: {
             disabled={saving || !settled}
             onClick={() => void run()}
           >
-            {saving ? "Allowing…" : problem === null ? KIN_CARD_COPY.visualAllowAll : KIN_RETRY}
+            {saving ? "Allowing…" : problem === null ? KIN_CARD_COPY.visualAllowAll : m(KIN_RETRY)}
           </Button>
         )}
         <Button size="xs" variant="ghost" disabled={saving} onClick={props.onDismiss}>
@@ -354,8 +358,12 @@ function KinVisualOutsideWaits(props: {
       setProblem(
         AsyncResult.isSuccess(result)
           ? m(KIN_OUTSIDE_MEDIA_COPY.page.failed)
-          : kinFailure(squashAtomCommandFailure(result), m(KIN_OUTSIDE_MEDIA_COPY.page.failed))
-              .text,
+          : kinFailure(
+              squashAtomCommandFailure(result),
+              m(KIN_OUTSIDE_MEDIA_COPY.page.failed),
+              undefined,
+              m,
+            ).text,
       );
   };
   return (
@@ -394,6 +402,7 @@ export function KinVisual(props: {
     readonly heights?: ReadonlyArray<readonly [number, number]> | undefined;
   };
 }) {
+  const m = useMessages();
   const { attachmentId, title } = props.visual;
   const resource = {
     _tag: "attachment" as const,
@@ -559,7 +568,7 @@ export function KinVisual(props: {
               <>
                 <p>{KIN_CARD_COPY.visualFailed}</p>
                 <Button size="xs" variant="outline" onClick={() => void retry()}>
-                  {KIN_RETRY}
+                  {m(KIN_RETRY)}
                 </Button>
               </>
             )}

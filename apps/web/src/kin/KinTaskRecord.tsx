@@ -178,6 +178,7 @@ export function KinTaskActivity(
     readonly onOpenProject: (key: KinRecordKey) => void;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId, itemKey, names } = props;
   const gt = useGT();
   const olderFailed = gt`Earlier changes didn't load.`;
@@ -206,7 +207,9 @@ export function KinTaskActivity(
     });
     setLoadingOlder(false);
     if (AsyncResult.isFailure(outcome))
-      return setProblem(kinFailureText(squashAtomCommandFailure(outcome), olderFailed));
+      return setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), olderFailed, undefined, m),
+      );
     setEarlier(
       pages.next([], {
         comments: [],
@@ -346,6 +349,7 @@ function KinProjectNoteRow(props: {
 
 /** "Add a link" under a task's Linked: a web address and an optional name, by whoever may edit it. */
 export function KinTaskLinkAdd(props: TaskTarget) {
+  const m = useMessages();
   const add = useAtomCommand(kinClient.workLinkAdd, { reportFailure: false });
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
@@ -376,7 +380,9 @@ export function KinTaskLinkAdd(props: TaskTarget) {
     });
     setBusy(false);
     if (AsyncResult.isFailure(outcome))
-      return setFailed(kinFailureText(squashAtomCommandFailure(outcome), KIN_TASK_LINK.notAdded));
+      return setFailed(
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_TASK_LINK.notAdded, undefined, m),
+      );
     close();
     appAtomRegistry.refresh(itemAtomOf(props));
   };
@@ -446,6 +452,7 @@ export function KinTaskLinkAdd(props: TaskTarget) {
 export function KinTaskLinkRemove(
   props: TaskTarget & { readonly url: string; readonly label: string },
 ) {
+  const m = useMessages();
   const remove = useAtomCommand(kinClient.workLinkRemove, { reportFailure: false });
   const pending = useKinPendingGuard();
   const [confirming, setConfirming] = useState(false);
@@ -459,7 +466,7 @@ export function KinTaskLinkRemove(
       });
       if (AsyncResult.isFailure(outcome))
         return setFailed(
-          kinFailureText(squashAtomCommandFailure(outcome), KIN_TASK_LINK.notRemoved),
+          kinFailureText(squashAtomCommandFailure(outcome), KIN_TASK_LINK.notRemoved, undefined, m),
         );
       appAtomRegistry.refresh(itemAtomOf(props));
     });

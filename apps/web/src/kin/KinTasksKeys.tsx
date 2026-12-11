@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -70,6 +71,7 @@ export function KinTasksKeysSection(
     readonly holder: string | null;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId, personId, holder } = props;
   const query = kinClient.tasksKeys({ environmentId, input: { orgId, personId } });
   const result = useAtomValue(query);
@@ -110,9 +112,14 @@ export function KinTasksKeysSection(
         return next;
       });
       setProblem(
-        kinFailureText(squashAtomCommandFailure(outcome), KIN_TASKS_KEYS_COPY.removeFailed, {
-          gone: KIN_TASKS_KEYS_COPY.removeGone,
-        }),
+        kinFailureText(
+          squashAtomCommandFailure(outcome),
+          KIN_TASKS_KEYS_COPY.removeFailed,
+          {
+            gone: KIN_TASKS_KEYS_COPY.removeGone,
+          },
+          m,
+        ),
       );
     }
     refresh();
@@ -260,6 +267,7 @@ function KinTasksKeyDialog(props: {
   readonly onMade: () => void;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   const issue = useAtomCommand(kinClient.tasksKeyIssue, { reportFailure: false });
   const [made, setMade] = useState<KinTasksKeysIssueResult | null>(null);
   const [label, setLabel] = useState("");
@@ -283,7 +291,14 @@ function KinTasksKeyDialog(props: {
       setMade(outcome.value);
       props.onMade();
     } else
-      setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_TASKS_KEYS_COPY.makeFailed));
+      setProblem(
+        kinFailureText(
+          squashAtomCommandFailure(outcome),
+          KIN_TASKS_KEYS_COPY.makeFailed,
+          undefined,
+          m,
+        ),
+      );
   };
 
   return (

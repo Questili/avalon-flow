@@ -1,5 +1,5 @@
 import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
-import { T, useGT } from "gt-react";
+import { useMessages, T, useGT } from "gt-react";
 import {
   Component,
   createElement,
@@ -151,8 +151,9 @@ function RetryLabel() {
 }
 
 function KinLazyFailedButton(props: { readonly onRetry: () => void }) {
+  const m = useMessages();
   return (
-    <Button size="sm" variant="outline" onClick={props.onRetry} title={KIN_CHECK_CONNECTION}>
+    <Button size="sm" variant="outline" onClick={props.onRetry} title={m(KIN_CHECK_CONNECTION)}>
       <RetryLabel />
     </Button>
   );
@@ -162,9 +163,10 @@ function KinLazyFailedLine(props: {
   readonly onRetry: () => void;
   readonly onDismiss: (() => void) | null;
 }) {
+  const m = useMessages();
   return (
     <KinPageLine>
-      <T>This didn't load.</T> {KIN_CHECK_CONNECTION}{" "}
+      <T>This didn't load.</T> {m(KIN_CHECK_CONNECTION)}{" "}
       <Button size="xs" variant="outline" onClick={props.onRetry}>
         <RetryLabel />
       </Button>{" "}
@@ -178,10 +180,11 @@ function KinLazyFailedLine(props: {
 }
 
 function KinLazyFailedBlock(props: { readonly onRetry: () => void }) {
+  const m = useMessages();
   return (
     <div role="status" className="flex flex-col items-center gap-3 p-6 text-center text-sm">
       <p className="text-muted-foreground">
-        <T>This didn't load.</T> {KIN_CHECK_CONNECTION}
+        <T>This didn't load.</T> {m(KIN_CHECK_CONNECTION)}
       </p>
       <Button size="sm" variant="outline" onClick={props.onRetry}>
         <RetryLabel />

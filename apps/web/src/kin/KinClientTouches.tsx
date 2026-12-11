@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import { useKinPendingGuard } from "@t3tools/client-runtime/kin/react/kinPendingGuard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -60,6 +61,7 @@ export function KinClientContact(
     readonly onChanged: () => void;
   },
 ) {
+  const m = useMessages();
   const [adding, setAdding] = useState(false);
   const [showing, setShowing] = useState(false);
   const remove = useAtomCommand(kinClient.workTouchRemove, { reportFailure: false });
@@ -75,7 +77,9 @@ export function KinClientContact(
       });
       // A teammate removes only what they logged; the host says so for anyone else's.
       if (result._tag !== "Success")
-        setRefused(kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed));
+        setRefused(
+          kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed, undefined, m),
+        );
       props.onChanged();
     });
   return (
@@ -199,6 +203,7 @@ function TouchDialog(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const log = useAtomCommand(kinClient.workTouchLog, { reportFailure: false });
   const [requestId] = useState(randomUUID);
   const [kind, setKind] = useState<KinTouchKind>("call");
@@ -241,7 +246,10 @@ function TouchDialog(
     });
     setSaving(false);
     if (result._tag === "Success") props.onSaved();
-    else setFailed(kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed));
+    else
+      setFailed(
+        kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed, undefined, m),
+      );
   };
   return (
     <Dialog

@@ -90,7 +90,7 @@ export function KinListsPage(
       <KinWorkNotice title={m(KIN_LISTS_PAGE.refused)} detail={m(KIN_LISTS_PAGE.refusedDetail)} />
     );
   } else if (state._tag === "gone") {
-    body = <KinWorkNotice {...KIN_OFFLINE_PAGE} />;
+    body = <KinWorkNotice title={m(KIN_OFFLINE_PAGE.title)} detail={m(KIN_OFFLINE_PAGE.detail)} />;
   } else if (state._tag === "failed") {
     body = (
       <KinLoadFailed what={KIN_LISTS.loadFailed} cause={state.cause} onRetry={lists.refresh} />

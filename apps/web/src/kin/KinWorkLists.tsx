@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_MORE_FAILED, KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinEntryFacts } from "@t3tools/client-runtime/kin/kinAttention";
 import { useAtomValue } from "@effect/atom-react";
@@ -118,6 +119,7 @@ export function KinWorkListPage(
     readonly onBills?: (batchId: string | null) => void;
   },
 ) {
+  const m = useMessages();
   // A list that was put away is still a page: that is where it is brought back.
   const lists = useKinLists(props, {
     enabled: true,
@@ -135,7 +137,7 @@ export function KinWorkListPage(
   const def =
     state._tag === "ready" ? state.value.lists.find((one) => one.list === props.list) : undefined;
   if (def === undefined) {
-    const failure = kinFailure(state._tag === "failed" ? state.cause : null, "");
+    const failure = kinFailure(state._tag === "failed" ? state.cause : null, "", undefined, m);
     const retry = state._tag !== "ready" && failure.retry;
     return (
       <KinWorkNotice
@@ -143,7 +145,7 @@ export function KinWorkListPage(
         detail={state._tag === "ready" ? KIN_LISTS.goneDetail : failure.text.trim()}
         action={
           <Button size="sm" variant="outline" onClick={retry ? lists.refresh : props.onGone}>
-            {retry ? KIN_RETRY : "Open Lists"}
+            {retry ? m(KIN_RETRY) : "Open Lists"}
           </Button>
         }
       />
@@ -168,6 +170,7 @@ function KinListEntries(
     readonly onBills?: (batchId: string | null) => void;
   },
 ) {
+  const m = useMessages();
   const { def } = props;
   const context = useKinListContext(props, props.directory);
   const canEdit = useAtomValue(kinClient.workListUpdate.permissionAtom(props.environmentId));
@@ -557,7 +560,7 @@ function KinListEntries(
         {footer === null ? null : (
           <div className="flex items-center gap-3 px-2">
             <p className="text-xs text-muted-foreground" role="status">
-              {state.moreFailed ? KIN_MORE_FAILED : footer}
+              {state.moreFailed ? m(KIN_MORE_FAILED) : footer}
             </p>
             <Button
               size="xs"
@@ -566,7 +569,7 @@ function KinListEntries(
               aria-busy={state.loadingMore}
               onClick={() => void entries.loadMore()}
             >
-              {state.moreFailed ? KIN_RETRY : "Show more"}
+              {state.moreFailed ? m(KIN_RETRY) : "Show more"}
             </Button>
           </div>
         )}

@@ -89,7 +89,7 @@ export function KinOwnConnections(props: Target) {
     setBusy(false);
     reload();
     if (AsyncResult.isSuccess(done)) return null;
-    const text = kinFailureText(done, doing);
+    const text = kinFailureText(done, doing, undefined, m);
     setProblem(text);
     return text;
   };
@@ -154,7 +154,9 @@ export function KinOwnConnections(props: Target) {
               if (!checked.ok) return checked.problem;
               const done = await add({ environmentId, input: checked.input });
               reload();
-              return AsyncResult.isSuccess(done) ? null : kinFailureText(done, "connect it");
+              return AsyncResult.isSuccess(done)
+                ? null
+                : kinFailureText(done, "connect it", undefined, m);
             },
           }}
           onClose={() => setAdding(false)}
@@ -275,7 +277,7 @@ export function KinTeammatesConnections(
     setBusy(true);
     const done = await sent;
     setBusy(false);
-    setProblem(AsyncResult.isSuccess(done) ? null : kinFailureText(done, doing));
+    setProblem(AsyncResult.isSuccess(done) ? null : kinFailureText(done, doing, undefined, m));
   };
   return (
     <KinSettingsSection

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SETTINGS_COPY } from "@t3tools/client-runtime/kin/kinSettingsSpread";
 import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from "lucide-react";
@@ -220,11 +221,12 @@ export function KinSettingsLoadFailed(props: {
   readonly children: ReactNode;
   readonly onRetry: () => void;
 }) {
+  const m = useMessages();
   return (
     <KinSettingsEmpty
       action={
         <Button size="xs" variant="outline" onClick={props.onRetry}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       }
     >

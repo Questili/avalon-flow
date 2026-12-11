@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_WORK_PRIVATE, kinWorkStaleNotice } from "@t3tools/client-runtime/kin/kinWork";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
@@ -123,6 +124,7 @@ export function KinWorkStaleLine(props: {
   /** When the rows shown were last read, said while offline. */
   readonly readAt?: number | null;
 }) {
+  const m = useMessages();
   const notice = kinWorkStaleNotice(
     kinHostLink(useKinHostAt(props.environmentId)),
     props.readAt ?? null,
@@ -135,7 +137,7 @@ export function KinWorkStaleLine(props: {
         {props.onRetry === undefined ? null : (
           <AlertAction>
             <Button size="xs" variant="outline" onClick={props.onRetry}>
-              {KIN_RETRY}
+              {m(KIN_RETRY)}
             </Button>
           </AlertAction>
         )}
@@ -146,7 +148,7 @@ export function KinWorkStaleLine(props: {
       {notice.message}
       {notice.retry && props.onRetry !== undefined ? (
         <Button size="xs" variant="outline" onClick={props.onRetry}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       ) : null}
     </p>
@@ -202,7 +204,8 @@ export function KinLoadFailed(props: {
   readonly onRetry: () => void;
   readonly className?: string;
 }) {
-  const failure = kinFailure(props.cause, `${props.what}.`);
+  const m = useMessages();
+  const failure = kinFailure(props.cause, `${props.what}.`, undefined, m);
   return (
     <div className={cn("flex flex-col items-start gap-3", props.className)}>
       <Alert variant={failure.kind === "gone" ? "info" : "error"}>
@@ -210,7 +213,7 @@ export function KinLoadFailed(props: {
       </Alert>
       {failure.retry ? (
         <Button size="sm" variant="outline" onClick={props.onRetry}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       ) : null}
     </div>
@@ -225,8 +228,14 @@ export function KinGateView(props: {
   /** What is loading, for screen readers. */
   readonly label: string;
 }) {
+  const m = useMessages();
   if (props.gate === "refused") return <KinWorkNotice {...props.refused} />;
-  if (props.gate === "offline") return <KinWorkNotice {...(props.offline ?? KIN_OFFLINE_PAGE)} />;
+  if (props.gate === "offline")
+    return props.offline ? (
+      <KinWorkNotice {...props.offline} />
+    ) : (
+      <KinWorkNotice title={m(KIN_OFFLINE_PAGE.title)} detail={m(KIN_OFFLINE_PAGE.detail)} />
+    );
   if (props.gate === "failed") return <KinGateFailed />;
   return (
     <div

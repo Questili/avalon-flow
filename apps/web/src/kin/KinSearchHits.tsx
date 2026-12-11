@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinDocs";
 import type { KinShell } from "@t3tools/contracts";
 import type { KinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
-import { useGT } from "gt-react";
+import { useMessages, useGT } from "gt-react";
 
 import { Badge } from "../components/ui/badge";
 import { cn } from "../lib/utils";
@@ -33,6 +33,7 @@ export function KinSearchHits(props: {
   readonly scope?: KinViewerScope;
   readonly shell?: KinShell | null | undefined;
 }) {
+  const m = useMessages();
   const { state } = props;
   const gt = useGT();
   if (state.hits === null) {
@@ -57,7 +58,7 @@ export function KinSearchHits(props: {
       {state.failed ? (
         <li>
           <p role="alert" className="px-2 pb-2 text-xs text-destructive-foreground">
-            {kinFailureText(state.failed.cause, `${KIN_SEARCH.failed}.`)}
+            {kinFailureText(state.failed.cause, `${KIN_SEARCH.failed}.`, undefined, m)}
           </p>
         </li>
       ) : null}

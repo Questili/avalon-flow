@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_CHECK_CONNECTION, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
@@ -218,6 +219,7 @@ export function KinDocChangesView(
     readonly to: number;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId, docKey } = props;
   const fromAtom = kinClient.doc({
     environmentId,
@@ -241,7 +243,7 @@ export function KinDocChangesView(
     return (
       <KinWorkNotice
         title={KIN_DOCS.changesFailed}
-        detail={KIN_CHECK_CONNECTION}
+        detail={m(KIN_CHECK_CONNECTION)}
         action={
           <Button
             size="sm"
@@ -251,7 +253,7 @@ export function KinDocChangesView(
               appAtomRegistry.refresh(toAtom);
             }}
           >
-            {KIN_RETRY}
+            {m(KIN_RETRY)}
           </Button>
         }
       />

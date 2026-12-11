@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_COMPANY, KIN_COMPANY_SETTINGS } from "@t3tools/client-runtime/kin/kinCompanyProfile";
@@ -42,6 +43,7 @@ export function KinCompanyTimeZoneSetting() {
 }
 
 function CompanyTimeZone(props: KinWorkTarget & { readonly searchId: string }) {
+  const m = useMessages();
   const query = { environmentId: props.environmentId, input: { orgId: props.orgId } };
   const result = useAtomValue(kinClient.workZone(query));
   const canSet = useKinCanSetTimeZone(props.environmentId);
@@ -82,7 +84,9 @@ function CompanyTimeZone(props: KinWorkTarget & { readonly searchId: string }) {
                 (outcome) => {
                   if (AsyncResult.isSuccess(outcome)) return setState("idle");
                   const why = squashAtomCommandFailure(outcome);
-                  setProblem(kinFailureText(why, KIN_COMPANY_SETTINGS.timeZoneFailed));
+                  setProblem(
+                    kinFailureText(why, KIN_COMPANY_SETTINGS.timeZoneFailed, undefined, m),
+                  );
                   setState("failed");
                 },
               );

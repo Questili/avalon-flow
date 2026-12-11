@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_WORK_NEW_COPY, type KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_PICKER_COPY, kinPickerSearchView } from "@t3tools/client-runtime/kin/kinWorkList";
@@ -42,6 +43,7 @@ export function KinPlaceCombobox(given: {
   readonly extra?: KinWorkRef;
   readonly onChange: (value: KinWorkRef | null) => void;
 }) {
+  const m = useMessages();
   // A client picker says the company's own word for Clients in its label and its own rows.
   const clientShell = useKinShell(given.target.environmentId);
   const props = kinPickerNamed(clientShell, given);
@@ -122,7 +124,7 @@ export function KinPlaceCombobox(given: {
               {view.failure.text}
               {!view.failure.retry ? null : (
                 <Button size="xs" variant="outline" onClick={() => void search.retry()}>
-                  {KIN_RETRY}
+                  {m(KIN_RETRY)}
                 </Button>
               )}
             </div>

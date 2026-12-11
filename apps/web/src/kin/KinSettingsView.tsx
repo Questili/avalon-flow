@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
@@ -183,6 +184,7 @@ export function KinSettingsModalBody({ section }: { readonly section: string }) 
 }
 
 function KinSettingsHostUnavailable({ host }: { readonly host: KinHost }) {
+  const m = useMessages();
   const link = kinHostLink(host);
   const waiting =
     link === "connecting" ||
@@ -195,8 +197,8 @@ function KinSettingsHostUnavailable({ host }: { readonly host: KinHost }) {
           <KinSettingsLoading />
         </KinSettingsSection>
       ) : offline ? (
-        <KinSettingsSection title={KIN_OFFLINE_PAGE.title}>
-          <KinSettingsEmpty>{KIN_OFFLINE_PAGE.detail}</KinSettingsEmpty>
+        <KinSettingsSection title={m(KIN_OFFLINE_PAGE.title)}>
+          <KinSettingsEmpty>{m(KIN_OFFLINE_PAGE.detail)}</KinSettingsEmpty>
         </KinSettingsSection>
       ) : (
         <KinConnectServer />

@@ -97,7 +97,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
     setBusy(false);
     if (!AsyncResult.isSuccess(started)) {
       popup?.close();
-      setProblem(kinFailureText(started, "start the sign-in"));
+      setProblem(kinFailureText(started, "start the sign-in", undefined, m));
       return;
     }
     if (popup !== null) popup.location.href = started.value.authorizationUrl;
@@ -112,7 +112,8 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
     setProblem(null);
     const done = await remove({ environmentId, input: { orgId, connectionId } });
     setBusy(false);
-    if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, "disconnect your mailbox"));
+    if (!AsyncResult.isSuccess(done))
+      setProblem(kinFailureText(done, "disconnect your mailbox", undefined, m));
     // A member's screen hears no "connections" refresh, so it reads its own list again.
     else reload();
   };
@@ -121,7 +122,8 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
     setProblem(null);
     const done = await move({ environmentId, input: { orgId, connectionId, to: "company" } });
     setBusy(false);
-    if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, m(COPY.moving)));
+    if (!AsyncResult.isSuccess(done))
+      setProblem(kinFailureText(done, m(COPY.moving), undefined, m));
   };
   return (
     <KinSettingsSection
@@ -244,7 +246,8 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
             opened={waiting.opened}
             onFinish={async (response) => {
               const done = await finish({ environmentId, input: { orgId, response } });
-              if (!AsyncResult.isSuccess(done)) return kinFailureText(done, "finish the sign-in");
+              if (!AsyncResult.isSuccess(done))
+                return kinFailureText(done, "finish the sign-in", undefined, m);
               setWaiting(null);
               reload();
               return null;
@@ -305,7 +308,9 @@ export function KinPeopleMailboxes(
                   input: { orgId, connectionId: mailbox.connectionId },
                 }).then((done) =>
                   setProblem(
-                    AsyncResult.isSuccess(done) ? null : kinFailureText(done, "disconnect it"),
+                    AsyncResult.isSuccess(done)
+                      ? null
+                      : kinFailureText(done, "disconnect it", undefined, m),
                   ),
                 )
               }

@@ -729,6 +729,7 @@ function KinTeammatePlaces(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
 }) {
+  const m = useMessages();
   const { places, personId, environmentId, orgId } = props;
   const named = useKinSectionNamed(environmentId);
   const setPlaces = useAtomCommand(kinClient.personSetPlaces, { reportFailure: false });
@@ -740,7 +741,9 @@ function KinTeammatePlaces(props: {
     setAsked((held) => ({ ...held, [place]: on }));
     const result = await setPlaces({ environmentId, input: { orgId, personId, [place]: on } });
     if (AsyncResult.isFailure(result))
-      setProblem(kinFailureText(squashAtomCommandFailure(result), KIN_TEAM_COPY.saveFailed));
+      setProblem(
+        kinFailureText(squashAtomCommandFailure(result), KIN_TEAM_COPY.saveFailed, undefined, m),
+      );
     await refreshKinTeam({ environmentId, orgId });
     setAsked((held) => {
       const rest = { ...held };

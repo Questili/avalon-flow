@@ -801,7 +801,7 @@ export function KinMailRulePage(
             <KinSettingsLoading rows={3} />
           ) : history._tag === "Failure" ? (
             <KinSettingsLoadFailed onRetry={reloadHistory}>
-              {kinFailureText(history.cause, COPY.historyFailed)}
+              {kinFailureText(history.cause, COPY.historyFailed, undefined, m)}
             </KinSettingsLoadFailed>
           ) : runs.length === 0 ? (
             <KinSettingsEmpty>{COPY.historyEmpty}</KinSettingsEmpty>

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_CALENDAR,
@@ -125,6 +126,7 @@ function KinCalendarLine(props: {
   readonly notice: KinCalendarNotice;
   readonly onRetry: () => void;
 }) {
+  const m = useMessages();
   return (
     <p
       role={props.notice.status ? "status" : undefined}
@@ -133,7 +135,7 @@ function KinCalendarLine(props: {
       <span>{props.notice.text}</span>
       {props.notice.retry ? (
         <Button size="xs" variant="outline" onClick={props.onRetry}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       ) : null}
     </p>

@@ -2243,6 +2243,7 @@ function KinMemoryChangesCard(props: {
   readonly changes: KinMemoryChangesCardView;
   readonly environmentId: EnvironmentId;
 }) {
+  const m = useMessages();
   const { changes, environmentId } = props;
   const canUndo = useAtomValue(kinClient.memoryUndo.permissionAtom(environmentId));
   const send = useAtomCommand(kinClient.memoryUndo, { reportFailure: false });
@@ -2297,7 +2298,7 @@ function KinMemoryChangesCard(props: {
                     disabled={pending !== null}
                     onClick={() => void undo(item)}
                   >
-                    {failure === null ? "Undo" : KIN_RETRY}
+                    {failure === null ? "Undo" : m(KIN_RETRY)}
                   </Button>
                 ) : null}
               </div>

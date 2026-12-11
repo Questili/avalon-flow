@@ -118,6 +118,7 @@ const KinWaitingAsk = kinLazy(() =>
 
 /** Every Kin chat in one list. It is the sidebar in Kin, and the page itself on a narrow window. */
 export function KinChatList() {
+  const m = useMessages();
   const params = useParams({ strict: false });
   const openChatId = "chatId" in params ? (params.chatId ?? null) : null;
   const held = useKinInbox();
@@ -149,7 +150,7 @@ export function KinChatList() {
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
         <Button size="sm" variant="outline" onClick={retry}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       </div>
     );
@@ -159,7 +160,10 @@ export function KinChatList() {
     return <KinConnectServer inList />;
   }
   if (state._tag !== "ready") {
-    const copy = state._tag === "offline" ? OFFLINE_COPY : kinDeadEndCopy(state._tag);
+    const copy =
+      state._tag === "offline"
+        ? { ...OFFLINE_COPY, title: m(OFFLINE_COPY.title) }
+        : kinDeadEndCopy(state._tag);
     return (
       <Empty size="compact">
         <EmptyHeader>
