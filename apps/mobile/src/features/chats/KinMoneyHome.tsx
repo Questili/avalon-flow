@@ -29,7 +29,7 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
-import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
+import { KinMoneyHeroSkeleton, KinSkeletonStatus } from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinPartnersToName } from "./KinMoneyAnswers";
 import { kinOwnerLevelAtom } from "./state/kinChatOnly";
@@ -220,7 +220,9 @@ export function KinMoneyBank(
     return (
       <View className="gap-2">
         <View className="px-2">{heading(false)}</View>
-        <KinMoneyHeroSkeleton label={KIN_MONEY_HOME.loading} rows={0} />
+        <KinSkeletonStatus label={KIN_MONEY_HOME.loading}>
+          <KinMoneyHeroSkeleton heroOnly />
+        </KinSkeletonStatus>
       </View>
     );
   if (state._tag !== "ready")

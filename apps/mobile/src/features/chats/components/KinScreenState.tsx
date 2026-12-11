@@ -55,6 +55,7 @@ import { useKinHost, useKinHostChooser } from "../state/useKinHost";
 import { kinCachedOrgsAtom } from "../state/kinClient";
 import { AsyncResult } from "effect/reactivity";
 import { useKinReconnect } from "../state/useKinReconnect";
+import { KinSkeletonStatus } from "./KinSkeletons";
 import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
 
 const ACCESS_ENDED = kinAccessEndedCopy("phone");
@@ -202,13 +203,7 @@ export function KinLoadingView(props: {
 }) {
   if (props.phase === "loading") {
     if (props.skeleton !== undefined) {
-      return (
-        <View accessible accessibilityRole="progressbar" accessibilityLabel={props.label}>
-          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-            {props.skeleton}
-          </View>
-        </View>
-      );
+      return <KinSkeletonStatus label={props.label}>{props.skeleton}</KinSkeletonStatus>;
     }
     return (
       <View
