@@ -295,6 +295,9 @@ describe("Kin chat file URLs", () => {
       expect(yield* page("?frame=1")).toEqual(inner);
       const write = `<script>${KIN_VISUAL_FRAMED_GUARD}document.write(`;
       expect(inner.body.lastIndexOf("<script>")).toBe(inner.body.lastIndexOf(write));
+      // Nothing of the agent's lands ahead of the prelude: only our doctype, then our two scripts.
+      expect(inner.body.startsWith('<!doctype html><script>(function(){"use strict";')).toBe(true);
+      expect(inner.body.split("<script>").length).toBe(3);
       // The agent's markup reaches the parser only through the prelude's document.write.
       const [markup] = JSON.parse(
         `[${inner.body.slice(inner.body.lastIndexOf(write) + write.length, -")</script>".length)}]`,

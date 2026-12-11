@@ -586,7 +586,9 @@ export function kinVisualPageDocument(
   const markup = JSON.stringify(themed.slice(at)).replace(/</g, "\\u003c");
   const allowed = outsideSources(outside);
   const guard = look.framed === true ? KIN_VISUAL_FRAMED_GUARD : "";
-  return `${themed.slice(0, at)}<script>${KIN_VISUAL_PRELUDE}</script><script>${guard}document.write(${markup},${JSON.stringify(allowed.join(" "))})</script>`;
+  // Nothing the agent wrote lands outside the write: a comment a browser closes early (`<!-->`)
+  // ahead of its doctype would run a script before the prelude and the guard.
+  return `${doctype === null ? "" : "<!doctype html>"}<script>${KIN_VISUAL_PRELUDE}</script><script>${guard}document.write(${markup},${JSON.stringify(allowed.join(" "))})</script>`;
 }
 
 /** What a page or a picture may hold: sealed, Kin's libraries, the theme and the brand. */

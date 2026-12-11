@@ -125,6 +125,22 @@ describe("a reader's page outside a frame", () => {
     expect(writes(page, false)).toBe(0);
   });
 
+  // The round-two review: comments a browser closes at once put the agent's script ahead of the
+  // prelude and the guard, raw, when the page's own doctype was echoed.
+  it.each(["<!-->", "<!--->", "<!-- --!>"])(
+    "runs nothing the agent wrote ahead of the prelude, even after %s",
+    (opener) => {
+      const page = kinVisualPageDocument(
+        `${opener}<script>evil()</script><!-- --><!doctype html><html><head></head><body>hi</body></html>`,
+        [],
+        { framed: true },
+      );
+      expect(page.startsWith('<!doctype html><script>(function(){"use strict";')).toBe(true);
+      expect(page.split("<script>").length).toBe(3);
+      expect(writes(page, false)).toBe(0);
+    },
+  );
+
   it("is written top-level for the picture renderer, which asks for no frame", () => {
     expect(writes(kinVisualPageDocument("<p>hi</p>"), false)).toBe(1);
   });
