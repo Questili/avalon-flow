@@ -9,14 +9,14 @@ import { kinSectionName, kinSectionOn } from "./kinShell.ts";
 import { KIN_RULES_COPY } from "./kinRules.ts";
 import { KIN_WATCH_LOG_TITLE } from "./kinWatches.ts";
 
-export type KinDestination = "chats" | "tasks" | "money" | "clients" | "docs";
+export type KinDestination = "chats" | "tasks" | "money" | "clients" | "files";
 
 const KIN_DESTINATION_NAMES: Readonly<Record<KinDestination, string>> = {
   chats: "Chats",
   tasks: "Tasks",
   money: "Money",
   clients: "Clients",
-  docs: "Docs",
+  files: "Files",
 };
 
 /** A destination's name as this company says it: Clients renamed reads "Patients". */
@@ -30,14 +30,13 @@ export const kinDestinationName = (
 export interface KinPlacesRefused {
   readonly money: boolean;
   readonly clients: boolean;
-  readonly docs: boolean;
 }
 
 /**
  * Chats, then Tasks when the viewer may read Work, then each place the host hasn't refused: every
  * one for the owner or a co-owner, for anyone else the ones the host says they reach, none until
- * it has. A place whose section the company turned off is gone for everyone. A destination the
- * viewer can't open is absent, never disabled.
+ * it has. A place whose section the company turned off is gone for everyone. Files is everyone's
+ * who reads Work. A destination the viewer can't open is absent, never disabled.
  */
 export function kinDestinations(input: {
   readonly work: boolean;
@@ -48,7 +47,7 @@ export function kinDestinations(input: {
 }): ReadonlyArray<KinDestination> {
   if (!input.work) return ["chats"];
   const shown = (place: keyof KinPlacesRefused) =>
-    (place === "docs" || kinSectionOn(input.shell, place)) &&
+    kinSectionOn(input.shell, place) &&
     !input.refused[place] &&
     (input.ownerLevel || input.reaches?.[place] === true);
   return [
@@ -56,7 +55,7 @@ export function kinDestinations(input: {
     "tasks",
     ...(shown("money") ? (["money"] as const) : []),
     ...(shown("clients") ? (["clients"] as const) : []),
-    ...(shown("docs") ? (["docs"] as const) : []),
+    "files",
   ];
 }
 

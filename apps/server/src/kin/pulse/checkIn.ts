@@ -38,7 +38,8 @@ import { leftOpen, reserveLeft } from "./leftForCheckIn.ts";
 import { markTold, toldBy, untold } from "./told.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfList } from "../shell/sections.ts";
-import { agentQuietUntil, personQuietUntil, validZone } from "../triggers/quietHold.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
+import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
 
 const sha = sha256Hex;

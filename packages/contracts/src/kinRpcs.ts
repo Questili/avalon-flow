@@ -85,7 +85,6 @@ import { KinOutsideMediaRpcs, KIN_OUTSIDE_MEDIA_RPC_SCOPES } from "./kinOutsideM
 import { KinOwnerTimeZone, KinOwnerTimeZoneGetInput, KinOwnerTimeZoneRead } from "./kinTriggers.ts";
 import { EnvironmentAuthorizationError, AuthKinChatScope } from "./auth.ts";
 import type { KIN_CHAT_WS_METHODS } from "./kinChat.ts";
-import type { KIN_DOCS_WS_METHODS } from "./kinDocs.ts";
 import type { KIN_PUSH_WS_METHODS } from "./kinPush.ts";
 import type { KIN_WORK_WS_METHODS } from "./kinWork.ts";
 
@@ -222,7 +221,6 @@ export const KinChatAndBudgetRpcs = [
 ] as const;
 export type KinSubscriptionRpcTag =
   | (typeof KIN_CHAT_WS_METHODS)["chatsSubscribe" | "chatSubscribe"]
-  | typeof KIN_DOCS_WS_METHODS.subscribe
   | typeof KIN_WORK_WS_METHODS.subscribe
   | "kin.refreshes.subscribe"
   | "kin.pulse.subscribe"
@@ -520,18 +518,15 @@ const KIN_RPC_ACCESS = {
   "kin.import.apply": "owner_level",
   "kin.import.undo": "owner_level",
   "kin.import.runs": "owner_level",
-  "kin.docs.list": "person",
   "kin.docs.get": "person",
   "kin.docs.history": "person",
   "kin.docs.diff": "person",
   "kin.docs.restore": "person",
-  "kin.docs.subscribe": "person",
   "kin.search": "person",
   "kin.docs.recipes": "owner_level",
   "kin.docs.render": "owner_level",
   "kin.docs.undoRecipe": "owner_level",
   "kin.docs.label": "owner_level",
-  "kin.docs.file": "person",
   "kin.docs.clearRecipeLabel": "owner_level",
   "kin.docs.labelRecipe": "owner_level",
   "kin.docs.setDefaultRecipe": "owner_level",
@@ -541,8 +536,6 @@ const KIN_RPC_ACCESS = {
   "kin.docs.readers": "person",
   // A teammate's own draft card, in their own chat with the agent: the service decides from stored rows.
   "kin.docs.sendUp": "person",
-  // Whoever may change the doc by hand: the service decides from stored rows.
-  "kin.docs.delete": "person",
   // Files: a person reaches what their folders' audiences give them, and `KinFiles` decides each
   // item from stored rows; what they may not see reads as not found.
   "kin.files.list": "person",
@@ -556,6 +549,7 @@ const KIN_RPC_ACCESS = {
   "kin.files.trash": "person",
   "kin.files.restore": "person",
   "kin.files.undo": "person",
+  "kin.files.bringBack": "person",
   "kin.files.activity": "person",
   "kin.files.subscribe": "person",
   "kin.files.chips": "person",
@@ -633,11 +627,14 @@ const KIN_RPC_ACCESS = {
   // A person's own devices; another person's are the owner level's (KinPeople checks which).
   "kin.people.listDevices": "person",
   "kin.people.revokeDevice": "person",
+  "kin.people.letDeviceBackIn": "owner_level",
   "kin.people.linkDevice": "person",
   "kin.people.removeAccess": "owner_level",
   "kin.people.setGithubLogin": "person",
   "kin.people.setAccess": "org_owner",
   "kin.people.setPlaces": "owner_level",
+  // Whoever runs the chat's scope: the owner level, or a project's lead (KinScopes checks which).
+  "kin.scopes.transfer": "person",
   "kin.access.me": "person",
   // Each person's own coding-agent keys; the service lets the owner level see and end others'.
   "kin.tasksKeys.issue": "person",
@@ -788,11 +785,13 @@ export const KIN_RPC_AGGREGATES = {
   "kin.people.createInvite": "kin-people",
   "kin.people.listDevices": "kin-people",
   "kin.people.revokeDevice": "kin-people",
+  "kin.people.letDeviceBackIn": "kin-people",
   "kin.people.linkDevice": "kin-people",
   "kin.people.removeAccess": "kin-people",
   "kin.people.setGithubLogin": "kin-people",
   "kin.people.setAccess": "kin-people",
   "kin.people.setPlaces": "kin-people",
+  "kin.scopes.transfer": "kin-people",
   "kin.access.me": "kin-people",
   "kin.people.setOwnerName": "kin-people",
   "kin.people.profiles": "kin-people",
@@ -945,18 +944,15 @@ export const KIN_RPC_AGGREGATES = {
   "kin.memory.setTeamMemory": "kin-memory",
   "kin.memory.readRules": "kin-memory",
   "kin.memory.saveRules": "kin-memory",
-  "kin.docs.list": "kin-docs",
   "kin.docs.get": "kin-docs",
   "kin.docs.history": "kin-docs",
   "kin.docs.diff": "kin-docs",
   "kin.docs.restore": "kin-docs",
-  "kin.docs.subscribe": "kin-docs",
   "kin.search": "kin-docs",
   "kin.docs.recipes": "kin-docs",
   "kin.docs.render": "kin-docs",
   "kin.docs.undoRecipe": "kin-docs",
   "kin.docs.label": "kin-docs",
-  "kin.docs.file": "kin-docs",
   "kin.docs.clearRecipeLabel": "kin-docs",
   "kin.docs.labelRecipe": "kin-docs",
   "kin.docs.setDefaultRecipe": "kin-docs",
@@ -964,7 +960,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.docs.editSection": "kin-docs",
   "kin.docs.readers": "kin-docs",
   "kin.docs.sendUp": "kin-docs",
-  "kin.docs.delete": "kin-docs",
   "kin.files.list": "kin-files",
   "kin.files.get": "kin-files",
   "kin.files.search": "kin-files",
@@ -979,6 +974,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.files.setAudience": "kin-files",
   "kin.files.label": "kin-files",
   "kin.files.undo": "kin-files",
+  "kin.files.bringBack": "kin-files",
   "kin.files.activity": "kin-files",
   "kin.files.subscribe": "kin-files",
   "kin.files.chips": "kin-files",

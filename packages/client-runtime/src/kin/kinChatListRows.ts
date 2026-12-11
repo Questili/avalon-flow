@@ -23,7 +23,7 @@ import {
   type KinChatRowView,
   type KinDirectory,
 } from "./kinScreenState.ts";
-import { KIN_AGENTS_PAGE } from "./kinLeadPresentation.ts";
+import { KIN_AGENTS_PAGE, kinNoticesOnlyChat } from "./kinLeadPresentation.ts";
 import { KIN_STOP, type KinPausedAgents } from "./kinStop.ts";
 
 export interface KinChatListRow {
@@ -38,6 +38,8 @@ export interface KinChatListRow {
   readonly fresh: boolean;
   /** A direct chat whose agent is retired: kept to read, listed after everything else. */
   readonly retired: boolean;
+  /** A direct chat whose agent is paused: messages wait there until it is resumed. */
+  readonly paused: boolean;
   /** The company chat, everyone on the team in it: always first. */
   readonly company: boolean;
   /** The agents' Team room: muted for good, after the company chat. */
@@ -85,6 +87,17 @@ function previewOf(
   if (last.body.trim() === "" && last.attachments !== undefined)
     return kinAttachmentSummary(last.attachments);
   return view.preview;
+}
+
+function pausedDirect(chat: KinChatSummary, paused: KinPausedAgents | null): boolean {
+  if (chat.kind !== "direct" || kinNoticesOnlyChat(chat)) return false;
+  if (paused === null || paused.agents.size === 0) return false;
+  return chat.members.some(
+    (member) =>
+      member.leftAt === null &&
+      member.principal._tag === "agent" &&
+      paused.agents.has(member.principal.agentId),
+  );
 }
 
 /** A paused agent's run can't go on, whatever its last presence line said. */
@@ -143,6 +156,7 @@ export function kinChatListRows(
       working: workingIn(row.chat, here),
       fresh,
       retired,
+      paused: !retired && pausedDirect(row.chat, here),
       company: row.chat.teamId === KIN_COMPANY_CHAT_TEAM_ID,
       teamRoom: row.chat.teamId === KIN_TEAM_ROOM_TEAM_ID,
       quietNew: row.chat.fresh === true,
@@ -188,7 +202,8 @@ export const kinChatsSettleAfterHours = (
 
 /**
  * The few chats on top and the rest settled. A chat stays up while unread, waiting, working,
- * younger than `settleAfterHours`, or in `keptUp` (so nothing moves under a finger). The main
+ * younger than `settleAfterHours`, or in `keptUp` (so nothing moves under a finger); an open
+ * task's chat too, so one just written in doesn't vanish, while a done task's settles at once. The main
  * agent is the host's `teamAgentId`, never matched by name.
  */
 export function kinChatListFold(
@@ -247,7 +262,7 @@ export function kinChatListFold(
       row.quietNew ||
       row.needsYou ||
       row.working ||
-      (row.chat.task === undefined && recent(row)) ||
+      recent(row) ||
       options.keptUp?.has(row.chat.chatId) === true
     );
   };

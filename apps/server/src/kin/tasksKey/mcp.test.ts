@@ -2071,11 +2071,20 @@ it.effect("both task lists continue past a full first page to a new assignment",
       title: "Invented fill vase",
       owner: zoya,
     });
-    const screen = yield* Work.list(reader, { orgId, open: true, byMove: true });
-    assert.include(
-      screen.records.map((row) => row.key),
-      fresh.key,
-    );
+    // Tasks draws dated work first, so the undated assignment comes on a later page.
+    const seen: Array<string> = [];
+    let cursor: string | undefined;
+    do {
+      const screen = yield* Work.list(reader, {
+        orgId,
+        open: true,
+        byMove: true,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      seen.push(...screen.records.map((row) => row.key));
+      cursor = screen.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    assert.include(seen, fresh.key);
     hasResult(yield* read("get_task", { key: fresh.key }), { key: fresh.key });
     for (const [tool, args] of [
       ["list_tasks", { holder: "me" }],
@@ -2495,6 +2504,11 @@ it.effect(
       const projectDoc = yield* document("Invented project draft", project.recordId);
       const appProjectDoc = yield* document("Invented app project draft", project.recordId);
       const projectRestore = { ...restore, key: projectDoc.key };
+      // On the project with Files on, Arjun reads its draft, and may not restore it.
+      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
+          json_array('person:' || ${arjun.app[0]!.personId})) WHERE record_id = ${project.recordId}`;
+      yield* sql`UPDATE kin_people SET sees_docs = 1
+        WHERE person_id IN (${arjun.app[0]!.personId}, ${dev.app[0]!.personId})`;
       hasResult(yield* arjun.use("read_doc", { key: projectDoc.key }), { version: 2 });
       const memberDenied = yield* OwnerDocs.restore(arjun.app, {
         orgId,

@@ -31,6 +31,7 @@ import { cn } from "../../lib/cn";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinPartnersToName } from "./KinMoneyAnswers";
+import { kinOwnerLevelAtom } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { useKinAskAgent, useKinRates } from "./state/useKinMoney";
 import { useKinCash, useKinOutlook } from "./state/useKinMoneyAnswers";
@@ -195,13 +196,16 @@ export function KinMoneyBank(
   },
 ) {
   const now = new Date(useNowMinuteMs());
-  const { state, refresh } = useKinCash(props, true);
+  // The bank is the owner level's (`kin.work.cash`): decided before the first draw, so no heading
+  // flashes for a teammate while the host's refusal is on its way, and the read is never sent.
+  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const { state, refresh } = useKinCash(props, ownerLevel);
   const rates = useKinRates(props);
   const agent = useKinAskAgent(props, "money");
   const navigation = useNavigation();
   const canAlerts = useAtomValue(kinClient.bankSendersAdd.permissionAtom(props.environmentId));
   const link = kinHostLink(useKinHostAt(props.environmentId));
-  if (state._tag === "refused" || state._tag === "gone") return null;
+  if (!ownerLevel || state._tag === "refused" || state._tag === "gone") return null;
   if (kinWorkReadUnreachable(state, link)) return null;
   const heading = (estimate: boolean) => (
     <View className="flex-row items-center gap-2">
@@ -297,8 +301,9 @@ export function KinMoneyRecent(
 ) {
   const now = new Date(useNowMinuteMs());
   const navigation = useNavigation();
-  const { state } = useKinCash(props, true);
-  if (state._tag !== "ready") return null;
+  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const { state } = useKinCash(props, ownerLevel);
+  if (!ownerLevel || state._tag !== "ready") return null;
   const view = kinRecentView(state.value, now);
   if (view === null) return null;
   const { all } = view;
@@ -375,12 +380,15 @@ export function KinMoneyOwed(props: {
 /** Who is owed and who holds company money; absent when everyone is even. */
 export function KinMoneyPartners(props: KinWorkTarget) {
   const now = new Date(useNowMinuteMs());
-  const cash = useKinCash(props, true).state;
-  const outlook = useKinOutlook(props, true).state;
+  // Cash and the outlook are the owner level's, as the host has it: never asked for by anyone else.
+  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const cash = useKinCash(props, ownerLevel).state;
+  const outlook = useKinOutlook(props, ownerLevel).state;
   const rates = useKinRates(props);
   const openPage = useKinOpenMoneyPage(props);
-  const rows = cash._tag === "ready" ? kinPartnerRows(cash.value) : [];
-  const toName = outlook._tag === "ready" ? kinOutlookView(outlook.value, rates, now) : null;
+  const rows = ownerLevel && cash._tag === "ready" ? kinPartnerRows(cash.value) : [];
+  const toName =
+    ownerLevel && outlook._tag === "ready" ? kinOutlookView(outlook.value, rates, now) : null;
   const unnamed = toName === null ? 0 : toName.partners.length + toName.unsaid.length;
   if (rows.length + unnamed === 0) return null;
   return (
@@ -448,13 +456,15 @@ export function KinMoneyFolds(
   },
 ) {
   const openPage = useKinOpenMoneyPage(props);
-  const outlook = useKinOutlook(props, true).state;
+  // The next 30 days is the owner level's (`kin.work.outlook`): no "Loading…" for anyone else.
+  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const outlook = useKinOutlook(props, ownerLevel).state;
   const month = kinMonthFold(props.summary);
   const look = kinToLookLine(props.summary, props.facts);
   return (
     <ListSection>
       <OpenRow title={month.title} line={month.line} onPress={() => openPage("month")} />
-      {outlook._tag === "refused" || outlook._tag === "gone" ? null : (
+      {!ownerLevel || outlook._tag === "refused" || outlook._tag === "gone" ? null : (
         <OpenRow
           title={KIN_MONEY_HOME.nextDays}
           line={

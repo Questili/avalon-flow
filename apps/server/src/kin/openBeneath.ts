@@ -119,8 +119,8 @@ const probe = async (backend: DescriptorBackend): Promise<DescriptorBackend | nu
 };
 
 /**
- * macOS without its backend: every descriptor-relative open fails with `reason`, so the reads this
- * protects are refused instead of falling back to path checks a folder swap can race.
+ * A host without a backend, Windows aside: every descriptor-relative open fails with `reason`, so
+ * the reads this protects are refused instead of falling back to path checks a folder swap can race.
  */
 export const unavailableBackend = (reason: string): DescriptorBackend => ({
   openChild: () => Promise.reject(Object.assign(new Error(reason), { code: "ENOTSUP" })),
@@ -129,19 +129,24 @@ export const unavailableBackend = (reason: string): DescriptorBackend => ({
   unavailable: reason,
 });
 
+const platformCandidates: ReadonlyArray<() => DescriptorBackend> = [
+  () => procBackend,
+  () =>
+    openatBackend({
+      library: "/usr/lib/libSystem.B.dylib",
+      cloexec: DARWIN_O_CLOEXEC,
+      walkFlags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW,
+    }),
+];
+
 // Chosen by what works rather than by platform name: a Linux without /proc, or any other
-// system, falls through to macOS's libc, and then to none.
-const selectBackend = async (): Promise<DescriptorBackend | null> => {
+// system, falls through to macOS's libc. Only Windows, which has neither, checks by path.
+const selectBackend = async (
+  candidates = platformCandidates,
+  platform: string = HostProcess.Platform.defaultValue(),
+): Promise<DescriptorBackend | null> => {
   let failure: unknown;
-  for (const candidate of [
-    () => procBackend,
-    () =>
-      openatBackend({
-        library: "/usr/lib/libSystem.B.dylib",
-        cloexec: DARWIN_O_CLOEXEC,
-        walkFlags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW,
-      }),
-  ]) {
+  for (const candidate of candidates) {
     failure = "its probe named /usr wrongly";
     const chosen = await Promise.resolve()
       .then(() => probe(candidate()))
@@ -151,21 +156,21 @@ const selectBackend = async (): Promise<DescriptorBackend | null> => {
       });
     if (chosen !== null) return chosen;
   }
-  if (HostProcess.Platform.defaultValue() !== "darwin") return null;
+  if (platform === "win32") return null;
   return unavailableBackend(`its safe way of opening files could not start (${String(failure)})`);
 };
 
 let selected: Promise<DescriptorBackend | null> | undefined;
 
 /**
- * The platform's backend, or null when it has none (Windows, a Linux without /proc): callers then
- * check by path. Never null on macOS (see `unavailableBackend`).
+ * The platform's backend, or null on Windows, which has none: callers there check by path. Never
+ * null elsewhere (see `unavailableBackend`).
  */
 export const descriptorBackend = (): Promise<DescriptorBackend | null> =>
   (selected ??= selectBackend());
 
 /**
- * Chooses the backend when the server starts, through its logger, so a Mac that refuses these
+ * Chooses the backend when the server starts, through its logger, so a host that refuses these
  * reads says so once at start rather than failing quietly at the first preview.
  */
 export const layerStartupProbe = Layer.effectDiscard(
@@ -173,11 +178,7 @@ export const layerStartupProbe = Layer.effectDiscard(
     const backend = yield* Effect.promise(descriptorBackend);
     if (backend?.unavailable !== undefined) {
       yield* Effect.logError(
-        `File previews, downloads and agent file reads are refused on this Mac: ${backend.unavailable}.`,
-      );
-    } else if (backend === null && HostProcess.Platform.defaultValue() === "linux") {
-      yield* Effect.logWarning(
-        "File reads on this host are not protected against a folder swapped while they are read: the safe way of opening files could not start (no working /proc/self/fd, or /usr is not a plain folder), so files are checked by path only.",
+        `File previews, downloads and agent file reads are refused on this host: ${backend.unavailable}.`,
       );
     }
   }),
@@ -186,6 +187,15 @@ export const layerStartupProbe = Layer.effectDiscard(
 // Vitest sets VITEST; outside a test run the backend can't be swapped.
 const testsOnly = (name: string) => {
   if (process.env.VITEST === undefined) throw new Error(`${name} is for tests only.`);
+};
+
+/** Tests only: how the backend is chosen, from `candidates`, on `platform`. */
+export const selectBackendFrom = (
+  candidates: ReadonlyArray<() => DescriptorBackend>,
+  platform: string,
+) => {
+  testsOnly("selectBackendFrom");
+  return selectBackend(candidates, platform);
 };
 
 /** Tests only: run every caller through a given backend (null: as if the platform had none). */

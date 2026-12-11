@@ -1,7 +1,9 @@
 import { definePlugin } from "@oxlint/plugins";
 
 import kinFailureWords from "./rules/kin-failure-words.ts";
+import kinFileReads from "./rules/kin-file-reads.ts";
 import kinMessagesToPeople from "./rules/kin-messages-to-people.ts";
+import kinNoRawAlert from "./rules/kin-no-raw-alert.ts";
 import kinOneFormat from "./rules/kin-one-format.ts";
 import kinOwnerLevel from "./rules/kin-owner-level.ts";
 import kinViewerScopedReads from "./rules/kin-viewer-scoped-reads.ts";
@@ -50,7 +52,9 @@ export default definePlugin({
   },
   rules: {
     "kin-messages-to-people": kinMessagesToPeople,
+    "kin-no-raw-alert": kinNoRawAlert,
     "kin-failure-words": kinFailureWords,
+    "kin-file-reads": kinFileReads,
     "kin-owner-level": kinOwnerLevel,
     "kin-viewer-scoped-reads": kinViewerScopedReads,
     "kin-untranslated-copy": kinUntranslatedCopy,

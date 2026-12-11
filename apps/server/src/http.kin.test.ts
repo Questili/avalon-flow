@@ -13,6 +13,7 @@ import {
   KIN_VISUAL_OUTER_DOCUMENT,
   kinVisualContentSecurityPolicy,
   kinVisualOuterDocument,
+  KIN_VISUAL_FRAMED_GUARD,
 } from "@t3tools/shared/kinVisual";
 import * as SqlClient from "effect/sql/SqlClient";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
@@ -284,14 +285,20 @@ describe("Kin chat file URLs", () => {
       });
       expect(outer.body).not.toContain("evil.example.com");
       // Asked for outside a frame, the page is not handed over: nothing would hold its navigation.
-      expect(yield* page("?frame=1")).toEqual(outer);
       expect(yield* page("", { "sec-fetch-dest": "iframe" })).toEqual(outer);
       expect(yield* page("?frame=1", { "sec-fetch-dest": "document" })).toEqual(outer);
       const inner = yield* page("?frame=1", { "sec-fetch-dest": "iframe" });
       expect(inner).toMatchObject({ ...sealed, policy: kinVisualContentSecurityPolicy("page") });
       expect(inner.policy).toContain("connect-src 'none'");
+      // A frame on a plain-http host (a phone on the LAN) sends no Sec-Fetch-Dest at all, and nor
+      // does a tab opening the URL there; so the page writes its markup only inside a frame.
+      expect(yield* page("?frame=1")).toEqual(inner);
+      const write = `<script>${KIN_VISUAL_FRAMED_GUARD}document.write(`;
+      expect(inner.body.lastIndexOf("<script>")).toBe(inner.body.lastIndexOf(write));
+      // Nothing of the agent's lands ahead of the prelude: only our doctype, then our two scripts.
+      expect(inner.body.startsWith('<!doctype html><script>(function(){"use strict";')).toBe(true);
+      expect(inner.body.split("<script>").length).toBe(3);
       // The agent's markup reaches the parser only through the prelude's document.write.
-      const write = "<script>document.write(";
       const [markup] = JSON.parse(
         `[${inner.body.slice(inner.body.lastIndexOf(write) + write.length, -")</script>".length)}]`,
       ) as [string, string];
@@ -362,6 +369,15 @@ describe("Kin chat file URLs", () => {
       expect((yield* page(`?frame=1${guestTap}`, frame, bUrl)).policy).toBe(closed);
       // A forged or other page's token opens nothing either.
       expect((yield* page(`?frame=1${aTap}x`, frame)).policy).toBe(closed);
+      // Nor does A's tap signed for another company, on this page and A's own address.
+      const otherOrgTap = yield* mintVisualTap(signer, {
+        orgId: KinOrgId.make("other-org"),
+        attachmentId: visualId,
+        reader: member,
+      });
+      expect((yield* page(`?frame=1&tap=${encodeURIComponent(otherOrgTap)}`, frame)).policy).toBe(
+        closed,
+      );
       // Sealed, A's tap gives A the owner's allowed hosts only.
       seal.on = true;
       expect((yield* page(`?frame=1${aTap}`, frame)).policy).toBe(

@@ -1260,7 +1260,7 @@ export const KIN_CLIENT_PAGE = {
   email: "Email",
   deals: "Deals",
   invoices: "Invoices and quotes",
-  files: "Docs",
+  files: "Files",
   lastContact: "Last contact",
   detailsAndHistory: "Details and history",
   contactsSummary: (names: ReadonlyArray<string>, total: number) => {

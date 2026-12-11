@@ -115,7 +115,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 
 const chatsPath = `/kin/${target.environmentId}/${target.orgId}/chat-chief`;
 const KIN_ROWS =
-  /^(Chats|Tasks|Money|Clients|Docs|Numbers|Projects|Lists|Dates|Go to)\b|: model, character/;
+  /^(Chats|Tasks|Money|Clients|Files|Numbers|Projects|Lists|Dates|Go to)\b|: model, character/;
 
 function setup(
   destinations: ReadonlyArray<KinDestination>,
@@ -157,7 +157,7 @@ const kinRowNames = () =>
 
 describe("Kin's rows in the command palette", () => {
   it("offers the owner each place once, with its shortcut, and no two rows share a value", async () => {
-    setup(["chats", "tasks", "money", "clients", "docs"]);
+    setup(["chats", "tasks", "money", "clients", "files"]);
     using _mac = onMac();
     await using _screen = await renderPalette();
 
@@ -165,8 +165,8 @@ describe("Kin's rows in the command palette", () => {
       "Chats: your agents, rooms and people⌘1",
       "Tasks: what's open and who has it⌘2",
       "Money: who owes you, what came in and what went out⌘3",
-      "Clients: what you owe them and what they owe you⌘4",
-      "Docs: what your agents have written up⌘5",
+      "Clients: who you work for, their projects and contacts⌘4",
+      "Files: every document and file, in its folder⌘5",
       "Projects: how each one is going",
       "Lists: everything your agents keep track of",
       "Dates: everything due, across every list",
@@ -182,7 +182,7 @@ describe("Kin's rows in the command palette", () => {
   });
 
   it("offers a teammate without Money no Money and no Dates, and Projects opens its tab", async () => {
-    setup(["chats", "tasks", "clients", "docs"]);
+    setup(["chats", "tasks", "clients", "files"]);
     using _mac = onMac();
     await using screen = await renderPalette();
 
@@ -190,9 +190,10 @@ describe("Kin's rows in the command palette", () => {
     expect(names.some((name) => name.startsWith("Money"))).toBe(false);
     expect(names.some((name) => name.startsWith("Dates"))).toBe(false);
     expect(names.some((name) => name.startsWith("Numbers"))).toBe(false);
-    expect(names).toContain("Clients: what you owe them and what they owe you⌘3");
+    expect(names).toContain("Clients: who you work for, their projects and contacts⌘3");
     expect(names).toContain("Projects: how each one is going");
-    expect(names).toContain("Lists: everything your agents keep track of");
+    // Lists sit beside Money: without it, only lists the company shares open, and there are none.
+    expect(names).not.toContain("Lists: everything your agents keep track of");
 
     await userEvent.click(page.getByRole("option", { name: /^Projects: how each one is going/ }));
     await vi.waitFor(() =>

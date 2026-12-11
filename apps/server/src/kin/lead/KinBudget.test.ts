@@ -19,6 +19,7 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Ref from "effect/Ref";
@@ -741,14 +742,87 @@ describe("KinBudget", () => {
         chatId: KinChatId.make("asha-chat"),
         messageId: KinMessageId.make("message-asha"),
       };
-      assert.isFalse(Budget.askedByTeammate(asked, new Set(["owner", "asha"])));
-      assert.isTrue(Budget.askedByTeammate(asked, new Set(["owner"])));
+      // She asks in her own chat, as a co-owner: the turn is charged as the owner's.
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at) VALUES ('asha-chat', ${orgId}, 'team_group', 0, '1970-01-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at) VALUES ('asha-direct', ${orgId}, 'asha-chat', 'person', 'asha', 'member', '1970-01-01T00:00:00.000Z')`;
       yield* queue.enqueue(asked);
       const hers = KinWakeupId.make("asha-turn");
       yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids) VALUES (${orgId}, ${hers}, ${agentId}, 'cheap', 0, 'completed', '[]')`;
       yield* sql`UPDATE kin_events SET wakeup_id = ${hers}, state = 'done' WHERE event_id = 'asha'`;
       yield* budget.charge({ orgId, wakeupId: hers, usage });
       assert.include(yield* budget.get(orgId), { ownerUnits: 111, teammateUnits: 111 });
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("a turn a teammate who owns the agent asked for is charged to the teammates", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const budget = yield* Budget.KinBudget;
+      const queue = yield* Queue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = 'owner'`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access) VALUES ('tara', ${orgId}, 'tara', 'Tara', '1970-01-01T00:00:00.000Z', 'member')`;
+      yield* sql`UPDATE kin_agents SET owner_person_id = 'tara' WHERE agent_id = ${agentId}`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at) VALUES ('tara-member', ${orgId}, 'owner-chat', 'person', 'tara', 'owner', '1970-01-01T00:00:00.000Z')`;
+      yield* budget.set(owner, { orgId, limits: { leadUnits: 100, workerUnits: 100 } });
+      yield* queue.enqueue({
+        _tag: "chat.message",
+        orgId,
+        agentId,
+        eventId: KinEventId.make("tara-asks"),
+        receivedAt: DateTime.makeUnsafe(0),
+        dedupeKey: null,
+        provenance: {
+          _tag: "human",
+          personId: KinPersonId.make("tara"),
+          memberId: KinMemberId.make("tara-member"),
+        },
+        chatId: KinChatId.make("owner-chat"),
+        messageId: KinMessageId.make("message-tara-asks"),
+      });
+      const wakeupId = KinWakeupId.make("tara-turn");
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids) VALUES (${orgId}, ${wakeupId}, ${agentId}, 'cheap', 0, 'completed', '[]')`;
+      yield* sql`UPDATE kin_events SET wakeup_id = ${wakeupId}, state = 'done' WHERE event_id = 'tara-asks'`;
+      yield* budget.charge({ orgId, wakeupId, usage });
+      assert.include(yield* budget.get(orgId), { ownerUnits: 0, teammateUnits: 55.5 });
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("a co-owner demoted while their message waits is claimed at a teammate's place", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const budget = yield* Budget.KinBudget;
+      const queue = yield* Queue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access) VALUES ('asha', ${orgId}, 'asha', 'Asha', '1970-01-01T00:00:00.000Z', 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at) VALUES ('asha-member', ${orgId}, 'owner-chat', 'person', 'asha', 'member', '1970-01-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at) VALUES ('lead-member', ${orgId}, 'owner-chat', 'agent', ${agentId}, 'member', '1970-01-01T00:00:00.000Z')`;
+      // The company has nothing left today and no teammates' limit of its own.
+      yield* budget.set(owner, { orgId, limits: { leadUnits: 0, workerUnits: 0 } });
+      yield* queue.enqueue({
+        _tag: "chat.message",
+        orgId,
+        agentId,
+        eventId: KinEventId.make("asha-asks"),
+        receivedAt: DateTime.makeUnsafe(0),
+        dedupeKey: "asha-asks",
+        provenance: {
+          _tag: "human",
+          personId: KinPersonId.make("asha"),
+          memberId: KinMemberId.make("asha-member"),
+        },
+        chatId: KinChatId.make("owner-chat"),
+        messageId: KinMessageId.make("message-asha-asks"),
+      });
+      assert.deepStrictEqual(
+        yield* sql`SELECT priority FROM kin_events WHERE event_id = 'asha-asks'`,
+        [{ priority: "P0" }],
+      );
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'asha'`;
+      const claiming = yield* queue
+        .claim({ orgId, agentId, wakeupId: KinWakeupId.make("asha-turn"), model: "cheap" })
+        .pipe(Effect.scoped, Effect.forkChild);
+      yield* TestClock.adjust("2 seconds");
+      const [claimed] = yield* Fiber.join(claiming);
+      assert.strictEqual(claimed?.priority, "P2");
     }).pipe(Effect.provide(layer)),
   );
   it.effect("bills held by the limit add no line to the chat: their batch's card says it", () =>

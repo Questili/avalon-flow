@@ -575,7 +575,7 @@ function KinDocCard(props: {
           variant="outline"
           render={
             <Link
-              to="/kin/$environmentId/$orgId/docs"
+              to="/kin/$environmentId/$orgId/files"
               params={params}
               search={
                 draft?.long === undefined
@@ -583,7 +583,7 @@ function KinDocCard(props: {
                   : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
               }
               onClick={(event) => {
-                // A made file (an invoice's PDF) opens over the chat; a draft's words go to Docs.
+                // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
                 if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
                 event.preventDefault();
                 void openKinDoc(
@@ -591,7 +591,7 @@ function KinDocCard(props: {
                   KinRecordKey.make(doc.key),
                   () =>
                     void navigate({
-                      to: "/kin/$environmentId/$orgId/docs",
+                      to: "/kin/$environmentId/$orgId/files",
                       params,
                       search: { doc: doc.key },
                     }),
@@ -608,7 +608,7 @@ function KinDocCard(props: {
             variant="ghost"
             render={
               <Link
-                to="/kin/$environmentId/$orgId/docs"
+                to="/kin/$environmentId/$orgId/files"
                 params={params}
                 search={{ doc: doc.key, changes: doc.version, from: doc.previousVersion }}
               />
@@ -1275,7 +1275,8 @@ function KinChoiceCard(props: {
             {(status?.behind === true ? [] : stopOptions).map((option) => (
               <div key={option.id} className="flex flex-col gap-0.5">
                 <Button
-                  variant="outline"
+                  // The yes of a yes/no pair, a send card's Confirm, is the card's one main action.
+                  variant={option.kind === "yes" ? "default" : "outline"}
                   size="sm-multiline"
                   aria-busy={pending === option.id}
                   disabled={
@@ -1584,7 +1585,7 @@ function KinSendLines(props: {
       {props.lines.map((line) => (
         <div key={line.label} className="contents">
           <dt className="text-muted-foreground">{line.label}</dt>
-          <dd className="flex min-w-0 items-start justify-between gap-2">
+          <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
             <span className="min-w-0 break-words text-foreground">
               <AddressPieces value={line.value} />
             </span>
@@ -1809,7 +1810,7 @@ function KinSendDetail(props: {
                 render={
                   <Button
                     size="xs"
-                    variant="ghost"
+                    variant="link"
                     aria-busy={pickFrom.busy}
                     disabled={pickFrom.busy}
                   />
@@ -1889,6 +1890,16 @@ function KinSendDetail(props: {
           {send.outcome.text}
         </p>
       )}
+      {send.answer === null ? null : (
+        <p
+          className={cn(
+            "text-xs",
+            send.answer.warn ? "text-warning-foreground" : "text-muted-foreground",
+          )}
+        >
+          {send.answer.text}
+        </p>
+      )}
     </div>
   );
 }
@@ -1897,7 +1908,7 @@ function KinSendDetail(props: {
  * The card's picture, such as a logo to confirm, at a bounded size on a mid grey that a white
  * logo and a black one both stand out on. Its bytes load from the viewer's signed asset URL.
  */
-/** Opens what a tap made where it lives: a list in Money, Clients or Docs. */
+/** Opens what a tap made where it lives: a list in Money, Clients or its own page. */
 function KinChoiceOpenLink(props: {
   readonly open: KinChoiceOpen;
   readonly environmentId: EnvironmentId;
@@ -1916,8 +1927,13 @@ function KinChoiceOpenLink(props: {
           <Link to="/kin/$environmentId/$orgId/money" params={params} search={search} />
         ) : open.place === "clients" ? (
           <Link to="/kin/$environmentId/$orgId/clients" params={params} search={search} />
+        ) : open.subscriptions === true ? (
+          <Link to="/kin/$environmentId/$orgId/money" params={params} search={search} />
         ) : (
-          <Link to="/kin/$environmentId/$orgId/docs" params={params} search={search} />
+          <Link
+            to="/kin/$environmentId/$orgId/list/$list"
+            params={{ ...params, list: open.list }}
+          />
         )
       }
     >
@@ -1962,7 +1978,7 @@ function KinChoiceDraft(props: {
             variant="outline"
             render={
               <Link
-                to="/kin/$environmentId/$orgId/docs"
+                to="/kin/$environmentId/$orgId/files"
                 params={{ environmentId: props.environmentId, orgId: props.choice.orgId }}
                 search={{ doc: draft.open.key, v: draft.open.version }}
               />
@@ -2094,7 +2110,8 @@ function KinDeferralCard(props: {
           {actionRows.grid.map((action) => (
             <Button
               key={action.id}
-              variant="outline"
+              // A due reminder's Done is its one main action, as Confirm is a send card's.
+              variant={action.id === "done" ? "default" : "outline"}
               size="sm"
               aria-label={action.accessibilityLabel}
               aria-busy={pending === action.id}

@@ -6,11 +6,13 @@ import {
   kinAddableServices,
   kinConnectionChange,
   kinConnectionDraft,
+  kinConnectionDraftTyped,
   kinIsMailConnection,
   kinIsOwnerClientService,
   kinServiceNote,
   type KinConnectionDraft,
 } from "@t3tools/client-runtime/kin/kinConnections";
+import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { KinConnectionKey, type KinConnectionId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -31,7 +33,7 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinLoadFailed } from "../components/KinLoadFailed";
-import { KinWorkFieldBox } from "../components/KinWorkPieces";
+import { KinWorkFieldBox, useKinAskBeforeDiscard } from "../components/KinWorkPieces";
 import { kinClient } from "../state/kinClient";
 import { kinSignInInApp, kinSignInReturn, useKinConnectionActions } from "./kinConnectionSignIn";
 import {
@@ -89,6 +91,9 @@ function AddForm(props: {
   const accountClient = signIn ? (clientSetup?.accountClient ?? null) : null;
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
+  const leave = useKinAskBeforeDiscard(
+    kinConnectionDraftTyped(shown) || clientId.trim() !== "" || clientSecret.trim() !== "",
+  );
 
   const saveClient = async () => {
     if (busy || ownerClient === null) return;
@@ -97,6 +102,8 @@ function AddForm(props: {
     const saved = await actions.setOwnerClient(ownerClient, clientId, clientSecret);
     setBusy(false);
     if (!saved.ok) return setProblem(saved.problem);
+    setClientId("");
+    setClientSecret("");
     setChangingClient(false);
   };
 
@@ -116,6 +123,7 @@ function AddForm(props: {
       : await actions.add({ ...shown, key: typed ?? shown.key }, view.services);
     setBusy(false);
     if (!outcome.ok) return setProblem(outcome.problem);
+    leave();
     navigation.goBack();
     navigation.navigate("KinConnection", {
       ...props.params,
@@ -196,7 +204,6 @@ function AddForm(props: {
                   accessibilityLabel={COPY.nameLabel}
                   value={shown.label}
                   editable={!busy}
-                  maxLength={80}
                   autoCorrect={false}
                   placeholder={custom ? COPY.namePlaceholder : (service?.label ?? "")}
                   placeholderTextColorClassName="accent-placeholder"
@@ -405,6 +412,9 @@ function NoteForm(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const shown = value ?? detail?.connection.note ?? "";
+  const leave = useKinAskBeforeDiscard(
+    kinFormTyped({ note: detail?.connection.note ?? "" }, { note: shown }),
+  );
 
   const save = async () => {
     // Until the note is read, saving would put an empty field over it.
@@ -417,8 +427,10 @@ function NoteForm(props: {
       "save the note",
     );
     setBusy(false);
-    if (failed === null) navigation.goBack();
-    else setProblem(failed);
+    if (failed === null) {
+      leave();
+      navigation.goBack();
+    } else setProblem(failed);
   };
 
   return (
@@ -488,8 +500,10 @@ function EditForm(props: {
   const [value, setValue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const shown = value ?? (props.rename ? (detail?.connection.label ?? "") : "");
-  const valid = shown.trim() !== "" && shown.trim().length <= (props.rename ? 80 : 4096);
+  const initial = props.rename ? (detail?.connection.label ?? "") : "";
+  const shown = value ?? initial;
+  const valid = shown.trim() !== "";
+  const leave = useKinAskBeforeDiscard(kinFormTyped({ value: initial }, { value: shown }));
 
   const save = async (typed?: string) => {
     const text = typed ?? shown;
@@ -503,8 +517,10 @@ function EditForm(props: {
       props.rename ? "rename it" : "replace the key",
     );
     setBusy(false);
-    if (failed === null) navigation.goBack();
-    else setProblem(failed);
+    if (failed === null) {
+      leave();
+      navigation.goBack();
+    } else setProblem(failed);
   };
 
   return (
@@ -545,7 +561,6 @@ function EditForm(props: {
                 value={shown}
                 editable={!busy}
                 autoFocus
-                maxLength={80}
                 autoCorrect={false}
                 returnKeyType="done"
                 placeholder={COPY.namePlaceholder}

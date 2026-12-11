@@ -832,7 +832,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           tasks: [{ key: task, to: "Arjun Rao", reason: "Zoya is on leave" }],
         }),
         arjunsChat,
-        { author: "system", body: `Chief of staff gave you ${task}` },
+        { author: "system", body: `Rhea, via Chief of staff, gave you ${task}` },
       );
       // As the owner's own Tasks screen gives it: handed back, it goes to him, not the agent.
       yield* sql`UPDATE kin_records SET assigned_by_person_id = ${owner.personId}, assigned_by_agent_id = NULL

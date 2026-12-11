@@ -1,3 +1,4 @@
+import { KIN_FORM_DISCARD } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
   EnvironmentId,
   KinChatId,
@@ -124,5 +125,31 @@ describe("adding people to a task's chat", () => {
     await userEvent.click(page.getByRole("button", { name: /^Add/ }));
     await expect.element(page.getByRole("alert")).toHaveTextContent(refusal);
     await act(() => appAtomRegistry.set(kinGroupFormAtom, null));
+  });
+
+  it("closes untouched immediately, asks before discarding unsaved picks, and saves without asking", async () => {
+    await using _screen = await open(chatOf(undefined));
+    await expect.element(page.getByText("Priya")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await act(() => appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId }));
+    await userEvent.click(page.getByText("Priya"));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.keep }));
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.discard }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await act(() => appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId }));
+    await userEvent.click(page.getByText("Priya"));
+    await userEvent.click(page.getByRole("button", { name: /^Add/ }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).not.toBeInTheDocument();
   });
 });

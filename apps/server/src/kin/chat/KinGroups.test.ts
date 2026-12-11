@@ -1080,6 +1080,16 @@ it.effect(
           ${tech}, 'lead', ${id}, 0, ${id}, ${id},
           ${JSON.stringify({ source: { kind: "mail", ...(person === null ? {} : { privateTo: person }) } })})`;
       }
+      // Each version's doc, as every real version has: the one rule for files asks it first.
+      for (const [id, key] of [
+        ["doc-record", "D-20"],
+        ["kin-chat-mail-company", "D-21"],
+        ["kin-chat-mail-personal", "D-22"],
+      ] as const)
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+            owner_id, created_by_kind, origin_key, created_at, updated_at)
+          VALUES (${orgId}, ${id}, 'docs', ${key}, 'Report', 'agent', ${tech}, 'agent',
+            ${`made:${id}`}, 0, 0)`;
       yield* sql`PRAGMA foreign_keys = ON`;
       assert.isTrue(yield* chats.attachmentReadable([owner], "kin-chat-docfile"));
       for (const who of [priya, sam])
@@ -3308,4 +3318,75 @@ it.effect.each([
       );
     }
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "taking someone out of a group cancels what waits on them, and their streams hear it only once it commits",
+  () =>
+    Effect.gen(function* () {
+      const { sql, repo, groups, chats, owner, orgId, tech, priya, say } = yield* seed;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Invented launch",
+        agentIds: [tech],
+        personIds: [priya.personId],
+      });
+      const memberId = (yield* groups.members([owner], { chatId })).members.find(
+        (member) =>
+          member.principal._tag === "person" && member.principal.personId === priya.personId,
+      )!.memberId;
+      const waiting = yield* chats.addWaiting(owner, {
+        chatId,
+        personId: priya.personId,
+        messageId: null,
+        widgetId: null,
+        reason: "mention",
+      });
+      const open = yield* Stream.toQueue(chats.subscribe([priya], { chatId }), {
+        capacity: "unbounded",
+      });
+      assert.strictEqual((yield* Queue.take(open))._tag, "backlog");
+      const list = yield* Stream.toQueue(chats.subscribeChats([priya], {}), {
+        capacity: "unbounded",
+      });
+      assert.strictEqual((yield* Queue.take(list))._tag, "snapshot");
+      // Rolled back, it changes nothing and tells nobody: the next thing Priya hears is a message.
+      yield* sql
+        .withTransaction(
+          groups
+            .removeMember([owner], { chatId, memberId })
+            .pipe(Effect.andThen(Effect.fail("rollback"))),
+        )
+        .pipe(Effect.flip);
+      assert.deepStrictEqual(yield* repo.listOpenWaiting(priya), [waiting]);
+      // Who is typing or reading shows in between; it carries no change of membership.
+      const next = <A extends { readonly _tag: string }, E>(queue: Queue.Dequeue<A, E>) =>
+        Effect.gen(function* () {
+          for (let skipped = 0; skipped < 20; skipped++) {
+            const event = yield* Queue.take(queue);
+            if (event._tag !== "presence") return event;
+          }
+          return assert.fail("only presence on the stream");
+        });
+      yield* say(owner, chatId, "Still with us");
+      assert.strictEqual((yield* next(open))._tag, "message");
+      assert.notStrictEqual((yield* next(list))._tag, "waiting");
+      yield* Queue.clear(list);
+      yield* Queue.clear(open);
+      // Committed: her waiting item is cancelled, her list hears it, and her open chat ends.
+      yield* groups.removeMember([owner], { chatId, memberId });
+      const cancelled = Option.getOrThrow(yield* repo.getWaiting(waiting));
+      assert.strictEqual(cancelled.resolution, "cancelled");
+      assert.deepStrictEqual(yield* repo.listOpenWaiting(priya), []);
+      assert.deepStrictEqual(yield* next(list), {
+        _tag: "waiting",
+        item: cancelled,
+        cursor: null,
+      });
+      const gone = yield* next(list);
+      assert.isTrue(gone._tag === "chat" && gone.chat.members[0]?.leftAt !== null);
+      const removed = yield* next(open);
+      assert.isTrue(removed._tag === "member" && removed.member.leftAt !== null);
+      assert.strictEqual((yield* Queue.take(open).pipe(Effect.flip))._tag, "Done");
+    }).pipe(Effect.provide(layer)),
 );

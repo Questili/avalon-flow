@@ -7,6 +7,7 @@ import {
   KinOrgId,
   KinPersonId,
   KinWaitingId,
+  kinCodeSpan,
   type MemoryItemHead,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -90,16 +91,21 @@ function ownerDay(now: number, zone: string) {
   const p = localParts(now, zone);
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
 }
+// Chases stored before their words were plain end in a fenced title; read as the plain words now.
+const OLD_OVERDUE = /^Was due (.+?)\. What's the status\? > (`+) (.*) \2$/;
+const OLD_REVIEW = /^(Your review is requested on .+?)\. Can you review it\? > (`+) (.*) \2$/;
+/**
+ * A chase's step inside the line Kin posts, in “ ”: people read it as written (`kinShownText`); it
+ * parses as no markup and reads to an agent as quoted words, never as Kin's own.
+ */
+function quotedStep(step: string) {
+  const plain = step
+    .replace(OLD_OVERDUE, "$3 was due $1. What's the status?")
+    .replace(OLD_REVIEW, "$1 for $3. Can you review it?");
+  return `“${kinCodeSpan(plain)}”`;
+}
 export function quoted(value: string) {
-  const content = Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " "))
-    .slice(0, 500)
-    .join("");
-  const longestRun = Math.max(
-    0,
-    ...Array.from(content.matchAll(/`+/g), (match) => match[0].length),
-  );
-  const fence = "`".repeat(longestRun + 1);
-  return `> ${fence} ${content} ${fence}`;
+  return `> ${kinCodeSpan(value)}`;
 }
 
 const make = Effect.gen(function* () {
@@ -215,12 +221,12 @@ const make = Effect.gen(function* () {
         };
         const handles = yield* sql<{
           person: string;
-          handle: string;
-        }>`SELECT person_id AS person, handle
+          name: string;
+        }>`SELECT person_id AS person, COALESCE(NULLIF(display_name, ''), handle) AS name
           FROM kin_people WHERE org_id = ${orgId}
             AND person_id IN ${sql.in([...new Set(rows.map((row) => row.person))])}
           ORDER BY person_id`.pipe(
-          Effect.map((found) => new Map(found.map((one) => [one.person, one.handle]))),
+          Effect.map((found) => new Map(found.map((one) => [one.person, one.name]))),
           Effect.result,
         );
         const candidates: Array<{
@@ -228,7 +234,7 @@ const make = Effect.gen(function* () {
           request: Request;
           item: Cache.MemoryItem | null;
           closed: boolean;
-          handle: string;
+          name: string;
         }> = [];
         for (const row of rows) {
           const result = yield* Effect.gen(function* () {
@@ -236,13 +242,13 @@ const make = Effect.gen(function* () {
             if (r.orgId !== orgId || r.person !== row.person || r.itemId !== row.item_id)
               return yield* invalid;
             const item = yield* itemOf(r.itemId);
-            const handle = yield* Effect.fromResult(handles);
+            const names = yield* Effect.fromResult(handles);
             return {
               row,
               request: r,
               item,
               closed: item === null || item.head.status !== "open" || item.head.invalid_at !== null,
-              handle: handle.get(r.person) ?? "member",
+              name: names.get(r.person) ?? "member",
             };
           }).pipe(Effect.result);
           if (result._tag === "Failure") {
@@ -429,9 +435,11 @@ const make = Effect.gen(function* () {
                 )) !== undefined;
               const batch = [];
               const stamps: Array<string> = [];
-              let body = "Reminder: next step below.";
+              // People read these as plain words: the step names the follow-up and when it was due.
+              const lines: Array<string> = [];
+              let length = 0;
               for (const candidate of candidates) {
-                const { row, request: r, handle } = candidate;
+                const { row, request: r, name } = candidate;
                 const stamp = stampOf.get(r.itemId);
                 if (!open.has(pingKey(r.person, r.itemId))) continue;
                 let escalatedAt: number | null = null;
@@ -450,7 +458,7 @@ const make = Effect.gen(function* () {
                     chatId: r.ownerChatId,
                     waitingFor: r.owner,
                     audience: "owner",
-                    body: `Waiting for a reply: next step below.\n${quoted(`${handle}: ${r.itemId}: ${r.nextStep}`)}`,
+                    body: `Waiting for a reply from ${kinCodeSpan(name)}: ${quotedStep(r.nextStep)}`,
                   });
                   if (!notice.waiting) return yield* invalid;
                   if (stamp !== undefined)
@@ -463,9 +471,10 @@ const make = Effect.gen(function* () {
                 }
                 if (quiet) continue;
                 if (!sentToday.has(pingKey(r.person, r.itemId))) {
-                  const line = `\n${quoted(`${r.itemId}: ${r.nextStep}`)}`;
-                  if (body.length + line.length > KIN_MESSAGE_BODY_MAX_LENGTH) continue;
-                  body += line;
+                  const line = `Reminder: ${quotedStep(r.nextStep)}`;
+                  if (length + line.length + 1 > KIN_MESSAGE_BODY_MAX_LENGTH) continue;
+                  lines.push(line);
+                  length += line.length + 1;
                   if (stamp !== undefined) stamps.push(stamp);
                   batch.push({ ...candidate, escalatedAt });
                 }
@@ -477,7 +486,7 @@ const make = Effect.gen(function* () {
                 orgId,
                 chatId: first.request.chatId,
                 audience: first.audience,
-                body,
+                body: lines.join("\n"),
               });
               yield* stampNotice(orgId, message.messageId, stamps).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),

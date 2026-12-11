@@ -30,6 +30,7 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const orgId = KinOrgId.make("org-a");
+const HOSTILE = "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)";
 const decodeHead = Schema.decodeUnknownSync(MemoryItemHead);
 const decodeEvent = Schema.decodeSync(Schema.fromJsonString(KinEvent));
 
@@ -397,6 +398,34 @@ describe("chases", () => {
           yield* service.run("promise_overdue", orgId);
           yield* service.run("promise_overdue", orgId);
           assert.deepEqual(yield* pingsFor, [{ person: "alice", itemId: "overdue" }]);
+        }),
+    ),
+  );
+
+  it.effect("an overdue chase words its title and stored due as the reminder line does", () =>
+    run(
+      [
+        item("timed", { owner: "alice", title: HOSTILE, due: "2026-11-06T09:00:00+05:30" }),
+        item("dated", { owner: "alice", title: "Send the “final” deck", due: "2026-11-05" }),
+      ],
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          // The company's zone, so the time reads the same on a host in any zone.
+          yield* sql`INSERT OR REPLACE INTO kin_trigger_settings VALUES (${orgId}, 'Asia/Kolkata', '08:30', '18:30', '03:00', 0, 1, '09:00', '{"from":"21:00","to":"08:00"}')`;
+          const service = yield* build;
+          yield* service.run("promise_overdue", orgId);
+          const steps = yield* sql<{ step: string }>`SELECT
+            json_extract(request_json, '$.nextStep') AS step FROM kin_ping_items
+            WHERE org_id = ${orgId} ORDER BY item_id`;
+          // The title stays as written here; the line Kin posts quotes it inert (pings.test.ts).
+          assert.deepStrictEqual(
+            steps.map((one) => one.step),
+            [
+              "Send the “final” deck was due Thu, 5 Nov. What's the status?",
+              `${HOSTILE} was due Fri, 6 Nov, 9:00 am. What's the status?`,
+            ],
+          );
         }),
     ),
   );

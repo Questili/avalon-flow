@@ -432,13 +432,16 @@ describe("hostile statement files", () => {
 
   it.live("stops a reader past its memory with the too-large reason", () =>
     Effect.gen(function* () {
-      // On a busy machine a reader this short of memory can spend the default 30 seconds
-      // collecting garbage; the longer clock leaves memory (or the processor cap) to stop it.
-      const big = yield* readIsolated(ledgerCsv(20_000), "INR", undefined, {
-        ...READER_LIMITS,
-        heapMb: 32,
-        timeoutMs: 90_000,
-      });
+      // The file decodes to one 24 MB string, larger than the whole 16 MB heap, so no amount of
+      // collecting garbage can fit it. A heap that grows past its limit row by row instead can
+      // collect garbage until the clock stops it on a busy CI runner.
+      const narration = "x".repeat(24 * 1024 * 1024);
+      const big = yield* readIsolated(
+        text(`Date,Narration,Debit,Credit,Balance\n01/04/2025,"${narration}",10.00,,100.00\n`),
+        "INR",
+        undefined,
+        { ...READER_LIMITS, heapMb: 16 },
+      );
       if (big._tag !== "unreadable") return assert.fail(big._tag);
       assert.strictEqual(big.reason, TOO_LARGE);
     }),

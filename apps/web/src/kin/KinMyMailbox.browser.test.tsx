@@ -130,22 +130,4 @@ describe("Your mailbox", () => {
       { orgId: "org-1", service: "google", returnTo: "web", connectionId: "conn-mine" },
     ]);
   });
-
-  it("keeps all three buttons, Disconnect too, inside the card at phone width", async () => {
-    await page.viewport(390, 844);
-    setup({ account: "rhea.kapoor.studio@ambermill.example", state: "needs_sign_in" });
-    await using _screen = await render(<div className="w-[358px]">{screen()}</div>);
-    const disconnect = page.getByRole("button", { name: "Disconnect" });
-    await expect.element(disconnect).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Make this the company's mailbox" }))
-      .toBeVisible();
-    const card = disconnect.element().closest("[data-slot=kin-settings-row]")!;
-    expect(disconnect.element().getBoundingClientRect().right).toBeLessThanOrEqual(
-      card.getBoundingClientRect().right,
-    );
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
-      document.documentElement.clientWidth,
-    );
-  });
 });

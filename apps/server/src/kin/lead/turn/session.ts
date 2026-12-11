@@ -1,7 +1,8 @@
+import type { AgentFenceRequest } from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import {
-  type KinAgentId,
   type KinCapability,
   type KinOrgId,
   kinCantDo,
@@ -28,7 +29,7 @@ import { KinServer } from "../../KinServer.ts";
 import { KinFiles } from "../../files/KinFiles.ts";
 import { KinMemoryChanges } from "../../memory/MemoryChanges.ts";
 import { whyHealthState } from "../../why/healthState.ts";
-import { wakeupOfRuns } from "../../chat/wakeupRuns.ts";
+import { wakeupOfActiveRun, wakeupOfRuns } from "../../chat/wakeupRuns.ts";
 import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "../Audience.ts";
 import {
@@ -58,6 +59,8 @@ import { TOOL_DISCOVERY_NOTE, withCatalog } from "../toolCatalog.ts";
 import { instructionVersion, renderInstructions } from "../instructions.ts";
 import { instructionPlacement, type InstructionPlacement } from "./providers/provider.ts";
 import { KinAgentSessionPolicy, workOfId } from "../sessionPolicy.ts";
+import { agentFenceProvider } from "../../fence/scope.ts";
+import { agentFenceSwitchedOn } from "../../fence/switch.ts";
 import { isLeadTool } from "../SharedTools.ts";
 import { isT3Tool } from "../t3Calls.ts";
 
@@ -94,6 +97,12 @@ export interface KinSessionPlan {
   /** A stable, cacheable instruction block the provider may place where its cache reads it. */
   readonly instructions: KinInstructions | undefined;
   readonly shell: KinShell | undefined;
+  /**
+   * The agent fence a shell-bearing Kin session's process must start in (another user and its own
+   * folder), set only once the owner switches the fence on. A provider that can't launch inside it
+   * refuses the session instead (`fence/scope.ts`).
+   */
+  readonly fence?: AgentFenceRequest | undefined;
   readonly recordRefusal?:
     | ((attempted: string, why: string | undefined) => Effect.Effect<void>)
     | undefined;
@@ -266,10 +275,7 @@ const turnOfThread = Effect.fnUntraced(function* (threadId: ThreadId) {
   const [ownRow] = yield* sql<{ ended: number }>`SELECT ended_at IS NOT NULL AS ended
     FROM kin_agent_threads WHERE thread_id = ${threadId} LIMIT 1`;
   if (ownRow?.ended === 1) return undefined;
-  const [running] = yield* sql<{ orgId: KinOrgId; agentId: KinAgentId; wakeupId: string }>`
-    SELECT org_id AS "orgId", agent_id AS "agentId", wakeup_id AS "wakeupId" FROM kin_wakeups
-    WHERE thread_id = ${threadId} AND status = 'running'
-    ORDER BY started_at, wakeup_id LIMIT 1`;
+  const [running] = yield* wakeupOfActiveRun(sql, threadId);
   if (ownRow !== undefined || running !== undefined)
     return running === undefined ? undefined : { turn: running, taskRoot: undefined };
   if (workOfId(threadId) !== "none") return undefined;
@@ -412,10 +418,9 @@ export class KinSessions extends Context.Service<
           Context.getOption(services, KinMemoryChanges),
         ),
       );
-      const fileFinder =
-        Option.isSome(kinFiles) && kinFiles.value.on
-          ? { findWebAddress: kinFiles.value.findWebAddress }
-          : undefined;
+      const fileFinder = Option.isSome(kinFiles)
+        ? { findWebAddress: kinFiles.value.findWebAddress }
+        : undefined;
       const memoryReader =
         Option.isSome(kinMemoryChanges) && kinMemoryChanges.value.currentItems !== undefined
           ? { currentItems: kinMemoryChanges.value.currentItems }
@@ -576,6 +581,9 @@ export class KinSessions extends Context.Service<
             abilities: "shellAndFiles",
             instructions: undefined,
             shell: yield* shellOf(policy.value, thread, input.path),
+            fence: agentFenceSwitchedOn(yield* HostProcess.Environment)
+              ? { thread, run: thread, provider: agentFenceProvider(input.driver) }
+              : undefined,
             refusal: policy.value.refusal(thread),
             webSearch: policy.value.refusal(thread),
             webRead: (host) => policy.value.webSearch(thread, host),
@@ -619,6 +627,14 @@ export class KinSessions extends Context.Service<
                     billFile(file) ? fileRead(thread) : Effect.undefined,
                 }),
             shell: yield* shellOf(policy.value, thread, input.path),
+            fence: agentFenceSwitchedOn(yield* HostProcess.Environment)
+              ? {
+                  thread,
+                  run: thread,
+                  provider: agentFenceProvider(input.driver),
+                  internet: { mode: "full", trusted: [] },
+                }
+              : undefined,
             refusal: policy.value.refusal(thread),
             webSearch: policy.value.refusal(thread),
             webRead: (host) => policy.value.webSearch(thread, host),

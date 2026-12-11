@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_REACH_COPY } from "@t3tools/client-runtime/kin/kinReach";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -189,6 +190,7 @@ function KinTeammateDetails(props: {
   readonly onClose: () => void;
 }) {
   const { teammate, actions } = props;
+  const m = useMessages();
   const navigation = useNavigation();
   const offered = kinTeammateActions(teammate, props.viewer);
   // The host says whose profile this reader may change: the owner's and a co-owner's alike.
@@ -326,7 +328,7 @@ function KinTeammateDetails(props: {
             <ListChoiceRow
               key={choice.access}
               label={choice.label}
-              description={named(choice.detail)}
+              description={named(m(choice.detail))}
               selected={kinTeammateKind(teammate) === choice.access}
               separated={index > 0}
               disabled={busy}

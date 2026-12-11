@@ -5,7 +5,7 @@ import {
   kinFoldDecision,
   kinFoldTalk,
   kinMessageLabel,
-  kinNoteMarkdown,
+  kinNoteParts,
   kinWithdrawnLine,
   kinPlainText,
   type KinFeedRow,
@@ -174,7 +174,7 @@ export function KinDocRefMark(props: { readonly label: string }) {
   );
 }
 
-/** The doc sections a message points at; each opens the doc there. */
+/** The doc sections a message points at; each opens the doc there, in place in Files. */
 function KinDocRefs(props: {
   readonly refs: ReadonlyArray<KinMessageRef>;
   readonly environmentId: EnvironmentId;
@@ -187,7 +187,7 @@ function KinDocRefs(props: {
         return (
           <Link
             key={`${ref.key}:${ref.section ?? ""}`}
-            to="/kin/$environmentId/$orgId/docs"
+            to="/kin/$environmentId/$orgId/files"
             params={{ environmentId: props.environmentId, orgId: props.orgId }}
             search={{ doc: ref.key, ...(ref.section === null ? {} : { section: ref.section }) }}
             aria-label={`Open ${label}`}
@@ -665,7 +665,6 @@ export function KinSystemRow(props: {
 }) {
   const open = props.open ?? null;
   const discussion = props.discussion ?? null;
-  const linked = kinNoteMarkdown(props.body);
   const title = props.title ?? null;
   const onOpenAgents = props.onOpenAgents ?? null;
   if (title !== null)
@@ -686,16 +685,24 @@ export function KinSystemRow(props: {
     );
   return (
     <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 px-8 py-1">
-      {linked === null ? (
-        <p className="text-center text-xs text-muted-foreground">{props.body}</p>
-      ) : (
-        <KinMarkdown
-          text={linked}
-          cwd={undefined}
-          parseRawHtml={false}
-          className="w-auto text-center text-xs text-muted-foreground"
-        />
-      )}
+      <p className="text-center text-xs text-muted-foreground">
+        {kinNoteParts(props.body).map((part, index) =>
+          part.href === null ? (
+            part.text
+          ) : (
+            <a
+              // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
+              key={index}
+              href={part.href}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              {part.text}
+            </a>
+          ),
+        )}
+      </p>
       {open === null ? null : (
         <Button
           size="sm"

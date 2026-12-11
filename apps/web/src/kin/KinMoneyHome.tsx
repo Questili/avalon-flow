@@ -461,15 +461,17 @@ export function KinMoneyLook(props: {
 export function KinMoneyMonthAndNext(
   props: KinWorkTarget & {
     readonly summary: KinMoneySummary;
+    /** Whether the viewer may read the next 30 days (owner level); otherwise it is never asked. */
+    readonly outlook: boolean;
     readonly onOpenPage: KinOpenMoneyPage;
   },
 ) {
-  const outlook = useKinOutlook(props, true).state;
+  const outlook = useKinOutlook(props, props.outlook).state;
   const month = kinMonthFold(props.summary);
   return (
     <KinMoneyGroup title={KIN_MONEY_HOME.monthAndNext}>
       <KinMoneyRow label={month.title} line={month.line} onOpen={() => props.onOpenPage("month")} />
-      {outlook._tag === "refused" || outlook._tag === "gone" ? null : (
+      {!props.outlook || outlook._tag === "refused" || outlook._tag === "gone" ? null : (
         <KinMoneyRow
           label={KIN_MONEY_HOME.nextDays}
           line={

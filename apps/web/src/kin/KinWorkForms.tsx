@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
@@ -126,10 +126,10 @@ export function FormShell(props: {
   /** The field whose hint says why Save waits, read with the button. */
   readonly waitsOn?: string | undefined;
   /** Something typed and not saved: closing asks before it is thrown away. */
-  readonly typed?: boolean;
+  readonly typed: boolean;
   readonly children: React.ReactNode;
 }) {
-  const { close, ask } = useKinFormDiscard(props.typed === true, props.onClose);
+  const { close, ask } = useKinFormDiscard(props.typed, props.onClose);
   return (
     <Dialog
       open
@@ -1326,6 +1326,8 @@ export function KinMilestoneDialog(
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const ids = { name: useId(), due: useId() };
+  const gt = useGT();
+  const nameHint = name.trim() === "" ? gt`Give it a name to add it.` : undefined;
   const save = async () => {
     if (saving || name.trim() === "") return;
     setSaving(true);
@@ -1359,12 +1361,13 @@ export function KinMilestoneDialog(
       saving={saving}
       canSave={name.trim() !== ""}
       problem={problem}
+      waitsOn={nameHint === undefined ? undefined : ids.name}
       onOpenExisting={props.onOpenExisting}
       onSave={() => void save()}
       onClose={props.onClose}
       typed={name.trim() !== "" || due !== ""}
     >
-      <Field id={ids.name} label={COPY.project.name}>
+      <Field id={ids.name} label={COPY.project.name} hint={nameHint}>
         <Input
           id={ids.name}
           value={name}

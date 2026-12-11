@@ -13,10 +13,13 @@ import {
   kinWeeklyBrief,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
+import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinBrief, KinCheckInsResult, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -24,7 +27,11 @@ import { ListSection } from "../../components/ui/ListSection";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
-import { KinWorkLoading, KinWorkToggleRow } from "./components/KinWorkPieces";
+import {
+  KinWorkLoading,
+  KinWorkToggleRow,
+  useKinAskBeforeDiscard,
+} from "./components/KinWorkPieces";
 import { KinCheckInRows, KinClockRow, useCheckIns } from "./KinCheckIns";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./KinWorkFormScreens";
 import { kinClient, refreshKinBriefs } from "./state/kinClient";
@@ -70,6 +77,7 @@ function BriefsWithCheckIns(props: Target) {
 /** `checkIns` is null where none are shown, undefined while they load. */
 function Briefs(props: Target & { readonly checkIns: KinCheckInsResult | null | undefined }) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { result, value } = useBriefs(props);
   const briefs = value?.briefs ?? [];
   const checkIns = props.checkIns ?? null;
@@ -102,7 +110,13 @@ function Briefs(props: Target & { readonly checkIns: KinCheckInsResult | null | 
               icon={brief.on ? "clock" : "moon"}
               label={kinBriefTitle(brief)}
               valuePosition="below"
-              value={[kinBriefLine(brief), kinCoveredLine(brief)]
+              // Off reads "Paused", as Scheduled calls the same item.
+              value={[
+                brief.on
+                  ? kinBriefLine(brief)
+                  : `${m(KIN_SCHEDULED.paused)} · ${kinBriefLine({ ...brief, on: true })}`,
+                kinCoveredLine(brief),
+              ]
                 .filter((line) => line !== null)
                 .join("\n")}
               onPress={() =>
@@ -161,6 +175,7 @@ function BriefForm(
   const [draft, setDraft] = useState(props.brief);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const leave = useKinAskBeforeDiscard(kinFormTyped(opened, draft));
   const invalid = kinBriefProblem(draft);
   const fields = kinBriefSheetFields({ brief: draft });
   const send = async () => {
@@ -175,7 +190,10 @@ function BriefForm(
     props.refresh();
     if (AsyncResult.isFailure(done))
       setProblem(kinFailureText(squashAtomCommandFailure(done), KIN_BRIEFS.failed));
-    else navigation.goBack();
+    else {
+      leave();
+      navigation.goBack();
+    }
   };
   return (
     <FormShell
@@ -219,7 +237,7 @@ function BriefForm(
                   ...draft,
                   days: draft.days.includes(day)
                     ? draft.days.filter((each) => each !== day)
-                    : [...draft.days, day],
+                    : [...draft.days, day].sort((a, b) => a - b),
                 })
               }
             />

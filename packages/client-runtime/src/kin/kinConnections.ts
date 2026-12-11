@@ -1231,9 +1231,9 @@ export const kinMyMailboxLine = (view: KinMyMailbox) => {
 /** Settings → Connections, top to bottom: what needs a sign-in, whose mail, what agents do with it. */
 export const KIN_CONNECTIONS_LIST = {
   attention: "Needs attention",
-  stopped: (address: string) => `${address} stopped signing in`,
+  stopped: (address: string) => `${address} needs signing in again`,
   stoppedDetail: "Agents can't use this company mail until you sign in again.",
-  stoppedSeveral: (count: number) => `${count} company mail accounts stopped signing in`,
+  stoppedSeveral: (count: number) => `${count} company mail accounts need signing in again`,
   stoppedSeveralDetail: "Agents can't use them until you sign in again. Open each one below.",
   ownMail: "Your own mail",
   companyMail: "Company mail",
@@ -1338,7 +1338,7 @@ export const kinHeldSince = (result: AsyncResult.AsyncResult<unknown, unknown>):
 export const KIN_ACCOUNT_PAGE = {
   nameTitle: "Name in Avalon Flow",
   addName: "Add a name",
-  stoppedTitle: "Sign-in stopped working",
+  stoppedTitle: "Needs sign-in",
   stoppedDetail:
     "Agents can't read or send from this account until you sign in again. Its settings and rules stay as they are.",
   pausedUntil: "Paused until you sign in again.",

@@ -22,12 +22,12 @@ import {
   ThreadId,
   kinRpcAccess,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
@@ -43,10 +43,10 @@ import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { keyHidden } from "./codingAgent.ts";
-import { KinDocMirror } from "../files/docMirror.ts";
+import * as DocItems from "../files/docItems.ts";
 import * as KinFiles from "../files/KinFiles.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as FileSystem from "effect/FileSystem";
 import * as ServerConfig from "../../config.ts";
 import { KinDocsToolkit } from "./mcp/docTools.ts";
 import { sectionsOf } from "./docBody.ts";
@@ -124,11 +124,21 @@ const docWidget = (chatId: KinChatId, state: unknown) => ({
 const gate = Layer.mock(KinLevelGate)({
   showCard: (_, input) => Effect.succeed(docWidget(input.chatId, input.state)),
 });
-const layer = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
+const engine = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+);
+// Files is the one way to a doc: it files each doc written since it last looked, as a host does.
+const layer = KinFiles.layer.pipe(
+  Layer.provideMerge(BlobStore.hostLayer),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "kin-docs-test-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+  ),
+  Layer.provideMerge(engine),
 );
 
 const seed = Effect.gen(function* () {
@@ -136,6 +146,7 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Co', ${at}), (${elsewhere}, 'Other Co', ${at})`;
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
     VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', ${at}), (${mateId}, ${orgId}, 'mate', 'Mate', ${at})`;
+  yield* scopesNamed(orgId);
   for (const agent of [lead, other]) {
     yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at) VALUES (${agent}, ${orgId}, ${`Lead ${agent}`}, 'lead', ${ownerId}, ${at})`;
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
@@ -225,87 +236,6 @@ const newDoc = Effect.fn("KinDocsTest.newDoc")(function* (
 });
 const reasonOf = (error: object) => ("reason" in error ? error.reason : undefined);
 
-it.effect("tells Files of each new version and each move, so a doc's file follows it", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const told: Array<string> = [];
-    const mirror = {
-      written: (_: KinOrgId, recordId: string) => Effect.sync(() => void told.push(recordId)),
-    };
-    const created = yield* newDoc().pipe(Effect.provideService(KinDocMirror, mirror));
-    const edited = yield* Docs.rewrite(
-      orgId,
-      agentWriter(lead),
-      {},
-      { key: created.row.key },
-      { baseVersion: 1, body: `${plan}\nMore.`, summary: "More", originKey: "test:more" },
-    ).pipe(Effect.provideService(KinDocMirror, mirror));
-    yield* Docs.move(orgId, agentWriter(lead), { key: created.row.key }, { archived: true }).pipe(
-      Effect.provideService(KinDocMirror, mirror),
-    );
-    assert.strictEqual(edited.version.version, 2);
-    assert.deepStrictEqual(told, [
-      created.row.recordId,
-      created.row.recordId,
-      created.row.recordId,
-    ]);
-  }).pipe(Effect.provide(layer)),
-);
-// Files lands dark (`KIN_FILES_ENABLED` unset): a host with it writes and reads Docs as one without.
-const writeAndRead = Effect.gen(function* () {
-  yield* seed;
-  const created = yield* newDoc();
-  const edited = yield* Docs.rewrite(
-    orgId,
-    agentWriter(lead),
-    {},
-    { key: created.row.key },
-    { baseVersion: 1, body: `${plan}\nMore.`, summary: "More", originKey: "test:dark" },
-  );
-  const read = yield* OwnerDocs.get([owner], { orgId, key: created.row.key });
-  const sql = yield* SqlClient.SqlClient;
-  // Every table but the ones stamped with the wall clock when the test database was made.
-  const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
-    WHERE type = 'table' AND name NOT LIKE '%sql_migrations'
-      AND name <> 'orchestration_v2_projection_metadata' ORDER BY name`;
-  const rows: Record<string, unknown> = {};
-  const line = (row: object) => Object.values(row).map(String).join("\u0000");
-  for (const { name } of tables)
-    rows[name] = (yield* sql<object>`SELECT * FROM ${sql(name)}`).toSorted((a, b) =>
-      line(a).localeCompare(line(b)),
-    );
-  return { created, edited, read, rows };
-});
-it.effect(
-  "a host with Files dark writes and reads Docs byte for byte as a host without Files",
-  () =>
-    Effect.gen(function* () {
-      const base = yield* writeAndRead.pipe(Effect.provide(layer));
-      const home = yield* Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        return yield* fs.makeTempDirectory({ prefix: "kin-files-dark-" });
-      }).pipe(Effect.provide(NodeServices.layer));
-      const config = yield* Effect.provide(
-        ServerConfig.ServerConfig,
-        ServerConfig.layerTest(process.cwd(), home).pipe(Layer.provide(NodeServices.layer)),
-      );
-      const dark = yield* writeAndRead.pipe(
-        Effect.provide(
-          KinFiles.layer.pipe(
-            Layer.provide(Layer.succeed(ServerConfig.ServerConfig, config)),
-            Layer.provideMerge(layer),
-          ),
-        ),
-      );
-      assert.deepStrictEqual(dark, base);
-      // Nothing was made on disk either.
-      const made = yield* Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        return yield* fs.exists(`${config.stateDir}/kin`);
-      }).pipe(Effect.provide(NodeServices.layer));
-      assert.isFalse(made);
-    }),
-);
 const section = (body: string, id: string) => sectionsOf(body).find((part) => part.id === id)!;
 
 it.effect(
@@ -537,7 +467,7 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["restore", "label", "file", "start What we sell"] as const)(
+it.effect.each(["restore", "label", "start What we sell"] as const)(
   "refuses a co-owner demoted before Docs can %s",
   (save) =>
     Effect.gen(function* () {
@@ -545,13 +475,13 @@ it.effect.each(["restore", "label", "file", "start What we sell"] as const)(
       const sql = yield* SqlClient.SqlClient;
       const people = [{ ...owner, personId: mateId }];
       yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       const {
-        row: { key, rev },
+        row: { key },
       } = yield* newDoc();
       const write = {
         restore: OwnerDocs.restore(people, { orgId, key, version: 1, latest: 1 }),
         label: OwnerDocs.label(people, { orgId, key, sensitive: true }),
-        file: OwnerDocs.file(people, { orgId, key, rev, company: true }),
         "start What we sell": OwnerDocs.startWhatWeSell(people, { orgId }),
       }[save];
       using _beforeSave = demoteBeforeSave(sql, orgId, mateId);
@@ -638,14 +568,23 @@ it.effect("a restore is a new version that brings the old text back, and is undo
       [diff.additions, diff.deletions, diff.changedSections],
       [1, 1, ["timeline"]],
     );
-    // Only the owner reads or restores.
+    // A teammate reads it, unlabelled; only the owner level restores.
     assert.strictEqual(
+      (yield* OwnerDocs.get([{ _tag: "person", orgId, personId: mateId }], { orgId, key })).key,
+      key,
+    );
+    assert.notStrictEqual(
       reasonOf(
         yield* Effect.flip(
-          OwnerDocs.get([{ _tag: "person", orgId, personId: mateId }], { orgId, key }),
+          OwnerDocs.restore([{ _tag: "person", orgId, personId: mateId }], {
+            orgId,
+            key,
+            version: 1,
+            latest: 4,
+          }),
         ),
       ),
-      "not_allowed",
+      undefined,
     );
     assert.strictEqual((yield* Docs.versionOf(orgId, recordId))!.version, 4);
   }).pipe(Effect.provide(layer)),
@@ -766,6 +705,9 @@ it.effect("a turn others read reaches only docs they all see, restore included",
   Effect.gen(function* () {
     yield* seed;
     const created = yield* newDoc();
+    // Labelled private: a doc the teammate behind the turn may not see.
+    yield* (yield* SqlClient.SqlClient)`UPDATE kin_records SET sensitive = 1,
+      marked_by_person_id = ${ownerId} WHERE record_id = ${created.row.recordId}`;
     yield* turn("mate", "shared");
     const shared = { orgId, agentId: lead, wakeupId: "wake" };
     const tools = Object.keys(KinDocsToolkit.tools);
@@ -806,7 +748,9 @@ it.effect("a turn others read reaches only docs they all see, restore included",
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_records SET team_shared = 1
       WHERE org_id = ${orgId} AND record_id = ${theirs.row.recordId}`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES ('mate-session', ${orgId}, ${mateId}, ${at})`;
     yield* LeadDocs.edit(scopeOf(lead), {
@@ -823,20 +767,18 @@ it.effect("a turn others read reaches only docs they all see, restore included",
     });
     assert.strictEqual(back.version, 3);
     // A member reaches the doc reads, where the service shows them only their docs.
-    const reads = ["kin.docs.list", "kin.docs.get", "kin.docs.history", "kin.docs.diff"];
+    const reads = ["kin.docs.get", "kin.docs.history", "kin.docs.diff"];
     // The service decides which doc writes a person may make.
     const decided = [
       "kin.docs.editSection",
-      "kin.docs.file",
       "kin.docs.restore",
-      "kin.docs.delete",
       "kin.docs.readers",
       "kin.docs.sendUp",
     ];
     for (const rpc of KinDocsRpcs)
       assert.strictEqual(
         kinRpcAccess(rpc._tag) === "person",
-        [...reads, "kin.docs.subscribe", "kin.search", ...decided].includes(rpc._tag),
+        [...reads, "kin.search", ...decided].includes(rpc._tag),
         rpc._tag,
       );
   }).pipe(Effect.provide(layer)),
@@ -970,8 +912,8 @@ it.effect(
       });
       assert.deepStrictEqual([yield* label(quote.key), yield* label(made.key)], [1, 1]);
 
-      // Filed under a project, the PRD is read by whoever holds work in it, without the Docs
-      // place; the private note filed there too is not.
+      // Filed under a project, the PRD is read by its people who can see Files; the private note
+      // filed there too is not.
       const records = yield* KinRecords.KinRecords;
       const project = yield* records.create(orgId, agentWriter(lead), {
         list: "projects",
@@ -985,8 +927,16 @@ it.effect(
         projectId: project.row.recordId,
         originKey: "test:task",
       });
+      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
+          json_array('person:' || ${mateId})) WHERE record_id = ${project.row.recordId}`;
+      yield* scopesNamed(orgId);
+      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      const files = yield* KinFiles.KinFiles;
       yield* sql`UPDATE kin_records SET project_id = ${project.row.recordId}
         WHERE key IN (${prd.key}, ${made.key})`;
+      yield* scopesNamed(orgId);
+      yield* files.syncDocs(orgId);
       const seen = (key: string) =>
         Docs.docRow(orgId, { key }, viewerOfPeople([mateId])).pipe(
           Effect.as(true),
@@ -1005,6 +955,8 @@ it.effect(
       });
       yield* sql`UPDATE kin_records SET project_id = ${project.row.recordId}
         WHERE key = ${proposal.key}`;
+      yield* scopesNamed(orgId);
+      yield* files.syncDocs(orgId);
       assert.isFalse(yield* seen(proposal.key));
       const lowered = yield* OwnerDocs.label([owner], {
         orgId,
@@ -1012,10 +964,15 @@ it.effect(
         sensitive: false,
       });
       assert.isFalse(lowered.sensitive);
+      // Unlabelled it is still company money: theirs to read only with Money.
+      assert.isFalse(yield* seen(proposal.key));
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       assert.isTrue(yield* seen(proposal.key));
       yield* OwnerDocs.label([owner], { orgId, key: proposal.key, sensitive: true });
       assert.isFalse(yield* seen(proposal.key));
       yield* sql`UPDATE kin_records SET project_id = NULL WHERE key = ${proposal.key}`;
+      yield* scopesNamed(orgId);
       // A doc written for the project, by its name or for its tasks, is filed under it; one that
       // names no project stays unfiled.
       const forIt = (title: string, links?: ReadonlyArray<string>) =>
@@ -1039,9 +996,11 @@ it.effect(
           WHERE project_id = ${project.row.recordId} AND register_id = 'docs' ORDER BY key`,
         [prd.key, made.key, filed[0]!.key, filed[1]!.key].toSorted().map((key) => ({ key })),
       );
-      yield* sql`UPDATE kin_records SET owner_kind = 'agent', owner_id = ${lead}
-        WHERE key = ${task.row.key}`;
-      assert.isFalse(yield* seen(prd.key));
+      // Off the project, its unlabelled docs stay theirs to read, as everyone's.
+      yield* sql`UPDATE kin_records SET fields_json = json_remove(fields_json, '$.members')
+        WHERE record_id = ${project.row.recordId}`;
+      yield* scopesNamed(orgId);
+      assert.isTrue(yield* seen(prd.key));
 
       // The owner lowers a label, and a later agent write leaves his call.
       assert.isFalse(
@@ -1089,7 +1048,9 @@ const handSeed = Effect.fn("KinDocsTest.handSeed")(function* () {
     VALUES (${ids.meera}, ${orgId}, 'meera', 'Meera', 'co_owner', ${at}),
       (${ids.zoya}, ${orgId}, 'zoya', 'Zoya', NULL, ${at}),
       (${ids.arjun}, ${orgId}, 'arjun', 'Arjun', NULL, ${at})`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${ids.dev}`;
+  yield* scopesNamed(orgId);
   for (const person of [ids.meera, ids.dev, ids.zoya, ids.arjun])
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES (${`s-${person}`}, ${orgId}, ${person}, 0)`;
@@ -1169,6 +1130,7 @@ it.effect(
       assert.strictEqual(read.version, 2);
       assert.include(read.body, "Starter costs 12 invented credits.");
       const request = { orgId, key, version: 1, latest: 2 };
+      // Arjun holds a task in it: he reads it, and may not restore it.
       assert.propertyVal(
         yield* OwnerDocs.restore(as(ids.arjun), request).pipe(Effect.flip),
         "reason",
@@ -1204,55 +1166,49 @@ it.effect("a lead files their own unfiled docs and docs in their own projects on
     const other = yield* make(ids.zoya, "Invented teammate document");
     const policy = yield* make(ids.dev, "Invented policy", "policy");
     const filingLead = as(ids.dev);
-    const file = (row: typeof own, project = app.key, people = filingLead) =>
-      OwnerDocs.file(people, { orgId, key: row.key, rev: row.rev, project });
+    // As Files files a doc it is moved into a project's folder (`files/docItems.ts`).
+    const file = (row: typeof own, project = app, personId = ids.dev) =>
+      Docs.fileByHand(
+        orgId,
+        personId,
+        owner,
+        { key: row.key },
+        { _tag: "project", projectId: project.recordId, partyId: project.partyId },
+      );
+    const projectOf = (row: typeof own) =>
+      Docs.docRow(orgId, { key: row.key }, KIN_OWNER_LEVEL).pipe(
+        Effect.map((doc) => doc.projectId),
+      );
     const refusal = {
       reason: "not_allowed",
       message: "Only the owner can file this document",
     } as const;
 
-    // Visible in the list is not the same as eligible to file.
-    const list = yield* OwnerDocs.list(filingLead, { orgId, acceptSlimLatest: true });
+    // Visible is not the same as eligible to file.
     for (const [row, allowed] of [
       [own, true],
       [appDoc, true],
       [other, undefined],
       [companyDoc, undefined],
       [policy, undefined],
-      [siteDoc, undefined],
-    ] as const) {
-      const listed = list.docs.find((doc) => doc.key === row.key);
-      assert.isDefined(listed, row.title);
-      assert.strictEqual(listed?.fileable, allowed, row.title);
+    ] as const)
       assert.strictEqual(
         (yield* OwnerDocs.get(filingLead, { orgId, key: row.key })).fileable,
         allowed,
         row.title,
       );
-    }
-    for (const row of [other, companyDoc, policy, siteDoc])
+    // Zoya's project's doc is everyone's to read, Dev's too; filing it is its lead's.
+    assert.isUndefined((yield* OwnerDocs.get(filingLead, { orgId, key: siteDoc.key })).fileable);
+    for (const row of [other, companyDoc, policy])
       assert.include(yield* file(row).pipe(Effect.flip), refusal);
-    assert.include(yield* file(own, site.key).pipe(Effect.flip), refusal);
+    assert.include(yield* file(own, site).pipe(Effect.flip), refusal);
 
-    const pull = yield* Stream.toPull(records.changes(orgId));
-    yield* pull;
-    const stream = yield* OwnerDocs.makeDocsStream(filingLead, { orgId, acceptRows: true });
-    const filed = yield* file(own);
-    assert.strictEqual(filed.project?.key, app.key);
-    assert.isTrue(filed.fileable);
-    const events = yield* stream.burst(yield* pull);
-    assert.isTrue(events.find((event) => event.key === own.key)?.row?.fileable);
-    const edited = yield* records.update(orgId, agentWriter(lead), other.key, {
-      title: "Edited teammate doc",
-    });
-    const updatedOther = (yield* stream.burst(yield* pull)).find(
-      (event) => event.key === edited.key,
-    )?.row;
-    assert.isDefined(updatedOther);
-    assert.isUndefined(updatedOther?.fileable);
+    yield* file(own);
+    assert.strictEqual(yield* projectOf(own), app.recordId);
+    assert.isTrue((yield* OwnerDocs.get(filingLead, { orgId, key: own.key })).fileable);
 
     yield* turn("mate", "shared");
-    for (const row of [other, companyDoc, policy, siteDoc]) {
+    for (const row of [other, companyDoc, policy]) {
       assert.include(
         yield* LeadDocs.move(scopeOf(lead), {
           key: row.key,
@@ -1262,17 +1218,14 @@ it.effect("a lead files their own unfiled docs and docs in their own projects on
         refusal,
       );
     }
-    assert.strictEqual((yield* file(companyDoc, app.key, [owner])).project?.key, app.key);
-    yield* pull;
-    assert.strictEqual((yield* file(policy, app.key, as(ids.meera))).project?.key, app.key);
-    yield* pull;
+    yield* file(companyDoc, app, ownerId);
+    assert.strictEqual(yield* projectOf(companyDoc), app.recordId);
+    yield* file(policy, app, ids.meera);
+    assert.strictEqual(yield* projectOf(policy), app.recordId);
     yield* records.update(orgId, agentWriter(lead), app.key, {
       owner: { _tag: "person", personId: ids.zoya },
     });
-    const leadChanged = yield* stream.burst(yield* pull);
-    assert.lengthOf(leadChanged, 1);
-    assert.isUndefined(leadChanged[0]?.key);
-    assert.isUndefined(leadChanged[0]?.row);
+    // No longer its lead, Dev still reads what he filed there, and may no longer file it.
     assert.isUndefined((yield* OwnerDocs.get(filingLead, { orgId, key: own.key })).fileable);
   }).pipe(Effect.provide(layer)),
 );
@@ -1330,7 +1283,6 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
     const company = yield* written("Invented company handbook", ids.dev, { company: true });
     const policy = yield* written("Invented leave policy", ids.dev, { kind: "policy" });
 
-    const list = yield* OwnerDocs.list(filingLead, { orgId, acceptSlimLatest: true });
     for (const [row, allowed] of [
       [askedInTurn, true],
       [askedByLead, true],
@@ -1340,11 +1292,6 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
       [policy, undefined],
     ] as const) {
       assert.strictEqual(
-        list.docs.find((doc) => doc.key === row.key)?.fileable,
-        allowed,
-        row.title,
-      );
-      assert.strictEqual(
         (yield* OwnerDocs.get(filingLead, { orgId, key: row.key })).fileable,
         allowed,
         row.title,
@@ -1352,12 +1299,13 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
     }
     for (const row of [askedByZoya, nobodyAsked, company, policy]) {
       assert.include(
-        yield* OwnerDocs.file(filingLead, {
+        yield* Docs.fileByHand(
           orgId,
-          key: row.key,
-          rev: row.rev,
-          project: app.key,
-        }).pipe(Effect.flip),
+          ids.dev,
+          owner,
+          { key: row.key },
+          { _tag: "project", projectId: app.recordId, partyId: app.partyId },
+        ).pipe(Effect.flip),
         refusal,
         row.title,
       );
@@ -1371,13 +1319,17 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
         row.title,
       );
     }
-    const filed = yield* OwnerDocs.file(filingLead, {
+    yield* Docs.fileByHand(
       orgId,
-      key: askedByLead.key,
-      rev: askedByLead.rev,
-      project: app.key,
-    });
-    assert.strictEqual(filed.project?.key, app.key);
+      ids.dev,
+      owner,
+      { key: askedByLead.key },
+      { _tag: "project", projectId: app.recordId, partyId: app.partyId },
+    );
+    assert.strictEqual(
+      (yield* Docs.docRow(orgId, { key: askedByLead.key }, KIN_OWNER_LEVEL)).projectId,
+      app.recordId,
+    );
     yield* LeadDocs.move(scopeOf(lead), {
       key: made.key,
       sourceEventId: "ask-event",
@@ -1402,20 +1354,25 @@ it.effect(
         "not_allowed",
         "Only the owner, a co-owner or the project's lead can change this doc by hand. Suggest a change instead; nothing was changed.",
       ] as const;
-      // Each reads the doc, and none may change it.
-      for (const [personId, key] of [
-        [ids.arjun, appDoc.key],
-        [ids.dev, siteDoc.key],
-        [ids.dev, companyDoc.key],
-      ] as const) {
-        assert.isUndefined((yield* OwnerDocs.get(as(personId), { orgId, key })).editable);
-        assert.deepStrictEqual(yield* refusal(edit(personId, key, "Starter is free.")), notAllowed);
-      }
-      // A doc they can't read is no doc at all.
-      assert.strictEqual(
-        (yield* refusal(edit(ids.arjun, siteDoc.key, "Starter is free.")))[0],
-        "not_found",
+      // Dev reads the company's doc, and may not change it.
+      assert.isUndefined(
+        (yield* OwnerDocs.get(as(ids.dev), { orgId, key: companyDoc.key })).editable,
       );
+      assert.deepStrictEqual(
+        yield* refusal(edit(ids.dev, companyDoc.key, "Starter is free.")),
+        notAllowed,
+      );
+      // Dev only holds a task in Zoya's project: he reads its doc, and may not change it.
+      assert.strictEqual(
+        (yield* refusal(edit(ids.dev, siteDoc.key, "Starter is free.")))[0],
+        "not_allowed",
+      );
+      // Arjun, without Files, opens no doc: holding a task in a project is no way in.
+      for (const key of [appDoc.key, siteDoc.key])
+        assert.strictEqual(
+          (yield* refusal(edit(ids.arjun, key, "Starter is free.")))[0],
+          "not_allowed",
+        );
       // An agent's character is changed on its page, by anyone.
       yield* seedCharacters(orgId);
       const [seeded] = yield* characters(orgId);
@@ -1441,6 +1398,7 @@ it.effect(
       // Another org's co-owner, asking in their own org, finds no such doc.
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, sees_docs,
           created_at) VALUES ('outsider', ${elsewhere}, 'outsider', 'Outsider', 'co_owner', 1, ${at})`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-outsider', ${elsewhere}, 'outsider', 0)`;
       assert.strictEqual(
@@ -1567,10 +1525,31 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const { ids, as, appDoc, siteDoc, companyDoc } = yield* handSeed();
+      // Deleted and brought back as Files does it: Trash and Restore on the doc's file.
       const remove = (personId: KinPersonId, key: string, deleted = true) =>
-        OwnerDocs.remove(as(personId), { orgId, key: KinRecordKey.make(key), deleted });
-      const refusal = <A, R>(effect: Effect.Effect<A, KinChatError, R>) =>
-        Effect.flip(effect).pipe(Effect.map((error) => [error.reason, error.message] as const));
+        Effect.gen(function* () {
+          // Opening Files files each doc written since it last looked.
+          yield* (yield* KinFiles.KinFiles).list(
+            orgId,
+            { _tag: "person", personId: ownerId, ownTap: true },
+            {},
+          );
+          const [item] = yield* sql<{
+            fileId: string;
+          }>`SELECT f.file_id AS "fileId" FROM kin_files f
+            JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+            WHERE r.org_id = ${orgId} AND r.key = ${key}`;
+          const actor = { _tag: "person" as const, personId, ownTap: true };
+          yield* (deleted ? DocItems.trash : DocItems.restore)(orgId, actor, [item!.fileId]);
+          return yield* OwnerDocs.get([owner], { orgId, key: KinRecordKey.make(key) });
+        });
+      const refusal = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.flip(effect).pipe(
+          Effect.map((error) => {
+            const refused = error as unknown as KinChatError;
+            return [refused.reason, refused.message] as const;
+          }),
+        );
       const notAllowed = [
         "not_allowed",
         "Only the owner, a co-owner or the project's lead can delete this doc or bring it back. Nothing was changed.",
@@ -1579,21 +1558,23 @@ it.effect(
         OwnerDocs.list(as(personId), { orgId, archived }).pipe(
           Effect.map((page) => page.docs.map((doc) => doc.key)),
         );
-      // Arjun reads the app doc, Dev the site doc and the company's: none of them may delete it.
+      // Dev reads the company's doc and may not delete it. Arjun and Dev hold tasks in projects
+      // they aren't on: those docs aren't theirs to open in Files at all, so nothing is deleted.
       const kept = yield* newDoc(plan, {
         title: "Invented notes Arjun keeps",
         projectId: appDoc.projectId,
         owner: { _tag: "person", personId: ids.arjun },
       });
+      assert.isUndefined(
+        (yield* OwnerDocs.get(as(ids.dev), { orgId, key: companyDoc.key })).deletable,
+      );
+      assert.deepStrictEqual(yield* refusal(remove(ids.dev, companyDoc.key)), notAllowed);
       for (const [personId, key] of [
         [ids.arjun, appDoc.key],
         [ids.arjun, kept.row.key],
         [ids.dev, siteDoc.key],
-        [ids.dev, companyDoc.key],
-      ] as const) {
-        assert.isUndefined((yield* OwnerDocs.get(as(personId), { orgId, key })).deletable);
-        assert.deepStrictEqual(yield* refusal(remove(personId, key)), notAllowed);
-      }
+      ] as const)
+        assert.strictEqual((yield* refusal(remove(personId, key)))[0], "not_allowed");
       // The owner deletes it: gone from Docs and its search, kept in Deleted with who and when.
       const before = yield* OwnerDocs.get([owner], { orgId, key: appDoc.key });
       assert.isTrue(before.deletable);
@@ -1616,9 +1597,9 @@ it.effect(
         scope: KIN_OWNER_LEVEL,
       })).hits.map((hit) => hit.key);
       assert.notInclude(hits, appDoc.key);
-      // Its project's lead sees it there and may bring it back; Arjun, who reads it, may not.
+      // Its project's lead sees it there and may bring it back; Arjun may not.
       assert.include(yield* listed(ids.dev, true), appDoc.key);
-      assert.deepStrictEqual(yield* refusal(remove(ids.arjun, appDoc.key, false)), notAllowed);
+      assert.strictEqual((yield* refusal(remove(ids.arjun, appDoc.key, false)))[0], "not_allowed");
       // Deleting it again changes nothing.
       const [rev] = yield* sql<{
         rev: number;
@@ -1663,12 +1644,15 @@ it.effect(
         assert.isUndefined(
           (yield* OwnerDocs.get([owner], { orgId, key: KinRecordKey.make(key) })).deletable,
         );
-        assert.strictEqual((yield* refusal(remove(ownerId, key)))[0], "invalid_state");
+        assert.strictEqual(
+          (yield* refusal(Docs.deleteByHand(orgId, ownerId, owner, { key }, true)))[0],
+          "invalid_state",
+        );
       }
       // Another org's owner finds no such doc.
       assert.strictEqual(
         (yield* refusal(
-          OwnerDocs.remove([owner], { orgId: elsewhere, key: companyDoc.key, deleted: true }),
+          Docs.deleteByHand(elsewhere, ownerId, owner, { key: companyDoc.key }, true),
         ))[0],
         "not_found",
       );
@@ -1918,6 +1902,7 @@ it.effect("one search finds entries and docs, and the team view hides what label
     // Who is on a project is ids, not words: no search finds them or shows them in a snippet.
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
       VALUES ('invented-member-id', ${orgId}, 'invented-member', 'Invented Member', 0)`;
+    yield* scopesNamed(orgId);
     yield* records.create(orgId, writer, {
       list: "projects",
       originKey: "booking-project",
@@ -1941,6 +1926,7 @@ it.effect("one search finds entries and docs, and the team view hides what label
     const drafted = yield* newDoc("Invented cargo notes.", { title: "Invented cargo draft" });
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.draftFor', 'invented-drafter-id')
       WHERE org_id = ${orgId} AND record_id = ${drafted.row.recordId}`;
+    yield* scopesNamed(orgId);
     yield* indexRecord(orgId, drafted.row.recordId);
     const draftHits = (text: string) =>
       search(orgId, { text, limit: 5, viewer: "owner", scope: KIN_OWNER_LEVEL }).pipe(
@@ -2019,12 +2005,14 @@ const seedKeySearch = Effect.fn("KinDocsTest.seedKeySearch")(function* () {
   ] as const) {
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
       VALUES (${orgId}, ${list}, ${list}, ${prefix}, 0) ON CONFLICT DO NOTHING`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
         owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at,
         sensitive, marked_by_person_id)
       VALUES (${orgId}, ${key}, ${list}, ${key}, ${title}, ${state}, 'person', ${ownerId},
         'person', ${ownerId}, ${key}, 0, 0, ${key === "W-3" || list === bank.id ? 1 : 0},
         ${key === "W-3" ? ownerId : null})`;
+    yield* scopesNamed(orgId);
     yield* indexRecord(orgId, key);
   }
   yield* sql`UPDATE kin_registers SET archived_at = 1 WHERE org_id = ${orgId}
@@ -2175,6 +2163,8 @@ it.effect("an exact identifier takes the last slot over a memory word hit", () =
 it.effect("an unreadable identifier is indistinguishable from a missing one", () =>
   Effect.gen(function* () {
     yield* seedKeySearch();
+    // Kept from her by its label: a doc's identifier then finds nothing, as a missing one.
+    yield* (yield* SqlClient.SqlClient)`UPDATE kin_records SET sensitive = 1 WHERE key = 'D-18'`;
     const zoya = { _tag: "person" as const, orgId, personId: mateId };
     const find = (text: string, who = zoya) =>
       OwnerDocs.search([who], { orgId, everything: true, text });
@@ -2247,8 +2237,10 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
       sees_money, sees_clients, sees_docs)
     VALUES (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${at}, 'member', 1, 1, 1),
       (${meeraId}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner', 0, 0, 0)`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET access = 'member', sees_clients = 1, sees_docs = 0,
       sees_money = 0 WHERE person_id = ${mateId}`;
+  yield* scopesNamed(orgId);
   const team = JSON.stringify({ team: true, sensitive: false, teamSince: 0 });
   for (const [list, prefix, definition, archived] of [
     ["yard_moves", "YM", team, null],
@@ -2268,6 +2260,7 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
         created_at, archived_at)
       VALUES (${orgId}, ${list}, ${list}, ${prefix}, ${definition}, 0, ${archived})
       ON CONFLICT DO NOTHING`;
+  yield* scopesNamed(orgId);
   const row = (
     list: string,
     key: string,
@@ -2309,7 +2302,7 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
     fields: { members: ["person:mate"] },
     notes: "Price 9000 credits, net 30 terms",
   });
-  yield* row("docs", "D-19", "Rhea's own memo");
+  yield* row("docs", "D-19", "Rhea's own memo", { sensitive: 1 });
   yield* row("docs", "D-21", "Shared yard rules", { shared: 1 });
   for (const key of ["D-18", "D-19", "D-21"])
     yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
@@ -2337,16 +2330,21 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
   ] as const)
     yield* sql`UPDATE kin_registers SET definition_json = ${listOf(more)}
       WHERE org_id = ${orgId} AND register_id = ${list}`;
+  yield* scopesNamed(orgId);
   // A page of Zoya's own tasks whose titles have every word of "EXP 25".
   for (let n = 1; n <= 25; n++)
     yield* row("work", `W-${100 + n}`, `EXP 25 load ${n}`, { owner: mateId });
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
     VALUES (${elsewhere}, 'expenses', 'expenses', 'EXP', 0)`;
+  yield* scopesNamed(orgId);
   for (const key of ["EXP-25", "EXP-77"])
     yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
         owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at)
       VALUES (${elsewhere}, ${`other-${key}`}, 'expenses', ${key}, 'Other Co ledger line',
         'person', ${ownerId}, 'person', ${ownerId}, ${`other-${key}`}, 0, 0)`;
+  yield* scopesNamed(orgId);
+  // Written straight to the tables, as a host before Files kept them: the start's move files them.
+  yield* (yield* KinFiles.KinFiles).syncDocs(orgId);
 });
 
 /** Whether this person opens the record by going to it: Docs for a doc, else Work. */
@@ -2405,6 +2403,7 @@ it.effect("an identifier finds a record only for the people who open it by going
         "Arjun": [
           "C-6",
           "CT-7",
+          "D-18",
           "D-21",
           "DL-20",
           "EXP-27",
@@ -2491,6 +2490,8 @@ it.effect("an identifier finds a record only for the people who open it by going
         "Zoya": [
           "C-6",
           "CT-7",
+          "D-18",
+          "D-21",
           "DL-20",
           "EXP2-5",
           "LN-1",
@@ -2555,6 +2556,7 @@ it.effect(
             expect.soft(yield* keys(who, key), `${section} off: ${name} ${key}`).not.toContain(key);
       }
       yield* sql`DELETE FROM kin_company_shell WHERE org_id = ${orgId}`;
+      yield* scopesNamed(orgId);
       yield* KinShell.invalidate(orgId);
       expect.soft(yield* keys(owner, "LN-1")).toEqual(["LN-1"]);
       // Zoya's own task that Rhea labelled: Zoya opens it, and a teammate's search never shows it.
@@ -2563,6 +2565,7 @@ it.effect(
         marked_by_person_id)
       VALUES (${orgId}, 'W-200', 'work', 'W-200', 'Payroll prep', 'person', ${mateId}, 'person',
         ${ownerId}, 'W-200', 0, 0, 1, ${ownerId})`;
+      yield* scopesNamed(orgId);
       expect
         .soft((yield* Work.get([zoya], { orgId, key: KinRecordKey.make("W-200") })).key)
         .toBe("W-200");
@@ -2570,6 +2573,7 @@ it.effect(
       expect.soft(yield* keys(owner, "W-200")).toEqual(["W-200"]);
       // With Clients off for Zoya alone, nothing behind it, and the reply as if it did not exist.
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       for (const key of ["C-6", "CT-7", "DL-20"]) {
         const reply = yield* OwnerDocs.search([zoya], { orgId, everything: true, text: key });
         yield* sql`UPDATE kin_records SET key = 'ZQ-99999' WHERE org_id = ${orgId} AND key = ${key}`;
@@ -2660,10 +2664,12 @@ it.effect(
       // Only named like the bank: Kin's own list is the marked one, so this is an ordinary list.
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
       VALUES (${orgId}, 'statement_book', 'Bank transactions', 'BKS', 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
         owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, sensitive)
       VALUES (${orgId}, 'BKS-1', 'statement_book', 'BKS-1', 'Card settlement', 'person',
         ${ownerId}, 'person', ${ownerId}, 'BKS-1', 0, 0, 1)`;
+      yield* scopesNamed(orgId);
       const agentKeys = (text: string) =>
         LeadDocs.searchTool(scopeOf(lead), { text }).pipe(
           Effect.map(({ hits }) => hits.map((hit) => hit.key)),
@@ -2676,6 +2682,7 @@ it.effect(
       WHERE org_id = ${orgId} AND register_id = 'bank_transactions'`;
       yield* sql`UPDATE kin_records SET sensitive = 0, marked_by_person_id = NULL
       WHERE org_id = ${orgId} AND key = 'BNK-16'`;
+      yield* scopesNamed(orgId);
       expect.soft(yield* agentKeys("BNK-16"), "renamed bank list").not.toContain("BNK-16");
       expect.soft((yield* agentKeys("SUB-4"))[0]).toBe("SUB-4");
       expect.soft((yield* agentKeys("W-3"))[0]).toBe("W-3");
@@ -2700,7 +2707,8 @@ it.effect(
         ],
         (key) => agentKeys(key).pipe(Effect.map((found) => [key, found.includes(key)] as const)),
       );
-      expect.soft(zoyaSees.filter(([, found]) => found)).toEqual([]);
+      // Docs are everyone's but what is labelled: the shared yard rules, not Rhea's memo.
+      expect.soft(zoyaSees.filter(([, found]) => found)).toEqual([["D-21", true]]);
       expect.soft((yield* agentKeys("YM-1"))[0]).toBe("YM-1");
       expect.soft((yield* agentKeys("P-9"))[0]).toBe("P-9");
       // An identifier that matches no word still widens to any word, as a missing one does.
@@ -2863,9 +2871,11 @@ it.effect("the Docs shelf lists a saved mail attachment, not a made file", () =>
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     const partnerId = KinPersonId.make("partner");
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
       VALUES (${partnerId}, ${orgId}, 'partner', 'Partner', 'co_owner', ${at})`;
+    yield* scopesNamed(orgId);
     const save = (origin: string, name: string, mail: boolean) =>
       Docs.fileVersion(
         orgId,
@@ -2971,32 +2981,27 @@ it.effect(
         (yield* listed({ home: "unfiled" })).map(([title]) => title).toSorted(),
         ["Invented loose notes", "Invented report"],
       );
-      // The owner files it under a client: it leaves Unfiled, keeps no company mark, takes a kind.
-      const filed = yield* OwnerDocs.file([owner], {
+      // Filed under a client (moved into its folder in Files) and given a kind by its agent: it
+      // leaves Unfiled and keeps no company mark.
+      yield* Docs.fileByHand(
         orgId,
-        key: loose.row.key,
-        rev: loose.row.rev,
-        kind: "notes",
-        party: client.row.key,
-      });
+        ownerId,
+        owner,
+        { key: loose.row.key },
+        {
+          _tag: "client",
+          partyId: client.row.recordId,
+        },
+      );
+      yield* Docs.move(orgId, agentWriter(lead), { key: loose.row.key }, { kind: "notes" });
+      const filed = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
       assert.deepStrictEqual(
         [filed.kind, filed.party?.key, filed.company],
         ["notes", client.row.key, undefined],
       );
-      // A stale revision is refused; the company home clears the client.
-      const stale = yield* OwnerDocs.file([owner], {
-        orgId,
-        key: loose.row.key,
-        rev: loose.row.rev,
-        company: true,
-      }).pipe(Effect.flip);
-      assert.strictEqual(reasonOf(stale), "conflict");
-      const moved = yield* OwnerDocs.file([owner], {
-        orgId,
-        key: loose.row.key,
-        rev: filed.rev,
-        company: true,
-      });
+      // The company home clears the client.
+      yield* Docs.fileByHand(orgId, ownerId, owner, { key: loose.row.key }, { _tag: "company" });
+      const moved = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
       assert.deepStrictEqual([moved.party, moved.company], [undefined, true]);
       // An agent's move to a client takes the company mark off the playbook.
       yield* Docs.move(
@@ -3010,13 +3015,15 @@ it.effect(
         ["Invented loose notes"],
       );
       // Only the owner files docs.
-      const mate = { _tag: "person" as const, orgId, personId: mateId };
-      const refused = yield* OwnerDocs.file([mate], {
+      const refused = yield* Docs.fileByHand(
         orgId,
-        key: loose.row.key,
-        rev: moved.rev,
-        kind: "spec",
-      }).pipe(Effect.flip);
+        mateId,
+        owner,
+        { key: loose.row.key },
+        {
+          _tag: "unfiled",
+        },
+      ).pipe(Effect.flip);
       assert.notStrictEqual(reasonOf(refused), undefined);
     }).pipe(Effect.provide(layer)),
 );
@@ -3388,6 +3395,7 @@ it.effect(
       const boss = KinPersonId.make("boss");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES (${boss}, ${elsewhere}, 'boss', 'Boss', ${at})`;
+      yield* scopesNamed(orgId);
       assert.strictEqual(yield* seedPlaybooks(elsewhere, boss), PLAYBOOK_SEEDS.length);
       const index = (yield* playbookIndex(elsewhere)).shown;
       assert.strictEqual(index.length, PLAYBOOK_SEEDS.length);
@@ -3408,6 +3416,7 @@ it.effect(
         yield* sql`UPDATE copy_version SET record_id = ${`copy-${n}`},
           origin_key = CASE WHEN origin_key IS NULL THEN NULL ELSE ${`invented-copy-${n}`} || ':' || version END`;
         yield* sql`INSERT INTO kin_records SELECT * FROM copy_record`;
+        yield* scopesNamed(orgId);
         yield* sql`INSERT INTO kin_doc_versions SELECT * FROM copy_version`;
         yield* sql`DROP TABLE copy_record`;
         yield* sql`DROP TABLE copy_version`;
@@ -3488,13 +3497,16 @@ it.effect(
       const coOwnerId = KinPersonId.make("co-owner");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
         VALUES (${coOwnerId}, ${orgId}, 'co', 'Co', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       const chatId = KinChatId.make("lead-chat");
       const { row } = yield* newDoc(plan, {
         source: { chatId, messageId: KinMessageId.make("ask") },
       });
       // Shared with the team, as the play-test's brief was.
       yield* sql`UPDATE kin_records SET team_shared = 1 WHERE record_id = ${row.recordId}`;
+      yield* scopesNamed(orgId);
       const origin = (personId: KinPersonId) =>
         OwnerDocs.get([{ _tag: "person", orgId, personId }], { orgId, key: row.key }).pipe(
           Effect.map(({ links }) => links.filter((link) => link.kind === "message")),
@@ -3522,6 +3534,7 @@ it.effect(
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       assert.strictEqual(yield* seedPlaybooks(orgId, ownerId), PLAYBOOK_SEEDS.length);
       const mate = { _tag: "person" as const, orgId, personId: mateId };
       const listed = (yield* OwnerDocs.list([mate], { orgId })).docs;
@@ -3692,6 +3705,7 @@ it.effect("a teammate's shared turn can't start What we sell, and nothing is wri
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     yield* turn("mate", "shared");
     const refused = yield* Effect.flip(
       LeadDocs.create(scopeOf(lead), {
@@ -3764,6 +3778,7 @@ it.effect(
       assert.lengthOf(yield* docs, 0);
       // A draft with no price files in their own chat, and with Docs on they read it there.
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       const posted = yield* LeadDocs.create(scopeOf(lead), {
         sourceEventId: "ask-event",
         title: "Invented launch teaser",
@@ -3826,15 +3841,15 @@ it.effect(
         }),
       );
       assert.strictEqual(reasonOf(notTheirs), "not_allowed");
-      // Nor does an older doc merely attributed to their ask show to them: only one filed as theirs.
+      // An older doc merely attributed to their ask reads as any unlabelled doc, never as theirs.
       const attributed = yield* newDoc(plan, {
         title: "Invented owner notes",
         originKey: "test:owner-notes",
       });
       yield* sql`UPDATE kin_records SET asked_by_person_id = ${mateId}
         WHERE org_id = ${orgId} AND record_id = ${attributed.row.recordId}`;
-      const unseen = yield* Effect.flip(OwnerDocs.get([mate], { orgId, key: attributed.row.key }));
-      assert.strictEqual(reasonOf(unseen), "not_found");
+      const notTheirsToSet = yield* OwnerDocs.get([mate], { orgId, key: attributed.row.key });
+      assert.notProperty(notTheirsToSet, "readers");
       // Filed under a project of theirs whose client they can't see: no client, and none shown.
       for (const [list, name, prefix] of [
         ["clients", "Clients", "C"],
@@ -3842,16 +3857,19 @@ it.effect(
       ] as const)
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
             created_at) VALUES (${orgId}, ${list}, ${name}, ${prefix}, 1, 0) ON CONFLICT DO NOTHING`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
           owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec-acme', 'clients', 'C-9', 'Invented Acme', 'person', ${ownerId},
           'person', 'acme', 0, 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
           owner_kind, owner_id, created_by_kind, origin_key, party_id, fields_json, created_at,
           updated_at)
         VALUES (${orgId}, 'rec-fitout', 'projects', 'P-9', 'Invented fit-out', 'open', 'person',
           ${ownerId}, 'person', 'fitout', 'rec-acme', ${JSON.stringify({ members: [`person:${mateId}`] })},
           0, 0)`;
+      yield* scopesNamed(orgId);
       const onProject = yield* LeadDocs.create(scopeOf(lead), {
         sourceEventId: "ask-event",
         title: "Invented fit-out checklist",
@@ -3863,18 +3881,16 @@ it.effect(
         WHERE org_id = ${orgId} AND key = ${onProject.key}`;
       assert.deepStrictEqual(filedOn, { party: null, project: "rec-fitout" });
       assert.notProperty(onProject, "client");
-      // The owner's own doc on that project names its client to them, never to her.
+      // The owner's doc on that project is filed in its client's folder, unlabelled: she reads it.
       const ownersOnProject = yield* newDoc(plan, {
         title: "Invented fit-out budget",
         projectId: "rec-fitout",
         originKey: "test:fitout-budget",
       });
       assert.strictEqual(ownersOnProject.row.partyId, "rec-acme");
-      const asShown = yield* OwnerDocs.get([mate], { orgId, key: ownersOnProject.row.key });
-      assert.notProperty(asShown, "party");
-      assert.notInclude(
-        JSON.stringify((yield* OwnerDocs.list([mate], { orgId })).docs),
-        "Invented Acme",
+      assert.strictEqual(
+        (yield* OwnerDocs.get([mate], { orgId, key: ownersOnProject.row.key })).key,
+        ownersOnProject.row.key,
       );
       const companyDraft = {
         sourceEventId: "ask-event",
@@ -3972,8 +3988,10 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${otherMate}, ${orgId}, 'other-mate', 'Other Mate', ${at}, 'member'),
         (${coOwner}, ${orgId}, 'co-owner', 'Co Owner', ${at}, 'co_owner')`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_docs = 1, sees_clients = 1, sees_money = 1
       WHERE person_id IN (${mateId}, ${otherMate})`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES ('s-mate', ${orgId}, ${mateId}, 0)`;
     /** A running turn of `agent` in `chat`, woken by `from`'s own message there. */
@@ -4243,6 +4261,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = ${`${mateId}:${lead}`}
       WHERE chat_id = 'mate-chat'`;
     yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id IN (${mateId}, ${otherMate})`;
+    yield* scopesNamed(orgId);
     const listing = yield* wake("list-wake", lead, "mate-chat", mateId, "shared");
     const priced = (title: string, kind: "quote" | "proposal") =>
       LeadDocs.create(scopeOf(lead), {
@@ -4258,6 +4277,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     const privated = yield* priced("Listed then private", "quote");
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.draftFor', ${otherMate})
       WHERE org_id = ${orgId} AND key = ${theirs.key}`;
+    yield* scopesNamed(orgId);
     yield* OwnerDocs.label([owner], { orgId, key: privated.key, sensitive: true });
     const records = yield* KinRecords.KinRecords;
     const home = (list: "clients" | "projects") =>
@@ -4362,7 +4382,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     assert.strictEqual(freshOwners.readers, "owners");
     assert.isFalse(yield* reads(arjun, fresh.key));
 
-    yield* OwnerDocs.file([rhea], { orgId, key: fresh.key, rev: freshOwners.rev, company: true });
+    yield* Docs.fileByHand(orgId, rhea.personId, owner, { key: fresh.key }, { _tag: "company" });
     const companyPage = yield* readAsZoya(fresh.key);
     assert.isTrue(companyPage.company);
     assert.isTrue(yield* reads(arjun, fresh.key));
@@ -4376,7 +4396,8 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
           json(${JSON.stringify(members)}))
         WHERE org_id = ${orgId} AND record_id = ${project.row.recordId}`;
-    yield* projectMembers([`person:${arjun.personId}`]);
+    // Zoya is on the project too: in Files, a doc filed under a project opens only to its people.
+    yield* projectMembers([`person:${arjun.personId}`, `person:${zoya.personId}`]);
     const { row: planRow } = yield* newDoc(plan, {
       title: "Invented project draft",
       projectId: project.row.recordId,
@@ -4385,6 +4406,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.draftFor', ${zoya.personId}),
         sensitive = 1, marked_by_person_id = ${zoya.personId}
       WHERE org_id = ${orgId} AND key = ${key}`;
+    yield* scopesNamed(orgId);
     assert.isTrue(yield* reads(zoya, key), "Zoya reads the project draft Zoya marked");
     assert.isTrue(yield* reads(rhea, key));
     assert.isTrue(yield* reads(meera, key));
@@ -4416,14 +4438,14 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       readersCan: ["draft", "owners", "team"],
     });
     assert.notProperty(yield* listed(rhea), "draftOf");
-    const arjunRead = yield* OwnerDocs.get([arjun], { orgId, key });
-    assert.notProperty(arjunRead, "readers");
-    assert.notProperty(arjunRead, "readersCan");
+    // Owners means the owners and Zoya, in a project too: Arjun, on it, no longer reads it.
+    assert.isFalse(yield* reads(arjun, key));
     assert.deepInclude(yield* Effect.flip(set(arjun, "team")), {
-      reason: "not_allowed",
-      message: "Only the person writing this doc, or an owner, can change who reads it.",
+      reason: "not_found",
+      message: `No doc ${key}.`,
     });
-    yield* projectMembers([]);
+    const arjunRead = yield* OwnerDocs.get([zoya], { orgId, key });
+    yield* projectMembers([`person:${zoya.personId}`]);
     assert.isFalse(yield* reads(arjun, key));
     const team = yield* set(zoya, "team", arjunRead.rev);
     assert.strictEqual(team.readers, "team");
@@ -4446,15 +4468,18 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     assert.strictEqual((yield* LeadDocs.read(scopeOf(lead), { key })).key, key);
     yield* sql`UPDATE kin_records SET sensitive = 1
       WHERE org_id = ${orgId} AND record_id = ${project.row.recordId}`;
+    yield* scopesNamed(orgId);
     assert.isFalse(yield* reads(zoya, key));
     yield* sql`UPDATE kin_records SET sensitive = 0
       WHERE org_id = ${orgId} AND record_id = ${project.row.recordId}`;
+    yield* scopesNamed(orgId);
 
     assert.strictEqual((yield* set(rhea, "team")).readers, "team");
     assert.strictEqual(reasonOf(yield* Effect.flip(set(zoya, "draft", team.rev))), "conflict");
-    assert.isTrue(yield* reads(arjun, key));
+    assert.isTrue(yield* reads(arjun, key), "a project's doc, not on the project");
     assert.strictEqual((yield* set(meera, "owners")).readers, "owners");
-    assert.isFalse(yield* reads(arjun, key));
+    // Owners on a draft filed in a project is the owners and Zoya, nobody else (the review's HARM 4).
+    assert.isFalse(yield* reads(arjun, key), "owners, in a project too");
     const keptToOwners = yield* OwnerDocs.label([rhea], { orgId, key, sensitive: true });
     assert.notProperty(keptToOwners, "readers");
     assert.notProperty(keptToOwners, "readersCan");
@@ -4481,6 +4506,7 @@ it.effect("a teammate's doc head start files one doc they open, linked to the ta
     const sql = yield* SqlClient.SqlClient;
     yield* TestClock.setTime(Date.parse("2026-11-12T10:00:00.000Z"));
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES ('s-mate', ${orgId}, ${mateId}, 0)`;
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
@@ -4491,10 +4517,12 @@ it.effect("a teammate's doc head start files one doc they open, linked to the ta
       VALUES ('mate-chat-lead', ${orgId}, 'mate-chat', 'agent', ${lead}, 'member', ${at})`;
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
         created_at) VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
         owner_kind, owner_id, created_by_kind, origin_key, due_at, created_at, updated_at)
       VALUES (${orgId}, 'rec-w1', 'work', 'W-1', 'Invented onboarding checklist', 'open',
         'person', ${mateId}, 'person', 'w1', ${Date.parse("2026-11-11T12:00:00.000Z")}, 0, 0)`;
+    yield* scopesNamed(orgId);
     const wake = Effect.fn("test.wake")(function* (id: string, dedupeKey: string | null) {
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
@@ -4552,6 +4580,7 @@ it.effect("a teammate's doc head start files one doc they open, linked to the ta
         owner_kind, owner_id, created_by_kind, origin_key, due_at, created_at, updated_at)
       VALUES (${orgId}, 'rec-w2', 'work', 'W-2', 'Invented onboarding quote', 'open',
         'person', ${mateId}, 'person', 'w2', ${Date.parse("2026-11-11T12:00:00.000Z")}, 0, 0)`;
+    yield* scopesNamed(orgId);
     const next = yield* wake("head-priced", "draft:mate:task:rec-w2:2026-11-12");
     const priced = yield* LeadDocs.create(scopeOf(lead), {
       sourceEventId: next,
@@ -4620,6 +4649,7 @@ it.effect("a teammate with Docs reads What we sell, and their turn's agent can't
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     const doc = yield* OwnerDocs.startWhatWeSell([owner], { orgId });
     const mate = { _tag: "person" as const, orgId, personId: mateId };
     assert.deepStrictEqual(
@@ -4652,7 +4682,9 @@ it.effect(
       const mate = { _tag: "person" as const, orgId, personId: mateId };
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
         VALUES (${coOwnerId}, ${orgId}, 'coowner', 'Co-owner', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       yield* turn();
       const mail = {
         k: "mail" as const,

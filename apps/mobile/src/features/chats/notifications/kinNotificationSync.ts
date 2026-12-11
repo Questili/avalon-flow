@@ -41,6 +41,17 @@ export async function dismissKinNotifications(
   );
 }
 
+/**
+ * A company whose access ended: its delivered notifications leave the tray, and the badge, which
+ * counts the host on screen, goes when that host is this one.
+ */
+export async function forgetKinNotifications(environmentId: EnvironmentId): Promise<void> {
+  await dismissKinNotifications(environmentId, () => true);
+  const host = appAtomRegistry.get(kinHostAtom);
+  if (Platform.OS === "ios" && (host._tag !== "host" || host.environmentId === environmentId))
+    await Notifications.setBadgeCountAsync(0);
+}
+
 const ASK_WITHIN_MS = 1_500;
 
 /** The host's reconcile answer, or null when it fails or takes longer than `ASK_WITHIN_MS`. */

@@ -1,9 +1,7 @@
 import { cutText } from "../text.ts";
 import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
-import { filesSwitch } from "../files/switch.ts";
-import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
-import { wakeupOfRuns } from "./wakeupRuns.ts";
+import { wakeupOfActiveRun } from "./wakeupRuns.ts";
 import {
   KIN_MONEY_SECTION,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -52,6 +50,7 @@ import {
   TrimmedNonEmptyString,
   kinPageWithLines,
 } from "@t3tools/contracts";
+import { liveScopes } from "../access/liveScopes.ts";
 import { kinDocBlocks } from "@t3tools/shared/kinDocBlocks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
@@ -76,6 +75,9 @@ import {
 } from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
+import { syncAskOperations } from "../operations/Operations.ts";
+import { CARD_POINTERS, CLEARED_ASK_REASON, MESSAGE_POINTERS } from "./clearedRefs.ts";
+import { heldFiles, keepFileAccess } from "./keptFiles.ts";
 import {
   chatShared,
   readableBy,
@@ -927,7 +929,6 @@ export class KinChatRepository extends Context.Service<
           readonly viewerMemberId?: KinMemberId;
           readonly viewerPerson?: {
             readonly personId: KinPersonId;
-            readonly role: KinChatMember["role"];
             readonly memberId?: KinMemberId | undefined;
           };
           readonly receipts?: false;
@@ -998,14 +999,14 @@ export class KinChatRepository extends Context.Service<
     readonly endAgentThread: (
       input: Scope & { readonly threadId: ThreadId; readonly endedAt: IsoDateTime },
     ) => Effect.Effect<boolean, RepositoryError>;
-    /**
-     * Deletes everything said in a chat and every row keyed by one of its messages; the chat, its
-     * members, read positions and `last_seq` stay. Turns answering those messages are marked
-     * aborted and what was queued about them never runs. Returns what the caller finishes after
-     * the commit.
-     */
     /** How many of the chat's files a doc of its org uses: a clear leaves these. */
     readonly docKeptFiles: (input: ChatScope) => Effect.Effect<number, RepositoryError>;
+    /**
+     * Deletes everything said in a chat; the chat, members, read positions and `last_seq` stay.
+     * Turns answering it abort, sends and proposals waiting on its cards are cancelled, and rows
+     * elsewhere stop naming its messages and cards. Returns its files for the caller to delete
+     * after the commit, each unless a row that stays names it (`keptFiles.ts`).
+     */
     readonly clearChat: (
       input: ChatScope & { readonly clearedAt: IsoDateTime; readonly clearedAtMs: number },
     ) => Effect.Effect<
@@ -1024,6 +1025,8 @@ export class KinChatRepository extends Context.Service<
         /** A suggestion of Kin's waiting here ended unanswered (`kin_recommendations`). */
         readonly endedSuggestion: boolean;
         readonly removedPins: boolean;
+        /** Sends waiting on a Confirm here went stale. */
+        readonly staleSends: boolean;
       },
       RepositoryError
     >;
@@ -1053,11 +1056,9 @@ const sameRefs = (
 const refRefused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
 const make = Effect.gen(function* () {
-  // Files dark: a mention stored while it was on reads as none, for everyone, and stays stored.
-  const columns = (yield* filesSwitch)
-    ? messageColumns
-    : messageColumns.replace('file_refs_json AS "storedFileRefs"', 'NULL AS "storedFileRefs"');
+  const columns = messageColumns;
   const sql = yield* SqlClient.SqlClient;
+  const scopes = liveScopes(sql);
   const idsIn = (ids: ReadonlyArray<string>) =>
     sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
   const historyStatus = (owner: Statement.Fragment, memberId: string | Statement.Fragment | null) =>
@@ -1417,13 +1418,10 @@ const make = Effect.gen(function* () {
     ) {
       if (input.caller.subagent === true || input.caller.threadId !== input.threadId)
         return Option.none<KinWakeupId>();
-      const rows = yield* wakeupOfRuns(
+      const rows = yield* wakeupOfActiveRun(
         sql,
-        sql`SELECT run_id, thread_id, ordinal, payload_json
-          FROM orchestration_v2_projection_runs INDEXED BY orchestration_v2_projection_runs_thread_status_idx
-          WHERE thread_id = ${input.threadId} AND status IN ${sql.in(ACTIVE_RUN_STATUSES)}`,
-        sql`w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
-          AND w.thread_id = ${input.threadId} AND w.status = 'running'`,
+        input.threadId,
+        sql`w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}`,
       );
       const row = rows[0];
       return row === undefined
@@ -1940,6 +1938,7 @@ const make = Effect.gen(function* () {
           yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at, access)
  VALUES (${personId}, ${orgId}, ${input.ownerHandle}, ${input.ownerDisplayName}, NULL, ${input.createdAt}, 'owner')
  ON CONFLICT (person_id) DO NOTHING RETURNING person_id`;
+          yield* scopes.syncMemberships(orgId);
           if (input.companyProfileJson !== undefined)
             yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
    updated_by_kind, updated_by_id)
@@ -2375,7 +2374,13 @@ const make = Effect.gen(function* () {
     ),
     insertPerson: Effect.fn("KinChatRepository.insertPerson")(
       function* (input) {
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at) VALUES (${input.personId}, ${input.orgId}, ${input.handle}, ${input.displayName}, ${input.githubLogin}, ${input.createdAt})`;
+        // Their scopes with them: nobody is on the team for a moment with no scope to read by.
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at) VALUES (${input.personId}, ${input.orgId}, ${input.handle}, ${input.displayName}, ${input.githubLogin}, ${input.createdAt})`;
+            yield* scopes.syncMemberships(input.orgId);
+          }),
+        );
       },
       Effect.mapError(toRepositoryError("KinChatRepository.insertPerson")),
     ),
@@ -2470,7 +2475,14 @@ const make = Effect.gen(function* () {
               yield* recordJoin(sql, input);
               return yield* requireRecord(memberOne(input));
             }
+            // One person's chat with an agent is theirs alone, and no longer once a second joins.
+            const scopeBefore =
+              input.principal._tag === "person"
+                ? yield* scopes.chatFactScope(input.orgId, input.chatId)
+                : undefined;
             yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, role, joined_at, left_at, muted_until, principal_kind, person_id, agent_id) VALUES (${input.orgId}, ${input.chatId}, ${input.memberId}, ${input.role}, ${input.joinedAt}, ${input.leftAt}, ${input.mutedUntil}, ${input.principal._tag}, ${input.principal._tag === "person" ? input.principal.personId : null}, ${input.principal._tag === "agent" ? input.principal.agentId : null}) ON CONFLICT DO NOTHING RETURNING member_id`;
+            if (input.principal._tag === "person")
+              yield* scopes.followChatFacts(input.orgId, input.chatId, scopeBefore);
             yield* recordJoin(sql, input);
             return yield* requireRecord(memberOne(input));
           }),
@@ -2608,6 +2620,8 @@ const make = Effect.gen(function* () {
  }`,
               })(input),
             );
+            // Named as it is made: one nobody is in yet is the owners' until its people say more.
+            yield* scopes.followChatFacts(input.orgId, found.chatId);
             const [hydrated] = yield* hydrateTasks(input.orgId, [found]);
             return hydrated!;
           }),
@@ -3358,14 +3372,20 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         const about = sql`tag IN ('chat.message', 'widget.action', 'chat.reaction')
           AND json_extract(json, '$.messageId') IN (${said})`;
-        const attachments = yield* sql<{ id: string; kept: number }>`
-          SELECT DISTINCT attachment_id AS id, ${docUses(input.orgId)} AS kept
+        const attachments = yield* sql<{ id: string; doc: number }>`
+          SELECT DISTINCT attachment_id AS id, ${docUses(input.orgId)} AS doc
           FROM kin_message_attachments
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
           ORDER BY attachment_id`;
         const unplaced = yield* sql<{ id: string }>`SELECT attachment_id AS id FROM kin_turn_figures
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
             AND message_id IS NULL AND attachment_id IS NOT NULL`;
+        // A file a business row holds stays, with its name and who could open it.
+        const held = yield* heldFiles(input.orgId, [
+          ...attachments.map((row) => row.id),
+          ...unplaced.map((row) => row.id),
+        ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        const keeps = (id: string, doc = 0) => doc === 1 || held.has(id);
         const taskCards = yield* SqlSchema.findAll({
           Request: Schema.Unknown,
           Result: WidgetRow,
@@ -3410,6 +3430,12 @@ const make = Effect.gen(function* () {
         yield* sql`DELETE FROM kin_ping_deliveries WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_handoffs WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_reactions WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
+        yield* keepFileAccess({
+          orgId: input.orgId,
+          chatId: input.chatId,
+          ids: attachments.flatMap((row) => (keeps(row.id, row.doc) ? [row.id] : [])),
+          keptAtMs: input.clearedAtMs,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         yield* sql`DELETE FROM kin_message_attachments WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         // A removed card runs nothing: its sealed plans go, and the questions it asks close.
         const cards = sql`SELECT widget_id FROM kin_widgets
@@ -3422,6 +3448,44 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND state = 'open' AND ended_at IS NULL
             AND widget_id IN (${cards})
           RETURNING rec_id`;
+        // A send waiting on its Confirm here can no longer be confirmed: it goes stale, as an
+        // ask replaced by a newer card does, and its held operation is refused with it.
+        const stale = yield* sql<{ askId: string }>`UPDATE kin_connection_asks
+          SET state = 'stale', reason = ${CLEARED_ASK_REASON}, decided_at = ${input.clearedAtMs}
+          WHERE org_id = ${input.orgId} AND state = 'open'
+            AND (chat_id = ${input.chatId} OR widget_id IN (${cards}))
+          RETURNING ask_id AS "askId"`;
+        yield* syncAskOperations(
+          sql,
+          input.orgId,
+          stale.map((row) => row.askId),
+          "refused",
+          CLEARED_ASK_REASON,
+          input.clearedAtMs,
+        );
+        // A proposal still waiting on a card here was never decided: it goes with its card.
+        // Decided ones stay as the record of what was decided, without the card.
+        yield* sql`DELETE FROM kin_receipt_proposals
+          WHERE org_id = ${input.orgId} AND state = 'open' AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_profile_changes WHERE org_id = ${input.orgId}
+          AND applied_at IS NULL AND declined_at IS NULL AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_list_proposals
+          WHERE org_id = ${input.orgId} AND defined_at IS NULL AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_pr_review_posts
+          WHERE org_id = ${input.orgId} AND state = 'open' AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_lead_deliveries
+          WHERE org_id = ${input.orgId} AND widget_id IN (${cards})`;
+        for (const { table, column } of CARD_POINTERS)
+          yield* sql`UPDATE ${sql(table)} SET ${sql(column)} = NULL
+            WHERE org_id = ${input.orgId} AND ${sql(column)} IN (${cards})`;
+        for (const { table, column } of MESSAGE_POINTERS)
+          yield* sql`UPDATE ${sql(table)} SET ${sql(column)} = NULL
+            WHERE org_id = ${input.orgId} AND ${sql(column)} IN (${said})`;
+        yield* sql`DELETE FROM kin_message_names WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
+        yield* sql`DELETE FROM kin_message_outside_media
+          WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
+        yield* sql`DELETE FROM kin_amount_notices WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
+        yield* sql`DELETE FROM kin_reaction_wakes WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_card_plans WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_widgets WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_turn_figures WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
@@ -3438,16 +3502,17 @@ const make = Effect.gen(function* () {
           lastSeq: counters!.lastSeq,
           lastChangeSeq: counters!.lastChangeSeq,
           attachmentIds: [
-            ...attachments.flatMap((row) => (row.kept === 1 ? [] : [row.id])),
-            ...unplaced.map((row) => row.id),
+            ...attachments.flatMap((row) => (keeps(row.id, row.doc) ? [] : [row.id])),
+            ...unplaced.flatMap((row) => (keeps(row.id) ? [] : [row.id])),
           ],
-          keptFiles: attachments.filter((row) => row.kept === 1).length,
+          keptFiles: attachments.filter((row) => row.doc === 1).length,
           waiting,
           taskCards,
           abortedWakeupIds: aborted.map((row) => KinWakeupId.make(row.wakeupId)),
           agentIds: [...new Set(dropped.map((row) => KinAgentId.make(row.agentId)))],
           endedSuggestion: ended.length > 0,
           removedPins: pins.length > 0,
+          staleSends: stale.length > 0,
         };
       },
       (effect) => sql.withTransaction(effect),

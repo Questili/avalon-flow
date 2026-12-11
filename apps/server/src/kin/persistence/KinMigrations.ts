@@ -201,6 +201,11 @@ import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
 import MessageOutsideMedia from "./migrations/K281_MessageOutsideMedia.ts";
 import ConnectionTeammates from "./migrations/K282_ConnectionTeammates.ts";
 import GroupMadeByTeammate from "./migrations/K289_GroupMadeByTeammate.ts";
+import FileChains from "./migrations/K291_FileChains.ts";
+import KeptOutSince from "./migrations/K292_KeptOutSince.ts";
+import AccessScopes from "./migrations/K293_AccessScopes.ts";
+import UnifiedStorage from "./migrations/K294_UnifiedStorage.ts";
+import MoneyLedger from "./migrations/K295_MoneyLedger.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -250,6 +255,7 @@ import DreamMessageSeqs from "./migrations/K285_DreamMessageSeqs.ts";
 import ContactEmailIndexes from "./migrations/K286_ContactEmailIndexes.ts";
 import VisualSeal from "./migrations/K287_VisualSeal.ts";
 import AskMailKeys from "./migrations/K288_AskMailKeys.ts";
+import KeptFiles from "./migrations/K290_KeptFiles.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -501,6 +507,12 @@ const migrations = {
   "287_VisualSeal": VisualSeal,
   "288_AskMailKeys": AskMailKeys,
   "289_GroupMadeByTeammate": GroupMadeByTeammate,
+  "290_KeptFiles": KeptFiles,
+  "291_FileChains": FileChains,
+  "292_KeptOutSince": KeptOutSince,
+  "293_AccessScopes": AccessScopes,
+  "294_UnifiedStorage": UnifiedStorage,
+  "295_MoneyLedger": MoneyLedger,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

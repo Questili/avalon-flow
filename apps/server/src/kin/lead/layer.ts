@@ -38,13 +38,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryConfig from "../memory/MemoryConfig.ts";
+import { collectBlobGarbage } from "../storage/BlobRefs.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import { whyHealthState } from "../why/healthState.ts";
-import { devMemoryRepository } from "../memory/devMemory.ts";
-import { ServerConfig } from "../../config.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
-import * as MemoryLander from "../memory/MemoryLander.ts";
-import * as MemoryPullRequests from "../memory/MemoryPullRequests.ts";
 import * as Cause from "effect/Cause";
 import * as Stream from "effect/Stream";
 import type { KinOrgId } from "@t3tools/contracts";
@@ -157,33 +155,7 @@ const dreamRuntime = DreamRunner.layer.pipe(
   Layer.provide(Cache.layer),
 );
 
-// TRIG-15: at startup and every 5 minutes, close memory PRs no write waits on.
-const memoryPullRequestSweep = Effect.fn("KinMemoryPullRequests.sweepDue")(function* (
-  lander: MemoryLander.MemoryLander["Service"],
-) {
-  const { repositories } = yield* MemoryConfig.MemoryConfig;
-  let due = 0;
-  return Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
-    if (now < due) return;
-    due = now + 5 * 60_000;
-    yield* Effect.forEach(
-      repositories,
-      ({ orgId }) =>
-        lander.sweep(orgId).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin memory PR sweep failed", {
-              orgId,
-              cause: Cause.pretty(cause),
-            }),
-          ),
-        ),
-      { discard: true },
-    );
-  });
-});
-
-/** A failed sweep is retried by the next sync, which also finishes one a crash cut short. */
+/** A failed sweep is retried by the next pass, which also finishes one a crash cut short. */
 const stripQuotes = (writer: Writer.MemoryWriter["Service"], orgId: KinOrgId) =>
   writer.stripQuotes(orgId).pipe(
     Effect.catchCause((cause) =>
@@ -195,45 +167,47 @@ const stripQuotes = (writer: Writer.MemoryWriter["Service"], orgId: KinOrgId) =>
   );
 
 /**
- * The writer's fsck and remote sync, off the reply path: at start, then every five minutes. Each
- * sync then ends who may know whatever the default branch now holds retired, GitHub merges too.
+ * At start, then every five minutes: reconciles retired memory's sharing and scrubs quotes of
+ * deleted messages from `ScopedMemoryStore`.
  */
-const memorySync = Effect.fn("KinMemory.syncDue")(function* (
-  memory: Memory.Memory["Service"],
+const memoryMaintenance = Effect.fn("KinMemory.maintenanceDue")(function* (
   writer: Option.Option<Writer.MemoryWriter["Service"]>,
 ) {
-  const { repositories } = yield* MemoryConfig.MemoryConfig;
+  const sql = yield* SqlClient.SqlClient;
+  const blobs = yield* Effect.serviceOption(BlobStore.BlobStore);
   let due = 0;
   return Effect.gen(function* () {
+    if (Option.isNone(writer)) return;
     const now = yield* Clock.currentTimeMillis;
     if (now < due) return;
     due = now + 5 * 60_000;
+    const orgs = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId" FROM kin_orgs
+      ORDER BY org_id`.pipe(Effect.orElseSucceed(() => []));
     yield* Effect.forEach(
-      repositories,
+      orgs,
       ({ orgId }) =>
-        memory.syncCheckout(orgId).pipe(
+        writer.value.reconcileSharing(orgId).pipe(
           Effect.catchCause((cause) =>
-            Effect.logWarning("Kin memory sync failed", {
+            Effect.logWarning("Kin could not reconcile retired memory's sharing", {
               orgId,
               cause: Cause.pretty(cause),
             }),
           ),
-          Effect.andThen(
-            Option.isNone(writer)
-              ? Effect.void
-              : writer.value.reconcileSharing(orgId).pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("Kin could not reconcile retired memory's sharing", {
-                      orgId,
-                      cause: Cause.pretty(cause),
-                    }),
-                  ),
-                  Effect.andThen(stripQuotes(writer.value, orgId)),
-                ),
-          ),
+          Effect.andThen(stripQuotes(writer.value, orgId)),
         ),
       { discard: true },
     );
+    if (Option.isSome(blobs)) {
+      yield* collectBlobGarbage({ minAgeMs: 0 }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(BlobStore.BlobStore, blobs.value),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin could not collect unreferenced memory blobs", {
+            cause: Cause.pretty(cause),
+          }),
+        ),
+      );
+    }
   });
 });
 
@@ -259,7 +233,6 @@ const runner = Layer.effectDiscard(
     // The owner's Undo on a memory change card runs on this runtime's writer.
     const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
     const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
-    const lander = yield* Effect.serviceOption(MemoryLander.MemoryLander);
     const hub = yield* KinChatHub;
     const team = yield* Effect.serviceOption(Team.KinTeam);
     // A cleared chat's messages are gone, so are the words memory quoted from them.
@@ -303,14 +276,9 @@ const runner = Layer.effectDiscard(
         ),
       );
       yield* Context.get(context, Scheduler.Scheduler).register(
-        "kin-memory-sync",
-        yield* memorySync(memory, writer),
+        "kin-memory-maintenance",
+        yield* memoryMaintenance(writer),
       );
-      if (Option.isSome(lander))
-        yield* Context.get(context, Scheduler.Scheduler).register(
-          "kin-memory-pull-requests",
-          yield* memoryPullRequestSweep(lander.value),
-        );
       if (Option.isSome(team))
         yield* Context.get(context, Scheduler.Scheduler).register(
           "kin-team-sweep",
@@ -321,8 +289,9 @@ const runner = Layer.effectDiscard(
         Effect.catchCause((cause) => Effect.logError("Kin dreams unavailable", { cause })),
       );
       const routines = Context.getOption(context, Routines.KinRoutines);
-      yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
+      // The watch starts from before the catch-up, so no run it stops can end unseen.
       yield* watchPausedRuns(stop);
+      yield* stop.attach({ ...(yield* KinStop.makeFanOut(routines)), abort: runner.abort });
       if (Option.isSome(routines) && Option.isSome(ownerTimeZone))
         yield* ownerTimeZone.value.attach(routines.value);
       if (Option.isSome(native) && Option.isSome(scheduled))
@@ -370,16 +339,6 @@ const withServices = <A, E, R>(entry: Layer.Layer<A, E, R>) =>
     Layer.provide(KinPersistence.layer),
   );
 
-// TRIG-15: memory writes to the default branch land through PRs, as Kin's GitHub App where it is
-// installed, else as the owner, unless KIN_MEMORY_DIRECT_PUSH=true; with neither, they're refused.
-const memoryPullRequests = Layer.unwrap(
-  Effect.gen(function* () {
-    const { directMainPush } = yield* MemoryConfig.MemoryConfig;
-    if (directMainPush === true) return Layer.empty;
-    return MemoryPullRequests.layer.pipe(Layer.provide(GitHubWatch.ghApiLayer));
-  }),
-);
-
 const registration = Layer.mergeAll(
   SocialMcp.registration,
   SalesMcp.registration,
@@ -396,7 +355,6 @@ const registration = Layer.mergeAll(
 const toolkit = LeadMemory.layer.pipe(
   Layer.provideMerge(KinSchedules.layer),
   Layer.provideMerge(Writer.layer),
-  Layer.provide(memoryPullRequests),
   Layer.provide(LeadMemory.authority),
   Layer.provide(Cache.layer),
   Layer.provide(Scan.layer),
@@ -559,42 +517,24 @@ const configured = <R, R2>(
   const selected = Effect.gen(function* () {
     if (yield* isSealed) return withMemory(MemoryConfig.layer([]));
     const repositories = yield* MemoryConfig.configuredRepositories;
-    const dev = repositories.length > 0 ? undefined : yield* devMemoryRepository();
     const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    if (Option.isSome(sql))
-      whyHealthState(sql.value).memory = new Set((dev ?? repositories).map((repo) => repo.orgId));
-    if (repositories.length > 0) return withMemory(MemoryConfig.layer(repositories));
-    return dev === undefined
-      ? withoutMemory
-      : withMemory(MemoryConfig.layer(dev, { directMainPush: true }));
+    if (Option.isSome(sql)) {
+      const orgs = yield* sql.value<{
+        orgId: KinOrgId;
+      }>`SELECT org_id AS "orgId" FROM kin_orgs`.pipe(Effect.orElseSucceed(() => []));
+      whyHealthState(sql.value).memory = new Set([
+        ...orgs.map((row) => row.orgId),
+        ...repositories.map((repo) => repo.orgId),
+      ]);
+    }
+    return withMemory(MemoryConfig.layer(repositories));
   }).pipe(Effect.map((layer): Runtime => layer));
-  return Layer.merge(
-    Layer.unwrap(selected).pipe(
-      Layer.catchCause((cause) =>
-        Layer.merge(containStartup(Layer.effectDiscard(Effect.failCause(cause))), withoutMemory),
-      ),
+  return Layer.unwrap(selected).pipe(
+    Layer.catchCause((cause) =>
+      Layer.merge(containStartup(Layer.effectDiscard(Effect.failCause(cause))), withoutMemory),
     ),
-    unconfigured,
   );
 };
-
-// An installed host with no memory repository runs no agent; each chat with one hears why.
-const unconfigured = containStartup(
-  Layer.unwrap(
-    Effect.gen(function* () {
-      if (yield* isSealed) return Layer.empty;
-      const repositories = yield* MemoryConfig.configuredRepositories;
-      if (repositories.length > 0 || (yield* ServerConfig).devUrl !== undefined) return Layer.empty;
-      yield* Effect.logError(
-        "Kin agents can't run: no memory repository is set (KIN_MEMORY_REPOSITORIES)",
-      );
-      return ChatWake.unconfiguredLayer.pipe(
-        Layer.provide(OfflineCatchUp.withoutMemoryLayer),
-        Layer.provide(KinChatRepository.layer),
-      );
-    }),
-  ),
-);
 
 /** Kin's agent runtime as the server builds it, inside the Kin MCP endpoint (`kin/mcp/layer.ts`). */
 export const layerRuntime = configured(containStartup(production), Layer.empty);

@@ -30,6 +30,17 @@ export const kinLintOverrides = [
     },
   },
   {
+    // Files' items and bytes are read through the one rule for files (`fileOpen`), in Files itself.
+    files: ["apps/server/src/kin/**"],
+    excludeFiles: [
+      "**/*.{test,testkit}.ts",
+      "apps/server/src/kin/files/**",
+      "apps/server/src/kin/work/teamView.ts",
+      "apps/server/src/kin/persistence/migrations/**",
+    ],
+    rules: { "t3code/kin-file-reads": "error" },
+  },
+  {
     // A failure's words come from client-runtime's kin/kinAnswers.ts; docs/kin/RULES.md.
     files: [
       "packages/client-runtime/src/kin/**",
@@ -115,5 +126,11 @@ export const kinLintOverrides = [
     ],
     excludeFiles: ["**/*.{test,testkit}.ts"],
     rules: { "t3code/kin-viewer-scoped-reads": ["error", { transport: true }] },
+  },
+  {
+    // Mobile chat alerts and confirmations go through components/ui/Dialog so Android renders themed Material 3 dialogs.
+    files: ["apps/mobile/src/features/chats/**/*.{ts,tsx}"],
+    excludeFiles: ["**/*.{test,spec,testkit}.{ts,tsx}"],
+    rules: { "t3code/kin-no-raw-alert": "error" },
   },
 ] satisfies NonNullable<OxlintConfig["overrides"]>;

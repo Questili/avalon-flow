@@ -122,7 +122,7 @@ features:
     phone: [tab:chats, KinChat]
     roles: { owner: both, co_owner: none, lead: none, member: none }
     note: >-
-      Each agent's character is a private company doc it owns (Docs, owner level). The owner changes
+      Each agent's character is a private company doc it owns (kept on its page, owner level). The owner changes
       it by telling the agent in its chat, or from the host with `kin lead character`; its history
       brings back an older one. Other people's turns carry only its voice. "Undo it" in the owner's
       chat shows the agent what it changed lately, so it can put it back.
@@ -146,7 +146,7 @@ features:
       - .agents/skills/verify-kin/scripts/card-gallery.sh
 
   - id: chat-pictures
-    name: Pictures an agent designs or generates, sent as image files and kept in Docs
+    name: Pictures an agent designs or generates, sent as image files and kept in Files
     tab: chats
     web: [chat]
     phone: [tab:chats, KinChat]
@@ -679,7 +679,7 @@ features:
       - .agents/skills/verify-kin/scripts/lead-undoes-only-me.sh
 
   - id: work-links
-    name: Tasks, Money, Clients or Docs opened from the coding app
+    name: Tasks, Money, Clients or Files opened from the coding app
     tab: tasks
     web: [work]
     phone: [tab:chats, KinWork]
@@ -914,7 +914,7 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       The web has Search on every place's header. On the phone, Money has it; Tasks, Clients and
-      Docs search from their own bar, and the Tasks bar also finds clients, projects and docs, which
+      Files search from their own bar, and the Tasks bar also finds clients, projects and docs, which
       is how a member searches everything there.
     proof:
       - packages/client-runtime/src/kin/kinDocs.test.ts
@@ -966,7 +966,7 @@ features:
       Amounts, contacts and history are owner-level. Someone who can't open it is told so. It
       opens short: who to call with Call and Email, what they owe to whoever sees Money, one Next
       list of both sides (five, then All N open tasks), a few projects (five on the web, three on
-      the phone), then one counted row each for Contacts, Deals, Invoices and quotes, Docs and
+      the phone), then one counted row each for Contacts, Deals, Invoices and quotes, Files and
       Last contact. On the phone adding sits under the bar's Add and Edit under More.
     proof:
       - apps/server/src/kin/work/crm.test.ts
@@ -1178,7 +1178,7 @@ features:
       One row per section with its switch; a section another holds off says why and cannot be
       switched there. Clients takes the company's own name and singular, and Use Avalon Flow's name puts it
       back. Every place, picker, fold, search box and palette row follows the same shell for
-      everyone; a record of an off section still opens, with one line. Money, Clients and Docs each
+      everyone; a record of an off section still opens, with one line. Money, Clients and Files each
       have a phone-dock switch; a place out of the dock is a row on the phone's Chats.
     proof:
       - packages/client-runtime/src/kin/kinShell.test.ts
@@ -1246,26 +1246,54 @@ features:
     roles: { owner: both, co_owner: both, lead: none, member: none }
     proof: [packages/client-runtime/src/kin/kinTeam.test.ts]
 
-  # ── Docs ───────────────────────────────────────────────────────────────────────────────────
+  # ── Files ──────────────────────────────────────────────────────────────────────────────────
   - id: docs
-    name: Docs, lists and playbooks
-    tab: docs
-    web: [docs]
-    phone: [tab:docs]
+    name: Files, with docs, uploads, made PDFs and playbooks in folders
+    tab: files
+    web: [files]
+    phone: [tab:files]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      A member reaches Docs with the Docs place on, or through a project they're on. On the phone
-      Mine is what they keep, or what sits on a client they look after or a project they're on.
-    tools: [docs_search, list_define]
+      Everyone who reads Work has Files; each sees the docs and folders they may open (Money only
+      with Money, From mail only for the owners). A doc or file opens in place; Back returns to
+      the folder.
+    tools: [docs_search, files_list, files_read, files_save]
     proof:
       - apps/server/src/kin/work/docs.test.ts
-      - packages/client-runtime/src/kin/kinDocs.test.ts
+      - apps/server/src/kin/files/docAccess.test.ts
+      - apps/web/src/kin/KinFilesInPlace.browser.test.tsx
+
+  - id: file-versions
+    name: A file's versions, who saved each, bring the one before back
+    tab: files
+    web: [files, "?folder", "?file"]
+    phone: [tab:files, KinFiles, KinFile]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    note: >-
+      An upload or an agent's file opens in place with Download (Share or save on the phone) and
+      Versions. Bring this back undoes the latest save for 30 days. A doc keeps History instead.
+    tools: [files_read, files_save]
+    proof:
+      - packages/client-runtime/src/kin/kinFiles.test.ts
+      - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
+
+  - id: lists
+    name: Lists, everything the agents keep track of
+    tab: chats
+    web: [lists]
+    phone: [KinLists]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    note: >-
+      On the web Lists is in the sidebar; on the phone a row on Chats. Without Money a person sees
+      only the lists the company shares with the team.
+    tools: [list_define]
+    proof: [apps/web/src/kin/KinListsPage.browser.test.tsx]
 
   - id: doc
     name: Read and write a doc
-    tab: docs
-    web: [docs, "?doc"]
-    phone: [tab:docs, KinDoc]
+    tab: files
+    web: [files, "?doc"]
+    phone: [tab:files, KinDoc]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       The owner level, and a project's lead for that project's docs, change a section by hand
@@ -1280,14 +1308,14 @@ features:
       - apps/server/src/kin/chat/privateDocs.test.ts
 
   - id: doc-delete
-    name: Delete a doc, Undo, Deleted and Restore
-    tab: docs
-    web: [docs, "?doc"]
-    phone: [tab:docs, KinDoc]
+    name: Delete a doc, Undo, Trash and Restore
+    tab: files
+    web: [files, "?view"]
+    phone: [tab:files, KinFiles]
     roles: { owner: both, co_owner: both, lead: both, member: none }
     note: >-
-      Whoever may change a doc by hand deletes it from its actions (kin.docs.delete) and gets an
-      Undo; Docs' Filter › Deleted lists who deleted each and when, with Restore. Not for an
+      Whoever may change a doc by hand moves it to Files' Trash and gets an Undo; Trash lists who
+      deleted each and when, with Restore. Not for an
       agent's character or What we sell. An open send card for the doc closes as "Deleted with
       its draft". Agents delete with doc_move archived, into the same place.
     tools: [doc_move]
@@ -1297,9 +1325,9 @@ features:
 
   - id: doc-history
     name: A doc's versions, restore one
-    tab: docs
-    web: [docs, "?doc", "?history"]
-    phone: [tab:docs, KinDoc, KinDocHistory]
+    tab: files
+    web: [files, "?doc", "?history"]
+    phone: [tab:files, KinDoc, KinDocHistory]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: The owner level can restore a version; a project lead can restore versions they see on their own project.
     tools: [doc_history, doc_restore]
@@ -1307,17 +1335,17 @@ features:
 
   - id: doc-changes
     name: What changed between two versions
-    tab: docs
-    web: [docs, "?doc", "?changes"]
-    phone: [tab:docs, KinDoc, KinDocChanges]
+    tab: files
+    web: [files, "?doc", "?changes"]
+    phone: [tab:files, KinDoc, KinDocChanges]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     proof: [packages/client-runtime/src/kin/kinDocChanges.test.ts]
 
   - id: doc-file
-    name: File a doc under a client, project or the company
-    tab: docs
-    web: [docs, dialog:File]
-    phone: [tab:docs, KinDocFile]
+    name: Move a doc to a client's, project's or the company's folder
+    tab: files
+    web: [files, dialog:Move to]
+    phone: [tab:files, KinFileMove]
     form: true
     roles: { owner: both, co_owner: both, lead: both, member: none }
     note: >-
@@ -1328,9 +1356,9 @@ features:
 
   - id: list-new
     name: Make a new list without asking an agent
-    tab: docs
-    web: [docs, dialog:New list]
-    phone: [tab:docs, KinListNew]
+    tab: chats
+    web: [lists, dialog:New list]
+    phone: [KinLists, KinListNew]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
@@ -1341,10 +1369,10 @@ features:
     proof:
       - apps/server/src/kin/work/listNew.test.ts
       - packages/client-runtime/src/kin/kinListNew.test.ts
-      - apps/web/src/kin/KinDocsList.browser.test.tsx
+      - apps/web/src/kin/KinListsPage.browser.test.tsx
 
   - id: draft-cards
-    name: Each draft its own card, kept in Docs, sent up to the owner
+    name: Each draft its own card, kept in Files, sent up to the owner
     tab: chats
     web: [chat, card:Draft]
     phone: [tab:chats, KinChat, card:Draft]
@@ -1361,9 +1389,9 @@ features:
   - id: list-settings
     name: List settings, set who can see a list
     synonyms: [Change who can see a list]
-    tab: docs
-    web: [docs, "?list", dialog:List settings, button:The team works on this list]
-    phone: [tab:docs, KinList, KinListSettings]
+    tab: chats
+    web: [lists, "?list", dialog:List settings, button:The team works on this list]
+    phone: [KinLists, KinList, KinListSettings]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
@@ -1926,7 +1954,7 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
-      It asks the name; what the new person will see (Money, Clients, Docs) starts at the usual
+      It asks the name; what the new person will see (Money, Clients) starts at the usual
       and sits behind More, whose line says it. The owner or a co-owner can change it there; it is
       kept with the invite and given when they join. A name that matches someone already on the
       team or an open invite is a warning, never a block.
@@ -2208,6 +2236,7 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
+  "rpc:kin.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
@@ -2228,7 +2257,7 @@ unlisted:
   "web:settings/sections": The app's settings address for Sections; opens Avalon Flow's Settings → Sections.
   "web:settings/kin-profile": Where app Settings search lands for quiet hours, working hours, away and GitHub username; opens Avalon Flow's Settings → Profile.
   "web:?v": Picks the version of the open doc; not a screen.
-  "web:?card": The draft card a doc was opened from, so its reader reads that version without the Docs place; not a screen.
+  "web:?card": The draft card a doc was opened from, so its reader reads that version without opening Files; not a screen.
   "web:?tab": Switches the Clients place between its Clients, Deals and Projects lists; not a screen.
   "web:?person": Starts Tasks narrowed to what one person holds, from their page's See all in Tasks; not a screen.
   "web:?section": Scrolls the open doc to a section; not a screen.
@@ -2256,16 +2285,9 @@ unlisted:
   "rpc:kin.people.setOwnerName": Called by the kin-verify seed (scripts/kin-verify/seed.ts); no client calls it.
   "rpc:kin.refreshes.announce": The host CLI uses the owner's session; a co-owner client may announce too.
   "rpc:kin.open.read": Served; clients follow kin.open.subscribe instead, and an agent's list_waiting reads the same list on the host.
-  "tool:files_list": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_read.
-  "tool:files_read": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_list.
-  "tool:files_save": Registered only when the host turns Files on (KIN_FILES_ENABLED).
-  "web:files": Behind the host switch KIN_FILES_ENABLED, and the place tool can't see host switches, so agents would send people to Files where it is off; list it as a feature once Files is on by default.
-  "phone:KinFiles": The phone's Files, behind the same host switch as "web:files", for the same reason.
-  "phone:KinFileName": Files' New folder and Rename sheet on the phone, behind the same host switch as "web:files".
-  "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, behind the same host switch as "web:files".
-  "rpc:kin.files.setAudience": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.label": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.activity": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.chips": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.reach": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.check": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
+  "web:docs": An old Docs address; it redirects to Files with the doc open, not a screen.
+  "phone:KinFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
+  "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
+  "rpc:kin.files.chips": Served on every host; the web and phone Files screens don't use it yet.
+  "rpc:kin.files.reach": Served on every host; the web and phone Files screens don't use it yet.
+  "rpc:kin.files.check": Served on every host; the web and phone Files screens don't use it yet.

@@ -340,6 +340,10 @@ const samples = {
   KinReaction: [reaction, { ...reaction, emoji: "❤️", removedAt: at }],
   KinChoiceOption: [...choiceOptions, { optionId: "later", label: "Later" }],
   KinSendTry: [{ tryId: "ask-1", at }],
+  KinSendAnswer: [
+    { status: "elsewhere", personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+    { status: "archived", personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+  ],
   KinSendCard: [
     sendCard,
     { ...sendCard, outcome: { state: "failed", reason: "Google refused.", at } },

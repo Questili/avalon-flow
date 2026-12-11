@@ -73,10 +73,9 @@ const handlers = McpToolAccess.toLayer(
     const memory = yield* Effect.serviceOption(Memory.Memory);
     const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
     const files = yield* Effect.serviceOption(KinFiles);
-    const fileFinder =
-      Option.isSome(files) && files.value.on
-        ? { findWebAddress: files.value.findWebAddress }
-        : undefined;
+    const fileFinder = Option.isSome(files)
+      ? { findWebAddress: files.value.findWebAddress }
+      : undefined;
     const memoryReader =
       Option.isSome(memoryChanges) && memoryChanges.value.currentItems !== undefined
         ? { currentItems: memoryChanges.value.currentItems }

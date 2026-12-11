@@ -40,8 +40,8 @@ function requireAttachmentWriteAccess<W extends { readonly environmentId: Enviro
 
 const commands = createAttachmentEnvironmentAtoms(connectionAtomRuntime);
 export const attachmentEnvironment = {
-  // A Kin teammate's chat-only session may upload; the host grants it upload URLs only.
+  // A Kin teammate's chat-only session may upload and drop its own pending uploads, as its host allows.
   createUploadUrl: requireAttachmentWriteAccess(commands.createUploadUrl, true),
-  remove: requireAttachmentWriteAccess(commands.remove),
+  remove: requireAttachmentWriteAccess(commands.remove, true),
   checkHttpOrigin: commands.checkHttpOrigin,
 };

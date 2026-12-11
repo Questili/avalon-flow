@@ -35,7 +35,7 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinChatRepository, latestOwnTextAtSql } from "../chat/KinChatRepository.ts";
 import { chatSharedSql, historyFloor } from "../chat/sharing.ts";
 import { MINUTE_MS } from "../durations.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerInChatSql } from "../people/KinAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
 import { PREPARE_EVENT_SQL, PREPARES_PER_TURN } from "../pulse/prepareSenses.ts";
 import * as Reach from "./Reach.ts";
@@ -159,9 +159,7 @@ const chatReader = (
 const teammateChatSql = (sql: SqlClient.SqlClient, input: AgentKey, chat: Statement.Fragment) =>
   sql`(EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)})
     AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)}
-      AND (m.person_id = (SELECT a.owner_person_id FROM kin_agents a
-          WHERE a.org_id = ${input.orgId} AND a.agent_id = ${input.agentId})
-        OR ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})))`;
+      AND ${ownerInChatSql(sql, input.orgId, chat, sql`m.person_id`)}))`;
 /**
  * A running turn of the agent that a turn answering `next.chat` with events `next.events` can't
  * run beside. Two turns overlap only when both are people's own messages in different direct
@@ -623,6 +621,37 @@ const make = Effect.gen(function* () {
     sql`UPDATE kin_events AS e SET state = 'expired'
       WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId}
         AND e.state = 'queued' AND e.held_by IS NOT NULL AND NOT (${canRetry})`;
+  /**
+   * A person's own words take the owner's place (P0) only while their sender is owner level now,
+   * still in the chat as the member who sent them, with the agent there too; otherwise a
+   * teammate's (P2). Set as they arrive and again before every claim, so a level changed while
+   * they wait counts. A read that fails gives every such message the teammate's place.
+   */
+  const placeBySender = (orgId: KinOrgId, agentId: KinAgentId, eventId?: KinEventId) => {
+    const which = sql`e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.state = 'queued'
+      AND ${sql.literal(personAsked("e"))} AND e.priority IN ('P0', 'P2')
+      AND (e.dedupe_key IS NULL OR e.dedupe_key NOT LIKE 'team:%')
+      ${eventId === undefined ? sql`` : sql`AND e.event_id = ${eventId}`}`;
+    const chat = sql`json_extract(e.json, '$.chatId')`;
+    const sender = sql`json_extract(e.json, '$.provenance.personId')`;
+    const place = sql`CASE WHEN ${ownerInChatSql(sql, sql`e.org_id`, chat, sender)}
+        AND EXISTS (SELECT 1 FROM kin_chat_members s WHERE s.org_id = e.org_id
+          AND s.chat_id = ${chat} AND s.member_id = json_extract(e.json, '$.provenance.memberId')
+          AND s.person_id = ${sender} AND s.left_at IS NULL)
+        AND EXISTS (SELECT 1 FROM kin_agents a WHERE a.org_id = e.org_id
+          AND a.agent_id = e.agent_id AND a.retired_at IS NULL)
+        AND EXISTS (SELECT 1 FROM kin_chat_members g WHERE g.org_id = e.org_id
+          AND g.chat_id = ${chat} AND g.principal_kind = 'agent' AND g.agent_id = e.agent_id
+          AND g.left_at IS NULL)
+      THEN 'P0' ELSE 'P2' END`;
+    // Only rows whose place changes are written.
+    return sql`UPDATE kin_events AS e SET priority = ${place}
+      WHERE ${which} AND e.priority <> ${place}`.pipe(
+      Effect.catch(
+        () => sql`UPDATE kin_events AS e SET priority = 'P2' WHERE ${which} AND e.priority <> 'P2'`,
+      ),
+    );
+  };
   const organizations = new Map<KinOrgId, { changed: Deferred.Deferred<void> }>();
 
   const organization = (orgId: KinOrgId) => {
@@ -723,34 +752,12 @@ const make = Effect.gen(function* () {
               // The owner's request, passed on by another lead: it waits its turn as a due
               // reminder does, and never jumps the budget as the owner's own message would.
               if (event._tag === "chat.message" && event.origin !== undefined) priority = "P1";
-              // A Team-room turn that must argue or end it goes ahead of a pitch-in, a chair
-              // check or an objection, which are speak-or-pass checks.
-              else if (
-                event._tag === "chat.message" &&
-                /^team:.*:(named|decider|closing)$/.test(event.dedupeKey ?? "")
-              )
-                priority = "P1";
-              else if (event.provenance._tag === "human") {
-                const owners = yield* sql`
-            SELECT 1 FROM kin_chat_members
-            WHERE org_id = ${event.orgId} AND chat_id = ${event.chatId}
-              AND member_id = ${event.provenance.memberId} AND person_id = ${event.provenance.personId}
-              AND principal_kind = 'person' AND left_at IS NULL
-              AND EXISTS (SELECT 1 FROM kin_agents
-                WHERE org_id = ${event.orgId} AND agent_id = ${event.agentId} AND retired_at IS NULL
-                  AND ((kin_chat_members.role = 'owner'
-                      AND owner_person_id = ${event.provenance.personId})
-                    -- A co-owner's own direct chat is owner-level.
-                    OR (kin_chat_members.role = 'member'
-                      AND ${sql.literal(ownerLevelSql("kin_chat_members.org_id", "kin_chat_members.person_id"))}
-                      AND EXISTS (SELECT 1 FROM kin_chats c WHERE c.org_id = ${event.orgId}
-                        AND c.chat_id = ${event.chatId} AND c.kind = 'direct'))))
-              AND EXISTS (SELECT 1 FROM kin_chat_members
-                WHERE org_id = ${event.orgId} AND chat_id = ${event.chatId}
-                  AND principal_kind = 'agent' AND agent_id = ${event.agentId} AND left_at IS NULL)
-          `;
-                if (owners.length > 0) priority = "P0";
-              }
+              // A Team-room turn is the discussion's own, whoever spoke last: one that must argue
+              // or end it goes ahead of a pitch-in, a chair check or an objection, which are
+              // speak-or-pass checks.
+              else if (event._tag === "chat.message" && /^team:/.test(event.dedupeKey ?? ""))
+                priority = /:(named|decider|closing)$/.test(event.dedupeKey ?? "") ? "P1" : "P2";
+              // Anyone else's own words wait as a teammate's; `placeBySender` gives the owner's place.
               break;
           }
           const json = yield* encodeEvent(event);
@@ -774,6 +781,7 @@ const make = Effect.gen(function* () {
     `;
           if (inserted.length > 0) {
             if (options?.refusal !== undefined) return { event, duplicate: false };
+            yield* placeBySender(event.orgId, event.agentId, event.eventId);
             // A new message brings forward a failed start still backing off in this chat.
             if (
               (event._tag === "chat.message" || event._tag === "widget.action") &&
@@ -1085,6 +1093,7 @@ const make = Effect.gen(function* () {
               const changed = entry.changed;
               yield* sql.withTransaction(
                 expireStaleHolds(input.orgId, input.agentId).pipe(
+                  Effect.andThen(placeBySender(input.orgId, input.agentId)),
                   Effect.andThen(expireStaleRoutes(input.orgId, input.agentId)),
                   Effect.andThen(
                     fillAskedChats(input.orgId, input.agentId).pipe(
@@ -1109,6 +1118,7 @@ const make = Effect.gen(function* () {
                 .withTransaction(
                   Effect.gen(function* () {
                     yield* expireStaleHolds(input.orgId, input.agentId);
+                    yield* placeBySender(input.orgId, input.agentId);
                     const now = yield* Clock.currentTimeMillis;
                     const limited = yield* agentWorkLimits;
                     if ((yield* readiness(input, now)).readyAt > now)
@@ -1246,10 +1256,10 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           yield* expireStaleHolds(input.orgId, input.agentId);
           const now = yield* Clock.currentTimeMillis;
-          // The lane is the claimed events' (one per wake-up); human messages in it join. Authors
-          // come from stored rows, as `KinLevels.askers` reads them: the owner's always join, and
-          // anyone else's only once someone besides the owner asked this turn, so it already runs
-          // at their level. Passed-on requests and messages no longer stored never join.
+          // Human messages in the claimed lane join, authors read from stored rows. Owner level now,
+          // in the chat, joins any turn; a teammate joins only a turn with their own words and no
+          // owner-level person's, so it already runs at their level. Passed-on requests and
+          // messages no longer stored never join.
           const rows = yield* sql<{
             json: string;
             priority: "P0" | "P1" | "P2" | "P3";
@@ -1270,20 +1280,21 @@ const make = Effect.gen(function* () {
             JOIN kin_events e ON e.org_id = w.org_id AND e.agent_id = w.agent_id AND e.wakeup_id = w.wakeup_id
             JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
             ORDER BY e.priority, e.received_at, e.event_id LIMIT 1
-          ), owner AS (
-            SELECT owner_person_id AS person_id FROM kin_agents
-            WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId}
-          ), others_asked AS (
-            SELECT 1 FROM kin_events e ${storedAuthor}
+          ), asked AS (
+            SELECT DISTINCT ${authorOf} AS person_id FROM kin_events e ${storedAuthor}
             WHERE e.org_id = ${input.orgId} AND e.wakeup_id = ${input.wakeupId}
               AND e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
-              AND ${authorOf} <> (SELECT person_id FROM owner)
+              AND ${authorOf} IS NOT NULL
+          ), owner_asked AS (
+            SELECT 1 FROM asked k
+            WHERE ${ownerInChatSql(sql, input.orgId, sql`(SELECT chat_id FROM lane)`, sql`k.person_id`)}
             LIMIT 1
           ), pending AS (
             SELECT e.event_id, e.received_at, e.priority, ${authorOf} AS person_id,
               (NOT (${retryAlone}) AND json_extract(e.json, '$.chatId') = (SELECT chat_id FROM lane)
-                AND (${authorOf} = (SELECT person_id FROM owner)
-                  OR EXISTS (SELECT 1 FROM others_asked))) AS can_steer
+                AND (${ownerInChatSql(sql, input.orgId, sql`(SELECT chat_id FROM lane)`, authorOf)}
+                  OR (${authorOf} IN (SELECT person_id FROM asked)
+                    AND NOT EXISTS (SELECT 1 FROM owner_asked)))) AS can_steer
             FROM kin_events e JOIN wakeup w ON w.org_id = e.org_id AND w.agent_id = e.agent_id
             ${storedAuthor}
             WHERE e.org_id = ${input.orgId} AND e.state = 'queued'

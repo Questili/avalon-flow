@@ -224,6 +224,22 @@ export const isServerOwnershipHeld = (statePath: string): boolean => {
   }
 };
 
+/**
+ * Whether a server owns this state: by the lock, or for a server from before the lock, by its
+ * runtime record naming a live process. Writes nothing, so a read-only check can run beside it.
+ */
+export const serverOwnsState = Effect.fn("serverOwnsState")(function* (statePath: string) {
+  if (isServerOwnershipHeld(statePath)) return true;
+  const previous = yield* readPersistedServerRuntimeState(statePath).pipe(
+    Effect.orElseSucceed(() => Option.none<PersistedServerRuntimeState>()),
+  );
+  return (
+    Option.isSome(previous) &&
+    previous.value.ownerId === undefined &&
+    (yield* legacyOwnerIsLive(previous.value))
+  );
+});
+
 /** Hold only the ownership lock until the scope closes, without claiming the runtime state. */
 export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(function* (
   statePath: string,

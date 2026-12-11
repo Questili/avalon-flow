@@ -383,7 +383,7 @@ const sectionLabel = {
   deals: "Deals",
   money: "Money",
   invoices: "Invoices",
-  docs: "Docs",
+  docs: "Files",
 };
 const sectionCopy = (section: (typeof KIN_BLOCK_SECTION_IDS)[number]) => {
   const label = sectionLabel[section];
@@ -420,6 +420,14 @@ export const KIN_BLOCK_DETAILS = {
       "Ended agent thread",
       "This was an Avalon Flow agent's thread and it has ended, so its tools no longer run. It can be read but not continued.",
     ),
+    host_space: title(
+      "Avalon Flow's own folders",
+      "That folder holds Avalon Flow's own data, so nothing was cloned there. Choose a new folder outside it.",
+    ),
+    pull_request_guide: title(
+      "Pull request guide",
+      "A pull request guide would be written without saying what it read, so company work doesn't start one and none was started. Read the pull request yourself, or ask the person in chat to open its guide.",
+    ),
   },
   role: {
     owner_level: title("Owner or co-owner needed", ownerLevel),
@@ -430,7 +438,7 @@ export const KIN_BLOCK_DETAILS = {
     approved_only: says(approvedOnly),
     already_written: title(
       "Already made at approval",
-      "Avalon Flow wrote this one itself when it was approved: it is in Docs.",
+      "Avalon Flow wrote this one itself when it was approved: it is in Files.",
     ),
     post_first: title("Approved post not saved yet", "Save the approved post first."),
     one_entry: title(

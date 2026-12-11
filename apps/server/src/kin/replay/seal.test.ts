@@ -120,11 +120,7 @@ const realKin = Kin.layer.pipe(
   Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
   Layer.provideMerge(settings()),
   Layer.provide(Layer.succeed(ReferenceRates.HostFetches, true)),
-  Layer.provide(
-    ConfigProvider.layer(
-      ConfigProvider.fromUnknown({ KIN_ENABLED: true, KIN_FILES_ENABLED: true }),
-    ),
-  ),
+  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
 );
 
 const evidence = Effect.gen(function* () {
@@ -293,7 +289,7 @@ it.effect("keeps overdue work, queued turns and expired history after eight days
           "kin-host-backup",
           "kin-lead-deliveries",
           "kin-mail-gaps",
-          "kin-memory-sync",
+          "kin-memory-maintenance",
           "kin-pulse",
           "kin-pulse-outside",
           "kin-recommend",

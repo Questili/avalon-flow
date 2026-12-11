@@ -23,7 +23,7 @@ import * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdap
 import { fixtureWork } from "../conformance.testkit.ts";
 import * as Codex from "./codex.ts";
 import { kinInstructions } from "../session.ts";
-import { ownerOnlyWakeup } from "../../Audience.testkit.ts";
+import { ownerOnlyWakeup, wakeupRun } from "../../Audience.testkit.ts";
 import { SESSION_REFUSAL } from "../../Audience.ts";
 import { KinAgentSessionPolicy } from "../../sessionPolicy.ts";
 import { KinServer, type Services as KinServices } from "../../../KinServer.ts";
@@ -513,7 +513,14 @@ it.effect(
       assert.deepStrictEqual(steers(), [refusedWith(SESSION_REFUSAL.none)]);
       // The owner's own turn: a command, a patch, a network call and a sub-agent's command run.
       yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
-        audience = 'owner_only' WHERE wakeup_id = 'wake-codex'`;
+        audience = 'owner_only', run_id = 'run-codex' WHERE wakeup_id = 'wake-codex'`;
+      yield* wakeupRun({
+        threadId: "kin:tech",
+        runId: "run-codex",
+        ordinal: 1,
+        wakeupId: "wake-codex",
+        status: "running",
+      });
       for (const [method, payload] of [
         ["item/commandExecution/requestApproval", command("echo hi")],
         ["item/fileChange/requestApproval", patch],

@@ -184,8 +184,13 @@ vi.mock("../../../state/atom-registry", () => ({
   },
 }));
 vi.mock("../../../components/ui/AppText", () => ({
-  AppText: ({ children, numberOfLines }: Props) => (
-    <span data-lines={numberOfLines as number | undefined}>{children}</span>
+  AppText: ({ children, numberOfLines, className }: Props) => (
+    <span
+      data-lines={numberOfLines as number | undefined}
+      data-class={className as string | undefined}
+    >
+      {children}
+    </span>
   ),
 }));
 vi.mock("../../../components/ui/Button", () => ({
@@ -523,7 +528,7 @@ it("a protected ask draws its facts line above one primary button", async () => 
   const record = screen.button("Record correction");
   const leave = screen.button("Leave it as recorded");
   expect(screen.buttons().filter((one) => one.dataset.tone === "primary")).toEqual([record]);
-  expect(leave.dataset.tone).toBe("outline");
+  expect(leave.dataset.tone).toBe("text");
   const line = screen.text(PAYMENT_LINE);
   expect(line).not.toBeNull();
   // Main first; its facts line right above it, so the button is the last thing read.
@@ -951,6 +956,44 @@ it("a held call's claim can't speak as the card, no value hides a reversal, and 
   expect(cue()?.dataset.class).toBeUndefined();
   act(() => harness.scroller!.onScroll!({ nativeEvent: { contentOffset: { y: 580 } } } as never));
   expect(cue()?.dataset.class).toBe("opacity-0");
+});
+
+it("a held call that ran says where its answer went, and warns when it went nowhere", () => {
+  using screen = setup();
+  const ran = (status: "elsewhere" | "archived") =>
+    oneAsk(undefined, {
+      question: "Run list_orders on Ledgerly?",
+      options: [
+        { optionId: "yes", label: "Confirm", kind: "yes" },
+        { optionId: "no", label: "Cancel", kind: "no" },
+      ],
+      send: {
+        service: "Ledgerly",
+        action: "call",
+        from: null,
+        to: [],
+        cc: [],
+        subject: "list_orders",
+        body: "{}",
+        attachments: [],
+        outcome: {
+          state: "sent",
+          reason: null,
+          at: "2026-11-19T09:01:00.000Z",
+          answer: { status, personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+        },
+      },
+    });
+  const line = (text: string) =>
+    [...screen.container.querySelectorAll<HTMLElement>("span")].find(
+      (one) => (one.textContent ?? "").replace(/[\u2068\u2069]/gu, "") === text,
+    );
+  screen.render(card(ran("archived"), "rhea", true));
+  const nowhere = line("Its answer wasn't given to Mira: their chat with Chief is archived.");
+  expect(nowhere?.dataset.class).toBe("text-warning-foreground");
+  screen.render(card(ran("elsewhere"), "rhea", true));
+  const elsewhere = line("Its answer is in Mira's own chat with Chief.");
+  expect(elsewhere?.dataset.class).toBe("text-foreground-muted");
 });
 
 it("Dismiss closes the card's own stack of buttons, after its last one", () => {
@@ -1446,4 +1489,43 @@ it("an owner reading a teammate's email-approval card sees the email details wit
   expect(screen.buttons().map((b) => b.textContent)).toContain("Confirm");
   expect(screen.buttons().map((b) => b.textContent)).toContain("Cancel");
   expect(screen.container.textContent).not.toContain("Only Zoya Iyer can confirm this.");
+});
+
+it("a send card's Confirm is its main button, and the buttons stay together above what each does", () => {
+  using screen = setup();
+  const mail = oneAsk(undefined, {
+    question: "Send this email from Outlook?",
+    options: [
+      {
+        optionId: "confirm",
+        label: "Confirm",
+        kind: "yes",
+        action: { line: "Sends what this card shows, as it shows it." },
+      },
+      {
+        optionId: "cancel",
+        label: "Cancel",
+        kind: "no",
+        action: { line: "Drops it, and nothing is sent." },
+      },
+    ],
+    send: {
+      service: "Outlook",
+      action: "email",
+      account: "hello@invented.example",
+      from: "hello@invented.example",
+      to: ["anita@invented.example"],
+      cc: [],
+      subject: "October retainer",
+      body: "A reminder that the October retainer is due.",
+      attachments: [],
+      outcome: null,
+    },
+  });
+  screen.render(card(mail, "rhea", true));
+  expect(screen.button("Confirm").dataset.tone).toBe("primary");
+  expect(screen.button("Cancel").dataset.tone).toBe("outline");
+  const lastButton = screen.buttons().at(-1)!;
+  const said = screen.text("Sends what this card shows, as it shows it.")!;
+  expect(before(lastButton, said)).toBe(true);
 });

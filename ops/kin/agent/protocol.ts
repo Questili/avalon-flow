@@ -39,6 +39,11 @@ export interface SelftestRequestOptions {
   readonly skipOnline?: boolean | undefined;
 }
 
+/** Sign-ins beyond the provider's own that a run asks for by name. */
+export interface RunCredentials {
+  readonly github?: boolean | undefined;
+}
+
 export interface RunRequest {
   readonly type: "request";
   readonly kind: "run" | "selftest";
@@ -49,6 +54,7 @@ export interface RunRequest {
   readonly env: Readonly<Record<string, string>>;
   readonly internet: InternetPolicy;
   readonly provider: AgentProviderId;
+  readonly credentials?: RunCredentials | undefined;
   readonly selftest?: SelftestRequestOptions | undefined;
 }
 
