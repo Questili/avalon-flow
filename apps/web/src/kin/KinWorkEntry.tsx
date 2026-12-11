@@ -748,10 +748,9 @@ export function KinListEntry(
     (field) => (invoice === null && creditNote === null) || field.key !== KIN_INVOICE_NUMBER_FIELD,
   );
   // On an expense, its own details fold away under Details; the vendor and receipt stay in view.
-  const foldedFields =
-    item.list === "expenses"
-      ? shownFields.filter((field) => field.type !== "file" && field.key !== "vendor")
-      : [];
+  const isFoldedField = (field: (typeof shownFields)[number]) =>
+    item.list === "expenses" && field.type !== "file" && field.key !== "vendor";
+  const foldedFields = shownFields.filter(isFoldedField);
   const fieldRow = (field: (typeof shownFields)[number]) => (
     <div key={field.key} className="contents">
       <dt className="flex items-center gap-1.5 self-start pt-0.5 text-muted-foreground">
@@ -989,7 +988,7 @@ export function KinListEntry(
             </dd>
           </>
         )}
-        {shownFields.filter((field) => invoice !== null || field.type === "file").map(fieldRow)}
+        {shownFields.filter((field) => !isFoldedField(field)).map(fieldRow)}
       </dl>
       {view.privacy.private && ownerLevel && !view.shared ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
