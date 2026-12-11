@@ -14,8 +14,8 @@ kin lead character --from-dir ~/characters           # every live agent with a m
 
 - `--from-dir` matches `<domain>.md` first (`chief-of-staff.md`, `finance.md`, `engineering.md`,
   `growth.md`, `social.md`), then the agent's name as a slug (`tech-lead.md`).
-- Each set is a new version of the doc, so the doc's history (Docs, **History**) brings the old
-  one back. Setting the same text again changes nothing.
+- Each set is a new version of the doc, so the doc's history (**History** on the agent's page)
+  brings the old one back. Setting the same text again changes nothing.
 - The running server picks the change up on the agent's next turn.
 
 A character file is Markdown. Avalon Flow reads three parts of it:

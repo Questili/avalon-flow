@@ -7,7 +7,6 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import {
-  clearKinCacheEnvironment,
   clearKinOutboxEnvironment,
   clearKinWaitingEnvironment,
 } from "../features/chats/state/kinOutboxRemoval";
@@ -28,7 +27,7 @@ export const layer = Layer.succeed(
     clear: Effect.fn("Persistence.EnvironmentOwnedDataCleanup.clear")(function (environmentId) {
       // Each clear settles on its own: a failure must not interrupt a clear that is still running.
       const settle = (
-        operation: "outbox" | "drafts" | "kin-outbox" | "kin-waiting" | "kin-cache",
+        operation: "outbox" | "drafts" | "kin-outbox" | "kin-waiting",
         clear: (environmentId: EnvironmentId) => Promise<void>,
       ) =>
         Effect.tryPromise({
@@ -49,7 +48,6 @@ export const layer = Layer.succeed(
           settle("drafts", clearComposerDraftsEnvironment),
           settle("kin-outbox", clearKinOutboxEnvironment),
           settle("kin-waiting", clearKinWaitingEnvironment),
-          settle("kin-cache", clearKinCacheEnvironment),
           Effect.sync(() => clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId)),
           Effect.sync(() => clearThreadComposerErrorsForEnvironment(environmentId)),
           Effect.ignore(mobileThreadTriageOutboxStore.clearEnvironment(environmentId)),

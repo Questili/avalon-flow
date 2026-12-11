@@ -1,7 +1,3 @@
-/** What an invented owner says in fixtures, and the words items saved from it quote. */
-export const FIXTURE_SAID = "Please keep this: invented fixture body, for the record.";
-export const FIXTURE_QUOTE = "invented fixture body";
-
 export const fixtureItem = (overrides: Record<string, unknown> = {}) => {
   const fields = {
     id: "def-001",

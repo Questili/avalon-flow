@@ -114,6 +114,27 @@ describe("createSessionEvictor", () => {
     }
   });
 
+  it("ranks removed above sign_out: a removal during a sign-out runs its own pass", async () => {
+    const evictor = createSessionEvictor({ timer: manualTimer().timer });
+    const seen: Array<string> = [];
+    let release: () => void = () => {};
+    evictor.register({
+      name: "outbox",
+      evict: (t) => {
+        seen.push(t.reason);
+        if (t.reason === "sign_out") return new Promise<void>((r) => (release = r));
+      },
+    });
+    const signOut = evictor.evict(target);
+    const removed = evictor.evict({ ...target, reason: "removed" });
+    expect(removed).not.toBe(signOut);
+    expect(evictor.evict(target)).toBe(removed);
+    expect(evictor.evict({ ...target, reason: "session_lapsed" })).toBe(removed);
+    release();
+    expect(await removed).toMatchObject({ reason: "removed", ok: true });
+    expect(seen).toEqual(["sign_out", "removed"]);
+  });
+
   it("runs two sessions' evictions apart", async () => {
     const evictor = createSessionEvictor({ timer: manualTimer().timer });
     const seen: Array<string> = [];
