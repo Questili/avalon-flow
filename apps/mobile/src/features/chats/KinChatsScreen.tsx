@@ -187,6 +187,9 @@ function KinChatsForHost({
         }),
   );
   const leads = leadsResult === null ? null : Option.getOrNull(AsyncResult.value(leadsResult));
+  // Which agent sits on top is the host's answer: rows drawn before it come reordered a moment later.
+  const leadsFirstAnswer =
+    state._tag === "ready" && state.connected && leadsResult?._tag === "Initial";
   const agents =
     state._tag === "ready" && leads !== null
       ? kinChatListAgents(state.inbox.value.chats, leads, kinDirectory(host).me)
@@ -202,7 +205,7 @@ function KinChatsForHost({
       )}
       <ScreenContent surface="screen">
         <KinChatsView
-          state={state}
+          state={leadsFirstAnswer ? { _tag: "loading" } : state}
           directory={kinDirectory(host)}
           onRetry={retry}
           bottomClearance={bottomClearance}
