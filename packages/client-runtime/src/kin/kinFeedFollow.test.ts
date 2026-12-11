@@ -159,4 +159,22 @@ describe("resolveKinFeedFollow", () => {
     const reading = run([{ type: "drag-begin" }, scrolled(41), left]);
     expect(kinFollowsEnd(run([...closing, { type: "keyboard-dragged" }], reading))).toBe(false);
   });
+
+  it("re-pins a drag-closed keyboard's list once the keyboard settles, however far the drag scrolled", () => {
+    // A long drag: the finger scrolls the list a real distance, then carries the keyboard down.
+    const drag: ReadonlyArray<KinFeedFollowEvent> = [
+      { type: "drag-begin" },
+      ...Array.from({ length: 30 }, () => scrolled(41)),
+      left,
+    ];
+    const closed = run([...drag, { type: "keyboard-dragged" }, left]);
+    expect(kinFollowsEnd(closed)).toBe(true);
+    // While the keyboard hides, the keyboard list carries the end; once it settles, re-pin.
+    expect(kinRepinsEnd(closed, false, true)).toBe(false);
+    expect(kinRepinsEnd(closed, false, false)).toBe(true);
+    // Lifting above the keyboard is a real scroll: no re-pin, and later messages count.
+    const read = run(drag);
+    expect(kinRepinsEnd(read, false, false)).toBe(false);
+    expect(kinFollowsEnd(run([{ type: "end-check", isAtEnd: false }], read))).toBe(false);
+  });
 });
