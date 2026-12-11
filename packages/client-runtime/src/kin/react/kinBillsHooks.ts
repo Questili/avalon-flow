@@ -34,7 +34,7 @@ import { kinWorkReadState } from "../kinWorkForms.ts";
 import type { KinSynced } from "../kinStreams.ts";
 import { useRereadOnChange, type KinHookApp } from "./kinHookApp.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
-import { kinSchedule, type KinWorkHooks } from "./kinWorkHooks.ts";
+import { kinPagedKeeper, kinSchedule, useKinViewer, type KinWorkHooks } from "./kinWorkHooks.ts";
 
 /** The app's own hooks bills' hooks read through. */
 export interface KinBillsUses {
@@ -60,6 +60,7 @@ export type KinBillTap = "keep" | "drop" | "addAnyway" | "dismiss" | "readAgain"
 /** Bills added in bulk on one app's client: the batches, one batch's bills, its taps, and adding. */
 export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsUses) {
   const { kinClient, registry, useAtomCommand, kinHostConnected, newId } = app;
+  const billBatchesLists = kinPagedKeeper<typeof ALL_BATCHES, KinBillBatchSummary>();
   const batchesAtom = ({ environmentId, orgId }: KinScreenTarget) =>
     kinClient.bills({ environmentId, input: { orgId } });
   const refreshBatches = (target: KinScreenTarget) => registry.refresh(batchesAtom(target));
@@ -91,7 +92,11 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
           schedule: kinSchedule,
         }),
       allowed ? seq : null,
-      undefined,
+      {
+        keeper: billBatchesLists,
+        key: JSON.stringify([environmentId, orgId]),
+        viewer: useKinViewer(app.runtime, environmentId),
+      },
       allowed,
     );
     return { allowed, ...paged };

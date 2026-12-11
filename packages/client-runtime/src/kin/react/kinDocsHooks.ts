@@ -26,7 +26,7 @@ import { kinWhatWeSellAnswer } from "../kinSetUp.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { createKinPagedList, mapPage } from "../kinWorkList.ts";
 import type { KinHookApp, KinUseOpenChat } from "./kinHookApp.ts";
-import { kinSchedule, type KinWorkHooks } from "./kinWorkHooks.ts";
+import { kinPagedKeeper, kinSchedule, useKinViewer, type KinWorkHooks } from "./kinWorkHooks.ts";
 
 /** The app's own hooks and Files client Docs' hooks read through. */
 export interface KinDocsUses {
@@ -50,6 +50,7 @@ const NO_WORDS = { text: "" };
 export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUses) {
   const { kinClient, kinReads, registry, useAtomCommand, kinHostConnected } = app;
   const { useKinOpenChat, useKinPagedList, files } = uses;
+  const docHistoryLists = kinPagedKeeper<typeof NO_WORDS, KinDocVersion>();
 
   /** Files' change key for this company, which moves whenever a doc this viewer sees changes. */
   const useFilesRev = ({ environmentId, orgId }: KinScreenTarget) =>
@@ -176,6 +177,11 @@ export function makeKinDocsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinDocsUse
             ),
         }),
       seq,
+      {
+        keeper: docHistoryLists,
+        key: JSON.stringify([environmentId, orgId, key]),
+        viewer: useKinViewer(app.runtime, environmentId),
+      },
     );
   }
 

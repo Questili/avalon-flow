@@ -103,7 +103,7 @@ const noInvitesAtom: Atom.Atom<AsyncResult.AsyncResult<KinPeopleListInvitesResul
   Atom.make(AsyncResult.initial());
 
 /** Who is signed in to this host, by person id; null until the host says. */
-function useKinViewer<R, ER>(
+export function useKinViewer<R, ER>(
   runtime: KinHookApp<R, ER>["runtime"],
   environmentId: EnvironmentId,
 ): string | null {
@@ -124,7 +124,7 @@ export type KinPagedKeeper<Filter extends { readonly text: string }, Row> = Retu
   typeof createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>
 >;
 
-const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
+export const kinPagedKeeper = <Filter extends { readonly text: string }, Row>(): KinPagedKeeper<
   Filter,
   Row
 > => createKinListKeeper<Paged<Filter, Row>, KinPagedListState<Filter, Row>>(Date.now);
@@ -150,6 +150,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
   const { useKinHostAt, catalogValueAtom } = uses;
   const clientLists = kinPagedKeeper<KinClientsFilter, KinPartyRow>();
   const projectLists = kinPagedKeeper<KinProjectsFilter, KinProjectRow>();
+  const workHistoryLists = kinPagedKeeper<typeof NO_WORDS, KinWorkHistoryItem>();
   const kinWorkLiveAtom = ({ environmentId, orgId }: KinScreenTarget) =>
     kinClient.workLive({ environmentId, input: { orgId } });
 
@@ -353,17 +354,31 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     /** False until the viewer may read this list: nothing is asked of the host before then. */
     active = true,
   ) {
-    const [kept] = useState(() =>
-      keep === undefined ? null : keep.keeper.take(keep.key, make, keep.viewer),
-    );
-    const [resumed] = useState(
-      () => kept !== null && keep !== undefined && keep.keeper.wasKept(kept),
-    );
+    const [slot, setSlot] = useState(() => {
+      const kept = keep === undefined ? null : keep.keeper.take(keep.key, make, keep.viewer);
+      return {
+        kept,
+        resumed: kept !== null && keep !== undefined && keep.keeper.wasKept(kept),
+      };
+    });
     const [state, setState] = useState(() =>
-      resumed && kept !== null ? kept.list.getState() : kinPagedListInitial<Filter, Row>(initial),
+      slot.resumed && slot.kept !== null
+        ? slot.kept.list.getState()
+        : kinPagedListInitial<Filter, Row>(initial),
     );
-    const [list] = useState(() => kept?.list ?? make(setState));
+    const [fallbackList] = useState(() => (slot.kept === null ? make(setState) : null));
+    const kept = slot.kept;
+    const resumed = slot.resumed;
+    const list = kept?.list ?? fallbackList!;
     const keeper = keep?.keeper ?? null;
+    const viewer = keep?.viewer ?? null;
+    if (keeper !== null && kept !== null && kept.viewer === null && viewer !== null) {
+      const adopted = keeper.adopt(kept, viewer);
+      if (adopted.entry !== kept) {
+        setState(adopted.entry.list.getState());
+        setSlot({ kept: adopted.entry, resumed: adopted.resumed });
+      }
+    }
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list's reads from the host when it shows (or catches a kept one up), and abandons what is in flight when it leaves
     useEffect(() => {
       if (!active) return;
@@ -482,6 +497,11 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
             ),
         }),
       seq,
+      {
+        keeper: workHistoryLists,
+        key: JSON.stringify([environmentId, orgId, key]),
+        viewer: useKinViewer(app.runtime, environmentId),
+      },
     );
   }
 

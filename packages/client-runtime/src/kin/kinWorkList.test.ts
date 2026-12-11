@@ -378,6 +378,46 @@ describe("createKinWorkList", () => {
     expect(h.state()).toMatchObject({ stale: true, failed: null });
     expect(h.state().records.map((held) => held.key)).toEqual(["W-1", "W-2", "W-3", "W-4"]);
   });
+
+  it("adopts a resolved viewer after a null-viewer mount without leaking across viewers", async () => {
+    let clock = 0;
+    const keeper = createKinListKeeper<KinWorkList, KinWorkListState>(() => clock);
+
+    // Cold mount while viewer is null: never stored in kept until viewer resolves.
+    const coldHarness = harness();
+    const cold = keeper.take("clients", () => coldHarness.list, null);
+    keeper.show(cold, () => {});
+    coldHarness.list.start();
+    await coldHarness.answer(page(1, 2, 2, 5));
+
+    // Once viewer resolves to rhea, stamping rhea keeps the entry for subsequent visits.
+    const stamped = keeper.adopt(cold, "rhea");
+    expect(stamped).toEqual({ entry: cold, resumed: false });
+    expect(cold.viewer).toBe("rhea");
+    keeper.hide(cold);
+
+    // Another viewer never receives rhea's list, and cannot re-stamp it.
+    expect(keeper.take("clients", () => harness().list, "arjun")).not.toBe(cold);
+    expect(keeper.adopt(cold, "arjun")).toEqual({ entry: cold, resumed: false });
+    expect(cold.viewer).toBe("rhea");
+
+    // A later null-viewer mount does not overwrite rhea's hidden kept entry.
+    const secondNull = keeper.take("clients", () => harness().list, null);
+    expect(secondNull).not.toBe(cold);
+    keeper.show(secondNull, () => {});
+
+    // When viewer resolves to rhea, adopt reuses rhea's hidden entry instead of the null one.
+    const reused = keeper.adopt(secondNull, "rhea");
+    expect(reused).toEqual({ entry: cold, resumed: true });
+    keeper.hide(secondNull);
+
+    // If a null-viewer entry is hidden without ever resolving, no viewer ever reuses it.
+    const orphan = keeper.take("orphan", () => harness().list, null);
+    keeper.show(orphan, () => {});
+    keeper.hide(orphan);
+    expect(keeper.take("orphan", () => harness().list, "rhea")).not.toBe(orphan);
+    expect(keeper.take("orphan", () => harness().list, null)).not.toBe(orphan);
+  });
 });
 
 describe("createKinPagedList recovering from a list that moved", () => {

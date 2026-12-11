@@ -525,8 +525,8 @@ export function createKinListKeeper<
 >(now: () => number) {
   type Kept = {
     readonly key: string;
-    /** Who it was read for; null when not yet known, and then never handed back. */
-    readonly viewer: string | null;
+    /** Who it was read for; null until known, and never handed back while null. */
+    viewer: string | null;
     readonly list: List;
     /** Where the list's changes go: the screen showing it now. */
     readonly sink: { current: (state: State) => void };
@@ -534,6 +534,14 @@ export function createKinListKeeper<
     at: number;
   };
   const kept = new Map<string, Kept>();
+  const keepEntry = (entry: Kept) => {
+    kept.delete(entry.key);
+    kept.set(entry.key, entry);
+    for (const old of kept.values()) {
+      if (kept.size <= KIN_LISTS_KEPT) break;
+      if (!old.shown) kept.delete(old.key);
+    }
+  };
   return {
     /** The list kept under `key` for this viewer when no screen shows it, else a new one. */
     take: (
@@ -554,16 +562,22 @@ export function createKinListKeeper<
         at: now(),
       };
     },
+    /** Associates a `null`-viewer entry once identity resolves: reuses a hidden kept entry for `viewer`, else stamps `viewer`. */
+    adopt: (entry: Kept, viewer: string): { readonly entry: Kept; readonly resumed: boolean } => {
+      if (entry.viewer !== null) return { entry, resumed: false };
+      const held = kept.get(entry.key);
+      if (held !== undefined && !held.shown && held.viewer === viewer)
+        return { entry: held, resumed: true };
+      entry.viewer = viewer;
+      if (entry.shown) keepEntry(entry);
+      return { entry, resumed: false };
+    },
     /** A screen shows it; its changes go to `onChange`. */
     show: (entry: Kept, onChange: (state: State) => void) => {
       entry.shown = true;
       entry.sink.current = onChange;
-      kept.delete(entry.key);
-      kept.set(entry.key, entry);
-      for (const old of kept.values()) {
-        if (kept.size <= KIN_LISTS_KEPT) break;
-        if (!old.shown) kept.delete(old.key);
-      }
+      if (entry.viewer === null) return;
+      keepEntry(entry);
     },
     /** A kept list back on screen: caught up when recent, else read again over what it holds. */
     resume: (entry: Kept) =>

@@ -1,21 +1,26 @@
 // @effect-diagnostics globalDate:off globalTimers:off - React hooks read the clock and pace list reads outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
 import type {
+  EnvironmentId,
   KinBankSendersResult,
   KinBillSendersResult,
   KinCompanyProfile,
+  KinDateRow,
   KinListDefineInput,
   KinListDefinition,
   KinListId,
   KinListTotals,
   KinListsResult,
+  KinMineCalendarResult,
   KinMoney,
   KinMoneySummary,
   KinRecord,
   KinRecordKey,
   KinWorkFile,
+  KinWorkFilesResult,
   KinWorkListInput,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, type M } from "gt-i18n";
@@ -25,8 +30,9 @@ import type { KinBillSenderAction } from "../kinBillSenders.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
 import type { KinClient } from "../kinClient.ts";
 import { kinRatesOf, type KinRates } from "../kinCurrency.ts";
-import { kinCalendarHeld, kinCalendarState, type KinCalendarHeld } from "../kinCalendar.ts";
-import { kinReadDates, type KinDatesRead, type KinDatesWindow } from "../kinDates.ts";
+import type { KinCalendarState } from "../kinCalendar.ts";
+import type { KinDatesRead, KinDatesWindow } from "../kinDates.ts";
+import { kinHostLacksCall } from "../kinHost.ts";
 import { KIN_INVOICES, kinIssueNotice, kinReceiptNotice } from "../kinInvoices.ts";
 import {
   KIN_LIST_DEFAULT_FILTER,
@@ -46,11 +52,13 @@ import { kinWorkReadState, type KinWorkReadState } from "../kinWorkForms.ts";
 import { kinFinancialYearStart, kinSubscriptionsView } from "../kinSubscriptions.ts";
 import {
   createKinListEntries,
+  createKinListKeeper,
   kinPagedListInitial,
   type KinPagedListState,
 } from "../kinWorkList.ts";
 import type { KinHookApp, KinUseMoneyLive, KinUseOpenChat } from "./kinHookApp.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
+import { useKinViewer } from "./kinWorkHooks.ts";
 
 const ALL_ENTRIES = { ...KIN_LIST_DEFAULT_FILTER, show: "all" as const };
 
@@ -85,6 +93,49 @@ const noBankSendersAtom: Atom.Atom<AsyncResult.AsyncResult<KinBankSendersResult,
 
 const noBillSendersAtom: Atom.Atom<AsyncResult.AsyncResult<KinBillSendersResult, unknown>> =
   Atom.make(AsyncResult.initial());
+
+const noDatesAtom: Atom.Atom<
+  AsyncResult.AsyncResult<
+    { readonly rows: ReadonlyArray<KinDateRow>; readonly more: boolean },
+    unknown
+  >
+> = Atom.make(AsyncResult.initial());
+
+const noCalendarAtom: Atom.Atom<AsyncResult.AsyncResult<KinMineCalendarResult, unknown>> =
+  Atom.make(AsyncResult.initial());
+
+const noWorkFilesAtom: Atom.Atom<AsyncResult.AsyncResult<KinWorkFilesResult, unknown>> = Atom.make(
+  AsyncResult.initial(),
+);
+
+let nextAnonymousViewerKey = 0;
+
+/** Viewer-scoped query key: a resolved personId is shared across remounts; null gets an isolated per-mount key. */
+function useKinViewerQueryKey<R, ER>(
+  runtime: KinHookApp<R, ER>["runtime"],
+  environmentId: EnvironmentId,
+): string {
+  const viewer = useKinViewer(runtime, environmentId);
+  const [anonKey] = useState(() => `null:${++nextAnonymousViewerKey}`);
+  return viewer === null ? anonKey : `person:${viewer}`;
+}
+
+type KinListTotalsHeld = {
+  readonly filter: KinListFilter;
+  readonly totals: KinListTotals;
+};
+
+type KinListEntriesSnapshot = {
+  readonly state: KinPagedListState<KinListFilter, KinRecord>;
+  readonly totals: KinListTotalsHeld | null;
+  readonly beside: KinListBeside | null;
+};
+
+type KinListEntriesController = ReturnType<typeof createKinListEntries<KinListFilter>> & {
+  readonly getSnapshot: () => KinListEntriesSnapshot;
+};
+
+const MAX_TRACKED_DATES_SEQ = 64;
 
 const schedule = (run: () => void, ms: number) => {
   const timer = setTimeout(run, ms);
@@ -121,6 +172,10 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
   const { kinClient, kinReads, registry, runtime, useAtomCommand, kinHostConnected, newId } = app;
   const { useNowMinuteMs, useKinOpenChat, useKinMoneyLive, kinWorkLiveAtom, kinWorkChoicesAtom } =
     uses;
+  const listEntriesKeeper = createKinListKeeper<KinListEntriesController, KinListEntriesSnapshot>(
+    Date.now,
+  );
+  const lastDatesSeq = new Map<string, number>();
   /**
    * Keep or decline money an agent suggested, with the same Keep and Not needed a suggested task
    * has. The host refuses anyone below a co-owner; `allowed` hides the taps where it would.
@@ -230,56 +285,88 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     /** What Money's phone lists ask for beside each page: counts per tab, clients, bank matches. */
     extras: Pick<KinWorkListInput, "stateCounts" | "partyTotals" | "matches" | "newestFirst"> = {},
   ) {
-    const [state, setState] = useState<KinPagedListState<KinListFilter, KinRecord>>(() =>
-      kinPagedListInitial(initial),
-    );
-    const [totals, setTotals] = useState<{
-      readonly filter: KinListFilter;
-      readonly totals: KinListTotals;
-    } | null>(null);
-    const [beside, setBeside] = useState<KinListBeside | null>(null);
-    const [entries] = useState(() =>
-      createKinListEntries<KinListFilter>({
+    const viewer = useKinViewer(runtime, environmentId);
+    const key = JSON.stringify([
+      environmentId,
+      orgId,
+      list,
+      initial,
+      extras.stateCounts === true,
+      extras.partyTotals === true,
+      extras.matches === true,
+      extras.newestFirst === true,
+    ]);
+    const make = (onChange: (next: KinListEntriesSnapshot) => void): KinListEntriesController => {
+      let totals: KinListTotalsHeld | null = null;
+      let beside: KinListBeside | null = null;
+      const controller = createKinListEntries<KinListFilter>({
         initial,
         sameFilter: kinListSameFilter,
         query: (filter) => ({ ...kinListQuery(orgId, list, filter), ...extras }),
-        onChange: setState,
+        onChange: (state) => onChange({ state, totals, beside }),
         schedule,
         read: (input) => runKinCommand(registry, kinClient.workList, { environmentId, input }),
         // Only a page the list takes speaks for it: an older answer landing late changes nothing.
         took: (input, filter, value) => {
           if (value === null) {
-            setTotals(null);
-            setBeside(null);
+            totals = null;
+            beside = null;
             return;
           }
           // A first page's sums are the read's: none there means none, not the last read's.
-          if (value.totals !== undefined) setTotals({ filter, totals: value.totals });
-          else if (input.cursor === undefined) setTotals(null);
-          setBeside((before) => kinListBeside(before, filter, input, value));
+          if (value.totals !== undefined) totals = { filter, totals: value.totals };
+          else if (input.cursor === undefined) totals = null;
+          beside = kinListBeside(beside, filter, input, value);
         },
         rows: () =>
           registry
             .get(kinWorkLiveAtom({ environmentId, orgId }))
             .pipe(AsyncResult.value, Option.getOrNull)?.rows ?? null,
-      }),
+      });
+      return {
+        ...controller,
+        getSnapshot: () => ({ state: controller.getState(), totals, beside }),
+      };
+    };
+    const [slot, setSlot] = useState(() => {
+      const kept = listEntriesKeeper.take(key, make, viewer);
+      return { kept, resumed: listEntriesKeeper.wasKept(kept) };
+    });
+    const [snapshot, setSnapshot] = useState<KinListEntriesSnapshot>(() =>
+      slot.resumed
+        ? slot.kept.list.getSnapshot()
+        : { state: kinPagedListInitial(initial), totals: null, beside: null },
     );
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list's reads from the host when it shows, and abandons what is in flight when it leaves
+    const kept = slot.kept;
+    const resumed = slot.resumed;
+    const entries = kept.list;
+    if (kept.viewer === null && viewer !== null) {
+      const adopted = listEntriesKeeper.adopt(kept, viewer);
+      if (adopted.entry !== kept) {
+        setSnapshot(adopted.entry.list.getSnapshot());
+        setSlot({ kept: adopted.entry, resumed: adopted.resumed });
+      }
+    }
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list's reads from the host when it shows (or catches a kept one up), and abandons what is in flight when it leaves
     useEffect(() => {
-      entries.start();
-      return entries.dispose;
-    }, [entries]);
+      listEntriesKeeper.show(kept, setSnapshot);
+      if (resumed) listEntriesKeeper.resume(kept);
+      else entries.start();
+      return () => listEntriesKeeper.hide(kept);
+    }, [kept, entries, resumed]);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, so it reads again only when the rows are behind
     useEffect(() => {
       if (seq !== null) entries.changed(seq);
     }, [entries, seq]);
     return {
-      state,
+      state: snapshot.state,
       entries,
       // Totals read for other words or another status can't stand in for these.
       totals:
-        totals !== null && kinListSameFilter(totals.filter, state.filter) ? totals.totals : null,
-      beside: kinListBesideFor(beside, state.filter),
+        snapshot.totals !== null && kinListSameFilter(snapshot.totals.filter, snapshot.state.filter)
+          ? snapshot.totals.totals
+          : null,
+      beside: kinListBesideFor(snapshot.beside, snapshot.state.filter),
     };
   }
 
@@ -309,45 +396,101 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     openOnly: boolean,
     seq: number | null,
   ) {
-    const [held, setHeld] = useState<{
-      readonly request: string;
-      readonly read: KinDatesRead;
-    } | null>(null);
-    const [attempt, setAttempt] = useState(0);
-    const request = `${environmentId}:${orgId}:${window?.from}:${window?.to}:${openOnly}:${seq}:${attempt}`;
+    const viewerKey = useKinViewerQueryKey(runtime, environmentId);
+    const scope = `${environmentId}:${orgId}:${viewerKey}`;
     const from = window?.from ?? null;
     const to = window?.to ?? null;
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the window's dates from the host, again when the window, the filter or Work changes
+    const datesKey =
+      from === null || to === null ? null : `${scope}:${from}:${to}:${openOnly ? "1" : "0"}`;
+    const datesAtom =
+      from === null || to === null
+        ? null
+        : kinClient.workDatesQuery({
+            environmentId,
+            input: {
+              orgId,
+              from,
+              to,
+              ...(openOnly ? { open: true } : {}),
+              viewer: viewerKey,
+            },
+          });
+    const result = useAtomValue(datesAtom ?? noDatesAtom);
+    const [lastReady, setLastReady] = useState<{
+      readonly scope: string;
+      readonly rows: ReadonlyArray<KinDateRow>;
+      readonly more: boolean;
+    } | null>(null);
+    if (
+      AsyncResult.isSuccess(result) &&
+      (lastReady?.scope !== scope ||
+        lastReady.rows !== result.value.rows ||
+        lastReady.more !== result.value.more)
+    ) {
+      setLastReady({ scope, rows: result.value.rows, more: result.value.more });
+    } else if (
+      AsyncResult.isFailure(result) &&
+      kinWorkReadState(result)._tag === "refused" &&
+      lastReady !== null
+    ) {
+      setLastReady(null);
+    }
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes cached dates when the host's Work change number advances
     useEffect(() => {
-      if (from === null || to === null) return;
-      let current = true;
-      void kinReadDates(
-        (input) => runKinCommand(registry, kinClient.workDates, { environmentId, input }),
-        {
-          orgId,
-          from,
-          to,
-          ...(openOnly ? { open: true } : {}),
-        },
-      ).then((result) => {
-        if (!current) return;
-        setHeld((before) =>
-          result._tag === "failed" && before?.read._tag === "ready"
-            ? { ...before, request }
-            : { request, read: result },
-        );
-      });
-      return () => {
-        current = false;
+      if (seq === null || datesKey === null || datesAtom === null) return;
+      const prev = lastDatesSeq.get(datesKey);
+      if (prev === undefined) {
+        lastDatesSeq.set(datesKey, seq);
+        if (lastDatesSeq.size > MAX_TRACKED_DATES_SEQ) {
+          const oldest = lastDatesSeq.keys().next().value;
+          if (oldest !== undefined) lastDatesSeq.delete(oldest);
+        }
+        return;
+      }
+      if (prev !== seq) {
+        lastDatesSeq.set(datesKey, seq);
+        registry.refresh(datesAtom);
+      }
+    }, [seq, datesKey, datesAtom]);
+    let state: KinDatesState;
+    if (datesAtom === null) {
+      state = { _tag: "loading" };
+    } else if (AsyncResult.isSuccess(result)) {
+      state = {
+        _tag: "ready",
+        rows: result.value.rows,
+        more: result.value.more,
+        refreshing: result.waiting,
       };
-    }, [environmentId, orgId, from, to, openOnly, request]);
-    const state: KinDatesState =
-      held === null || (held.read._tag !== "ready" && held.request !== request)
-        ? { _tag: "loading" }
-        : held.read._tag !== "ready"
-          ? held.read
-          : { ...held.read, refreshing: held.request !== request };
-    return { state, retry: () => setAttempt((count) => count + 1) };
+    } else if (AsyncResult.isFailure(result)) {
+      if (kinWorkReadState(result)._tag === "refused") {
+        state = { _tag: "refused" };
+      } else if (Option.isSome(result.previousSuccess)) {
+        state = {
+          _tag: "ready",
+          rows: result.previousSuccess.value.value.rows,
+          more: result.previousSuccess.value.value.more,
+          refreshing: result.waiting,
+        };
+      } else {
+        state = { _tag: "failed" };
+      }
+    } else if (lastReady !== null && lastReady.scope === scope) {
+      state = {
+        _tag: "ready",
+        rows: lastReady.rows,
+        more: lastReady.more,
+        refreshing: true,
+      };
+    } else {
+      state = { _tag: "loading" };
+    }
+    return {
+      state,
+      retry: () => {
+        if (datesAtom !== null) registry.refresh(datesAtom);
+      },
+    };
   }
 
   /**
@@ -359,32 +502,67 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     window: KinDatesWindow | null,
     on: boolean | null,
   ) {
-    const [held, setHeld] = useState<KinCalendarHeld | null>(null);
-    const [retried, setRetried] = useState({ window: "", count: 0 });
-    const scope = `${environmentId}:${orgId}`;
+    const viewerKey = useKinViewerQueryKey(runtime, environmentId);
+    const scope = `${environmentId}:${orgId}:${viewerKey}`;
     const from = on === true ? (window?.from ?? null) : null;
     const to = on === true ? (window?.to ?? null) : null;
-    const asked = `${scope}:${from}:${to}`;
-    // Try again skips the host's short-lived copy for this window only.
-    const fresh = retried.window === asked;
-    const request = from === null ? null : `${asked}:${fresh ? retried.count : 0}`;
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the window's events from the host's calendars, again when the window changes or Try again is pressed
-    useEffect(() => {
-      if (from === null || to === null || request === null) return;
-      let current = true;
-      void runKinCommand(registry, kinClient.myCalendar, {
-        environmentId,
-        input: { orgId, from, to, ...(fresh ? { fresh: true } : {}) },
-      }).then((result) => {
-        if (current) setHeld(kinCalendarHeld(scope, request, result));
-      });
-      return () => {
-        current = false;
-      };
-    }, [environmentId, orgId, from, to, fresh, scope, request]);
+    const target =
+      from === null || to === null
+        ? null
+        : {
+            environmentId,
+            input: { orgId, from, to, viewer: viewerKey },
+          };
+    const calendarAtom = target === null ? null : kinClient.myCalendarQuery(target);
+    const result = useAtomValue(calendarAtom ?? noCalendarAtom);
+    const [lastReady, setLastReady] = useState<{
+      readonly scope: string;
+      readonly calendar: KinMineCalendarResult;
+    } | null>(null);
+    if (
+      AsyncResult.isSuccess(result) &&
+      (lastReady?.scope !== scope || lastReady.calendar !== result.value)
+    ) {
+      setLastReady({ scope, calendar: result.value });
+    } else if (
+      AsyncResult.isFailure(result) &&
+      Cause.isCause(result.cause) &&
+      kinHostLacksCall(result.cause) &&
+      lastReady !== null
+    ) {
+      setLastReady(null);
+    }
+    let state: KinCalendarState;
+    if (on === false) {
+      state = { _tag: "off" };
+    } else if (calendarAtom === null) {
+      state = { _tag: "loading" };
+    } else if (AsyncResult.isSuccess(result)) {
+      state = { _tag: "ready", calendar: result.value, refreshing: result.waiting };
+    } else if (AsyncResult.isFailure(result)) {
+      if (Cause.isCause(result.cause) && kinHostLacksCall(result.cause)) {
+        state = { _tag: "unavailable" };
+      } else if (result.waiting && Option.isSome(result.previousSuccess)) {
+        state = {
+          _tag: "ready",
+          calendar: result.previousSuccess.value.value,
+          refreshing: true,
+        };
+      } else {
+        state = { _tag: "failed" };
+      }
+    } else if (lastReady !== null && lastReady.scope === scope) {
+      state = { _tag: "ready", calendar: lastReady.calendar, refreshing: true };
+    } else {
+      state = { _tag: "loading" };
+    }
     return {
-      state: kinCalendarState({ on, held, scope, request }),
-      retry: () => setRetried((before) => ({ window: asked, count: before.count + 1 })),
+      state,
+      retry: () => {
+        if (target === null || calendarAtom === null) return;
+        kinClient.markMyCalendarFresh(target);
+        registry.refresh(calendarAtom);
+      },
     };
   }
 
@@ -456,42 +634,46 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
 
   /** The newest files in the owner's chats whose names match `text`, read as it is typed. */
   function useKinWorkFiles({ environmentId, orgId }: KinScreenTarget, text: string) {
-    const [held, setHeld] = useState<{
-      readonly request: string;
-      readonly files: ReadonlyArray<KinWorkFile> | null;
-    } | null>(null);
-    const [attempt, setAttempt] = useState(0);
+    const viewerKey = useKinViewerQueryKey(runtime, environmentId);
     const words = text.trim();
-    const request = `${environmentId}:${orgId}:${words}:${attempt}`;
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the matching files from the host, a moment after typing stops
+    const [debouncedWords, setDebouncedWords] = useState(words);
+    if (words === "" && debouncedWords !== "") {
+      setDebouncedWords("");
+    }
+    const pending = words !== "" && words !== debouncedWords;
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- debounces non-empty file search input by 250ms before querying the host
     useEffect(() => {
-      let current = true;
-      const cancel = schedule(
-        () =>
-          void runKinCommand(registry, kinClient.workFiles, {
-            environmentId,
-            input: { orgId, limit: 50, ...(words === "" ? {} : { text: words }) },
-          }).then((result) => {
-            if (current)
-              setHeld({
-                request,
-                files: AsyncResult.isSuccess(result) ? result.value.files : null,
-              });
-          }),
-        words === "" ? 0 : 250,
-      );
-      return () => {
-        current = false;
-        cancel();
-      };
-    }, [environmentId, orgId, words, request]);
-    const state: KinWorkFilesState =
-      held === null || held.request !== request
-        ? { _tag: "loading" }
-        : held.files === null
-          ? { _tag: "failed" }
-          : { _tag: "ready", files: held.files };
-    return { state, retry: () => setAttempt((count) => count + 1) };
+      if (words === "" || words === debouncedWords) return;
+      return schedule(() => setDebouncedWords(words), 250);
+    }, [words, debouncedWords]);
+    const filesAtom = pending
+      ? null
+      : kinClient.workFilesQuery({
+          environmentId,
+          input: {
+            orgId,
+            limit: 50,
+            ...(words === "" ? {} : { text: words }),
+            viewer: viewerKey,
+          },
+        });
+    const result = useAtomValue(filesAtom ?? noWorkFilesAtom);
+    let state: KinWorkFilesState;
+    if (pending || AsyncResult.isInitial(result)) {
+      state = { _tag: "loading" };
+    } else if (AsyncResult.isSuccess(result)) {
+      state = { _tag: "ready", files: result.value.files };
+    } else if (result.waiting && Option.isSome(result.previousSuccess)) {
+      state = { _tag: "ready", files: result.previousSuccess.value.value.files };
+    } else {
+      state = { _tag: "failed" };
+    }
+    return {
+      state,
+      retry: () => {
+        if (filesAtom !== null) registry.refresh(filesAtom);
+      },
+    };
   }
 
   /** The owner's changes to a list itself: its names, its fields, and putting it away. */
