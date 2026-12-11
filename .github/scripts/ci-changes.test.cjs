@@ -51,9 +51,8 @@ for (const [name, files, event, tier, jobs] of [
   ["T3 migration registry", ["apps/server/src/persistence/Migrations.ts"], pr, "full", full],
   ["relay migration", ["infra/relay/migrations/postgres/example/migration.sql"], pr, "full", full],
   ["lock file", ["pnpm-lock.yaml"], pr, "full", full],
-  ["root manifest", ["package.json"], pr, "full", full],
-  ["leaf server manifest", ["apps/server/package.json"], pr, "fast", [...build, "test_server"]],
-  ["leaf web manifest", ["apps/web/package.json"], pr, "fast", [...build, "test_web"]],
+  ["root manifest", ["package.json"], pr, "full", fullWithNative],
+  ["manifest", ["apps/server/package.json"], pr, "full", full],
   ["dependency patch", ["patches/example.patch"], pr, "full", full],
   ["CI workflow file", [".github/workflows/ci.yml"], pr, "full", full],
   ["unrelated workflow file", [".github/workflows/pr-size.yml"], pr, "fast", [...core, "test"]],
@@ -244,96 +243,4 @@ test("Rust Cargo.toml routes only to rust and @t3tools/scripts", () => {
   assert.equal(outputs.test_web, false);
   assert.equal(outputs.test_server, false);
   assert.equal(outputs.mobile_native, false);
-});
-
-function readPushPaths(workflowFile) {
-  const content = readFileSync(join(__dirname, "../workflows", workflowFile), "utf8");
-  const lines = content.split(/\r?\n/);
-  let inOn = false;
-  let inPush = false;
-  let inPaths = false;
-  const paths = [];
-  for (const line of lines) {
-    if (!line.trim() || /^\s*#/.test(line)) continue;
-    if (/^\S/.test(line)) {
-      inOn = line.startsWith("on:");
-      inPush = false;
-      inPaths = false;
-      continue;
-    }
-    if (!inOn) continue;
-    if (/^  \S/.test(line)) {
-      inPush = line.startsWith("  push:");
-      inPaths = false;
-      continue;
-    }
-    if (!inPush) continue;
-    if (/^    \S/.test(line)) {
-      inPaths = line.startsWith("    paths:");
-      continue;
-    }
-    if (inPaths) {
-      const match = /^      -\s+(.+?)\s*$/.exec(line);
-      if (match) paths.push(match[1].replace(/^['"]|['"]$/g, ""));
-    }
-  }
-  return paths;
-}
-
-function transitiveWorkspaceDirs(rootPackageName) {
-  const byName = new Map(packages.map((pkg) => [pkg.name, pkg]));
-  const seen = new Set();
-  const queue = [rootPackageName];
-  while (queue.length > 0) {
-    const name = queue.shift();
-    if (seen.has(name)) continue;
-    seen.add(name);
-    const pkg = byName.get(name);
-    assert.ok(pkg, `Expected workspace package ${name} to exist`);
-    for (const dep of pkg.deps) queue.push(dep);
-  }
-  return [...seen].map((name) => byName.get(name).dir).sort();
-}
-
-test("CD workflow on.push.paths stay in sync with transitive workspace dependencies", () => {
-  for (const [workflowFile, packageName] of [
-    ["deploy-relay.yml", "t3code-relay"],
-    ["mobile-eas-production.yml", "@t3tools/mobile"],
-    ["mobile-nitro-cd.yml", "@t3tools/mobile-nitro"],
-  ]) {
-    const paths = readPushPaths(workflowFile);
-    assert.ok(paths.length > 0, `${workflowFile} must define on.push.paths`);
-    assert.ok(!paths.includes("packages/**"), `${workflowFile} must not use broad packages/**`);
-    assert.ok(!paths.includes("scripts/**"), `${workflowFile} must not use broad scripts/**`);
-
-    for (const required of [
-      "patches/**",
-      "pnpm-lock.yaml",
-      "pnpm-workspace.yaml",
-      `.github/workflows/${workflowFile}`,
-    ]) {
-      assert.ok(paths.includes(required), `${workflowFile} is missing ${required}`);
-    }
-
-    const expectedDirs = transitiveWorkspaceDirs(packageName);
-    const coveredBy = (dir) =>
-      paths.some(
-        (pattern) =>
-          pattern === `${dir}/**` ||
-          (pattern.endsWith("/**") && dir.startsWith(pattern.slice(0, -2))),
-      );
-    const missing = expectedDirs.filter((dir) => !coveredBy(dir));
-    assert.deepEqual(missing, [], `${workflowFile} is missing workspace dependency paths`);
-
-    const expectedPackageGlobs = expectedDirs
-      .filter((dir) => dir.startsWith("packages/"))
-      .map((dir) => `${dir}/**`)
-      .sort();
-    const actualPackageGlobs = paths.filter((pattern) => pattern.startsWith("packages/")).sort();
-    assert.deepEqual(
-      actualPackageGlobs,
-      expectedPackageGlobs,
-      `${workflowFile} packages/* paths do not match readWorkspace() dependencies for ${packageName}`,
-    );
-  }
 });

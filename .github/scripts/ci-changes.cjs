@@ -65,7 +65,7 @@ const TEST_ONLY_DEPS = {
 const BUILD_ONLY_DEPS = { t3: ["@t3tools/web"] };
 
 const MOBILE_NATIVE =
-  /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^\.github\/actions\/mobile-native-static-analysis\/|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
+  /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/actions\/mobile-native-static-analysis\/|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
 
 // Startup, migration, settlement, and sidebar paths that decide whether an upgraded user's
 // threads show after launch. Build runs scripts/smoke-desktop-app.ts for them, so they do not
@@ -127,8 +127,8 @@ function readWorkspace() {
 function ownersOf(file, packages) {
   const extra = EXTRA_OWNERS.flatMap(([pattern, names]) => (pattern.test(file) ? names : []));
   if (INERT.some((pattern) => pattern.test(file))) return extra;
-  // The root manifest governs workspace-wide tooling and scripts.
-  if (file === "package.json") return null;
+  // A manifest can change dependencies or versions other packages read.
+  if (path.posix.basename(file) === "package.json") return null;
   if (RUNS_EVERYTHING.some((pattern) => pattern.test(file))) return null;
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
   if (RUST.test(file)) return ["@t3tools/scripts", ...extra];
@@ -207,8 +207,7 @@ function decide(files, packages, full) {
 }
 
 const FULL_CI_PATHS = [
-  /^package\.json$/,
-  /(^|\/)(pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|Gemfile|go\.mod|go\.sum|pyproject\.toml|requirements[^/]*\.txt|[^/]+\.versions\.toml)$/,
+  /(^|\/)(package\.json|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|Gemfile|go\.mod|go\.sum|pyproject\.toml|requirements[^/]*\.txt|[^/]+\.versions\.toml)$/,
   /(^|\/)([^/]+\.lock(file)?|[^/]+-lock\.(json|ya?ml)|bun\.lockb)$/,
   /^(patches\/|apps\/(mobile|web)\/deps\/)/,
   /^\.github\/(?:workflows\/ci\.yml$|actions\/(?:ci-changes|setup-ci-deps)\/|scripts\/ci-changes\.cjs$)/,
