@@ -90,10 +90,14 @@ function ownerDay(now: number, zone: string) {
   const p = localParts(now, zone);
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
 }
-export function quoted(value: string) {
-  const content = Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " "))
+/** Untrusted text kept to one line of visible characters, at most 500 of them. */
+function oneLine(value: string) {
+  return Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " "))
     .slice(0, 500)
     .join("");
+}
+export function quoted(value: string) {
+  const content = oneLine(value);
   const longestRun = Math.max(
     0,
     ...Array.from(content.matchAll(/`+/g), (match) => match[0].length),
@@ -216,7 +220,7 @@ const make = Effect.gen(function* () {
         const handles = yield* sql<{
           person: string;
           handle: string;
-        }>`SELECT person_id AS person, handle
+        }>`SELECT person_id AS person, COALESCE(NULLIF(display_name, ''), handle) AS handle
           FROM kin_people WHERE org_id = ${orgId}
             AND person_id IN ${sql.in([...new Set(rows.map((row) => row.person))])}
           ORDER BY person_id`.pipe(
@@ -429,7 +433,9 @@ const make = Effect.gen(function* () {
                 )) !== undefined;
               const batch = [];
               const stamps: Array<string> = [];
-              let body = "Reminder: next step below.";
+              // People read these as plain words: the step names the follow-up and when it was due.
+              const lines: Array<string> = [];
+              let length = 0;
               for (const candidate of candidates) {
                 const { row, request: r, handle } = candidate;
                 const stamp = stampOf.get(r.itemId);
@@ -450,7 +456,7 @@ const make = Effect.gen(function* () {
                     chatId: r.ownerChatId,
                     waitingFor: r.owner,
                     audience: "owner",
-                    body: `Waiting for a reply: next step below.\n${quoted(`${handle}: ${r.itemId}: ${r.nextStep}`)}`,
+                    body: `Waiting for a reply from ${oneLine(handle)}: ${oneLine(r.nextStep)}`,
                   });
                   if (!notice.waiting) return yield* invalid;
                   if (stamp !== undefined)
@@ -463,9 +469,10 @@ const make = Effect.gen(function* () {
                 }
                 if (quiet) continue;
                 if (!sentToday.has(pingKey(r.person, r.itemId))) {
-                  const line = `\n${quoted(`${r.itemId}: ${r.nextStep}`)}`;
-                  if (body.length + line.length > KIN_MESSAGE_BODY_MAX_LENGTH) continue;
-                  body += line;
+                  const line = `Reminder: ${oneLine(r.nextStep)}`;
+                  if (length + line.length + 1 > KIN_MESSAGE_BODY_MAX_LENGTH) continue;
+                  lines.push(line);
+                  length += line.length + 1;
                   if (stamp !== undefined) stamps.push(stamp);
                   batch.push({ ...candidate, escalatedAt });
                 }
@@ -477,7 +484,7 @@ const make = Effect.gen(function* () {
                 orgId,
                 chatId: first.request.chatId,
                 audience: first.audience,
-                body,
+                body: lines.join("\n"),
               });
               yield* stampNotice(orgId, message.messageId, stamps).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),

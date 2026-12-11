@@ -8,9 +8,6 @@ import {
   KinPersonId,
   MemoryItemHead,
 } from "@t3tools/contracts";
-import remarkParse from "remark-parse";
-import remarkGfm from "remark-gfm";
-import { unified } from "unified";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -526,49 +523,40 @@ describe("KinPings", () => {
     "` `` ``` <img src=x> ![image](https://evil.com)",
     "a".repeat(493) + "😀",
     "`".repeat(494),
-  ])("quotes untrusted text and rejects a forged escalation owner: %s", (nextStep) =>
-    Effect.gen(function* () {
-      yield* seed;
-      const pings = yield* Pings.KinPings;
-      const sql = yield* SqlClient.SqlClient;
-      yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
-      assert.propertyVal(
-        yield* Effect.flip(pings.put({ ...request, owner: person, ownerChatId: chatId })),
-        "reason",
-        "not_allowed",
-      );
-      yield* pings.put({ ...request, nextStep });
-      yield* sql`INSERT INTO kin_memory_reads (org_id, item_id, last_read_at) VALUES (${orgId}, ${request.itemId}, 123)`;
-      const reads =
-        yield* sql`SELECT * FROM kin_memory_reads WHERE org_id = ${orgId} ORDER BY item_id`;
-      yield* pings.sweep(orgId);
-      assert.deepStrictEqual(
-        yield* sql`SELECT * FROM kin_memory_reads WHERE org_id = ${orgId} ORDER BY item_id`,
-        reads,
-      );
-      const rows = yield* sql<{
-        body: string;
-      }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
-      const lines = rows[0]!.body.split("\n");
-      assert.lengthOf(lines, 2);
-      assert.strictEqual(lines[0], "Reminder: next step below.");
-      assert.match(lines[1]!, /^> /);
-      const tree = unified().use(remarkParse).use(remarkGfm).parse(rows[0]!.body);
-      const visit = (node: {
-        type: string;
-        value?: string;
-        children?: ReadonlyArray<typeof node>;
-      }) => {
-        assert.notInclude(["link", "image", "html"], node.type);
-        if (node.value !== undefined)
-          assert.notMatch(node.value, /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u);
-        node.children?.forEach(visit);
-      };
-      visit(tree);
-      if (nextStep.endsWith("😀")) assert.include(lines[1]!, "😀");
-      if (nextStep.startsWith("&")) assert.include(lines[1]!, nextStep);
-      assert.notInclude(lines[1]!, "\u0001");
-    }).pipe(Effect.provide(layer())),
+  ])(
+    "keeps untrusted text on its one plain line and rejects a forged escalation owner: %s",
+    (nextStep) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.KinPings;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        assert.propertyVal(
+          yield* Effect.flip(pings.put({ ...request, owner: person, ownerChatId: chatId })),
+          "reason",
+          "not_allowed",
+        );
+        yield* pings.put({ ...request, nextStep });
+        yield* sql`INSERT INTO kin_memory_reads (org_id, item_id, last_read_at) VALUES (${orgId}, ${request.itemId}, 123)`;
+        const reads =
+          yield* sql`SELECT * FROM kin_memory_reads WHERE org_id = ${orgId} ORDER BY item_id`;
+        yield* pings.sweep(orgId);
+        assert.deepStrictEqual(
+          yield* sql`SELECT * FROM kin_memory_reads WHERE org_id = ${orgId} ORDER BY item_id`,
+          reads,
+        );
+        const rows = yield* sql<{
+          body: string;
+        }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
+        // Drawn as plain words on web and phone: the step can't add lines or hidden characters.
+        const lines = rows[0]!.body.split("\n");
+        assert.lengthOf(lines, 1);
+        assert.match(lines[0]!, /^Reminder: /);
+        assert.notMatch(lines[0]!, /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u);
+        assert.notMatch(lines[0]!, /^Reminder: item: /);
+        if (nextStep.endsWith("😀")) assert.include(lines[0]!, "😀");
+        if (nextStep.startsWith("&")) assert.include(lines[0]!, nextStep);
+      }).pipe(Effect.provide(layer())),
   );
 
   it.effect("deduplicates, batches, escalates once across DST, and stops after an answer", () =>
@@ -609,7 +597,10 @@ describe("KinPings", () => {
       }>`SELECT body, author_kind FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`;
       assert.strictEqual(messages.length, 1);
       assert.strictEqual(messages[0]?.author_kind, "system");
-      assert.include(messages[0]?.body ?? "", "item-2");
+      assert.deepStrictEqual(messages[0]?.body.split("\n"), [
+        "Reminder: Send the review",
+        "Reminder: Send the review",
+      ]);
       const noticeRequest = {
         messageId: yield* decodeMessage("activity"),
         orgId,
@@ -666,6 +657,30 @@ describe("KinPings", () => {
         6,
       );
     }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect(
+    "names a due follow-up in plain words, without its id or markup, to its person and the owner",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const pings = yield* Pings.KinPings;
+        const sql = yield* SqlClient.SqlClient;
+        const nextStep =
+          "Chase Orbit Dental on the invoice was due Fri, 13 Nov, 9:00 am. What's the status?";
+        yield* TestClock.setTime(Date.parse("2026-11-01T15:00:00Z"));
+        yield* pings.put({ ...request, nextStep });
+        yield* pings.sweep(orgId);
+        yield* TestClock.setTime(Date.parse("2026-11-02T15:00:00Z"));
+        yield* pings.sweep(orgId);
+        const bodies = yield* sql<{ chat: string; body: string }>`SELECT chat_id AS chat, body
+        FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`;
+        assert.deepStrictEqual(bodies[0], { chat: chatId, body: `Reminder: ${nextStep}` });
+        assert.deepInclude(bodies, {
+          chat: ownerChatId,
+          body: `Waiting for a reply from reviewer: ${nextStep}`,
+        });
+      }).pipe(Effect.provide(layer())),
   );
 
   it.effect("delivers every waiting ping in one sweep, past what 16,000 characters held", () =>
@@ -763,13 +778,10 @@ describe("KinPings", () => {
         FROM kin_messages m WHERE m.org_id = ${orgId} AND m.author_kind = 'system' ORDER BY m.seq`;
         const escalations = notices.filter((notice) => notice.chatId === ownerChatId);
         assert.lengthOf(escalations, 2);
-        // Each notice quoting the marked item carries its stamp; the clean item's escalation none.
-        for (const notice of notices)
-          assert.strictEqual(
-            notice.stamp,
-            /\bitem: /.test(notice.body) ? stamp : null,
-            notice.body,
-          );
+        // Each day's batch names the marked item and carries its stamp; of the escalations, only
+        // the marked item's does.
+        for (const notice of notices.filter((one) => one.chatId === chatId))
+          assert.strictEqual(notice.stamp, stamp, notice.body);
         assert.isTrue(notices.some((notice) => notice.chatId === chatId && notice.stamp === stamp));
         assert.isTrue(escalations.some((notice) => notice.stamp === stamp));
         assert.isTrue(escalations.some((notice) => notice.stamp === null));
