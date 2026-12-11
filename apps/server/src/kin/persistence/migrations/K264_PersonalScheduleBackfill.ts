@@ -7,7 +7,6 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import { parseFrontMatter } from "../../memory/frontMatter.ts";
-import { memoryGit } from "../../memory/git.ts";
 import { accessSql } from "../../people/KinAccess.ts";
 import {
   personalSetter,
@@ -62,9 +61,19 @@ const committedSource = Effect.fn("K264.committedReminderSource")(function* (
   const sources = new Set<string>();
   for (const { head } of heads) {
     if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) continue;
-    const text = yield* memoryGit(repo, ["cat-file", "blob", `${head}:${file}`]).pipe(
-      Effect.orElseSucceed(() => undefined),
-    );
+    const vcs = yield* VcsProcess.VcsProcess;
+    const text = yield* vcs
+      .run({
+        operation: "K264.committedReminderSource",
+        command: "git",
+        cwd: repo,
+        args: ["cat-file", "blob", `${head}:${file}`],
+        allowNonZeroExit: false,
+      })
+      .pipe(
+        Effect.map((result) => result.stdout),
+        Effect.orElseSucceed(() => undefined),
+      );
     if (text === undefined) continue;
     const parsed = yield* parseFrontMatter(KinOrgId.make(row.orgId), file, text).pipe(
       Effect.orElseSucceed(() => undefined),

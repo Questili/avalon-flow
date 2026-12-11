@@ -50,7 +50,7 @@ describe("the one-time chat clear on a company with Files", () => {
       const group = "4f2a7c1e-0000-4000-8000-00000000a11c";
       const folder = itemOf(yield* files.makeFolder(orgId, owner, company, "Launch"));
       const poster = yield* upload(owner, folder.id, "Poster.txt", "The first poster.");
-      // A second version: the first is kept as its restore copy, a hard link as Files makes it.
+      // A second version: the first is kept as its restore copy.
       const staged = NodePath.join(stateDir, "Poster.next");
       NodeFS.writeFileSync(staged, "The second poster.");
       const batch = files.own.newBatch();
@@ -60,7 +60,7 @@ describe("the one-time chat clear on a company with Files", () => {
           owner,
           batch,
           yield* files.own.chainOf(orgId, poster.id),
-          staged,
+          yield* files.own.keepStoreFile(orgId, staged),
         ),
       );
       NodeFS.rmSync(staged);
@@ -75,18 +75,11 @@ describe("the one-time chat clear on a company with Files", () => {
           '[]', 'posted', '2026-11-03T00:00:00Z')`;
       yield* sql`UPDATE kin_file_changes SET chat_id = ${group}
         WHERE org_id = ${orgId} AND file_id = ${poster.id} AND op = 'make'`;
-      // The first poster was also posted in that group: the chat's file and Files' restore copy
-      // are one file with two names, as when Files keeps a copy of a file that stays in a chat.
-      const [first] = yield* sql<{ id: string }>`SELECT c.attachment_id AS id
-        FROM kin_file_copies c JOIN kin_file_changes h ON h.org_id = c.org_id
-          AND h.after_sha = c.sha256 AND h.file_id = ${poster.id} AND h.op = 'make'
-        WHERE c.org_id = ${orgId}`;
+      // The first poster was also posted in that group: the chat keeps its own file of the same
+      // bytes, and Files its restore copy in the blob store.
       const attachments = NodePath.join(stateDir, "attachments");
       const chatPhoto = "kin-chat-00000000-0000-4000-8000-00000000c1a7-txt";
-      NodeFS.linkSync(
-        NodePath.join(attachments, `${first!.id}.txt`),
-        NodePath.join(attachments, `${chatPhoto}.txt`),
-      );
+      NodeFS.writeFileSync(NodePath.join(attachments, `${chatPhoto}.txt`), "The first poster.");
       yield* sql`INSERT INTO kin_message_attachments (attachment_id, org_id, chat_id, message_id)
         VALUES (${chatPhoto}, ${orgId}, ${group}, 'launch-1')`;
       // A "Who can see it" question still open: it goes with the chats.
@@ -106,7 +99,6 @@ describe("the one-time chat clear on a company with Files", () => {
       const copies = yield* sql<{ id: string }>`SELECT attachment_id AS id FROM kin_file_copies
         WHERE org_id = ${orgId} ORDER BY attachment_id`;
       assert.isAbove(copies.length, 1);
-      assert.strictEqual(diskBefore[`attachments/${first!.id}.txt`]?.nlink, 2);
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_files WHERE trashed_at IS NOT NULL`, 1);
 
       // The dry run: the clear in its transaction, every check run, then rolled back.
@@ -130,8 +122,8 @@ describe("the one-time chat clear on a company with Files", () => {
       assert.deepStrictEqual(yield* rows(), rowsBefore);
       assert.deepStrictEqual(disk(stateDir), diskBefore);
       assert.lengthOf(yield* plans, 0);
-      // The sweep after it, as the command runs it: only the chat's name for the poster's bytes
-      // is named by nothing now; every restore copy stays, and Files' copy stays whole.
+      // The sweep after it, as the command runs it: only the chat's file of the poster's bytes
+      // is named by nothing now; every restore copy stays whole in the blob store.
       const sweep = Layer.mergeAll(
         NodeServices.layer,
         Layer.mock(KinAttachmentStore)({ stored: () => Effect.succeed([]) }),
@@ -148,11 +140,8 @@ describe("the one-time chat clear on a company with Files", () => {
       assert.deepStrictEqual(swept, { removed: 1, missing: [], differs: undefined });
       assert.isFalse(NodeFS.existsSync(NodePath.join(attachments, `${chatPhoto}.txt`)));
       assert.deepStrictEqual(yield* rows(), rowsBefore);
-      const copyOnDisk = `attachments/${first!.id}.txt`;
-      assert.deepStrictEqual(disk(stateDir)[copyOnDisk], {
-        ...diskBefore[copyOnDisk]!,
-        nlink: 1,
-      });
+      const { [`attachments/${chatPhoto}.txt`]: _chats, ...kept } = diskBefore;
+      assert.deepStrictEqual(disk(stateDir), kept);
       assert.strictEqual(
         (yield* files.get(orgId, owner, { id: poster.id })).item.name,
         "Poster.txt",

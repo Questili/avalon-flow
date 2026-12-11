@@ -1860,6 +1860,17 @@ describe("pulse check-ins", () => {
       ].map((moment) => inHoursAt(nights, "Europe/London", moment)),
       [true, false, true, true, false],
     );
+    // Invalid person timeZone falls back to the owner's zone across both working-hours and
+    // default quiet-hours branches without crashing or misclassifying night as in-hours.
+    assert.isTrue(inHoursAt({ ...dev, timeZone: "Invalid/Zone" }, "Asia/Kolkata", late));
+    assert.isFalse(inHoursAt({ timeZone: "Invalid/Zone", workHours: null }, "Asia/Kolkata", late));
+    assert.isFalse(
+      inHoursAt(
+        { timeZone: "Invalid/Zone", workHours: null },
+        "Also/Invalid",
+        Date.UTC(2026, 10, 16, 23, 0),
+      ),
+    );
   });
 
   it("seeded times move to the host clock, and their days with them across midnight", () => {

@@ -4,7 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { cappedRows, SENSE_CAP } from "./capped.ts";
 
 import * as KinShell from "../../shell/KinShell.ts";
-import { validZone } from "../../triggers/quietHold.ts";
+import { validZone } from "../../runtime/NotificationPolicy.ts";
 import { stillAway } from "../../triggers/quietHours.ts";
 import { waitingSince } from "../../work/crm.ts";
 import { fieldDateAt, ownerZone } from "../../work/recordRows.ts";

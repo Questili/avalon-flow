@@ -13,6 +13,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -138,7 +139,9 @@ const seed = Effect.gen(function* () {
     VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
       (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member'),
       (${meeraId}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoyaId}`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
     VALUES ('s-zoya', ${orgId}, ${zoyaId}, 0)`;
   yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
@@ -407,6 +410,7 @@ it.effect(
       // Two people behind the turn, neither its asker: whose deals "mine" means is no one's.
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_clients)
         VALUES ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}, 'member', 1)`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('lead-chat-arjun', ${orgId}, 'lead-chat', 'person', 'arjun', 'member', ${at})`;
       const nobody = yield* pipelineRead(scope, { view: "mine" }).pipe(Effect.flip);
@@ -421,6 +425,7 @@ it.effect(
 
       // With Clients off she has no deals at all: refused, not an empty pipeline.
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       for (const view of ["totals", "mine", "concerns"] as const)
         assert.strictEqual(yield* refusal(pipelineRead(scope, { view })), "not_allowed", view);
       assert.strictEqual(yield* refusal(Deals.deals([zoya], { orgId })), "not_allowed");
@@ -657,6 +662,7 @@ it.effect(
       assert.strictEqual(yield* adds(corran), "ok");
       // Clients off: no client at all.
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       assert.strictEqual(yield* adds(corran), "not_allowed");
     }).pipe(Effect.provide(layer)),
 );
@@ -907,6 +913,7 @@ it.effect(
       );
       assert.isDefined(firstKey);
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
       assert.deepStrictEqual(
         [yield* opens("screen", "Invented fourth"), yield* opens("agent", "Invented fifth")],
         ["not_allowed", "not_allowed"],
