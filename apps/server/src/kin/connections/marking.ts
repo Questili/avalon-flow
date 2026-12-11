@@ -16,6 +16,13 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import {
+  kinProviderFacts,
+  kinRouteModel,
+  type ModelSelection,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { requiresTap, type OperationMark } from "../operations/registry.ts";
 import { makeSmallModel } from "../reader/smallModel.ts";
@@ -66,11 +73,27 @@ const makeSmallModelDecision = Effect.gen(function* () {
   const decide = Effect.fn("KinDecisionModel.smallModel.decide")(function* (
     request: KinDecisionRequest,
   ) {
+    const driverOfInstance = (host: ServerSettings, candidate: ModelSelection) => {
+      const configured = host.providerInstances[candidate.instanceId]?.driver;
+      if (configured !== undefined) return configured;
+      const facts = kinProviderFacts(candidate.instanceId);
+      return facts !== undefined && facts.driver !== "acpRegistry" ? facts.driver : undefined;
+    };
     const modelSelection = settings.getSettings.pipe(
-      Effect.map((host) =>
-        host.kinBackgroundModelSelection === undefined
-          ? host.textGenerationModelSelection
-          : (host.kinBackgroundModelSelection ?? host.textGenerationModelSelection),
+      Effect.flatMap((host) =>
+        Effect.serviceOption(ServerConfig).pipe(
+          Effect.map(
+            (config) =>
+              kinRouteModel({
+                lane: "triage",
+                flagship: host.textGenerationModelSelection,
+                routineSetting: host.kinBackgroundModelSelection ?? null,
+                driverOf: (candidate) => driverOfInstance(host, candidate),
+                otherProviders: host.kinNonClaudeAgents,
+                devServer: Option.exists(config, (c) => c.devUrl !== undefined),
+              }).model,
+          ),
+        ),
       ),
     );
     const selected = yield* modelSelection.pipe(

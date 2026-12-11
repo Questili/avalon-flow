@@ -388,9 +388,11 @@ function KinSubscriptionsBody(
             )}
           </>
         )}
-        <p className="px-2 text-pretty text-xs text-muted-foreground">
-          {m(KIN_MODEL_COST.signIns)}
-        </p>
+        {state.loading && state.records.length === 0 ? null : (
+          <p className="px-2 text-pretty text-xs text-muted-foreground">
+            {m(KIN_MODEL_COST.signIns)}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -445,9 +445,11 @@ function KinSubscriptionsBody(
           onPress={() => void entries.loadMore()}
         />
       ) : null}
-      <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {m(KIN_MODEL_COST.signIns)}
-      </Text>
+      {state.loading && state.records.length === 0 ? null : (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {m(KIN_MODEL_COST.signIns)}
+        </Text>
+      )}
     </Frame>
   );
 }
