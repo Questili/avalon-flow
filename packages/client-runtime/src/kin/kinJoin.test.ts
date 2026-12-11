@@ -17,6 +17,7 @@ import {
   kinAccessEnded,
   kinAccessEndedCopy,
   kinAppShell,
+  kinBrowserJoinStanding,
   kinChatOnlyEnvironments,
   kinDockTabs,
   kinHomeTabs,
@@ -71,6 +72,34 @@ describe("kinJoinStanding", () => {
     },
   ])("is $expected._tag for $label", ({ saved, expected }) => {
     expect(kinJoinStanding(target, saved)).toEqual(expected);
+  });
+});
+
+describe("kinBrowserJoinStanding", () => {
+  it.each([
+    { label: "no session", session: null, expected: "new" },
+    {
+      label: "an unauthenticated or expired session",
+      session: { authenticated: false },
+      expected: "new",
+    },
+    {
+      label: "a signed-in teammate's chat-only session",
+      session: { authenticated: true, permissions: ["kin:chat" as const] },
+      expected: "member",
+    },
+    {
+      label: "an owner's full-access session",
+      session: { authenticated: true, permissions: [...AuthStandardClientScopes] },
+      expected: "fullAccess",
+    },
+    {
+      label: "an authenticated session without chat-only scope",
+      session: { authenticated: true, permissions: [] },
+      expected: "fullAccess",
+    },
+  ])("returns $expected for $label", ({ session, expected }) => {
+    expect(kinBrowserJoinStanding(session)).toBe(expected);
   });
 });
 

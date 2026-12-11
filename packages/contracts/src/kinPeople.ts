@@ -406,6 +406,8 @@ export const KinInviteAcceptRequest = Schema.Struct({
   label: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(80))),
   /** What kind of device is joining; the phone app when absent. */
   deviceType: Schema.optional(AuthClientMetadataDeviceType),
+  /** True only when a signed-in teammate explicitly confirmed replacing their browser session. */
+  replace: Schema.optional(Schema.Boolean),
 });
 export type KinInviteAcceptRequest = typeof KinInviteAcceptRequest.Type;
 export const KinInviteAcceptResult = Schema.Struct({

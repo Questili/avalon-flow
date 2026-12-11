@@ -1,5 +1,6 @@
 import {
   formatKinMoney,
+  formatKinWhen,
   kinSpaceBlocks,
   kinSpaceFits,
   kinSpaceLayoutsFor,
@@ -109,6 +110,23 @@ export const kinProspectsHome = (
 /** The lists' fields and rows the host sent, by list. */
 export const kinSpaceListView = (view: KinSpaceView, list: KinSpaceList) =>
   view.lists.find((one) => one.list === list) ?? { list, fields: [], rows: [], more: 0 };
+
+/** A company-zoned calendar day for a Space cell, omitting the current year. */
+export function kinSpaceDay(
+  iso: string,
+  options: {
+    readonly zone?: string | null;
+    readonly locale?: string;
+    readonly now: number;
+  },
+): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  const zone = options.zone ?? undefined;
+  const sameYear =
+    formatKinWhen(ms, "year", { zone }) === formatKinWhen(options.now, "year", { zone });
+  return formatKinWhen(ms, sameYear ? "date" : "dateYear", { zone, locale: options.locale });
+}
 
 /** An amount in minor units of a currency, or a plain number, as the reader's language writes it. */
 export function kinSpaceAmount(amount: number, currency: string | null, locale: string) {

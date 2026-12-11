@@ -160,7 +160,7 @@ export const kinImportBase64 = (bytes: Uint8Array) => {
   return out.join("");
 };
 
-const number = (value: number) => value.toLocaleString("en-US");
+const number = (value: number) => value.toLocaleString();
 const plural = (count: number, one: string, many: string) =>
   `${number(count)} ${count === 1 ? one : many}`;
 const listed = (parts: ReadonlyArray<string>) =>

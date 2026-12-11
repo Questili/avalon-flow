@@ -67,6 +67,18 @@ export function kinJoinStanding(
   return match.connected ? { _tag: "member", environmentId: match.environmentId } : { _tag: "new" };
 }
 
+/**
+ * Where this browser already stands with the host an invite link points at, asked before the
+ * single-use link is spent. An unauthenticated or expired session is `new`; a teammate's chat-only
+ * session is `member`; any other authenticated session is `fullAccess` and must never be swapped.
+ */
+export type KinBrowserJoinStanding = "new" | "member" | "fullAccess";
+
+export function kinBrowserJoinStanding(session: SessionGrantInput | null): KinBrowserJoinStanding {
+  if (session === null || !session.authenticated) return "new";
+  return sessionIsChatOnly(session) ? "member" : "fullAccess";
+}
+
 const KIN_JOIN_NO_LINK = msg(
   "That doesn't look like a join link. Paste the whole link your team sent you.",
 );

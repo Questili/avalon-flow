@@ -1,4 +1,5 @@
 import { msg, useLocale, useMessages } from "gt-react-native";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
@@ -253,7 +254,9 @@ import { kinChatFeedShown } from "./state/kinChatEnded";
 import { KinPausedLine } from "./components/KinPausedLine";
 import { kinMemberNames, type KinMentionCandidate } from "@t3tools/client-runtime/kin/kinGroups";
 import {
-  kinReactionChips,
+  indexKinMembersById,
+  indexKinReactionsByMessage,
+  kinReactionChipsForMessage,
   kinReactionToggle,
   kinViewerMemberId,
 } from "@t3tools/client-runtime/kin/kinReactions";
@@ -1158,7 +1161,7 @@ function KinChatStateView(props: {
           <View className="gap-3">
             <ErrorBanner message={state.message} />
             <View className="self-start">
-              <Button tone="secondary" size="compact" label="Retry" onPress={props.onRetry} />
+              <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={props.onRetry} />
             </View>
           </View>
         );
@@ -1452,9 +1455,10 @@ function KinChatFeed(props: {
     canReactHere &&
     viewerMemberId !== null &&
     props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
+  const membersById = indexKinMembersById(props.members);
   const reactorWords = useMessages();
   const reactorName = (memberId: string) => {
-    const member = props.members.find((candidate) => candidate.memberId === memberId);
+    const member = membersById.get(memberId);
     if (member === undefined) return null;
     return member.principal._tag === "agent"
       ? (props.viewer.agentNames.get(member.principal.agentId) ?? reactorWords(msg("Agent")))
@@ -1907,15 +1911,15 @@ function KinChatFeed(props: {
         sendingSample.current = false;
       });
   };
+  const reactionsByMessage = indexKinReactionsByMessage(streamed.reactions);
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
     group?: KinCardGroupRow,
   ) => {
     const { message } = item;
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
-    const chips = kinReactionChips(
-      streamed.reactions,
-      message.messageId,
+    const chips = kinReactionChipsForMessage(
+      reactionsByMessage.get(message.messageId),
       viewerMemberId,
       reactorName,
     );
@@ -2186,7 +2190,7 @@ function KinChatFeed(props: {
         <View className="gap-3">
           <ErrorBanner message={props.error} />
           <View className="self-start">
-            <Button tone="secondary" size="compact" label="Retry" onPress={props.onRetry} />
+            <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={props.onRetry} />
           </View>
         </View>
       )}
@@ -2201,7 +2205,7 @@ function KinChatFeed(props: {
                 ? KIN_CHAT_COPY.loadingEarlier
                 : paging.error === null
                   ? "Load earlier"
-                  : "Retry"
+                  : KIN_RETRY
             }
             accessibilityLabel={
               paging.error === null ? "Load earlier messages" : "Retry loading earlier messages"
@@ -2491,7 +2495,7 @@ function KinChatFeed(props: {
           widget={
             actionsMessage.widgetId === null ? undefined : widgets.get(actionsMessage.widgetId)
           }
-          reactions={streamed.reactions}
+          reactions={reactionsByMessage.get(actionsMessage.messageId)}
           viewerMemberId={viewerMemberId}
           reactorName={reactorName}
           canReact={canReact}
@@ -2522,7 +2526,7 @@ function KinChatFeed(props: {
 function KinFeedMessageActions(props: {
   readonly message: KinMessage;
   readonly widget: KinWidget | undefined;
-  readonly reactions: ReadonlyArray<KinReaction>;
+  readonly reactions: ReadonlyArray<KinReaction> | undefined;
   readonly viewerMemberId: string | null;
   readonly reactorName: (memberId: string) => string | null;
   readonly canReact: boolean;
@@ -2536,9 +2540,8 @@ function KinFeedMessageActions(props: {
   const developer = useKinDeveloperSheetRow(props.environmentId, props.message, props.developer);
   const { message, widget } = props;
   const openTarget = useKinOpenTarget(props.environmentId, message.orgId);
-  const chips = kinReactionChips(
+  const chips = kinReactionChipsForMessage(
     props.reactions,
-    message.messageId,
     props.viewerMemberId,
     props.reactorName,
   );

@@ -69,16 +69,26 @@ export default defineRule({
   },
   create(context) {
     const report = (node: ESTree.Node, message: string) => context.report({ node, message });
+    const checkNumberFormat = (node: ESTree.CallExpression | ESTree.NewExpression) => {
+      const options = node.arguments[1] as ESTree.Node | undefined;
+      if (isMoneyOptions(options)) return report(node, MONEY);
+      if (isString(node.arguments[0] as ESTree.Node | undefined)) report(node, LOCALE);
+    };
     return {
       Literal(node) {
         if (node.value === "INR") report(node, HOME);
       },
+      LogicalExpression(node) {
+        if ((node.operator === "??" || node.operator === "||") && isString(node.right, "USD"))
+          report(node.right, HOME);
+      },
       NewExpression(node) {
         const options = node.arguments[1] as ESTree.Node | undefined;
-        if (intlNamed(node.callee, "NumberFormat") && isMoneyOptions(options)) report(node, MONEY);
+        if (intlNamed(node.callee, "NumberFormat")) checkNumberFormat(node);
         if (intlNamed(node.callee, "DateTimeFormat") && showsWhen(options)) report(node, WHEN);
       },
       CallExpression(node) {
+        if (intlNamed(node.callee, "NumberFormat")) return checkNumberFormat(node);
         if (node.callee.type !== "MemberExpression" || node.callee.computed) return;
         const property = node.callee.property;
         if (property.type !== "Identifier") return;
@@ -88,6 +98,7 @@ export default defineRule({
         if (property.name === "toLocaleString") {
           if (isMoneyOptions(options)) return report(node, MONEY);
           if (showsWhen(options)) return report(node, WHEN);
+          if (isString(node.arguments[0] as ESTree.Node | undefined)) return report(node, LOCALE);
         }
         if (property.name === "startsWith" && isString(node.arguments[0], "127."))
           report(node, HOST);

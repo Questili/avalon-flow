@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinJoin";
 import { inspectKinJoinLink } from "@t3tools/shared/kinJoinLink";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { kinJoinSwitchCopy } from "@t3tools/client-runtime/kin/kinDevice";
+import { kinJoinStandingCopy, kinJoinSwitchCopy } from "@t3tools/client-runtime/kin/kinDevice";
 import { useCameraPermissions } from "expo-camera";
 import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
@@ -95,12 +95,14 @@ function KinJoinForm(props: { readonly openedLink: string }) {
     else setProblem(result.problem);
   };
 
+  const standingCopy = kinJoinStandingCopy("phone");
+
   // Spending a link for someone else signs out whoever is in, so it asks by name first.
   const askSwitch = (joinTarget: KinJoinTarget, environmentId: Standing["environmentId"]) => {
-    const copy = kinJoinSwitchCopy(readKinSignedInAs(environmentId));
-    Dialog.alert(copy.title, copy.detail, [
-      { text: "Cancel", style: "cancel" },
-      { text: copy.action, style: "destructive", onPress: () => void redeem(joinTarget) },
+    const copy = kinJoinSwitchCopy(readKinSignedInAs(environmentId), "phone");
+    Dialog.alert(m(copy.title), m(copy.detail), [
+      { text: m(standingCopy.cancel), style: "cancel" },
+      { text: m(copy.action), style: "destructive", onPress: () => void redeem(joinTarget) },
     ]);
   };
 
@@ -175,25 +177,25 @@ function KinJoinForm(props: { readonly openedLink: string }) {
               variant="plain"
               title={
                 standing._tag === "member"
-                  ? "You're already in"
-                  : "This phone already has full access"
+                  ? m(standingCopy.alreadyInTitle)
+                  : m(standingCopy.fullAccessTitle)
               }
               detail={
                 standing._tag === "member"
-                  ? kinJoinSwitchCopy(readKinSignedInAs(standing.environmentId)).already
-                  : "It's already connected to this Avalon Flow, so it doesn't need a join link."
+                  ? m(kinJoinSwitchCopy(readKinSignedInAs(standing.environmentId), "phone").already)
+                  : m(standingCopy.fullAccessDetail)
               }
               action={
                 <View className="items-center gap-3">
                   <Button
                     tone="primary"
-                    label="Open chats"
+                    label={m(standingCopy.openChats)}
                     onPress={() => openChats(standing.environmentId)}
                   />
                   {standing._tag === "member" && target !== null ? (
                     <Button
                       tone="text"
-                      label="Sign in with this link instead"
+                      label={m(standingCopy.signInInstead)}
                       onPress={() => askSwitch(target, standing.environmentId)}
                     />
                   ) : null}

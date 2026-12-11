@@ -490,7 +490,7 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
             <ListRowLayout
               key={tile.id}
               label={tile.label}
-              detail={tile.value.toLocaleString("en-US")}
+              detail={tile.value.toLocaleString()}
               {...(tile.alert ? { icon: "exclamationmark.triangle" as const } : {})}
             />
           ))}

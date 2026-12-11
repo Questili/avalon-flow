@@ -412,7 +412,7 @@ export function KinDocPage(
           {...KIN_DOCS.failed}
           action={
             <Button size="sm" variant="outline" onClick={refresh}>
-              Retry
+              {KIN_RETRY}
             </Button>
           }
         />
@@ -592,7 +592,7 @@ function KinDocChanges(
         detail={KIN_CHECK_CONNECTION}
         action={
           <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(atom)}>
-            Retry
+            {KIN_RETRY}
           </Button>
         }
       />

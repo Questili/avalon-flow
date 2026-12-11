@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_INVOICES,
   KIN_RECEIPTS,
@@ -479,7 +480,7 @@ function KinSetAgainstDialog(
                 <AlertDescription>{KIN_INVOICES.loadFailed}</AlertDescription>
               </Alert>
               <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-                Retry
+                {KIN_RETRY}
               </Button>
             </div>
           ) : invoices.length === 0 || choice === null ? (

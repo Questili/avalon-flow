@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_DEFAULT_HOME_CURRENCY,
   KinOrgId,
   KinPersonId,
   KinRecordId,
@@ -323,6 +324,22 @@ describe("kinDealEditRequest", () => {
     });
     expect(kinDealEditRequest(held, { ...draft, value: "" }, names, "EUR")).toMatchObject({
       input: { value: null },
+    });
+    const unpriced = deal(8, { title: "Unpriced deal" });
+    expect(
+      kinDealEditRequest(
+        unpriced,
+        { ...kinDealEditDraft(unpriced, names), value: "2500" },
+        names,
+        null,
+      ),
+    ).toEqual({
+      ok: true,
+      input: {
+        key: unpriced.key,
+        rev: 1,
+        value: { minor: 250_000, currency: KIN_DEFAULT_HOME_CURRENCY },
+      },
     });
     const linked = kinDealEditRequest(
       held,

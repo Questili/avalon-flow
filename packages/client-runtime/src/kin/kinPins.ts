@@ -90,7 +90,7 @@ const stateText = {
   dropped: "Dropped",
 } as const;
 
-const figures = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
+const figures = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 
 export const kinPinView = (pin: KinChatPin, now: Date, names: KinPinZones): KinPinView => {
   if (pin._tag === "gone")

@@ -1,11 +1,11 @@
 import {
   KIN_SPACE_COPY,
   kinSpaceAmount,
+  kinSpaceDay,
   kinSpaceListView,
   kinSpaceValueText,
 } from "@t3tools/client-runtime/kin/kinSpace";
 import {
-  formatKinWhen,
   kinSpaceAggregate,
   kinSpaceValueKey,
   type KinRecordKey,
@@ -26,7 +26,7 @@ import { useState } from "react";
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { useNowMinuteMs } from "../useKinClock";
 import type { useKinSpaceSend } from "../useKinSpace";
-import type { KinWorkTarget } from "../useKinWork";
+import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 
 export const UNDO_FOR = 10_000;
 
@@ -79,8 +79,12 @@ export function useKit(
   const m = useMessages();
   const locale = useLocale();
   const now = useNowMinuteMs();
+  const { names } = useKinWorkDirectory(
+    { environmentId: open.environmentId, orgId: open.orgId },
+    true,
+  );
   const [sentRev, setSentRev] = useState(0);
-  const day = (iso: string) => formatKinWhen(Date.parse(iso), "dateYear", { locale });
+  const day = (iso: string) => kinSpaceDay(iso, { zone: names.zone, locale, now });
   return {
     target: { environmentId: open.environmentId, orgId: open.orgId },
     view,

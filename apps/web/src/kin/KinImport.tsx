@@ -488,7 +488,7 @@ export function KinImportView(
                     : "text-xl font-semibold"
                 }
               >
-                {tile.value.toLocaleString("en-US")}
+                {tile.value.toLocaleString()}
               </p>
               <p className="text-xs text-muted-foreground">{tile.label}</p>
             </li>

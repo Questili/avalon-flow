@@ -1395,7 +1395,7 @@ function ClientPage(
             ) : history.state.failed !== null ? (
               <div>
                 <Button size="xs" variant="outline" onClick={history.list.refresh}>
-                  Retry
+                  {KIN_RETRY}
                 </Button>
               </div>
             ) : history.state.records.length === 0 ? (

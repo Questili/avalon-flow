@@ -455,6 +455,7 @@ export const KIN_SOCIAL_ACTION_LABELS: Record<
   remove: "Remove",
   confirm: "Confirm",
   undo: "Undo",
+  // oxlint-disable-next-line t3code/kin-failure-words -- social post publish retry card action label
   retry: "Retry",
   preview: "Make a preview",
   posted: "I posted it",

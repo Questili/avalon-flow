@@ -4,7 +4,7 @@ import { KIN_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
  * What the host said about a join link. `unreachable` makes no claim about the link: a proxy can
  * answer 502 or drop the connection after the host has already spent it.
  */
-export type KinInviteOutcome = "joined" | "spent" | "unreachable" | "failed";
+export type KinInviteOutcome = "joined" | "spent" | "conflict" | "unreachable" | "failed";
 
 /** `null` when no answer came back at all. */
 export function kinInviteOutcome(status: number | null): KinInviteOutcome {
@@ -12,6 +12,8 @@ export function kinInviteOutcome(status: number | null): KinInviteOutcome {
   if (status >= 200 && status < 300) return "joined";
   // The host answers 400 only when it refused the link itself: used, expired, revoked or forged.
   if (status === 400) return "spent";
+  // The host answers 409 when an active session blocked redeeming the link without spending it.
+  if (status === 409) return "conflict";
   return "failed";
 }
 
@@ -28,9 +30,11 @@ const answers = new Map<string, Promise<KinInviteOutcome>>();
 
 export async function acceptKinInvite(
   secret: string,
-  options?: { readonly again?: boolean },
+  options?: { readonly again?: boolean; readonly replace?: boolean },
 ): Promise<KinInviteOutcome> {
-  const known = answers.get(secret);
+  const replace = options?.replace === true;
+  const key = replace ? `${secret}\0replace` : secret;
+  const known = answers.get(key);
   if (known !== undefined && !(options?.again === true && kinInviteMayRetry(await known))) {
     return known;
   }
@@ -40,11 +44,15 @@ export async function acceptKinInvite(
     credentials: "same-origin",
     // A redirect would carry the secret elsewhere; unfollowed, it reads as a failed answer.
     redirect: "manual",
-    body: JSON.stringify({ secret, label: "Browser" }),
+    body: JSON.stringify({
+      secret,
+      label: "Browser",
+      ...(replace ? { replace: true } : {}),
+    }),
   }).then(
     (response) => kinInviteOutcome(response.status),
     () => kinInviteOutcome(null),
   );
-  answers.set(secret, answer);
+  answers.set(key, answer);
   return answer;
 }

@@ -63,6 +63,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
   EnvironmentId,
+  KIN_DEFAULT_HOME_CURRENCY,
   KinOrgId,
   KinRecordKey,
   type KinContact,
@@ -336,7 +337,7 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
   const [requestId] = useState(uuidv4);
   const [key] = useState(() => editing?.key ?? null);
   // "About how much?": an amount makes the client's deal in the same step.
-  const home = useKinHomeCurrency(props) ?? "USD";
+  const home = useKinHomeCurrency(props) ?? KIN_DEFAULT_HOME_CURRENCY;
   const [amount, setAmount] = useState("");
   const money = amount.trim() === "" ? null : kinParseMoney(amount, home);
   // The form keeps the `send` it was made with; the amount reaches it at the tap on save.

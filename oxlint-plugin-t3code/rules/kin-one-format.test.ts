@@ -10,6 +10,16 @@ state.invalid(
   (output) => assert.include(output, "KIN_DEFAULT_HOME_CURRENCY"),
 );
 state.invalid(
+  "catches a USD fallback in nullish coalescing",
+  'const currency = input.currency ?? "USD";',
+  (output) => assert.include(output, "KIN_DEFAULT_HOME_CURRENCY"),
+);
+state.invalid(
+  "catches a USD fallback in logical OR",
+  'const currency = input.currency || "USD";',
+  (output) => assert.include(output, "KIN_DEFAULT_HOME_CURRENCY"),
+);
+state.invalid(
   "catches a currency formatted at the call site",
   `const shown = new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(minor / 100);`,
   (output) => assert.include(output, "formatKinMoney"),
@@ -17,6 +27,16 @@ state.invalid(
 state.invalid(
   "catches a number's currency toLocaleString",
   'const shown = amount.toLocaleString("en-US", { style: "currency", currency: "USD" });',
+);
+state.invalid(
+  "catches a hardcoded locale in toLocaleString",
+  'const shown = count.toLocaleString("en-US");',
+  (output) => assert.include(output, "textLocale"),
+);
+state.invalid(
+  "catches a hardcoded locale in Intl.NumberFormat",
+  'const shown = new Intl.NumberFormat("en-US").format(n);',
+  (output) => assert.include(output, "textLocale"),
 );
 state.invalid(
   "catches a time format picked at the call site",
@@ -47,7 +67,12 @@ state.valid(
   "const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;",
 );
 state.valid(
-  "allows a plain number format",
-  'const shown = new Intl.NumberFormat("en-US").format(n);',
+  "allows a device-locale number format",
+  "const shown = new Intl.NumberFormat(undefined).format(n);",
 );
+state.valid(
+  "allows a variable locale in Intl.NumberFormat",
+  "const shown = new Intl.NumberFormat(locale).format(n);",
+);
+state.valid("allows a device-locale toLocaleString", "const shown = count.toLocaleString();");
 state.valid("allows the one source", 'const shown = formatKinWhen(at, "day", { zone });');

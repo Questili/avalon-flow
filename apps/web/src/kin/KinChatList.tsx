@@ -1,4 +1,4 @@
-import { KIN_HOST_OFFLINE } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
@@ -149,7 +149,7 @@ export function KinChatList() {
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
         <Button size="sm" variant="outline" onClick={retry}>
-          Retry
+          {KIN_RETRY}
         </Button>
       </div>
     );

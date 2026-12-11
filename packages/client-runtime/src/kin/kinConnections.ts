@@ -1340,7 +1340,7 @@ export const KIN_MY_MAILBOX_COPY = {
   ) =>
     options?.connectionsInSettings === false
       ? resolve(
-          msg`${{ label }} isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings → Connections.`,
+          msg`${{ label }} isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections.`,
         )
       : resolve(
           msg`${{ label }} isn't set up for this company yet. The owner sets it up once in Connections.`,

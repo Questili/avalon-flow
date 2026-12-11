@@ -14,6 +14,7 @@ on:
       - main
   schedule:
     - cron: "17 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -99,26 +100,121 @@ jobs:
 
   host-setup:
     name: Host fence setup
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2
+
+      - name: Detect host-fence changes
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+
+          fail_open() {
+            echo "$* Running full host-setup checks."
+            echo "run_fence=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "Event is $EVENT_NAME; running full host-setup checks."
+            echo "run_fence=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$PR_BASE"
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            base="$PUSH_BEFORE"
+          else
+            fail_open "Unhandled event '$EVENT_NAME'."
+          fi
+
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            fail_open "Base commit '${base:-<empty>}' is unavailable."
+          fi
+
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base" \
+              || fail_open "Could not fetch base commit ${base}."
+          fi
+
+          changed="$(git diff --name-only --no-renames "$base" HEAD)" \
+            || fail_open "Could not diff against ${base}."
+
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            case "$file" in
+              ops/kin/host/* | ops/kin/agent/* | scripts/kin-host-setup.test.sh | scripts/kin-install-apt-packages.sh | apps/server/src/kin/fence/* | packages/shared/src/kinAgentFence.ts | packages/shared/src/AgentScope.ts | .github/workflows/kin.yml | .github/actions/setup-ci-deps/*)
+                echo "Host-fence path changed ($file); running host-setup checks."
+                echo "run_fence=true" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
+          done <<< "$changed"
+
+          echo "No host-fence paths changed; skipping host-setup checks."
+          echo "run_fence=false" >> "$GITHUB_OUTPUT"
 
       - name: Print AppArmor userns sysctl and bwrap profiles
+        if: steps.detect.outputs.run_fence == 'true'
         run: |
           sysctl kernel.apparmor_restrict_unprivileged_userns 2>&1 || true
           cat /proc/self/attr/apparmor/current 2>/dev/null || cat /proc/self/attr/current 2>/dev/null || true
           ls -la /etc/apparmor.d/bwrap* 2>&1 || true
 
-      # Installs the workspace too: the server-side socket tests run with vp while the fence is up.
+      # Packages saved for this runner image install with no network so setup.sh detects them and skips apt-get.
+      - name: Find saved sandbox packages
+        id: apt-saved
+        if: steps.detect.outputs.run_fence == 'true'
+        run: echo "key=apt-$ImageOS-$ImageVersion-$(uname -m)-bubblewrap-socat-ripgrep" >> "$GITHUB_OUTPUT"
+
+      - name: Restore saved sandbox packages
+        id: apt-cache
+        if: steps.detect.outputs.run_fence == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.apt-saved.outputs.key }}
+
+      - name: Install sandbox packages
+        id: apt
+        if: steps.detect.outputs.run_fence == 'true'
+        timeout-minutes: 5
+        run: scripts/kin-install-apt-packages.sh ~/.cache/apt-debs bubblewrap socat ripgrep
+
+      - name: Save sandbox packages
+        if: ${{ !cancelled() && steps.detect.outputs.run_fence == 'true' && steps.apt.outcome == 'success' && steps.apt-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.apt-saved.outputs.key }}
+
+      # Installs only apps/server (t3) and its workspace dependencies: the server-side socket tests run with vp while the fence is up.
       - name: Setup Vite+
+        if: steps.detect.outputs.run_fence == 'true'
         uses: ./.github/actions/setup-ci-deps
         with:
+          install-args: --filter=t3...
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
+      - name: Cache npm packages for agent fence
+        if: steps.detect.outputs.run_fence == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kin-agent-npm
+          key: kin-agent-npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ops/kin/agent/package-lock.json') }}
+
       - name: Verify setup.sh agent fence on throwaway users
+        if: steps.detect.outputs.run_fence == 'true'
         run: |
           # The real binary, not the toolchain's launcher on PATH: a copied launcher starts for root
           # and then fails for any other user with "Permission denied".
@@ -130,15 +226,17 @@ jobs:
             echo "::error::No npm package beside $NODE_BIN"
             exit 1
           fi
+          mkdir -p "$HOME/.cache/kin-agent-npm"
           sudo install -d -m 0755 -o root -g root /usr/local/lib/kin-test-node /usr/local/lib/kin-test-node/bin /usr/local/lib/kin-test-node/lib
           sudo install -m 0755 -o root -g root "$NODE_BIN" /usr/local/lib/kin-test-node/bin/node
           sudo cp -R "$NPM_PKG" /usr/local/lib/kin-test-node/lib/npm
           sudo chown -R root:root /usr/local/lib/kin-test-node/lib
           sudo chmod -R go-w /usr/local/lib/kin-test-node/lib
           sudo ln -s ../lib/npm/bin/npm-cli.js /usr/local/lib/kin-test-node/bin/npm
-          trap 'sudo rm -rf /usr/local/lib/kin-test-node' EXIT
+          trap 'sudo rm -rf /usr/local/lib/kin-test-node; sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/kin-agent-npm" 2>/dev/null || true' EXIT
           rm -rf ops/kin/agent/node_modules
           sudo env "KIN_TEST_NODE_BIN=/usr/local/lib/kin-test-node/bin/node" KIN_TEST_REQUIRE_NPM_CI=1 \
+            "npm_config_cache=$HOME/.cache/kin-agent-npm" npm_config_prefer_offline=true \
             "KIN_TEST_VP=$(command -v vp)" "KIN_TEST_VP_HOME=$HOME" bash scripts/kin-host-setup.test.sh
 
   models-nightly:
