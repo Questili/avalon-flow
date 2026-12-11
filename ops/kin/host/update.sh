@@ -346,7 +346,7 @@ write_env_file() {
 install_units() {
   local unit
   mkdir -p "$UNIT_DIR" || return 1
-  for unit in kin-server.service kin-backup.service kin-backup.timer kin-temp-clean.service kin-temp-clean.timer; do
+  for unit in kin-server.service kin-litestream.service kin-backup.service kin-backup.timer kin-temp-clean.service kin-temp-clean.timer; do
     # A build from before a unit existed leaves that unit as it is.
     [ -f "$1/ops/kin/host/$unit" ] || continue
     cmp -s "$1/ops/kin/host/$unit" "$UNIT_DIR/$unit" ||
