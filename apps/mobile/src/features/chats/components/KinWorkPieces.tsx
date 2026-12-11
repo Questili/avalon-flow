@@ -18,7 +18,9 @@ import {
 import type { KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
   KIN_TASKS,
+  kinTaskRowMenuPick,
   type KinTaskLine,
+  type KinTaskRowMenuEntry,
   type KinTaskStep,
 } from "@t3tools/client-runtime/kin/kinTasksList";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
@@ -30,6 +32,7 @@ import {
   KIN_WORK_FORM_COPY,
   type KinWorkFormProblem,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
+import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import type { EnvironmentId, KinOrgId, KinRecordKey } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -47,6 +50,7 @@ import { EmptyState } from "../../../components/ui/EmptyState";
 import { RefreshControl } from "../../../components/ui/RefreshControl";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
+import { Menu } from "../../../components/ui/Menu";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
@@ -407,7 +411,7 @@ export function KinWorkTaskRow(props: {
             </Text>
           )}
         </Pressable>
-        {grows || discussion === null || discussion.unread === 0 ? null : (
+        {grows || discussion === null ? null : (
           <View className={cn("pt-3", props.inset ? "pr-4" : "pr-5")}>
             <KinUnreadButton
               count={discussion.unread}
@@ -418,7 +422,7 @@ export function KinWorkTaskRow(props: {
         )}
       </View>
       {/* At the largest sizes the title keeps the row's width; the count goes under it. */}
-      {!grows || discussion === null || discussion.unread === 0 ? null : (
+      {!grows || discussion === null ? null : (
         <View className="flex-row pb-3 pl-12">
           <KinUnreadButton
             count={discussion.unread}
@@ -475,6 +479,13 @@ const LEAD_TONE = {
 const groupRadius = Platform.OS === "android" ? MOBILE_SHAPE.group.android : MOBILE_SHAPE.group.ios;
 
 /** A row's corners in its group's card: rounded at the card's ends. */
+const kinMenuAction = (entry: KinTaskRowMenuEntry): MenuAction => ({
+  id: entry.id,
+  title: entry.title,
+  ...(entry.image === undefined ? {} : { image: entry.image }),
+  ...(entry.subactions === undefined ? {} : { subactions: entry.subactions.map(kinMenuAction) }),
+});
+
 export const kinCardCorners = (first: boolean, last: boolean) => ({
   borderTopLeftRadius: first ? groupRadius : 0,
   borderTopRightRadius: first ? groupRadius : 0,
@@ -505,7 +516,10 @@ export function KinTaskRow(props: {
   readonly onOpenCard: () => void;
   readonly onNudge: () => void;
   readonly onGive: () => void;
-  /** Its chat has unread messages: the newest under the row, and a pill that opens the chat. */
+  /** Due, Give to and Urgent on a long press (`kinTaskRowMenu`); empty where none apply. */
+  readonly menu?: ReadonlyArray<KinTaskRowMenuEntry>;
+  readonly onMenu?: (pick: KinWorkAction | "give") => void;
+  /** Its chat: the newest unread line under the row, and a pill or quiet mark that opens it. */
   readonly discussion?: {
     readonly unread: number;
     readonly preview: string | null;
@@ -519,6 +533,98 @@ export function KinTaskRow(props: {
   const grows = useKinTextGrows();
   const busy = status?.kind === "busy";
   const symbol = <KinWorkStateSymbol state={row.state} />;
+  const menu = props.saving || props.onMenu === undefined ? [] : (props.menu ?? []);
+  const { onMenu } = props;
+  const title = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[row.accessibilityLabel, line.with, discussion?.preview ?? null]
+        .filter((part) => part !== null)
+        .join(", ")}
+      {...(menu.length === 0
+        ? {}
+        : {
+            accessibilityActions: menu.flatMap((entry) =>
+              entry.subactions === undefined
+                ? [{ name: entry.id, label: entry.title }]
+                : entry.subactions.map((one) => ({
+                    name: one.id,
+                    label: `${entry.title}: ${one.title}`,
+                  })),
+            ),
+            onAccessibilityAction: ({ nativeEvent }) => {
+              const pick = kinTaskRowMenuPick(menu, nativeEvent.actionName);
+              if (pick !== null) onMenu?.(pick);
+            },
+          })}
+      onPress={props.onPress}
+      className="min-w-0 flex-1 gap-0.5 active:opacity-60"
+    >
+      <Text
+        textRole="body"
+        numberOfLines={kinLines(2, grows)}
+        className={props.ticked ? "text-foreground-muted line-through" : "text-foreground"}
+      >
+        {row.title}
+      </Text>
+      {/* Who has it never gives way: the rest of the line cuts off before it does. */}
+      {!line.urgent &&
+      line.holder === null &&
+      line.with === null &&
+      line.lead === null &&
+      line.rest === "" ? null : (
+        <View className={cn("min-w-0 flex-row items-center gap-1.5", grows && "flex-wrap")}>
+          {line.urgent ? (
+            <SymbolView
+              name={KIN_URGENT_SYMBOL}
+              size={11}
+              tintColorClassName="accent-warning-foreground"
+              type="monochrome"
+            />
+          ) : null}
+          {line.holder === null ? null : (
+            <>
+              <KinAvatar avatar={props.avatar} size="mini" />
+              <Text
+                textRole="footnote"
+                numberOfLines={kinLines(1, grows)}
+                className={cn("text-foreground", !grows && "max-w-[50%] shrink-0")}
+              >
+                {line.holder}
+              </Text>
+            </>
+          )}
+          {line.with === null ? null : (
+            <Text textRole="footnote" className="shrink-0 text-foreground-muted">
+              {line.holder === null ? null : "· "}
+              {line.with}
+            </Text>
+          )}
+          {line.lead === null && line.rest === "" ? null : (
+            <Text
+              textRole="footnote"
+              numberOfLines={kinLines(1, grows)}
+              className="min-w-0 shrink text-foreground-muted"
+            >
+              {line.holder === null && line.with === null ? null : "· "}
+              {line.lead === null ? null : (
+                <Text className={cn("font-t3-medium", LEAD_TONE[line.lead.tone])}>
+                  {line.lead.text}
+                </Text>
+              )}
+              {line.lead !== null && line.rest !== "" ? " · " : null}
+              {line.rest}
+            </Text>
+          )}
+        </View>
+      )}
+      {discussion?.preview == null ? null : (
+        <Text textRole="footnote" numberOfLines={1} className="text-foreground">
+          {discussion.preview}
+        </Text>
+      )}
+    </Pressable>
+  );
   return (
     <View
       className="mx-4 overflow-hidden border-continuous bg-grouped-card"
@@ -544,79 +650,22 @@ export function KinTaskRow(props: {
         )}
         <View className="min-w-0 flex-1 gap-2 py-3 pr-4">
           <View className="flex-row items-start gap-2">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={[row.accessibilityLabel, line.with, discussion?.preview ?? null]
-                .filter((part) => part !== null)
-                .join(", ")}
-              onPress={props.onPress}
-              className="min-w-0 flex-1 gap-0.5 active:opacity-60"
-            >
-              <Text
-                textRole="body"
-                numberOfLines={kinLines(2, grows)}
-                className={props.ticked ? "text-foreground-muted line-through" : "text-foreground"}
+            {menu.length === 0 ? (
+              title
+            ) : (
+              <Menu
+                actions={menu.map(kinMenuAction)}
+                onPressAction={({ nativeEvent }) => {
+                  const pick = kinTaskRowMenuPick(menu, nativeEvent.event);
+                  if (pick !== null) onMenu?.(pick);
+                }}
+                shouldOpenOnLongPress
+                style={{ flex: 1, minWidth: 0 }}
               >
-                {row.title}
-              </Text>
-              {/* Who has it never gives way: the rest of the line cuts off before it does. */}
-              {!line.urgent &&
-              line.holder === null &&
-              line.with === null &&
-              line.lead === null &&
-              line.rest === "" ? null : (
-                <View className={cn("min-w-0 flex-row items-center gap-1.5", grows && "flex-wrap")}>
-                  {line.urgent ? (
-                    <SymbolView
-                      name={KIN_URGENT_SYMBOL}
-                      size={11}
-                      tintColorClassName="accent-warning-foreground"
-                      type="monochrome"
-                    />
-                  ) : null}
-                  {line.holder === null ? null : (
-                    <>
-                      <KinAvatar avatar={props.avatar} size="mini" />
-                      <Text
-                        textRole="footnote"
-                        numberOfLines={kinLines(1, grows)}
-                        className={cn("text-foreground", !grows && "max-w-[50%] shrink-0")}
-                      >
-                        {line.holder}
-                      </Text>
-                    </>
-                  )}
-                  {line.with === null ? null : (
-                    <Text textRole="footnote" className="shrink-0 text-foreground-muted">
-                      {line.holder === null ? null : "· "}
-                      {line.with}
-                    </Text>
-                  )}
-                  {line.lead === null && line.rest === "" ? null : (
-                    <Text
-                      textRole="footnote"
-                      numberOfLines={kinLines(1, grows)}
-                      className="min-w-0 shrink text-foreground-muted"
-                    >
-                      {line.holder === null && line.with === null ? null : "· "}
-                      {line.lead === null ? null : (
-                        <Text className={cn("font-t3-medium", LEAD_TONE[line.lead.tone])}>
-                          {line.lead.text}
-                        </Text>
-                      )}
-                      {line.lead !== null && line.rest !== "" ? " · " : null}
-                      {line.rest}
-                    </Text>
-                  )}
-                </View>
-              )}
-              {discussion?.preview == null ? null : (
-                <Text textRole="footnote" numberOfLines={1} className="text-foreground">
-                  {discussion.preview}
-                </Text>
-              )}
-            </Pressable>
-            {grows || discussion === null || discussion.unread === 0 ? null : (
+                {title}
+              </Menu>
+            )}
+            {grows || discussion === null ? null : (
               <KinUnreadButton
                 count={discussion.unread}
                 label={discussion.label}
@@ -625,7 +674,7 @@ export function KinTaskRow(props: {
             )}
           </View>
           {/* At the largest sizes the title keeps the row's width; the count goes under it. */}
-          {!grows || discussion === null || discussion.unread === 0 ? null : (
+          {!grows || discussion === null ? null : (
             <View className="flex-row">
               <KinUnreadButton
                 count={discussion.unread}

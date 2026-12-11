@@ -20,6 +20,7 @@ import {
   kinNeedsYouCount,
   kinTaskGroupedChip,
   kinTaskLine,
+  kinTaskRowMenu,
   kinTaskStep,
   kinTaskStepStatusShown,
   kinTasksByMove,
@@ -177,6 +178,7 @@ export function KinTasksList(
   const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const canAnswer = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const canNudge = useAtomValue(kinClient.workNudge.permissionAtom(environmentId));
+  const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const { state: changed, changes } = useKinWorkChanges(props);
   const agent = useKinAskAgent(props, "tasks");
   const hostEdits = kinWorkHostEdits(live.summary);
@@ -722,6 +724,15 @@ export function KinTasksList(
                     onGive={() =>
                       navigation.navigate("KinWorkAssign", { ...base, task: record.key })
                     }
+                    {...(canChange
+                      ? {
+                          menu: kinTaskRowMenu({ record, now, zone: names.zone, give: canGive }),
+                          onMenu: (pick: KinWorkAction | "give") =>
+                            pick === "give"
+                              ? navigation.navigate("KinWorkAssign", { ...base, task: record.key })
+                              : act(item.key, pick),
+                        }
+                      : {})}
                     discussion={rowChat(record.key, record.discussion)}
                   />
                 );

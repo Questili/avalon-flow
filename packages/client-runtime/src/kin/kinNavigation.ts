@@ -240,6 +240,7 @@ export type KinPhoneSettingsRow =
   | "team"
   | "agents"
   | "rules"
+  | "memory"
   | "company"
   | "sections"
   | "deals"
@@ -251,8 +252,9 @@ export type KinPhoneSettingsRow =
 
 /**
  * The phone's Settings rows above its briefs (You) and below them (Company): the same for an owner
- * and a co-owner, standing rules included when `rules` allows; a teammate has You and
- * What Kin checked. Set-up pages live on the computer.
+ * and a co-owner, standing rules included when `rules` allows, and Memory, where the docked list
+ * shows no way in until something waits; a teammate has You and What Kin checked. Set-up pages
+ * live on the computer.
  */
 export function kinPhoneSettingsRows(input: {
   readonly ownerLevel: boolean;
@@ -268,6 +270,7 @@ export function kinPhoneSettingsRows(input: {
           "team",
           "agents",
           ...(input.rules === true ? (["rules"] as const) : []),
+          "memory",
           "company",
           "sections",
           "deals",
@@ -282,7 +285,7 @@ export function kinPhoneSettingsRows(input: {
 
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const KIN_SET_UP_ON_COMPUTER = {
-  line: "Connections, memory, the daily limit, brand and templates, and an agent's character and model are set up in Avalon Flow on your computer.",
+  line: "Connections, the daily limit, brand and templates, and an agent's character and model are set up in Avalon Flow on your computer.",
   agents:
     "The model new agents start on, and agents on other providers, are set up in Avalon Flow on your computer.",
   checkInAdd:

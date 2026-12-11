@@ -569,4 +569,14 @@ describe("a task row's unread pill", () => {
     await press("3 unread messages");
     expect(open).toHaveBeenCalledOnce();
   });
+
+  it("stays a quiet chat mark once the chat is read, still one tap from it", async () => {
+    const open = vi.fn();
+    await render(<KinUnreadButton count={0} label="Task chat" onPress={open} />);
+    const button = host.querySelector("button");
+    expect(button?.textContent).toBe("");
+    expect(button?.querySelector("[data-symbol]")?.getAttribute("data-symbol")).toBe("bubble.left");
+    await press("Task chat");
+    expect(open).toHaveBeenCalledOnce();
+  });
 });

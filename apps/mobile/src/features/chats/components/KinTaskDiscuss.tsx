@@ -392,7 +392,10 @@ export function KinTaskChatHits(props: {
   );
 }
 
-/** What a task row shows of its chat: the unread pill, which opens the chat, and the newest line. */
+/**
+ * What a task row shows of its chat: the unread pill (a quiet chat mark once read), which opens
+ * the chat, and the newest unread line.
+ */
 export interface KinTaskRowChat {
   readonly unread: number;
   readonly preview: string | null;
@@ -402,8 +405,8 @@ export interface KinTaskRowChat {
 
 /**
  * A task row's chat, for every list of tasks (Tasks, a project's, a client's, a deal's, a
- * person's): live from the inbox, null once read. A row that knows only its task's key finds its
- * chat in the inbox, which has every chat the reader is in.
+ * person's): live from the inbox, with no unread and no line once read, null with no chat. A row
+ * that knows only its task's key finds its chat in the inbox, which has every chat the reader is in.
  */
 export function useKinTaskRowChat(
   environmentId: EnvironmentId,
@@ -422,16 +425,17 @@ export function useKinTaskRowChat(
         ? undefined
         : { chatId: chat.chatId, unread: chat.unread, lastMessage: null });
     const talk = kinTaskRowDiscussion(known, chat?.unread, chat);
-    if (talk === null) return null;
+    const chatId = talk?.chatId ?? known?.chatId ?? null;
+    if (chatId === null) return null;
     return {
-      unread: talk.unread,
-      preview: talk.preview,
-      label: words.unread(talk.unread),
+      unread: talk?.unread ?? 0,
+      preview: talk?.preview ?? null,
+      label: talk === null ? words.taskChat : words.unread(talk.unread),
       onOpen: () =>
         navigation.navigate("KinChat", {
           environmentId: String(environmentId),
           orgId: String(orgId),
-          chatId: String(talk.chatId),
+          chatId: String(chatId),
         }),
     };
   };
