@@ -1,0 +1,153 @@
+import {
+  KIN_SCOPE_COMPANY,
+  KIN_SCOPE_OWNERS,
+  type KinPersonId,
+  type KinRecordId,
+  type KinScopeId,
+  kinDeptScopeId,
+  kinPrivateScopeId,
+  kinProjectScopeId,
+  parseKinScopeId,
+} from "@t3tools/contracts";
+
+// Which scope an existing chat, entry or file starts in. Today's sight is per person as well as
+// per place (a task's holder, a draft's writer, a chat's members); a scope is one compartment, so
+// what only named people see starts in `owners`. Nothing labelled, owner-only, from the bank or
+// about money ever starts in `company`.
+
+const FINANCE = kinDeptScopeId("finance");
+const SALES = kinDeptScopeId("sales");
+
+/**
+ * The scope both `a` and `b` allow: neither widens the other. A private scope stays private,
+ * `company` gives way to anything, and two different compartments leave only the owners, who are
+ * in every compartment that is not one person's.
+ */
+export const narrowerScope = (a: KinScopeId, b: KinScopeId): KinScopeId => {
+  if (a === b) return a;
+  if (parseKinScopeId(a)?.kind === "private") return a;
+  if (parseKinScopeId(b)?.kind === "private") return b;
+  if (a === KIN_SCOPE_COMPANY) return b;
+  if (b === KIN_SCOPE_COMPANY) return a;
+  return KIN_SCOPE_OWNERS;
+};
+
+export interface RecordScopeFacts {
+  readonly registerId: string;
+  /** Saved from this person's own mailbox: theirs alone. */
+  readonly privateTo: KinPersonId | null;
+  /** A bank row, in Kin's own register or the list adopted as the bank. */
+  readonly bank: boolean;
+  /** Labelled by a person or a kind, or through its client, project or deal; not a list's default. */
+  readonly labelled: boolean;
+  /** A doc from the company's mailbox, one Kin can't read, or one kept from an owner-only turn. */
+  readonly ownersDoc: boolean;
+  /** A doc someone keeps as their own draft, shared with no one. */
+  readonly draft: boolean;
+  /** An entry of one of the company's lists not opened to the team, or a doc that carries prices. */
+  readonly money: boolean;
+  /** An unlabelled entry of a list opened to the team, made since it opened. */
+  readonly teamList: boolean;
+  readonly teamShared: boolean;
+  /** A doc filed under Company. */
+  readonly companyHome: boolean;
+  /** Its project, when that project still exists. */
+  readonly projectId: KinRecordId | null;
+  readonly hasClient: boolean;
+}
+
+export const recordScope = (recordId: KinRecordId, facts: RecordScopeFacts): KinScopeId => {
+  if (facts.privateTo !== null) return kinPrivateScopeId(facts.privateTo);
+  if (facts.bank || facts.labelled || facts.ownersDoc || facts.draft) return KIN_SCOPE_OWNERS;
+  if (facts.money) return facts.teamShared ? FINANCE : KIN_SCOPE_OWNERS;
+  if (facts.teamList) return KIN_SCOPE_COMPANY;
+  switch (facts.registerId) {
+    case "projects":
+      return kinProjectScopeId(recordId);
+    case "clients":
+    case "contacts":
+    case "deals":
+      return SALES;
+    case "work":
+    case "milestones":
+      if (facts.projectId !== null) return kinProjectScopeId(facts.projectId);
+      return facts.teamShared ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
+    case "docs":
+      if (facts.projectId !== null) return kinProjectScopeId(facts.projectId);
+      if (facts.hasClient) return SALES;
+      return facts.teamShared || facts.companyHome ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
+    default:
+      return KIN_SCOPE_OWNERS;
+  }
+};
+
+/** A folder or file, or one of the folders above it. */
+export interface FileNodeFacts {
+  readonly audience: "team" | "owners" | null;
+  readonly ownersOnly: boolean;
+  readonly role: string | null;
+  readonly trashed: boolean;
+}
+
+export interface FileScopeFacts {
+  /** The folders above it from the top down, then itself; null when a folder above is missing. */
+  readonly chain: ReadonlyArray<FileNodeFacts> | null;
+  /** It came in from outside (mail, a download): Money's own mark never opens it. */
+  readonly untrusted: boolean;
+  /** Its doc's scope; `undefined` for a file that is no doc's, `null` for a doc with none yet. */
+  readonly docScope: KinScopeId | null | undefined;
+  /**
+   * The scope of the client, project or task behind a folder role (`client:<id>`), by the role
+   * without its given-up suffix. A role not here is one whose entry is gone.
+   */
+  readonly gateScope: (role: string) => KinScopeId | undefined;
+}
+
+const roleOf = (role: string) => {
+  const at = role.indexOf("~");
+  return at < 0 ? role : role.slice(0, at);
+};
+const isGate = (role: string) => /^(?:client|project|task):/.test(role);
+
+export const fileScope = (facts: FileScopeFacts): KinScopeId => {
+  if (facts.docScope === null || facts.chain === null) return KIN_SCOPE_OWNERS;
+  const roles = facts.chain.flatMap((node) => (node.role === null ? [] : [roleOf(node.role)]));
+  if (
+    facts.chain.some((node) => node.trashed || node.audience === "owners") ||
+    roles.some((role) => role === "mail" || role === "found")
+  )
+    return facts.docScope === undefined
+      ? KIN_SCOPE_OWNERS
+      : narrowerScope(facts.docScope, KIN_SCOPE_OWNERS);
+  let scope = facts.docScope ?? KIN_SCOPE_COMPANY;
+  if (facts.chain.some((node) => node.ownersOnly))
+    scope = narrowerScope(
+      scope,
+      !facts.untrusted && roles.includes("money") ? FINANCE : KIN_SCOPE_OWNERS,
+    );
+  for (const role of roles)
+    if (isGate(role)) scope = narrowerScope(scope, facts.gateScope(role) ?? KIN_SCOPE_OWNERS);
+  return scope;
+};
+
+export interface ChatScopeFacts {
+  readonly kind: string;
+  /** Every person ever in it, whether or not they left. */
+  readonly people: ReadonlyArray<KinPersonId>;
+  /**
+   * Its task's scope, since whoever sees a task may open its discussion; `undefined` for a chat
+   * about no task, `null` for a task with none yet.
+   */
+  readonly taskScope: KinScopeId | null | undefined;
+}
+
+/**
+ * One person's chat with an agent is theirs alone. A group's sight is its members', which no
+ * compartment names, and the Team room is the owner level's: both start in `owners`.
+ */
+export const chatScope = (facts: ChatScopeFacts): KinScopeId => {
+  const [only, ...others] = new Set(facts.people);
+  if (facts.kind === "direct")
+    return only !== undefined && others.length === 0 ? kinPrivateScopeId(only) : KIN_SCOPE_OWNERS;
+  return facts.taskScope ?? KIN_SCOPE_OWNERS;
+};
