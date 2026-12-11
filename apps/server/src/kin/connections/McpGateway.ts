@@ -270,7 +270,30 @@ const asSent = Effect.fnUntraced(function* (
 const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const open = new Map<string, Open>();
-  const opening = yield* Semaphore.make(1);
+  const opening = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();
+  const withOpeningLock = <A, E, R>(
+    connectionId: string,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R> =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        let entry = opening.get(connectionId);
+        if (entry === undefined) {
+          entry = { semaphore: Semaphore.makeUnsafe(1), users: 0 };
+          opening.set(connectionId, entry);
+        }
+        entry.users++;
+        return entry;
+      }),
+      ({ semaphore }) => semaphore.withPermits(1)(effect),
+      (entry) =>
+        Effect.sync(() => {
+          entry.users--;
+          if (entry.users === 0 && opening.get(connectionId) === entry) {
+            opening.delete(connectionId);
+          }
+        }),
+    );
   yield* Effect.addFinalizer(() =>
     Effect.forEach([...open.values()], (entry) => Scope.close(entry.scope, Exit.void), {
       discard: true,
@@ -330,7 +353,8 @@ const make = Effect.gen(function* () {
   const client = Effect.fnUntraced(function* (target: GatewayTarget) {
     const held = open.get(target.connectionId);
     if (held !== undefined) return held.client;
-    return yield* opening.withPermits(1)(
+    return yield* withOpeningLock(
+      target.connectionId,
       Effect.gen(function* () {
         const again = open.get(target.connectionId);
         if (again !== undefined) return again.client;
@@ -341,9 +365,10 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // Behind an opening in flight: a session that began with the old credential is dropped too.
+  // Behind an opening in flight for the same connection: a session that began with the old credential is dropped too.
   const invalidate = Effect.fn("KinMcpGateway.invalidate")(function* (connectionId: string) {
-    const held = yield* opening.withPermits(1)(
+    const held = yield* withOpeningLock(
+      connectionId,
       Effect.sync(() => {
         const entry = open.get(connectionId);
         open.delete(connectionId);
