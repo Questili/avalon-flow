@@ -9,7 +9,7 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
-import { kinUnsentText } from "../state/kinUnsentText";
+import { kinSentWords, kinUnsentTextNow, type KinSentWords } from "../state/kinUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { Platform, Pressable, View } from "react-native";
 
@@ -276,7 +276,7 @@ export function KinComposer({
   const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
   // What the last send took from the box, until the field shows it gone: Android's field drops a
   // value set while it holds newer keys, so its next change may still start with the sent words.
-  const sentPrefix = useRef<string | null>(null);
+  const sentPrefix = useRef<KinSentWords | null>(null);
   // The text a wait was refused for, and why: said until the box changes.
   const [refused, setRefused] = useState<{ readonly text: string; readonly why: string } | null>(
     null,
@@ -472,7 +472,7 @@ export function KinComposer({
     const wordsOnly = snapshot.attachments.length === 0;
     if (wordsOnly) {
       clearComposerDraftContent(draftKey);
-      sentPrefix.current = snapshot.text;
+      sentPrefix.current = kinSentWords(snapshot.text);
       props.onSending();
     }
     const attachments = wordsOnly ? [] : await uploadedAttachments(snapshot.attachments);
@@ -666,7 +666,10 @@ export function KinComposer({
                 onChangeText={(text) => {
                   const sent = sentPrefix.current;
                   sentPrefix.current = null;
-                  setComposerDraftText(draftKey, kinUnsentText(text, sent));
+                  setComposerDraftText(
+                    draftKey,
+                    kinUnsentTextNow(text, sent, Platform.OS === "android"),
+                  );
                 }}
                 onFocus={() => props.onFocusChange?.(true)}
                 onBlur={() => props.onFocusChange?.(false)}
