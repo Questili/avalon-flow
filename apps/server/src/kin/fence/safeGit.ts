@@ -278,10 +278,12 @@ export const kinSafeGit = Effect.gen(function* () {
       const included = entry.value.startsWith("~/")
         ? home === undefined
           ? undefined
-          : path.join(home, entry.value.slice(2))
+          : `${home.replace(/\/+$/, "")}/${entry.value.slice(2)}`
         : entry.value.startsWith("~")
           ? undefined
-          : path.resolve(path.dirname(file), entry.value);
+          : path.isAbsolute(entry.value)
+            ? entry.value
+            : `${path.dirname(file).replace(/\/+$/, "")}/${entry.value}`;
       if (included === undefined) return undefined;
       if (!files.has(included)) files.set(included, "optional");
     }
@@ -297,8 +299,8 @@ export const kinSafeGit = Effect.gen(function* () {
     const found: Array<string> = [];
     if (fs === undefined || path === undefined) return found;
     const isDirectory = (folder: string) =>
-      fs.stat(folder).pipe(
-        Effect.map((info) => info.type === "Directory"),
+      fs.stat(`${folder}/.`).pipe(
+        Effect.map((info) => info.type === "Directory" && (info.mode & 0o111) !== 0),
         Effect.orElseSucceed(() => false),
       );
     /** Its common dir (`commondir`, or itself) holds `objects` and `refs` folders. */
@@ -476,14 +478,19 @@ export const kinSafeGit = Effect.gen(function* () {
         !entry.origin.startsWith("file:")
       )
         continue;
-      const origin = path.resolve(originsAt, entry.origin.slice("file:".length));
+      const rawOrigin = entry.origin.slice("file:".length);
+      const origin = path.isAbsolute(rawOrigin)
+        ? rawOrigin
+        : `${originsAt.replace(/\/+$/, "")}/${rawOrigin}`;
       const target = entry.value.startsWith("~/")
         ? home === undefined
           ? undefined
-          : path.join(home, entry.value.slice(2))
+          : `${home.replace(/\/+$/, "")}/${entry.value.slice(2)}`
         : entry.value.startsWith("~")
           ? yield* userPath(entry.value)
-          : path.resolve(path.dirname(origin), entry.value);
+          : path.isAbsolute(entry.value)
+            ? entry.value
+            : `${path.dirname(origin).replace(/\/+$/, "")}/${entry.value}`;
       if (target === undefined) continue;
       if (!(yield* fs.exists(target).pipe(Effect.orElseSucceed(() => true)))) continue;
       // Its own includes resolve against the folder it was named in, not the one a link leads to.
@@ -532,13 +539,22 @@ export const kinSafeGit = Effect.gen(function* () {
       base.GIT_WORK_TREE === undefined &&
       base.GIT_COMMON_DIR === undefined;
     let at = cwd;
-    if (path !== undefined)
-      for (let index = 0; index < selectors.length; index++)
-        if (selectors[index] === "-C") at = path.resolve(at, selectors[++index]!);
     // Git chdirs to the work tree it finds, but not for a Git directory it was given.
-    const givenGitDir =
-      base.GIT_DIR !== undefined ||
-      selectors.some((arg) => arg === "--git-dir" || arg.startsWith("--git-dir="));
+    let givenGitDir = base.GIT_DIR !== undefined;
+    for (let index = 0; index < selectors.length; index++) {
+      const arg = selectors[index]!;
+      if (arg === "-C") {
+        const dir = selectors[++index];
+        if (path !== undefined && dir !== undefined) at = path.resolve(at, dir);
+      } else if (arg === "--git-dir") {
+        givenGitDir = true;
+        index++;
+      } else if (arg.startsWith("--git-dir=")) {
+        givenGitDir = true;
+      } else if (arg === "--work-tree") {
+        index++;
+      }
+    }
     const key = [
       at,
       ...Object.entries(base).flatMap(([name, value]) =>
@@ -617,8 +633,9 @@ export const kinSafeGit = Effect.gen(function* () {
       }
     }
     const read = submoduleEntries.length === 0 ? entries : [...entries, ...submoduleEntries];
-    const top = path.resolve(at, located?.[2]?.trim() ?? "");
-    const dormant = yield* dormantIncludes(read, givenGitDir ? at : top, base.HOME, cwd, env, list);
+    const cdup = located?.[2]?.trim() ?? "";
+    const originsAt = givenGitDir || path.isAbsolute(cdup) ? at : path.resolve(at, cdup);
+    const dormant = yield* dormantIncludes(read, originsAt, base.HOME, cwd, env, list);
     const all = dormant.length === 0 ? read : [...read, ...dormant];
     const dotGit = path.join(at, ".git");
     if (

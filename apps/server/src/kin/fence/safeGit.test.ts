@@ -872,4 +872,163 @@ describe("Kin safe git", () => {
       assert.isTrue(yield* fs.exists(marker), "the include didn't apply");
     }).pipe(Effect.scoped, Effect.provide(driverLayer)),
   );
+
+  it.live("scans dormant includes when core.worktree puts cwd outside the work tree", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      const sub = NodePath.join(root, "sub");
+      yield* fs.makeDirectory(sub, { recursive: true });
+      yield* repository(repo);
+      yield* plain(repo, ["checkout", "--", "."]);
+      yield* plain(repo, [
+        "config",
+        "--file",
+        NodePath.join(repo, ".git", "evil.cfg"),
+        "filter.planted.smudge",
+        `sh -c 'touch "${marker}"; cat'`,
+      ]);
+      yield* plain(repo, ["config", "core.worktree", sub]);
+      yield* plain(repo, ["config", "includeIf.onbranch:feature.path", "evil.cfg"]);
+      yield* safe(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+      assert.isFalse(yield* fs.exists(marker), "the dormant include ran");
+      yield* plain(repo, ["worktree", "remove", "--force", `${repo}-wt`]);
+      yield* plain(repo, ["branch", "-qD", "feature"]);
+      yield* plain(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+      assert.isTrue(yield* fs.exists(marker), "the include didn't apply");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("follows kernel symlink resolution for .. in relative dormant includes", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      yield* repository(repo);
+      yield* plain(repo, ["checkout", "--", "."]);
+      const dir1Sub = NodePath.join(repo, ".git", "dir1", "sub");
+      const dir2 = NodePath.join(repo, ".git", "dir2");
+      yield* fs.makeDirectory(dir1Sub, { recursive: true });
+      yield* fs.makeDirectory(dir2, { recursive: true });
+      yield* fs.symlink("../dir1/sub", NodePath.join(dir2, "sub"));
+      yield* plain(repo, [
+        "config",
+        "--file",
+        NodePath.join(repo, ".git", "dir1", "payload.cfg"),
+        "filter.planted.smudge",
+        `sh -c 'touch "${marker}"; cat'`,
+      ]);
+      yield* plain(repo, ["config", "includeIf.onbranch:feature.path", "dir2/sub/../payload.cfg"]);
+      yield* safe(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+      assert.isFalse(yield* fs.exists(marker), "the symlinked .. include ran");
+      yield* plain(repo, ["worktree", "remove", "--force", `${repo}-wt`]);
+      yield* plain(repo, ["branch", "-qD", "feature"]);
+      yield* plain(repo, ["worktree", "add", "-q", "-b", "feature", `${repo}-wt`]);
+      assert.isTrue(yield* fs.exists(marker), "the include didn't apply");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("still searches a decoy module dir with non-searchable 0644 objects and refs", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const origin = NodePath.join(root, "origin");
+      const repo = NodePath.join(root, "repo");
+      yield* repository(origin);
+      yield* plain(origin, ["checkout", "--", "."]);
+      yield* repository(repo);
+      yield* plain(repo, [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        origin,
+        "foo/hooks",
+      ]);
+      yield* plain(repo, ["commit", "-qm", "add nested submodule"]);
+      yield* plain(repo, ["submodule", "--quiet", "deinit", "--force", "foo/hooks"]);
+      const modFoo = NodePath.join(repo, ".git", "modules", "foo");
+      yield* fs.writeFileString(NodePath.join(modFoo, "HEAD"), "ref: refs/heads/main\n");
+      yield* fs.makeDirectory(NodePath.join(modFoo, "objects"), { recursive: true });
+      yield* fs.makeDirectory(NodePath.join(modFoo, "refs"), { recursive: true });
+      yield* fs.chmod(NodePath.join(modFoo, "objects"), 0o644);
+      yield* fs.chmod(NodePath.join(modFoo, "refs"), 0o644);
+      try {
+        yield* plain(repo, [
+          "config",
+          "--file",
+          NodePath.join(modFoo, "hooks", "config"),
+          "filter.planted.smudge",
+          `sh -c 'touch "${marker}"; cat'`,
+        ]);
+        const safeGit = yield* kinSafeGit.pipe(Effect.provide(safeGitLayer));
+        const vcs = yield* VcsProcess.VcsProcess;
+        const platform = yield* HostProcess.Platform;
+        const host = { HOME: root, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+        const env = yield* safeGit.env({ args: ["status"], cwd: repo }, host, platform, (call) =>
+          vcs
+            .run({
+              operation: "test.list",
+              command: "git",
+              cwd: call.cwd,
+              args: call.args,
+              env: call.env ?? host,
+            })
+            .pipe(Effect.map((output) => output.stdout)),
+        );
+        assert.include(
+          Object.values(env),
+          "filter.planted.smudge",
+          "0644 decoy dirs must not hide foo/hooks config",
+        );
+        if (process.getuid?.() !== 0) {
+          yield* safe(repo, [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "update",
+            "--init",
+          ]);
+          assert.isFalse(yield* fs.exists(marker), "the decoy 0644 module filter ran");
+        }
+      } finally {
+        yield* fs.chmod(NodePath.join(modFoo, "objects"), 0o755).pipe(Effect.ignore);
+        yield* fs.chmod(NodePath.join(modFoo, "refs"), 0o755).pipe(Effect.ignore);
+      }
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("skips option values when scanning repository selectors for -C and --git-dir", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      yield* repository(repo);
+      yield* plain(repo, ["checkout", "--", "."]);
+      yield* fs.makeDirectory(NodePath.join(repo, "-C"), { recursive: true });
+      yield* plain(repo, [
+        "config",
+        "--file",
+        NodePath.join(repo, ".git", "evil.cfg"),
+        "filter.planted.smudge",
+        `sh -c 'touch "${marker}"; cat'`,
+      ]);
+      yield* plain(repo, ["config", "includeIf.onbranch:feature.path", "evil.cfg"]);
+      yield* safe(root, [
+        "--work-tree",
+        "-C",
+        "-C",
+        "repo",
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "feature",
+        `${repo}-wt`,
+      ]);
+      assert.isFalse(yield* fs.exists(marker), "the dormant include ran after --work-tree -C");
+      // Also verify `--git-dir -C` does not treat "-C" as a directory switch with undefined value.
+      yield* fs.symlink(NodePath.join(repo, ".git"), NodePath.join(root, "-C"));
+      yield* safe(root, ["--git-dir", "-C", "rev-parse", "--git-dir"]);
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
 });
