@@ -33,14 +33,27 @@ const wait = ({ retryAfter }: Answer, tried: number) =>
     ? (PUSH_BACKOFF[tried] ?? PUSH_RETRY_AFTER_MAX)
     : Duration.min(retryAfter, PUSH_RETRY_AFTER_MAX);
 
-/** `attempt` again while its answer is transient, at most `PUSH_RETRIES` more times. */
-export const retryTransient = <A extends Answer>(attempt: Effect.Effect<A>, first: A) => {
+/** Whether a send waiting to retry should still go; a device signed out meanwhile gets nothing. */
+export type StillWanted = Effect.Effect<boolean>;
+const alwaysWanted: StillWanted = Effect.succeed(true);
+
+/**
+ * `attempt` again while its answer is transient, at most `PUSH_RETRIES` more times, each only if
+ * `wanted` still holds after the wait: otherwise the last answer stands.
+ */
+export const retryTransient = <A extends Answer>(
+  attempt: Effect.Effect<A>,
+  first: A,
+  wanted: StillWanted = alwaysWanted,
+) => {
   const again = (answer: A, tried: number): Effect.Effect<A> =>
     tried >= PUSH_RETRIES || !isTransientPushStatus(answer.status)
       ? Effect.succeed(answer)
       : Effect.sleep(wait(answer, tried)).pipe(
-          Effect.andThen(attempt),
-          Effect.flatMap((next) => again(next, tried + 1)),
+          Effect.andThen(wanted),
+          Effect.flatMap((go) =>
+            go ? Effect.flatMap(attempt, (next) => again(next, tried + 1)) : Effect.succeed(answer),
+          ),
         );
   return again(first, 0);
 };
@@ -49,9 +62,12 @@ export const retryTransient = <A extends Answer>(attempt: Effect.Effect<A>, firs
 export const retryPush = <A extends Answer>(
   attempt: Effect.Effect<A>,
   recover: (result: A) => Effect.Effect<A>,
+  wanted: StillWanted = alwaysWanted,
 ) =>
   Effect.flatMap(attempt, (result) =>
-    isTransientPushStatus(result.status) ? retryTransient(attempt, result) : recover(result),
+    isTransientPushStatus(result.status)
+      ? retryTransient(attempt, result, wanted)
+      : recover(result),
   );
 
 /** `Retry-After` in seconds; an HTTP date or anything else falls back to the backoff. */

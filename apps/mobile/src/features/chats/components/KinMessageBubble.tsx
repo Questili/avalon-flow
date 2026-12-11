@@ -342,15 +342,18 @@ function KinMessageBubbleRow(props: {
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const window = useWindowDimensions();
-  // A wide table scrolls sideways in the bubble; its bar shows only mid-swipe, so a line says so.
-  // Width in body characters: the bubble's share of the screen less its padding, ~0.55em each.
+  const layout = row.own || !hasBody || update ? "bubble" : kinMessageLayout(message);
+  // A wide table scrolls sideways; its bar shows only mid-swipe, so a line says so. The box is the
+  // bubble's share of the screen less its padding, or the page's width beside the screen margins.
   const wideTable =
     hasBody &&
-    kinTableWiderThan(message.body, (window.width * 0.88 - 64) / (17 * window.fontScale * 0.55));
+    kinTableWiderThan(message.body, {
+      width: layout === "bubble" ? window.width * 0.88 - 64 : window.width - 32,
+      fontSize: 17 * window.fontScale,
+    });
   // The bubble reads as one element, so its links are reachable as VoiceOver actions.
   const links = hasBody ? kinMessageLinks(message.body) : [];
   const inApp = hasBody ? (message.links ?? []) : [];
-  const layout = row.own || !hasBody || update ? "bubble" : kinMessageLayout(message);
   const hasCard =
     !deleted &&
     message.widgetId !== null &&

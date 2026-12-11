@@ -7,6 +7,7 @@ import { restoreSettingsLinkState } from "../features/settings/settings-navigati
 import { createWorkspaceStackNavigator as createPlatformStackNavigator } from "../features/layout/createWorkspaceStackNavigator";
 import { AdaptiveWorkspaceLayout as PlatformWorkspaceLayout } from "../features/layout/AdaptiveWorkspaceLayout";
 import { AppHomeScreen } from "../features/layout/workspace/AppHomeScreen";
+import { pageRoute } from "../features/layout/route-options";
 import { KIN_SCREENS } from "../features/chats/routes";
 import { CONNECT_TO_TEAM } from "../features/chats/kinOnlyCopy";
 import { KIN_ONLY } from "./kinOnly";
@@ -48,7 +49,7 @@ function withKin<Config extends StackConfig>(config: Config) {
     for (const name of ["SettingsEnvironmentNew", "ConnectionsNew"]) {
       const screen = screens[name] as { readonly options?: object } | undefined;
       if (screen === undefined) continue;
-      screens[name] = { ...screen, options: { ...screen.options, title: CONNECT_TO_TEAM } };
+      screens[name] = kinRoutes.kinOnlyPairingScreen(screen, pageRoute(), CONNECT_TO_TEAM);
     }
   return {
     ...(config as StackConfig),

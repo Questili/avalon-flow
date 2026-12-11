@@ -31,7 +31,9 @@ import {
   kinRecentCut,
   kinRecentHidden,
   kinRecentSince,
+  kinReadsEarlierAtTop,
   kinRowHoldsPlace,
+  KIN_KEEP_READER_PLACE,
 } from "./kinChatScreen.ts";
 import { initialKinFeedFollow, resolveKinFeedFollow } from "./kinFeedFollow.ts";
 import {
@@ -643,5 +645,23 @@ describe("the reader's place while an earlier page lands", () => {
     expect(kinRowHoldsPlace({ type: "day", key: "day:2026-12-11", label: "Today" })).toBe(false);
     expect(kinRowHoldsPlace({ type: "message" } as never)).toBe(true);
     expect(kinRowHoldsPlace({ type: "system" } as never)).toBe(true);
+  });
+});
+
+describe("reading up to the top of a chat", () => {
+  it("keeps the reader's place by its messages on web and phone alike", () => {
+    expect(KIN_KEEP_READER_PLACE).toEqual({
+      data: true,
+      size: true,
+      shouldRestorePosition: kinRowHoldsPlace,
+    });
+  });
+
+  it("brings the earlier page only once the reader has scrolled, with nothing held back", () => {
+    const at = { following: false, hiddenEarlier: 0, pageFailed: false };
+    expect(kinReadsEarlierAtTop(at)).toBe(true);
+    expect(kinReadsEarlierAtTop({ ...at, following: true })).toBe(false);
+    expect(kinReadsEarlierAtTop({ ...at, hiddenEarlier: 3 })).toBe(false);
+    expect(kinReadsEarlierAtTop({ ...at, pageFailed: true })).toBe(false);
   });
 });

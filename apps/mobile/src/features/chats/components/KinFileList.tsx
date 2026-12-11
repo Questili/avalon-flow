@@ -1,5 +1,10 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { KIN_FILES, kinFileRow, kinFilesSorted } from "@t3tools/client-runtime/kin/kinFiles";
+import {
+  KIN_FILES,
+  kinFileRow,
+  kinFilesCrumbs,
+  kinFilesSorted,
+} from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_CLIENT_PAGE, kinClientNewestFile } from "@t3tools/client-runtime/kin/kinWorkClients";
 import type { KinFileItem, KinRecordKey } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -45,12 +50,13 @@ export function KinFileList(
   const result = useKinFilesUnder(props, props.filedUnder);
   const held = Option.getOrNull(AsyncResult.value(result));
   const base = { environmentId: String(props.environmentId), orgId: String(props.orgId) };
+  const above = held === null ? [] : kinFilesCrumbs(held, m).map((step) => step.name);
   const open = (item: KinFileItem) =>
     navigation.dispatch(
       item.kind === "folder"
-        ? StackActions.push("KinFiles", { ...base, folder: item.id })
+        ? StackActions.push("KinFiles", { ...base, folder: item.id, name: item.name, above })
         : item.doc === undefined
-          ? StackActions.push("KinFile", { ...base, file: item.id })
+          ? StackActions.push("KinFile", { ...base, file: item.id, name: item.name })
           : StackActions.push("KinDoc", { ...base, doc: item.doc.key }),
     );
   if (held === null) {
@@ -79,7 +85,15 @@ export function KinFileList(
   const openFolder =
     folder === undefined
       ? undefined
-      : () => navigation.dispatch(StackActions.push("KinFiles", { ...base, folder: folder.id }));
+      : () =>
+          navigation.dispatch(
+            StackActions.push("KinFiles", {
+              ...base,
+              folder: folder.id,
+              name: folder.name,
+              above: above.slice(0, -1),
+            }),
+          );
   if (props.row === true)
     return (
       <KinFoldSection

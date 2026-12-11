@@ -10,7 +10,7 @@ import { KinChatError, KinMemberId, KinWakeupId, KinWidgetId } from "@t3tools/co
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   KIN_FIXTURE_AGENT,
@@ -53,7 +53,9 @@ import {
   mergeKinFeed,
   type KinFeedRow,
   type KinFeedViewer,
+  kinBlocksOnOwnLines,
 } from "./kinChatFeed.ts";
+import { kinMessageCopyText } from "./kinMessagePage.ts";
 import { kinChatFeedRows } from "./kinChatScreen.ts";
 import type { KinHost } from "./kinHost.ts";
 import { KIN_SLOW_START_AFTER_MS, kinPresenceLine, kinPresenceNeedsClock } from "./kinLive.ts";
@@ -1935,5 +1937,71 @@ describe("kinFoldedWords", () => {
     expect(read).not.toContain("Invented site note 60.");
     expect(read.endsWith("… Show more")).toBe(true);
     expect(kinFoldedWords("Ship it today.")).toBe("Ship it today.");
+  });
+});
+
+describe("a code block or table that starts mid-line", () => {
+  it("opens a fence written after words on its own line, so the code fills its block", () => {
+    expect(kinBodyMarkdown("Message 1045: ```ts\nconst a = 1;\n```")).toBe(
+      "Message 1045:\n```ts\nconst a = 1;\n```",
+    );
+  });
+
+  it("starts a table written after words on its own line, so each header sits over its column", () => {
+    const body = "Message 169: | Piece | Owner | Due |\n|---|---|---|\n| Logo | Zoya | Fri |";
+    expect(kinBodyMarkdown(body)).toBe(
+      "Message 169:\n\n| Piece | Owner | Due |\n|---|---|---|\n| Logo | Zoya | Fri |",
+    );
+  });
+
+  it("leaves ordinary messages exactly as written", () => {
+    const code = "```ts\nconst a = 1;\n```";
+    for (const body of [
+      "Run ```npm test``` first.",
+      // Inline triple backticks, or a line ending in them, before a real code block.
+      `Run \`\`\`npm test\`\`\`\nThen:\n${code}`,
+      `A block starts with \`\`\`\nLike this:\n${code}`,
+      `A block starts with \`\`\`\n\n${code}`,
+      "Use a | b when you can.\nThen go on.",
+      // A pipe in prose above a rule or a heading underline is not a table.
+      "Option A | Option B\n---\nMore.",
+      "Option A | Option B\n===",
+      "Title\n---",
+      "Before\n\n---\n\nAfter",
+      // A table already on its own line.
+      "| Piece | Owner |\n|---|---|\n| Logo | Zoya |",
+      "Piece | Owner\n--- | ---\nLogo | Zoya",
+      // Text inside an existing code block, whatever it holds.
+      "```\nsee: ```ts\nnote: | a | b |\n|---|---|\n```",
+      "~~~\nExample: ```ts\nconst a = 1;\n```\n~~~\nAfter the block.",
+      "````md\nWrite: ```ts\nx\n```\n````\nAfter.",
+    ])
+      expect(kinBodyMarkdown(body)).toBe(body);
+  });
+
+  it("closes a block only with a fence of its own kind, at least as long", () => {
+    const body = "~~~\n```\nNote: ```ts\n~~~\nNote: ```ts\nx\n```";
+    expect(kinBlocksOnOwnLines(body)).toBe("~~~\n```\nNote: ```ts\n~~~\nNote:\n```ts\nx\n```");
+  });
+
+  it("reads a long message in one pass", () => {
+    const body = "Note: ```ts\n".repeat(1600) + "x".repeat(20_000 - 1600 * 12);
+    expect(body.length).toBe(20_000);
+    const tests = vi.spyOn(RegExp.prototype, "test");
+    const execs = vi.spyOn(RegExp.prototype, "exec");
+    try {
+      kinBlocksOnOwnLines(body);
+      // A constant number of checks per line; reading ahead from every line was 1.4 million.
+      expect(tests.mock.calls.length + execs.mock.calls.length).toBeLessThan(10 * 1601);
+    } finally {
+      tests.mockRestore();
+      execs.mockRestore();
+    }
+  });
+
+  it("changes only what is drawn: Copy gives the message as it was written", () => {
+    const body = "Message 169: | Piece | Owner |\n|---|---|\n| Logo | Zoya |\nSee: ```ts\nx\n```";
+    expect(kinBodyMarkdown(body)).not.toBe(body);
+    expect(kinMessageCopyText({ body, embeds: [] } as never)).toBe(body);
   });
 });

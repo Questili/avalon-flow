@@ -451,12 +451,28 @@ describe("chat list rows", () => {
     expect(kinPreviewText(body)).toBe(preview);
   });
 
-  it("tells a table wider than a bubble from one that fits", () => {
+  it("tells a table wider than its box from one that fits", () => {
     const table =
       "| Piece | Owner | Due |\n|---|---|---|\n| Launch checklist | Dev Malhotra | Wed |";
-    expect(kinTableWiderThan(`Where:\n\n${table}\n\nThanks.`, 30)).toBe(true);
-    expect(kinTableWiderThan(table, 60)).toBe(false);
-    expect(kinTableWiderThan("No table here, just | a pipe", 5)).toBe(false);
+    // An agent's reply spans the phone (390 pt less its margins): this table fits, so no line.
+    expect(kinTableWiderThan(table, { width: 358, fontSize: 17 })).toBe(false);
+    // In a bubble it doesn't.
+    expect(kinTableWiderThan(`Where:\n\n${table}\n\nThanks.`, { width: 279, fontSize: 17 })).toBe(
+      true,
+    );
+    // Larger text widens every column.
+    expect(kinTableWiderThan(table, { width: 358, fontSize: 23 })).toBe(true);
+    expect(kinTableWiderThan("No table here, just | a pipe", { width: 5, fontSize: 17 })).toBe(
+      false,
+    );
+  });
+
+  it("gives a short column its least width, as the phone draws it", () => {
+    // Six one-letter columns are each drawn 60 pt wide: 360 pt.
+    const narrow =
+      "| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 |";
+    expect(kinTableWiderThan(narrow, { width: 358, fontSize: 17 })).toBe(true);
+    expect(kinTableWiderThan(narrow, { width: 380, fontSize: 17 })).toBe(false);
   });
 });
 

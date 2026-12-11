@@ -21,6 +21,7 @@ import {
   kinFilesEmptyTrashTitle,
   kinFilesRefusal,
   kinFilesSorted,
+  kinFilesTrail,
   kinFilesUploadRefused,
   kinFilesWhere,
   kinFilesWidenLabel,
@@ -60,7 +61,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
+import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
 import { KinWorkLoading, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { kinFileMenuActions } from "./state/kinFilesMenu";
@@ -76,6 +77,7 @@ import {
   useKinFilesSearch,
 } from "./state/useKinFiles";
 import { useKinHostAt } from "./state/useKinHost";
+import { useKinRetry } from "./state/useKinReconnect";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 import { useKinBottomInset } from "./components/KinScrollView";
 import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
@@ -86,6 +88,9 @@ export type KinFilesParams = {
   readonly orgId: string;
   /** The folder open; the top of Files when unset. */
   readonly folder?: string;
+  /** The folder's name and the names above it, as the tap knew them: the bar shows them at once. */
+  readonly name?: string;
+  readonly above?: ReadonlyArray<string>;
   /** "1" opens Trash, as does the web's `view=trash`. */
   readonly trash?: string;
   readonly view?: string;
@@ -154,12 +159,25 @@ export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
       orgId={orgId}
       folderId={folderId}
       trash={route.params.trash === "1" || route.params.view === "trash"}
+      {...(route.params.name === undefined
+        ? {}
+        : {
+            known: {
+              name: route.params.name,
+              above: Array.isArray(route.params.above) ? route.params.above : [],
+            },
+          })}
     />
   );
 }
 
 export function KinFilesPage(
-  props: KinWorkTarget & { readonly folderId: KinFileId | null; readonly trash: boolean },
+  props: KinWorkTarget & {
+    readonly folderId: KinFileId | null;
+    readonly trash: boolean;
+    /** The bar until the folder is read. */
+    readonly known?: { readonly name: string; readonly above: ReadonlyArray<string> };
+  },
 ) {
   const bottomInset = useKinBottomInset();
   const tab = useKinTab();
@@ -213,15 +231,28 @@ export function KinFilesPage(
       : null;
   const searching = !trash && found.searching;
   const canAdd = canChange && !trash && folder !== null;
-  const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
-  const title = trash ? m(KIN_FILES.trash) : (crumbs.at(-1)?.name ?? m(KIN_FILES.title));
-  const above = crumbs.slice(0, -1).map((step) => step.name);
+  const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m).map((step) => step.name);
+  // A read that failed keeps no name from the link: the page says only what the host confirmed.
+  const known =
+    trash || (AsyncResult.isFailure(result) && listed === null) ? undefined : props.known;
+  const title = trash ? m(KIN_FILES.trash) : (crumbs.at(-1) ?? known?.name ?? m(KIN_FILES.title));
+  const above = listed === null ? (known?.above ?? []) : crumbs.slice(0, -1);
   const toast =
     focused && done !== null && done.environmentId === environmentId && done.orgId === orgId
       ? done
       : null;
+  const shownAt = toast?.at ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Undo belongs to the folder it showed in: leaving it (Back, another folder, a sheet over it) ends it, so it never follows into another
+  useEffect(() => {
+    if (shownAt === null) return;
+    return () => {
+      if (appAtomRegistry.get(kinFilesDoneAtom)?.at === shownAt)
+        appAtomRegistry.set(kinFilesDoneAtom, null);
+    };
+  }, [shownAt]);
 
-  const refresh = () => appAtomRegistry.refresh(listAtom);
+  const { retry, reconnecting } = useKinRetry(environmentId);
+  const refresh = () => retry(() => appAtomRegistry.refresh(listAtom));
   const report = (outcome: KinFilesOutcome) => setProblem(kinFilesReportDone(props, outcome));
   const push = (params: Omit<KinFilesParams, "environmentId" | "orgId">) => {
     found.clear();
@@ -261,8 +292,9 @@ export function KinFilesPage(
   };
 
   // A doc or a file opens as a page over this folder, so Back returns here as it was left.
-  const open = (item: KinFileItem) => {
-    if (item.kind === "folder") return push({ folder: item.id });
+  // `path`: the names above the item, a search hit's own.
+  const open = (item: KinFileItem, path: ReadonlyArray<string> = crumbs) => {
+    if (item.kind === "folder") return push({ folder: item.id, name: item.name, above: path });
     found.clear();
     setProblem(null);
     navigation.dispatch(
@@ -271,6 +303,7 @@ export function KinFilesPage(
             environmentId: String(environmentId),
             orgId: String(orgId),
             file: item.id,
+            name: item.name,
           })
         : StackActions.push("KinDoc", {
             environmentId: String(environmentId),
@@ -304,12 +337,12 @@ export function KinFilesPage(
     report(outcome);
   };
 
-  const act = async (action: string, item: KinFileItem) => {
+  const act = async (action: string, item: KinFileItem, path?: ReadonlyArray<string>) => {
     setProblem(null);
     const base = { environmentId: String(environmentId), orgId: String(orgId) };
     switch (action) {
       case "open":
-        return open(item);
+        return open(item, path);
       case "share":
         return shareFile(item);
       case "rename":
@@ -370,10 +403,12 @@ export function KinFilesPage(
   const rows: ReadonlyArray<{
     readonly item: KinFileItem;
     readonly where: string | null;
+    readonly path?: ReadonlyArray<string>;
   }> = searching
     ? (found.hits?.items ?? []).map((hit) => ({
         item: hit.item,
         where: kinFilesWhere(hit.path, m),
+        path: kinFilesCrumbs({ path: hit.path }, m).map((step) => step.name),
       }))
     : items.map((item) => ({ item, where: null }));
 
@@ -391,6 +426,7 @@ export function KinFilesPage(
         title={m(trash ? KIN_FILES.trashLoadFailed : KIN_FILES.loadFailed)}
         cause={result.cause}
         onRetry={refresh}
+        retrying={reconnecting}
       />
     ) : listed === null ? (
       <KinWorkLoading label={m(KIN_FILES.loading)} />
@@ -442,7 +478,7 @@ export function KinFilesPage(
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={title}
-        subtitle={above.length === 0 ? null : above.join(" › ")}
+        subtitle={above.length === 0 ? null : kinFilesTrail(above)}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
         actions={kinTabActions(
           atTop ? tab : null,
@@ -498,12 +534,15 @@ export function KinFilesPage(
           ? { onBack: () => navigation.goBack() }
           : kinTabBar(atTop ? tab : null, {
               onBack: () => navigation.goBack(),
+              // Under the title at every level, so search and + stay put and nothing covers the last row.
               search: {
                 value: found.query,
                 onChangeText: found.setQuery,
                 placeholder: m(KIN_FILES.search),
                 closeAccessibilityLabel: "Close search",
                 clearAccessibilityLabel: "Clear search",
+                compactToolbar: false,
+                placement: "top",
               },
             }))}
       />
@@ -579,23 +618,26 @@ export function KinFilesPage(
               now={now}
               canChange={canChange}
               busy={busy !== null}
-              onAct={(action) => void act(action, row.item)}
+              onAct={(action) => void act(action, row.item, row.path)}
             />
           )}
         />
       </ScreenContent>
       {toast === null ? null : (
-        <KinTasksUndoToast
+        <KinFilesUndoToast
           key={toast.at}
           text={toast.text}
-          bottom={insets.bottom + 16}
+          bottom={atTop && tab !== null ? tab.bottomClearance : insets.bottom + 8}
           onUndo={toast.batchId === null ? null : () => void undo(toast)}
-          onDismiss={() => appAtomRegistry.set(kinFilesDoneAtom, null)}
+          onDismiss={dismissKinFilesDone}
         />
       )}
     </View>
   );
 }
+
+// One function for every draw, so a redraw of the folder never restarts the toast's eight seconds.
+const dismissKinFilesDone = () => appAtomRegistry.set(kinFilesDoneAtom, null);
 
 /** One item: a tap opens it, ⋯ holds the rest; in Trash, Restore sits on the row. */
 function KinFileRow(props: {
@@ -739,48 +781,70 @@ const WAY_ICON: Record<KinWhatWeSellWay, "arrow.right" | "doc.text" | "bubble.le
   talk: "bubble.left",
 };
 
-/** No What we sell yet: three ways in, each starting it and opening the sales agent's chat. */
+/**
+ * No What we sell yet: one row where it will sit, whose menu holds the three ways in, each starting
+ * it and opening the sales agent's chat. A row, not a card, so the folder's files stay in view.
+ */
 function KinWhatWeSellEmpty(props: {
   readonly agent: string;
   readonly start: (draft: string) => Promise<boolean>;
 }) {
+  const m = useMessages();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const ways = kinWhatWeSellWays(props.agent);
+  const start = async (id: string) => {
+    const way = ways.find((one) => one.way === id);
+    if (way === undefined || busy) return;
+    setBusy(true);
+    setFailed(false);
+    const started = await props.start(way.draft);
+    setBusy(false);
+    setFailed(!started);
+  };
   return (
-    <View className="mx-4 mt-2 gap-2 rounded-2xl bg-grouped-card px-4 py-3.5">
-      <Text textRole="body" accessibilityRole="header" className="font-t3-medium text-foreground">
-        {KIN_WHAT_WE_SELL.empty.title}
-      </Text>
-      <Text textRole="footnote" className="text-foreground-muted">
-        {KIN_WHAT_WE_SELL.empty.detail}
-      </Text>
-      {kinWhatWeSellWays(props.agent).map((way) => (
-        <Pressable
-          key={way.way}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy, busy }}
-          disabled={busy}
-          onPress={async () => {
-            setBusy(true);
-            setFailed(false);
-            const started = await props.start(way.draft);
-            setBusy(false);
-            setFailed(!started);
-          }}
-          className="min-h-11 flex-row items-center gap-3 active:opacity-60"
-        >
+    <View>
+      <Menu
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${m(KIN_FILES.whatWeSell)}, ${m(KIN_FILES.whatWeSellUnwritten)}`}
+        title={KIN_WHAT_WE_SELL.empty.title}
+        actions={ways.map((way) => ({
+          id: way.way,
+          title: way.label,
+          image: WAY_ICON[way.way],
+          attributes: { disabled: busy },
+        }))}
+        onPressAction={({ nativeEvent: { event } }) => void start(event)}
+      >
+        <View className="min-h-16 flex-row items-center gap-3 py-3 pr-4 pl-5">
           <SymbolView
-            name={WAY_ICON[way.way]}
-            size={16}
+            name="doc.text"
+            size={20}
             tintColorClassName="accent-icon-muted"
             type="monochrome"
           />
-          <Text textRole="body" className="text-foreground">
-            {way.label}
-          </Text>
-        </Pressable>
-      ))}
-      {failed ? <Notice tone="danger" message={KIN_WHAT_WE_SELL.startFailed} /> : null}
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Text textRole="body" className="text-foreground">
+              {m(KIN_FILES.whatWeSell)}
+            </Text>
+            <Text textRole="footnote" className="text-foreground-muted">
+              {busy ? m(KIN_FILES.opening) : m(KIN_FILES.whatWeSellUnwritten)}
+            </Text>
+          </View>
+          {busy ? <AppActivityIndicator /> : null}
+        </View>
+      </Menu>
+      <View className="ml-5 h-px bg-border-subtle" />
+      {failed ? (
+        <View className="px-4 pt-2">
+          <Notice
+            tone="danger"
+            message={KIN_WHAT_WE_SELL.startFailed}
+            onDismiss={() => setFailed(false)}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

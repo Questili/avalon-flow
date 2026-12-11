@@ -7,6 +7,7 @@ import {
   kinSignOutGroup,
   type KinExitCandidate,
   type KinHeldComputer,
+  kinLeftEverything,
 } from "./kinDevice.ts";
 
 const rhea = { orgId: "org-ambermill", personId: "person-rhea" };
@@ -166,5 +167,13 @@ describe("kinJoinSignedInAs", () => {
     expect(kinJoinSignedInAs([{ displayName: "  " }])).toBeNull();
     expect(kinJoinSignedInAs([])).toBeNull();
     expect(kinJoinSignedInAs(null)).toBeNull();
+  });
+});
+
+describe("kinLeftEverything", () => {
+  it("is true once the last computer this phone held is let go, so the phone starts over", () => {
+    expect(kinLeftEverything(["a", "b"], ["a", "b"])).toBe(true);
+    expect(kinLeftEverything(["a"], ["a", "b"])).toBe(true);
+    expect(kinLeftEverything(["a", "b"], ["a"])).toBe(false);
   });
 });

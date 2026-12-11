@@ -408,23 +408,23 @@ function KinWelcome() {
             variant="plain"
             title={gt`Welcome to Avalon Flow`}
             detail={gt`Joining a team? Use the link they sent you. Running Avalon Flow for your own team? Connect this phone to the computer it runs on.`}
-            action={
-              <View className="w-full max-w-sm gap-3 self-center">
-                <Button
-                  tone="primary"
-                  fullWidth
-                  label={gt`I have a join link`}
-                  onPress={() => navigation.navigate("KinJoin")}
-                />
-                <Button
-                  tone="secondary"
-                  fullWidth
-                  label={gt`Set up Avalon Flow for my team`}
-                  onPress={() => navigation.navigate("ConnectionsNew")}
-                />
-              </View>
-            }
           />
+          {/* Beside the empty state, not in its action: that slot is only as wide as its content, so
+              full-width buttons there had no width on Android and sat left of centre on iOS. */}
+          <View className="w-full max-w-sm gap-3 self-center">
+            <Button
+              tone="primary"
+              fullWidth
+              label={gt`I have a join link`}
+              onPress={() => navigation.navigate("KinJoin")}
+            />
+            <Button
+              tone="secondary"
+              fullWidth
+              label={gt`Set up Avalon Flow for my team`}
+              onPress={() => navigation.navigate("ConnectionsNew")}
+            />
+          </View>
         </KinScrollView>
       </ScreenContent>
     </View>

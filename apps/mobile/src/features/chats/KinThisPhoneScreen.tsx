@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { KIN_DEVICES_COPY } from "@t3tools/client-runtime/kin/kinDevices";
 import {
   KIN_THIS_PHONE_COPY,
+  kinLeftEverything,
   kinSignOutExits,
   kinSignOutGroup,
   type KinPhoneLeaver,
@@ -129,7 +130,14 @@ export function KinThisPhoneScreen() {
     team: string,
     leaver: KinPhoneLeaver,
   ) => {
-    const outcomes = await letGo(group.map((one) => one.environmentId));
+    const ids = group.map((one) => one.environmentId);
+    const outcomes = await letGo(ids);
+    // Nothing left to show here: back to the first screen, which is Welcome again. A stack that
+    // already rebuilt itself around Welcome has taken this screen away.
+    const held = shown.map((one) => one.environmentId);
+    if (!inCodingApp && kinLeftEverything(held, ids) && navigation.isFocused()) {
+      navigation.dispatch(StackActions.popToTop());
+    }
     const notice = kinPushLeaveNotice({
       team,
       leaver,

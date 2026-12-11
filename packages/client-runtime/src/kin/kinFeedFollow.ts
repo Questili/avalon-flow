@@ -39,9 +39,31 @@ export const initialKinFeedFollow = (latestSeq: number): KinFeedFollow => ({
 
 export const kinFollowsEnd = (state: KinFeedFollow) => state.following && !state.holding;
 
-/** Following, and the list reads off its end: re-pin, since the list skips it during its opening scroll. */
-export const kinRepinsEnd = (state: KinFeedFollow, isAtEnd: boolean) =>
-  !isAtEnd && kinFollowsEnd(state);
+/**
+ * Following, and the list reads off its end: re-pin, since the list skips it during its opening
+ * scroll. Not while a finger or the keyboard is `moving` the list: mid-animation the list still
+ * counts the keyboard's inset, so a re-pin would throw it back up to where the keyboard ended.
+ */
+export const kinRepinsEnd = (state: KinFeedFollow, isAtEnd: boolean, moving = false) =>
+  !isAtEnd && !moving && kinFollowsEnd(state);
+
+/** Longest a keyboard move lasts; a finished event that never comes can't hold the re-pin past it. */
+export const KIN_KEYBOARD_SETTLE_MS = 1000;
+
+/** The keyboard is moving: it began at `since` and hasn't said it finished, nor run out of time. */
+export const kinKeyboardMoving = (since: number | null, now: number) =>
+  since !== null && now - since < KIN_KEYBOARD_SETTLE_MS;
+
+/**
+ * The reader let go of the end: a drag, or the list moving up with its content unchanged (VoiceOver,
+ * a scroll command). Not the keyboard closing, which lowers the offset the same way on iOS.
+ */
+export const kinLeftEndByHand = (at: {
+  readonly atEnd: boolean;
+  readonly dragging: boolean;
+  readonly movedUp: boolean;
+  readonly keyboardMoving: boolean;
+}) => !at.atEnd && (at.dragging || (at.movedUp && !at.keyboardMoving));
 
 /**
  * Whether the reader is at the end. A control that hides there (the round button, "New messages")
