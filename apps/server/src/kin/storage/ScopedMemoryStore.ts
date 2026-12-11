@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { withBlobRefGuard } from "./BlobRefs.ts";
 import * as BlobStore from "./BlobStore.ts";
 import * as ScopedMarkdownMemory from "./ScopedMarkdownMemory.ts";
 
@@ -76,6 +77,22 @@ type StoreError =
   | BlobStore.BlobStoreError
   | SqlError;
 
+/** Rows `list` returns at most. */
+const MEMORY_LIST_LIMIT = 500;
+/** Headings `index` returns at most, the same cap as the memory index the agent reads. */
+const MEMORY_INDEX_LIMIT = 200;
+/** The latest versions `history` returns. */
+const MEMORY_HISTORY_LIMIT = 200;
+/** Characters of pinned text `promptSnapshot` takes; a slot that would pass it is left out. */
+const MEMORY_SNAPSHOT_MAX_CHARS = 32_000;
+/** Rows read at a time when a call has to go through many. */
+const PAGE = 200;
+
+export interface MemoryEraseResult {
+  readonly erasedNow: number;
+  readonly droppedVersions: number;
+}
+
 export class ScopedMemoryStore extends Context.Service<
   ScopedMemoryStore,
   {
@@ -96,6 +113,12 @@ export class ScopedMemoryStore extends Context.Service<
       slot: MemorySlotRef,
       admitted: Admitted,
     ) => Effect.Effect<string | undefined, StoreError>;
+    /** The text of one version this slot held, as `history` lists it. */
+    readonly readVersion: (
+      slot: MemorySlotRef,
+      sha256: string,
+      admitted: Admitted,
+    ) => Effect.Effect<string, StoreError>;
     readonly list: (
       orgId: KinOrgId,
       admitted: Admitted,
@@ -105,27 +128,33 @@ export class ScopedMemoryStore extends Context.Service<
       orgId: KinOrgId,
       admitted: Admitted,
     ) => Effect.Effect<string, StoreError>;
-    /** Every section heading of the admitted scopes' slots, in slot then document order. */
+    /** Section headings of the admitted scopes' slots, in slot then document order. */
     readonly index: (
       orgId: KinOrgId,
       admitted: Admitted,
     ) => Effect.Effect<ReadonlyArray<MemoryIndexEntry>, StoreError>;
+    /** The slot's latest versions, oldest first. */
     readonly history: (
       slot: MemorySlotRef,
       admitted: Admitted,
     ) => Effect.Effect<ReadonlyArray<MemorySlotVersion>, StoreError>;
-    /** Puts back a version this slot once held, as a new version. */
+    /**
+     * Puts back a version this slot still holds in its history, as a new version.
+     * `expectedSha256` guards it like `write`.
+     */
     readonly restore: (
       slot: MemorySlotRef,
       input: {
         readonly sha256: string;
         readonly by: MemoryWriterKind;
         readonly admitted: Admitted;
+        readonly expectedSha256?: string | null;
       },
     ) => Effect.Effect<MemoryWriteResult, StoreError>;
     /**
      * Removes text from a slot and from its whole history: versions that held it are dropped, so
-     * their blobs are collected (`collectBlobGarbage`).
+     * their blobs are collected (`collectBlobGarbage`). Fails with `MemorySlotConflict` if the
+     * slot changed while it looked.
      */
     readonly erase: (
       slot: MemorySlotRef,
@@ -135,11 +164,24 @@ export class ScopedMemoryStore extends Context.Service<
         readonly admitted: Admitted;
       },
     ) => Effect.Effect<
-      { readonly erasedNow: number; readonly droppedVersions: number },
+      MemoryEraseResult,
       StoreError | ScopedMarkdownMemory.MarkdownInvalidRedactionError
     >;
+    /**
+     * Removes every slot, version and section of one scope, such as a leaver's own
+     * (`private:<personId>`). Not an agent's call: it takes no admitted scopes.
+     */
+    readonly deleteScope: (
+      orgId: KinOrgId,
+      scopeId: KinScopeId,
+    ) => Effect.Effect<{ readonly slots: number; readonly versions: number }, SqlError>;
   }
 >()("t3/kin/storage/ScopedMemoryStore") {}
+
+const chunksOf = <A>(items: ReadonlyArray<A>) =>
+  Array.from({ length: Math.ceil(items.length / PAGE) }, (_, at) =>
+    items.slice(at * PAGE, (at + 1) * PAGE),
+  );
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -157,6 +199,26 @@ const make = Effect.gen(function* () {
     return row?.sha256 ?? null;
   });
 
+  /** The slot's text and its last version together: the same text can come back (A, B, A). */
+  const head = Effect.fn("ScopedMemoryStore.head")(function* (slot: MemorySlotRef) {
+    const [row] = yield* sql<{ sha256: string | null; maxSeq: number | null }>`SELECT
+        (SELECT sha256 FROM kin_memory_slots WHERE org_id = ${slot.orgId}
+          AND scope_id = ${slot.scopeId} AND path = ${slot.path}) AS sha256,
+        (SELECT MAX(seq) FROM kin_memory_slot_versions WHERE org_id = ${slot.orgId}
+          AND scope_id = ${slot.scopeId} AND path = ${slot.path}) AS "maxSeq"`;
+    return { sha256: row?.sha256 ?? null, maxSeq: row?.maxSeq ?? null };
+  });
+
+  const holds = Effect.fn("ScopedMemoryStore.holds")(function* (
+    slot: MemorySlotRef,
+    sha256: string,
+  ) {
+    const [held] = yield* sql`SELECT 1 FROM kin_memory_slot_versions
+      WHERE org_id = ${slot.orgId} AND scope_id = ${slot.scopeId} AND path = ${slot.path}
+        AND sha256 = ${sha256} LIMIT 1`;
+    return held !== undefined;
+  });
+
   const readBlob = (sha256: string) =>
     blobs.get(sha256, { verify: true }).pipe(Effect.map((bytes) => decoder.decode(bytes)));
 
@@ -166,9 +228,11 @@ const make = Effect.gen(function* () {
     stored: ScopedMarkdownMemory.PutMarkdownResult,
     by: MemoryWriterKind,
     expectedSha256: string | null | undefined,
+    stillHeld?: string,
   ) {
     return yield* sql.withTransaction(
       Effect.gen(function* () {
+        if (stillHeld !== undefined && !(yield* holds(slot, stillHeld))) return yield* notFound;
         const previous = yield* currentSha(slot);
         if (expectedSha256 !== undefined && expectedSha256 !== previous)
           return yield* new MemorySlotConflict({
@@ -201,15 +265,21 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // Each blob put and the row naming it run under one `withBlobRefGuard`, so a collection that
+  // starts between them can't take the blob.
   const write: ScopedMemoryStore["Service"]["write"] = Effect.fn("ScopedMemoryStore.write")(
     function* (slot, input) {
       yield* admit(slot.scopeId, input.admitted);
-      const stored = yield* markdown.putMarkdown({
-        scopeId: slot.scopeId,
-        path: slot.path,
-        content: input.content,
-      });
-      return yield* commit(slot, stored, input.by, input.expectedSha256);
+      return yield* withBlobRefGuard(
+        Effect.gen(function* () {
+          const stored = yield* markdown.putMarkdown({
+            scopeId: slot.scopeId,
+            path: slot.path,
+            content: input.content,
+          });
+          return yield* commit(slot, stored, input.by, input.expectedSha256);
+        }),
+      );
     },
   );
 
@@ -221,13 +291,21 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const readVersion: ScopedMemoryStore["Service"]["readVersion"] = Effect.fn(
+    "ScopedMemoryStore.readVersion",
+  )(function* (slot, sha256, admitted) {
+    yield* admit(slot.scopeId, admitted);
+    if (!(yield* holds(slot, sha256))) return yield* notFound;
+    return yield* readBlob(sha256);
+  });
+
   const list: ScopedMemoryStore["Service"]["list"] = Effect.fn("ScopedMemoryStore.list")(
     function* (orgId, admitted) {
       if (admitted.size === 0) return [];
       return yield* sql<MemorySlotSummary>`SELECT scope_id AS "scopeId", path, sha256, bytes,
           updated_at AS "updatedAt" FROM kin_memory_slots
         WHERE org_id = ${orgId} AND scope_id IN ${inAdmitted(admitted)}
-        ORDER BY scope_id, path`;
+        ORDER BY scope_id, path LIMIT ${MEMORY_LIST_LIMIT}`;
     },
   );
 
@@ -235,15 +313,21 @@ const make = Effect.gen(function* () {
     "ScopedMemoryStore.promptSnapshot",
   )(function* (orgId, admitted) {
     if (admitted.size === 0) return "";
+    // In the prefix's own order, so the budget keeps what it would show first.
     const pinned = yield* sql<{ scopeId: KinScopeId; path: string; sha256: string }>`SELECT
         scope_id AS "scopeId", path, sha256 FROM kin_memory_slots
       WHERE org_id = ${orgId} AND scope_id IN ${inAdmitted(admitted)}
-        AND path IN ('RULES.md', 'MEMORY.md', 'USER.md')`;
-    const entries = yield* Effect.forEach(pinned, (row) =>
-      readBlob(row.sha256).pipe(
-        Effect.map((content) => ({ scopeId: row.scopeId, path: row.path, content })),
-      ),
-    );
+        AND path IN ('RULES.md', 'MEMORY.md', 'USER.md')
+      ORDER BY CASE path WHEN 'RULES.md' THEN 0 WHEN 'MEMORY.md' THEN 1 ELSE 2 END, scope_id
+      LIMIT ${PAGE}`;
+    const entries: Array<ScopedMarkdownMemory.CachedPrefixEntry> = [];
+    let chars = 0;
+    for (const row of pinned) {
+      const content = yield* readBlob(row.sha256);
+      if (chars + content.length > MEMORY_SNAPSHOT_MAX_CHARS) continue;
+      chars += content.length;
+      entries.push({ scopeId: row.scopeId, path: row.path, content });
+    }
     return yield* markdown.buildCachedPrefix(entries);
   });
 
@@ -253,90 +337,144 @@ const make = Effect.gen(function* () {
       return yield* sql<MemoryIndexEntry>`SELECT scope_id AS "scopeId", path, heading
         FROM kin_memory_chunks
         WHERE org_id = ${orgId} AND scope_id IN ${inAdmitted(admitted)} AND heading <> ''
-        ORDER BY scope_id, path, ordinal`;
+        ORDER BY scope_id, path, ordinal LIMIT ${MEMORY_INDEX_LIMIT}`;
     },
   );
 
   const history: ScopedMemoryStore["Service"]["history"] = Effect.fn("ScopedMemoryStore.history")(
     function* (slot, admitted) {
       yield* admit(slot.scopeId, admitted);
-      return yield* sql<MemorySlotVersion>`SELECT seq, sha256, previous_sha256 AS "previousSha256",
-          at, by_kind AS "byKind" FROM kin_memory_slot_versions
+      const latest = yield* sql<MemorySlotVersion>`SELECT seq, sha256,
+          previous_sha256 AS "previousSha256", at, by_kind AS "byKind"
+        FROM kin_memory_slot_versions
         WHERE org_id = ${slot.orgId} AND scope_id = ${slot.scopeId} AND path = ${slot.path}
-        ORDER BY seq`;
+        ORDER BY seq DESC LIMIT ${MEMORY_HISTORY_LIMIT}`;
+      return latest.toReversed();
     },
   );
 
   const restore: ScopedMemoryStore["Service"]["restore"] = Effect.fn("ScopedMemoryStore.restore")(
     function* (slot, input) {
       yield* admit(slot.scopeId, input.admitted);
-      const [held] = yield* sql`SELECT 1 FROM kin_memory_slot_versions
-        WHERE org_id = ${slot.orgId} AND scope_id = ${slot.scopeId} AND path = ${slot.path}
-          AND sha256 = ${input.sha256} LIMIT 1`;
-      if (held === undefined) return yield* notFound;
-      const content = yield* readBlob(input.sha256);
-      const stored = yield* markdown.putMarkdown({
-        scopeId: slot.scopeId,
-        path: slot.path,
-        content,
-      });
-      return yield* commit(slot, stored, input.by, undefined);
+      return yield* withBlobRefGuard(
+        Effect.gen(function* () {
+          if (!(yield* holds(slot, input.sha256))) return yield* notFound;
+          const content = yield* readBlob(input.sha256);
+          const stored = yield* markdown.putMarkdown({
+            scopeId: slot.scopeId,
+            path: slot.path,
+            content,
+          });
+          // An erase may have dropped the version while its text was read.
+          return yield* commit(slot, stored, input.by, input.expectedSha256, input.sha256);
+        }),
+      );
     },
   );
 
   const erase: ScopedMemoryStore["Service"]["erase"] = Effect.fn("ScopedMemoryStore.erase")(
     function* (slot, input) {
       yield* admit(slot.scopeId, input.admitted);
-      const versions = yield* sql<{ seq: number; sha256: string }>`SELECT seq, sha256
-        FROM kin_memory_slot_versions
-        WHERE org_id = ${slot.orgId} AND scope_id = ${slot.scopeId} AND path = ${slot.path}
-        ORDER BY seq`;
-      const current = yield* currentSha(slot);
-      if (current === null) return yield* notFound;
-      // Only whether an older version held the text matters; its cleaned copy is never kept.
-      const tainted: Array<number> = [];
-      for (const version of versions) {
-        if (version.sha256 === current) continue;
-        const older = yield* markdown.eraseText({
-          scopeId: slot.scopeId,
-          path: slot.path,
-          currentSha256: version.sha256,
-          redactPattern: input.pattern,
-        });
-        if (older.erasedCount > 0) tainted.push(version.seq);
-      }
-      const now = yield* markdown.eraseText({
-        scopeId: slot.scopeId,
-        path: slot.path,
-        currentSha256: current,
-        redactPattern: input.pattern,
-      });
-      yield* sql.withTransaction(
+      return yield* withBlobRefGuard(
         Effect.gen(function* () {
-          for (const seq of tainted)
-            yield* sql`DELETE FROM kin_memory_slot_versions WHERE seq = ${seq}`;
-          if (now.erasedCount === 0) return;
-          yield* sql`DELETE FROM kin_memory_slot_versions WHERE org_id = ${slot.orgId}
-            AND scope_id = ${slot.scopeId} AND path = ${slot.path} AND sha256 = ${current}`;
-          yield* commit(slot, now, input.by, current);
+          const seen = yield* head(slot);
+          const current = seen.sha256;
+          if (current === null) return yield* notFound;
+          // Older texts are only checked, in memory; their cleaned copies are never stored.
+          const purge = new Set<string>();
+          let after = "";
+          let more = true;
+          while (more) {
+            const page = yield* sql<{ sha256: string }>`SELECT DISTINCT sha256
+              FROM kin_memory_slot_versions
+              WHERE org_id = ${slot.orgId} AND scope_id = ${slot.scopeId} AND path = ${slot.path}
+                AND sha256 <> ${current} AND sha256 > ${after}
+              ORDER BY sha256 LIMIT ${PAGE}`;
+            for (const { sha256 } of page) {
+              const older = yield* ScopedMarkdownMemory.applyRedaction(
+                yield* readBlob(sha256),
+                input.pattern,
+              );
+              if (older.erasedCount > 0) purge.add(sha256);
+            }
+            more = page.length === PAGE;
+            after = page.at(-1)?.sha256 ?? after;
+          }
+          const now = yield* ScopedMarkdownMemory.applyRedaction(
+            yield* readBlob(current),
+            input.pattern,
+          );
+          const stored =
+            now.erasedCount > 0
+              ? yield* markdown.putMarkdown({
+                  scopeId: slot.scopeId,
+                  path: slot.path,
+                  content: now.nextContent,
+                })
+              : undefined;
+          if (stored !== undefined) purge.add(current);
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const still = yield* head(slot);
+              if (still.sha256 !== current || still.maxSeq !== seen.maxSeq)
+                return yield* new MemorySlotConflict({
+                  scopeId: slot.scopeId,
+                  path: slot.path,
+                  expectedSha256: current,
+                  actualSha256: still.sha256,
+                });
+              const where = sql`org_id = ${slot.orgId} AND scope_id = ${slot.scopeId}
+                AND path = ${slot.path}`;
+              let droppedVersions = 0;
+              for (const chunk of chunksOf([...purge])) {
+                const [counted] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
+                  FROM kin_memory_slot_versions WHERE ${where} AND sha256 IN ${sql.in(chunk)}`;
+                droppedVersions += counted?.n ?? 0;
+                yield* sql`DELETE FROM kin_memory_slot_versions
+                  WHERE ${where} AND sha256 IN ${sql.in(chunk)}`;
+              }
+              if (stored !== undefined) yield* commit(slot, stored, input.by, current);
+              // A kept version must not point at text that is gone.
+              for (const chunk of chunksOf([...purge]))
+                yield* sql`UPDATE kin_memory_slot_versions SET previous_sha256 = NULL
+                  WHERE ${where} AND previous_sha256 IN ${sql.in(chunk)}`;
+              return { erasedNow: now.erasedCount, droppedVersions };
+            }),
+          );
         }),
       );
-      return {
-        erasedNow: now.erasedCount,
-        droppedVersions: tainted.length + (now.erasedCount > 0 ? 1 : 0),
-      };
     },
   );
+
+  const deleteScope: ScopedMemoryStore["Service"]["deleteScope"] = Effect.fn(
+    "ScopedMemoryStore.deleteScope",
+  )(function* (orgId, scopeId) {
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const [slots] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_memory_slots
+          WHERE org_id = ${orgId} AND scope_id = ${scopeId}`;
+        const [versions] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
+          FROM kin_memory_slot_versions WHERE org_id = ${orgId} AND scope_id = ${scopeId}`;
+        yield* sql`DELETE FROM kin_memory_chunks WHERE org_id = ${orgId} AND scope_id = ${scopeId}`;
+        yield* sql`DELETE FROM kin_memory_slot_versions
+          WHERE org_id = ${orgId} AND scope_id = ${scopeId}`;
+        yield* sql`DELETE FROM kin_memory_slots WHERE org_id = ${orgId} AND scope_id = ${scopeId}`;
+        return { slots: slots?.n ?? 0, versions: versions?.n ?? 0 };
+      }),
+    );
+  });
 
   return ScopedMemoryStore.of({
     write,
     read,
+    readVersion,
     list,
     promptSnapshot,
     index,
     history,
     restore,
     erase,
+    deleteScope,
   });
 });
 

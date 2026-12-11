@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads a restore copy's bytes once to take it into the blob store.
+// @effect-diagnostics nodeBuiltinImport:off -- reads a restore copy's bytes once, without following links, to take it into the blob store.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 
 import type { KinOrgId, KinScopeId } from "@t3tools/contracts";
@@ -10,17 +11,23 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { KinScopes } from "../access/KinScopes.ts";
-import { type SandboxSkip, sandboxEntries } from "../files/sandboxEntries.ts";
+import {
+  SANDBOX_MAX_BYTES,
+  type SandboxEntry,
+  type SandboxSkip,
+  sandboxEntries,
+} from "../files/sandboxEntries.ts";
 import type { FilesActor } from "../files/visibility.ts";
-import { recordBlobRef } from "./BlobRefs.ts";
+import { recordBlobRef, withBlobRefGuard } from "./BlobRefs.ts";
 import * as BlobStore from "./BlobStore.ts";
 import * as SandboxMaterializer from "./SandboxMaterializer.ts";
 
 // A turn's read-only view of the company's files: only those Files lets everyone behind the turn
-// open and whose scope the turn is admitted to (`sandboxEntries`), copied out of the blob store
-// into a fresh folder. A file not yet in the store is taken in from its restore copy, by hash.
+// and everyone reading its chat open, and whose scope the turn is admitted to (`sandboxEntries`),
+// copied out of the blob store into a fresh folder. A file not yet in the store is taken in from
+// its restore copy, by hash.
 
-export type FilesSandboxSkip = SandboxSkip | "hash_mismatch";
+export type FilesSandboxSkip = SandboxSkip | "hash_mismatch" | "path_collision";
 
 export interface FilesSandboxResult {
   readonly targetDir: string;
@@ -30,6 +37,8 @@ export interface FilesSandboxResult {
     readonly sha256: string;
   }>;
   readonly skipped: ReadonlyArray<{ readonly fileId: string; readonly reason: FilesSandboxSkip }>;
+  /** More files were readable than one sandbox holds; the rest were left out unnamed. */
+  readonly truncated: boolean;
 }
 
 export class FilesSandboxIngestError extends Schema.TaggedError<FilesSandboxIngestError>()(
@@ -48,7 +57,8 @@ export class FilesSandbox extends Context.Service<
       readonly orgId: KinOrgId;
       /** The turn: its agent and everyone behind it (`filesForTurn`). */
       readonly actor: Extract<FilesActor, { readonly _tag: "agent" }>;
-      readonly chatScopeId?: KinScopeId | undefined;
+      /** The scope of the chat the turn answers, whose readers all see the reply; `null` if none. */
+      readonly chatScopeId: KinScopeId | null;
       readonly targetDir: string;
     }) => Effect.Effect<
       FilesSandboxResult,
@@ -65,71 +75,134 @@ export class FilesSandbox extends Context.Service<
   }
 >()("t3/kin/storage/FilesSandbox") {}
 
-const make = Effect.fn("FilesSandbox.make")(function* (attachmentsDir: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const scopes = yield* KinScopes;
-  const blobs = yield* BlobStore.BlobStore;
-  const materializer = yield* SandboxMaterializer.SandboxMaterializer;
+const { O_NOFOLLOW = 0, O_RDONLY } = NodeFS.constants;
 
-  /** The file's bytes in the store, taken in from its restore copy if they aren't yet. */
-  const ingest = Effect.fn("FilesSandbox.ingest")(function* (
-    orgId: KinOrgId,
-    file: {
-      readonly fileId: string;
-      readonly sha256: string;
-      readonly scopeId: string;
-      readonly copyPath: string;
-    },
-  ) {
-    if (!(yield* blobs.has(file.sha256))) {
-      const bytes = yield* Effect.tryPromise({
-        try: () => NodeFS.promises.readFile(file.copyPath),
-        catch: (cause) => new FilesSandboxIngestError({ fileId: file.fileId, cause }),
-      });
-      const put = yield* blobs.put(bytes);
-      if (put.sha256 !== file.sha256) return "hash_mismatch" as const;
-    }
-    const stat = yield* blobs.stat(file.sha256);
-    yield* recordBlobRef({
-      orgId,
-      kind: "file",
-      key: file.fileId,
-      sha256: file.sha256,
-      bytes: stat.bytes,
-      scopeId: file.scopeId,
-    });
-    return undefined;
-  });
+const errnoCode = (cause: unknown): string | undefined =>
+  typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string"
+    ? cause.code
+    : undefined;
 
-  const run = Effect.fn("FilesSandbox.materializeForTurn")(function* (
-    input: Parameters<FilesSandbox["Service"]["materializeForTurn"]>[0],
-  ) {
-    const admitted = yield* scopes.effectiveTurnScopes(input.orgId, {
-      people: input.actor.people,
-      chatScopeId: input.chatScopeId,
-    });
-    const found = yield* sandboxEntries(input.orgId, input.actor, admitted, attachmentsDir);
-    const skipped: Array<{ fileId: string; reason: FilesSandboxSkip }> = [...found.skipped];
-    const placed: Array<{ fileId: string; virtualPath: string; sha256: string }> = [];
-    for (const entry of found.entries) {
-      const problem = yield* ingest(input.orgId, { ...entry, copyPath: entry.copyPath! });
-      if (problem !== undefined) {
-        skipped.push({ fileId: entry.fileId, reason: problem });
-        continue;
-      }
-      placed.push({ fileId: entry.fileId, virtualPath: entry.virtualPath, sha256: entry.sha256 });
-    }
-    const result = yield* materializer.materialize({
-      targetDir: input.targetDir,
-      entries: placed.map(({ virtualPath, sha256 }) => ({ virtualPath, sha256 })),
-    });
-    return { targetDir: result.targetDir, files: placed, skipped };
-  });
-  const materializeForTurn: FilesSandbox["Service"]["materializeForTurn"] = (input) =>
-    run(input).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-
-  return FilesSandbox.of({ materializeForTurn, cleanup: materializer.cleanup });
-});
+/** A restore copy's bytes, or why it can't stand in for the file. Never follows a link. */
+const readCopy = async (
+  entry: SandboxEntry,
+): Promise<Uint8Array | "no_copy" | "hash_mismatch" | "over_limit"> => {
+  let handle: NodeFS.promises.FileHandle;
+  try {
+    handle = await NodeFS.promises.open(entry.copyPath, O_RDONLY | O_NOFOLLOW);
+  } catch (cause) {
+    const code = errnoCode(cause);
+    if (code === "ENOENT") return "no_copy";
+    // macOS/BSD may report EMLINK instead of ELOOP for a link.
+    if (code === "ELOOP" || code === "EMLINK") return "hash_mismatch";
+    throw cause;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return "hash_mismatch";
+    if (entry.bytes !== null && stat.size !== entry.bytes) return "hash_mismatch";
+    if (stat.size > SANDBOX_MAX_BYTES) return "over_limit";
+    return await handle.readFile();
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+};
 
 /** Needs `KinScopes`, `BlobStore` and `SandboxMaterializer` over the same store. */
-export const layer = (attachmentsDir: string) => Layer.effect(FilesSandbox, make(attachmentsDir));
+export const layer = (attachmentsDir: string) =>
+  Layer.effect(
+    FilesSandbox,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const scopes = yield* KinScopes;
+      const blobs = yield* BlobStore.BlobStore;
+      const materializer = yield* SandboxMaterializer.SandboxMaterializer;
+
+      /**
+       * The file's bytes in the store, taken in from its restore copy if they aren't yet, and the
+       * row that keeps them. Runs under the caller's `withBlobRefGuard`, so a collection can't fall
+       * between finding the blob and naming it.
+       */
+      const ingest = Effect.fn("FilesSandbox.ingest")(function* (
+        orgId: KinOrgId,
+        entry: SandboxEntry,
+      ) {
+        if (!(yield* blobs.has(entry.sha256))) {
+          const bytes = yield* Effect.tryPromise({
+            try: () => readCopy(entry),
+            catch: (cause) => new FilesSandboxIngestError({ fileId: entry.fileId, cause }),
+          });
+          if (typeof bytes === "string") return bytes;
+          // Checked before the store sees them, so a changed copy never leaves a blob behind.
+          const digest = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+          if (digest !== entry.sha256) return "hash_mismatch" as const;
+          yield* blobs.put(bytes);
+        }
+        const stat = yield* blobs.stat(entry.sha256);
+        yield* recordBlobRef({
+          orgId,
+          kind: "file",
+          key: entry.fileId,
+          sha256: entry.sha256,
+          bytes: stat.bytes,
+          scopeId: entry.scopeId,
+        });
+        return undefined;
+      });
+
+      const run = Effect.fn("FilesSandbox.materializeForTurn")(function* (
+        input: Parameters<FilesSandbox["Service"]["materializeForTurn"]>[0],
+      ) {
+        const empty = { targetDir: input.targetDir, files: [], skipped: [], truncated: false };
+        // Everyone who reads the chat sees what the turn writes there, so Files' rule must pass for
+        // them too, not just the people behind the turn. A chat with no readers gets nothing.
+        let people = input.actor.people;
+        if (input.chatScopeId !== null) {
+          const readers = yield* scopes.scopeReaders(input.orgId, input.chatScopeId);
+          if (readers.size === 0) {
+            const result = yield* materializer.materialize({
+              targetDir: input.targetDir,
+              entries: [],
+            });
+            return { ...empty, targetDir: result.targetDir };
+          }
+          people = [...new Set([...people, ...readers])];
+        }
+        const admitted = yield* scopes.effectiveTurnScopes(input.orgId, {
+          people,
+          chatScopeId: input.chatScopeId ?? undefined,
+        });
+        const found = yield* sandboxEntries(
+          input.orgId,
+          { ...input.actor, people },
+          admitted,
+          attachmentsDir,
+        );
+        const skipped: Array<{ fileId: string; reason: FilesSandboxSkip }> = [...found.skipped];
+        const ingested: Array<SandboxEntry> = [];
+        for (const entry of found.entries) {
+          const problem = yield* ingest(input.orgId, entry);
+          if (problem === undefined) ingested.push(entry);
+          else skipped.push({ fileId: entry.fileId, reason: problem });
+        }
+        // Two names Files tells apart can fold to one on disk (`Straße.txt`, `STRASSE.txt`): the
+        // first keeps it, the rest are left out rather than failing the turn.
+        const { kept, colliding } = SandboxMaterializer.withoutCollisions(ingested);
+        for (const entry of colliding)
+          skipped.push({ fileId: entry.fileId, reason: "path_collision" });
+        const result = yield* materializer.materialize({
+          targetDir: input.targetDir,
+          entries: kept.map(({ virtualPath, sha256 }) => ({ virtualPath, sha256 })),
+        });
+        return {
+          targetDir: result.targetDir,
+          files: kept.map(({ fileId, virtualPath, sha256 }) => ({ fileId, virtualPath, sha256 })),
+          skipped,
+          truncated: found.truncated,
+        };
+      });
+      const materializeForTurn: FilesSandbox["Service"]["materializeForTurn"] = (input) =>
+        withBlobRefGuard(run(input)).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
+      return FilesSandbox.of({ materializeForTurn, cleanup: materializer.cleanup });
+    }),
+  );

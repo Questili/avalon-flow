@@ -7,10 +7,12 @@ import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import { KIN_SCOPE_COMPANY, KIN_SCOPE_OWNERS, type KinScopeId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
-import { createAttachmentId } from "../../attachmentStore.ts";
+import { createAttachmentId, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { scopesLayer, seedCompany, type PersonSeed } from "../access/KinScopes.testkit.ts";
 import { collectBlobGarbage } from "./BlobRefs.ts";
 import * as BlobStore from "./BlobStore.ts";
@@ -28,12 +30,17 @@ const sha = (text: string) => NodeCrypto.createHash("sha256").update(text).diges
 
 const withSandbox = <A, E, R>(
   body: (dirs: { readonly root: string; readonly attachments: string }) => Effect.Effect<A, E, R>,
+  wrapBlobs: (store: BlobStore.BlobStore["Service"]) => BlobStore.BlobStore["Service"] = (store) =>
+    store,
 ) =>
   Effect.acquireUseRelease(
     Effect.promise(() => NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-sandbox-"))),
     (root) => {
       const attachments = NodePath.join(root, "attachments");
-      const blobs = BlobStore.layer(NodePath.join(root, "blobs"));
+      const blobs = Layer.effect(
+        BlobStore.BlobStore,
+        Effect.map(Effect.service(BlobStore.BlobStore), wrapBlobs),
+      ).pipe(Layer.provide(BlobStore.layer(NodePath.join(root, "blobs"))));
       const layer = FilesSandbox.layer(attachments).pipe(
         Layer.provideMerge(SandboxMaterializer.layer),
         Layer.provideMerge(blobs),
@@ -123,7 +130,17 @@ const company = (attachments: string) =>
       wakeupId: "W-1",
       people: people.map(world.person),
     });
-    return { ...world, ids, sandbox, turn };
+    /** Where a file's restore copy sits on disk. */
+    const copyPath = (text: string) =>
+      Effect.gen(function* () {
+        const [row] = yield* sql<{ attachmentId: string }>`SELECT attachment_id AS "attachmentId"
+          FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${sha(text)}`;
+        return resolveAttachmentPathById({
+          attachmentsDir: attachments,
+          attachmentId: row!.attachmentId,
+        })!;
+      });
+    return { ...world, ids, sandbox, turn, file, clients, copyPath };
   });
 
 it.effect("a turn gets only the files every person behind it may read, read-only", () =>
@@ -134,6 +151,7 @@ it.effect("a turn gets only the files every person behind it may read, read-only
       const ravi = yield* sandbox.materializeForTurn({
         orgId,
         actor: turn("ravi"),
+        chatScopeId: null,
         targetDir: NodePath.join(root, "ravi"),
       });
       assert.deepStrictEqual(
@@ -157,6 +175,7 @@ it.effect("a turn gets only the files every person behind it may read, read-only
       const odile = yield* sandbox.materializeForTurn({
         orgId,
         actor: turn("odile"),
+        chatScopeId: null,
         targetDir: NodePath.join(root, "odile"),
       });
       assert.deepStrictEqual(odile.files.map((one) => one.virtualPath).toSorted(), [
@@ -169,6 +188,7 @@ it.effect("a turn gets only the files every person behind it may read, read-only
       const both = yield* sandbox.materializeForTurn({
         orgId,
         actor: turn("odile", "ravi"),
+        chatScopeId: null,
         targetDir: NodePath.join(root, "both"),
       });
       assert.deepStrictEqual(
@@ -179,6 +199,7 @@ it.effect("a turn gets only the files every person behind it may read, read-only
       const gale = yield* sandbox.materializeForTurn({
         orgId,
         actor: turn("gale"),
+        chatScopeId: null,
         targetDir: NodePath.join(root, "gale"),
       });
       assert.deepStrictEqual(gale.files, []);
@@ -208,6 +229,7 @@ it.effect("a file's blob stays while the file holds it and goes once nothing doe
       yield* sandbox.materializeForTurn({
         orgId,
         actor: turn("odile"),
+        chatScopeId: null,
         targetDir: NodePath.join(root, "turn"),
       });
       const held = sha("Harbor brief");
@@ -223,3 +245,118 @@ it.effect("a file's blob stays while the file holds it and goes once nothing doe
     }),
   ),
 );
+
+it.effect("a turn in a shared chat reads only what everyone in that chat may", () =>
+  withSandbox(({ root, attachments }) =>
+    Effect.gen(function* () {
+      const { sandbox, turn, orgId } = yield* company(attachments);
+      // Odile alone may read the owners' folder, but Ravi reads the company's chat too.
+      const shared = yield* sandbox.materializeForTurn({
+        orgId,
+        actor: turn("odile"),
+        chatScopeId: KIN_SCOPE_COMPANY,
+        targetDir: NodePath.join(root, "shared"),
+      });
+      assert.deepStrictEqual(
+        shared.files.map((one) => one.virtualPath),
+        ["Clients/brief.txt"],
+      );
+    }),
+  ),
+);
+
+it.effect("a bad copy or a folded name leaves one file out, not the turn", () => {
+  let vanish: string | undefined;
+  return withSandbox(
+    ({ root, attachments }) =>
+      Effect.gen(function* () {
+        const { sandbox, turn, orgId, ids, file, clients, copyPath } = yield* company(attachments);
+        const blobs = yield* BlobStore.BlobStore;
+        const street = yield* file("Straße.txt", clients, KIN_SCOPE_COMPANY, "first street");
+        const shouted = yield* file("STRASSE.txt", clients, KIN_SCOPE_COMPANY, "second street");
+        vanish = yield* copyPath("Harbor brief");
+
+        const ravi = yield* sandbox.materializeForTurn({
+          orgId,
+          actor: turn("ravi"),
+          chatScopeId: null,
+          targetDir: NodePath.join(root, "ravi"),
+        });
+        const reasons = new Map(ravi.skipped.map((one) => [one.fileId, one.reason]));
+        // A copy that changed on disk never reaches the store.
+        assert.strictEqual(reasons.get(ids.bent), "hash_mismatch");
+        assert.isFalse(yield* blobs.has(sha("changed on disk")));
+        assert.strictEqual(reasons.get(ids.brief), "no_copy");
+        assert.strictEqual(reasons.get(shouted), "path_collision");
+        assert.isFalse(reasons.has(street));
+        assert.deepStrictEqual(
+          ravi.files.map((one) => one.virtualPath),
+          ["Clients/Straße.txt"],
+        );
+      }),
+    (store) => ({
+      ...store,
+      // The copy goes after the turn listed it and before it reads it.
+      has: (sha256) =>
+        Effect.gen(function* () {
+          const found = yield* store.has(sha256);
+          if (sha256 === sha("Harbor brief") && vanish !== undefined) {
+            const path = vanish;
+            vanish = undefined;
+            yield* Effect.promise(() => NodeFS.promises.unlink(path));
+          }
+          return found;
+        }),
+    }),
+  );
+});
+
+it.effect("collecting garbage while a turn takes in a file keeps that file's blob", () => {
+  let collect: Effect.Effect<unknown> | undefined;
+  let gc: Fiber.Fiber<unknown> | undefined;
+  const held = sha("Harbor brief");
+  return withSandbox(
+    ({ root, attachments }) =>
+      Effect.gen(function* () {
+        const { sandbox, turn, orgId, sql } = yield* company(attachments);
+        const blobs = yield* BlobStore.BlobStore;
+        // Already in the store from long ago, and named by no row yet.
+        yield* blobs.put(new TextEncoder().encode("Harbor brief"));
+        const path = yield* blobs.pathFor(held);
+        yield* Effect.promise(() => NodeFS.promises.utimes(path, 0, 0));
+        collect = collectBlobGarbage({ minAgeMs: 0 }).pipe(
+          Effect.provideService(BlobStore.BlobStore, blobs),
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.orDie,
+        );
+
+        const ravi = yield* sandbox.materializeForTurn({
+          orgId,
+          actor: turn("ravi"),
+          chatScopeId: null,
+          targetDir: NodePath.join(root, "ravi"),
+        });
+        assert.isDefined(gc);
+        yield* Fiber.join(gc!);
+        assert.deepStrictEqual(
+          ravi.files.map((one) => one.virtualPath),
+          ["Clients/brief.txt"],
+        );
+        assert.isTrue(yield* blobs.has(held));
+      }),
+    (store) => ({
+      ...store,
+      // The collection starts just as the turn finds the blob already there.
+      has: (sha256) =>
+        Effect.gen(function* () {
+          const found = yield* store.has(sha256);
+          if (sha256 === held && collect !== undefined) {
+            const run = collect;
+            collect = undefined;
+            gc = yield* Effect.forkDetach(run);
+          }
+          return found;
+        }),
+    }),
+  );
+});

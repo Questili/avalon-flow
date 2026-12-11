@@ -34,6 +34,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "files/agentReads.ts": "LIMIT",
   "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
+  // How much one turn's sandbox copies out: a host disk and memory bound, not agent work.
+  "files/sandboxEntries.ts": "SANDBOX_MAX_FILES SANDBOX_MAX_BYTES",
   "files/zipParts.ts": "ZIP_CAPS",
   "gendocs/brand.ts": "LOGO_CAPS",
   "gendocs/compute.ts": "COMPUTE_BUDGET",
@@ -162,6 +164,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/workPrompt.ts": "CHANGED_CAP",
   "shell/listSections.ts": "PEOPLE_PER_STATEMENT",
   "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
+  // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
+  "storage/ScopedMemoryStore.ts":
+    "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",
   "work/workStream.ts": "REPLAY_LIMIT",
   "work/zipStream.ts": "LIMIT",
 };
