@@ -43,9 +43,9 @@ import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { keyHidden } from "./codingAgent.ts";
-import { KinDocMirror } from "../files/docMirror.ts";
 import * as DocItems from "../files/docItems.ts";
 import * as KinFiles from "../files/KinFiles.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ServerConfig from "../../config.ts";
 import { KinDocsToolkit } from "./mcp/docTools.ts";
@@ -130,8 +130,9 @@ const engine = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
   Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
 );
-// Files is the one way to a doc: its layer files each doc as it is written, as a host does.
+// Files is the one way to a doc: it files each doc written since it last looked, as a host does.
 const layer = KinFiles.layer.pipe(
+  Layer.provideMerge(BlobStore.hostLayer),
   Layer.provideMerge(
     ServerConfig.layerTest(process.cwd(), { prefix: "kin-docs-test-" }).pipe(
       Layer.provide(NodeServices.layer),
@@ -235,32 +236,6 @@ const newDoc = Effect.fn("KinDocsTest.newDoc")(function* (
 });
 const reasonOf = (error: object) => ("reason" in error ? error.reason : undefined);
 
-it.effect("tells Files of each new version and each move, so a doc's file follows it", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const told: Array<string> = [];
-    const mirror = {
-      written: (_: KinOrgId, recordId: string) => Effect.sync(() => void told.push(recordId)),
-    };
-    const created = yield* newDoc().pipe(Effect.provideService(KinDocMirror, mirror));
-    const edited = yield* Docs.rewrite(
-      orgId,
-      agentWriter(lead),
-      {},
-      { key: created.row.key },
-      { baseVersion: 1, body: `${plan}\nMore.`, summary: "More", originKey: "test:more" },
-    ).pipe(Effect.provideService(KinDocMirror, mirror));
-    yield* Docs.move(orgId, agentWriter(lead), { key: created.row.key }, { archived: true }).pipe(
-      Effect.provideService(KinDocMirror, mirror),
-    );
-    assert.strictEqual(edited.version.version, 2);
-    assert.deepStrictEqual(told, [
-      created.row.recordId,
-      created.row.recordId,
-      created.row.recordId,
-    ]);
-  }).pipe(Effect.provide(layer)),
-);
 const section = (body: string, id: string) => sectionsOf(body).find((part) => part.id === id)!;
 
 it.effect(
@@ -1553,6 +1528,12 @@ it.effect(
       // Deleted and brought back as Files does it: Trash and Restore on the doc's file.
       const remove = (personId: KinPersonId, key: string, deleted = true) =>
         Effect.gen(function* () {
+          // Opening Files files each doc written since it last looked.
+          yield* (yield* KinFiles.KinFiles).list(
+            orgId,
+            { _tag: "person", personId: ownerId, ownTap: true },
+            {},
+          );
           const [item] = yield* sql<{
             fileId: string;
           }>`SELECT f.file_id AS "fileId" FROM kin_files f

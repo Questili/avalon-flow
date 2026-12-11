@@ -127,6 +127,7 @@ import * as Quotes from "../gendocs/quotes.ts";
 import { endOfDay } from "./recordRows.ts";
 import { moneyOf } from "./projectSpine.ts";
 import { agentPaid, agentPaymentTap, agentTook } from "./agentPayment.testkit.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
@@ -3801,13 +3802,40 @@ describe("the owner's taps", () => {
         VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at})`;
       yield* scopesNamed(orgId);
       const tap = (personId: string) => agentPaymentTap(orgId, personId, drawn.proposal);
+      // What Confirm ran is on the governed record once, sealed over the proposal it showed.
+      const [proposal] = yield* sql<{ widgetId: string; json: string; snapshot: string }>`SELECT
+          widget_id AS "widgetId", request_json AS json, snapshot_json AS snapshot
+        FROM kin_receipt_proposals WHERE proposal_id = ${drawn.proposal}`;
+      const governed = sql<{ status: string; tappedBy: string; via: string; args: string }>`SELECT
+          status, tapped_by AS "tappedBy", via, args_json AS args FROM kin_operations
+        WHERE org_id = ${orgId} AND operation = 'money.confirm'
+          AND target = ${proposal!.widgetId}`;
+      const audited = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_audit
+        WHERE org_id = ${orgId} AND event = 'execution_finished'`;
+      const auditedBefore = (yield* audited)[0]!.n;
       assert.include(yield* Effect.flip(tap("zoya")), {
         reason: "not_allowed",
         message: "Only the owner or a co-owner confirms money received.",
       });
       assert.deepStrictEqual(yield* read(), before);
+      assert.deepStrictEqual(yield* governed, []);
       const tapped = yield* tap(ownerId);
       if (tapped?._tag !== "corrected") return assert.fail("expected a correction");
+      const [ran, ...more] = yield* governed;
+      assert.deepStrictEqual(more, []);
+      assert.deepInclude(ran, {
+        status: "ok",
+        tappedBy: ownerId,
+        via: `card:${proposal!.widgetId}`,
+      });
+      assert.deepStrictEqual(JSON.parse(ran!.args), {
+        payloadHash: yield* payloadHashOf({
+          proposalId: drawn.proposal,
+          request: JSON.parse(proposal!.json),
+          snapshot: JSON.parse(proposal!.snapshot),
+        }),
+      });
+      assert.deepStrictEqual(yield* audited, [{ n: auditedBefore + 1 }]);
       assert.deepStrictEqual(tapped.outcome, {
         title: "Corrected",
         text: `Corrected: ₹80,000.00 on Tue, 27 Oct 2026, on ${number}.`,
@@ -3838,6 +3866,16 @@ describe("the owner's taps", () => {
         withheld: "5k",
       });
       assert.strictEqual(tds.shown[1], "Correct to: ₹5,000.00.");
+      // A stale Confirm, then a Cancel, run nothing, so neither is on the record.
+      yield* sql`UPDATE kin_receipt_proposals SET snapshot_json = '{}'
+        WHERE proposal_id = ${tds.proposal}`;
+      assert.include(yield* Effect.flip(agentPaymentTap(orgId, ownerId, tds.proposal)), {
+        reason: "conflict",
+      });
+      yield* agentPaymentTap(orgId, ownerId, tds.proposal, false);
+      // Nor did the replayed Confirm above.
+      assert.lengthOf(yield* governed, 1);
+      assert.deepStrictEqual(yield* audited, [{ n: auditedBefore + 1 }]);
     }).pipe(Effect.provide(layer)),
   );
 

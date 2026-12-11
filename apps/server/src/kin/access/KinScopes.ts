@@ -1,4 +1,5 @@
 import {
+  KIN_TEAM_ROOM_TEAM_ID,
   KIN_DEFAULT_DEPTS,
   KIN_SCOPE_COMPANY,
   KIN_SCOPE_OWNERS,
@@ -945,7 +946,7 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       if (transfer.table === "kin_chats") {
         const fixed = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${orgId}
           AND chat_id = ${transfer.entityId}
-          AND (kind = 'direct' OR task_record_id IS NOT NULL) LIMIT 1`;
+          AND (kind = 'direct' OR kind = 'router' OR task_record_id IS NOT NULL OR team_id = ${KIN_TEAM_ROOM_TEAM_ID}) LIMIT 1`;
         if (fixed.length > 0) return yield* chatFollowsFacts;
       }
       // Whoever's it would be: the others in its scope, the owners among them, would lose it.
