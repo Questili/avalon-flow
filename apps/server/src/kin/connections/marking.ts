@@ -8,6 +8,10 @@ import {
   type KinDecisionAnswer,
   type KinDecisionQuestion,
   type KinDecisionResponse,
+  kinProviderFacts,
+  kinRouteModel,
+  type ModelSelection,
+  type ServerSettings,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,12 +20,6 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-import {
-  kinProviderFacts,
-  kinRouteModel,
-  type ModelSelection,
-  type ServerSettings,
-} from "@t3tools/contracts";
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { requiresTap, type OperationMark } from "../operations/registry.ts";
