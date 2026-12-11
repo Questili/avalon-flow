@@ -244,6 +244,7 @@ import { useKinProfiles } from "./state/useKinProfiles";
 import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
 import { useKinPauseNow, useKinStopLine } from "./state/useKinStop";
 import { kinChatStateWhilePaused } from "./state/kinPausedPresence";
+import { kinChatFeedShown } from "./state/kinChatEnded";
 import { KinPausedLine } from "./components/KinPausedLine";
 import { kinMemberNames, type KinMentionCandidate } from "@t3tools/client-runtime/kin/kinGroups";
 import {
@@ -948,6 +949,9 @@ function KinChatPage(props: {
   const topInset = useContentTopInset();
   const pageFocused = useIsFocused();
   const { state } = props;
+  // A chat already on screen gives way to the ended message once its company's session ends.
+  const revoked = useKinRevoked();
+  const endedHere = props.environmentId !== undefined && revoked.includes(props.environmentId);
   const tasks = state._tag === "ready" ? kinChatStatusLine(state.chat.value.widgets) : null;
   const avatar = props.avatar ?? { kind: "agent", seed: `chat:${props.chatId}` };
   const messages = state._tag === "ready" ? state.chat.value.messages : null;
@@ -982,7 +986,7 @@ function KinChatPage(props: {
         muted={mute?.muted === true}
       />
       <ScreenContent surface="screen">
-        {state._tag === "ready" ? (
+        {state._tag === "ready" && kinChatFeedShown(state, endedHere) ? (
           <KinChatFeed
             // Paging, folds and follow belong to one chat.
             key={`${state.environmentId}:${props.chatId}`}
@@ -1026,7 +1030,7 @@ function KinChatPage(props: {
           />
         ) : (
           <KinChatStateView
-            state={state}
+            state={state._tag === "ready" ? ENDED_CHAT : state}
             orgId={props.orgId}
             chatId={props.chatId}
             environmentId={props.environmentId ?? null}
@@ -1044,6 +1048,8 @@ function KinChatPage(props: {
 }
 
 const ACCESS_ENDED = kinAccessEndedCopy("phone");
+// A loaded chat whose session ended: the state view says so before it reads this.
+const ENDED_CHAT = { _tag: "loading" } as const;
 const NO_CHATS: ReadonlyArray<string> = [];
 const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 
