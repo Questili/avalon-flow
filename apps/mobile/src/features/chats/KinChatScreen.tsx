@@ -2296,6 +2296,23 @@ function KinChatFeed(props: {
         style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
         offset={{ closed: 0, opened: keyboardOffset }}
       >
+        {unseen > 0 ? (
+          // Above the measured overlay, so the pill never moves the feed; in the flow, not drawn
+          // outside its parent, so Android's accessibility bounds and taps match where it is.
+          <View
+            pointerEvents="box-none"
+            className="items-center pb-4"
+            style={{ marginBottom: pillShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0 }}
+          >
+            <ControlPill
+              variant="pill"
+              icon="chevron.down"
+              label="New messages"
+              accessibilityLabel={KIN_CHAT_COPY.unseen(unseen)}
+              onPress={jumpToEnd}
+            />
+          </View>
+        ) : null}
         <View ref={overlayRef} onLayout={onComposerLayout} pointerEvents="box-none">
           <FloatingWorkingControl
             colorScheme={themeAppearance}
@@ -2312,25 +2329,6 @@ function KinChatFeed(props: {
           />
           {showScrollToEnd ? (
             <KinScrollToEnd colorScheme={themeAppearance} onPress={jumpToEnd} />
-          ) : null}
-          {unseen > 0 ? (
-            // Out of the overlay's measured height, so the pill never moves the feed.
-            <View
-              pointerEvents="box-none"
-              className="absolute inset-x-0 items-center pb-4"
-              style={{
-                bottom: "100%",
-                marginBottom: pillShown ? FLOATING_WORKING_CONTROL_COVERAGE : 0,
-              }}
-            >
-              <ControlPill
-                variant="pill"
-                icon="chevron.down"
-                label="New messages"
-                accessibilityLabel={KIN_CHAT_COPY.unseen(unseen)}
-                onPress={jumpToEnd}
-              />
-            </View>
           ) : null}
           {noticeBar}
           {props.groupNotice === null ? null : (
