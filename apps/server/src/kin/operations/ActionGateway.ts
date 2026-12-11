@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { OAuthVault } from "../connections/OAuthVault.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { Operations, type OperationCaller } from "./Operations.ts";
-import { OPERATION_REGISTRY, type OperationName } from "./registry.ts";
+import { OPERATION_REGISTRY, requiresTap, type OperationName } from "./registry.ts";
 
 /**
  * One governed action: the operation it runs as, and what binds a proposal of it. `execute` runs
@@ -144,6 +144,16 @@ export const payloadHashOf = (payload: unknown): Effect.Effect<string, KinChatEr
       ),
   });
 
+/**
+ * Whether the action's work runs in the operation's own SQLite transaction. Work that leaves
+ * Avalon Flow (mail, money, an unjudged tool) never does: one write transaction held across a
+ * network call would stall every other write.
+ */
+const inTransaction = (name: OperationName) => {
+  const entry = OPERATION_REGISTRY[name];
+  return entry.transactional && !requiresTap(entry.mark);
+};
+
 const operationOf = (action: {
   readonly name: OperationName;
   readonly operation?: string | undefined;
@@ -271,6 +281,7 @@ const make = Effect.gen(function* () {
       target,
       args: seal,
       forceHold: action.forceHold?.(payload) === true,
+      outside: !inTransaction(action.name),
       onHold: () =>
         Effect.succeed({
           opId: `op_${SecureRandom.uuidV4Unsafe()}`,
@@ -316,7 +327,7 @@ const make = Effect.gen(function* () {
     if ((action.scopeOf?.(input.payload) ?? null) !== seal.scopeId)
       return yield* changed("That proposal belongs somewhere else.");
 
-    const transactional = OPERATION_REGISTRY[action.name].transactional;
+    const transactional = inTransaction(action.name);
     const settle = (status: "ok" | "refused" | "error", error: string | null) =>
       operations.settleHeld({ orgId, opId: input.opId, status, tappedBy: tapper, error });
 
@@ -339,6 +350,7 @@ const make = Effect.gen(function* () {
           // A transactional write settles its held row in its own transaction; an outside call
           // has none, so its row is sealed below.
           writeRow: transactional,
+          outside: !transactional,
           execute: () => action.execute(input.payload),
         },
       );

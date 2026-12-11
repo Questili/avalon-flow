@@ -301,6 +301,8 @@ const undoMessageAttachments = Effect.gen(function* () {
 // Like the attachments column: K010 rebuilds `kin_chats`' `change_seq` after these.
 const undoGroupLead = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`DROP INDEX idx_kin_chats_scope`;
+  yield* sql`ALTER TABLE kin_chats DROP COLUMN scope_id`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN made_by_teammate_id`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN default_answerer`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN lead_agent_id`;
@@ -443,11 +445,14 @@ describe("Kin migrations", () => {
           { name: "idx_kin_bill_reads_batch" },
           { name: "idx_kin_bill_reads_event" },
           { name: "idx_kin_bill_reads_preview" },
+          { name: "idx_kin_blob_refs_scope" },
+          { name: "idx_kin_blob_refs_sha" },
           { name: "idx_kin_cache_parts_recent" },
           { name: "idx_kin_chat_members_agent" },
           { name: "idx_kin_chat_members_person" },
           { name: "idx_kin_chat_pins_source" },
           { name: "idx_kin_chats_org_chat" },
+          { name: "idx_kin_chats_scope" },
           { name: "idx_kin_chats_task" },
           { name: "idx_kin_client_touches_party" },
           { name: "idx_kin_connection_calls_connection" },
@@ -459,6 +464,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_events_org_wakeup" },
           { name: "idx_kin_events_queue" },
           { name: "idx_kin_events_wakeup" },
+          { name: "idx_kin_files_scope" },
           { name: "idx_kin_floor_grant_scope" },
           { name: "idx_kin_floor_latest" },
           { name: "idx_kin_floor_notices_rate" },
@@ -471,11 +477,18 @@ describe("Kin migrations", () => {
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },
           { name: "idx_kin_leads_org_domain" },
+          { name: "idx_kin_memory_slot_versions_slot" },
           { name: "idx_kin_message_outside_media_msg" },
           { name: "idx_kin_messages_agent_thread" },
           { name: "idx_kin_messages_changes" },
           { name: "idx_kin_messages_conversation" },
           { name: "idx_kin_messages_posting_wakeup" },
+          { name: "idx_kin_money_entries_number" },
+          { name: "idx_kin_money_entries_scope" },
+          { name: "idx_kin_money_entries_source" },
+          { name: "idx_kin_money_payments_entry" },
+          { name: "idx_kin_money_payments_reverses" },
+          { name: "idx_kin_money_payments_source" },
           { name: "idx_kin_offline_skips_at" },
           { name: "idx_kin_operations_at" },
           { name: "idx_kin_operations_org_at" },
@@ -525,9 +538,11 @@ describe("Kin migrations", () => {
           { name: "idx_kin_records_project" },
           { name: "idx_kin_records_register" },
           { name: "idx_kin_records_repo" },
+          { name: "idx_kin_records_scope" },
           { name: "idx_kin_records_state_due" },
           { name: "idx_kin_records_title" },
           { name: "idx_kin_reference_rates_currency" },
+          { name: "idx_kin_scope_members_person" },
           { name: "idx_kin_shadow_entries_promotion" },
           { name: "idx_kin_shadow_entries_review" },
           { name: "idx_kin_social_groups_party" },

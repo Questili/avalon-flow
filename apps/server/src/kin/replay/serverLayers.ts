@@ -22,6 +22,8 @@ import * as Seal from "./sealed.ts";
 export { analytics, providerInstances, usageSources } from "./hostServices.ts";
 export { offlineInstallers } from "./providerInstallers.ts";
 export { companyGateway } from "../mcp/companyGateway.ts";
+export { agentScope } from "../fence/scope.ts";
+export { safeGitLayer as safeGit } from "../fence/safeGit.ts";
 export { recordRoutes } from "../http/routeTable.ts";
 export { layerRoutes } from "../layer.ts";
 

@@ -10,8 +10,10 @@ import {
   kinAgentDriverAllowed,
   kinLeadModelName,
 } from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import { kinModelCostAdvice } from "@t3tools/client-runtime/kin/kinModelCost";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
-import { Pressable } from "react-native";
+import { useMessages } from "gt-react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -42,21 +44,44 @@ export const kinPickedModel = (options: ReadonlyArray<ModelOption>, selection: M
     modelsOn(options, selection),
   );
 
-/** Kin's effort advice under the model rows, in the warning tone when the chosen effort is off it. */
+/**
+ * Kin's advice under the model rows: effort, in the warning tone when the chosen effort is off it,
+ * and what a heavy model costs to run.
+ */
 export function KinAgentEffortAdvice(props: {
   readonly value: ModelSelection;
   readonly options: ReadonlyArray<ModelOption>;
 }) {
+  const m = useMessages();
   const models = modelsOn(props.options, props.value);
-  if (!kinHasEffort(props.value, models)) return null;
-  const off = kinEffortOffAdvice(props.value, models);
+  const effort = kinHasEffort(props.value, models);
+  const driver = props.options.find(
+    (option) => option.selection.instanceId === props.value.instanceId,
+  )?.providerDriver;
+  const cost = kinModelCostAdvice({ lane: "lead", driver, model: props.value.model }, m);
+  if (!effort && cost === null) return null;
+  const off = effort && kinEffortOffAdvice(props.value, models);
   return (
-    <Text
-      textRole="footnote"
-      className={off ? "px-4 text-warning-foreground" : "px-4 text-foreground-muted"}
-    >
-      {KIN_AGENT_EFFORT.advice}
-    </Text>
+    <View className="gap-1">
+      {effort ? (
+        <Text
+          textRole="footnote"
+          className={off ? "px-4 text-warning-foreground" : "px-4 text-foreground-muted"}
+        >
+          {KIN_AGENT_EFFORT.advice}
+        </Text>
+      ) : null}
+      {cost === null ? null : (
+        <Text
+          textRole="footnote"
+          className={
+            cost.tone === "warning" ? "px-4 text-warning-foreground" : "px-4 text-foreground-muted"
+          }
+        >
+          {cost.text}
+        </Text>
+      )}
+    </View>
   );
 }
 

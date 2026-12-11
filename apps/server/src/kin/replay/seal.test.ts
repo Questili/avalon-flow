@@ -289,7 +289,7 @@ it.effect("keeps overdue work, queued turns and expired history after eight days
           "kin-host-backup",
           "kin-lead-deliveries",
           "kin-mail-gaps",
-          "kin-memory-sync",
+          "kin-memory-maintenance",
           "kin-pulse",
           "kin-pulse-outside",
           "kin-recommend",

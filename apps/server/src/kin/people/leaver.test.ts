@@ -12,6 +12,10 @@ import {
   KinMemberId,
   KIN_TEAM_ROOM_TEAM_ID,
   KinPersonId,
+  KIN_SCOPE_COMPANY,
+  KIN_SCOPE_OWNERS,
+  type KinScopeId,
+  kinDeptScopeId,
   KinWidgetId,
   KIN_LEFT_FIELD,
   ProviderInstanceId,
@@ -57,6 +61,10 @@ import * as Clients from "../work/ownerClients.ts";
 import { partnersOwed } from "../work/partnersOwed.ts";
 import { presetList } from "../work/registers.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
+import { scopesOver } from "../access/KinScopes.ts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
+import * as OwnerDocs from "../work/ownerDocs.ts";
+import { personSeesRecord } from "../work/recordSight.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import * as People from "./KinPeople.ts";
@@ -104,6 +112,7 @@ const seed = Effect.fn("LeaverTest.seed")(function* (services: Context.Context<S
       (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${at}, 'member', 1),
       (${meeraId}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner', 1),
       (${devId}, ${orgId}, 'dev', 'Dev', ${at}, 'member', 0)`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_lead_access (org_id, agent_id, person_id, granted_by, granted_at, revoked_at)
     VALUES (${orgId}, ${chief}, ${arjunId}, ${owner.personId}, 0, NULL)`;
   // Kin's own sessions only: a link accepted signs a phone in, a removal signs it out.
@@ -409,6 +418,126 @@ it.effect("demotion removes the Team room row and re-promotion restores and fenc
       );
     }),
   ),
+);
+
+it.effect(
+  "a demotion or a removal takes a person out of their scopes in the same write: no authority, no owner-only entry, nothing left to find",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, sql, records } = ctx;
+        const scopes = scopesOver(sql);
+        const byOwner = {
+          actor: { _tag: "person" as const, personId: ctx.owner.personId },
+          via: "owner" as const,
+        };
+        const rhea: KinWorkPrincipal = { _tag: "person", personId: ctx.owner.personId };
+        const make = (title: string, extra: object) =>
+          records
+            .create(orgId, byOwner, { title, owner: rhea, originKey: title, ...extra })
+            .pipe(Effect.map((made) => made.row));
+        const kept = yield* make("Invented: renew the Ambermill lease", {});
+        const shared = yield* make("Invented: paint the stockroom", { team: true });
+        const ids = [kept.recordId, shared.recordId];
+        const scopeOf = (recordId: string) =>
+          sql<{ scope: string | null }>`SELECT scope_id AS scope FROM kin_records
+            WHERE org_id = ${orgId} AND record_id = ${recordId}`.pipe(
+            Effect.map((rows) => rows[0]?.scope),
+          );
+        assert.deepStrictEqual(
+          [yield* scopeOf(kept.recordId), yield* scopeOf(shared.recordId)],
+          [KIN_SCOPE_OWNERS, KIN_SCOPE_COMPANY],
+        );
+        // As every screen asks it: the owner level reads all, anyone else by scope and their own part.
+        const sees = (personId: KinPersonId) =>
+          Effect.filter(ids, (id) => personSeesRecord(orgId, personId, id)).pipe(
+            Effect.map((seen) => seen.toSorted()),
+          );
+        const finds = (personId: KinPersonId) =>
+          OwnerDocs.search([ctx.person(personId)], {
+            orgId,
+            text: "Invented",
+            everything: true,
+          }).pipe(Effect.map(({ hits }) => hits.map((hit) => hit.key)));
+        const inOwners = (personId: KinPersonId) =>
+          sql`SELECT 1 FROM kin_scope_members WHERE org_id = ${orgId}
+            AND scope_id = ${KIN_SCOPE_OWNERS} AND person_id = ${personId}`.pipe(
+            Effect.map((rows) => rows.length > 0),
+          );
+        /** Meera's own tap to open the kept task to Finance, and back to the owners. */
+        const moves = (to: KinScopeId) =>
+          scopes
+            .transferScope(
+              orgId,
+              { _tag: "person", personId: meeraId, ownTap: true },
+              { table: "kin_records", entityId: kept.recordId, nextScopeId: to },
+            )
+            .pipe(Effect.result);
+
+        // A co-owner is in the owners' scope: she reads both and may move the kept one.
+        assert.isTrue(yield* inOwners(meeraId));
+        assert.deepStrictEqual(yield* sees(meeraId), ids.toSorted());
+        assert.strictEqual((yield* moves(kinDeptScopeId("finance")))._tag, "Success");
+        assert.strictEqual((yield* moves(KIN_SCOPE_OWNERS))._tag, "Success");
+
+        // Made a member, with no other call: out of the owners' scope, the kept task gone from
+        // Work and Search, and nothing left for her to move.
+        yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "member" });
+        assert.isFalse(yield* inOwners(meeraId));
+        assert.deepStrictEqual(yield* sees(meeraId), [shared.recordId]);
+        assert.notInclude(yield* finds(meeraId), kept.key);
+        assert.include(yield* finds(meeraId), shared.key);
+        const refused = yield* moves(kinDeptScopeId("finance"));
+        assert.strictEqual(refused._tag, "Failure");
+        if (refused._tag === "Failure") assert.include(refused.failure, { reason: "not_found" });
+        assert.strictEqual(yield* scopeOf(kept.recordId), KIN_SCOPE_OWNERS);
+
+        // A co-owner again: back in, again with no other call.
+        yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "co_owner" });
+        assert.isTrue(yield* inOwners(meeraId));
+        assert.deepStrictEqual(yield* sees(meeraId), ids.toSorted());
+
+        // Zoya reads what the team shares and her own; removed, she is in no scope and reads
+        // nothing by one, the shared task included.
+        assert.deepStrictEqual(yield* sees(zoyaId), [shared.recordId]);
+        // Her own part too: a task she holds, a project she leads and what is filed under it.
+        const hers = yield* records.create(orgId, byOwner, {
+          title: "Invented: count the Ambermill stock",
+          owner: { _tag: "person", personId: zoyaId },
+          originKey: "hers",
+        });
+        const led = yield* records.create(orgId, byOwner, {
+          list: "projects",
+          title: "Invented Ambermill refit",
+          owner: { _tag: "person", personId: zoyaId },
+          originKey: "led",
+        });
+        const under = yield* make("Invented: order the refit shelving", {
+          projectId: led.row.recordId,
+        });
+        const part = [hers.row.recordId, led.row.recordId, under.recordId];
+        const reads = (recordId: string) => personSeesRecord(orgId, zoyaId, recordId);
+        for (const id of part) assert.isTrue(yield* reads(id), id);
+        // A label on what is under her project keeps it from her, lead or not.
+        yield* records.update(orgId, byOwner, under.key, { sensitive: true });
+        assert.isFalse(yield* reads(under.recordId));
+        yield* records.update(orgId, byOwner, under.key, { sensitive: false });
+        assert.isTrue(yield* reads(under.recordId));
+        yield* ctx.people.removeAccess(ownerSession, { orgId, personId: zoyaId });
+        // Still named on all three, and gone: no part in an entry outlives her access.
+        for (const id of part) assert.isFalse(yield* reads(id), id);
+        assert.deepStrictEqual(
+          yield* sql`SELECT scope_id FROM kin_scope_members
+            WHERE org_id = ${orgId} AND person_id = ${zoyaId}`,
+          [],
+        );
+        assert.deepStrictEqual(yield* sees(zoyaId), []);
+        assert.deepStrictEqual(yield* scopes.scopesOfPerson(orgId, zoyaId), new Set());
+        // Back with a new link: the scopes her level and places give come back with her.
+        yield* bringBack(ctx, "Zoya", zoyaId);
+        assert.deepStrictEqual(yield* sees(zoyaId), [shared.recordId]);
+      }),
+    ),
 );
 
 // Kin's own leaver card is one ask to the owner level: it waits until the owner or a co-owner
@@ -1307,6 +1436,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_scheduled_control: "paused_by",
   kin_scheduled_memory: "owner_person_id",
   kin_schedules: "agent_id said_by",
+  // A removed person's rows open nothing (every scope read asks `removed_at`); the next sync drops them.
+  kin_scope_members: "granted_by person_id",
   kin_session_bindings: "person_id",
   kin_shadow_entries: "agent_id",
   kin_social_posts: "agent_id confirmed_by",
