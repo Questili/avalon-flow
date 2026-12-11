@@ -172,3 +172,20 @@ export const kinChatInbox = (
   chatId: KinChatId | null,
   orgId: string,
 ): Atom.Atom<KinChatInboxSlice> => kinChatInboxFamily(source)(`${orgId}\0${chatId ?? ""}`);
+
+const NO_WORKING_CHATS: ReadonlyArray<KinChatId> = [];
+
+const workingChatsOf = (result: InboxResult): ReadonlyArray<KinChatId> =>
+  result === null || !AsyncResult.isSuccess(result)
+    ? NO_WORKING_CHATS
+    : (result.value.value.chats ?? []).flatMap((chat) =>
+        chat.working === true ? [chat.chatId] : [],
+      );
+
+const sameIds = (a: ReadonlyArray<KinChatId>, b: ReadonlyArray<KinChatId>): boolean =>
+  a === b || (a.length === b.length && a.every((id, index) => id === b[index]));
+
+/** The chats with an agent at work, the same list until one starts or stops. */
+export const kinInboxWorkingChats = Atom.family((source: Atom.Atom<InboxResult>) =>
+  Atom.make((get) => workingChatsOf(get(source))).pipe(Atom.withEquality(sameIds)),
+);

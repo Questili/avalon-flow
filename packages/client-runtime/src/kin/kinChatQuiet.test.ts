@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
-import { kinChatInbox, kinChatQuiet } from "./kinChatQuiet.ts";
+import { kinChatInbox, kinChatQuiet, kinInboxWorkingChats } from "./kinChatQuiet.ts";
 import {
   applyKinChatEvent,
   applyKinInboxEvent,
@@ -249,5 +249,28 @@ describe("kinChatInbox", () => {
     );
     expect(wakes).toBe(2);
     expect(registry.get(sliceAtom).waiting).toHaveLength(2);
+  });
+
+  it("lists the chats at work and wakes only when one starts or stops", () => {
+    const registry = AtomRegistry.make();
+    let inboxState: KinInboxState = {
+      chats: [makeSummary("chat-open", 1), makeSummary("chat-other", 1, { working: true })],
+      waiting: [],
+    };
+    const inboxAtom = Atom.make<InboxResult>(syncedInbox(inboxState, "2026-12-08T10:00:00.000Z"));
+    const workingAtom = kinInboxWorkingChats(inboxAtom);
+    let wakes = 0;
+    registry.subscribe(workingAtom, () => (wakes += 1));
+    expect(registry.get(workingAtom)).toEqual(["chat-other"]);
+
+    const applyChat = (chat: KinChatSummary, at: string) => {
+      inboxState = applyKinInboxEvent(inboxState, { _tag: "chat", chat } as KinInboxEvent);
+      registry.set(inboxAtom, syncedInbox(inboxState, at));
+    };
+    applyChat(makeSummary("chat-other", 2, { working: true }), "2026-12-08T10:00:01.000Z");
+    expect(wakes).toBe(0);
+    applyChat(makeSummary("chat-other", 3), "2026-12-08T10:00:02.000Z");
+    expect(wakes).toBe(1);
+    expect(registry.get(workingAtom)).toEqual([]);
   });
 });
