@@ -68,6 +68,10 @@ const withWriterEnv = <A, E>(
     readonly store: ScopedMemoryStore.ScopedMemoryStore["Service"];
     readonly blobs: BlobStore.BlobStore["Service"];
     readonly sql: SqlClient.SqlClient;
+    readonly reboot: Effect.Effect<{
+      readonly memory: Memory.Memory["Service"];
+      readonly writer: MemoryWriter.MemoryWriter["Service"];
+    }>;
   }) => Effect.Effect<A, E>,
   options?: { readonly level?: "L0" | "L1" },
 ) =>
@@ -121,8 +125,16 @@ const withWriterEnv = <A, E>(
         Layer.succeed(MemoryWriter.MemoryWriterHooks, { notify: () => Effect.void }),
       ).pipe(Layer.provideMerge(sqlite));
       const fullStorage = storage.pipe(Layer.provideMerge(baseLayer));
-      const memoryLayer = Memory.layer.pipe(Layer.provideMerge(fullStorage));
-      const writerLayer = MemoryWriter.layer.pipe(Layer.provideMerge(memoryLayer));
+      const storageContext = yield* Layer.build(fullStorage);
+      const boot = Effect.gen(function* () {
+        const runtime = yield* Layer.build(
+          MemoryWriter.layer.pipe(Layer.provideMerge(Memory.layer)),
+        ).pipe(Effect.provide(storageContext));
+        return {
+          memory: yield* Effect.provide(Memory.Memory, runtime),
+          writer: yield* Effect.provide(MemoryWriter.MemoryWriter, runtime),
+        };
+      });
 
       return yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -136,12 +148,18 @@ const withWriterEnv = <A, E>(
           VALUES ('chat-1', ${orgA}, 'direct', ${`${ownerA}:${leadA}`}, 'Owner', '2026-12-01T00:00:00.000Z', 0)`;
         yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, models_json, worker_projects_json, owner_chat_id)
           VALUES (${leadA}, ${orgA}, 'Chief', ${level}, '2026-12-01T00:00:00.000Z', '{}', '[]', 'chat-1')`;
-        const memory = yield* Memory.Memory;
-        const writer = yield* MemoryWriter.MemoryWriter;
+        const { memory, writer } = yield* boot;
         const store = yield* ScopedMemoryStore.ScopedMemoryStore;
         const blobs = yield* BlobStore.BlobStore;
-        return yield* fn({ memory, writer, store, blobs, sql });
-      }).pipe(Effect.provide(writerLayer));
+        return yield* fn({
+          memory,
+          writer,
+          store,
+          blobs,
+          sql,
+          reboot: Effect.scoped(boot).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
+        });
+      }).pipe(Effect.provide(storageContext));
     }),
   ).pipe(Effect.provide(NodeServices.layer));
 
@@ -700,4 +718,224 @@ it.effect("L0 lead updates an existing item from main into its shadow scope with
       }),
     { level: "L0" },
   ),
+);
+
+it.effect(
+  "L0 shadow changedItems resolves main advances and subsequent shadow writes across prepareWakeup heads",
+  () =>
+    withWriterEnv(
+      ({ memory, writer }) =>
+        Effect.gen(function* () {
+          // Seed L0 shadow so its combined head differs from main's head.
+          yield* writer.stage(orgA, "w-l0-seed", {
+            path: "claims/clm-shadow-seed.md",
+            content: claimMd({ id: "clm-shadow-seed", title: "Shadow seed" }),
+            sourceEventId: "ev-1",
+          });
+          yield* writer.appendJournal(orgA, "w-l0-seed", ["Seeded shadow"]);
+          yield* writer.commitWakeup(orgA, "w-l0-seed", "completed");
+
+          const wake1 = yield* memory.prepareWakeup(orgA, "w-l0-1", { lead: leadA });
+
+          // Main advances while L0 lead is active.
+          yield* writer.recordDecision(orgA, {
+            itemId: KinMemoryItemId.make("dec-main-move"),
+            title: "Main moved while L0 active",
+            body: "Recorded on main.",
+            saidBy: ownerA,
+            trust: "owner",
+            source: "kin:chat:c1:message:m1",
+            chat: KinChatId.make("c1"),
+            link: "card:w1",
+          });
+
+          const wake2 = yield* memory.prepareWakeup(orgA, "w-l0-2", { lead: leadA });
+          expect(wake2.head).not.toBe(wake1.head);
+
+          // changedItems between the two real prepareWakeup heads must return the main decision.
+          const afterMain = yield* memory.changedItems!(orgA, wake1.head, wake2.head, {
+            limit: 10,
+            excludeSubjects: new Set(),
+          });
+          expect(afterMain.items.map((item) => item.path)).toEqual(["decisions/dec-main-move.md"]);
+
+          // A subsequent shadow write chains cleanly from wake2.head (not a stale pre-main head).
+          yield* writer.stage(orgA, "w-l0-2", {
+            path: "claims/clm-shadow-next.md",
+            content: claimMd({ id: "clm-shadow-next", title: "Shadow next" }),
+            sourceEventId: "ev-1",
+          });
+          yield* writer.appendJournal(orgA, "w-l0-2", ["Added shadow next"]);
+          yield* writer.commitWakeup(orgA, "w-l0-2", "completed");
+
+          const wake3 = yield* memory.prepareWakeup(orgA, "w-l0-3", { lead: leadA });
+          const afterShadow = yield* memory.changedItems!(orgA, wake2.head, wake3.head, {
+            limit: 10,
+            excludeSubjects: new Set(),
+          });
+          expect(afterShadow.items.map((item) => item.path)).toEqual(["claims/clm-shadow-next.md"]);
+
+          // Spanning both main and shadow commits while excluding the lead's own wakeup returns main's item.
+          const spanned = yield* memory.changedItems!(orgA, wake1.head, wake3.head, {
+            limit: 10,
+            excludeSubjects: new Set([`kin(${leadA}): wake-up w-l0-2`]),
+          });
+          expect(spanned.items.map((item) => item.path)).toEqual(["decisions/dec-main-move.md"]);
+        }),
+      { level: "L0" },
+    ),
+);
+
+it.effect(
+  "L0 shadow changedItems bridges from an empty-shadow main head across main + first shadow commit",
+  () =>
+    withWriterEnv(
+      ({ memory, writer }) =>
+        Effect.gen(function* () {
+          // Initial wakeup with empty shadow: head0 equals main's head.
+          const wake0 = yield* memory.prepareWakeup(orgA, "w-l0-0", { lead: leadA });
+
+          // Main advances before shadow ever writes.
+          yield* writer.recordDecision(orgA, {
+            itemId: KinMemoryItemId.make("dec-before-shadow"),
+            title: "Decision before shadow write",
+            body: "Recorded on main.",
+            saidBy: ownerA,
+            trust: "owner",
+            source: "kin:chat:c1:message:m1",
+            chat: KinChatId.make("c1"),
+            link: "card:w1",
+          });
+
+          // L0 lead now writes its first shadow item.
+          yield* writer.stage(orgA, "w-l0-1", {
+            path: "claims/clm-first-shadow.md",
+            content: claimMd({ id: "clm-first-shadow", title: "First shadow" }),
+            sourceEventId: "ev-1",
+          });
+          yield* writer.appendJournal(orgA, "w-l0-1", ["First shadow write"]);
+          yield* writer.commitWakeup(orgA, "w-l0-1", "completed");
+
+          const wake1 = yield* memory.prepareWakeup(orgA, "w-l0-2", { lead: leadA });
+          const changed = yield* memory.changedItems!(orgA, wake0.head, wake1.head, {
+            limit: 10,
+            excludeSubjects: new Set([`kin(${leadA}): wake-up w-l0-1`]),
+          });
+          expect(changed.items.map((item) => item.path)).toEqual([
+            "decisions/dec-before-shadow.md",
+          ]);
+        }),
+      { level: "L0" },
+    ),
+);
+
+it.effect(
+  "L0 shadow main-advance tracking filters overlaid paths and preserves owner undo across restart",
+  () =>
+    withWriterEnv(
+      ({ memory, writer, reboot }) =>
+        Effect.gen(function* () {
+          const shadow = Memory.shadowBranch(leadA);
+          const base0 = yield* memory.anchor(orgA, shadow);
+
+          // L0 shadow creates a claim and also overlays a decision path.
+          yield* writer.stage(orgA, "w-l0-undo", {
+            path: "claims/clm-l0-undo.md",
+            content: claimMd({ id: "clm-l0-undo", title: "Shadow undo target" }),
+            sourceEventId: "ev-1",
+            createOnly: true,
+          });
+          yield* writer.stage(orgA, "w-l0-undo", {
+            path: "decisions/dec-overlaid.md",
+            content: claimMd({ id: "dec-overlaid", title: "Shadow version" }).replace(
+              "kind: claim",
+              "kind: decision",
+            ),
+            sourceEventId: "ev-1",
+            createOnly: true,
+          });
+          yield* writer.appendJournal(orgA, "w-l0-undo", ["Shadow writes"]);
+          const { commit: shadowCommit } = yield* writer.commitWakeup(
+            orgA,
+            "w-l0-undo",
+            "completed",
+          );
+
+          const wakeBefore = yield* memory.prepareWakeup(orgA, "w-l0-check-1", { lead: leadA });
+
+          // Main writes to BOTH the overlaid decision path (must be filtered out) and a visible path.
+          yield* writer.recordDecision(orgA, {
+            itemId: KinMemoryItemId.make("dec-overlaid"),
+            title: "Main version of overlaid decision",
+            body: "Shadowed by L0 overlay.",
+            saidBy: ownerA,
+            trust: "owner",
+            source: "kin:chat:c1:message:m1",
+            chat: KinChatId.make("c1"),
+            link: "card:w1",
+          });
+          const wakeAfterOverlay = yield* memory.prepareWakeup(orgA, "w-l0-check-overlay", {
+            lead: leadA,
+          });
+          expect(wakeAfterOverlay.head).toBe(wakeBefore.head);
+
+          yield* writer.recordDecision(orgA, {
+            itemId: KinMemoryItemId.make("dec-visible"),
+            title: "Visible main decision",
+            body: "Not overlaid.",
+            saidBy: ownerA,
+            trust: "owner",
+            source: "kin:chat:c1:message:m1",
+            chat: KinChatId.make("c1"),
+            link: "card:w2",
+          });
+          const wakeAfterVisible = yield* memory.prepareWakeup(orgA, "w-l0-check-visible", {
+            lead: leadA,
+          });
+          const delta = yield* memory.changedItems!(orgA, wakeBefore.head, wakeAfterVisible.head, {
+            limit: 10,
+            excludeSubjects: new Set(),
+          });
+          expect(delta.items.map((item) => item.path)).toEqual(["decisions/dec-visible.md"]);
+
+          // Simulate restart (empty in-memory undoRecords and commitLogs):
+          // 1) Owner undo of the L0 shadow commit must still return "undone" (not "stale").
+          // 2) Fresh boot prepareWakeup -> main advance -> prepareWakeup must resolve changedItems.
+          const fresh = yield* reboot;
+          const freshWake1 = yield* fresh.memory.prepareWakeup(orgA, "w-l0-boot-1", {
+            lead: leadA,
+          });
+          yield* fresh.writer.recordDecision(orgA, {
+            itemId: KinMemoryItemId.make("dec-after-boot"),
+            title: "Decision after restart",
+            body: "Recorded after boot.",
+            saidBy: ownerA,
+            trust: "owner",
+            source: "kin:chat:c1:message:m1",
+            chat: KinChatId.make("c1"),
+            link: "card:w3",
+          });
+          const freshWake2 = yield* fresh.memory.prepareWakeup(orgA, "w-l0-boot-2", {
+            lead: leadA,
+          });
+          const bootDelta = yield* fresh.memory.changedItems!(
+            orgA,
+            freshWake1.head,
+            freshWake2.head,
+            { limit: 10, excludeSubjects: new Set() },
+          );
+          expect(bootDelta.items.map((item) => item.path)).toEqual(["decisions/dec-after-boot.md"]);
+
+          const undone = yield* fresh.writer.undoChange(orgA, {
+            agentId: leadA,
+            itemId: KinMemoryItemId.make("clm-l0-undo"),
+            path: "claims/clm-l0-undo.md",
+            branch: shadow,
+            base: base0,
+            commit: shadowCommit,
+          });
+          expect(undone._tag).toBe("undone");
+        }),
+      { level: "L0" },
+    ),
 );
