@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttention } from "@t3tools/client-runtime/kin/kinAttention";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
@@ -153,11 +154,12 @@ function LoadingRow(props: { readonly label: string }) {
 }
 
 function FailedRow(props: { readonly text: string; readonly onRetry: () => void }) {
+  const m = useMessages();
   return (
     <li className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-muted-foreground">
       <span>{props.text}.</span>
       <Button size="xs" variant="ghost" onClick={props.onRetry}>
-        {KIN_RETRY}
+        {m(KIN_RETRY)}
       </Button>
     </li>
   );
@@ -214,6 +216,7 @@ function BankHeading(props: { readonly estimate: boolean }) {
  * it is made of. Absent for whoever can't read the bank, as before.
  */
 export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => void }) {
+  const m = useMessages();
   const router = useRouter();
   const now = new Date(useNowMinuteMs());
   const { state, refresh } = useKinCash(props, true);
@@ -236,7 +239,7 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <span>{KIN_MONEY_HOME.loadFailed}.</span>
             <Button size="xs" variant="ghost" onClick={refresh}>
-              {KIN_RETRY}
+              {m(KIN_RETRY)}
             </Button>
           </div>
         )}

@@ -103,7 +103,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
     if (!AsyncResult.isSuccess(outcome))
       setRefused({
         scheduleId: checkIn.scheduleId,
-        text: kinFailureText(squashAtomCommandFailure(outcome), KIN_CHECK_INS.failed),
+        text: kinFailureText(squashAtomCommandFailure(outcome), KIN_CHECK_INS.failed, undefined, m),
       });
     refresh();
   };

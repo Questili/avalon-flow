@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_USE_THIS_HOST, kinStandInLine } from "@t3tools/client-runtime/kin/kinHost";
@@ -20,6 +21,7 @@ export function KinStandInLine(props: {
   readonly environmentId?: EnvironmentId;
   readonly className?: string;
 }) {
+  const m = useMessages();
   const host = useKinHost();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const retry = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
@@ -36,7 +38,7 @@ export function KinStandInLine(props: {
     <p role="status" className={props.className}>
       {line.message}{" "}
       <Button size="xs" variant="link" onClick={() => void retry(line.usual)}>
-        {KIN_RETRY}
+        {m(KIN_RETRY)}
       </Button>{" "}
       <Button size="xs" variant="link" onClick={() => chooseKinHost(line.shown)}>
         {KIN_USE_THIS_HOST}

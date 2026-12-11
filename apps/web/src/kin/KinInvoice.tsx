@@ -54,7 +54,7 @@ import {
   RotateCcwIcon,
   StampIcon,
 } from "lucide-react";
-import { useGT } from "gt-react";
+import { useMessages, useGT } from "gt-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useAtomCommand } from "../state/use-atom-command";
@@ -468,6 +468,7 @@ export function KinMakeDocumentStep(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const { actions } = props;
   const hasLines = props.list !== KIN_CREDIT_NOTES_LIST;
   const named = useKinSectionNamed(props.environmentId);
@@ -572,7 +573,7 @@ export function KinMakeDocumentStep(
               <AlertDescription>{KIN_TEMPLATES.loadFailed}</AlertDescription>
             </Alert>
             <Button size="sm" variant="outline" onClick={recipes.refresh}>
-              {KIN_RETRY}
+              {m(KIN_RETRY)}
             </Button>
           </div>
         ) : recipe === null ? (

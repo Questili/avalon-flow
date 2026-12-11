@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { type RouterHistory, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -533,6 +534,7 @@ function KinProfileForm(props: {
   readonly focus: KinProfileFocus;
   readonly onDone: () => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, profile } = props;
   const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
   const [opened] = useState<KinProfileDraft>(() => kinProfileDraft(profile, props.holding));
@@ -565,7 +567,9 @@ function KinProfileForm(props: {
     const outcome = await update({ environmentId, input });
     setBusy(null);
     if (!AsyncResult.isSuccess(outcome))
-      return setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_PROFILE_COPY.failed));
+      return setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_PROFILE_COPY.failed, undefined, m),
+      );
     if (picture != null) URL.revokeObjectURL(picture.preview);
     props.onDone();
   };

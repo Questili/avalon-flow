@@ -669,6 +669,7 @@ export function KinSystemRow(props: {
     readonly orgId: string;
   } | null;
 }) {
+  const m = useMessages();
   const open = props.open ?? null;
   const discussion = props.discussion ?? null;
   const title = props.title ?? null;
@@ -749,7 +750,7 @@ export function KinSystemRow(props: {
       )}
       {props.onRetry === null ? null : (
         <Button size="sm" variant="outline" disabled={props.retryDisabled} onClick={props.onRetry}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       )}
     </div>
@@ -1030,7 +1031,7 @@ export function KinPendingRow(props: {
               variant="ghost"
               onClick={() => void kinOutbox.deliver(props.environmentId)}
             >
-              {KIN_RETRY}
+              {m(KIN_RETRY)}
             </Button>
           </>
         ) : null}

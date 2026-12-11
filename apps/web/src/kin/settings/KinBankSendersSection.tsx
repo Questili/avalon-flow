@@ -103,7 +103,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
         description={KIN_BANK_SENDERS.description}
         searchId={searchId}
       >
-        <KinSettingsEmpty>{KIN_OFFLINE_PAGE.detail}</KinSettingsEmpty>
+        <KinSettingsEmpty>{m(KIN_OFFLINE_PAGE.detail)}</KinSettingsEmpty>
       </KinSettingsSection>
     );
   }
@@ -132,7 +132,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   if (state._tag !== "ready") {
     const text =
       state._tag === "failed"
-        ? kinFailureText(state.cause, KIN_BANK_SENDERS.loadFailed)
+        ? kinFailureText(state.cause, KIN_BANK_SENDERS.loadFailed, undefined, m)
         : KIN_BANK_SENDERS.loadFailed;
     return (
       <KinSettingsSection

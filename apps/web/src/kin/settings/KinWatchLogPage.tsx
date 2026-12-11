@@ -136,6 +136,8 @@ function KinFollowUps(props: KinSettingsTarget) {
             : kind === "start"
               ? KIN_FOLLOW_UP_COPY.startFailed
               : KIN_FOLLOW_UP_COPY.removeFailed,
+          undefined,
+          m,
         ),
       );
     appAtomRegistry.refresh(atom);

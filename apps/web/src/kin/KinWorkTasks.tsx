@@ -193,6 +193,7 @@ export function KinWorkTaskList(
     readonly header?: React.ReactNode;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId, live, within } = props;
   const resolve = useMessages();
   const navigate = useNavigate();
@@ -464,7 +465,7 @@ export function KinWorkTaskList(
           footer === null ? null : (
             <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 py-3">
               <p className="text-xs text-muted-foreground" role="status">
-                {listState.moreFailed ? KIN_MORE_FAILED : footer}
+                {listState.moreFailed ? m(KIN_MORE_FAILED) : footer}
               </p>
               <Button
                 size="xs"
@@ -473,7 +474,7 @@ export function KinWorkTaskList(
                 aria-busy={listState.loadingMore}
                 onClick={() => void list.loadMore()}
               >
-                {listState.moreFailed ? KIN_RETRY : "Show more"}
+                {listState.moreFailed ? m(KIN_RETRY) : "Show more"}
               </Button>
             </div>
           )

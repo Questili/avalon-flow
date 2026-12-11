@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_GITHUB_LOGIN,
@@ -49,6 +50,7 @@ export function KinGithubLoginRow(props: {
   /** The settings search id that lands on this row. */
   readonly searchId?: string;
 }) {
+  const m = useMessages();
   const { profile } = props;
   const [editing, setEditing] = useKinFormOpen();
   const allowed = useAtomValue(kinClient.personSetGithubLogin.permissionAtom(props.environmentId));
@@ -68,7 +70,14 @@ export function KinGithubLoginRow(props: {
     });
     setConfirming(false);
     if (!AsyncResult.isSuccess(outcome))
-      setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_GITHUB_LOGIN.confirmFailed));
+      setProblem(
+        kinFailureText(
+          squashAtomCommandFailure(outcome),
+          KIN_GITHUB_LOGIN.confirmFailed,
+          undefined,
+          m,
+        ),
+      );
   };
   return (
     <>

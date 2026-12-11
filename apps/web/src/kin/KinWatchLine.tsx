@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -36,6 +37,7 @@ export function KinWatchLine(
     readonly className?: string;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId, recordKey } = props;
   const router = useRouter();
   const query = { environmentId, input: { orgId, recordKey } };
@@ -67,7 +69,14 @@ export function KinWatchLine(
     });
     setBusy(null);
     if (!AsyncResult.isSuccess(result))
-      setProblem(kinFailureText(squashAtomCommandFailure(result), KIN_WATCH_COPY.failed[action]));
+      setProblem(
+        kinFailureText(
+          squashAtomCommandFailure(result),
+          KIN_WATCH_COPY.failed[action],
+          undefined,
+          m,
+        ),
+      );
     appAtomRegistry.refresh(watchesAtom);
   };
   const actions = view.actions.filter((action) => may[action]);

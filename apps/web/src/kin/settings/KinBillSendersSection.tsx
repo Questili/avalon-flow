@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_OFFLINE_PAGE, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -55,6 +56,7 @@ type ReadLine = {
 
 /** Settings → Connections → Billing senders, for the owner and co-owners only. */
 export function KinBillSendersSection(props: KinWorkTarget) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const searchableSetting = useSearchableSetting();
   const searchId = searchableSetting("kin-bill-senders").id;
@@ -120,14 +122,14 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   );
 
   if (gate === "offline")
-    return section(<KinSettingsEmpty>{KIN_OFFLINE_PAGE.detail}</KinSettingsEmpty>);
+    return section(<KinSettingsEmpty>{m(KIN_OFFLINE_PAGE.detail)}</KinSettingsEmpty>);
   if (gate === "failed") return section(<KinGateFailed className="px-4 py-3" />);
   if (gate === "loading" || state._tag === "loading")
     return section(<KinSettingsLoading rows={2} />);
   if (state._tag !== "ready") {
     const text =
       state._tag === "failed"
-        ? kinFailureText(state.cause, KIN_BILL_SENDERS.loadFailed)
+        ? kinFailureText(state.cause, KIN_BILL_SENDERS.loadFailed, undefined, m)
         : KIN_BILL_SENDERS.loadFailed;
     return section(<KinSettingsLoadFailed onRetry={refresh}>{text}</KinSettingsLoadFailed>);
   }

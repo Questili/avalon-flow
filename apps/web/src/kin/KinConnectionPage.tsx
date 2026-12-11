@@ -755,7 +755,7 @@ export function KinConnectionPage(props: {
             input: { orgId, connectionId: connection.connectionId, to: "mine" },
           }).then((done) => {
             if (AsyncResult.isSuccess(done)) props.onRemoved();
-            else setAside(kinFailureText(done, m(MINE.moving)));
+            else setAside(kinFailureText(done, m(MINE.moving), undefined, m));
           });
         }}
         onClose={() => setTaking(false)}

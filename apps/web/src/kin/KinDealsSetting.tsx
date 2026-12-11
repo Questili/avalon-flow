@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_DEALS,
@@ -42,6 +43,7 @@ import { useKinSectionNamed } from "./useKinShell";
 import type { KinWorkTarget } from "./useKinWork";
 
 export function KinDealStagesSettings(props: KinWorkTarget) {
+  const m = useMessages();
   const { state, refresh } = useKinDealStages(props);
   const searchableSetting = useSearchableSetting();
   const searchId = searchableSetting("kin-deals").id;
@@ -58,6 +60,8 @@ export function KinDealStagesSettings(props: KinWorkTarget) {
                   kinFailure(
                     state._tag === "failed" ? state.cause : null,
                     `${KIN_DEALS.stagesFailed}.`,
+                    undefined,
+                    m,
                   ).text
                 }
               </KinSettingsLoadFailed>

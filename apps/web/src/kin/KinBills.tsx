@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import {
   KIN_BILLS,
   kinBillBatchSentence,
@@ -408,6 +409,7 @@ function Loading() {
 function KinBillBatches(
   props: KinWorkTarget & { readonly onOpenBatch: (batchId: string) => void },
 ) {
+  const m = useMessages();
   const { allowed, state, list } = useKinBillBatchesList(props);
   const now = new Date(useNowMinuteMs());
   if (!allowed || (state.failed !== null && kinWorkRefused(state.failed)))
@@ -451,7 +453,7 @@ function KinBillBatches(
             aria-busy={state.loadingMore}
             onClick={() => void list.loadMore()}
           >
-            {state.moreFailed ? KIN_RETRY : KIN_BILLS.earlier}
+            {state.moreFailed ? m(KIN_RETRY) : KIN_BILLS.earlier}
           </Button>
         </div>
       ) : null}

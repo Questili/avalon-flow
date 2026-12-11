@@ -173,7 +173,6 @@ import { useKinChatCovered } from "./kinChatCovered";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
-import { m } from "../i18n/messages";
 import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import type { KinFace } from "./KinAgentFace";
@@ -784,6 +783,7 @@ function KinChatStateView(props: {
   /** The chat's box, whose unsent words a chat that is gone hands back. */
   readonly draftKey: string | null;
 }) {
+  const m = useMessages();
   const { state } = props;
   if (state._tag === "loading") {
     return (
@@ -799,7 +799,7 @@ function KinChatStateView(props: {
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
         <Button size="sm" variant="outline" onClick={props.onRetry}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       </div>
     );
@@ -809,7 +809,7 @@ function KinChatStateView(props: {
     state._tag === "gone"
       ? kinChatGoneCopy(state.reason)
       : state._tag === "offline"
-        ? OFFLINE_COPY
+        ? { ...OFFLINE_COPY, title: m(OFFLINE_COPY.title) }
         : kinDeadEndCopy(state._tag);
   return (
     <Empty size="compact">
@@ -936,6 +936,7 @@ function KinChatFeed(props: {
   /** Said over the composer of a group whose answering agent is retired. */
   readonly groupNotice: string | null;
 }) {
+  const m = useMessages();
   const router = useRouter();
   const listRef = useRef<LegendListRef | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1631,7 +1632,7 @@ function KinChatFeed(props: {
             <AlertDescription>{props.error}</AlertDescription>
           </Alert>
           <Button size="sm" variant="outline" onClick={props.onRetry}>
-            {KIN_RETRY}
+            {m(KIN_RETRY)}
           </Button>
         </div>
       )}

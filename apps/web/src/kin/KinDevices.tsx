@@ -84,7 +84,12 @@ function useActiveDevices(target: KinDevicesTarget) {
     devices: held === null ? null : kinActiveDevices(held.devices, nowMs),
     failure:
       held === null && AsyncResult.isFailure(result)
-        ? kinFailure(squashAtomCommandFailure(result), `${m(KIN_DEVICES_COPY.loadFailed)}.`)
+        ? kinFailure(
+            squashAtomCommandFailure(result),
+            `${m(KIN_DEVICES_COPY.loadFailed)}.`,
+            undefined,
+            m,
+          )
         : null,
     now: new Date(nowMs),
   };
@@ -310,7 +315,12 @@ function useLetBackIn(props: KinDevicesTarget) {
             failed: false,
           }
         : {
-            text: kinFailureText(squashAtomCommandFailure(result), m(KIN_DEVICE_BACK_IN.failed)),
+            text: kinFailureText(
+              squashAtomCommandFailure(result),
+              m(KIN_DEVICE_BACK_IN.failed),
+              undefined,
+              m,
+            ),
             failed: true,
           },
     );
@@ -320,7 +330,12 @@ function useLetBackIn(props: KinDevicesTarget) {
     blocked: held === null ? [] : kinBlockedDevices(held.devices),
     failure:
       held === null && AsyncResult.isFailure(result)
-        ? kinFailure(squashAtomCommandFailure(result), `${m(KIN_DEVICES_COPY.loadFailed)}.`)
+        ? kinFailure(
+            squashAtomCommandFailure(result),
+            `${m(KIN_DEVICES_COPY.loadFailed)}.`,
+            undefined,
+            m,
+          )
         : null,
     may,
     busy,
@@ -388,6 +403,7 @@ function KinBlockedDeviceRows(props: { readonly letting: ReturnType<typeof useLe
 
 /** Removing one of `mine`'s or a teammate's devices: asks first, then signs it out. */
 function useDeviceRemoval(target: KinDevicesTarget, mine: boolean, owner: boolean) {
+  const m = useMessages();
   const gt = useGT();
   const { environmentId, orgId, personId } = target;
   const { devices, failure, now } = useActiveDevices(target);
@@ -412,9 +428,14 @@ function useDeviceRemoval(target: KinDevicesTarget, mine: boolean, owner: boolea
     if (!AsyncResult.isSuccess(result))
       setProblem(
         owner
-          ? kinFailureText(squashAtomCommandFailure(result), gt`Couldn't remove that device.`, {
-              refused: gt`This device isn't allowed to remove your devices. Use one that can manage access.`,
-            })
+          ? kinFailureText(
+              squashAtomCommandFailure(result),
+              gt`Couldn't remove that device.`,
+              {
+                refused: gt`This device isn't allowed to remove your devices. Use one that can manage access.`,
+              },
+              m,
+            )
           : kinRemoveDeviceProblem(squashAtomCommandFailure(result)),
       );
     await refreshDevices(target);

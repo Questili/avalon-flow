@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import {
   KIN_AWAY,
@@ -51,6 +52,7 @@ export function KinAwayRow(props: {
   /** The settings search id that lands on this row. */
   readonly searchId?: string;
 }) {
+  const m = useMessages();
   const { profile } = props;
   const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
   const [picking, setPicking] = useKinFormOpen();
@@ -67,7 +69,7 @@ export function KinAwayRow(props: {
     });
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) return setPicking(false);
-    setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_AWAY.failed));
+    setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_AWAY.failed, undefined, m));
   };
   const close = () => {
     setProblem(null);
@@ -157,6 +159,7 @@ type Counted = { readonly keys: ReadonlyArray<KinRecordKey> } | { readonly probl
 
 /** What `from` holds open now, read when the dialog is asked for. */
 function useKinHandOverCount(environmentId: EnvironmentId, orgId: KinOrgId) {
+  const m = useMessages();
   const handOver = useAtomCommand(kinClient.workHandOver, { reportFailure: false });
   const [counted, setCounted] = useState<Counted>(null);
   const ask = (from: KinWorkPrincipal) => {
@@ -166,7 +169,14 @@ function useKinHandOverCount(environmentId: EnvironmentId, orgId: KinOrgId) {
         setCounted(
           AsyncResult.isSuccess(outcome)
             ? { keys: outcome.value.keys }
-            : { problem: kinFailureText(squashAtomCommandFailure(outcome), KIN_HAND_OVER.failed) },
+            : {
+                problem: kinFailureText(
+                  squashAtomCommandFailure(outcome),
+                  KIN_HAND_OVER.failed,
+                  undefined,
+                  m,
+                ),
+              },
         ),
     );
   };
@@ -220,6 +230,7 @@ function KinHandOverDialog(props: {
   readonly onDone?: (moved: number) => void;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, from } = props;
   const handOver = useAtomCommand(kinClient.workHandOver, { reportFailure: false });
   const directory = useKinWorkDirectory({ environmentId, orgId }, true);
@@ -250,7 +261,9 @@ function KinHandOverDialog(props: {
     });
     setBusy(false);
     if (!AsyncResult.isSuccess(outcome))
-      return setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_HAND_OVER.failed));
+      return setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_HAND_OVER.failed, undefined, m),
+      );
     const moved = outcome.value.keys;
     props.onDone?.(moved.length);
     props.onClose();
@@ -268,7 +281,12 @@ function KinHandOverDialog(props: {
               }).then((back) =>
                 AsyncResult.isSuccess(back)
                   ? null
-                  : kinFailureText(squashAtomCommandFailure(back), KIN_HAND_OVER.failed),
+                  : kinFailureText(
+                      squashAtomCommandFailure(back),
+                      KIN_HAND_OVER.failed,
+                      undefined,
+                      m,
+                    ),
               ),
       undone: KIN_HAND_OVER.undone,
     });

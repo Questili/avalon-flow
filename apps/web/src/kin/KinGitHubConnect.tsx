@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -706,6 +707,7 @@ function AccountRepos(props: {
   readonly account: string;
   readonly settingsUrl: string | null;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, account } = props;
   const reposAtom = kinClient.githubRepos({ environmentId, input: { orgId } });
   const result = useAtomValue(reposAtom);
@@ -730,7 +732,7 @@ function AccountRepos(props: {
       <div className="flex items-center justify-between gap-3 sm:basis-full">
         <p className="text-sm text-destructive-foreground">{WATCH.loadFailed}</p>
         <Button size="xs" variant="outline" onClick={reload}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       </div>
     ) : (
@@ -948,6 +950,7 @@ function RepoList(props: {
   readonly orgId: KinOrgId;
   readonly onProblem: (problem: string | null) => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, onProblem } = props;
   const reposAtom = kinClient.githubRepos({ environmentId, input: { orgId } });
   const result = useAtomValue(reposAtom);
@@ -982,7 +985,7 @@ function RepoList(props: {
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-destructive-foreground">{WATCH.loadFailed}</p>
         <Button size="xs" variant="outline" onClick={reload}>
-          {KIN_RETRY}
+          {m(KIN_RETRY)}
         </Button>
       </div>
     ) : (

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_AGENT_PAGE } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
@@ -84,6 +85,7 @@ export function KinLeadSheet(props: {
   /** How many of the viewer's own agents are active: the last one can't be retired. */
   readonly activeAgents: number;
 }) {
+  const m = useMessages();
   const { about, environmentId } = props;
   const router = useRouter();
   const nowMs = useNowMinuteMs();
@@ -108,7 +110,12 @@ export function KinLeadSheet(props: {
     const result = await mute({ environmentId, input: { chatId: props.chatId, muted } });
     setMuteProblem(
       AsyncResult.isFailure(result)
-        ? kinFailureText(squashAtomCommandFailure(result), KIN_AGENT_PAGE.changeFailed)
+        ? kinFailureText(
+            squashAtomCommandFailure(result),
+            KIN_AGENT_PAGE.changeFailed,
+            undefined,
+            m,
+          )
         : null,
     );
     setMuteState(AsyncResult.isFailure(result) ? "failed" : "idle");
@@ -120,7 +127,9 @@ export function KinLeadSheet(props: {
     setClearState("clearing");
     const result = await clear({ environmentId, input: { chatId: props.chatId } });
     if (!AsyncResult.isSuccess(result)) {
-      setClearProblem(kinFailureText(squashAtomCommandFailure(result), KIN_CLEAR_CHAT_FAILED));
+      setClearProblem(
+        kinFailureText(squashAtomCommandFailure(result), KIN_CLEAR_CHAT_FAILED, undefined, m),
+      );
       return setClearState("failed");
     }
     setClearState("idle");

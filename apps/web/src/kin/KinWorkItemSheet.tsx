@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { weekStartsOn } from "../timestampFormat";
 import { openKinDoc, useKinOpenHere } from "./KinFilePreview";
 import { useKinOpensClients, useKinOwnerLevel } from "./useKinOwnerLevel";
@@ -263,6 +264,7 @@ export function KinWorkItemSheet(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId, itemKey } = props;
   const { state: changed, changes } = props.changes;
   const { names } = props.directory;
@@ -420,7 +422,7 @@ export function KinWorkItemSheet(
           <div className="flex flex-col items-start gap-3 px-6 pb-6">
             {state._tag === "failed" ? (
               <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(itemAtom)}>
-                {KIN_RETRY}
+                {m(KIN_RETRY)}
               </Button>
             ) : (
               <Button size="sm" variant="outline" onClick={close}>

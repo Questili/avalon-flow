@@ -177,6 +177,8 @@ export function KinDocPage(
         kinFailureText(
           AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
           KIN_DOCS.exportPdfFailed,
+          undefined,
+          m,
         ),
       );
     onGo({ doc: made.key });
@@ -412,7 +414,7 @@ export function KinDocPage(
           {...KIN_DOCS.failed}
           action={
             <Button size="sm" variant="outline" onClick={refresh}>
-              {KIN_RETRY}
+              {m(KIN_RETRY)}
             </Button>
           }
         />
@@ -557,6 +559,7 @@ function KinDocChanges(
     readonly onRestore: ((version: number) => void) | null;
   },
 ) {
+  const m = useMessages();
   const { doc, comparing } = props;
   const { names } = props.directory;
   const now = new Date(useNowMinuteMs());
@@ -589,10 +592,10 @@ function KinDocChanges(
     return (
       <KinWorkNotice
         title={KIN_DOCS.changesFailed}
-        detail={KIN_CHECK_CONNECTION}
+        detail={m(KIN_CHECK_CONNECTION)}
         action={
           <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(atom)}>
-            {KIN_RETRY}
+            {m(KIN_RETRY)}
           </Button>
         }
       />
@@ -793,7 +796,7 @@ function KinDocHistory(
                 aria-busy={state.loadingMore}
                 onClick={() => void list.loadMore()}
               >
-                {state.moreFailed ? KIN_RETRY : KIN_DOCS.earlierVersions}
+                {state.moreFailed ? m(KIN_RETRY) : KIN_DOCS.earlierVersions}
               </Button>
             </div>
           )}

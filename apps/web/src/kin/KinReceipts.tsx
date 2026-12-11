@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -420,6 +421,7 @@ function KinSetAgainstDialog(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId, receipt, actions } = props;
   const named = useKinSectionNamed(environmentId);
   const [attempt, setAttempt] = useState(0);
@@ -480,7 +482,7 @@ function KinSetAgainstDialog(
                 <AlertDescription>{KIN_INVOICES.loadFailed}</AlertDescription>
               </Alert>
               <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-                {KIN_RETRY}
+                {m(KIN_RETRY)}
               </Button>
             </div>
           ) : invoices.length === 0 || choice === null ? (

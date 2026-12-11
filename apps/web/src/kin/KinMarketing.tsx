@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import {
   KIN_MARKETING,
   kinCameFromLabel,
@@ -205,6 +206,7 @@ export function KinCameFromField(props: {
  * can't, and is busy while it runs.
  */
 export function useKinExportList(target: KinWorkTarget) {
+  const m = useMessages();
   const exportList = useAtomCommand(kinClient.workContactsExport, { reportFailure: false });
   const [state, setState] = useState<"idle" | "busy" | { readonly failed: string }>("idle");
   const run = async (input: KinContactListInput) => {
@@ -214,6 +216,8 @@ export function useKinExportList(target: KinWorkTarget) {
       const failed = kinFailureText(
         AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
         KIN_MARKETING.exportFailed,
+        undefined,
+        m,
       );
       setState({ failed });
       return failed;
@@ -269,6 +273,7 @@ export function KinContactListDialog(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const result = useAtomValue(
     kinClient.workContactList({ environmentId: props.environmentId, input: props.input }),
   );
@@ -287,7 +292,7 @@ export function KinContactListDialog(
           {view === null ? (
             <p className="text-sm text-muted-foreground" role="status">
               {AsyncResult.isFailure(result)
-                ? kinFailureText(Cause.squash(result.cause), KIN_MARKETING.listFailed)
+                ? kinFailureText(Cause.squash(result.cause), KIN_MARKETING.listFailed, undefined, m)
                 : "Loading…"}
             </p>
           ) : view.rows.length === 0 ? (

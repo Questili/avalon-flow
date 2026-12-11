@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_AGENT_CHANGES,
@@ -239,6 +240,7 @@ function AgentPageBody(props: {
   readonly onOpenSettings: (section: "check-ins" | "connections") => void;
   readonly onChanged: () => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, page } = props;
   const lead = page.profile;
   const nowMs = useNowMinuteMs();
@@ -262,7 +264,12 @@ function AgentPageBody(props: {
     setBusy(false);
     setProblem(
       AsyncResult.isFailure(outcome)
-        ? kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_PAGE.changeFailed)
+        ? kinFailureText(
+            squashAtomCommandFailure(outcome),
+            KIN_AGENT_PAGE.changeFailed,
+            undefined,
+            m,
+          )
         : null,
     );
     props.onChanged();
@@ -451,6 +458,7 @@ function AgentModels(props: {
   readonly retired: boolean;
   readonly onChanged: () => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, page } = props;
   const { providers } = useKinAgentModels(environmentId);
   const limit = kinProviderLimitLine(
@@ -474,7 +482,12 @@ function AgentModels(props: {
     setBusy(false);
     setProblem(
       AsyncResult.isFailure(outcome)
-        ? kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_PAGE.modelFailed)
+        ? kinFailureText(
+            squashAtomCommandFailure(outcome),
+            KIN_AGENT_PAGE.modelFailed,
+            undefined,
+            m,
+          )
         : null,
     );
     props.onChanged();
@@ -522,6 +535,7 @@ function AgentCharacter(props: {
   readonly onChanged: () => void;
   readonly onRewrite: (line: string) => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, page } = props;
   const { character } = page;
   // Kin's part and the owner's, from a host that sends them; else the one text, as before.
@@ -545,7 +559,14 @@ function AgentCharacter(props: {
     });
     setBusy(false);
     if (AsyncResult.isFailure(outcome)) {
-      setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_PAGE.characterFailed));
+      setProblem(
+        kinFailureText(
+          squashAtomCommandFailure(outcome),
+          KIN_AGENT_PAGE.characterFailed,
+          undefined,
+          m,
+        ),
+      );
       return;
     }
     setProblem(null);
@@ -801,6 +822,7 @@ function AgentChanged(props: {
   readonly onClose: () => void;
   readonly onChanged: () => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const undo = useAtomCommand(kinClient.agentUndoChange, { reportFailure: false });
   const canUndo = useAtomValue(kinClient.agentUndoChange.permissionAtom(environmentId));
@@ -820,7 +842,9 @@ function AgentChanged(props: {
     setSaid({
       seq,
       ok,
-      text: ok ? done : kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_CHANGES.failed),
+      text: ok
+        ? done
+        : kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_CHANGES.failed, undefined, m),
     });
     props.onChanged();
   };

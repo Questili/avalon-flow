@@ -7,7 +7,7 @@ import {
 import { formatKinTime } from "@t3tools/client-runtime/kin/kinScreenState";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { KinStatementPasswordsResult } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useMessages, useGT } from "gt-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -40,6 +40,7 @@ const IDLE = Atom.make(
 
 /** The owner's saved statement passwords as Connections lists them; null when not theirs to see. */
 export function useKinStatementPasswords(target: KinWorkTarget) {
+  const m = useMessages();
   const gt = useGT();
   const { environmentId, orgId } = target;
   const permission = useAtomValue(
@@ -54,7 +55,7 @@ export function useKinStatementPasswords(target: KinWorkTarget) {
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
   const failure = AsyncResult.isFailure(result)
-    ? kinFailure(squashAtomCommandFailure(result), gt`Couldn't load saved passwords.`)
+    ? kinFailure(squashAtomCommandFailure(result), gt`Couldn't load saved passwords.`, undefined, m)
     : null;
   return {
     hidden: permission === "refused" || failure?.kind === "refused",
@@ -70,6 +71,7 @@ export function useKinStatementPasswords(target: KinWorkTarget) {
  * password Avalon Flow keeps (never the password), each with Forget.
  */
 export function KinStatementPasswordsSection(props: KinWorkTarget) {
+  const m = useMessages();
   const gt = useGT();
   const { environmentId, orgId } = props;
   const read = useKinStatementPasswords(props);
@@ -88,9 +90,14 @@ export function KinStatementPasswordsSection(props: KinWorkTarget) {
     const answer = await forget({ environmentId, input: { orgId, account: account.account } });
     if (!AsyncResult.isSuccess(answer)) {
       setProblem(
-        kinFailureText(squashAtomCommandFailure(answer), gt`Couldn't forget that password.`, {
-          refused: gt`Only the owner or a co-owner can forget a saved statement password.`,
-        }),
+        kinFailureText(
+          squashAtomCommandFailure(answer),
+          gt`Couldn't forget that password.`,
+          {
+            refused: gt`Only the owner or a co-owner can forget a saved statement password.`,
+          },
+          m,
+        ),
       );
     }
     await executeAtomQuery(
@@ -109,7 +116,7 @@ export function KinStatementPasswordsSection(props: KinWorkTarget) {
 
   const body =
     read.gate === "offline" ? (
-      <KinSettingsEmpty>{KIN_OFFLINE_PAGE.detail}</KinSettingsEmpty>
+      <KinSettingsEmpty>{m(KIN_OFFLINE_PAGE.detail)}</KinSettingsEmpty>
     ) : read.gate === "failed" ? (
       <KinGateFailed className="px-4 py-3" />
     ) : read.accounts === null && read.failure !== null ? (

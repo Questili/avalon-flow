@@ -8,6 +8,7 @@ import { useGT } from "gt-react";
 import { createContext, use, useSyncExternalStore } from "react";
 
 import { Button } from "../components/ui/button";
+import { m } from "../i18n/messages";
 import {
   Dialog,
   DialogDescription,
@@ -104,7 +105,7 @@ async function readKinDoc(
       ? { _tag: "words" }
       : { _tag: "file", file: exit.value.version.file };
   // The dialog's title says what didn't happen; this says why.
-  const failure = kinFailure(exit.cause, "");
+  const failure = kinFailure(exit.cause, "", undefined, m);
   return { _tag: "failed", text: failure.text.trim(), retry: failure.retry };
 }
 

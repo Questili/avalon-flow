@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SETTINGS_COPY } from "@t3tools/client-runtime/kin/kinSettingsSpread";
 import {
@@ -81,6 +82,7 @@ export function KinSettingsChoice<T extends string>(props: {
  * `run` answers whether it went through, so a control can put itself back.
  */
 export function useKinSettingsSave() {
+  const m = useMessages();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const run = async (
@@ -94,7 +96,7 @@ export function useKinSettingsSave() {
     const result = await sent();
     setBusy(null);
     if (AsyncResult.isSuccess(result)) return true;
-    setProblem(kinFailureText(squashAtomCommandFailure(result), failed));
+    setProblem(kinFailureText(squashAtomCommandFailure(result), failed, undefined, m));
     return false;
   };
   return { busy, problem, run };

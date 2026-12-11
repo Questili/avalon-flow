@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_AGENT_CHANGES } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -64,6 +65,7 @@ function KinTurnReceiptList(props: {
   readonly connected: boolean;
   readonly onOpenEntry: () => void;
 }) {
+  const m = useMessages();
   const { environmentId } = props;
   const orgId = KinOrgId.make(props.orgId);
   const undo = useAtomCommand(kinClient.agentUndoChange, { reportFailure: false });
@@ -85,7 +87,12 @@ function KinTurnReceiptList(props: {
     if (AsyncResult.isFailure(outcome))
       setRefused({
         id: row.id,
-        text: kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_CHANGES.failed),
+        text: kinFailureText(
+          squashAtomCommandFailure(outcome),
+          KIN_AGENT_CHANGES.failed,
+          undefined,
+          m,
+        ),
       });
   };
   return (

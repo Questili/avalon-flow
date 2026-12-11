@@ -53,7 +53,7 @@ export function KinProjectNoteSection(
     setBusy(false);
     if (AsyncResult.isFailure(outcome))
       return setProblem(
-        kinFailureText(squashAtomCommandFailure(outcome), KIN_PROJECT_NOTE.notSaved),
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_PROJECT_NOTE.notSaved, undefined, m),
       );
     request.current = null;
     setDraft(null);

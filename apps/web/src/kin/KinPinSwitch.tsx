@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { KIN_AGENT_PAGE } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_CHATS_PIN } from "@t3tools/client-runtime/kin/kinChatListRows";
@@ -18,6 +19,7 @@ export function KinPinSwitch(props: {
   readonly chatId: KinChatId;
   readonly pinned: boolean;
 }) {
+  const m = useMessages();
   const canPin = useAtomValue(kinClient.pin.permissionAtom(props.environmentId));
   const pin = useAtomCommand(kinClient.pin, { reportFailure: false });
   const [saving, setSaving] = useState(false);
@@ -33,7 +35,12 @@ export function KinPinSwitch(props: {
     setSaving(false);
     setProblem(
       AsyncResult.isFailure(result)
-        ? kinFailureText(squashAtomCommandFailure(result), KIN_AGENT_PAGE.changeFailed)
+        ? kinFailureText(
+            squashAtomCommandFailure(result),
+            KIN_AGENT_PAGE.changeFailed,
+            undefined,
+            m,
+          )
         : null,
     );
   };

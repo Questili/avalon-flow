@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_AGENT_PAGE, kinAgentModelLine } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -329,6 +330,7 @@ function DefaultsDialog(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const save = useAtomCommand(kinClient.agentDefaultsSet, { reportFailure: false });
   const [opened] = useState(props.base);
@@ -342,7 +344,10 @@ function DefaultsDialog(
     setBusy(false);
     props.onSaved();
     if (AsyncResult.isSuccess(outcome)) props.onClose();
-    else setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENTS_COPY.saveFailed));
+    else
+      setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENTS_COPY.saveFailed, undefined, m),
+      );
   };
   return (
     <KinSettingsFormDialog

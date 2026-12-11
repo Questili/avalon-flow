@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinWhenFormat } from "@t3tools/contracts";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -197,6 +198,7 @@ export function KinEntryFilePicker(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const [text, setText] = useState("");
   const { state, retry } = useKinWorkFiles(props, text);
   const files =
@@ -234,7 +236,7 @@ export function KinEntryFilePicker(
               <AlertDescription>{KIN_LISTS.entry.filesFailed}</AlertDescription>
             </Alert>
             <Button size="sm" variant="outline" onClick={retry}>
-              {KIN_RETRY}
+              {m(KIN_RETRY)}
             </Button>
           </div>
         ) : files.length === 0 ? (

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_COMPANY,
@@ -75,6 +76,7 @@ function Notice(props: { readonly children: string; readonly onRetry?: () => voi
 }
 
 function Permitted(props: KinWorkTarget) {
+  const m = useMessages();
   const gate = useKinGate(
     kinClient.companyRead.permissionStateAtom(props.environmentId),
     props.environmentId,
@@ -83,7 +85,7 @@ function Permitted(props: KinWorkTarget) {
   const searchableSetting = useSearchableSetting();
   if (gate === "refused" || state._tag === "refused")
     return <Notice>{KIN_COMPANY.onlyOwner.detail}</Notice>;
-  if (gate === "offline") return <Notice>{KIN_OFFLINE_PAGE.detail}</Notice>;
+  if (gate === "offline") return <Notice>{m(KIN_OFFLINE_PAGE.detail)}</Notice>;
   if (gate === "failed")
     return (
       <KinSettingsSection
@@ -106,7 +108,7 @@ function Permitted(props: KinWorkTarget) {
   if (state._tag !== "ready") {
     const text =
       state._tag === "failed"
-        ? kinFailureText(state.cause, `${KIN_COMPANY.loadFailed}.`)
+        ? kinFailureText(state.cause, `${KIN_COMPANY.loadFailed}.`, undefined, m)
         : `${KIN_COMPANY.loadFailed}.`;
     return <Notice onRetry={refresh}>{text}</Notice>;
   }
@@ -353,6 +355,7 @@ function KinCompanyChoice(props: {
 
 /** Download everything: the owner and co-owners. The zip streams over HTTP straight to disk. */
 export function KinCompanyExportSection(props: KinWorkTarget) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const allowed = useAtomValue(kinClient.exportLink.permissionAtom(environmentId));
   const link = useAtomCommand(kinClient.exportLink, { reportFailure: false });
@@ -365,7 +368,7 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
     setProblem(null);
     const failed = (cause: unknown) => {
       setState("idle");
-      setProblem(kinFailureText(cause, KIN_COMPANY.export.failed));
+      setProblem(kinFailureText(cause, KIN_COMPANY.export.failed, undefined, m));
     };
     const connection = readPreparedConnection(environmentId);
     if (connection === null) return failed(null);

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -945,6 +946,7 @@ function KinProjectHistorySheet(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const history = useKinWorkHistory(props, props.projectKey, props.seq);
   return (
     <Sheet
@@ -966,7 +968,7 @@ function KinProjectHistorySheet(
           ) : history.state.failed !== null ? (
             <div>
               <Button size="xs" variant="outline" onClick={history.list.refresh}>
-                {KIN_RETRY}
+                {m(KIN_RETRY)}
               </Button>
             </div>
           ) : history.state.records.length === 0 ? (
@@ -991,7 +993,7 @@ function KinProjectHistorySheet(
                 aria-busy={history.state.loadingMore}
                 onClick={() => void history.list.loadMore()}
               >
-                {history.state.moreFailed ? KIN_RETRY : KIN_CLIENTS.earlier}
+                {history.state.moreFailed ? m(KIN_RETRY) : KIN_CLIENTS.earlier}
               </Button>
             </div>
           ) : null}
