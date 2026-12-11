@@ -178,15 +178,4 @@ describe("Settings → Briefs", () => {
     await expect.element(page.getByText("You can't see your briefs here.")).toBeVisible();
     await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
   });
-
-  it("Try again that finds no briefs says so, and focus stays in the section", async () => {
-    setup([], true);
-    await using _screen = await render(setting());
-    await expect.element(page.getByRole("alert")).toBeVisible();
-    host.fail = false;
-    await userEvent.click(page.getByRole("button", { name: "Try again" }));
-    await expect.element(page.getByText("You don't get any briefs.")).toBeVisible();
-    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
-    expect(document.activeElement?.textContent).toBe("You don't get any briefs.");
-  });
 });

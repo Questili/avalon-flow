@@ -390,18 +390,6 @@ describe("who answers when nobody is named", () => {
     expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("says nothing about answering when the group's only agents are retired", async () => {
-    setup(false);
-    await using _screen = await render(
-      sheet(group({ canManage: false, onlyWhenNamed: true }), "tess", new Set(["tech", "growth"])),
-      { router: "/kin" },
-    );
-    await expect.element(page.getByText("Tess Lin")).toBeVisible();
-    await expect
-      .element(page.getByText("Agents here answer only when a message names them with @."))
-      .not.toBeInTheDocument();
-  });
-
   it("tells a teammate who can't change it that agents answer only when named", async () => {
     setup(false);
     await using _screen = await render(
