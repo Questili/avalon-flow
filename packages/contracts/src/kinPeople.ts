@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
 import {
+  AuthAccessWriteScope,
   AuthClientMetadataDeviceType,
   AuthKinChatScope,
   EnvironmentAuthorizationError,
@@ -150,6 +151,13 @@ export const KinPersonDevice = Schema.Struct({
   removable: Schema.optional(Schema.Boolean),
   /** Live coding-agent keys made on this device; removing it ends them. Absent from older hosts. */
   keysMade: Schema.optional(NonNegativeInt),
+  /** Signed out on purpose and kept out: it can't pair again until the owner lets it back in. */
+  blocked: Schema.optional(Schema.Boolean),
+  /**
+   * When the sign-out keeping it out was made (epoch ms). Let back in names it, so a row shown
+   * for one sign-out never lifts a later one. Absent for one made before hosts recorded it.
+   */
+  keptOutSince: Schema.optional(NonNegativeInt),
 });
 export type KinPersonDevice = typeof KinPersonDevice.Type;
 
@@ -171,6 +179,20 @@ export const KinPeopleRevokeDeviceInput = Schema.Struct({
 export type KinPeopleRevokeDeviceInput = typeof KinPeopleRevokeDeviceInput.Type;
 export const KinPeopleRevokeDeviceResult = Schema.Struct({ revoked: Schema.Boolean });
 export type KinPeopleRevokeDeviceResult = typeof KinPeopleRevokeDeviceResult.Type;
+
+/**
+ * An owner lets a device that was signed out on purpose pair again; it still has to pair.
+ * `keptOutSince` is the row's own, as listed: absent when the row had none.
+ */
+export const KinPeopleLetDeviceBackInInput = Schema.Struct({
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  sessionId: AuthSessionId,
+  keptOutSince: Schema.optional(NonNegativeInt),
+});
+export type KinPeopleLetDeviceBackInInput = typeof KinPeopleLetDeviceBackInInput.Type;
+export const KinPeopleLetDeviceBackInResult = Schema.Struct({ letBackIn: Schema.Boolean });
+export type KinPeopleLetDeviceBackInResult = typeof KinPeopleLetDeviceBackInResult.Type;
 
 /** A person links one more of their own devices: a link, good once, briefly. */
 export const KinPeopleLinkDeviceInput = Schema.Struct({ orgId: KinOrgId });
@@ -413,6 +435,7 @@ export const KIN_PEOPLE_WS_METHODS = {
   peopleCreateInvite: "kin.people.createInvite",
   peopleListDevices: "kin.people.listDevices",
   peopleRevokeDevice: "kin.people.revokeDevice",
+  peopleLetDeviceBackIn: "kin.people.letDeviceBackIn",
   peopleLinkDevice: "kin.people.linkDevice",
   peopleRemoveAccess: "kin.people.removeAccess",
   peopleSetGithubLogin: "kin.people.setGithubLogin",
@@ -456,6 +479,11 @@ export const KinPeopleRpcs = [
   Rpc.make(KIN_PEOPLE_WS_METHODS.peopleRevokeDevice, {
     payload: KinPeopleRevokeDeviceInput,
     success: KinPeopleRevokeDeviceResult,
+    error: KinPeopleError,
+  }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.peopleLetDeviceBackIn, {
+    payload: KinPeopleLetDeviceBackInInput,
+    success: KinPeopleLetDeviceBackInResult,
     error: KinPeopleError,
   }),
   Rpc.make(KIN_PEOPLE_WS_METHODS.peopleLinkDevice, {
@@ -518,6 +546,8 @@ export const KIN_PEOPLE_RPC_SCOPES = {
   [KIN_PEOPLE_WS_METHODS.peopleCreateInvite]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleListDevices]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleRevokeDevice]: AuthKinChatScope,
+  // Lifting a block lets a device sign in again: only a session that manages access.
+  [KIN_PEOPLE_WS_METHODS.peopleLetDeviceBackIn]: AuthAccessWriteScope,
   [KIN_PEOPLE_WS_METHODS.peopleLinkDevice]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleRemoveAccess]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleSetGithubLogin]: AuthKinChatScope,
