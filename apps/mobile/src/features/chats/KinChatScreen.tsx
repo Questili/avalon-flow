@@ -206,6 +206,11 @@ import {
   type KinInboxState,
 } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
+  kinChatInbox,
+  kinChatQuiet,
+  kinInboxWorkingChats,
+} from "@t3tools/client-runtime/kin/kinChatQuiet";
+import {
   kinMayStopAgent,
   kinPresenceLine,
   kinPresenceNeedsClock,
@@ -377,10 +382,14 @@ function KinLiveChat(props: {
       : kinClient.chat({ environmentId, input: { chatId } });
   const inboxAtom: Atom.Atom<InboxResult> =
     environmentId === null ? noInboxAtom : kinClient.inbox({ environmentId, input: {} });
-  const streamed = useAtomValue(chatAtom);
+  // Typing, reads and a streaming draft's text stay out of the screen; the draft's row reads its own.
+  const quiet = kinChatQuiet(chatAtom);
+  const streamed = useAtomValue(quiet.feed);
   // A task-only change keeps the rest of the chat as it was; the task goes its own way.
   const chatResult = useKinChatTaskApart(streamed);
-  const inbox = useAtomValue(inboxAtom);
+  // This chat's part of the inbox: another chat's news draws nothing here.
+  const inboxSlice = useAtomValue(kinChatInbox(inboxAtom, chatId, props.orgId));
+  const workingChats = useAtomValue(kinInboxWorkingChats(inboxAtom));
   const streamedState: KinChatScreenState =
     chatId === null ? { _tag: "gone", reason: "not_found" } : kinChatScreenState(host, chatResult);
   const viewer = kinFeedViewer(
@@ -389,7 +398,11 @@ function KinLiveChat(props: {
   );
   const canRestore = useAtomValue(kinClient.leadRestore.permissionAtom(props.environmentId));
   const retire = useKinAgentRetire(props.environmentId);
-  const chats = inbox?._tag === "Success" ? inbox.value.value.chats : null;
+  const chats = !inboxSlice.loaded
+    ? null
+    : inboxSlice.summary === undefined
+      ? []
+      : [inboxSlice.summary];
   const reads = kinChatReads({ chatId, chats, canRestore });
   // A direct chat's lead has details to open: the viewer's own, or one they were let message.
   // The owner's list carries their retired agents too, so a retired one still has details.
@@ -412,6 +425,7 @@ function KinLiveChat(props: {
     orgId: props.orgId,
     viewer,
     chats,
+    teamRoomId: inboxSlice.teamRoomId,
     canRestore,
     // The phone names an untitled direct chat from what it has, before the host says who you are.
     namesKnown: true,
@@ -603,7 +617,7 @@ function KinLiveChat(props: {
         }
         direct={kinChatDirect(summary)}
         waitingChat={kinWaitingChat(summary)}
-        waiting={inbox?._tag === "Success" ? inbox.value.value.waiting : null}
+        waiting={inboxSlice.waiting}
         ownsLead={ownedAgentId !== null}
         lead={
           environmentId === null || summary === undefined
@@ -647,7 +661,8 @@ function KinLiveChat(props: {
         }
         onRetry={retry}
         canInterrupt={canInterrupt && (groupAllows ?? ownerLevel)}
-        workingChats={chats?.flatMap((chat) => (chat.working === true ? [chat.chatId] : [])) ?? []}
+        workingChats={workingChats}
+        draftText={quiet.draftText}
         readHistory={
           state._tag === "ready" && state.connected
             ? (input) => kinClient.readHistoryPage(state.environmentId, input)
@@ -730,6 +745,7 @@ type ReadHistory = (
 ) => Promise<Exit.Exit<KinChatHistoryResult, unknown>>;
 
 type MarkRead = (seq: number) => Promise<boolean>;
+type KinDraftText = (draftId: string) => Atom.Atom<string | null>;
 /** True once stopped, false when it failed, or the host's refusal. */
 type StopLead = (wakeupId: string, again: boolean) => Promise<boolean | KinStopRefused>;
 /** A group's Stop all: its agents, and those still waiting to answer, in one call. */
@@ -924,6 +940,8 @@ function KinChatPage(props: {
   readonly workingChats?: ReadonlyArray<string>;
   /** A task chat's task, from the inbox until the chat's own stream says more. */
   readonly task?: KinChatTaskRef | null;
+  /** One streaming draft's live text, read by its own row; unset where the chat carries it. */
+  readonly draftText?: KinDraftText;
 }) {
   const navigation = useNavigation();
   const lead = props.lead ?? null;
@@ -1023,6 +1041,7 @@ function KinChatPage(props: {
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
             taskState={props.task?.state ?? null}
+            draftText={props.draftText ?? null}
           />
         ) : (
           <KinChatStateView
@@ -1240,6 +1259,7 @@ function KinChatFeed(props: {
   readonly workingChats: ReadonlyArray<string>;
   /** A task chat's task state; its pin reads the rest itself, so its changes skip the list. */
   readonly taskState: KinRecordState | null;
+  readonly draftText: KinDraftText | null;
 }) {
   const taskWords = useKinTaskDiscussWords();
   const hasTask = props.taskState !== null;
@@ -2104,6 +2124,7 @@ function KinChatFeed(props: {
             markdownStyle={markdownStyle}
             onLinkPress={onLinkPress}
             direct={props.direct === true}
+            draftTextAtom={props.draftText?.(item.draft.draftId)}
           />
         );
     }

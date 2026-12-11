@@ -2,8 +2,10 @@ import {
   KIN_TEAM_ROOM_TEAM_ID,
   type KinChatId,
   type KinChatSummary,
+  type KinChatTaskRef,
   type KinWaitingItem,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
 
 import type { KinChatState, KinInboxState } from "./kinInboxModel.ts";
@@ -90,9 +92,35 @@ const samePeers = (a: KinChatPeers | null, b: KinChatPeers | null) =>
   a === b || (a !== null && b !== null && a.typing === b.typing && a.seen === b.seen);
 
 const draftTextOf = (result: ChatResult, draftId: string): string | null =>
-  result === null || !AsyncResult.isSuccess(result)
+  result === null
     ? null
-    : (result.value.value.drafts.find((draft) => draft.draftId === draftId)?.text ?? null);
+    : (Option.getOrNull(AsyncResult.value(result))?.value.drafts.find(
+        (draft) => draft.draftId === draftId,
+      )?.text ?? null);
+
+const sameTask = (a: KinChatTaskRef | undefined, b: KinChatTaskRef | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.key === b.key &&
+    a.title === b.title &&
+    a.state === b.state &&
+    a.dueAt === b.dueAt &&
+    a.dueAllDay === b.dueAllDay &&
+    a.late === b.late &&
+    a.closedAt === b.closedAt &&
+    a.steps?.done === b.steps?.done &&
+    a.steps?.total === b.steps?.total &&
+    a.holderName === b.holderName &&
+    a.nextStep === b.nextStep);
+
+const taskOf = (result: ChatResult): KinChatTaskRef | undefined =>
+  result === null ? undefined : Option.getOrNull(AsyncResult.value(result))?.value.task;
+
+/** The task a chat's stream carries, blind to messages, typing, reads, and streaming draft text. */
+export const kinChatTask = Atom.family((source: Atom.Atom<ChatResult>) =>
+  Atom.make((get) => taskOf(get(source))).pipe(Atom.withEquality(sameTask)),
+);
 
 /**
  * A chat atom split in three: `feed` ignores typing, reads, and streaming draft text so the
@@ -172,3 +200,20 @@ export const kinChatInbox = (
   chatId: KinChatId | null,
   orgId: string,
 ): Atom.Atom<KinChatInboxSlice> => kinChatInboxFamily(source)(`${orgId}\0${chatId ?? ""}`);
+
+const NO_WORKING_CHATS: ReadonlyArray<KinChatId> = [];
+
+const workingChatsOf = (result: InboxResult): ReadonlyArray<KinChatId> =>
+  result === null || !AsyncResult.isSuccess(result)
+    ? NO_WORKING_CHATS
+    : (result.value.value.chats ?? [])
+        .flatMap((chat) => (chat.working === true ? [chat.chatId] : []))
+        .sort();
+
+const sameIds = (a: ReadonlyArray<KinChatId>, b: ReadonlyArray<KinChatId>): boolean =>
+  a === b || (a.length === b.length && a.every((id, index) => id === b[index]));
+
+/** The chats with an agent at work, the same list until one starts or stops. */
+export const kinInboxWorkingChats = Atom.family((source: Atom.Atom<InboxResult>) =>
+  Atom.make((get) => workingChatsOf(get(source))).pipe(Atom.withEquality(sameIds)),
+);
