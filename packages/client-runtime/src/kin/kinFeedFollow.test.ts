@@ -143,4 +143,20 @@ describe("resolveKinFeedFollow", () => {
     expect(kinLeftEndByHand({ ...off, atEnd: true, dragging: true })).toBe(false);
     expect(kinLeftEndByHand({ ...off, movedUp: false })).toBe(false);
   });
+
+  it("keeps the end through a drag that carried the keyboard closed (iOS), not through a scroll", () => {
+    // The finger travels over the list before it reaches the keyboard, and the list lowers its
+    // offset as the keyboard follows: every frame reads as the person leaving the end.
+    const closing = [{ type: "drag-begin" }, scrolled(41), left] as const;
+    const reply = { type: "seen", seq: 42 } as const;
+    expect(kinFollowsEnd(run([...closing, { type: "keyboard-dragged" }]))).toBe(true);
+    expect(kinFollowsEnd(run([...closing, { type: "keyboard-dragged" }, reached, reply]))).toBe(
+      true,
+    );
+    // A drag that reads earlier messages, keyboard open or not, still lets go.
+    expect(kinFollowsEnd(run(closing))).toBe(false);
+    // Reading back, then closing the keyboard with a later drag, keeps the reader's place.
+    const reading = run([{ type: "drag-begin" }, scrolled(41), left]);
+    expect(kinFollowsEnd(run([...closing, { type: "keyboard-dragged" }], reading))).toBe(false);
+  });
 });

@@ -11,6 +11,8 @@ export interface KinFeedFollow {
   readonly holding: boolean;
   /** The latest seq the reader has had on screen; later messages from others light the pill. */
   readonly seenSeq: number;
+  /** The latest touch began while following the end. */
+  readonly grabbedAtEnd: boolean;
 }
 
 export type KinFeedFollowEvent =
@@ -25,6 +27,11 @@ export type KinFeedFollowEvent =
   | { readonly type: "page-settled"; readonly added: boolean }
   /** A touch began; it ends a page's hold without letting go of the end. */
   | { readonly type: "drag-begin" }
+  /**
+   * The touch that just ended carried the keyboard (iOS interactive dismissal). Its frames read as
+   * leaving the end, since the list lowers its offset as the keyboard follows the finger.
+   */
+  | { readonly type: "keyboard-dragged" }
   | { readonly type: "jump-to-end" }
   /** The chat brings a message it was opened on into view; like a scroll, it lets go of the end. */
   | { readonly type: "land"; readonly seq?: number };
@@ -35,6 +42,7 @@ export const initialKinFeedFollow = (latestSeq: number): KinFeedFollow => ({
   away: false,
   holding: false,
   seenSeq: latestSeq,
+  grabbedAtEnd: true,
 });
 
 export const kinFollowsEnd = (state: KinFeedFollow) => state.following && !state.holding;
@@ -109,8 +117,16 @@ export function resolveKinFeedFollow(
       return event.added
         ? { ...state, holding: false, following: false, away: true }
         : { ...state, holding: false };
-    case "drag-begin":
-      return state.holding ? { ...state, holding: false } : state;
+    case "drag-begin": {
+      const grabbedAtEnd = state.following;
+      return state.holding || grabbedAtEnd !== state.grabbedAtEnd
+        ? { ...state, holding: false, grabbedAtEnd }
+        : state;
+    }
+    case "keyboard-dragged":
+      return state.grabbedAtEnd && !kinFollowsEnd(state)
+        ? { ...state, following: true, away: false, holding: false }
+        : state;
     case "land": {
       const seenSeq = event.seq === undefined ? state.seenSeq : Math.max(state.seenSeq, event.seq);
       return state.following || state.holding || seenSeq !== state.seenSeq
