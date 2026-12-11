@@ -21,6 +21,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { liveScopes } from "../access/liveScopes.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
@@ -566,6 +567,8 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
       ${provenance.audience ?? null}, ${version.originKey}, ${version.now},
       ${file === undefined ? null : yield* encodeFile(file)}, ${file?.attachmentId ?? null},
       ${file?.workerId ?? null}, ${outsideSource})`;
+  // What a doc's versions are (mail, a made file, an owner-only turn) is part of where it is.
+  yield* liveScopes(sql).followRecordFacts(orgId, [recordId]);
   yield* (yield* KinDocFiling).written(orgId, recordId);
 });
 

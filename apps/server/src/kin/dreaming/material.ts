@@ -10,7 +10,7 @@ import { isSqlError } from "effect/sql/SqlError";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { ownerLevelSql, ownerSideSql } from "../people/KinAccess.ts";
-import { itemFolders } from "../memory/checkoutPaths.ts";
+import { MEMORY_ITEM_FOLDERS as itemFolders } from "../storage/ScopedMarkdownMemory.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { SHARED_THREAD_PREFIX } from "../lead/Audience.ts";
 import { askedWhereOthersRead } from "../triggers/deferralOrigin.ts";
