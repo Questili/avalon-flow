@@ -25,7 +25,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -318,20 +318,22 @@ function KinFilePicker(
       plan,
     );
     setBusy(false);
-    if (outcome._tag === "wider")
+    if (outcome._tag === "wider") {
+      const widen = {
+        text: kinFilesWidenLabel(outcome.gains, m),
+        onPress: () => void put(to, "widen", outcome.planId),
+      };
+      // The safe choice is the main one: bold and first on iOS, filled as the last action on Android.
+      const keep = {
+        text: m(KIN_FILES.keepNarrow),
+        isPreferred: true,
+        onPress: () => void put(to, "keepNarrow"),
+      };
       return Dialog.alert(kinFilesWiderTitle(outcome.gains, m), outcome.text, [
         { text: m(KIN_FILES.cancel), style: "cancel" },
-        {
-          text: kinFilesWidenLabel(outcome.gains, m),
-          onPress: () => void put(to, "widen", outcome.planId),
-        },
-        // The safe choice is the main one: bold on iOS, filled as the last action on Android.
-        {
-          text: m(KIN_FILES.keepNarrow),
-          isPreferred: true,
-          onPress: () => void put(to, "keepNarrow"),
-        },
+        ...(Platform.OS === "ios" ? [keep, widen] : [widen, keep]),
       ]);
+    }
     const refused = settleInSheet(target, outcome, close);
     setProblem(refused === null ? null : kinFilesClashText(refused, hereName, moving.name, m));
   };

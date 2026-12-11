@@ -50,6 +50,7 @@ const { state } = vi.hoisted(() => ({
 
 const press = (props: Props) => props.onPress as (() => void) | undefined;
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   View: ({ children }: Props) => <div>{children}</div>,
   Pressable: (props: Props) => (
@@ -1105,11 +1106,12 @@ describe("a picture opened on the phone", () => {
     );
   };
 
-  it("one this phone can't draw leaves no empty box, and Share is its one row instead of a blank viewer", async () => {
+  it("one this phone can't draw leaves no empty box, and keeps the row that opens it", async () => {
     const screen = await scan(true);
     await act(async () => {});
     expect(screen.querySelector("[data-picture]")).toBeNull();
     expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Open",
       "Share or save",
     ]);
     await click(screen, "Share or save");
@@ -1206,12 +1208,15 @@ describe("Move to on the phone", () => {
       readonly isPreferred?: boolean;
       readonly onPress?: () => void;
     }>;
+    // On an iPhone (this test's platform) the safe choice comes first; Android fills the last action.
     expect(buttons.map((one) => [one.text, one.isPreferred === true])).toEqual([
       ["Cancel", false],
-      ["Let them see it", false],
       ["Keep it owners only", true],
+      ["Let them see it", false],
     ]);
-    await act(async () => buttons[2]!.onPress!());
+    // Cancel does nothing; only its own button widens.
+    expect(buttons.find((one) => one.text === "Cancel")!.onPress).toBeUndefined();
+    await act(async () => buttons.find((one) => one.text === "Keep it owners only")!.onPress!());
     expect(state.moves).toEqual([{ to: "F-1" }, { to: "F-1", whenWider: "keepNarrow" }]);
   });
 

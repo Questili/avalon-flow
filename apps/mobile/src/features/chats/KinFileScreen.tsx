@@ -162,7 +162,10 @@ function KinFileView(
     const failure = AsyncResult.isFailure(result) ? kinFailure(result.cause, "") : null;
     const connected = host._tag === "host" && host.connected;
     return (
-      <KinFileFrame title={props.name ?? m(KIN_FILES.title)} onBack={back}>
+      <KinFileFrame
+        title={failure === null ? (props.name ?? m(KIN_FILES.title)) : m(KIN_FILES.title)}
+        onBack={back}
+      >
         {failure === null ? (
           <KinWorkLoading label={m(KIN_FILES.opening)} />
         ) : failure.kind === "gone" || failure.kind === "refused" ? (
@@ -357,6 +360,7 @@ function KinFilePicture(props: {
   readonly busy: boolean;
   readonly onPress: () => void;
 }) {
+  const m = useMessages();
   const [local, setLocal] = useState<{ readonly uri: string } | null | "failed">(null);
   const { environmentId } = props;
   const url = props.open.url;
@@ -374,7 +378,18 @@ function KinFilePicture(props: {
       held?.dispose();
     };
   }, [environmentId, url]);
-  if (local === "failed") return null;
+  // The picture didn't reach this phone: the row that opens it stays, as for any other file.
+  if (local === "failed")
+    return (
+      <ListSection>
+        <ListRow
+          icon="doc.text"
+          label={m(KIN_FILES.open)}
+          {...(props.busy ? { detail: m(KIN_FILES.opening) } : {})}
+          onPress={props.onPress}
+        />
+      </ListSection>
+    );
   if (local === null) return <KinWorkLoading label={props.name} />;
   return (
     <Pressable

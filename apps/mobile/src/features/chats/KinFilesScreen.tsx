@@ -161,7 +161,12 @@ export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
       trash={route.params.trash === "1" || route.params.view === "trash"}
       {...(route.params.name === undefined
         ? {}
-        : { known: { name: route.params.name, above: route.params.above ?? [] } })}
+        : {
+            known: {
+              name: route.params.name,
+              above: Array.isArray(route.params.above) ? route.params.above : [],
+            },
+          })}
     />
   );
 }
@@ -227,7 +232,9 @@ export function KinFilesPage(
   const searching = !trash && found.searching;
   const canAdd = canChange && !trash && folder !== null;
   const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m).map((step) => step.name);
-  const known = trash ? undefined : props.known;
+  // A read that failed keeps no name from the link: the page says only what the host confirmed.
+  const known =
+    trash || (AsyncResult.isFailure(result) && listed === null) ? undefined : props.known;
   const title = trash ? m(KIN_FILES.trash) : (crumbs.at(-1) ?? known?.name ?? m(KIN_FILES.title));
   const above = listed === null ? (known?.above ?? []) : crumbs.slice(0, -1);
   const toast =
