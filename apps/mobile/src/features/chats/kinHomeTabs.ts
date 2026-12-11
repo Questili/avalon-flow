@@ -56,3 +56,33 @@ export function kinHomeEnded(
     return teammateEnded.includes(host.environmentId) ? "teammate" : "owner";
   return teammateEnded.length > 0 ? "teammate" : "owner";
 }
+
+/** The theme each mounted tab last drew in while showing, and how often it was drawn afresh. */
+export type KinTabThemes<Id extends string> = {
+  readonly shown: Id;
+  readonly drawn: Partial<Record<Id, string>>;
+  readonly fresh: Partial<Record<Id, number>>;
+};
+
+/**
+ * React Native drops what a hidden Activity draws: a tab hidden through a light/dark switch comes
+ * back in the old colours. A tab shown again after the theme changed is drawn afresh (it loses its
+ * scroll); the showing tab follows the theme in place.
+ */
+export function kinTabThemes<Id extends string>(
+  previous: KinTabThemes<Id> | null,
+  shown: Id,
+  theme: string,
+): KinTabThemes<Id> {
+  if (previous === null) return { shown, drawn: { [shown]: theme }, fresh: {} } as KinTabThemes<Id>;
+  const was = previous.drawn[shown];
+  if (previous.shown === shown && was === theme) return previous;
+  const stale = previous.shown !== shown && was !== undefined && was !== theme;
+  return {
+    shown,
+    drawn: { ...previous.drawn, [shown]: theme },
+    fresh: stale
+      ? { ...previous.fresh, [shown]: (previous.fresh[shown] ?? 0) + 1 }
+      : previous.fresh,
+  };
+}
