@@ -55,7 +55,9 @@ export function KinChatsSettleRows(props: {
     });
     setBusy(false);
     if (!AsyncResult.isSuccess(outcome))
-      setProblem(kinFailureText(squashAtomCommandFailure(outcome), m(KIN_CHATS_SETTLE.failed)));
+      setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), m(KIN_CHATS_SETTLE.failed), undefined, m),
+      );
     appAtomRegistry.refresh(
       kinClient.profiles({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
     );

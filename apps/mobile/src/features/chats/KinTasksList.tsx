@@ -576,12 +576,12 @@ export function KinTasksList(
               {footer === null ? null : (
                 <View className="items-start gap-2 px-5 py-4">
                   <Text textRole="footnote" className="text-foreground-muted">
-                    {listState.moreFailed ? KIN_MORE_FAILED : footer}
+                    {listState.moreFailed ? resolve(KIN_MORE_FAILED) : footer}
                   </Text>
                   <Button
                     tone="secondary"
                     size="compact"
-                    label={listState.moreFailed ? KIN_RETRY : gt`Show more`}
+                    label={listState.moreFailed ? resolve(KIN_RETRY) : gt`Show more`}
                     loading={listState.loadingMore}
                     disabled={listState.loadingMore}
                     onPress={() => void list.loadMore()}

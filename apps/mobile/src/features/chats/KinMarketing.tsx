@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import {
   KIN_MARKETING,
   kinCameFromLabel,
@@ -69,6 +70,7 @@ async function shareCsv(file: KinContactExport) {
 
 /** Export list: the host makes the file from what this reader may see; the phone shares it. */
 export function useKinExportList(target: KinWorkTarget) {
+  const m = useMessages();
   const exportList = useAtomCommand(kinClient.workContactsExport, { reportFailure: false });
   const [state, setState] = useState<"idle" | "busy" | { readonly failed: string }>("idle");
   const run = async (input: KinContactListInput) => {
@@ -79,6 +81,8 @@ export function useKinExportList(target: KinWorkTarget) {
         failed: kinFailureText(
           AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
           KIN_MARKETING.exportFailed,
+          undefined,
+          m,
         ),
       });
     try {

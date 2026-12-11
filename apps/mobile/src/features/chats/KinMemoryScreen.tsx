@@ -370,6 +370,7 @@ function KinMemoryBody({
 
 /** What the owner forgot, one folded row; a tap on one brings it back. */
 function KinMemoryForgotten(props: KinMemoryTarget & { readonly onRestored: () => void }) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const forgottenAtom = kinClient.memory({ environmentId, input: { orgId, forgotten: true } });
   const result = useAtomValue(forgottenAtom);
@@ -388,7 +389,14 @@ function KinMemoryForgotten(props: KinMemoryTarget & { readonly onRestored: () =
       appAtomRegistry.refresh(forgottenAtom);
       props.onRestored();
     } else
-      setFailed(kinFailureText(squashAtomCommandFailure(outcome), KIN_MEMORY_FORGOTTEN.failed));
+      setFailed(
+        kinFailureText(
+          squashAtomCommandFailure(outcome),
+          KIN_MEMORY_FORGOTTEN.failed,
+          undefined,
+          m,
+        ),
+      );
   };
   return (
     <View className="gap-2">

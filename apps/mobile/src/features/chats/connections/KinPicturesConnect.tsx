@@ -32,6 +32,7 @@ const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 
 /** Pictures on Settings → Connections; only owners and co-owners reach that screen. */
 export function KinPicturesSection(props: { readonly target: KinConnectionsTarget }) {
+  const m = useMessages();
   const { environmentId, orgId } = props.target;
   const viewAtom = kinClient.pictures({ environmentId, input: { orgId } });
   const result = useAtomValue(viewAtom);
@@ -53,7 +54,7 @@ export function KinPicturesSection(props: { readonly target: KinConnectionsTarge
       <Notice
         tone="danger"
         message={COPY.loadFailed}
-        action={{ label: KIN_RETRY, onPress: reload }}
+        action={{ label: m(KIN_RETRY), onPress: reload }}
       />
     ) : null;
   const rows = kinPicturesRows(view);

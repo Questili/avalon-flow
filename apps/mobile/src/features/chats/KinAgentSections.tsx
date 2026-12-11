@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -242,6 +243,7 @@ function Pause(props: {
   readonly page: KinAgentPage;
   readonly onChanged: () => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, page } = props;
   const lead = page.profile;
   const canPause = useAtomValue(kinClient.leadPause.permissionAtom(environmentId));
@@ -270,7 +272,12 @@ function Pause(props: {
             setBusy(false);
             setProblem(
               AsyncResult.isFailure(outcome)
-                ? kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_PAGE.changeFailed)
+                ? kinFailureText(
+                    squashAtomCommandFailure(outcome),
+                    KIN_AGENT_PAGE.changeFailed,
+                    undefined,
+                    m,
+                  )
                 : null,
             );
             props.onChanged();

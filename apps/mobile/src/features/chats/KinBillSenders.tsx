@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -64,6 +65,7 @@ const messageOf = (value: unknown) =>
 
 /** Settings → Company details → Billing senders on the phone, for the owner and co-owners only. */
 export function KinBillSendersSection(props: KinWorkTarget) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const navigation = useNavigation();
   const listPermission = useAtomValue(kinClient.billSendersList.permissionStateAtom(environmentId));
@@ -109,7 +111,7 @@ export function KinBillSendersSection(props: KinWorkTarget) {
     </ListSection>
   );
 
-  if (gate === "offline") return frame(<ListRowLayout label={KIN_OFFLINE_PAGE.detail} />);
+  if (gate === "offline") return frame(<ListRowLayout label={m(KIN_OFFLINE_PAGE.detail)} />);
   if (gate === "failed")
     return frame(
       <KinLoadFailedRow

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
@@ -157,6 +158,7 @@ function KinProjectGate(props: ProjectTarget) {
 }
 
 function KinProjectStates(props: ProjectTarget) {
+  const m = useMessages();
   const navigation = useNavigation();
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   const work = useKinWork(target);
@@ -188,7 +190,7 @@ function KinProjectStates(props: ProjectTarget) {
         <EmptyState
           variant="plain"
           {...KIN_PROJECT_FAILED}
-          action={<Button tone="secondary" label={KIN_RETRY} onPress={refresh} />}
+          action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
         />
       ) : (
         <KinWorkLoading label="Loading project" />
@@ -586,6 +588,7 @@ function KinProjectHistorySheet(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const bottomInset = useUnadjustedBottomInset();
   const history = useKinWorkHistory(props, props.projectKey, props.seq);
   return (
@@ -604,7 +607,7 @@ function KinProjectHistorySheet(
             <Button
               tone="secondary"
               size="compact"
-              label={KIN_RETRY}
+              label={m(KIN_RETRY)}
               onPress={history.list.refresh}
             />
           </View>
@@ -623,7 +626,7 @@ function KinProjectHistorySheet(
             <Button
               tone="secondary"
               size="compact"
-              label={history.state.moreFailed ? KIN_RETRY : KIN_CLIENTS.earlier}
+              label={history.state.moreFailed ? m(KIN_RETRY) : KIN_CLIENTS.earlier}
               loading={history.state.loadingMore}
               disabled={history.state.loadingMore}
               onPress={() => void history.list.loadMore()}

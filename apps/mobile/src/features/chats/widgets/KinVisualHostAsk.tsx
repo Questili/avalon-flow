@@ -2,7 +2,7 @@ import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useKinHostAskArmed } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { kinVisualHostUnicode } from "@t3tools/shared/kinVisual";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT, Var, useMessages } from "gt-react-native";
 import { type ComponentRef, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -27,6 +27,7 @@ export function KinVisualHostAsk(props: {
   readonly onAllowed: () => void;
   readonly onDecline: () => void;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const { host } = props;
   const [allowing, setAllowing] = useState(false);
@@ -44,7 +45,7 @@ export function KinVisualHostAsk(props: {
     const result = await props.allow(host);
     setAllowing(false);
     if ("cause" in result) {
-      setProblem(kinFailure(result.cause, KIN_VISUAL_HOSTS.allowFailed));
+      setProblem(kinFailure(result.cause, m(KIN_VISUAL_HOSTS.allowFailed), undefined, m));
       return;
     }
     props.onAllowed();
@@ -89,7 +90,11 @@ export function KinVisualHostAsk(props: {
             className={`min-h-11 justify-center active:opacity-70${settled ? "" : " opacity-50"}`}
           >
             <Text textRole="footnote" className="font-t3-medium text-primary-text">
-              {allowing ? gt`Allowing…` : tap === "allow" ? gt`Allow for every visual` : KIN_RETRY}
+              {allowing
+                ? gt`Allowing…`
+                : tap === "allow"
+                  ? gt`Allow for every visual`
+                  : m(KIN_RETRY)}
             </Text>
           </Pressable>
         )}

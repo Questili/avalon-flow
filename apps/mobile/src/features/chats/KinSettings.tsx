@@ -203,7 +203,7 @@ export function KinSettings(props: {
                       labelWholeWords
                       key={page}
                       icon="envelope"
-                      label={KIN_MY_MAILBOX_COPY.title}
+                      label={m(KIN_MY_MAILBOX_COPY.title)}
                       value={m(KIN_OWN_CONNECTIONS_COPY.title)}
                       valuePosition="below"
                       onPress={() =>

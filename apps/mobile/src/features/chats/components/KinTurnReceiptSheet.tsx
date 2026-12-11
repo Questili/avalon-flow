@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_AGENT_CHANGES } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -30,6 +31,7 @@ export function KinTurnReceiptSheet(props: {
   readonly connected: boolean;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   const { message, environmentId, onClose } = props;
   const orgId = KinOrgId.make(message.orgId);
   const openTarget = useKinOpenTarget(environmentId, message.orgId);
@@ -51,7 +53,12 @@ export function KinTurnReceiptSheet(props: {
     if (AsyncResult.isFailure(outcome))
       setRefused({
         id: row.id,
-        text: kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_CHANGES.failed),
+        text: kinFailureText(
+          squashAtomCommandFailure(outcome),
+          KIN_AGENT_CHANGES.failed,
+          undefined,
+          m,
+        ),
       });
   };
   return (

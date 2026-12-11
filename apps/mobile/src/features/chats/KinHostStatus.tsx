@@ -142,7 +142,7 @@ export function KinHostStatus(props: {
             {failure.text}
           </Text>
           {failure.retry ? (
-            <Button size="compact" tone="outline" label={KIN_RETRY} onPress={refresh} />
+            <Button size="compact" tone="outline" label={m(KIN_RETRY)} onPress={refresh} />
           ) : null}
         </View>
       );

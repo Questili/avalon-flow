@@ -89,7 +89,7 @@ function MyMailbox(props: {
     });
     if (!AsyncResult.isSuccess(started)) {
       setBusy(false);
-      setProblem(kinFailureText(started, "start the sign-in"));
+      setProblem(kinFailureText(started, "start the sign-in", undefined, m));
       return;
     }
     const response = await kinSignInInApp(started.value.authorizationUrl);
@@ -97,7 +97,8 @@ function MyMailbox(props: {
       response === null ? null : await finish({ environmentId, input: { orgId, response } });
     setBusy(false);
     if (done === null) return;
-    if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, "finish the sign-in"));
+    if (!AsyncResult.isSuccess(done))
+      setProblem(kinFailureText(done, "finish the sign-in", undefined, m));
     // A member's screen hears no "connections" refresh, so it reads its own list again.
     else reload();
   };
@@ -106,7 +107,8 @@ function MyMailbox(props: {
     setProblem(null);
     const done = await remove({ environmentId, input: { orgId, connectionId } });
     setBusy(false);
-    if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, "disconnect your mailbox"));
+    if (!AsyncResult.isSuccess(done))
+      setProblem(kinFailureText(done, "disconnect your mailbox", undefined, m));
     else reload();
   };
 
@@ -128,7 +130,8 @@ function MyMailbox(props: {
               input: { orgId, connectionId: connected.connectionId, to: "company" },
             }).then((done) => {
               setBusy(false);
-              if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, m(COPY.moving)));
+              if (!AsyncResult.isSuccess(done))
+                setProblem(kinFailureText(done, m(COPY.moving), undefined, m));
             });
           },
         },

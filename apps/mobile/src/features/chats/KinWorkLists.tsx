@@ -248,6 +248,7 @@ function NamedList(props: {
   /** Said under the last row once everything has come. */
   readonly end?: string | null;
 }) {
+  const m = useMessages();
   const shell = useKinShell(props.environmentId);
   const named = <Words extends object>(words: Words) => kinSectionNamedWords(shell, words);
   const navigation = useNavigation();
@@ -345,13 +346,13 @@ function NamedList(props: {
               <View className="items-start gap-2 px-5 py-4">
                 <Text textRole="footnote" className="text-foreground-muted">
                   {state.moreFailed
-                    ? KIN_MORE_FAILED
+                    ? m(KIN_MORE_FAILED)
                     : `Showing ${props.shown} of ${state.total ?? props.shown}`}
                 </Text>
                 <Button
                   tone="secondary"
                   size="compact"
-                  label={state.moreFailed ? KIN_RETRY : "Show more"}
+                  label={state.moreFailed ? m(KIN_RETRY) : "Show more"}
                   loading={state.loadingMore}
                   disabled={state.loadingMore}
                   onPress={() => void list.loadMore()}

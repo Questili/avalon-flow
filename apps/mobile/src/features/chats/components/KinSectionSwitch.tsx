@@ -338,6 +338,7 @@ export function KinSectionsSettings(props: KinWorkTarget) {
  * that chat. Nothing changes here; the Chief of staff proposes each change on its own card.
  */
 function KinSetUpRow(props: KinWorkTarget) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
   const openChat = useKinOpenChat();
@@ -363,11 +364,11 @@ function KinSetUpRow(props: KinWorkTarget) {
         : null;
     setBusy(false);
     if (chat._tag !== "Success") {
-      setProblem(kinFailureText(squashAtomCommandFailure(chat), KIN_SET_UP.failed));
+      setProblem(kinFailureText(squashAtomCommandFailure(chat), KIN_SET_UP.failed, undefined, m));
       return;
     }
     if (queued?._tag !== "queued") {
-      setProblem(kinRetryText(KIN_SET_UP.failed));
+      setProblem(kinRetryText(KIN_SET_UP.failed, m));
       return;
     }
     void deliverKinOutbox();

@@ -260,12 +260,13 @@ export function KinOfflineState(props: {
   /** "Chats load", finished as "… when the Kin environment reconnects." */
   readonly resource: string;
 }) {
+  const m = useMessages();
   const { status, reconnect } = useKinReconnect(props.environmentId);
   const teammate = useKinAppShell() === "chatOnly";
   return (
     <EmptyState
       variant="plain"
-      title={status === "failed" ? "Couldn't reconnect to Avalon Flow" : KIN_HOST_OFFLINE}
+      title={status === "failed" ? "Couldn't reconnect to Avalon Flow" : m(KIN_HOST_OFFLINE)}
       detail={
         teammate
           ? `${props.resource} when you're back online.`
@@ -285,6 +286,7 @@ const noDirectoryAtom = Atom.make(AsyncResult.success(null));
 
 /** The stand-in line for a screen, or null while the usual computer is the one showing. */
 export function useKinStandIn(environmentId?: EnvironmentId) {
+  const m = useMessages();
   const host = useKinHost();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const access = useAtomValue(
@@ -307,7 +309,7 @@ export function useKinStandIn(environmentId?: EnvironmentId) {
   if (environmentId !== undefined && environmentId !== host.environmentId) return null;
   return {
     message: status === "failed" ? `${line.message} Still no answer.` : line.message,
-    action: reconnect === null ? null : status === "pending" ? "Trying…" : KIN_RETRY,
+    action: reconnect === null ? null : status === "pending" ? "Trying…" : m(KIN_RETRY),
     onPress: status === "pending" ? null : reconnect,
     onUseHere: () => useHere(line.shown),
   };

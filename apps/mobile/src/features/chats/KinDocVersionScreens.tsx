@@ -150,11 +150,11 @@ function KinDocChanges(
       <EmptyState
         variant="plain"
         title={KIN_DOCS.changesFailed}
-        detail={KIN_CHECK_CONNECTION}
+        detail={m(KIN_CHECK_CONNECTION)}
         action={
           <Button
             tone="secondary"
-            label={KIN_RETRY}
+            label={m(KIN_RETRY)}
             onPress={() => appAtomRegistry.refresh(atom)}
           />
         }
@@ -318,8 +318,8 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
         <EmptyState
           variant="plain"
           title={KIN_DOCS.historyFailed}
-          detail={KIN_CHECK_CONNECTION}
-          action={<Button tone="secondary" label={KIN_RETRY} onPress={list.refresh} />}
+          detail={m(KIN_CHECK_CONNECTION)}
+          action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={list.refresh} />}
         />
       ) : (
         <ListSection>
@@ -375,7 +375,7 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
         <Button
           tone="secondary"
           size="compact"
-          label={state.moreFailed ? KIN_RETRY : KIN_DOCS.earlierVersions}
+          label={state.moreFailed ? m(KIN_RETRY) : KIN_DOCS.earlierVersions}
           loading={state.loadingMore}
           disabled={state.loadingMore}
           onPress={() => void list.loadMore()}

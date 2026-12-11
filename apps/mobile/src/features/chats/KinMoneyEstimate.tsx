@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -130,6 +131,7 @@ function Frame(props: { readonly onClose: () => void; readonly children: React.R
 
 /** The owner's rates for estimates: one per currency, each with the day it was true. */
 export function KinRatesScreen({ route }: StaticScreenProps<KinRatesParams>) {
+  const m = useMessages();
   const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
@@ -160,8 +162,8 @@ export function KinRatesScreen({ route }: StaticScreenProps<KinRatesParams>) {
           <EmptyState
             variant="plain"
             title="Couldn't load the rates"
-            detail={KIN_CHECK_CONNECTION}
-            action={<Button tone="secondary" label={KIN_RETRY} onPress={profile.refresh} />}
+            detail={m(KIN_CHECK_CONNECTION)}
+            action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={profile.refresh} />}
           />
         )}
       </Frame>

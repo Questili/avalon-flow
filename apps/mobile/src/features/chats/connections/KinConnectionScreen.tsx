@@ -238,7 +238,7 @@ function ConnectionRecord(props: {
               input: { orgId, connectionId: props.connectionId, to: "mine" },
             }).then((done) => {
               if (AsyncResult.isSuccess(done)) navigation.goBack();
-              else setProblem(kinFailureText(done, m(MINE.moving)));
+              else setProblem(kinFailureText(done, m(MINE.moving), undefined, m));
             }),
         },
       ],

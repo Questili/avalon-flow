@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { formatKinWhen } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -32,6 +33,7 @@ export function KinAgentChanged(props: {
   readonly changed: ReadonlyArray<KinAgentChange>;
   readonly onChanged: () => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const navigation = useNavigation();
   const undo = useAtomCommand(kinClient.agentUndoChange, { reportFailure: false });
@@ -63,7 +65,9 @@ export function KinAgentChanged(props: {
     setSaid({
       seq,
       ok,
-      text: ok ? done : kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_CHANGES.failed),
+      text: ok
+        ? done
+        : kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_CHANGES.failed, undefined, m),
     });
     props.onChanged();
   };

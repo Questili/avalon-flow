@@ -104,6 +104,7 @@ export function KinWatchLogScreen({ route }: StaticScreenProps<KinWatchLogParams
 
 /** The one-time follow-ups agents promised, each with Stop for whoever may stop it. None: no part. */
 function KinFollowUps(props: KinWorkTarget) {
+  const m = useMessages();
   const messages = useMessages();
   const { environmentId, orgId } = props;
   const atom = kinClient.followUps({ environmentId, input: { orgId } });
@@ -160,6 +161,8 @@ function KinFollowUps(props: KinWorkTarget) {
             : kind === "start"
               ? KIN_FOLLOW_UP_COPY.startFailed
               : KIN_FOLLOW_UP_COPY.removeFailed,
+          undefined,
+          m,
         ),
       );
     appAtomRegistry.refresh(atom);
@@ -255,11 +258,12 @@ function useKinWatchLogRead(props: KinWorkTarget & { readonly day?: string }) {
 
 /** Kin's computer didn't answer: the list stays, with when it is from and Try again. */
 function KinWatchLogNoAnswer(props: { readonly since: number; readonly onRetry: () => void }) {
+  const m = useMessages();
   return (
     <ListActionRow
       label={KIN_WATCH_COPY.noAnswer(formatKinWhen(props.since, "time"))}
       labelWholeWords
-      description={KIN_RETRY}
+      description={m(KIN_RETRY)}
       onPress={props.onRetry}
     />
   );

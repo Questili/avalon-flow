@@ -159,7 +159,9 @@ function KinFileView(
     );
 
   if (held === null) {
-    const failure = AsyncResult.isFailure(result) ? kinFailure(result.cause, "") : null;
+    const failure = AsyncResult.isFailure(result)
+      ? kinFailure(result.cause, "", undefined, m)
+      : null;
     const connected = host._tag === "host" && host.connected;
     return (
       <KinFileFrame
@@ -212,7 +214,7 @@ function KinFileView(
     const opened = AsyncResult.isSuccess(answer) ? answer.value.open : undefined;
     if (opened !== undefined) return opened;
     const cause = AsyncResult.isFailure(answer) ? squashAtomCommandFailure(answer) : null;
-    if (!kinFailure(cause, "").retry) setAgain(null);
+    if (!kinFailure(cause, "", undefined, m).retry) setAgain(null);
     setProblem(kinFilesRefusal(cause, m(KIN_FILES.openFailed)));
     return null;
   };
@@ -277,7 +279,7 @@ function KinFileView(
             ? {}
             : {
                 action: {
-                  label: KIN_RETRY,
+                  label: m(KIN_RETRY),
                   onPress: () => retry(() => void (again === "share" ? share() : view())),
                   pending: reconnecting,
                 },

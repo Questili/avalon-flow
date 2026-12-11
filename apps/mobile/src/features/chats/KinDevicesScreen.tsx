@@ -292,7 +292,14 @@ export function KinBlockedDevices(props: {
     ).then((outcome) => {
       setLettingIn(null);
       if (AsyncResult.isFailure(outcome))
-        setProblem(kinFailureText(squashAtomCommandFailure(outcome), m(KIN_DEVICE_BACK_IN.failed)));
+        setProblem(
+          kinFailureText(
+            squashAtomCommandFailure(outcome),
+            m(KIN_DEVICE_BACK_IN.failed),
+            undefined,
+            m,
+          ),
+        );
       else
         setLetIn(
           m(outcome.value.letBackIn ? KIN_DEVICE_BACK_IN.done : KIN_DEVICE_BACK_IN.notKeptOut),

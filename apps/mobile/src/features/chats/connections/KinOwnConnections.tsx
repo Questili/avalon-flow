@@ -79,7 +79,7 @@ export function KinOwnConnectionsSection(props: {
     setBusy(false);
     // A teammate's screen hears no "connections" refresh, so it reads its list again.
     props.reload();
-    if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, doing));
+    if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, doing, undefined, m));
   };
   const confirmRemove = (connection: KinOwnKeyConnection) =>
     Dialog.alert(kinOwnConnectionRemoveTitle(connection.label, m), m(COPY.removeDetail), [
@@ -165,7 +165,7 @@ export function KinTeammatesConnectionsSection(props: {
   if (teammates.length === 0) return null;
   const run = async (sent: Sent, doing: string) => {
     const done = await sent;
-    setProblem(AsyncResult.isSuccess(done) ? null : kinFailureText(done, doing));
+    setProblem(AsyncResult.isSuccess(done) ? null : kinFailureText(done, doing, undefined, m));
   };
   const choose = (connection: KinPersonKeyConnection) => {
     const ref = { orgId, connectionId: connection.connectionId };
@@ -244,7 +244,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
   const connect = async (typed?: string) => {
     const filled = { ...shown, key: typed ?? shown.key };
     if (busy) return;
-    const checked = kinConnectionAddCheck(orgId, filled, services);
+    const checked = kinConnectionAddCheck(orgId, filled, services, m);
     if (!checked.ok) return setProblem(checked.problem);
     setBusy(true);
     setProblem(null);
@@ -252,7 +252,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
     setBusy(false);
     reload();
     if (AsyncResult.isSuccess(done)) navigation.goBack();
-    else setProblem(kinFailureText(done, "connect it"));
+    else setProblem(kinFailureText(done, "connect it", undefined, m));
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -260,7 +260,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
         title={m(COPY.addTitle)}
         onClose={() => navigation.goBack()}
         confirm={{
-          label: busy ? KIN_CONNECTIONS_COPY.connecting : KIN_CONNECTIONS_COPY.connect,
+          label: busy ? m(KIN_CONNECTIONS_COPY.connecting) : m(KIN_CONNECTIONS_COPY.connect),
           onPress: () => void connect(),
           loading: busy,
           disabled: busy || view === null || (!custom && shown.key.trim() === ""),
@@ -283,7 +283,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
               </Text>
               {problem === null ? null : <ErrorBanner message={problem} />}
               <ListSection
-                title={KIN_CONNECTIONS_COPY.serviceLabel}
+                title={m(KIN_CONNECTIONS_COPY.serviceLabel)}
                 footer={service?.setup ?? undefined}
               >
                 {services.map((entry, index) => (
@@ -302,27 +302,27 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
               </ListSection>
               {custom ? (
                 <>
-                  <Field label={KIN_CONNECTIONS_COPY.urlLabel}>
+                  <Field label={m(KIN_CONNECTIONS_COPY.urlLabel)}>
                     <TextInput
-                      accessibilityLabel={KIN_CONNECTIONS_COPY.urlLabel}
+                      accessibilityLabel={m(KIN_CONNECTIONS_COPY.urlLabel)}
                       value={shown.url}
                       editable={!busy}
                       autoCapitalize="none"
                       autoCorrect={false}
                       keyboardType="url"
-                      placeholder={KIN_CONNECTIONS_COPY.urlPlaceholder}
+                      placeholder={m(KIN_CONNECTIONS_COPY.urlPlaceholder)}
                       placeholderTextColorClassName="accent-placeholder"
                       onChangeText={(url) => setDraft({ ...shown, url })}
                       className="min-h-8 font-sans text-base text-foreground"
                     />
                   </Field>
-                  <Field label={KIN_CONNECTIONS_COPY.nameLabel}>
+                  <Field label={m(KIN_CONNECTIONS_COPY.nameLabel)}>
                     <TextInput
-                      accessibilityLabel={KIN_CONNECTIONS_COPY.nameLabel}
+                      accessibilityLabel={m(KIN_CONNECTIONS_COPY.nameLabel)}
                       value={shown.label}
                       editable={!busy}
                       autoCorrect={false}
-                      placeholder={KIN_CONNECTIONS_COPY.namePlaceholder}
+                      placeholder={m(KIN_CONNECTIONS_COPY.namePlaceholder)}
                       placeholderTextColorClassName="accent-placeholder"
                       onChangeText={(label) => setDraft({ ...shown, label })}
                       className="min-h-8 font-sans text-base text-foreground"
@@ -331,16 +331,16 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
                 </>
               ) : null}
               <Field
-                label={KIN_CONNECTIONS_COPY.keyLabel}
+                label={m(KIN_CONNECTIONS_COPY.keyLabel)}
                 hint={
                   custom
-                    ? `${KIN_CONNECTIONS_COPY.keyOptional} ${KIN_CONNECTIONS_COPY.keyHint}`
-                    : KIN_CONNECTIONS_COPY.keyHint
+                    ? `${m(KIN_CONNECTIONS_COPY.keyOptional)} ${m(KIN_CONNECTIONS_COPY.keyHint)}`
+                    : m(KIN_CONNECTIONS_COPY.keyHint)
                 }
               >
                 <SecretTextInput
-                  accessibilityLabel={KIN_CONNECTIONS_COPY.keyLabel}
-                  placeholder={KIN_CONNECTIONS_COPY.keyPlaceholder}
+                  accessibilityLabel={m(KIN_CONNECTIONS_COPY.keyLabel)}
+                  placeholder={m(KIN_CONNECTIONS_COPY.keyPlaceholder)}
                   value={shown.key}
                   editable={!busy}
                   onChangeText={(key) => setDraft({ ...shown, key })}
@@ -392,7 +392,7 @@ function ReplaceOwnKey(props: {
     setBusy(false);
     reload();
     if (AsyncResult.isSuccess(done)) navigation.goBack();
-    else setProblem(kinFailureText(done, "replace the key"));
+    else setProblem(kinFailureText(done, "replace the key", undefined, m));
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -404,7 +404,7 @@ function ReplaceOwnKey(props: {
         }
         onClose={() => navigation.goBack()}
         confirm={{
-          label: KIN_CONNECTIONS_COPY.save,
+          label: m(KIN_CONNECTIONS_COPY.save),
           onPress: () => void save(),
           loading: busy,
           disabled: busy || value.trim() === "",
@@ -419,12 +419,12 @@ function ReplaceOwnKey(props: {
         >
           {problem === null ? null : <ErrorBanner message={problem} />}
           <Field
-            label={KIN_CONNECTIONS_COPY.keyLabel}
-            hint={`${KIN_CONNECTIONS_COPY.replaceKeyDetail} ${KIN_CONNECTIONS_COPY.keyHint}`}
+            label={m(KIN_CONNECTIONS_COPY.keyLabel)}
+            hint={`${m(KIN_CONNECTIONS_COPY.replaceKeyDetail)} ${m(KIN_CONNECTIONS_COPY.keyHint)}`}
           >
             <SecretTextInput
-              accessibilityLabel={KIN_CONNECTIONS_COPY.keyLabel}
-              placeholder={KIN_CONNECTIONS_COPY.keyPlaceholder}
+              accessibilityLabel={m(KIN_CONNECTIONS_COPY.keyLabel)}
+              placeholder={m(KIN_CONNECTIONS_COPY.keyPlaceholder)}
               value={value}
               editable={!busy}
               onChangeText={setValue}

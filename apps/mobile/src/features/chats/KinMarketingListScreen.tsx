@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -128,6 +129,7 @@ export function KinMarketingListScreen({ route }: StaticScreenProps<KinMarketing
 }
 
 function ContactList(props: KinWorkTarget & { readonly input: KinContactListInput }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const named = useKinSectionNamed(props.environmentId);
   const result = useAtomValue(
@@ -139,7 +141,7 @@ function ContactList(props: KinWorkTarget & { readonly input: KinContactListInpu
       <EmptyState
         variant="plain"
         title={KIN_MARKETING.listFailed}
-        detail={kinFailureText(Cause.squash(result.cause), "").trim()}
+        detail={kinFailureText(Cause.squash(result.cause), "", undefined, m).trim()}
       />
     ) : (
       <View className="items-center py-12">

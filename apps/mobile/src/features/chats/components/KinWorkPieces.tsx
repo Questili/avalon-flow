@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_GATE_FAILED, type KinGate } from "@t3tools/client-runtime/kin/kinAccess";
 import { KIN_OFFLINE_PAGE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -1038,6 +1039,7 @@ export function KinWorkStaleNotice(props: {
   /** When the rows shown were last read, said while offline. */
   readonly readAt?: number | null;
 }) {
+  const m = useMessages();
   const notice = kinWorkStaleNotice(
     kinHostLink(useKinHostAt(props.environmentId)),
     props.readAt ?? null,
@@ -1053,13 +1055,13 @@ export function KinWorkStaleNotice(props: {
         <Text textRole="footnote" className="min-w-0 flex-1 font-t3-medium text-warning-foreground">
           {notice.message}
         </Text>
-        <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={props.onRetry} />
+        <Button tone="secondary" size="compact" label={m(KIN_RETRY)} onPress={props.onRetry} />
       </View>
     );
   return (
     <Notice
       message={notice.message}
-      {...(notice.retry ? { action: { label: KIN_RETRY, onPress: props.onRetry } } : {})}
+      {...(notice.retry ? { action: { label: m(KIN_RETRY), onPress: props.onRetry } } : {})}
     />
   );
 }
@@ -1129,9 +1131,18 @@ export function KinGateView(props: {
   /** What is loading, for VoiceOver. */
   readonly label: string;
 }) {
+  const m = useMessages();
   if (props.gate === "refused") return <EmptyState variant="plain" {...props.refused} />;
   if (props.gate === "offline")
-    return <EmptyState variant="plain" {...(props.offline ?? KIN_OFFLINE_PAGE)} />;
+    return (
+      <EmptyState
+        variant="plain"
+        {...(props.offline ?? {
+          title: m(KIN_OFFLINE_PAGE.title),
+          detail: m(KIN_OFFLINE_PAGE.detail),
+        })}
+      />
+    );
   if (props.gate === "failed") return <KinGateFailed />;
   return (
     <View

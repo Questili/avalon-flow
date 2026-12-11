@@ -522,6 +522,7 @@ function KinTeammatePlaces(props: {
   readonly personId: KinPersonId;
   readonly places: KinPersonPlaces;
 }) {
+  const m = useMessages();
   const { target, personId, places } = props;
   const named = useKinSectionNamed(target.environmentId);
   // What the owner just switched, shown until the host's next read agrees or refuses.
@@ -540,7 +541,9 @@ function KinTeammatePlaces(props: {
       { label: "kin:person:set-places", reportFailure: false, reportDefect: true },
     );
     if (AsyncResult.isFailure(result))
-      setProblem(kinFailureText(squashAtomCommandFailure(result), KIN_TEAM_COPY.saveFailed));
+      setProblem(
+        kinFailureText(squashAtomCommandFailure(result), KIN_TEAM_COPY.saveFailed, undefined, m),
+      );
     await refreshKinTeam(target);
     setAsked((held) => {
       const rest = { ...held };
@@ -575,6 +578,7 @@ function KinTeammateProjects(props: {
   readonly target: KinTeamTarget;
   readonly personId: KinPersonId;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { personId } = props;
   const { environmentId, orgId } = props.target;
@@ -595,7 +599,9 @@ function KinTeammateProjects(props: {
       input: { orgId, key, ...(on ? { add: who } : { remove: who }) },
     });
     if (AsyncResult.isFailure(outcome))
-      setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_PROJECT_PEOPLE.failed));
+      setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_PROJECT_PEOPLE.failed, undefined, m),
+      );
     appAtomRegistry.refresh(query);
     setBusy(false);
   };

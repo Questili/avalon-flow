@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -94,6 +95,7 @@ export function KinGitHubSection(props: {
   readonly params: KinConnectionsParams;
   readonly target: KinConnectionsTarget;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { result, reload, status, actions } = useGitHub(
     props.target.environmentId,
@@ -105,7 +107,7 @@ export function KinGitHubSection(props: {
       <Notice
         tone="danger"
         message={COPY.loadFailed}
-        action={{ label: KIN_RETRY, onPress: reload }}
+        action={{ label: m(KIN_RETRY), onPress: reload }}
       />
     ) : null;
   const row = kinGitHubRow(status);
@@ -424,6 +426,7 @@ function AccountRepos(props: {
   readonly account: string;
   readonly settingsUrl: string | null;
 }) {
+  const m = useMessages();
   const { environmentId, orgId } = props.target;
   const reposAtom = kinClient.githubRepos({ environmentId, input: { orgId } });
   const result = useAtomValue(reposAtom);
@@ -447,7 +450,7 @@ function AccountRepos(props: {
     return AsyncResult.isFailure(result) ? (
       <ListActionRow
         tone="accent"
-        label={KIN_RETRY}
+        label={m(KIN_RETRY)}
         description={WATCH.loadFailed}
         onPress={reload}
       />
@@ -588,6 +591,7 @@ function RepoRows(props: {
   readonly target: KinConnectionsTarget;
   readonly onProblem: (problem: string | null) => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId } = props.target;
   const reposAtom = kinClient.githubRepos({ environmentId, input: { orgId } });
   const result = useAtomValue(reposAtom);
@@ -621,7 +625,7 @@ function RepoRows(props: {
     return AsyncResult.isFailure(result) ? (
       <ListActionRow
         tone="accent"
-        label={KIN_RETRY}
+        label={m(KIN_RETRY)}
         description={WATCH.loadFailed}
         onPress={reload}
       />

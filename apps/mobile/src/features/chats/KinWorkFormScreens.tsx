@@ -156,6 +156,11 @@ export function FormMessage(props: { readonly title: string; readonly children: 
 
 export const NO_LINK = <KinMissingLink title="This link doesn't open anything" kind={null} />;
 
+function Retry(props: { readonly onPress: () => void }) {
+  const m = useMessages();
+  return <Button tone="secondary" label={m(KIN_RETRY)} onPress={props.onPress} />;
+}
+
 /** The form's states while what it edits is being read: nothing to type into yet. */
 function waiting(
   state: Exclude<KinWorkReadState<unknown>, { readonly _tag: "ready" }>,
@@ -172,11 +177,7 @@ function waiting(
   ) : state._tag === "refused" ? (
     <EmptyState variant="plain" {...kinWorkOnlyOwner("clients")} />
   ) : (
-    <EmptyState
-      variant="plain"
-      {...copy.failed}
-      action={<Button tone="secondary" label={KIN_RETRY} onPress={retry} />}
-    />
+    <EmptyState variant="plain" {...copy.failed} action={<Retry onPress={retry} />} />
   );
 }
 

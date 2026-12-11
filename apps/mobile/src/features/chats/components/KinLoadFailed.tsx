@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_RETRY, kinFailure, kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 
 import { View } from "react-native";
@@ -22,7 +23,8 @@ export function KinLoadFailed(props: {
   /** `sheet`: Try again right under the heading, for a half-height sheet's first view. */
   readonly variant?: "card" | "plain" | "sheet";
 }) {
-  const failure = kinFailure(props.cause, "");
+  const m = useMessages();
+  const failure = kinFailure(props.cause, "", undefined, m);
   // In a half-height sheet the card keeps Try again right under its heading, so the first view
   // holds it whatever the reason's length and text size.
   if (props.variant === "sheet")
@@ -35,7 +37,7 @@ export function KinLoadFailed(props: {
           <View className="self-start">
             <Button
               tone="secondary"
-              label={KIN_RETRY}
+              label={m(KIN_RETRY)}
               loading={props.retrying === true}
               disabled={props.retrying === true}
               onPress={props.onRetry}
@@ -57,7 +59,7 @@ export function KinLoadFailed(props: {
             action: (
               <Button
                 tone="secondary"
-                label={KIN_RETRY}
+                label={m(KIN_RETRY)}
                 loading={props.retrying === true}
                 disabled={props.retrying === true}
                 onPress={props.onRetry}
@@ -75,10 +77,11 @@ export function KinLoadFailedRow(props: {
   readonly cause: unknown;
   readonly onRetry: () => void;
 }) {
-  const failure = kinFailure(props.cause, `${props.title}.`);
+  const m = useMessages();
+  const failure = kinFailure(props.cause, `${props.title}.`, undefined, m);
   return (
     <ListActionRow
-      label={failure.retry ? kinRetryText(`${props.title}.`) : failure.text}
+      label={failure.retry ? kinRetryText(`${props.title}.`, m) : failure.text}
       tone="danger"
       disabled={!failure.retry}
       onPress={props.onRetry}

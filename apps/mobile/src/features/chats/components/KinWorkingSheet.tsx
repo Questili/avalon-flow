@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { formatWorkingTimer } from "@t3tools/client-runtime/kin/kinWorkingTimer";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -45,6 +46,7 @@ export function useKinWorkingStop(
   /** Told first when a stop is confirmed, before it goes to the host. */
   onStopping?: (wakeupId: string) => void,
 ): KinWorkingStop {
+  const m = useMessages();
   const interrupt = useAtomCommand(kinClient.leadInterrupt, { reportFailure: false });
   const [stopping, setStopping] = useState<string | null>(null);
   const [failed, setFailed] = useState<KinWorkingStop["failed"]>(null);
@@ -57,7 +59,7 @@ export function useKinWorkingStop(
     });
     setStopping(null);
     const text = !AsyncResult.isSuccess(result)
-      ? kinFailureText(squashAtomCommandFailure(result), KIN_WORKING_COPY.stopFailed)
+      ? kinFailureText(squashAtomCommandFailure(result), KIN_WORKING_COPY.stopFailed, undefined, m)
       : result.value.interrupted
         ? null
         : KIN_WORKING_COPY.alreadyDone;

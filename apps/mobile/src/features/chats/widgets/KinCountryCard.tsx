@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -31,6 +32,7 @@ export const KinCountryCard = memo(function KinCountryCard(props: {
   readonly country: KinCountryCardView;
   readonly environmentId: EnvironmentId;
 }) {
+  const m = useMessages();
   const bottomInset = useUnadjustedBottomInset();
   const { country, environmentId } = props;
   const canAct = useAtomValue(kinClient.answerCountryCard.permissionAtom(environmentId));
@@ -51,7 +53,9 @@ export const KinCountryCard = memo(function KinCountryCard(props: {
     });
     setPending(null);
     if (AsyncResult.isFailure(result))
-      setProblem(kinFailureText(squashAtomCommandFailure(result), KIN_COUNTRY_ASK.failed));
+      setProblem(
+        kinFailureText(squashAtomCommandFailure(result), KIN_COUNTRY_ASK.failed, undefined, m),
+      );
   };
 
   return (
