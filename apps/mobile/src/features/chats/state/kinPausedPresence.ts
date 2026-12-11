@@ -9,9 +9,10 @@ export interface KinPauseNow {
 }
 
 /**
- * The working lines a chat may show while something is stopped. A message waiting for a paused
- * agent is not work under way, so its queue line ("Catching up") goes: the chat's stop line says
- * the message waits. A turn the pause let finish, or couldn't stop, keeps its line.
+ * The working lines a chat may show while something is stopped. A host's own "paused" line
+ * ("Waiting until it's resumed") is true and stays. An older host's queue line for a message that
+ * waits ("Catching up") is not work under way, so it goes; the chat's stop or paused line says the
+ * message waits. A turn the pause let finish, or couldn't stop, keeps its line.
  */
 export function kinPresenceWhilePaused(
   presence: ReadonlyArray<KinPresence>,
@@ -19,6 +20,7 @@ export function kinPresenceWhilePaused(
 ): ReadonlyArray<KinPresence> {
   if (pause === null || (!pause.orgPaused && pause.pausedAgents.size === 0)) return presence;
   const shown = presence.filter((line) => {
+    if (line.state === "paused") return true;
     if (pause.orgPaused) return line.wakeupId !== null && pause.stillRunning.includes(line.agentId);
     return line.wakeupId !== null || !pause.pausedAgents.has(line.agentId);
   });

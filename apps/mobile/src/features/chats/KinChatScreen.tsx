@@ -62,6 +62,7 @@ import {
   useState,
   type ComponentPropsWithRef,
   type ComponentRef,
+  type ReactNode,
 } from "react";
 import {
   AppState,
@@ -233,6 +234,7 @@ import { useKinProfiles } from "./state/useKinProfiles";
 import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
 import { useKinPauseNow, useKinStopLine } from "./state/useKinStop";
 import { kinChatStateWhilePaused } from "./state/kinPausedPresence";
+import { KinPausedLine } from "./components/KinPausedLine";
 import { kinMemberNames, type KinMentionCandidate } from "@t3tools/client-runtime/kin/kinGroups";
 import {
   kinReactionChips,
@@ -405,6 +407,24 @@ function KinLiveChat(props: {
       : { environmentId, orgId: summary.orgId },
   );
   const state = kinChatStateWhilePaused(streamedState, pauseNow);
+  // A chat with one paused agent says its messages wait, with Resume where allowed; a company
+  // stop has its own line.
+  const pausedAgentId =
+    summary?.kind === "direct" && summary.leadAgentId != null ? summary.leadAgentId : null;
+  const pausedLine =
+    environmentId === null ||
+    summary === undefined ||
+    pausedAgentId === null ||
+    pauseNow === null ||
+    pauseNow.orgPaused ||
+    !pauseNow.pausedAgents.has(pausedAgentId) ? null : (
+      <KinPausedLine
+        environmentId={environmentId}
+        orgId={summary.orgId}
+        agentId={pausedAgentId}
+        name={screen.agentName ?? ""}
+      />
+    );
   const group = screen.isGroup;
   const groupMembers = groupRead?.members ?? null;
   const pairProfiles = useKinProfiles(
@@ -551,6 +571,7 @@ function KinLiveChat(props: {
                 restore: restorable === null ? null : () => retire.restore(restorable),
               }
         }
+        pausedLine={pausedLine}
         groupNotice={kinStopNotice(
           stopLine,
           screen.silentAnswerer === null
@@ -876,6 +897,8 @@ function KinChatPage(props: {
   readonly readOnly?: string | null;
   readonly retired?: KinRetiredChat | null;
   readonly groupNotice?: string | null;
+  /** A paused agent's line over the composer (`KinPausedLine`). */
+  readonly pausedLine?: ReactNode;
   /** Opens a group's details; null for any other chat. */
   readonly group?: (() => void) | null;
   /** A chat between two people: who may read it, and the other one's profile. */
@@ -979,6 +1002,7 @@ function KinChatPage(props: {
             readOnly={props.readOnly ?? null}
             retired={props.retired ?? null}
             groupNotice={props.groupNotice ?? null}
+            pausedLine={props.pausedLine ?? null}
             mentionable={props.mentionable}
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
@@ -1174,6 +1198,7 @@ function KinChatFeed(props: {
   readonly retired: KinRetiredChat | null;
   /** Said over the composer of a group whose answering agent is retired. */
   readonly groupNotice: string | null;
+  readonly pausedLine: ReactNode;
   readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
   readonly canInterrupt: boolean;
   readonly workingChats: ReadonlyArray<string>;
@@ -2348,6 +2373,7 @@ function KinChatFeed(props: {
               </AppText>
             </View>
           )}
+          {props.pausedLine}
           {composer}
         </View>
       </KeyboardStickyView>

@@ -36,6 +36,17 @@ describe("kinPresenceWhilePaused", () => {
     expect(kinPresenceWhilePaused([queued, running], pause)).toEqual([running]);
   });
 
+  it("keeps a newer host's own waiting line for a paused agent, which says the truth", () => {
+    const waiting = {
+      ...queued,
+      state: "paused",
+      label: "Waiting until it's resumed",
+    } as KinPresence;
+    const pause = { orgPaused: false, stillRunning: [], pausedAgents: new Set(["chief"]) };
+    expect(kinPresenceWhilePaused([waiting], pause)).toEqual([waiting]);
+    expect(kinPresenceWhilePaused([waiting], { ...pause, orgPaused: true })).toEqual([waiting]);
+  });
+
   it("leaves every line while nothing is stopped", () => {
     const presence = [queued, running];
     const pause = { orgPaused: false, stillRunning: [], pausedAgents: new Set<string>() };
