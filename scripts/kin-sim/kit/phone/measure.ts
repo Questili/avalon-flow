@@ -31,7 +31,9 @@ const mobileScale = [
 
 export function phoneSourceCapabilities(bubble: string, row: string) {
   return {
-    bubbleHaptic: /onLongPress=\{[\s\S]{0,300}Haptics\.impactAsync/.test(bubble),
+    bubbleHaptic: /onLongPress=\{[\s\S]{0,300}(?:Haptics\.impactAsync|kinHaptics\.longPress)/.test(
+      bubble,
+    ),
     rowHover: /hoverGesture[\s\S]+!hovered/.test(row),
   };
 }
