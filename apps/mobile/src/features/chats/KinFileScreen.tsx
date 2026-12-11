@@ -92,29 +92,12 @@ function KinFileFrame(props: {
   readonly title: string;
   readonly subtitle?: string | null;
   readonly onBack: () => void;
-  readonly onShare?: (() => void) | null;
   readonly children: React.ReactNode;
 }) {
-  const m = useMessages();
   const bottomInset = useKinBottomInset();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
-        title={props.title}
-        subtitle={props.subtitle ?? null}
-        onBack={props.onBack}
-        actions={
-          props.onShare == null
-            ? []
-            : [
-                {
-                  accessibilityLabel: m(KIN_FILES.share),
-                  icon: "square.and.arrow.up",
-                  onPress: props.onShare,
-                },
-              ]
-        }
-      />
+      <AppBar title={props.title} subtitle={props.subtitle ?? null} onBack={props.onBack} />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
@@ -254,12 +237,7 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   };
 
   return (
-    <KinFileFrame
-      title={item.name}
-      subtitle={subtitle === "" ? null : subtitle}
-      onBack={back}
-      onShare={open === undefined || busy ? null : () => void share()}
-    >
+    <KinFileFrame title={item.name} subtitle={subtitle === "" ? null : subtitle} onBack={back}>
       {item.untrusted === true ? (
         <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
           {m(KIN_FILES.fromOutsideNote)}

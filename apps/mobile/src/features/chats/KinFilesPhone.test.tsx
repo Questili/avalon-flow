@@ -645,6 +645,15 @@ describe("a picture too large to show, opened on the phone", () => {
   };
 
   // The Android walk: a 29 MB picture showed no picture and no words, and a failed save had only ×.
+  // The Android walk: the file page had two identical Share buttons, in the bar and on the page.
+  it("offers Share or save once", async () => {
+    const screen = await huge();
+    const shares = [...screen.querySelectorAll("button")].filter(
+      (one) => one.textContent === "Share or save",
+    );
+    expect(shares).toHaveLength(1);
+  });
+
   it("says it's too large to show here, beside Share or save", async () => {
     const screen = await huge();
     expect(screen.querySelector("[data-picture]")).toBeNull();
