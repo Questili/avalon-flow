@@ -7,6 +7,7 @@ export * from "./kinRefresh.ts";
 export * from "./kinLead.ts";
 export * from "./kinCompanySettings.ts";
 export * from "./kinProviders.ts";
+export * from "./kinModelRouting.ts";
 export * from "./kinHost.ts";
 export * from "./kinHostCare.ts";
 export * from "./kinTriggers.ts";
