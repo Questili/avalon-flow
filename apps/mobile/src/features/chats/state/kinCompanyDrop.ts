@@ -59,20 +59,21 @@ export const KIN_DROP_STEPS: ReadonlyArray<KinDropStep> = [
 ];
 
 /**
- * Drops each company in turn, so two ending together are both cleared. A company's steps touch
- * separate stores and run together, each awaited, so one that stalls holds none of the others.
+ * Drops every ended company side by side, each step awaited on its own, so a step that fails or
+ * stalls holds none of the others, for that company or any other. Each company's cache clear is
+ * its own action, so two never interrupt each other.
  */
 export async function kinDropCompanies(
   environmentIds: ReadonlyArray<EnvironmentId>,
   steps: ReadonlyArray<KinDropStep> = KIN_DROP_STEPS,
 ): Promise<void> {
-  for (const environmentId of environmentIds) {
-    await Promise.all(
+  await Promise.all(
+    environmentIds.flatMap((environmentId) =>
       steps.map((step) =>
         step.run(environmentId).catch((cause: unknown) => {
           console.warn(`[kin] couldn't drop ${step.name} for an ended company`, cause);
         }),
       ),
-    );
-  }
+    ),
+  );
 }

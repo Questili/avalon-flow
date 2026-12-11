@@ -18,26 +18,18 @@ describe("kinDropCompanies", () => {
     ]);
   });
 
-  it("clears two companies that end together, the first wholly before the second", async () => {
-    const log: string[] = [];
-    const slow = (name: string): KinDropStep => ({
+  it("clears two companies that end together, side by side", async () => {
+    const dropped: string[] = [];
+    const step = (name: string): KinDropStep => ({
       name,
-      run: async (environmentId) => {
-        log.push(`${name}:${environmentId}:start`);
-        await Promise.resolve();
-        log.push(`${name}:${environmentId}:done`);
-      },
+      run: async (environmentId) => void dropped.push(`${name}:${environmentId}`),
     });
-    await kinDropCompanies([a, b], [slow("outbox"), slow("cache")]);
-    expect(log).toEqual([
-      "outbox:env-a:start",
-      "cache:env-a:start",
-      "outbox:env-a:done",
-      "cache:env-a:done",
-      "outbox:env-b:start",
-      "cache:env-b:start",
-      "outbox:env-b:done",
-      "cache:env-b:done",
+    await kinDropCompanies([a, b], [step("outbox"), step("cache")]);
+    expect(dropped.toSorted()).toEqual([
+      "cache:env-a",
+      "cache:env-b",
+      "outbox:env-a",
+      "outbox:env-b",
     ]);
   });
 
@@ -62,6 +54,22 @@ describe("kinDropCompanies", () => {
     await Promise.resolve();
     expect(ran).toEqual(["cache", "drafts"]);
     void stalled;
+    // A stalled step for the first company holds nothing of the second.
+    const dropped: string[] = [];
+    const bothStalled = kinDropCompanies(
+      [a, b],
+      [
+        {
+          name: "cache",
+          run: (environmentId) =>
+            environmentId === a ? new Promise<void>(() => {}) : Promise.resolve(),
+        },
+        { name: "drafts", run: async (environmentId) => void dropped.push(environmentId) },
+      ],
+    );
+    await Promise.resolve();
+    expect(dropped.toSorted()).toEqual(["env-a", "env-b"]);
+    void bothStalled;
     warn.mockRestore();
   });
 });
