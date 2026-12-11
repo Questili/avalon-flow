@@ -3207,7 +3207,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -24172,6 +24171,42 @@
   "fb8fd9dd7315c43e": "Configurações do Avalon Flow",
   "b0948d9f82028b68": "Clientes: para quem você trabalha, seus projetos e contatos",
   "23721c72d711cf99": "Mostrar os de todos",
+  "58c99cf09f6c2dc6": "A pasta dele é só para proprietários.",
+  "36606f5202398ea9": [["name"], " agora é só para proprietários"],
+  "1f8fc3c4f7b2ada1": [["name"], " não é mais só para proprietários"],
+  "e560fb21f831be9c": "Este arquivo não pode ser exibido aqui.",
+  "19a46ea01ee394da": ["Enviando ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " não foi enviado, então não está nesta pasta."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " e mais ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " arquivo"],
+        "other": [["more"], " arquivos"]
+      }
+    ],
+    " não foram enviados, então não estão nesta pasta."
+  ],
+  "8bec121532fc4933": "Esta pasta não está mais aqui",
+  "683d465eeb9755ec": "Ir para Arquivos",
+  "2ff61e62df6e020d": "Mais pessoas poderão ver isso depois",
+  "584a6bf860e87909": "Continuar",
+  "434548ec647a1aba": "Ninguém novo pode abrir isso lá agora. Quem receber acesso a esse lugar depois poderá.",
+  "d1b2dd8e06478965": [
+    "Enviando ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo"],
+        "other": [["count"], " arquivos"]
+      }
+    ],
+    "…"
+  ],
   "67e5545ea396d3b0": "Pausado",
   "7283697f21aceba9": [["name"], " está pausado. As mensagens aguardam até que seja retomado."],
   "dc30ee33a06feb89": "Retomar",

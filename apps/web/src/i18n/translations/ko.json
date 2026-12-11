@@ -2852,7 +2852,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -22964,6 +22963,40 @@
   "fb8fd9dd7315c43e": "Avalon Flow 설정",
   "b0948d9f82028b68": "고객: 함께 일하는 곳과 그 프로젝트, 연락처",
   "23721c72d711cf99": "모두의 항목 보기",
+  "58c99cf09f6c2dc6": "폴더가 소유자 전용입니다.",
+  "36606f5202398ea9": [["name"], "을(를) 소유자 전용으로 바꿨습니다"],
+  "1f8fc3c4f7b2ada1": [["name"], "은(는) 더 이상 소유자 전용이 아닙니다"],
+  "e560fb21f831be9c": "이 파일은 여기에서 표시할 수 없습니다.",
+  "19a46ea01ee394da": [["name"], " 업로드 중…"],
+  "b077e853498813a2": [["name"], "은(는) 업로드되지 않아 이 폴더에 없습니다."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " 외 ",
+    [
+      "more",
+      "plural",
+      {
+        "other": [["more"], "개 파일"]
+      }
+    ],
+    "이 업로드되지 않아 이 폴더에 없습니다."
+  ],
+  "8bec121532fc4933": "이 폴더는 더 이상 여기에 없습니다",
+  "683d465eeb9755ec": "파일로 이동",
+  "2ff61e62df6e020d": "나중에 더 많은 사람이 볼 수 있습니다",
+  "584a6bf860e87909": "계속",
+  "434548ec647a1aba": "지금은 그곳에서 새로 열 수 있는 사람이 없습니다. 나중에 그곳에 접근 권한을 받는 사람은 열 수 있습니다.",
+  "d1b2dd8e06478965": [
+    "파일 ",
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 업로드 중"]
+      }
+    ],
+    "…"
+  ],
   "67e5545ea396d3b0": "일시 중지됨",
   "7283697f21aceba9": [
     ["name"],

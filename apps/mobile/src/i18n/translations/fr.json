@@ -7892,7 +7892,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -15066,6 +15065,42 @@
     "La réponse n'a pas été transmise à ",
     ["name"],
     " : Avalon Flow n'a pas pu la transmettre."
+  ],
+  "58c99cf09f6c2dc6": "Son dossier est réservé aux propriétaires.",
+  "36606f5202398ea9": [["name"], " est maintenant réservé aux propriétaires"],
+  "1f8fc3c4f7b2ada1": [["name"], " n’est plus réservé aux propriétaires"],
+  "e560fb21f831be9c": "Ce fichier ne peut pas être affiché ici.",
+  "19a46ea01ee394da": ["Envoi de ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " n’a pas été envoyé, il n’est donc pas dans ce dossier."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " et ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " autre fichier"],
+        "other": [["more"], " autres fichiers"]
+      }
+    ],
+    " n’ont pas été envoyés, ils ne sont donc pas dans ce dossier."
+  ],
+  "8bec121532fc4933": "Ce dossier n’est plus ici",
+  "683d465eeb9755ec": "Aller aux Fichiers",
+  "2ff61e62df6e020d": "D’autres personnes pourraient le voir plus tard",
+  "584a6bf860e87909": "Continuer",
+  "434548ec647a1aba": "Personne de nouveau ne peut l’ouvrir là pour l’instant. Ceux qui auront accès à cet endroit plus tard le pourront.",
+  "d1b2dd8e06478965": [
+    "Envoi de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier"],
+        "other": [["count"], " fichiers"]
+      }
+    ],
+    "…"
   ],
   "67e5545ea396d3b0": "En pause",
   "7283697f21aceba9": [["name"], " est en pause. Les messages attendent sa reprise."],

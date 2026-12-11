@@ -264,16 +264,20 @@ export type Reach = {
   readonly owners: boolean;
   readonly money?: boolean | undefined;
   readonly gates: ReadonlyArray<string>;
+  /** Saved from this person's own mailbox: theirs alone, the owner level kept out too. */
+  readonly private?: string | undefined;
 };
 const moneyItem = (chain: ReadonlyArray<Row>) =>
   chain.at(-1)?.untrusted !== 1 && chain.some((node) => node.role === "money");
 export const reachOf = (chain: ReadonlyArray<Row>): Reach => {
   const money = moneyItem(chain);
   const kinMark = chain.some((node) => node.ownersOnly === 1);
+  const privateTo = chain.at(-1)?.privateTo ?? null;
   return {
     owners: chain.some((node) => node.audience === "owners" || (!money && node.ownersOnly === 1)),
     ...(money && kinMark ? { money: true } : {}),
     gates: [...new Set(gatesOf(chain))].toSorted(),
+    ...(privateTo === null ? {} : { private: privateTo }),
   };
 };
 /**
@@ -297,6 +301,7 @@ const ReachJson = Schema.fromJsonString(
     owners: Schema.Boolean,
     money: Schema.optional(Schema.Boolean),
     gates: Schema.Array(Schema.String),
+    private: Schema.optional(Schema.String),
   }),
 );
 export const encodeReach = Schema.encodeEffect(ReachJson);
@@ -306,12 +311,16 @@ export const reachIn = (row: Row): Reach | undefined =>
   row.trashedReach === null
     ? undefined
     : Option.getOrElse(readReach(row.trashedReach), () => ({ owners: true, gates: [] }));
-/** `after` lets someone in that `before` kept out: the owners' or Money's no longer, or a gate gone. */
+/**
+ * `after` lets someone in that `before` kept out: one person's own mail no longer theirs alone (the
+ * owner level counts), the owners' or Money's no longer, or a gate gone.
+ */
 export const exceeds = (after: Reach, before: Reach) =>
-  !after.owners &&
-  (before.owners ||
-    (before.money === true && after.money !== true) ||
-    before.gates.some((gate) => !after.gates.includes(gate)));
+  (before.private !== undefined && after.private !== before.private) ||
+  (!after.owners &&
+    (before.owners ||
+      (before.money === true && after.money !== true) ||
+      before.gates.some((gate) => !after.gates.includes(gate))));
 /** Of these clients, projects and tasks, the ones whose folder this person may open. */
 const gatesSeen = Effect.fn("KinFiles.gatesSeen")(function* (
   orgId: KinOrgId,
