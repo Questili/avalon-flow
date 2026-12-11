@@ -1237,3 +1237,113 @@ it.effect(
       );
     }).pipe(Effect.provide(scopesLayer)),
 );
+
+it.effect(
+  "an entry follows what it is, a chat its people and its task, and a turn everyone its chats let in",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* company("live");
+      const { orgId, scopes } = w;
+      const entry = (id: string) => w.scopeOf("kin_records", w.record(id));
+      const chat = (id: string) => w.scopeOf("kin_chats", id);
+      const follow = (...ids: ReadonlyArray<string>) =>
+        scopes.followRecordFacts(orgId, ids.map(w.record));
+      const set = (
+        id: string,
+        to: { shared?: boolean; project?: string | null; label?: boolean },
+      ) =>
+        w.sql`UPDATE kin_records SET
+            team_shared = COALESCE(${to.shared === undefined ? null : to.shared ? 1 : 0}, team_shared),
+            project_id = ${to.project === undefined ? w.sql`project_id` : to.project === null ? null : w.record(to.project)},
+            sensitive = COALESCE(${to.label === undefined ? null : to.label ? 1 : 0}, sensitive)
+          WHERE org_id = ${orgId} AND record_id = ${w.record(id)}`;
+
+      // Named by what it is when made: kept to its holder is the owners', shared the company's,
+      // a project's task shared with the team the company's too.
+      yield* w.addRecord({ id: "task", list: "work", owner: "bram" });
+      yield* w.addRecord({ id: "plan", list: "work", project: "harbor", shared: true });
+      yield* follow("task", "plan");
+      assert.deepStrictEqual(
+        [yield* entry("task"), yield* entry("plan")],
+        [KIN_SCOPE_OWNERS, KIN_SCOPE_COMPANY],
+      );
+      // And again as that changes: shared, filed under a project, labelled.
+      yield* set("task", { shared: true });
+      yield* follow("task");
+      assert.strictEqual(yield* entry("task"), KIN_SCOPE_COMPANY);
+      yield* set("task", { shared: false, project: "harbor" });
+      yield* follow("task");
+      assert.strictEqual(yield* entry("task"), w.harbor);
+      yield* set("task", { label: true });
+      yield* follow("task");
+      assert.strictEqual(yield* entry("task"), KIN_SCOPE_OWNERS);
+      // A whole list at once, for a change that is no entry's own write.
+      yield* set("task", { label: false });
+      yield* scopes.followListFacts(orgId, ["work"]);
+      assert.strictEqual(yield* entry("task"), w.harbor);
+
+      // A task's discussion is where the task is, and goes where it goes.
+      const talk = yield* w.addChat({
+        id: "talk",
+        kind: "team_group",
+        people: ["bram"],
+        task: "plan",
+      });
+      yield* scopes.followChatFacts(orgId, talk);
+      assert.strictEqual(yield* chat(talk), KIN_SCOPE_COMPANY);
+      yield* set("plan", { shared: false });
+      yield* follow("plan");
+      assert.deepStrictEqual([yield* entry("plan"), yield* chat(talk)], [w.harbor, w.harbor]);
+
+      // One person's chat with an agent is theirs alone until a second person is in it.
+      const dm = yield* w.addChat({ id: "dm", kind: "direct", people: ["bram"] });
+      yield* scopes.followChatFacts(orgId, dm);
+      assert.strictEqual(yield* chat(dm), w.own("bram"));
+      const join = (chatId: string, id: string) =>
+        Effect.gen(function* () {
+          const before = yield* scopes.chatFactScope(orgId, chatId);
+          yield* w.sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES (${`${chatId}:${id}`}, ${orgId}, ${chatId}, 'person', ${w.person(id)}, 'member',
+              '2027-01-15T00:00:00.000Z')`;
+          yield* scopes.followChatFacts(orgId, chatId, before);
+        });
+      yield* join(dm, "sana");
+      assert.strictEqual(yield* chat(dm), KIN_SCOPE_OWNERS);
+
+      // A group a person moved stays where they put it when someone joins: its people never
+      // decided where it was.
+      const crew = yield* w.addChat({ id: "crew", kind: "team_group", people: ["tove", "ravi"] });
+      yield* scopes.followChatFacts(orgId, crew);
+      assert.strictEqual(yield* chat(crew), KIN_SCOPE_OWNERS);
+      yield* scopes.transferScope(
+        orgId,
+        { _tag: "person", personId: w.person("odile"), ownTap: true },
+        { table: "kin_chats", entityId: crew, nextScopeId: w.harbor },
+      );
+      yield* join(crew, "bram");
+      assert.strictEqual(yield* chat(crew), w.harbor);
+
+      // A turn reads by everyone its chats let in. In the project's discussion that is the
+      // project's lead and people too, so only what the whole company shares is left for Bram's
+      // turn there; someone removed is no reader. A chat only the owners read adds no one.
+      const reach = (chatIds: ReadonlyArray<string>) =>
+        scopes
+          .turnReach(orgId, { people: [w.person("bram")], chatIds })
+          .pipe(
+            Effect.map((turn) => ({ scopes: [...turn.scopes].toSorted(), readers: turn.readers })),
+          );
+      assert.deepStrictEqual(yield* reach([]), {
+        scopes: sorted([KIN_SCOPE_COMPANY, w.own("bram")]),
+        readers: [],
+      });
+      assert.deepStrictEqual(yield* reach([talk]), {
+        scopes: [KIN_SCOPE_COMPANY],
+        readers: [w.person("ravi"), w.person("tove")],
+      });
+      assert.deepStrictEqual(yield* reach([dm]), { scopes: [KIN_SCOPE_COMPANY], readers: [] });
+      // One with no scope yet adds no one and takes nothing away.
+      const unnamed = yield* w.addChat({ id: "unnamed", kind: "team_group", people: ["bram"] });
+      assert.deepStrictEqual(yield* reach([unnamed]), yield* reach([]));
+    }).pipe(Effect.provide(scopesLayer)),
+);

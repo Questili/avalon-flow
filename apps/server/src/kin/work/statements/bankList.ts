@@ -1,5 +1,6 @@
 import { kinBankDirection, type KinOrgId, type KinRecordState } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { liveScopes } from "../../access/liveScopes.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRefreshObserver } from "../../chat/KinRefreshHub.ts";
@@ -121,7 +122,10 @@ const markBank = Effect.fn("KinBankList.mark")(function* (orgId: KinOrgId, id: s
       AND NOT EXISTS (SELECT 1 FROM kin_registers m
         WHERE m.org_id = ${orgId} AND m.bank_register = 1)
     RETURNING register_id`;
-  if (marked.length > 0) yield* (yield* KinRefreshObserver).touch(orgId, "workLists");
+  if (marked.length === 0) return;
+  // The bank is the owners' however it is named: its rows leave whatever scope the list gave.
+  yield* liveScopes(sql).followListFacts(orgId, [id]);
+  yield* (yield* KinRefreshObserver).touch(orgId, "workLists");
 });
 
 /** Which way an entry's money went, from its direction field in the list's own words. */

@@ -12,6 +12,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -110,8 +111,11 @@ const seed = Effect.gen(function* () {
     VALUES (${rhea}, ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
       (${zoya}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member'),
       (${dev}, ${orgId}, 'dev', 'Dev', ${at}, 'member')`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoya}`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_clients = 0, sees_docs = 0 WHERE person_id = ${dev}`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
     VALUES (${lead}, ${orgId}, 'Chief of staff', 'lead', ${rhea}, ${at}, NULL)`;
   yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
@@ -564,11 +568,13 @@ it.effect(
 
       // A removed setter's own due reminder names nobody; beside a live person's message, that person.
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${zoya}`;
+      yield* scopesNamed(orgId);
       assert.isNull(yield* asker);
       yield* typedIn("wake", "rhea-now", rhea);
       assert.strictEqual(yield* asker, rhea);
       yield* sql`DELETE FROM kin_events WHERE event_id = 'rhea-now-event'`;
       yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${zoya}`;
+      yield* scopesNamed(orgId);
 
       // A native schedule decides for its own runs: its live setter, nobody once deleted.
       const schedule = (id: string, saidBy: KinPersonId, audience = "shared") =>
@@ -676,6 +682,7 @@ it.effect(
       const meera = KinPersonId.make("meera");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
       /** An owner-level person's follow-up as arming leaves it: where it was set, in `setFrom`. */
@@ -709,6 +716,7 @@ it.effect(
       yield* ownersFollowUp("fol-m", meera);
       assert.strictEqual((yield* asks("fol-m")).asker, meera);
       yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      yield* scopesNamed(orgId);
       assert.isNull((yield* asks("fol-m")).asker);
       // The owner left that chat: owner level still, but no longer asking there.
       yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-person'`;
@@ -788,6 +796,7 @@ it.effect(
       const meera = KinPersonId.make("meera");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
       const followUp = (itemId: string, setter: KinPersonId) =>
@@ -835,6 +844,7 @@ it.effect(
       const meera = KinPersonId.make("meera");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at}),
           ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
@@ -863,6 +873,7 @@ it.effect(
       yield* setBy("rem-m", meera);
       assert.strictEqual(yield* asker("rem-m", meera), meera);
       yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-meera'`;
       assert.isNull(yield* asker("rem-m", meera));
     }).pipe(Effect.provide(layer)),
@@ -971,6 +982,7 @@ it.effect("a removed person's own turn reads and changes nothing of the space", 
     assert.strictEqual((yield* SpaceTools.read(scope, { space })).rev, 0);
     // What removing her stores: her places reset and the moment she left.
     yield* sql`UPDATE kin_people SET removed_at = 1, sees_clients = 1 WHERE person_id = ${zoya}`;
+    yield* scopesNamed(orgId);
     assert.strictEqual(yield* refused(SpaceTools.read(scope, { space })), "not_allowed");
     assert.strictEqual(yield* refused(SpaceTools.catalogue(scope, {})), "not_allowed");
     assert.strictEqual(

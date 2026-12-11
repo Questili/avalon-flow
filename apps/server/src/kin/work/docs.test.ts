@@ -22,6 +22,7 @@ import {
   ThreadId,
   kinRpcAccess,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -144,6 +145,7 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Co', ${at}), (${elsewhere}, 'Other Co', ${at})`;
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
     VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', ${at}), (${mateId}, ${orgId}, 'mate', 'Mate', ${at})`;
+  yield* scopesNamed(orgId);
   for (const agent of [lead, other]) {
     yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at) VALUES (${agent}, ${orgId}, ${`Lead ${agent}`}, 'lead', ${ownerId}, ${at})`;
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
@@ -498,6 +500,7 @@ it.effect.each(["restore", "label", "start What we sell"] as const)(
       const sql = yield* SqlClient.SqlClient;
       const people = [{ ...owner, personId: mateId }];
       yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       const {
         row: { key },
       } = yield* newDoc();
@@ -770,7 +773,9 @@ it.effect("a turn others read reaches only docs they all see, restore included",
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_records SET team_shared = 1
       WHERE org_id = ${orgId} AND record_id = ${theirs.row.recordId}`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES ('mate-session', ${orgId}, ${mateId}, ${at})`;
     yield* LeadDocs.edit(scopeOf(lead), {
@@ -949,10 +954,13 @@ it.effect(
       });
       yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
           json_array('person:' || ${mateId})) WHERE record_id = ${project.row.recordId}`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       const files = yield* KinFiles.KinFiles;
       yield* sql`UPDATE kin_records SET project_id = ${project.row.recordId}
         WHERE key IN (${prd.key}, ${made.key})`;
+      yield* scopesNamed(orgId);
       yield* files.syncDocs(orgId);
       const seen = (key: string) =>
         Docs.docRow(orgId, { key }, viewerOfPeople([mateId])).pipe(
@@ -972,6 +980,7 @@ it.effect(
       });
       yield* sql`UPDATE kin_records SET project_id = ${project.row.recordId}
         WHERE key = ${proposal.key}`;
+      yield* scopesNamed(orgId);
       yield* files.syncDocs(orgId);
       assert.isFalse(yield* seen(proposal.key));
       const lowered = yield* OwnerDocs.label([owner], {
@@ -983,10 +992,12 @@ it.effect(
       // Unlabelled it is still company money: theirs to read only with Money.
       assert.isFalse(yield* seen(proposal.key));
       yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       assert.isTrue(yield* seen(proposal.key));
       yield* OwnerDocs.label([owner], { orgId, key: proposal.key, sensitive: true });
       assert.isFalse(yield* seen(proposal.key));
       yield* sql`UPDATE kin_records SET project_id = NULL WHERE key = ${proposal.key}`;
+      yield* scopesNamed(orgId);
       // A doc written for the project, by its name or for its tasks, is filed under it; one that
       // names no project stays unfiled.
       const forIt = (title: string, links?: ReadonlyArray<string>) =>
@@ -1013,6 +1024,7 @@ it.effect(
       // Off the project, its unlabelled docs stay theirs to read, as everyone's.
       yield* sql`UPDATE kin_records SET fields_json = json_remove(fields_json, '$.members')
         WHERE record_id = ${project.row.recordId}`;
+      yield* scopesNamed(orgId);
       assert.isTrue(yield* seen(prd.key));
 
       // The owner lowers a label, and a later agent write leaves his call.
@@ -1061,7 +1073,9 @@ const handSeed = Effect.fn("KinDocsTest.handSeed")(function* () {
     VALUES (${ids.meera}, ${orgId}, 'meera', 'Meera', 'co_owner', ${at}),
       (${ids.zoya}, ${orgId}, 'zoya', 'Zoya', NULL, ${at}),
       (${ids.arjun}, ${orgId}, 'arjun', 'Arjun', NULL, ${at})`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${ids.dev}`;
+  yield* scopesNamed(orgId);
   for (const person of [ids.meera, ids.dev, ids.zoya, ids.arjun])
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES (${`s-${person}`}, ${orgId}, ${person}, 0)`;
@@ -1409,6 +1423,7 @@ it.effect(
       // Another org's co-owner, asking in their own org, finds no such doc.
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, sees_docs,
           created_at) VALUES ('outsider', ${elsewhere}, 'outsider', 'Outsider', 'co_owner', 1, ${at})`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-outsider', ${elsewhere}, 'outsider', 0)`;
       assert.strictEqual(
@@ -1906,6 +1921,7 @@ it.effect("one search finds entries and docs, and the team view hides what label
     // Who is on a project is ids, not words: no search finds them or shows them in a snippet.
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
       VALUES ('invented-member-id', ${orgId}, 'invented-member', 'Invented Member', 0)`;
+    yield* scopesNamed(orgId);
     yield* records.create(orgId, writer, {
       list: "projects",
       originKey: "booking-project",
@@ -1929,6 +1945,7 @@ it.effect("one search finds entries and docs, and the team view hides what label
     const drafted = yield* newDoc("Invented cargo notes.", { title: "Invented cargo draft" });
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.draftFor', 'invented-drafter-id')
       WHERE org_id = ${orgId} AND record_id = ${drafted.row.recordId}`;
+    yield* scopesNamed(orgId);
     yield* indexRecord(orgId, drafted.row.recordId);
     const draftHits = (text: string) =>
       search(orgId, { text, limit: 5, viewer: "owner", scope: KIN_OWNER_LEVEL }).pipe(
@@ -2007,12 +2024,14 @@ const seedKeySearch = Effect.fn("KinDocsTest.seedKeySearch")(function* () {
   ] as const) {
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
       VALUES (${orgId}, ${list}, ${list}, ${prefix}, 0) ON CONFLICT DO NOTHING`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
         owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at,
         sensitive, marked_by_person_id)
       VALUES (${orgId}, ${key}, ${list}, ${key}, ${title}, ${state}, 'person', ${ownerId},
         'person', ${ownerId}, ${key}, 0, 0, ${key === "W-3" || list === bank.id ? 1 : 0},
         ${key === "W-3" ? ownerId : null})`;
+    yield* scopesNamed(orgId);
     yield* indexRecord(orgId, key);
   }
   yield* sql`UPDATE kin_registers SET archived_at = 1 WHERE org_id = ${orgId}
@@ -2237,8 +2256,10 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
       sees_money, sees_clients, sees_docs)
     VALUES (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${at}, 'member', 1, 1, 1),
       (${meeraId}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner', 0, 0, 0)`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET access = 'member', sees_clients = 1, sees_docs = 0,
       sees_money = 0 WHERE person_id = ${mateId}`;
+  yield* scopesNamed(orgId);
   const team = JSON.stringify({ team: true, sensitive: false, teamSince: 0 });
   for (const [list, prefix, definition, archived] of [
     ["yard_moves", "YM", team, null],
@@ -2258,6 +2279,7 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
         created_at, archived_at)
       VALUES (${orgId}, ${list}, ${list}, ${prefix}, ${definition}, 0, ${archived})
       ON CONFLICT DO NOTHING`;
+  yield* scopesNamed(orgId);
   const row = (
     list: string,
     key: string,
@@ -2327,16 +2349,19 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
   ] as const)
     yield* sql`UPDATE kin_registers SET definition_json = ${listOf(more)}
       WHERE org_id = ${orgId} AND register_id = ${list}`;
+  yield* scopesNamed(orgId);
   // A page of Zoya's own tasks whose titles have every word of "EXP 25".
   for (let n = 1; n <= 25; n++)
     yield* row("work", `W-${100 + n}`, `EXP 25 load ${n}`, { owner: mateId });
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
     VALUES (${elsewhere}, 'expenses', 'expenses', 'EXP', 0)`;
+  yield* scopesNamed(orgId);
   for (const key of ["EXP-25", "EXP-77"])
     yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
         owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at)
       VALUES (${elsewhere}, ${`other-${key}`}, 'expenses', ${key}, 'Other Co ledger line',
         'person', ${ownerId}, 'person', ${ownerId}, ${`other-${key}`}, 0, 0)`;
+  yield* scopesNamed(orgId);
   // Written straight to the tables, as a host before Files kept them: the start's move files them.
   yield* (yield* KinFiles.KinFiles).syncDocs(orgId);
 });
@@ -2550,6 +2575,7 @@ it.effect(
             expect.soft(yield* keys(who, key), `${section} off: ${name} ${key}`).not.toContain(key);
       }
       yield* sql`DELETE FROM kin_company_shell WHERE org_id = ${orgId}`;
+      yield* scopesNamed(orgId);
       yield* KinShell.invalidate(orgId);
       expect.soft(yield* keys(owner, "LN-1")).toEqual(["LN-1"]);
       // Zoya's own task that Rhea labelled: Zoya opens it, and a teammate's search never shows it.
@@ -2558,6 +2584,7 @@ it.effect(
         marked_by_person_id)
       VALUES (${orgId}, 'W-200', 'work', 'W-200', 'Payroll prep', 'person', ${mateId}, 'person',
         ${ownerId}, 'W-200', 0, 0, 1, ${ownerId})`;
+      yield* scopesNamed(orgId);
       expect
         .soft((yield* Work.get([zoya], { orgId, key: KinRecordKey.make("W-200") })).key)
         .toBe("W-200");
@@ -2565,6 +2592,7 @@ it.effect(
       expect.soft(yield* keys(owner, "W-200")).toEqual(["W-200"]);
       // With Clients off for Zoya alone, nothing behind it, and the reply as if it did not exist.
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       for (const key of ["C-6", "CT-7", "DL-20"]) {
         const reply = yield* OwnerDocs.search([zoya], { orgId, everything: true, text: key });
         yield* sql`UPDATE kin_records SET key = 'ZQ-99999' WHERE org_id = ${orgId} AND key = ${key}`;
@@ -2655,10 +2683,12 @@ it.effect(
       // Only named like the bank: Kin's own list is the marked one, so this is an ordinary list.
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
       VALUES (${orgId}, 'statement_book', 'Bank transactions', 'BKS', 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
         owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, sensitive)
       VALUES (${orgId}, 'BKS-1', 'statement_book', 'BKS-1', 'Card settlement', 'person',
         ${ownerId}, 'person', ${ownerId}, 'BKS-1', 0, 0, 1)`;
+      yield* scopesNamed(orgId);
       const agentKeys = (text: string) =>
         LeadDocs.searchTool(scopeOf(lead), { text }).pipe(
           Effect.map(({ hits }) => hits.map((hit) => hit.key)),
@@ -2671,6 +2701,7 @@ it.effect(
       WHERE org_id = ${orgId} AND register_id = 'bank_transactions'`;
       yield* sql`UPDATE kin_records SET sensitive = 0, marked_by_person_id = NULL
       WHERE org_id = ${orgId} AND key = 'BNK-16'`;
+      yield* scopesNamed(orgId);
       expect.soft(yield* agentKeys("BNK-16"), "renamed bank list").not.toContain("BNK-16");
       expect.soft((yield* agentKeys("SUB-4"))[0]).toBe("SUB-4");
       expect.soft((yield* agentKeys("W-3"))[0]).toBe("W-3");
@@ -2859,9 +2890,11 @@ it.effect("the Docs shelf lists a saved mail attachment, not a made file", () =>
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     const partnerId = KinPersonId.make("partner");
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
       VALUES (${partnerId}, ${orgId}, 'partner', 'Partner', 'co_owner', ${at})`;
+    yield* scopesNamed(orgId);
     const save = (origin: string, name: string, mail: boolean) =>
       Docs.fileVersion(
         orgId,
@@ -3381,6 +3414,7 @@ it.effect(
       const boss = KinPersonId.make("boss");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES (${boss}, ${elsewhere}, 'boss', 'Boss', ${at})`;
+      yield* scopesNamed(orgId);
       assert.strictEqual(yield* seedPlaybooks(elsewhere, boss), PLAYBOOK_SEEDS.length);
       const index = (yield* playbookIndex(elsewhere)).shown;
       assert.strictEqual(index.length, PLAYBOOK_SEEDS.length);
@@ -3401,6 +3435,7 @@ it.effect(
         yield* sql`UPDATE copy_version SET record_id = ${`copy-${n}`},
           origin_key = CASE WHEN origin_key IS NULL THEN NULL ELSE ${`invented-copy-${n}`} || ':' || version END`;
         yield* sql`INSERT INTO kin_records SELECT * FROM copy_record`;
+        yield* scopesNamed(orgId);
         yield* sql`INSERT INTO kin_doc_versions SELECT * FROM copy_version`;
         yield* sql`DROP TABLE copy_record`;
         yield* sql`DROP TABLE copy_version`;
@@ -3481,13 +3516,16 @@ it.effect(
       const coOwnerId = KinPersonId.make("co-owner");
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
         VALUES (${coOwnerId}, ${orgId}, 'co', 'Co', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       const chatId = KinChatId.make("lead-chat");
       const { row } = yield* newDoc(plan, {
         source: { chatId, messageId: KinMessageId.make("ask") },
       });
       // Shared with the team, as the play-test's brief was.
       yield* sql`UPDATE kin_records SET team_shared = 1 WHERE record_id = ${row.recordId}`;
+      yield* scopesNamed(orgId);
       const origin = (personId: KinPersonId) =>
         OwnerDocs.get([{ _tag: "person", orgId, personId }], { orgId, key: row.key }).pipe(
           Effect.map(({ links }) => links.filter((link) => link.kind === "message")),
@@ -3515,6 +3553,7 @@ it.effect(
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       assert.strictEqual(yield* seedPlaybooks(orgId, ownerId), PLAYBOOK_SEEDS.length);
       const mate = { _tag: "person" as const, orgId, personId: mateId };
       const listed = (yield* OwnerDocs.list([mate], { orgId })).docs;
@@ -3685,6 +3724,7 @@ it.effect("a teammate's shared turn can't start What we sell, and nothing is wri
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     yield* turn("mate", "shared");
     const refused = yield* Effect.flip(
       LeadDocs.create(scopeOf(lead), {
@@ -3757,6 +3797,7 @@ it.effect(
       assert.lengthOf(yield* docs, 0);
       // A draft with no price files in their own chat, and with Docs on they read it there.
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       const posted = yield* LeadDocs.create(scopeOf(lead), {
         sourceEventId: "ask-event",
         title: "Invented launch teaser",
@@ -3835,16 +3876,19 @@ it.effect(
       ] as const)
         yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
             created_at) VALUES (${orgId}, ${list}, ${name}, ${prefix}, 1, 0) ON CONFLICT DO NOTHING`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
           owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec-acme', 'clients', 'C-9', 'Invented Acme', 'person', ${ownerId},
           'person', 'acme', 0, 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
           owner_kind, owner_id, created_by_kind, origin_key, party_id, fields_json, created_at,
           updated_at)
         VALUES (${orgId}, 'rec-fitout', 'projects', 'P-9', 'Invented fit-out', 'open', 'person',
           ${ownerId}, 'person', 'fitout', 'rec-acme', ${JSON.stringify({ members: [`person:${mateId}`] })},
           0, 0)`;
+      yield* scopesNamed(orgId);
       const onProject = yield* LeadDocs.create(scopeOf(lead), {
         sourceEventId: "ask-event",
         title: "Invented fit-out checklist",
@@ -3963,8 +4007,10 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${otherMate}, ${orgId}, 'other-mate', 'Other Mate', ${at}, 'member'),
         (${coOwner}, ${orgId}, 'co-owner', 'Co Owner', ${at}, 'co_owner')`;
+    yield* scopesNamed(orgId);
     yield* sql`UPDATE kin_people SET sees_docs = 1, sees_clients = 1, sees_money = 1
       WHERE person_id IN (${mateId}, ${otherMate})`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES ('s-mate', ${orgId}, ${mateId}, 0)`;
     /** A running turn of `agent` in `chat`, woken by `from`'s own message there. */
@@ -4234,6 +4280,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = ${`${mateId}:${lead}`}
       WHERE chat_id = 'mate-chat'`;
     yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id IN (${mateId}, ${otherMate})`;
+    yield* scopesNamed(orgId);
     const listing = yield* wake("list-wake", lead, "mate-chat", mateId, "shared");
     const priced = (title: string, kind: "quote" | "proposal") =>
       LeadDocs.create(scopeOf(lead), {
@@ -4249,6 +4296,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     const privated = yield* priced("Listed then private", "quote");
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.draftFor', ${otherMate})
       WHERE org_id = ${orgId} AND key = ${theirs.key}`;
+    yield* scopesNamed(orgId);
     yield* OwnerDocs.label([owner], { orgId, key: privated.key, sensitive: true });
     const records = yield* KinRecords.KinRecords;
     const home = (list: "clients" | "projects") =>
@@ -4377,6 +4425,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.draftFor', ${zoya.personId}),
         sensitive = 1, marked_by_person_id = ${zoya.personId}
       WHERE org_id = ${orgId} AND key = ${key}`;
+    yield* scopesNamed(orgId);
     assert.isTrue(yield* reads(zoya, key), "Zoya reads the project draft Zoya marked");
     assert.isTrue(yield* reads(rhea, key));
     assert.isTrue(yield* reads(meera, key));
@@ -4438,9 +4487,11 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     assert.strictEqual((yield* LeadDocs.read(scopeOf(lead), { key })).key, key);
     yield* sql`UPDATE kin_records SET sensitive = 1
       WHERE org_id = ${orgId} AND record_id = ${project.row.recordId}`;
+    yield* scopesNamed(orgId);
     assert.isFalse(yield* reads(zoya, key));
     yield* sql`UPDATE kin_records SET sensitive = 0
       WHERE org_id = ${orgId} AND record_id = ${project.row.recordId}`;
+    yield* scopesNamed(orgId);
 
     assert.strictEqual((yield* set(rhea, "team")).readers, "team");
     assert.strictEqual(reasonOf(yield* Effect.flip(set(zoya, "draft", team.rev))), "conflict");
@@ -4474,6 +4525,7 @@ it.effect("a teammate's doc head start files one doc they open, linked to the ta
     const sql = yield* SqlClient.SqlClient;
     yield* TestClock.setTime(Date.parse("2026-11-12T10:00:00.000Z"));
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES ('s-mate', ${orgId}, ${mateId}, 0)`;
     yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
@@ -4484,10 +4536,12 @@ it.effect("a teammate's doc head start files one doc they open, linked to the ta
       VALUES ('mate-chat-lead', ${orgId}, 'mate-chat', 'agent', ${lead}, 'member', ${at})`;
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
         created_at) VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
         owner_kind, owner_id, created_by_kind, origin_key, due_at, created_at, updated_at)
       VALUES (${orgId}, 'rec-w1', 'work', 'W-1', 'Invented onboarding checklist', 'open',
         'person', ${mateId}, 'person', 'w1', ${Date.parse("2026-11-11T12:00:00.000Z")}, 0, 0)`;
+    yield* scopesNamed(orgId);
     const wake = Effect.fn("test.wake")(function* (id: string, dedupeKey: string | null) {
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
@@ -4545,6 +4599,7 @@ it.effect("a teammate's doc head start files one doc they open, linked to the ta
         owner_kind, owner_id, created_by_kind, origin_key, due_at, created_at, updated_at)
       VALUES (${orgId}, 'rec-w2', 'work', 'W-2', 'Invented onboarding quote', 'open',
         'person', ${mateId}, 'person', 'w2', ${Date.parse("2026-11-11T12:00:00.000Z")}, 0, 0)`;
+    yield* scopesNamed(orgId);
     const next = yield* wake("head-priced", "draft:mate:task:rec-w2:2026-11-12");
     const priced = yield* LeadDocs.create(scopeOf(lead), {
       sourceEventId: next,
@@ -4613,6 +4668,7 @@ it.effect("a teammate with Docs reads What we sell, and their turn's agent can't
     yield* seed;
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
     const doc = yield* OwnerDocs.startWhatWeSell([owner], { orgId });
     const mate = { _tag: "person" as const, orgId, personId: mateId };
     assert.deepStrictEqual(
@@ -4645,7 +4701,9 @@ it.effect(
       const mate = { _tag: "person" as const, orgId, personId: mateId };
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
         VALUES (${coOwnerId}, ${orgId}, 'coowner', 'Co-owner', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
       yield* turn();
       const mail = {
         k: "mail" as const,

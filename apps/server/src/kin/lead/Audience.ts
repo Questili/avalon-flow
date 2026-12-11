@@ -2,6 +2,7 @@ import { KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts"
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { liveScopes } from "../access/liveScopes.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
@@ -226,6 +227,7 @@ export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (tur
     readers: new Set([...members.map((row) => KinPersonId.make(row.personId)), ...joiners]),
     askers,
     level: (yield* ownerLevelPeople(turn.orgId)).add(lead.owner),
+    chats: [...chats].toSorted(),
   };
 });
 
@@ -234,14 +236,34 @@ export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (tur
  * and which of them asked. Empty means the owner alone.
  */
 export const turnPeople = Effect.fn("KinAudience.turnPeople")(function* (turn: Turn) {
+  const reach = yield* turnReach(turn);
+  if (reach === undefined) return undefined;
+  return {
+    people: reach.people,
+    askers: reach.people.filter((person) => reach.askers.has(person)),
+    owner: reach.owner,
+  };
+});
+
+/**
+ * A chat is read by everyone in its scope, not only who has opened it: a task's discussion by
+ * whoever reads the task. So the people a turn reads for are the ones behind it and, with them,
+ * everyone below the owner level in the scope of a chat it answers: nothing it says there tells
+ * one of them what they could not read themselves.
+ */
+const turnReach = Effect.fn("KinAudience.turnReach")(function* (turn: Turn) {
   const behind = yield* peopleBehind(turn);
   if (behind === undefined) return undefined;
-  const people = [...new Set([...behind.readers, ...behind.askers])]
-    .filter((person) => !behind.level.has(person))
-    .toSorted();
+  const members = [...new Set([...behind.readers, ...behind.askers])].filter(
+    (person) => !behind.level.has(person),
+  );
+  const reach = yield* liveScopes(yield* SqlClient.SqlClient).turnReach(turn.orgId, {
+    people: members,
+    chatIds: behind.chats,
+  });
   return {
-    people,
-    askers: people.filter((person) => behind.askers.has(person)),
+    people: [...new Set([...members, ...(members.length === 0 ? [] : reach.readers)])].toSorted(),
+    askers: behind.askers,
     owner: behind.owner,
   };
 });

@@ -40,6 +40,8 @@ import {
   type KinPeopleSetGithubLoginInput,
   type KinPeopleSetAccessInput,
   type KinPeopleSetPlacesInput,
+  type KinScopeTransferInput,
+  type KinScopeTransferResult,
   KinPersonPlaceSwitches,
   type KinPersonPlaces,
   type KinAccessMeInput,
@@ -120,6 +122,7 @@ import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { TEAM_ROOM_MUTED } from "../team/teamRoom.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
+import { liveScopes } from "../access/liveScopes.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
@@ -260,6 +263,14 @@ export class KinPeople extends Context.Service<
       session: AuthenticatedSession,
       input: KinPeopleSetPlacesInput,
     ) => Effect.Effect<KinPersonPlaces, Failure>;
+    /**
+     * A person moves a chat to another scope with their own tap (`KinScopes.transferScope`): only
+     * who runs its scope, only to a scope they are in themselves, never to one person alone.
+     */
+    readonly transferScope: (
+      session: AuthenticatedSession,
+      input: KinScopeTransferInput,
+    ) => Effect.Effect<KinScopeTransferResult, Failure>;
     readonly accessMe: (
       session: AuthenticatedSession,
       input: KinAccessMeInput,
@@ -300,6 +311,13 @@ export const make = Effect.gen(function* () {
   const records = yield* Effect.serviceOption(KinRecords);
   const push = yield* Effect.serviceOption(KinPushSender);
   const connections = yield* Effect.serviceOption(KinConnections);
+  const scopes = liveScopes(sql);
+  /**
+   * Who is in which scope follows the people, inside the write that changed them: nothing reads
+   * a level, a place or an access the write has already taken away.
+   */
+  const scopesMoved = (orgId: KinOrgId, operation: string) =>
+    scopes.syncMemberships(orgId).pipe(Effect.mapError(toPersistenceSqlError(operation)));
   /** Work's live streams re-read what this person may see once the change commits. */
   const viewMoved = (orgId: KinOrgId, personId: KinPersonId) =>
     Option.isSome(records) ? records.value.peopleMoved(orgId, [personId]) : Effect.void;
@@ -590,6 +608,7 @@ export const make = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND person_id = ${personId}`.pipe(
       Effect.mapError(toPersistenceSqlError("KinPeople.back")),
     );
+    yield* scopesMoved(orgId, "KinPeople.backScopes");
     const removedAt = gone?.removedAt ?? null;
     if (removedAt === null) return;
     // Removal stamps each with the same instant, so this undoes that removal and nothing older.
@@ -716,6 +735,7 @@ export const make = Effect.gen(function* () {
             ${sees.clients ? 1 : 0}, ${sees.money ? 1 : 0})`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.insertPerson")),
             );
+            yield* scopesMoved(identity.owner.orgId, "KinPeople.insertPersonScopes");
           }
           const member = yield* person(identity.owner.orgId, personId);
           const issued = yield* sessions
@@ -1559,6 +1579,7 @@ export const make = Effect.gen(function* () {
               WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.removeAccessReset")),
             );
+            yield* scopesMoved(input.orgId, "KinPeople.removeAccessScopes");
             if (Option.isSome(chats))
               yield* chats.value
                 .mootAsks({
@@ -1867,6 +1888,7 @@ export const make = Effect.gen(function* () {
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND access IS NOT 'owner'`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.setAccess")),
           );
+          yield* scopesMoved(input.orgId, "KinPeople.setAccessScopes");
           yield* viewMoved(input.orgId, input.personId);
           if (before === "co_owner" && input.access === "member")
             yield* closeStranded(input.orgId, was);
@@ -2107,6 +2129,7 @@ export const make = Effect.gen(function* () {
             Effect.mapError(toPersistenceSqlError("KinPeople.setPlaces")),
           );
           if (changed.length === 0) return yield* missing;
+          yield* scopesMoved(input.orgId, "KinPeople.setPlacesScopes");
           yield* viewMoved(input.orgId, input.personId);
           yield* refresh.touch(input.orgId, "people");
           // Their own screens read places from `kin.access.me`, which follows `leads`.
@@ -2115,6 +2138,28 @@ export const make = Effect.gen(function* () {
         }),
       )
       .pipe(Effect.mapError(sqlError("KinPeople.setPlaces")));
+  });
+  const transferScope = Effect.fn("KinPeople.transferScope")(function* (
+    session: AuthenticatedSession,
+    input: KinScopeTransferInput,
+  ) {
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          // Read here, so a removal or demotion that lands first counts.
+          const caller = yield* callerIn(session, input.orgId);
+          // A signed-in person's own request is their tap; no agent's turn reaches this.
+          const moved = yield* scopes
+            .transferScope(
+              input.orgId,
+              { _tag: "person", personId: caller.personId, ownTap: true },
+              { table: "kin_chats", entityId: input.chatId, nextScopeId: input.scopeId },
+            )
+            .pipe(Effect.mapError(sqlError("KinPeople.transferScope")));
+          return moved;
+        }),
+      )
+      .pipe(Effect.mapError(sqlError("KinPeople.transferScope")));
   });
   const profileRows = Effect.fn("KinPeople.profileRows")(
     function* (orgId: KinOrgId, personId?: KinPersonId) {
@@ -2373,6 +2418,7 @@ export const make = Effect.gen(function* () {
   return KinPeople.of({
     setAccess,
     setPlaces,
+    transferScope,
     accessMe,
     profiles,
     updateProfile,
