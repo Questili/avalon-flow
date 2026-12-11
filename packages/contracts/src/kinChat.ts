@@ -1116,10 +1116,15 @@ export type KinChatSummary = typeof KinChatSummary.Type;
 
 const KinInboxCursor = Schema.String.check(Schema.isMaxLength(64));
 
+/**
+ * Row slot 8, who wrote the last message when it was not the viewer: another person as
+ * `[personId, name]`, an agent by id, or `0` for the group's own `agentId` (saves repeating it).
+ * Absent or `null`: the viewer wrote it.
+ */
 const KinInboxGroupAuthor = Schema.Union([
-  Schema.Tuple([KinPersonId, Schema.NullOr(KinTrimmedText)]), // another person
-  KinAgentId, // explicit agent author
-  Schema.Literal(0), // the group's shared agentId
+  Schema.Tuple([KinPersonId, Schema.NullOr(KinTrimmedText)]),
+  KinAgentId,
+  Schema.Literal(0),
 ]);
 
 // General groups and (with acceptCompact) direct, agent-authored and preview-shortened rows share
@@ -1136,19 +1141,23 @@ export const KinInboxGroup = Schema.Struct({
   /** Shared lead agent for groups with a lead. Absent when null or on legacy groups. */
   leadAgentId: Schema.optional(KinAgentId),
   since: Schema.Int,
+  /**
+   * One chat per row. Trailing slots are left off when empty, so a later slot that is present
+   * writes `null` in the earlier ones (a row with slot 10 always has 8 and 9).
+   */
   rows: Schema.Array(
     Schema.Tuple([
-      KinChatId,
-      KinMemberId,
-      Schema.NullOr(KinTrimmedText),
-      Schema.Int, // creation time, relative to since (also when members joined)
-      Schema.Int, // last message time, relative to since
-      NonNegativeInt, // last seq
-      NonNegativeInt, // unread
-      KinText, // the line shown in the list, or raw lastPreview.gist when slot 10 is present
-      Schema.optionalKey(Schema.NullOr(KinInboxGroupAuthor)), // author when not viewer
-      Schema.optionalKey(Schema.NullOr(KinMemberId)), // counterpart agent memberId for direct chats
-      Schema.optionalKey(Schema.Boolean), // lastPreview.brief when row carries lastPreview
+      KinChatId, // 0 chatId
+      KinMemberId, // 1 the viewer's memberId
+      Schema.NullOr(KinTrimmedText), // 2 title; null only for direct chats
+      Schema.Int, // 3 creation time, relative to since (also when members joined)
+      Schema.Int, // 4 last message time, relative to since
+      NonNegativeInt, // 5 last seq
+      NonNegativeInt, // 6 unread
+      KinText, // 7 the line shown in the list; with slot 10, lastPreview.gist as written
+      Schema.optionalKey(Schema.NullOr(KinInboxGroupAuthor)), // 8 last author, see above
+      Schema.optionalKey(Schema.NullOr(KinMemberId)), // 9 direct chats: the agent's memberId
+      Schema.optionalKey(Schema.Boolean), // 10 lastPreview.brief; present iff the row has lastPreview
     ]),
   ),
   /** The members drawn in these rows' pictures, each once. Absent from older hosts. */

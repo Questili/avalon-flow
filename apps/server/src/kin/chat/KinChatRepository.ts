@@ -519,11 +519,21 @@ export const latestOwnTextAtSql = (
       AND created_at > ${since} AND created_at <= ${through}
     ORDER BY created_at DESC LIMIT 1`;
 
-const messageColumns = `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", body AS "body", attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", embeds_json AS "storedEmbeds", intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", discussion_id AS "storedDiscussionId", (SELECT 1 - final FROM kin_discussions d WHERE d.org_id = kin_messages.org_id AND d.discussion_id = kin_messages.discussion_id) AS "storedDiscussionOpen", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = kin_messages.org_id AND o.event_id = 'message-after-reading:' || kin_messages.message_id) AS "storedAfterReading", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", tool_lapsed_json AS "storedToolLapsed", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
+// A preview reads a prefix of the body and its full length, and no embeds; every other column is
+// the same, so a column added to messages reaches previews too.
+const messageColumnsWith = (
+  body: string,
+  embeds: string,
+) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", discussion_id AS "storedDiscussionId", (SELECT 1 - final FROM kin_discussions d WHERE d.org_id = kin_messages.org_id AND d.discussion_id = kin_messages.discussion_id) AS "storedDiscussionOpen", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = kin_messages.org_id AND o.event_id = 'message-after-reading:' || kin_messages.message_id) AS "storedAfterReading", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", tool_lapsed_json AS "storedToolLapsed", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
  WHEN 'agent' THEN json_object('_tag', 'agent', 'agentId', author_agent_id, 'memberId', author_member_id,
  'ownerPersonId', author_owner_person_id, 'threadId', author_thread_id)
  ELSE json_object('_tag', author_kind) END AS author, source_wakeup_id AS "storedSourceWakeupId",
  CASE WHEN ${ordinaryTurnAskSql} THEN 1 ELSE 0 END AS "storedOrdinaryTurnAsk"`;
+const messageColumns = messageColumnsWith('body AS "body"', 'embeds_json AS "storedEmbeds"');
+const previewMessageColumns = messageColumnsWith(
+  `substr(body, 1, ${PREVIEW_BODY_PREFIX_CHARS}) AS "body", length(body) AS "bodyLength"`,
+  'NULL AS "storedEmbeds"',
+);
 const WidgetRow = Schema.Struct({
   ...KinWidget.fields,
   state: Schema.fromJsonString(KinWidget.fields.state),
@@ -1068,12 +1078,6 @@ const refRefused = (message: string) => new KinChatError({ reason: "not_allowed"
 
 const make = Effect.gen(function* () {
   const columns = messageColumns;
-  const previewColumns = columns
-    .replace('embeds_json AS "storedEmbeds"', 'NULL AS "storedEmbeds"')
-    .replace(
-      'body AS "body"',
-      `substr(body, 1, ${PREVIEW_BODY_PREFIX_CHARS}) AS "body", length(body) AS "bodyLength"`,
-    );
   const sql = yield* SqlClient.SqlClient;
   const scopes = liveScopes(sql);
   const idsIn = (ids: ReadonlyArray<string>) =>
@@ -2165,7 +2169,7 @@ const make = Effect.gen(function* () {
             Request: Schema.Unknown,
             Result: PreviewMessageRow,
             execute: () =>
-              sql`SELECT ${sql.literal(previewColumns)} FROM kin_messages
+              sql`SELECT ${sql.literal(previewMessageColumns)} FROM kin_messages
                 WHERE org_id = ${input.orgId} AND message_id IN ${idsIn(previewIds)}
                 ORDER BY chat_id, seq DESC`,
           })(input).pipe(NodeSqliteClient.readOnly);
