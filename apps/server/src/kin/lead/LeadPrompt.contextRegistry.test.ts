@@ -1,0 +1,220 @@
+import { expect, it } from "@effect/vitest";
+import { KinMessageId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { directKey } from "./LeadAccess.ts";
+import { KinLeadPrompt, KinLeadPromptError, PROMPT_HEADINGS } from "./LeadPrompt.ts";
+import {
+  agentId,
+  chatId,
+  decodeEvent,
+  input,
+  leadWithOwner,
+  makePromptFixture,
+  memberId,
+  orgId,
+  personId,
+  stored,
+  timestamp,
+} from "./LeadPrompt.testkit.ts";
+import {
+  LEAD_CONTEXT_PROVIDERS,
+  makeLeadContextRegistry,
+  scopesForLeadTurn,
+} from "./context/registry.ts";
+import { LEAD_CONTEXT_SCOPES, type LeadContextProvider } from "./context/types.ts";
+
+const { layer } = makePromptFixture();
+
+const ownerTurnEvent = Effect.gen(function* () {
+  const repo = yield* leadWithOwner;
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = ${directKey(personId, agentId)}
+    WHERE chat_id = ${chatId}`;
+  const author = { _tag: "human", personId, memberId } as const;
+  yield* repo.insertMessage({
+    audience: "chat",
+    orgId,
+    chatId,
+    messageId: KinMessageId.make("ctx-reg-msg"),
+    author,
+    kind: "text",
+    body: "Can you check our open tasks?",
+    intent: null,
+    mentions: [],
+    replyTo: null,
+    widgetId: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    createdAt: timestamp,
+    editedAt: null,
+    clientMessageId: null,
+  });
+  const event = decodeEvent({
+    orgId,
+    agentId,
+    receivedAt: timestamp,
+    _tag: "chat.message",
+    chatId,
+    messageId: "ctx-reg-msg",
+    eventId: "event-ctx-reg-msg",
+    dedupeKey: null,
+    provenance: author,
+  });
+  yield* stored(input.wakeupId, [event]);
+  return event;
+});
+
+it.effect(
+  "LeadPrompt registers declarative context providers in deterministic priority order across registration shuffles",
+  () =>
+    Effect.gen(function* () {
+      const regA = yield* makeLeadContextRegistry(LEAD_CONTEXT_PROVIDERS);
+      const regB = yield* makeLeadContextRegistry([...LEAD_CONTEXT_PROVIDERS].toReversed());
+
+      const listA = yield* regA.list();
+      const listB = yield* regB.list();
+      expect(listA).toEqual(listB);
+      expect(listA.length).toBe(LEAD_CONTEXT_PROVIDERS.length);
+      expect(listA.indexOf("seat.character")).toBeLessThan(listA.indexOf("memory.standing-rules"));
+      expect(listA.indexOf("memory.index")).toBeLessThan(listA.indexOf("turn.divider"));
+      expect(listA.indexOf("turn.divider")).toBeLessThan(listA.indexOf("turn.header"));
+      expect(listA.indexOf("turn.header")).toBeLessThan(listA.indexOf("turn.events"));
+      expect(listA.indexOf("turn.events")).toBeLessThan(listA.indexOf("turn.reply-shape"));
+
+      const event = yield* ownerTurnEvent;
+      const given = {
+        ...input,
+        lane: { chatId, mode: "reply" as const, voice: "text" as const },
+        events: [event],
+      };
+
+      const forwardPrompt = yield* KinLeadPrompt.pipe(
+        Effect.flatMap((prompt) => prompt.buildSession(given)),
+        Effect.provide(KinLeadPrompt.layerWithProviders(LEAD_CONTEXT_PROVIDERS)),
+      );
+      const reversedPrompt = yield* KinLeadPrompt.pipe(
+        Effect.flatMap((prompt) => prompt.buildSession(given)),
+        Effect.provide(KinLeadPrompt.layerWithProviders([...LEAD_CONTEXT_PROVIDERS].toReversed())),
+      );
+
+      expect(reversedPrompt.full).toBe(forwardPrompt.full);
+      expect(reversedPrompt.standing).toBe(forwardPrompt.standing);
+      expect(reversedPrompt.delta).toBe(forwardPrompt.delta);
+      expect(reversedPrompt.message).toBe(forwardPrompt.message);
+      expect(reversedPrompt.standingKey).toBe(forwardPrompt.standingKey);
+    }).pipe(Effect.provide(layer)),
+);
+
+it("LeadPrompt scope gating admits only matching providers for owner, shared, confined, and standing-inspection turns", () => {
+  const ownerScopes = new Set(
+    scopesForLeadTurn({ confined: false, ownerOnly: true, inspectingStanding: false }),
+  );
+  const sharedScopes = new Set(
+    scopesForLeadTurn({ confined: false, ownerOnly: false, inspectingStanding: false }),
+  );
+  const confinedScopes = new Set(
+    scopesForLeadTurn({ confined: true, ownerOnly: false, inspectingStanding: false }),
+  );
+  const inspectScopes = new Set(
+    scopesForLeadTurn({ confined: false, ownerOnly: true, inspectingStanding: true }),
+  );
+
+  const admittedFor = (allowed: ReadonlySet<string>) =>
+    LEAD_CONTEXT_PROVIDERS.filter((provider) =>
+      provider.requiredScopes.every((scope) => allowed.has(scope)),
+    ).map((provider) => provider.id);
+
+  const ownerAdmitted = admittedFor(ownerScopes);
+  const sharedAdmitted = admittedFor(sharedScopes);
+  const confinedAdmitted = admittedFor(confinedScopes);
+  const inspectAdmitted = admittedFor(inspectScopes);
+
+  // Owner turns admit owner-only providers and omit shared-only & confined providers.
+  expect(ownerAdmitted).toContain("memory.standing-rules");
+  expect(ownerAdmitted).toContain("memory.index");
+  expect(ownerAdmitted).toContain("work.open");
+  expect(ownerAdmitted).toContain("money.brief");
+  expect(ownerAdmitted).not.toContain("memory.team-can-know");
+  expect(ownerAdmitted).not.toContain("chat.declined");
+  expect(ownerAdmitted).not.toContain("confined.events");
+
+  // Shared turns strictly omit every owner-only provider.
+  expect(sharedAdmitted).toContain("memory.team-can-know");
+  expect(sharedAdmitted).toContain("chat.declined");
+  expect(sharedAdmitted).not.toContain("memory.standing-rules");
+  expect(sharedAdmitted).not.toContain("memory.index");
+  expect(sharedAdmitted).not.toContain("work.open");
+  expect(sharedAdmitted).not.toContain("money.brief");
+  expect(sharedAdmitted).not.toContain("money.set-aside");
+
+  // Confined turns admit ONLY confined providers.
+  expect(confinedAdmitted).toEqual(["confined.agent-name", "confined.events"]);
+
+  // Standing inspection omits live-turn-only providers.
+  expect(inspectAdmitted).not.toContain("work.open");
+  expect(inspectAdmitted).not.toContain("money.set-aside");
+  expect(inspectAdmitted).toContain("memory.index");
+});
+
+it.effect(
+  "ContextRegistry isolates failing optional LeadPrompt providers while propagating required provider failures",
+  () =>
+    Effect.gen(function* () {
+      const event = yield* ownerTurnEvent;
+      const given = {
+        ...input,
+        lane: { chatId, mode: "reply" as const, voice: "text" as const },
+        events: [event],
+      };
+
+      const failingOptional: LeadContextProvider = {
+        id: "test.failing-optional",
+        priority: 255,
+        requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
+        entries: (ctx) =>
+          Effect.fail(
+            new KinLeadPromptError({
+              orgId: ctx.orgId,
+              reason: "Optional provider transient fault",
+            }),
+          ),
+      };
+
+      const builtWithOptionalFault = yield* KinLeadPrompt.pipe(
+        Effect.flatMap((prompt) => prompt.build(given)),
+        Effect.provide(
+          KinLeadPrompt.layerWithProviders([...LEAD_CONTEXT_PROVIDERS, failingOptional]),
+        ),
+      );
+      expect(builtWithOptionalFault).toContain(PROMPT_HEADINGS.memoryIndex);
+      expect(builtWithOptionalFault).toContain(PROMPT_HEADINGS.events);
+
+      const failingRequired: LeadContextProvider = {
+        id: "test.failing-required",
+        priority: 256,
+        requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
+        required: true,
+        entries: (ctx) =>
+          Effect.fail(
+            new KinLeadPromptError({
+              orgId: ctx.orgId,
+              reason: "Required provider fatal fault",
+            }),
+          ),
+      };
+
+      const err = yield* Effect.flip(
+        KinLeadPrompt.pipe(
+          Effect.flatMap((prompt) => prompt.build(given)),
+          Effect.provide(
+            KinLeadPrompt.layerWithProviders([...LEAD_CONTEXT_PROVIDERS, failingRequired]),
+          ),
+        ),
+      );
+      expect(err).toBeInstanceOf(KinLeadPromptError);
+      expect(err.reason).toBe("Required provider fatal fault");
+    }).pipe(Effect.provide(layer)),
+);
