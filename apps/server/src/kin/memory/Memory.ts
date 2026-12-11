@@ -148,7 +148,9 @@ export const shadowBranch = (agentId: string) => `${SHADOW_BRANCH_PREFIX}${agent
 export const scopeForBranch = (branch: string, defaultBranch = "main"): KinScopeId => {
   if (branch === defaultBranch || branch === "main") return KIN_SCOPE_COMPANY;
   if (branch.startsWith(SHADOW_BRANCH_PREFIX)) {
-    return kinProjectScopeId(KinRecordId.make(`shadow:${branch.slice("kin/shadow/".length)}`));
+    return kinProjectScopeId(
+      KinRecordId.make(`shadow:${branch.slice(SHADOW_BRANCH_PREFIX.length)}`),
+    );
   }
   if (branch.startsWith("dream/")) {
     return kinProjectScopeId(KinRecordId.make(`dream:${branch.slice("dream/".length)}`));
@@ -507,6 +509,7 @@ const make = Effect.gen(function* () {
     Map<string, ReadonlyMap<string, ScopedMemoryStore.MemorySlotContent>>
   >();
   const commitLogs = new Map<string, Map<string, CommitRecord>>();
+  const shadowCombinedHeads = new Map<string, string>();
   const importedOrgs = new Set<KinOrgId>();
   const setAside = new Set<string>();
   const snapshotKey = (orgId: KinOrgId, branch: string) => `${orgId}\0${branch}`;
@@ -986,6 +989,11 @@ const make = Effect.gen(function* () {
     }
     const snapshot = yield* buildSnapshotFromSlots(orgId, branch, baseSlots, view);
     rememberHeadSlots(orgId, branch, head, baseSlots);
+    // Anchor in-memory combined-head tracking on first read so prepareWakeup heads chain cleanly
+    // across main and shadow writes without mutating persisted kin_memory_heads (which undo checks).
+    if (branch.startsWith(SHADOW_BRANCH_PREFIX) && !shadowCombinedHeads.has(key)) {
+      shadowCombinedHeads.set(key, head);
+    }
     if (view === undefined) {
       snapshots.set(key, snapshot);
       rememberHeadSnapshot(orgId, branch, snapshot);
@@ -1029,38 +1037,61 @@ const make = Effect.gen(function* () {
 
   /**
    * Every L0 shadow branch's combined head is `main ∪ shadow`. When `main` advances, advance
-   * each tracked shadow branch's stored head and commit log so `prepareWakeup` heads stay valid
-   * for `changedItems` across both `main` and shadow writes.
+   * each in-memory tracked shadow branch's combined head and commit log so `prepareWakeup` heads
+   * stay valid for `changedItems` across both `main` and shadow writes without mutating persisted
+   * `kin_memory_heads` (which owner undo uses to detect subsequent shadow commits after restart).
    */
   const propagateMainAdvance = Effect.fn("Memory.propagateMainAdvance")(function* (
     orgId: KinOrgId,
     entry: CommitRecord,
   ) {
+    const prefix = `${orgId}\0${SHADOW_BRANCH_PREFIX}`;
+    const tracked: Array<{
+      readonly key: string;
+      readonly branch: string;
+      readonly previous: string;
+    }> = [];
+    for (const [key, previous] of shadowCombinedHeads) {
+      if (key.startsWith(prefix)) {
+        tracked.push({ key, branch: key.slice(orgId.length + 1), previous });
+      }
+    }
+    if (tracked.length === 0) return;
     yield* Effect.gen(function* () {
-      const shadowRows = yield* sql<{ branch: string; head: string }>`SELECT branch, head
-        FROM kin_memory_heads
-        WHERE org_id = ${orgId} AND branch LIKE ${`${SHADOW_BRANCH_PREFIX}%`}`;
-      for (const shadowRow of shadowRows) {
-        const shadowScope = scopeForBranch(shadowRow.branch, mainBranch);
-        const overlayRows = yield* sql<{ path: string }>`SELECT path FROM kin_memory_slots
+      const mainRows = yield* sql<{ path: string; sha256: string }>`SELECT path, sha256
+        FROM kin_memory_slots
+        WHERE org_id = ${orgId} AND scope_id = ${KIN_SCOPE_COMPANY}`;
+      const mainSlots = new Map<string, { readonly sha256: string }>();
+      for (const row of mainRows) mainSlots.set(row.path, { sha256: row.sha256 });
+      for (const { key, branch, previous } of tracked) {
+        const shadowScope = scopeForBranch(branch, mainBranch);
+        const overlayRows = yield* sql<{ path: string; sha256: string }>`SELECT path, sha256
+          FROM kin_memory_slots
           WHERE org_id = ${orgId} AND scope_id = ${shadowScope}`;
-        const overlayPaths = new Set(overlayRows.map((row) => row.path));
-        const nextShadowHead = yield* computeBranchHeadInTx(sql, orgId, shadowScope);
-        if (nextShadowHead !== shadowRow.head) {
-          yield* sql`UPDATE kin_memory_heads SET head = ${nextShadowHead}
-            WHERE org_id = ${orgId} AND branch = ${shadowRow.branch} AND head = ${shadowRow.head}`;
-          recordCommitLog(orgId, shadowRow.branch, {
+        const overlayPaths = new Set<string>();
+        const combined = new Map(mainSlots);
+        for (const row of overlayRows) {
+          overlayPaths.add(row.path);
+          combined.set(row.path, { sha256: row.sha256 });
+        }
+        const nextShadowHead = computeScopeHead(combined);
+        if (nextShadowHead !== previous) {
+          shadowCombinedHeads.set(key, nextShadowHead);
+          recordCommitLog(orgId, branch, {
             ...entry,
-            previous: shadowRow.head,
+            previous,
             head: nextShadowHead,
             paths: entry.paths.filter((file) => !overlayPaths.has(file)),
           });
         }
-        snapshots.delete(snapshotKey(orgId, shadowRow.branch));
+        snapshots.delete(key);
       }
     }).pipe(
       Effect.catch((cause) =>
-        Effect.logWarning("Could not advance shadow heads after main commit", { orgId, cause }),
+        Effect.logWarning("Could not advance shadow commit logs after main commit", {
+          orgId,
+          cause,
+        }),
       ),
     );
   });
@@ -1077,10 +1108,13 @@ const make = Effect.gen(function* () {
       readonly paths?: ReadonlyArray<string>;
     },
   ) {
-    if (head !== previous) {
+    const key = snapshotKey(orgId, branch);
+    const isShadow = branch.startsWith(SHADOW_BRANCH_PREFIX);
+    const linkPrevious = isShadow ? (shadowCombinedHeads.get(key) ?? previous) : previous;
+    if (head !== linkPrevious) {
       const at = meta?.at ?? (yield* Clock.currentTimeMillis);
       const entry: CommitRecord = {
-        previous,
+        previous: linkPrevious,
         head,
         at,
         subject: meta?.subject ?? "",
@@ -1092,7 +1126,10 @@ const make = Effect.gen(function* () {
         yield* propagateMainAdvance(orgId, entry);
       }
     }
-    snapshots.delete(snapshotKey(orgId, branch));
+    if (isShadow) {
+      shadowCombinedHeads.set(key, head);
+    }
+    snapshots.delete(key);
     snapshots.delete(snapshotKey(orgId, "triggers"));
     yield* refresh.touch(orgId, "memory");
   });
@@ -1361,6 +1398,7 @@ const make = Effect.gen(function* () {
               snapshotsByHead.delete(key);
               slotsByHead.delete(key);
               commitLogs.delete(key);
+              shadowCombinedHeads.delete(key);
               snapshots.delete(snapshotKey(orgId, "triggers"));
             }),
           ),
