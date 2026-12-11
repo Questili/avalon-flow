@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   pending: [] as Array<{ resolve: () => void; reject: (error: Error) => void }>,
   sent: [] as Array<string>,
   downloads: 0,
+  /** Where the viewer reads the bytes; unreachable unless a test serves them. */
+  link: "https://host.invalid/bytes",
 }));
 
 vi.mock(import("./useKinFiles"), async () => {
@@ -81,7 +83,7 @@ vi.mock(import("./useKinFiles"), async () => {
 vi.mock(import("./kinFileDownload"), () => ({
   kinFileDownloadUrl: async () => {
     state.downloads += 1;
-    return "https://host.invalid/bytes";
+    return state.link;
   },
 }));
 
@@ -254,5 +256,47 @@ describe("a file this page can't show", () => {
       ),
     ).toHaveLength(1);
     expect(state.downloads).toBe(0);
+  });
+
+  it("a page's source shows one Download, saving its own name, and keeps it with Versions open", async () => {
+    state.items = [
+      {
+        id: "F-8",
+        kind: "file",
+        name: "page.html",
+        parentId: "F-1",
+        audience: "team",
+        bytes: 16,
+        mimeType: "text/html",
+        changedAt: "2026-12-05T10:00:00.000Z",
+        changedBy: { _tag: "person", personId: maya },
+      } satisfies KinFileItem,
+    ];
+    state.link = URL.createObjectURL(new Blob(["<p>Hello</p>"], { type: "text/html" }));
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinFileViewer
+          environmentId={environmentId}
+          orgId={orgId}
+          fileId={"F-8" as never}
+          directory={{ names: { people: new Map(), agents: new Map(), me: null } } as never}
+          onBack={null}
+          backLabel="Back to Files"
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const saves = () =>
+      [...screen.container.querySelectorAll("button[aria-label]")].filter(
+        (one) =>
+          ["Download", "Save file"].includes(one.getAttribute("aria-label")!) &&
+          one.checkVisibility(),
+      );
+    // The previewer is up (its Copy is in the header), and only one way to save shows.
+    await expect.element(screen.getByRole("button", { name: "Copy contents" })).toBeVisible();
+    expect(saves().map((one) => one.getAttribute("aria-label"))).toEqual(["Download"]);
+    await userEvent.click(screen.getByRole("button", { name: "Versions" }));
+    await expect.element(screen.getByRole("button", { name: "Download" })).toBeVisible();
+    expect(saves()).toHaveLength(1);
+    state.link = "https://host.invalid/bytes";
   });
 });

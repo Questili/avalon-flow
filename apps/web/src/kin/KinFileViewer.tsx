@@ -216,13 +216,15 @@ export function KinFileViewer(
           <HistoryIcon />
           <span className="hidden sm:inline">{m(KIN_FILES.history)}</span>
         </Button>
-        <div ref={setActions} className="flex items-center gap-1 empty:hidden" />
-        {/* One Download: the middle one for a file this page can't show, the previewer's own
-            Save where it keeps the file's name, else this one. */}
+        {/* The previewer's Save is hidden here: it saves the preview's name (a page's source as
+            .txt) and goes when Versions opens. This header's Download saves the file as it is. */}
+        <div
+          ref={setActions}
+          className="flex items-center gap-1 empty:hidden [&_button:has(>svg.lucide-download)]:hidden"
+        />
+        {/* One Download: the middle one for a file this page can't show, else this one. */}
         {open === null ||
-        bytes._tag === "large" ||
-        bytes._tag === "unshown" ||
-        (bytes._tag === "ready" && kinSafePreview(open).name === open.name) ? null : (
+        (!versions && (bytes._tag === "large" || bytes._tag === "unshown")) ? null : (
           <Button
             size="sm"
             variant="outline"
