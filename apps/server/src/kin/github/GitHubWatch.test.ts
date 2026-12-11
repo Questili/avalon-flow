@@ -56,6 +56,7 @@ import {
   setRepo,
   setTriage,
   triageStates,
+  watchRow,
   watchSummary,
   withGuards,
 } from "./githubWatchStore.ts";
@@ -1693,6 +1694,98 @@ describe("a reviewed PR whose head moves", () => {
           (yield* reReviews).map((trigger) => trigger.key),
           [headKey(REPO, number, next)],
         );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("refreshRepos lists >90 repos whose 100-per-page REST payload exceeds 512 KB", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* seed;
+      // 95 repos × ~6 KB each = ~570 KB, which exceeds KinGitHubLogin's 512 KB output cap at
+      // per_page=100, while per_page=30 stays ~180 KB per page.
+      const realisticRepoPadding = "r".repeat(6 * 1024);
+      for (let index = 0; index < 95; index++) {
+        const name = `invented-co/repo-${String(index).padStart(2, "0")}`;
+        github.addRepo({ full_name: name, private: false });
+        github.world.repos.find((entry) => entry.full_name === name)!.description =
+          realisticRepoPadding;
+      }
+      yield* look(github);
+      const repos = yield* knownRepos(orgId);
+      const names = new Set(repos.map((entry) => entry.repo));
+      assert.isTrue(names.has("invented-co/repo-00"));
+      assert.isTrue(names.has("invented-co/repo-94"));
+      assert.isAtLeast(repos.length, 96);
+      assert.isNull((yield* watchRow(orgId))?.problem);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "user events polling discovers owner trigger when recent events exceed 512 KB at per_page=100",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        const number = github.openItem({
+          repo: REPO,
+          pull: false,
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Fix truncation on events",
+        });
+        yield* start(github, { triage: false });
+        github.tick(MINUTE);
+        // Owner's own comment never notifies them: GitHub puts it in users/<login>/events only.
+        github.comment({
+          repo: REPO,
+          number,
+          author: "invented-owner",
+          association: "OWNER",
+          body: "/kin please handle this",
+        });
+        // Add 25 older events carrying 25 KB each (~625 KB at per_page=30 or 100; ~250 KB at per_page=10)
+        // so both per_page=100 and per_page=30 truncate and the per_page=10 fallback recovers.
+        const hugeEventBody = "e".repeat(25 * 1024);
+        for (let index = 0; index < 25; index++)
+          github.world.events.push({
+            id: `pad-${index}`,
+            type: "IssueCommentEvent",
+            repo: REPO,
+            number: 9000 + index,
+            created_at: T0,
+            body: hugeEventBody,
+          });
+        yield* look(github, 1);
+        const wakes = yield* events;
+        assert.isTrue(
+          wakes.some((wake) => wake.number === number && wake.author === "invented-owner"),
+          "expected owner trigger to wake agent despite huge event payloads",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "user events polling does not advance events_etag when even fallback page is truncated",
+    () => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        yield* start(github);
+        const beforeEtag = (yield* watchRow(orgId))?.eventsEtag;
+        assert.strictEqual(beforeEtag, '"v0"');
+        const giantBody = "g".repeat(60 * 1024);
+        for (let index = 0; index < 10; index++)
+          github.world.events.unshift({
+            id: `giant-${index}`,
+            type: "IssueCommentEvent",
+            repo: REPO,
+            number: 8000 + index,
+            created_at: T0 + MINUTE,
+            body: giantBody,
+          });
+        github.world.eventsVersion += 1;
+        yield* look(github, 1);
+        assert.strictEqual((yield* watchRow(orgId))?.eventsEtag, beforeEtag);
       }).pipe(Effect.provide(layer));
     },
   );

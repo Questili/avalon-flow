@@ -114,6 +114,11 @@ const STILL_MS = 5 * MINUTE_MS;
 /** How long after Kin's last review of a repo's PR the watch still lists that repo's PRs. */
 const REVIEWED_KEPT_MS = 30 * 24 * HOUR_MS;
 const LIST_PAGE = 100;
+const REPOS_MAX = 500;
+const REPOS_PER_PAGE = 30;
+const REPOS_FALLBACK_PER_PAGE = 10;
+const EVENTS_PER_PAGE = 30;
+const EVENTS_FALLBACK_PER_PAGE = 10;
 /** How long a repo whose reviewed PRs were all closed goes unlisted. */
 const IDLE_KEPT_MS = 30 * MINUTE_MS;
 /** How long GitHub's answer on who can write to a repo is used before it is asked again. */
@@ -1244,31 +1249,51 @@ export const make = Effect.gen(function* () {
             entry.organization.login.toLowerCase() === login.toLowerCase(),
         ),
       ).pipe(Option.getOrUndefined);
-    const found: Array<KnownRepo> = [];
-    for (let page = 1; page <= 5; page++) {
-      const answer = yield* get(
-        `user/repos?per_page=100&page=${page}&affiliation=owner,organization_member&sort=pushed`,
+    const readRepos = Effect.fn("KinGitHubWatch.readRepos")(function* (perPage: number) {
+      const found: Array<KnownRepo> = [];
+      const maxPages = Math.ceil(REPOS_MAX / perPage);
+      for (let page = 1; page <= maxPages; page++) {
+        const answer = yield* get(
+          `user/repos?per_page=${perPage}&page=${page}&affiliation=owner,organization_member&sort=pushed`,
+        );
+        if (answer.truncated === true)
+          return { ok: false as const, truncated: true as const, answer };
+        const repos = answer.status === 200 ? decodeRepos(answer.body) : Option.none();
+        if (Option.isNone(repos)) return { ok: false as const, truncated: false as const, answer };
+        for (const repo of repos.value)
+          if (repo.permissions?.push !== false && owners.has(repo.owner.login.toLowerCase()))
+            found.push({
+              repo: repo.full_name,
+              fork: repo.fork,
+              ...(repo.id === undefined ? {} : { id: repo.id }),
+              ...(repo.owner.id === undefined ? {} : { ownerId: repo.owner.id }),
+              ...(repo.default_branch === undefined ? {} : { branch: repo.default_branch }),
+              ...(repo.permissions?.admin === undefined ? {} : { admin: repo.permissions.admin }),
+              ...(repo.owner.type === "Organization"
+                ? { ownerOrg: true, ownerAdmin: ownsOrg(repo.owner.login) }
+                : repo.owner.type === "User"
+                  ? { ownerOrg: false }
+                  : {}),
+            });
+        if (repos.value.length < perPage) break;
+      }
+      return { ok: true as const, found };
+    });
+    let result = yield* readRepos(REPOS_PER_PAGE);
+    if (!result.ok && result.truncated) {
+      yield* Effect.logWarning(
+        "KinGitHubWatch.refreshRepos: user/repos response truncated; retrying with smaller page size",
+        { perPage: REPOS_PER_PAGE, fallbackPerPage: REPOS_FALLBACK_PER_PAGE },
       );
-      const repos = answer.status === 200 ? decodeRepos(answer.body) : Option.none();
-      if (Option.isNone(repos)) return answer;
-      for (const repo of repos.value)
-        if (repo.permissions?.push !== false && owners.has(repo.owner.login.toLowerCase()))
-          found.push({
-            repo: repo.full_name,
-            fork: repo.fork,
-            ...(repo.id === undefined ? {} : { id: repo.id }),
-            ...(repo.owner.id === undefined ? {} : { ownerId: repo.owner.id }),
-            ...(repo.default_branch === undefined ? {} : { branch: repo.default_branch }),
-            ...(repo.permissions?.admin === undefined ? {} : { admin: repo.permissions.admin }),
-            ...(repo.owner.type === "Organization"
-              ? { ownerOrg: true, ownerAdmin: ownsOrg(repo.owner.login) }
-              : repo.owner.type === "User"
-                ? { ownerOrg: false }
-                : {}),
-          });
-      if (repos.value.length < 100) break;
+      result = yield* readRepos(REPOS_FALLBACK_PER_PAGE);
+      if (!result.ok && result.truncated)
+        yield* Effect.logWarning(
+          "KinGitHubWatch.refreshRepos: user/repos response still truncated at fallback page size",
+          { perPage: REPOS_FALLBACK_PER_PAGE },
+        );
     }
-    yield* sql`UPDATE kin_github_watch SET repos_json = ${toJson(found)},
+    if (!result.ok) return result.answer;
+    yield* sql`UPDATE kin_github_watch SET repos_json = ${toJson(result.found)},
       repos_at = ${now} WHERE org_id = ${orgId}`;
     return undefined;
   });
@@ -1941,12 +1966,34 @@ export const make = Effect.gen(function* () {
     }
 
     // His own comments and labels never notify him, so his events carry what he does himself.
-    const events = yield* get(
-      `users/${account.login}/events?per_page=100`,
-      row.eventsEtag === null ? undefined : { "If-None-Match": row.eventsEtag },
+    const eventsHeaders = row.eventsEtag === null ? undefined : { "If-None-Match": row.eventsEtag };
+    let events = yield* get(
+      `users/${account.login}/events?per_page=${EVENTS_PER_PAGE}`,
+      eventsHeaders,
     );
+    if (events.truncated === true) {
+      yield* Effect.logWarning(
+        "KinGitHubWatch.look: user events response truncated; retrying with smaller page size",
+        {
+          login: account.login,
+          perPage: EVENTS_PER_PAGE,
+          fallbackPerPage: EVENTS_FALLBACK_PER_PAGE,
+        },
+      );
+      events = yield* get(
+        `users/${account.login}/events?per_page=${EVENTS_FALLBACK_PER_PAGE}`,
+        eventsHeaders,
+      );
+      if (events.truncated === true)
+        yield* Effect.logWarning(
+          "KinGitHubWatch.look: user events response still truncated at fallback page size; keeping previous etag",
+          { login: account.login, perPage: EVENTS_FALLBACK_PER_PAGE },
+        );
+    }
     for (const event of Option.getOrElse(
-      events.status === 200 ? decodeEvents(events.body) : Option.none(),
+      events.status === 200 && events.truncated !== true
+        ? decodeEvents(events.body)
+        : Option.none(),
       () => [],
     )) {
       if (parsed(event.created_at) < since) continue;
@@ -2001,7 +2048,7 @@ export const make = Effect.gen(function* () {
       : sql`UPDATE kin_github_watch SET problem = NULL, checked_at = ${now}, since_at = ${now},
           next_at = ${now + interval},
           notifications_modified = ${notifications.headers["last-modified"] ?? row.notificationsModified},
-          events_etag = ${events.status === 200 || events.status === 304 ? (events.headers.etag ?? row.eventsEtag) : row.eventsEtag}
+          events_etag = ${(events.status === 200 && events.truncated !== true) || events.status === 304 ? (events.headers.etag ?? row.eventsEtag) : row.eventsEtag}
         WHERE org_id = ${orgId}`;
     if (row.checkedAt === null || row.problem !== null || reposChanged)
       yield* refresh.touch(orgId, "connections");
