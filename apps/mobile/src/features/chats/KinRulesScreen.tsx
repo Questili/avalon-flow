@@ -194,7 +194,7 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
           <KinRulesLoadFailed result={result} onRetry={() => appAtomRegistry.refresh(rulesAtom)} />
         ) : (
           <View
-            className="items-center py-12"
+            className="items-center py-6"
             accessible
             accessibilityRole="progressbar"
             accessibilityLabel={KIN_RULES_COPY.loading}

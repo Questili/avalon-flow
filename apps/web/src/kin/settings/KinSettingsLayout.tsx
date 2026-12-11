@@ -25,7 +25,7 @@ export function KinSettingsPage(props: {
 }) {
   return (
     // Every sentence here is marked text-pretty; capping those at 34em keeps a line near 75 characters.
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 sm:px-6 [&_.text-pretty]:max-w-[34em]">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-4 sm:px-6 [&_.text-pretty]:max-w-[34em]">
       {props.top}
       {props.purpose === undefined && props.action === undefined ? null : (
         // On a narrow screen the action goes under the purpose, so it never squeezes the sentence.
@@ -128,7 +128,7 @@ export function KinSettingsRow(props: {
       onContextMenu={props.onContextMenu}
       tabIndex={props.searchId === undefined ? undefined : -1}
       // A found row rings inside the card, so the ring never covers the rows beside it.
-      className={`relative flex min-h-12 items-center gap-3 px-4 py-2.5 outline-none first:rounded-t-xl last:rounded-b-xl has-[[data-kin-row-open]:hover]:bg-accent/50 data-[kin-setting-found]:ring-inset! data-[kin-setting-found]:ring-offset-0!${stack ? " flex-wrap" : ""}`}
+      className={`relative flex min-h-11 items-center gap-3 px-4 py-2 outline-none first:rounded-t-xl last:rounded-b-xl has-[[data-kin-row-open]:hover]:bg-accent/50 data-[kin-setting-found]:ring-inset! data-[kin-setting-found]:ring-offset-0!${stack ? " flex-wrap" : ""}`}
     >
       {props.leading === undefined ? null : (
         <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
@@ -205,7 +205,7 @@ export function KinSettingsLoading(props: { readonly rows?: number }) {
   return (
     <div aria-busy role="status" aria-label={KIN_SETTINGS_COPY.loading}>
       {Array.from({ length: props.rows ?? 3 }, (_, index) => (
-        <div key={index} className="flex min-h-12 items-center gap-3 px-4 py-2.5">
+        <div key={index} className="flex min-h-11 items-center gap-3 px-4 py-2">
           <div className="flex flex-1 flex-col gap-1.5">
             <Skeleton className="h-3.5 w-40" />
             <Skeleton className="h-3 w-64 max-w-full" />

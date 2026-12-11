@@ -1,4 +1,5 @@
 import { kinEntryFacts } from "@t3tools/client-runtime/kin/kinAttention";
+import { useGT } from "gt-react";
 import { weekStartsOn } from "../timestampFormat";
 import { KinAsideNote } from "./KinAttention";
 import { useKinAttention } from "./useKinAttention";
@@ -576,6 +577,7 @@ export function KinListEntry(
   },
 ) {
   const { item, view, environmentId } = props;
+  const gt = useGT();
   const clientsOn = useKinSectionOn(environmentId, "clients");
   const named = useKinSectionNamed(environmentId);
   const shell = useKinShell(environmentId);
@@ -742,6 +744,83 @@ export function KinListEntry(
         onClose={() => setMaking(null)}
       />
     );
+  const shownFields = entry.fields.filter(
+    (field) => (invoice === null && creditNote === null) || field.key !== KIN_INVOICE_NUMBER_FIELD,
+  );
+  // On an expense, its own details fold away under Details; the vendor and receipt stay in view.
+  const isFoldedField = (field: (typeof shownFields)[number]) =>
+    item.list === "expenses" && field.type !== "file" && field.key !== "vendor";
+  const foldedFields = shownFields.filter(isFoldedField);
+  const fieldRow = (field: (typeof shownFields)[number]) => (
+    <div key={field.key} className="contents">
+      <dt className="flex items-center gap-1.5 self-start pt-0.5 text-muted-foreground">
+        {field.label}
+        {field.private ? <KinWorkPrivateMark /> : null}
+      </dt>
+      <dd className="flex min-w-0 flex-col items-start gap-1.5 text-foreground">
+        <InvoiceFileDoc
+          doc={kinInvoiceFileDoc(field, invoice ?? creditNote, pdf)}
+          onOpenDoc={props.onOpenDoc}
+        />
+        {canDraft &&
+        !field.retired &&
+        (canChange || field.type !== "file") &&
+        !(creditNote !== null && field.key === "invoice") &&
+        !(item.list === "receipts" && field.key === KIN_INVOICE_NUMBER_FIELD) ? (
+          <FieldEdit
+            {...props}
+            field={field}
+            currency={amountEdit?.currency ?? def?.currency ?? KIN_DEFAULT_HOME_CURRENCY}
+            busy={busy}
+            zone={names.zone}
+            previewKey={previewKey}
+            people={people}
+            clients={clients}
+            projects={projects}
+            onSet={(value) => changes.update(item.rev, { fields: { [field.key]: value } })}
+            onEdit={(value) => changes.edit(item.rev, { fields: { [field.key]: value } })}
+          />
+        ) : creditNote !== null && field.key === "invoice" && creditNote.invoiceKey !== null ? (
+          <div>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => props.onOpenKey(creditNote.invoiceKey!)}
+            >
+              {creditNote.invoiceName ?? field.text}
+            </Button>
+          </div>
+        ) : field.files.length > 0 ? (
+          <EntryFiles {...props} files={field.files} previewKey={previewKey} />
+        ) : field.opens !== null && (field.opens.list === "projects" || opensClients) ? (
+          <div>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                field.opens?.list === "projects"
+                  ? props.onOpenProject(field.opens.key)
+                  : field.opens === null
+                    ? undefined
+                    : props.onOpenClient(field.opens.key)
+              }
+            >
+              {field.text}
+            </Button>
+          </div>
+        ) : (
+          <span
+            className={cn("whitespace-pre-wrap", field.text === null && "text-muted-foreground")}
+          >
+            {field.text ?? "–"}
+          </span>
+        )}
+        {field.retired ? (
+          <span className="text-xs text-muted-foreground">{KIN_LISTS.entry.retiredField}</span>
+        ) : null}
+      </dd>
+    </div>
+  );
   const details = (
     <>
       <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
@@ -909,88 +988,7 @@ export function KinListEntry(
             </dd>
           </>
         )}
-        {entry.fields
-          .filter(
-            (field) =>
-              (invoice === null && creditNote === null) || field.key !== KIN_INVOICE_NUMBER_FIELD,
-          )
-          .map((field) => (
-            <div key={field.key} className="contents">
-              <dt className="flex items-center gap-1.5 self-start pt-0.5 text-muted-foreground">
-                {field.label}
-                {field.private ? <KinWorkPrivateMark /> : null}
-              </dt>
-              <dd className="flex min-w-0 flex-col items-start gap-1.5 text-foreground">
-                <InvoiceFileDoc
-                  doc={kinInvoiceFileDoc(field, invoice ?? creditNote, pdf)}
-                  onOpenDoc={props.onOpenDoc}
-                />
-                {canDraft &&
-                !field.retired &&
-                (canChange || field.type !== "file") &&
-                !(creditNote !== null && field.key === "invoice") &&
-                !(item.list === "receipts" && field.key === KIN_INVOICE_NUMBER_FIELD) ? (
-                  <FieldEdit
-                    {...props}
-                    field={field}
-                    currency={amountEdit?.currency ?? def?.currency ?? KIN_DEFAULT_HOME_CURRENCY}
-                    busy={busy}
-                    zone={names.zone}
-                    previewKey={previewKey}
-                    people={people}
-                    clients={clients}
-                    projects={projects}
-                    onSet={(value) => changes.update(item.rev, { fields: { [field.key]: value } })}
-                    onEdit={(value) => changes.edit(item.rev, { fields: { [field.key]: value } })}
-                  />
-                ) : creditNote !== null &&
-                  field.key === "invoice" &&
-                  creditNote.invoiceKey !== null ? (
-                  <div>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => props.onOpenKey(creditNote.invoiceKey!)}
-                    >
-                      {creditNote.invoiceName ?? field.text}
-                    </Button>
-                  </div>
-                ) : field.files.length > 0 ? (
-                  <EntryFiles {...props} files={field.files} previewKey={previewKey} />
-                ) : field.opens !== null && (field.opens.list === "projects" || opensClients) ? (
-                  <div>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() =>
-                        field.opens?.list === "projects"
-                          ? props.onOpenProject(field.opens.key)
-                          : field.opens === null
-                            ? undefined
-                            : props.onOpenClient(field.opens.key)
-                      }
-                    >
-                      {field.text}
-                    </Button>
-                  </div>
-                ) : (
-                  <span
-                    className={cn(
-                      "whitespace-pre-wrap",
-                      field.text === null && "text-muted-foreground",
-                    )}
-                  >
-                    {field.text ?? "–"}
-                  </span>
-                )}
-                {field.retired ? (
-                  <span className="text-xs text-muted-foreground">
-                    {KIN_LISTS.entry.retiredField}
-                  </span>
-                ) : null}
-              </dd>
-            </div>
-          ))}
+        {shownFields.filter((field) => !isFoldedField(field)).map(fieldRow)}
       </dl>
       {view.privacy.private && ownerLevel && !view.shared ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -1031,7 +1029,7 @@ export function KinListEntry(
           )}
         </div>
       </SheetHeader>
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
         <div className="flex flex-col gap-3">
           {due === null ? (
             amountBlock(true)
@@ -1064,8 +1062,30 @@ export function KinListEntry(
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
-            <KinWorkStateIcon state={entry.state} />
-            <span>{quote?.stateLabel ?? creditNote?.stateLabel ?? entry.stateLabel}</span>
+            {moves && quote === null && creditNote === null && stateItems.length > 1 ? (
+              <Menu>
+                <MenuTrigger
+                  disabled={busy}
+                  aria-label={gt`Change status: ${{ state: entry.stateLabel }}`}
+                  render={
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-2 rounded-md outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    />
+                  }
+                >
+                  <KinWorkStateIcon state={entry.state} />
+                  <span>{entry.stateLabel}</span>
+                  <ChevronDownIcon aria-hidden className="size-3.5 text-muted-foreground" />
+                </MenuTrigger>
+                <MenuPopup align="start">{stateItems}</MenuPopup>
+              </Menu>
+            ) : (
+              <>
+                <KinWorkStateIcon state={entry.state} />
+                <span>{quote?.stateLabel ?? creditNote?.stateLabel ?? entry.stateLabel}</span>
+              </>
+            )}
             {invoice?.void === true ? (
               entry.stateLabel === KIN_INVOICES.void ? null : (
                 <Badge size="sm" variant="secondary">
@@ -1130,14 +1150,6 @@ export function KinListEntry(
                 party={item.party ?? null}
                 onMake={() => setMaking("invoice")}
                 onCreditNote={() => setDraftingCreditNote(true)}
-                status={
-                  !moves ? null : (
-                    <MenuSub>
-                      <MenuSubTrigger>{KIN_LISTS.entry.status}</MenuSubTrigger>
-                      <MenuSubPopup>{stateItems}</MenuSubPopup>
-                    </MenuSub>
-                  )
-                }
               />
               {give}
             </div>
@@ -1162,7 +1174,7 @@ export function KinListEntry(
               busy={busy}
               onMakePdf={() => setMaking("pdf")}
             />
-          ) : !moves && give === null ? null : (
+          ) : (finish === null || !canChange) && give === null ? null : (
             <div className="flex flex-wrap items-center gap-2">
               {finish === null || !canChange ? null : (
                 <Button
@@ -1183,18 +1195,9 @@ export function KinListEntry(
                 </Button>
               )}
               {finish?.pays == null || !canPay || paying || !canChange ? null : (
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => setPaying(true)}>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPaying(true)}>
                   {KIN_LISTS.entry.recordPayment}
                 </Button>
-              )}
-              {!moves ? null : (
-                <Menu>
-                  <MenuTrigger render={<Button size="sm" variant="outline" disabled={busy} />}>
-                    {KIN_LISTS.entry.status}
-                    <ChevronDownIcon />
-                  </MenuTrigger>
-                  <MenuPopup align="start">{stateItems}</MenuPopup>
-                </Menu>
               )}
               {give}
             </div>
@@ -1233,6 +1236,16 @@ export function KinListEntry(
           )}
           {invoice === null ? details : null}
         </div>
+        {foldedFields.length === 0 ? null : (
+          <Section
+            title={KIN_INVOICE_PAGE.details}
+            fold={{ summary: foldedFields.map((field) => field.label).join(", ") }}
+          >
+            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 px-2 text-sm">
+              {foldedFields.map(fieldRow)}
+            </dl>
+          </Section>
+        )}
         {invoice === null ? null : (
           <Section
             title={KIN_INVOICE_PAGE.details}

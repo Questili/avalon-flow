@@ -247,6 +247,8 @@ function NamedList(props: {
   readonly add: { readonly label: string; readonly onPress: () => void } | null;
   /** Beside Add: Clients' Import a file, for the owner level. */
   readonly bring?: AppBarAction | null;
+  /** Beside the filter: Clients' Export list. */
+  readonly share?: AppBarAction | null;
   readonly loading: string;
   readonly loadFailed: string;
   readonly extra: unknown;
@@ -271,6 +273,7 @@ function NamedList(props: {
         actions={kinTabActions(tab, [
           ...(props.ask === null ? [] : [props.ask]),
           ...(props.bring === undefined || props.bring === null ? [] : [props.bring]),
+          ...(props.share === undefined || props.share === null ? [] : [props.share]),
           ...(add === null
             ? []
             : [
@@ -443,7 +446,6 @@ function clientsMenu(
   onShow: (showing: Showing) => void,
   seesClients: boolean,
   marketing: KinMarketing,
-  onExport: () => void,
   named: (text: string) => string,
   prospects: boolean,
 ): AppBarMenu["items"] {
@@ -453,16 +455,12 @@ function clientsMenu(
       id: "show",
       title: KIN_CLIENTS_WORDS.show,
       inline: true,
-      items: [
-        ...kinClientsShowChoices(seesClients, prospects).map((one) => ({
-          id: `show:${one.id}`,
-          title: named(one.label),
-          selected: clients.show === one.id,
-          onPress: () => onShow({ ...showing, clients: { ...clients, show: one.id } }),
-        })),
-        // Said once, here: the order never changes.
-        { id: "show:order", title: KIN_CLIENTS_WORDS.order, disabled: true, onPress: () => {} },
-      ],
+      items: kinClientsShowChoices(seesClients, prospects).map((one) => ({
+        id: `show:${one.id}`,
+        title: named(one.label),
+        selected: clients.show === one.id,
+        onPress: () => onShow({ ...showing, clients: { ...clients, show: one.id } }),
+      })),
     },
     ...(!seesClients
       ? []
@@ -505,7 +503,6 @@ function clientsMenu(
             ],
           },
         ]),
-    { id: "export", title: KIN_MARKETING.exportList, onPress: onExport },
   ];
 }
 
@@ -516,7 +513,6 @@ function showMenu(
   onShow: (showing: Showing) => void,
   seesClients: boolean,
   marketing: KinMarketing,
-  onExport: () => void,
   named: (text: string) => string,
   prospects: boolean,
 ): AppBarMenu {
@@ -525,7 +521,7 @@ function showMenu(
     icon: "line.3.horizontal.decrease.circle",
     items:
       tab === "clients"
-        ? clientsMenu(showing, onShow, seesClients, marketing, onExport, named, prospects)
+        ? clientsMenu(showing, onShow, seesClients, marketing, named, prospects)
         : KIN_PROJECT_VIEWS.map((view) => ({
             id: view.id,
             title: view.label,
@@ -583,25 +579,32 @@ export function KinClientsList(
           onPress: () => agent.ask(kinWorkAskDraft("clients")),
         };
   // Whatever changes, the side shown is kept with it.
-  const menuFor = (shown: KinMineSide) => {
-    const clients =
-      tab === "clients"
-        ? { ...showing.clients, lookedAfter: lookedAfterOf(shown) }
-        : showing.clients;
-    return showMenu(
+  const clientsOf = (shown: KinMineSide) =>
+    tab === "clients" ? { ...showing.clients, lookedAfter: lookedAfterOf(shown) } : showing.clients;
+  const menuFor = (shown: KinMineSide) =>
+    showMenu(
       tab,
-      { ...showing, clients },
+      { ...showing, clients: clientsOf(shown) },
       setShowing,
       seesClients,
       marketing,
-      () =>
-        void exporter.run(
-          kinContactListOfClients(kinClientsQuery(props.orgId, { ...clients, text: "" })),
-        ),
       named,
       prospects,
     );
-  };
+  // Export sits beside the filter, not inside it: it acts on the list, it doesn't narrow it.
+  const exportFor = (shown: KinMineSide): AppBarAction | null =>
+    tab === "clients"
+      ? {
+          accessibilityLabel: KIN_MARKETING.exportList,
+          icon: "square.and.arrow.up",
+          onPress: () =>
+            void exporter.run(
+              kinContactListOfClients(
+                kinClientsQuery(props.orgId, { ...clientsOf(shown), text: "" }),
+              ),
+            ),
+        }
+      : null;
   const header = (
     <SegmentedControl
       options={kinClientsTabs(seesDeals).map((one) => ({ value: one.id, label: named(one.label) }))}
@@ -642,6 +645,7 @@ export function KinClientsList(
     ask,
     header,
     menuFor,
+    exportFor,
     showing: {
       show: showing.clients.show,
       lookedAfter: "anyone",
@@ -672,6 +676,7 @@ type ViewProps = ListProps & {
 
 type ClientsProps = Omit<ViewProps, "menu"> & {
   readonly menuFor: (shown: KinMineSide) => AppBarMenu;
+  readonly exportFor: (shown: KinMineSide) => AppBarAction | null;
   /** Which clients, whoever looks after them. */
   readonly showing: KinClientsFilter;
   readonly side: KinMineSide | null;
@@ -823,6 +828,7 @@ function ClientsView(
             }
           : null
       }
+      share={props.exportFor(opens ?? "mine")}
       loading={named("Loading clients")}
       loadFailed={KIN_CLIENTS.loadFailed}
       onOpen={openClient}

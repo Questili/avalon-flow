@@ -194,7 +194,7 @@ export function KinListsPage(
         )}
         style={SPACE_VARS}
       >
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4">{body}</div>
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 p-4">{body}</div>
       </div>
     </>
   );

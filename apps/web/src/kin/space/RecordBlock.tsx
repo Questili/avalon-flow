@@ -6,13 +6,12 @@ import {
   type KinSpaceRecordBlock,
   type KinSpaceRow,
 } from "@t3tools/contracts";
-import { EllipsisIcon, XIcon } from "lucide-react";
+import { Trash2Icon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import {
   Select,
   SelectItem,
@@ -38,6 +37,7 @@ const QUIET_FIELD =
 export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readonly kit: Kit }) {
   const { block, kit } = props;
   const { m, view } = kit;
+  const [removing, setRemoving] = useState(false);
   const { fields, rows } = kinSpaceListView(view, block.list);
   const row =
     view.opened?.find((one) => one.list === block.list && one.row.key === kit.param)?.row ??
@@ -56,12 +56,10 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
   const titleField = fields.find((field) => field.name === first);
   const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
   const remove = async () => {
-    const out = await kit.send.change({
-      _tag: "remove",
-      list: block.list,
-      key: row.key,
-      rev: row.rev,
-    });
+    setRemoving(true);
+    const out = await kit.send
+      .change({ _tag: "remove", list: block.list, key: row.key, rev: row.rev })
+      .finally(() => setRemoving(false));
     if (!out.ok) {
       toastKinDone("", out.problem);
       return;
@@ -112,25 +110,16 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
             )}
           </div>
           {row.can.remove ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost-muted"
-                    className="mt-1.5"
-                    aria-label={`${m(KIN_SPACE_COPY.moreActions)}: ${title}`}
-                  >
-                    <EllipsisIcon />
-                  </Button>
-                }
-              />
-              <MenuPopup align="end">
-                <MenuItem variant="destructive" onClick={() => void remove()}>
-                  {m(KIN_SPACE_COPY.remove)}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              className="mt-2"
+              aria-label={`${m(KIN_SPACE_COPY.remove)}: ${title}`}
+              disabled={removing}
+              onClick={() => void remove()}
+            >
+              <Trash2Icon />
+            </Button>
           ) : null}
           {kit.close === undefined ? null : <CloseRecord kit={kit} />}
         </div>

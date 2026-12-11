@@ -136,7 +136,7 @@ function Frame(props: {
 
 function Missing(props: { readonly loading: boolean; readonly failed: boolean }) {
   return props.loading ? (
-    <View className="items-center py-12">
+    <View className="items-center py-6">
       <AppActivityIndicator />
     </View>
   ) : (

@@ -240,7 +240,7 @@ function KinProfileSheet(props: {
             <KinMessageButton target={props.target} />
           )}
         </Parts.Header>
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
           <KinProfileBody {...props.target} />
           {/* Over Settings, the Team page behind it already lists what they hold. Leaving the
               sheet's address closes it. */}

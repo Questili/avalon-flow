@@ -247,7 +247,7 @@ function KinMemoryBody({
         />
       ) : (
         <View
-          className="items-center py-12"
+          className="items-center py-6"
           accessible
           accessibilityRole="progressbar"
           accessibilityLabel={KIN_MEMORY_COPY.loading}

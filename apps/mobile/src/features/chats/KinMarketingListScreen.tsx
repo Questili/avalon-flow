@@ -148,7 +148,7 @@ function ContactList(props: KinWorkTarget & { readonly input: KinContactListInpu
         detail={kinFailureText(Cause.squash(result.cause), "", undefined, m).trim()}
       />
     ) : (
-      <View className="items-center py-12">
+      <View className="items-center py-6">
         <AppActivityIndicator />
       </View>
     );
@@ -198,7 +198,7 @@ function CampaignDeals(props: KinWorkTarget & { readonly input: KinDealsInput })
   const { state, refresh } = useKinDeals(props, props.input);
   if (state._tag === "loading")
     return (
-      <View className="items-center py-12">
+      <View className="items-center py-6">
         <AppActivityIndicator />
       </View>
     );
@@ -251,7 +251,7 @@ function CameFromList(props: KinWorkTarget & { readonly filter: KinClientsFilter
   );
   if (state.loading)
     return (
-      <View className="items-center py-12">
+      <View className="items-center py-6">
         <AppActivityIndicator />
       </View>
     );

@@ -55,7 +55,7 @@ import {
   StampIcon,
 } from "lucide-react";
 import { useMessages, useGT } from "gt-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinHostConnected } from "./useKinHost";
@@ -140,8 +140,6 @@ export function KinInvoiceActions(
     readonly onMake: () => void;
     /** Opens the small form to draft a credit note on an issued open invoice. */
     readonly onCreditNote?: () => void;
-    /** The entry's status choices, as items of this More menu; null where this reader has none. */
-    readonly status?: ReactNode;
   },
 ) {
   const { environmentId, orgId, invoice, actions } = props;
@@ -169,9 +167,9 @@ export function KinInvoiceActions(
   };
   const busy = props.busy || actions.busy;
   const offersCreditNote = can.creditNote && props.onCreditNote !== undefined;
-  const status = props.status ?? null;
   // Issue is this page's one filled button on a draft; Record payment, beside it, is the entry's.
-  const inMenu = offersMake || offersCreditNote || can.void || status !== null;
+  // Status is changed from the status line itself, so More keeps only these flat items.
+  const inMenu = offersMake || offersCreditNote || can.void;
   if (!can.issue && !can.unvoid && !inMenu && pdf === null) return null;
   return (
     <>
@@ -223,10 +221,9 @@ export function KinInvoiceActions(
                   {KIN_INVOICES.creditNoteButton}
                 </MenuItem>
               ) : null}
-              {status}
               {can.void ? (
                 <>
-                  <MenuSeparator />
+                  {offersMake || offersCreditNote ? <MenuSeparator /> : null}
                   <MenuItem variant="destructive" onClick={() => setAsking("void")}>
                     <BanIcon />
                     {KIN_INVOICES.voidAction}
@@ -1021,7 +1018,7 @@ export function KinInvoiceDocuments(props: {
   );
 }
 
-/** A made file's two ways in: open it over the page, or keep a copy. */
+/** A made file's one way in: it opens over the page, whose viewer also keeps a copy. */
 function KinPdfButtons(props: {
   readonly environmentId: EnvironmentId;
   readonly file: KinDocFile;
@@ -1029,36 +1026,17 @@ function KinPdfButtons(props: {
   const { file } = props;
   const gt = useGT();
   const here = useKinOpenHere();
-  const [url] = useAssetUrls(props.environmentId, [
-    {
-      _tag: "attachment",
-      attachmentId: file.attachmentId,
-      fileName: file.name,
-      mimeType: file.mimeType,
-    },
-  ]);
   return (
-    <>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => here.file(kinDocPreviewFile(props.environmentId, file))}
-      >
-        <EyeIcon />
-        {file.mimeType === "application/pdf"
-          ? gt({ context: "verb, opens an invoice's PDF" })`Open PDF`
-          : gt({ context: "verb, opens a file" })`Open`}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={url == null}
-        render={url == null ? undefined : <a href={url} download={file.name} />}
-      >
-        <DownloadIcon />
-        {gt({ context: "verb, saves a file" })`Download`}
-      </Button>
-    </>
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => here.file(kinDocPreviewFile(props.environmentId, file))}
+    >
+      <EyeIcon />
+      {file.mimeType === "application/pdf"
+        ? gt({ context: "verb, opens an invoice's PDF" })`Open PDF`
+        : gt({ context: "verb, opens a file" })`Open`}
+    </Button>
   );
 }
 
