@@ -17,6 +17,7 @@ import {
   kinListEditInput,
   kinListFooter,
   kinListGroupings,
+  kinListGroupedChip,
   kinListHeader,
   kinListNarrowings,
   kinListNothing,
@@ -207,6 +208,7 @@ function KinListEntries(
   const columns = kinListColumns(def, state.records);
   const narrowings = kinListNarrowings(filter, def);
   const groupings = kinListGroupings(def);
+  const grouped = kinListGroupedChip(filter.groupBy);
   const { clients } = useKinWorkChoices(props, true);
   const clientsOn = useKinSectionOn(props.environmentId, "clients");
   const named = useKinSectionNamed(props.environmentId);
@@ -351,6 +353,14 @@ function KinListEntries(
             ]}
             chip={null}
             onClear={() => {}}
+            grouped={
+              grouped === null
+                ? null
+                : {
+                    label: grouped,
+                    onClear: () => entries.setFilter({ ...filter, groupBy: GROUP_NONE }),
+                  }
+            }
           />
           {!clientsOn || !kinListOffersClients(state.records, filter) ? null : (
             <div className="w-full min-w-0 sm:w-44">

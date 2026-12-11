@@ -194,12 +194,7 @@ export function KinWorkDates(
   if (state._tag === "refused") return <KinWorkNotice {...KIN_MONEY.onlyOwner} />;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6 scrollbar-gutter-both">
-      <div
-        className={cn(
-          "mx-auto flex w-full flex-col gap-4 px-4 pt-3",
-          mode === "month" ? "max-w-5xl" : "max-w-3xl",
-        )}
-      >
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-3">
         <div className="flex flex-wrap items-center gap-3">
           {/* A month grid needs room; a narrow window keeps the agenda. */}
           <div className="hidden md:block">

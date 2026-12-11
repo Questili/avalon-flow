@@ -62,7 +62,7 @@ export function KinTypingLine(props: {
     <p
       role="status"
       aria-live="polite"
-      className="mx-auto flex h-7 w-full max-w-3xl items-center truncate px-5 text-muted-foreground text-xs"
+      className="mx-auto flex h-7 w-full max-w-4xl items-center truncate px-5 text-muted-foreground text-xs"
     >
       {text}
     </p>

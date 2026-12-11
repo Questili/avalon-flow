@@ -1057,21 +1057,21 @@ function KinMoneyListLine(props: {
           accessibilityRole="button"
           accessibilityLabel={row.accessibilityLabel}
           onPress={props.onPress}
-          className="min-h-13 flex-row items-start pr-5 active:opacity-60"
+          className="min-h-13 flex-row items-center pr-5 active:opacity-60"
         >
-          <View className="h-12 w-12 items-center justify-center pl-2">
+          <View className="h-11 w-12 items-center justify-center pl-2">
             <KinWorkStateSymbol state={row.state} />
           </View>
           {body}
         </Pressable>
       ) : (
-        <View className="min-h-13 flex-row items-start pr-5">
+        <View className="min-h-13 flex-row items-center pr-5">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${KIN_LISTS.entry.markPaid}: ${row.title}`}
             disabled={props.saving}
             onPress={onMarkPaid}
-            className="h-12 w-12 items-center justify-center pl-2 active:opacity-60"
+            className="h-11 w-12 items-center justify-center pl-2 active:opacity-60"
           >
             <KinWorkStateSymbol state={row.state} />
           </Pressable>
@@ -1079,7 +1079,7 @@ function KinMoneyListLine(props: {
             accessibilityRole="button"
             accessibilityLabel={row.accessibilityLabel}
             onPress={props.onPress}
-            className="min-w-0 flex-1 flex-row items-start active:opacity-60"
+            className="min-w-0 flex-1 flex-row items-center active:opacity-60"
           >
             {body}
           </Pressable>
@@ -1154,7 +1154,7 @@ export function KinListRowLine(props: {
     : "min-h-16 flex-row items-start pr-5";
   const body = (
     <>
-      <View className="min-w-0 flex-1 gap-0.5 py-2">
+      <View className="min-w-0 flex-1 gap-0.5 py-3">
         <Text
           textRole="body"
           numberOfLines={2}
@@ -1171,7 +1171,7 @@ export function KinListRowLine(props: {
           </Text>
         )}
       </View>
-      <View className="items-end gap-0.5 py-2 pl-3">
+      <View className="items-end gap-0.5 py-3 pl-3">
         {row.amount === null ? null : (
           <Text textRole="body" className="tabular-nums text-foreground">
             {row.amount}

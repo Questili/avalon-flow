@@ -1038,50 +1038,68 @@ function KinWorkItemBody(props: ItemTarget) {
           )}
           {view.repeat === null && !(repeats && dated) ? null : repeats &&
             (dated || view.repeat !== null) ? (
-            <Menu
-              title={KIN_WORK_REPEAT.label}
-              accessibilityRole="button"
-              accessibilityLabel={KIN_WORK_REPEAT.menu(view.repeat?.text ?? null)}
-              actions={[
-                ...(dated
-                  ? KIN_WORK_REPEAT.choices.map((choice, index) => ({
-                      id: `repeat:${index}`,
-                      title: choice.label,
-                      state: kinSameRepeat(choice.rule, view.repeat?.rule ?? null)
-                        ? ("on" as const)
-                        : ("off" as const),
-                    }))
-                  : []),
-                ...(view.repeat === null
-                  ? []
-                  : [{ id: "repeat:stop", title: KIN_WORK_REPEAT.stop }]),
-              ]}
-              onPressAction={({ nativeEvent: { event } }) => {
-                if (saving) return;
-                if (event === "repeat:stop") return act({ type: "repeat", rule: null });
-                const index = Number(event.replace("repeat:", ""));
-                const choice = KIN_WORK_REPEAT.choices[index];
-                if (choice !== undefined) act({ type: "repeat", rule: choice.rule });
-              }}
-            >
-              <View pointerEvents="none">
-                <ListRowLayout
-                  icon="arrow.clockwise"
-                  label={KIN_WORK_REPEAT.label}
-                  detail={view.repeat?.text ?? KIN_WORK_REPEAT.never}
-                  disabled={saving}
-                  accessory={
-                    <SymbolView
-                      name="chevron.right"
-                      size={16}
-                      tintColorClassName="accent-chevron"
-                      type="monochrome"
-                      weight="semibold"
-                    />
-                  }
-                />
-              </View>
-            </Menu>
+            saving ? (
+              <ListRowLayout
+                icon="arrow.clockwise"
+                label={KIN_WORK_REPEAT.label}
+                detail={view.repeat?.text ?? KIN_WORK_REPEAT.never}
+                disabled
+                accessory={
+                  <SymbolView
+                    name="chevron.right"
+                    size={16}
+                    tintColorClassName="accent-chevron"
+                    type="monochrome"
+                    weight="semibold"
+                  />
+                }
+              />
+            ) : (
+              <Menu
+                title={KIN_WORK_REPEAT.label}
+                accessibilityRole="button"
+                accessibilityLabel={KIN_WORK_REPEAT.menu(view.repeat?.text ?? null)}
+                actions={[
+                  ...(dated
+                    ? KIN_WORK_REPEAT.choices.map((choice, index) => ({
+                        id: `repeat:${index}`,
+                        title: choice.label,
+                        state: kinSameRepeat(choice.rule, view.repeat?.rule ?? null)
+                          ? ("on" as const)
+                          : ("off" as const),
+                      }))
+                    : []),
+                  ...(view.repeat === null
+                    ? []
+                    : [{ id: "repeat:stop", title: KIN_WORK_REPEAT.stop }]),
+                ]}
+                onPressAction={({ nativeEvent: { event } }) => {
+                  if (saving) return;
+                  if (event === "repeat:stop") return act({ type: "repeat", rule: null });
+                  const index = Number(event.replace("repeat:", ""));
+                  const choice = KIN_WORK_REPEAT.choices[index];
+                  if (choice !== undefined) act({ type: "repeat", rule: choice.rule });
+                }}
+              >
+                <View pointerEvents="none">
+                  <ListRowLayout
+                    icon="arrow.clockwise"
+                    label={KIN_WORK_REPEAT.label}
+                    detail={view.repeat?.text ?? KIN_WORK_REPEAT.never}
+                    disabled={saving}
+                    accessory={
+                      <SymbolView
+                        name="chevron.right"
+                        size={16}
+                        tintColorClassName="accent-chevron"
+                        type="monochrome"
+                        weight="semibold"
+                      />
+                    }
+                  />
+                </View>
+              </Menu>
+            )
           ) : (
             <ListRowLayout
               icon="arrow.clockwise"

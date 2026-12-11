@@ -239,7 +239,7 @@ export function KinGateView(props: {
   if (props.gate === "failed") return <KinGateFailed />;
   return (
     <div
-      className="mx-auto w-full max-w-3xl p-4"
+      className="mx-auto w-full max-w-5xl p-4"
       role="status"
       aria-label={`Loading ${props.label}`}
     >
@@ -258,7 +258,7 @@ export function KinGateFailed(props: { readonly className?: string }) {
       onRetry={() => {
         if (host._tag === "host") retryKinAccess(host.environmentId);
       }}
-      className={cn("mx-auto w-full max-w-3xl p-4", props.className)}
+      className={cn("mx-auto w-full max-w-5xl p-4", props.className)}
     />
   );
 }

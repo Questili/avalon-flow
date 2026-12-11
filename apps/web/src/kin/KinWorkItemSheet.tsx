@@ -1001,7 +1001,7 @@ function KinWorkItem(
               {remark}
             </p>
           ))}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
             <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
             <KinSinceLookedLine
               view={props.sinceLooked}

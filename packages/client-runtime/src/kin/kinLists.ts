@@ -952,6 +952,10 @@ export const kinListGroupings = (def: KinListDefinition): ReadonlyArray<KinListG
     : []),
 ];
 
+/** Active grouping chip label, or null when ungrouped. */
+export const kinListGroupedChip = (groupBy: KinListGroupBy): string | null =>
+  groupBy === "none" ? null : `Grouped by ${KIN_LISTS.group[groupBy].toLowerCase()}`;
+
 /** One figure over a list: "Still owed" with a line per currency. */
 export interface KinListFigure {
   readonly id: "total" | "owed" | "received" | "sent" | "accepted" | "moneyIn" | "moneyOut" | "net";

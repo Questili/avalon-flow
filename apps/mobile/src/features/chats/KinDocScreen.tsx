@@ -29,6 +29,7 @@ import {
   kinDocEditInput,
   kinDocEditOpen,
   kinDocEditOutcome,
+  kinDocExport,
   kinDocSuggestStarter,
   kinDocHasContents,
   kinDocOutline,
@@ -61,6 +62,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { Fragment, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { File, Paths } from "expo-file-system";
 import { Pressable, TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -81,6 +83,7 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { shareFileFromSource } from "../../lib/shareFileFromSource";
 import {
   SelectableMarkdownText,
   type MarkdownImageRenderer,
@@ -485,6 +488,18 @@ function KinDocBody(
     if (await tryCopyTextWithHaptic(kinDocCopyText(markdown), { target: "text" }))
       setCopied(KIN_DOCS.textCopied);
   };
+  const share = async () => {
+    const exported = kinDocExport(doc);
+    const file = new File(Paths.cache, exported.filename);
+    if (file.exists) file.delete();
+    file.create();
+    file.write(exported.text);
+    await shareFileFromSource(
+      file.uri,
+      { mimeType: "text/markdown", UTI: "net.daringfireball.markdown", dialogTitle: doc.title },
+      "kin-doc",
+    );
+  };
   const exportPdf = async () => {
     const input = kinDocPdfInput(orgId, doc, uuidv4());
     if (input === null || making) return;
@@ -518,24 +533,18 @@ function KinDocBody(
     if (url !== null) void openLink(url);
   };
 
+  const canExportPdf = canRender && kinDocPdfInput(orgId, doc, "pdf") !== null;
   const actions: ReadonlyArray<AppBarAction> =
-    byHand && sections.length === 1 && sections[0] !== undefined
+    byHand && sections.length <= 1
       ? [
           {
             icon: "pencil",
             accessibilityLabel: KIN_DOCS.change,
-            onPress: () => edit.start(doc, sections[0]!.id),
+            onPress: () =>
+              sections[0] !== undefined ? edit.start(doc, sections[0].id) : point(null, "change"),
           },
         ]
-      : !byHand && chatId !== null
-        ? [
-            {
-              icon: "pencil",
-              accessibilityLabel: kinDocChangeItem({ byHand, ownerLevel }).label,
-              onPress: () => point(null, "change"),
-            },
-          ]
-        : [];
+      : [];
   const menus: ReadonlyArray<AppBarMenu> = [
     ...(kinDocHasContents(doc.outline) && sections !== null
       ? [
@@ -571,15 +580,32 @@ function KinDocBody(
       icon: "ellipsis" as const,
       items: [
         { id: "ask", title: KIN_DOCS.ask, onPress: () => point(null, "ask") },
-        ...(canRender && kinDocPdfInput(orgId, doc, "pdf") !== null
+        ...(!byHand && chatId !== null
           ? [
               {
-                id: "pdf",
-                title: making ? KIN_DOCS.exportingPdf : KIN_DOCS.sharePdf,
-                onPress: () => void exportPdf(),
+                id: "change",
+                title: kinDocChangeItem({ byHand, ownerLevel }).label,
+                onPress: () => point(null, "change"),
               },
             ]
           : []),
+        ...(doc.body.trim() === ""
+          ? []
+          : [{ id: "copy", title: KIN_DOCS.copyText, onPress: () => void copyText(doc.body) }]),
+        canExportPdf
+          ? {
+              id: "export",
+              title: making ? KIN_DOCS.exportingPdf : KIN_DOCS.exportMenu,
+              items: [
+                {
+                  id: "pdf",
+                  title: making ? KIN_DOCS.exportingPdf : KIN_DOCS.sharePdf,
+                  onPress: () => void exportPdf(),
+                },
+                { id: "export-md", title: KIN_DOCS.export, onPress: () => void share() },
+              ],
+            }
+          : { id: "export", title: KIN_DOCS.export, onPress: () => void share() },
         { id: "link", title: KIN_DOCS.copyLink, onPress: () => void copyLink(null) },
         {
           id: "history",
