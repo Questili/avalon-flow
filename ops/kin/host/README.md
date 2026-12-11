@@ -167,17 +167,17 @@ iPhones are notified through Apple (the `KIN_APNS_*` lines in `~/.t3/service.env
 A host can turn away phone apps older than the Avalon Flow it runs. Each phone app carries an Avalon Flow app level, a whole number raised when the host needs newer phone code. Set these in `~/.t3/service.env`, then `systemctl --user restart kin-server`; the restart reconnects every phone, and nothing else changes them:
 
 ```sh
-KIN_MIN_PHONE_LEVEL=2
+KIN_MIN_PHONE_LEVEL=3
 KIN_PHONE_UPDATE_LINK_IOS=<TestFlight link>
 KIN_PHONE_UPDATE_LINK_ANDROID=<Android download link>
 ```
 
-Unset, there is no minimum and no link. A phone below the minimum, or from before levels, is refused every Avalon Flow request and every new Avalon Flow file link, except finding its host and reading the minimum, and offers its own OS's link. Three things still reach it: accepting an invite, a file or export link handed out before the restart (until it expires, within an hour), and notifications. Web and the desktop app always match the host and are never turned away. A value that isn't a whole number from 1 to 1,000,000, or a link that isn't `https`, logs one warning at start and counts as unset, so a typo can't lock every phone out.
+Even when `KIN_MIN_PHONE_LEVEL` is unset, invalid, or lower, the host always enforces its built-in floor `KIN_REQUIRED_PHONE_LEVEL` (currently `3`, in `apps/server/src/kin/appRequirement.ts`). Setting `KIN_MIN_PHONE_LEVEL` higher raises the effective minimum (`Math.max(KIN_REQUIRED_PHONE_LEVEL, setting)`); unset links mean no link is offered. A phone below the effective minimum, or from before levels, is refused every Avalon Flow request and every new Avalon Flow file link, except finding its host and reading the minimum, and offers its own OS's link. Three things still reach it: accepting an invite, a file or export link handed out before the restart (until it expires, within an hour), and notifications. Web and the desktop app always match the host and are never turned away. A value that isn't a whole number from 1 to 1,000,000, or a link that isn't `https`, logs one warning at start and counts as unset (leaving the built-in `KIN_REQUIRED_PHONE_LEVEL` floor in place), so a typo can't lock every phone out.
 
 To raise it:
 
 1. Make a build carrying the new level installable from both links.
-2. Read `kin.app.builds` fresh (owner and co-owners); it lists the phones seen in the last 30 days. Compare each phone's level with the level you are about to set; a phone with no level counts as below. Its `below` flag compares only with the current minimum, so with none set it is false for every phone.
+2. Read `kin.app.builds` fresh (owner and co-owners); it lists the phones seen in the last 30 days. Compare each phone's level with the level you are about to set; a phone with no level counts as below. Its `below` flag compares each phone against the host's current effective minimum (`Math.max(KIN_REQUIRED_PHONE_LEVEL, setting)`), so any phone below `KIN_REQUIRED_PHONE_LEVEL` is already marked `below` even when `KIN_MIN_PHONE_LEVEL` is unset.
 3. Raise `KIN_MIN_PHONE_LEVEL` and restart.
 4. Only then delete the host code that older phones needed.
 
