@@ -327,7 +327,11 @@ const make = Effect.gen(function* () {
             earlier.counterpartyId === (input.counterpartyId ?? null) &&
             earlier.issuedDate === (input.issuedDate ?? null) &&
             earlier.dueDate === (input.dueDate ?? null) &&
-            (typeof input.number !== "string" || earlier.number === (input.number.trim() || null));
+            (input.number === undefined
+              ? earlier.number === null
+              : typeof input.number === "string"
+                ? earlier.number === (input.number.trim() || null)
+                : earlier.number !== null && earlier.number.startsWith(input.number.prefix));
           if (!same) return yield* conflict("That entry id already holds a different entry.");
           return earlier;
         }
