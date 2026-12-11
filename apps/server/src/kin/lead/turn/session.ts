@@ -628,7 +628,12 @@ export class KinSessions extends Context.Service<
                 }),
             shell: yield* shellOf(policy.value, thread, input.path),
             fence: agentFenceSwitchedOn(yield* HostProcess.Environment)
-              ? { thread, run: thread, provider: agentFenceProvider(input.driver) }
+              ? {
+                  thread,
+                  run: thread,
+                  provider: agentFenceProvider(input.driver),
+                  internet: { mode: "full", trusted: [] },
+                }
               : undefined,
             refusal: policy.value.refusal(thread),
             webSearch: policy.value.refusal(thread),

@@ -435,13 +435,30 @@ check_opt_runner_drift() {
   done
 }
 
-# Stops kin-litestream if active so it never races a database swap/rollback.
+# Stops kin-litestream before a database swap/rollback and verifies it is no longer running or activating.
 LITESTREAM_WAS_ACTIVE=""
 stop_litestream_if_active() {
   LITESTREAM_WAS_ACTIVE=""
-  if systemctl --user is-active --quiet kin-litestream 2>/dev/null; then
+  local state=""
+  state="$(systemctl --user show -P ActiveState kin-litestream 2>/dev/null || true)"
+  if [ "$state" = "active" ] || [ "$state" = "activating" ] || [ "$state" = "reloading" ] ||
+    systemctl --user is-active --quiet kin-litestream 2>/dev/null ||
+    systemctl --user is-enabled --quiet kin-litestream 2>/dev/null; then
     LITESTREAM_WAS_ACTIVE=1
-    systemctl --user stop kin-litestream 2>/dev/null || true
+  fi
+  # Always stop if active, activating (crash-looping), enabled, or installed; never swallow stop failures.
+  if [ -n "$LITESTREAM_WAS_ACTIVE" ] || [ "$state" = "deactivating" ] ||
+    systemctl --user cat kin-litestream >/dev/null 2>&1; then
+    if ! systemctl --user stop kin-litestream; then
+      say "couldn't stop kin-litestream before restoring the database."
+      return 1
+    fi
+    state="$(systemctl --user show -P ActiveState kin-litestream 2>/dev/null || true)"
+    if systemctl --user is-active --quiet kin-litestream 2>/dev/null ||
+      [ "$state" = "active" ] || [ "$state" = "activating" ] || [ "$state" = "reloading" ] || [ "$state" = "deactivating" ]; then
+      say "kin-litestream is still ${state:-active} after stop; refusing to restore the database."
+      return 1
+    fi
   fi
 }
 restart_litestream_if_needed() {
@@ -520,13 +537,13 @@ deploy() {
   fi
   # The previous build goes back with its own Node version, and its own schema when this one migrated.
   if [ "$(db_heads)" != "$before" ] && [ -n "$BACKUP" ]; then
-    stop_litestream_if_active
-    if ! restore_db "$sha"; then
+    MIGRATED="$DB"
+    if ! stop_litestream_if_active || ! restore_db "$sha"; then
       # Down with its data intact beats up and empty: never start on a database we couldn't restore.
       # No link either, so a reboot can't start the previous build on the migrated database.
       restore_previous "$previous" || true
       rm -f "$CURRENT"
-      say "ROLLBACK STOPPED: kin-server is NOT running and its data is intact. Good copy from before the update: $BACKUP. Database $sha migrated: $MIGRATED. Free disk space, then run: bash -c 'source \"\$1\" && user_bus && BACKUP=\"\$2\" && restore_db \"\$3\" && switch_to \"\$4\" && systemctl --user start kin-server' _ '$SELF' '$BACKUP' '$sha' '$previous'"
+      say "ROLLBACK STOPPED: kin-server is NOT running and its data is intact. Good copy from before the update: $BACKUP. Database $sha migrated: $MIGRATED. Free disk space, then run: bash -c 'source \"\$1\" && user_bus && { systemctl --user stop kin-litestream 2>/dev/null || true; } && BACKUP=\"\$2\" && restore_db \"\$3\" && switch_to \"\$4\" && systemctl --user start kin-server && { ! systemctl --user is-enabled --quiet kin-litestream 2>/dev/null || systemctl --user start kin-litestream; }' _ '$SELF' '$BACKUP' '$sha' '$previous'"
       return 1
     fi
   fi

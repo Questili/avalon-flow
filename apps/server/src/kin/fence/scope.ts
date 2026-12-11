@@ -21,18 +21,6 @@ export const agentFenceProvider = (driver: string): AgentFenceProviderId =>
   driver === "claudeAgent" ? "claude" : driver === "codex" ? "codex" : "none";
 
 /**
- * Drivers whose Kin provider hook wraps their launch in `launchInFence` (`claude.ts`, `acp.ts`).
- * Any other driver has no fence hook and is refused at `openSession` when `KIN_AGENT_FENCE=on`.
- */
-export const FENCE_HOOKED_DRIVERS: ReadonlySet<string> = new Set([
-  "claudeAgent",
-  "acpRegistry",
-  "antigravity",
-  "kiro",
-  "fx",
-]);
-
-/**
  * The fence a Kin session's provider process starts in (`KinSessionPlan.fence`), set by the
  * provider's Kin hook around its launch (`launchInFence`): T3's adapters call `AgentScope.wrap`
  * without one. `claimed` records that a launch actually went through the fence.

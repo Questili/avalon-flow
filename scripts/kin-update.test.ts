@@ -36,14 +36,27 @@ REPO="$HOME/t3code"
 SERVER_STATE=active
 SERVER_MIGRATES=1
 SERVER_ANSWERS=1
-LITESTREAM_ACTIVE=0
+LITESTREAM_STATE=inactive
+LITESTREAM_ENABLED=0
+LITESTREAM_STOP_FAIL=0
+LITESTREAM_STAYS_STATE=""
 systemctl() {
   echo "systemctl $*" >>"$HOME/calls"
   case "$*" in
+    *"-P ActiveState kin-litestream"*) echo "$LITESTREAM_STATE" ;;
     *"-P ActiveState"*) echo "$SERVER_STATE" ;;
     *"-P NRestarts"*) echo 0 ;;
     "--system cat"*) return 1 ;;
-    *"is-active --quiet kin-litestream"*) [ "$LITESTREAM_ACTIVE" = 1 ] ;;
+    *"--user cat kin-litestream"*) [ "$LITESTREAM_STATE" != "inactive" ] || [ "$LITESTREAM_ENABLED" = 1 ] ;;
+    *"is-active --quiet kin-litestream"*) [ "$LITESTREAM_STATE" = "active" ] ;;
+    *"is-enabled --quiet kin-litestream"*) [ "$LITESTREAM_ENABLED" = 1 ] ;;
+    *"stop kin-litestream"*)
+      if [ "$LITESTREAM_STOP_FAIL" = 1 ]; then return 1; fi
+      if [ -n "$LITESTREAM_STAYS_STATE" ]; then
+        LITESTREAM_STATE="$LITESTREAM_STAYS_STATE"
+      else
+        LITESTREAM_STATE="inactive"
+      fi ;;
     *"restart kin-server"* | *"start kin-server"*)
       if [ "$(readlink "$CURRENT")" = "$NEW" ] && [ "$SERVER_MIGRATES" = 1 ]; then
         sqlite3 "$DB" "INSERT INTO kin_sql_migrations VALUES (149, 'New'); INSERT INTO notes VALUES ('by the new build');"
@@ -198,7 +211,9 @@ chmod +x "$HOME/stubs/systemctl" "$HOME/stubs/mv"
 recover="$(tail -n1 "$HOME/said")"
 env -i HOME="$HOME" PATH="$HOME/stubs:$PATH" LC_ALL=C bash --noprofile --norc -l -c "\${recover#*then run: }" &&
   echo "recovered: current $(basename "$(readlink "$CURRENT")"), database at $(heads), kept $(sqlite3 "$DB.failed-bbbbbbbbbbbb" "SELECT max(migration_id) FROM kin_sql_migrations;")"
-echo "last call $(tail -n1 "$HOME/calls")"`);
+echo "last calls $(tail -n3 "$HOME/calls" | tr '\\n' '|')"`);
+    const uid = process.getuid?.();
+    const bus = `XDG_RUNTIME_DIR=/run/user/${uid} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus`;
     expect(out, said).toEqual([
       "status 1",
       "ends with the rollback line",
@@ -206,7 +221,7 @@ echo "last call $(tail -n1 "$HOME/calls")"`);
       "database at 149: before the update,by the new build",
       "starts after rollback stop 0",
       "recovered: current old, database at 148, kept 149",
-      `last call systemctl --user start kin-server XDG_RUNTIME_DIR=/run/user/${process.getuid?.()} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${process.getuid?.()}/bus`,
+      `last calls systemctl --user start kin-server ${bus}|systemctl --user is-enabled --quiet kin-litestream ${bus}|systemctl --user start kin-litestream ${bus}|`,
     ]);
     const last = said.split("\n").find((line) => line.includes("ROLLBACK STOPPED")) ?? "";
     expect(last).toContain("kin-server is NOT running and its data is intact");
@@ -567,7 +582,8 @@ echo "current $(basename "$(readlink "$CURRENT")")"`);
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"
 SERVER_STATE=failed
-LITESTREAM_ACTIVE=1
+LITESTREAM_STATE=active
+LITESTREAM_ENABLED=1
 orig_restore_db="$(declare -f restore_db)"
 eval "\${orig_restore_db/restore_db ()/restore_db_real ()}"
 restore_db() { echo "restore_db" >>"$HOME/calls"; restore_db_real "$@"; }
@@ -583,15 +599,71 @@ grep -E '^(systemctl --user (stop|start) kin-litestream|restore_db|systemctl --u
     ]);
   });
 
-  it("leaves kin-litestream stopped when database restore fails during rollback", () => {
+  it("stops a crash-looping (activating) kin-litestream before restoring statev2.sqlite on rollback", () => {
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"
 SERVER_STATE=failed
-LITESTREAM_ACTIVE=1
+LITESTREAM_STATE=activating
+LITESTREAM_ENABLED=1
+orig_restore_db="$(declare -f restore_db)"
+eval "\${orig_restore_db/restore_db ()/restore_db_real ()}"
+restore_db() { echo "restore_db" >>"$HOME/calls"; restore_db_real "$@"; }
+${deploy}
+grep -E '^(systemctl --user (stop|start) kin-litestream|restore_db|systemctl --user restart kin-server)$' "$HOME/calls"`);
+    expect(out, said).toEqual([
+      "status 1",
+      "systemctl --user restart kin-server",
+      "systemctl --user stop kin-litestream",
+      "restore_db",
+      "systemctl --user restart kin-server",
+      "systemctl --user start kin-litestream",
+    ]);
+  });
+
+  it("refuses to run restore_db when kin-litestream fails to stop or stays activating", () => {
+    for (const scenario of [
+      { label: "stop-fail", vars: "LITESTREAM_STATE=active\nLITESTREAM_STOP_FAIL=1" },
+      {
+        label: "stays-activating",
+        vars: "LITESTREAM_STATE=activating\nLITESTREAM_STAYS_STATE=activating",
+      },
+    ]) {
+      const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+SERVER_STATE=failed
+${scenario.vars}
+orig_restore_db="$(declare -f restore_db)"
+eval "\${orig_restore_db/restore_db ()/restore_db_real ()}"
+restore_db() { echo "restore_db" >>"$HOME/calls"; restore_db_real "$@"; }
+${deploy}
+echo "restore_calls $(grep -c '^restore_db$' "$HOME/calls")"
+echo "current_exists $(test -L "$CURRENT" && echo yes || echo no)"`);
+      expect(out, `${scenario.label}: ${said}`).toEqual([
+        "status 1",
+        "restore_calls 0",
+        "current_exists no",
+      ]);
+      expect(said, scenario.label).toContain("ROLLBACK STOPPED:");
+      expect(said, scenario.label).toContain("systemctl --user stop kin-litestream");
+      expect(said, scenario.label).toContain("systemctl --user is-enabled --quiet kin-litestream");
+    }
+  });
+
+  it("leaves kin-litestream stopped and prints Litestream-safe recovery command when database restore fails", () => {
+    const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+SERVER_STATE=failed
+LITESTREAM_STATE=active
+LITESTREAM_ENABLED=1
 cp() { case "$*" in *.restoring) return 28 ;; esac; command cp "$@"; }
 ${deploy}
 grep -E '^systemctl --user (stop|start) kin-litestream$' "$HOME/calls"`);
     expect(out, said).toEqual(["status 1", "systemctl --user stop kin-litestream"]);
+    expect(said).toContain("ROLLBACK STOPPED:");
+    expect(said).toContain("systemctl --user stop kin-litestream");
+    expect(said).toContain(
+      "systemctl --user is-enabled --quiet kin-litestream 2>/dev/null || systemctl --user start kin-litestream",
+    );
   });
 });
 

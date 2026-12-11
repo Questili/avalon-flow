@@ -378,6 +378,7 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
           thread: lead.threadId,
           run: lead.threadId,
           provider: "claude",
+          internet: { mode: "full", trusted: [] },
         });
         assert.strictEqual((yield* planOn("acpRegistry"))?.fence?.provider, "none");
         const off = yield* ctx.kinSessions

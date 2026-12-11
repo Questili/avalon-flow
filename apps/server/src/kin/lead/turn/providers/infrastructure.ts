@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import type * as ClaudeAdapterV2 from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import type * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import { ProviderAdapterRegistryV2 } from "../../../../orchestration-v2/ProviderAdapterRegistry.ts";
-import { FENCE_HOOKED_DRIVERS, KinUnfencedLaunch } from "../../../fence/scope.ts";
+import { KinUnfencedLaunch } from "../../../fence/scope.ts";
 import { agentFenceSwitchedOn } from "../../../fence/switch.ts";
 import { KinServer } from "../../../KinServer.ts";
 import { SHARED_THREAD_PREFIX } from "../../Audience.ts";
@@ -16,6 +16,18 @@ import { KinAgentSessionPolicy, workOfId } from "../../sessionPolicy.ts";
 import { acp } from "./acp.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
+
+/**
+ * Drivers whose Kin provider hook wraps their launch in `launchInFence` (`claude.ts`, `acp.ts`).
+ * Any other driver has no fence hook and is refused at `openSession` when `KIN_AGENT_FENCE=on`.
+ */
+export const FENCE_HOOKED_DRIVERS: ReadonlySet<string> = new Set([
+  "claudeAgent",
+  "acpRegistry",
+  "antigravity",
+  "kiro",
+  "fx",
+]);
 
 /** Kin's seams around T3's adapter layers; a dream's isolation sits inside Kin's session plan. */
 export const kinAdapters = <EC, RC, EX, RX>(
@@ -30,7 +42,9 @@ export const kinAdapters = <EC, RC, EX, RX>(
 
 /**
  * Defense-in-depth session-start check: when `KIN_AGENT_FENCE=on`, refuse any provider without a
- * Kin fence hook before `openSession` can spawn an unfenced process for a shell-bearing Kin thread.
+ * Kin fence hook before `openSession` can spawn an unfenced process. Completely unhooked drivers
+ * are refused for all Kin work (including shared and ended threads); Codex is refused for fenced
+ * seats while its own hook still confines shared threads and rejects ended ones.
  */
 export const fencedAdapterRegistry = <E, R>(
   base: Layer.Layer<ProviderAdapterRegistryV2, E, R>,
@@ -57,10 +71,12 @@ export const fencedAdapterRegistry = <E, R>(
               const work = Option.isSome(policy)
                 ? yield* policy.value.work(input.threadId)
                 : workOfId(input.threadId);
-              const requiresFence =
-                work === "task" ||
-                (work === "agent" && !input.threadId.startsWith(SHARED_THREAD_PREFIX));
-              if (!requiresFence) return yield* adapter.openSession(input);
+              const blocked =
+                adapter.driver === "codex"
+                  ? work === "task" ||
+                    (work === "agent" && !input.threadId.startsWith(SHARED_THREAD_PREFIX))
+                  : work !== "none";
+              if (!blocked) return yield* adapter.openSession(input);
               const cause = new KinUnfencedLaunch({
                 reason: `the ${adapter.driver} provider cannot run inside the agent fence.`,
               });

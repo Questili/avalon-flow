@@ -345,8 +345,8 @@ const apply = (
         : { ...session.auth.env, ...(settings.env as object | undefined), ...kinSearch },
     },
     env: {
-      ...(fenced ? session.auth.env : undefined),
       ...environment,
+      ...(fenced ? session.auth.env : undefined),
       ...(fenced ? settingsEnv : undefined),
       ...(plan.shell === undefined
         ? {}
