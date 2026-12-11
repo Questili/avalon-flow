@@ -301,6 +301,8 @@ const undoMessageAttachments = Effect.gen(function* () {
 // Like the attachments column: K010 rebuilds `kin_chats`' `change_seq` after these.
 const undoGroupLead = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`DROP INDEX idx_kin_chats_scope`;
+  yield* sql`ALTER TABLE kin_chats DROP COLUMN scope_id`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN made_by_teammate_id`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN default_answerer`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN lead_agent_id`;
@@ -448,6 +450,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_chat_members_person" },
           { name: "idx_kin_chat_pins_source" },
           { name: "idx_kin_chats_org_chat" },
+          { name: "idx_kin_chats_scope" },
           { name: "idx_kin_chats_task" },
           { name: "idx_kin_client_touches_party" },
           { name: "idx_kin_connection_calls_connection" },
@@ -459,6 +462,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_events_org_wakeup" },
           { name: "idx_kin_events_queue" },
           { name: "idx_kin_events_wakeup" },
+          { name: "idx_kin_files_scope" },
           { name: "idx_kin_floor_grant_scope" },
           { name: "idx_kin_floor_latest" },
           { name: "idx_kin_floor_notices_rate" },
@@ -525,9 +529,11 @@ describe("Kin migrations", () => {
           { name: "idx_kin_records_project" },
           { name: "idx_kin_records_register" },
           { name: "idx_kin_records_repo" },
+          { name: "idx_kin_records_scope" },
           { name: "idx_kin_records_state_due" },
           { name: "idx_kin_records_title" },
           { name: "idx_kin_reference_rates_currency" },
+          { name: "idx_kin_scope_members_person" },
           { name: "idx_kin_shadow_entries_promotion" },
           { name: "idx_kin_shadow_entries_review" },
           { name: "idx_kin_social_groups_party" },
