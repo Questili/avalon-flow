@@ -495,6 +495,7 @@
     "apps/web/src/components/chat/composerAttachmentFiles.ts",
     "apps/web/src/components/chat/markdownImageGallery.ts",
     "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
+    "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
     "apps/web/src/components/onboarding/FirstRunGate.tsx",
     "apps/web/src/components/onboarding/WelcomePage.tsx",
     "apps/web/src/components/pullRequest/PullRequestMarkdown.browser.test.tsx",
