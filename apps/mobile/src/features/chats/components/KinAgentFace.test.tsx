@@ -35,7 +35,7 @@ afterEach(() => {
   host = null;
 });
 
-async function face(state: "idle" | "thinking") {
+async function face(state: "idle" | "thinking" | "failed" | "waiting") {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.append(host);
@@ -55,6 +55,15 @@ describe("an agent's face in an open chat", () => {
     const shown = await face("idle");
     expect(shown.querySelector("[data-still]")).not.toBeNull();
     expect(shown.querySelector("[data-moving]")).toBeNull();
+  });
+
+  // The review: a chat whose last turn failed, or whose agent is paused, kept gesturing for ever.
+  it("is still after a failed turn and while it waits", async () => {
+    for (const state of ["failed", "waiting"] as const) {
+      const shown = await face(state);
+      expect(shown.querySelector("[data-still]")).not.toBeNull();
+      expect(shown.querySelector("[data-moving]")).toBeNull();
+    }
   });
 
   it("moves while the agent works", async () => {

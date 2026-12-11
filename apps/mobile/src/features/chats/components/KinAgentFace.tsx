@@ -73,7 +73,9 @@ export function KinAgentFace(props: {
   const awake = props.face.live && active;
   // Motion only while it says something: a resting face gesturing every few seconds kept an idle
   // chat repainting about twenty times a second. At rest it is its pose's still picture.
-  const canMove = awake && !reduceMotion && !resting;
+  // A failed or waiting face lasts until someone acts, so it is still too.
+  const settled = resting || shown === "failed" || shown === "waiting";
+  const canMove = awake && !reduceMotion && !settled;
   const dozing = useKinFaceDozing(resting && props.face.live, props.face.quietSince ?? null, awake);
   const pose: KinFacePose = resting && dozing ? "dozing" : shown;
   return (
