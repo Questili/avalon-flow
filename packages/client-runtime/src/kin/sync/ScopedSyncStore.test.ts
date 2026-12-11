@@ -338,4 +338,31 @@ describe("evict", () => {
     expect(store.getState().namespaces).toEqual({});
     expect(notified).toBe(0);
   });
+
+  it("ignores late snapshots, deltas, and hydrations for an evicted scope until retainScopes restores it", () => {
+    const store = seeded();
+    store.evictScope(ns, "chat-a");
+    let notified = 0;
+    store.subscribe(() => notified++);
+    store.applyLiveSnapshot(ns, {
+      scopeId: "chat-a",
+      cursor: 5,
+      entities: { messages: { m1: row("Revoked") } },
+    });
+    store.hydrateFromSnapshot(ns, {
+      scopes: [{ scopeId: "chat-a", cursor: 5, entities: { messages: { m1: row("Disk") } } }],
+    });
+    expect(store.applyDelta(ns, delta(0, 1))).toBe("stale");
+    expect(selectByScope(store.getState(), ns, "chat-a")).toBeUndefined();
+    expect(notified).toBe(0);
+
+    store.retainScopes(ns, ["chat-a"]);
+    store.applyLiveSnapshot(ns, {
+      scopeId: "chat-a",
+      cursor: 6,
+      entities: { messages: { m2: row("Restored") } },
+    });
+    expect(selectByScope(store.getState(), ns, "chat-a")?.cursor).toBe(6);
+    expect(notified).toBe(1);
+  });
 });

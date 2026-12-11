@@ -203,6 +203,14 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
   let state: ScopedSyncState<R> = { namespaces: cloneNull() };
   const listeners = new Set<() => void>();
   const evicted = new Set<string>();
+  const evictedScopes = new Set<string>();
+  const rememberBounded = (set: Set<string>, key: string) => {
+    set.delete(key);
+    set.add(key);
+    if (set.size > EVICTED_NAMESPACE_MEMORY) {
+      set.delete(set.values().next().value!);
+    }
+  };
   /** For a scope in `resync_needed`, the furthest cursor a skipped delta reached. */
   const gapEnds = new Map<string, number>();
   const gapKey = (namespace: SyncNamespace, scopeId: string) =>
@@ -234,7 +242,9 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
     const next = cloneNull(held);
     for (const scopeId of doomed) {
       delete next[scopeId];
-      gapEnds.delete(gapKey(namespace, scopeId));
+      const scopeKey = gapKey(namespace, scopeId);
+      gapEnds.delete(scopeKey);
+      rememberBounded(evictedScopes, scopeKey);
     }
     commit(namespace, next);
   };
@@ -251,6 +261,7 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
       let next: Record<string, SyncScope<R>> | undefined;
       for (const scope of snapshot.scopes) {
         if (!isValidCursor(scope.cursor)) continue;
+        if (evictedScopes.has(gapKey(namespace, scope.scopeId))) continue;
         const current = own(next, scope.scopeId) ?? own(held, scope.scopeId);
         if (current !== undefined && current.syncState !== "cached") continue;
         if (current !== undefined && current.cursor > scope.cursor) continue;
@@ -275,6 +286,7 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
         return "invalid";
       }
       if (evicted.has(syncNamespaceKey(namespace))) return "stale";
+      if (evictedScopes.has(gapKey(namespace, delta.scopeId))) return "stale";
       const current = own(scopesOf(namespace), delta.scopeId);
       const gap = gapKey(namespace, delta.scopeId);
       if (current?.syncState === "resync_needed") {
@@ -303,6 +315,7 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
     applyLiveSnapshot: (namespace, snapshot) => {
       if (!isValidCursor(snapshot.cursor)) return;
       if (evicted.has(syncNamespaceKey(namespace))) return;
+      if (evictedScopes.has(gapKey(namespace, snapshot.scopeId))) return;
       const current = own(scopesOf(namespace), snapshot.scopeId);
       // A live snapshot behind held rows is an answer overtaken by deltas already applied.
       if (
@@ -332,20 +345,26 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
         entities,
       });
     },
-    evictScope: (namespace, scopeId) => dropScopes(namespace, (held) => held === scopeId),
+    evictScope: (namespace, scopeId) => {
+      rememberBounded(evictedScopes, gapKey(namespace, scopeId));
+      dropScopes(namespace, (held) => held === scopeId);
+    },
     retainScopes: (namespace, allowedScopeIds) => {
       const allowed = new Set(allowedScopeIds);
+      for (const scopeId of allowed) {
+        evictedScopes.delete(gapKey(namespace, scopeId));
+      }
       dropScopes(namespace, (held) => !allowed.has(held));
     },
     evict: (namespace) => {
       const key = syncNamespaceKey(namespace);
-      evicted.delete(key);
-      evicted.add(key);
-      if (evicted.size > EVICTED_NAMESPACE_MEMORY) {
-        evicted.delete(evicted.values().next().value!);
-      }
+      rememberBounded(evicted, key);
+      const prefix = `${key}\u0000`;
       for (const gap of gapEnds.keys()) {
-        if (gap.startsWith(`${key}\u0000`)) gapEnds.delete(gap);
+        if (gap.startsWith(prefix)) gapEnds.delete(gap);
+      }
+      for (const scopeKey of evictedScopes) {
+        if (scopeKey.startsWith(prefix)) evictedScopes.delete(scopeKey);
       }
       commit(namespace, undefined);
     },
