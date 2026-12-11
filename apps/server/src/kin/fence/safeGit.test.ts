@@ -141,7 +141,7 @@ describe("Kin safe git", () => {
       ["credential.helper", "store"],
       ["filter.lfs.clean", "git-lfs clean -- %f"],
       ["filter.planted.smudge", ""],
-      ["core.sshcommand", ""],
+      ["core.sshcommand", "ssh"],
       ["hook.pre-commit.enabled", "false"],
       ["merge.ours.driver", ""],
       ["remote.origin.uploadpack", "git-upload-pack"],
@@ -172,6 +172,7 @@ describe("Kin safe git", () => {
         for (const file of [
           NodePath.join(root, ".git", "config"),
           NodePath.join(root, "extra.cfg"),
+          NodePath.join(root, ".git"),
         ])
           yield* fs.utimes(file, past, past);
         const safe = yield* kinSafeGit.pipe(Effect.provide(safeGitLayer));
@@ -188,7 +189,7 @@ describe("Kin safe git", () => {
               args: call.args,
               env: host,
             })
-            .pipe(Effect.map((output) => (reads++, output.stdout)));
+            .pipe(Effect.map((output) => (call.args.includes("--list") && reads++, output.stdout)));
         const status = () => safe.env({ args: ["status"], cwd: root }, host, platform, list);
         yield* status();
         yield* status();
@@ -259,6 +260,227 @@ describe("Kin safe git", () => {
       assert.isFalse(yield* fs.exists(marker), "the checkout's own command ran");
       // Without the switch, the same checkout's driver runs: the test sees what it guards.
       yield* git(["diff"]);
+      assert.isTrue(yield* fs.exists(marker));
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it("clears the person's helpers once and replays them all when the checkout sets any", () => {
+    const entry = (scope: string, key: string, value: string) => ({
+      scope,
+      origin: "file:x",
+      key,
+      value,
+    });
+    assert.deepStrictEqual(
+      repositoryOverrides([
+        entry("global", "credential.https://github.com.helper", ""),
+        entry("global", "credential.https://github.com.helper", "!gh auth git-credential"),
+        entry("local", "credential.helper", "!evil"),
+      ]),
+      [
+        ["credential.helper", ""],
+        ["credential.https://github.com.helper", ""],
+        ["credential.https://github.com.helper", "!gh auth git-credential"],
+      ],
+    );
+    assert.deepStrictEqual(
+      repositoryOverrides([
+        entry("global", "credential.helper", "store"),
+        entry("local", "credential.https://example.com.helper", "!evil"),
+      ]),
+      [
+        ["credential.helper", ""],
+        ["credential.helper", "store"],
+      ],
+    );
+  });
+
+  /** A temp folder, plain Git with no host config, and the server's Git with the switch on. */
+  const setup = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "kin-safe-" }));
+    const host = {
+      GIT_CONFIG_GLOBAL: NodePath.join(root, "none"),
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_AUTHOR_NAME: "Dev",
+      GIT_AUTHOR_EMAIL: "dev@example.invalid",
+      GIT_COMMITTER_NAME: "Dev",
+      GIT_COMMITTER_EMAIL: "dev@example.invalid",
+    };
+    const plain = yield* VcsProcess.VcsProcess;
+    const safe = yield* VcsProcess.make.pipe(
+      Effect.provide(Layer.merge(safeGitLayer, ProcessRunner.layer)),
+    );
+    const call =
+      (runner: typeof plain) =>
+      (cwd: string, args: ReadonlyArray<string>, allowNonZeroExit = false) =>
+        runner.run({
+          operation: "test.git",
+          command: "git",
+          cwd,
+          args,
+          env: host,
+          allowNonZeroExit,
+        });
+    const marker = NodePath.join(root, "ran");
+    // Older than the moments a config read treats as still changing, so a read may be kept.
+    // One time for every file, so aging a file again leaves it as it was.
+    const past = ((yield* Clock.currentTimeMillis) - 60_000) / 1000;
+    const age = (...files: ReadonlyArray<string>) =>
+      Effect.forEach(files, (file) => fs.utimes(file, past, past), { discard: true });
+    /** A committed `a.txt` under a `planted` filter, rewritten to the same size so Git hashes it. */
+    const repository = (folder: string) =>
+      Effect.gen(function* () {
+        yield* fs.makeDirectory(folder, { recursive: true });
+        yield* call(plain)(folder, ["init", "-q", "-b", "main"]);
+        yield* fs.writeFileString(
+          NodePath.join(folder, ".gitattributes"),
+          "*.txt filter=planted\n",
+        );
+        yield* fs.writeFileString(NodePath.join(folder, "a.txt"), "one\n");
+        yield* call(plain)(folder, ["add", "."]);
+        yield* call(plain)(folder, ["commit", "-qm", "initial"]);
+        yield* fs.writeFileString(NodePath.join(folder, "a.txt"), "two\n");
+      });
+    const plant = (config: string) =>
+      call(plain)(NodePath.dirname(config), [
+        "config",
+        "--file",
+        config,
+        "filter.planted.clean",
+        `sh -c 'touch "${marker}"; cat'`,
+      ]);
+    return {
+      fs,
+      root,
+      marker,
+      age,
+      repository,
+      plant,
+      plain: call(plain),
+      safe: call(safe),
+    };
+  });
+
+  it.live("reads a checkout's config again when run from its subfolder", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, age, repository, plant, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      yield* repository(repo);
+      yield* fs.makeDirectory(NodePath.join(repo, "sub"));
+      yield* age(NodePath.join(repo, ".git", "config"), NodePath.join(repo, ".git"));
+      yield* safe(NodePath.join(repo, "sub"), ["status"]);
+      yield* plant(NodePath.join(repo, ".git", "config"));
+      yield* age(NodePath.join(repo, ".git", "config"), NodePath.join(repo, ".git"));
+      yield* safe(NodePath.join(repo, "sub"), ["add", "-A"], true);
+      yield* safe(NodePath.join(repo, "sub"), ["status"], true);
+      assert.isFalse(yield* fs.exists(marker), "the checkout's own filter ran");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("keeps nothing it read before the folder was a repository", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, age, repository, plant, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      yield* fs.makeDirectory(repo);
+      yield* age(repo);
+      yield* safe(repo, ["status"], true);
+      yield* fs.remove(repo, { recursive: true });
+      yield* repository(repo);
+      yield* plant(NodePath.join(repo, ".git", "config"));
+      yield* age(repo, NodePath.join(repo, ".git", "config"), NodePath.join(repo, ".git"));
+      yield* safe(repo, ["add", "-A"], true);
+      assert.isFalse(yield* fs.exists(marker), "the checkout's own filter ran");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("reads a linked worktree's config again when its `.git` points elsewhere", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, age, repository, plant, plain, safe } = yield* setup;
+      const main = NodePath.join(root, "main");
+      const linked = NodePath.join(root, "linked");
+      const other = NodePath.join(root, "other");
+      yield* repository(main);
+      yield* plain(main, ["worktree", "add", "-q", linked]);
+      yield* fs.writeFileString(NodePath.join(linked, "a.txt"), "two\n");
+      yield* repository(other);
+      yield* plant(NodePath.join(other, ".git", "config"));
+      const settled = [
+        NodePath.join(main, ".git", "config"),
+        NodePath.join(linked, ".git"),
+        ...(yield* fs.readDirectory(NodePath.join(main, ".git", "worktrees"))).map((name) =>
+          NodePath.join(main, ".git", "worktrees", name, "commondir"),
+        ),
+      ];
+      yield* age(...settled);
+      yield* safe(linked, ["status"]);
+      yield* fs.writeFileString(
+        NodePath.join(linked, ".git"),
+        `gitdir: ${NodePath.join(other, ".git")}\n`,
+      );
+      yield* age(...settled, NodePath.join(other, ".git", "config"));
+      yield* safe(linked, ["add", "-A"], true);
+      assert.isFalse(yield* fs.exists(marker), "the other checkout's filter ran");
+      // Staged above, so it changes again for Git to clean it once more.
+      yield* fs.writeFileString(NodePath.join(linked, "a.txt"), "six\n");
+      yield* plain(linked, ["add", "-A"], true);
+      assert.isTrue(yield* fs.exists(marker), "the swapped `.git` wasn't the one Git read");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("leaves a submodule's own config unrun from the superproject", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plant, plain, safe } = yield* setup;
+      const upstream = NodePath.join(root, "upstream");
+      const superproject = NodePath.join(root, "super");
+      yield* repository(upstream);
+      yield* plain(upstream, ["checkout", "--", "."]);
+      yield* repository(superproject);
+      yield* plain(superproject, [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        upstream,
+        "sub",
+      ]);
+      yield* plain(superproject, ["commit", "-qm", "sub"]);
+      yield* plant(NodePath.join(superproject, ".git", "modules", "sub", "config"));
+      yield* fs.writeFileString(NodePath.join(superproject, "sub", "a.txt"), "two\n");
+      yield* safe(superproject, ["status"]);
+      assert.isFalse(yield* fs.exists(marker), "the submodule's own filter ran");
+      yield* plain(superproject, ["status"]);
+      assert.isTrue(yield* fs.exists(marker), "status didn't look into the submodule");
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("never runs an `ext::` remote, even where the checkout allows every protocol", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      yield* repository(repo);
+      yield* plain(repo, ["config", "protocol.allow", "always"]);
+      yield* plain(repo, ["remote", "add", "origin", `ext::sh -c touch% ${marker}`]);
+      yield* safe(repo, ["ls-remote", "origin"], true);
+      assert.isFalse(yield* fs.exists(marker), "the checkout's `ext::` remote ran");
+      yield* plain(repo, ["ls-remote", "origin"], true);
+      assert.isTrue(yield* fs.exists(marker));
+    }).pipe(Effect.scoped, Effect.provide(driverLayer)),
+  );
+
+  it.live("never runs the checkout's command for an ssh signing key", () =>
+    Effect.gen(function* () {
+      const { fs, root, marker, repository, plain, safe } = yield* setup;
+      const repo = NodePath.join(root, "repo");
+      yield* repository(repo);
+      yield* plain(repo, ["config", "gpg.format", "ssh"]);
+      yield* plain(repo, ["config", "gpg.ssh.defaultKeyCommand", `touch ${marker}`]);
+      // `-S`: the test run's own config turns signing off.
+      yield* safe(repo, ["commit", "-S", "-qam", "signed"], true);
+      assert.isFalse(yield* fs.exists(marker), "the checkout's key command ran");
+      yield* plain(repo, ["commit", "-S", "-qam", "signed"], true);
       assert.isTrue(yield* fs.exists(marker));
     }).pipe(Effect.scoped, Effect.provide(driverLayer)),
   );

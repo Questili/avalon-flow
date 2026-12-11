@@ -7,12 +7,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Semaphore from "effect/Semaphore";
 
-import {
-  type ExecuteGitInput,
-  type GitVcsDriver,
-  RepositoryHooks,
-} from "../../vcs/GitVcsDriver.ts";
-import { gitConfigEnv, type VcsProcessInput, type VcsProcessOutput } from "../../vcs/VcsProcess.ts";
+import { gitConfigEnv } from "../../vcs/gitConfigEnv.ts";
+import type { VcsProcessInput, VcsProcessOutput } from "../../vcs/VcsProcess.ts";
 
 /**
  * Whether the server's Git leaves a checkout's own hooks, filters, drivers and helpers unrun. Read
@@ -40,6 +36,7 @@ const TAKES_VALUE: ReadonlySet<string> = new Set([
   "--namespace",
   "--super-prefix",
   "--config-env",
+  "--attr-source",
 ]);
 /** Global options that pick the repository, so its config is read from the same one. */
 const SELECTS_REPOSITORY: ReadonlySet<string> = new Set(["-C", "--git-dir", "--work-tree"]);
@@ -63,7 +60,7 @@ const repositorySelectors = (args: ReadonlyArray<string>) => {
     if (TAKES_VALUE.has(arg)) {
       if (SELECTS_REPOSITORY.has(arg) && index + 1 < end) selected.push(arg, args[index + 1]!);
       index++;
-    } else if (/^--(?:git-dir|work-tree)=/.test(arg)) selected.push(arg);
+    } else if (arg === "--bare" || /^--(?:git-dir|work-tree)=/.test(arg)) selected.push(arg);
   }
   return selected;
 };
@@ -104,15 +101,18 @@ const RUNS_COMMANDS: ReadonlyArray<readonly [RegExp, (value: string | undefined)
   [/^diff\..+\.textconv$/, () => "cat"],
   [/^diff\..+\.command$/, () => ""],
   [/^diff\.external$/, () => ""],
-  [/^core\.(?:sshcommand|askpass|gitproxy|alternaterefscommand)$/, () => ""],
+  [/^core\.sshcommand$/, () => "ssh"],
+  [/^core\.(?:askpass|gitproxy|alternaterefscommand)$/, () => ""],
   [/^remote\..+\.uploadpack$/, () => "git-upload-pack"],
   [/^remote\..+\.receivepack$/, () => "git-receive-pack"],
   [/^gpg\.program$/, () => "gpg"],
   [/^gpg\.openpgp\.program$/, () => "gpg"],
   [/^gpg\.ssh\.program$/, () => "ssh-keygen"],
+  [/^gpg\.ssh\.defaultkeycommand$/, () => ""],
   [/^gpg\.x509\.program$/, () => "gpgsm"],
   [/^gpg\..+\.program$/, () => ""],
-  [/^protocol\.ext\.allow$/, () => "never"],
+  [/^protocol\.allow$/, () => "user"],
+  [/^protocol\..+\.allow$/, () => "never"],
   [/^submodule\..+\.update$/, (value) => (value?.startsWith("!") ? "checkout" : (value ?? ""))],
 ];
 /** A list Git adds to in order; an empty value clears what came before. */
@@ -128,6 +128,8 @@ const ALWAYS: ReadonlyArray<readonly [string, string]> = [
   ["core.pager", "cat"],
   ["core.editor", ":"],
   ["sequence.editor", ":"],
+  // Unconditional, so a submodule's own config can't allow `ext::` either.
+  ["protocol.ext.allow", "never"],
 ];
 
 interface ConfigEntry {
@@ -164,14 +166,17 @@ export const repositoryOverrides = (entries: ReadonlyArray<ConfigEntry>) => {
     else planted.set(entry.key, entry.value);
   }
   const settings: Array<readonly [string, string]> = [];
+  // Every helper key feeds one list, so clear it once and replay the person's in their order.
+  if ([...planted.keys()].some((key) => HELPER_LIST.test(key))) {
+    settings.push(["credential.helper", ""]);
+    for (const entry of entries)
+      if (TRUSTED_SCOPES.has(entry.scope) && HELPER_LIST.test(entry.key))
+        settings.push([entry.key, entry.value ?? ""]);
+  }
   const loosened = new Set<string>();
   for (const [key, value] of planted) {
     const kept = trusted.get(key);
-    if (HELPER_LIST.test(key)) {
-      settings.push([key, ""]);
-      for (const helper of kept ?? []) settings.push([key, helper ?? ""]);
-      continue;
-    }
+    if (HELPER_LIST.test(key)) continue;
     const hook = HOOK_COMMAND.exec(key);
     if (hook !== null) {
       settings.push([`hook.${hook[1]}.enabled`, "false"]);
@@ -189,6 +194,12 @@ export const repositoryOverrides = (entries: ReadonlyArray<ConfigEntry>) => {
   return settings;
 };
 
+type StampKind = "existing" | "optional" | "link";
+type Stamp = readonly [kind: StampKind, file: string, value: string];
+
+/** The reads this file makes; they run no repository command, so they aren't read for again. */
+export const READ_OPERATION = "Kin.safeGit.repositoryConfig";
+
 const MAX_CACHED_REPOSITORIES = 256;
 const SETTLED_MS = 2_000;
 
@@ -200,40 +211,72 @@ export const kinSafeGit = Effect.gen(function* () {
   const cache = new Map<
     string,
     {
-      readonly stamps: ReadonlyArray<readonly [string, string]>;
+      readonly stamps: ReadonlyArray<Stamp>;
       readonly entries: ReadonlyArray<ConfigEntry>;
     }
   >();
-  /** Tells a config file's change: links followed, `absent` before it exists. */
-  const stamp = (file: string) =>
+  /**
+   * Tells a file's change. `existing` must be there; `optional` may be `absent`; `link` is the file
+   * itself, not where it points. Undefined: not there when it must be, or changed moments ago.
+   */
+  const stamp = (kind: StampKind, file: string) =>
     fs === undefined
       ? Effect.succeed<string | undefined>(undefined)
       : Effect.gen(function* () {
-          const info = yield* fs.stat(file);
+          const info = yield* kind === "link" ? fs.lstat(file) : fs.stat(file);
           const changed = Option.getOrUndefined(info.mtime)?.getTime();
           // A file changed in the last moments may have changed after Git read it.
           if (changed === undefined || changed > (yield* Clock.currentTimeMillis) - SETTLED_MS)
             return undefined;
           return `${changed}:${info.size}:${Option.getOrUndefined(info.ino)}`;
-        }).pipe(Effect.orElseSucceed(() => "absent"));
+        }).pipe(Effect.orElseSucceed(() => (kind === "optional" ? "absent" : undefined)));
 
   /** Every file the listing came from, and every file its includes name, even one not there yet. */
   const sources = (entries: ReadonlyArray<ConfigEntry>, at: string, home: string | undefined) => {
     if (path === undefined) return undefined;
-    const files = new Set<string>();
+    const files = new Map<string, StampKind>();
     for (const entry of entries) {
       if (entry.scope === "command") continue;
       if (!entry.origin.startsWith("file:")) return undefined;
       const file = path.resolve(at, entry.origin.slice("file:".length));
-      files.add(file);
+      files.set(file, "existing");
       if (!INCLUDE.test(entry.key) || entry.value === undefined) continue;
-      if (entry.value.startsWith("~/")) {
-        if (home === undefined) return undefined;
-        files.add(path.join(home, entry.value.slice(2)));
-      } else files.add(path.resolve(path.dirname(file), entry.value));
+      const included = entry.value.startsWith("~/")
+        ? home === undefined
+          ? undefined
+          : path.join(home, entry.value.slice(2))
+        : path.resolve(path.dirname(file), entry.value);
+      if (included === undefined) return undefined;
+      if (!files.has(included)) files.set(included, "optional");
     }
-    return [...files];
+    return files;
   };
+
+  /**
+   * Config files of the repository's submodules (`<common dir>/modules/<name>/config`, nested ones
+   * under each module's own `modules`). Git hands the command line's config to a submodule's Git,
+   * so their keys are overridden like the superproject's own.
+   */
+  const moduleConfigs = Effect.fnUntraced(function* (modules: string) {
+    const found: Array<string> = [];
+    if (fs === undefined || path === undefined) return found;
+    const pending = [modules];
+    while (pending.length > 0) {
+      const folder = pending.pop()!;
+      const listed = yield* fs.readDirectoryEntries(folder).pipe(Effect.orElseSucceed(() => []));
+      const names = new Set(listed.map((entry) => entry.name));
+      if (names.has("config") || names.has("config.worktree")) {
+        for (const name of ["config", "config.worktree"])
+          if (names.has(name)) found.push(path.join(folder, name));
+        if (names.has("modules")) pending.push(path.join(folder, "modules"));
+        continue;
+      }
+      // A module's name may hold slashes: `modules/a/b` is module `a/b`.
+      for (const entry of listed)
+        if (entry.type === "Directory") pending.push(path.join(folder, entry.name));
+    }
+    return found;
+  });
 
   const repositoryConfig = Effect.fnUntraced(function* <E>(
     args: ReadonlyArray<string>,
@@ -243,11 +286,6 @@ export const kinSafeGit = Effect.gen(function* () {
     list: ListConfig<E>,
   ) {
     const selectors = repositorySelectors(args);
-    const read = list({
-      args: [...selectors, "config", "--list", "--show-scope", "--show-origin", "--null"],
-      cwd,
-      env,
-    }).pipe(Effect.map(parseList));
     // A config Git finds some other way, or a worktree's own config, is read every time.
     const cacheable =
       fs !== undefined &&
@@ -256,50 +294,111 @@ export const kinSafeGit = Effect.gen(function* () {
       base.GIT_DIR === undefined &&
       base.GIT_WORK_TREE === undefined &&
       base.GIT_COMMON_DIR === undefined;
-    if (!cacheable) return yield* read;
-    const at = selectors.reduce(
-      (folder, arg, index) => (index % 2 === 1 ? path.resolve(folder, arg) : folder),
-      cwd,
-    );
+    const at =
+      path === undefined
+        ? cwd
+        : selectors.reduce(
+            (folder, arg, index) => (index % 2 === 1 ? path.resolve(folder, arg) : folder),
+            cwd,
+          );
     const key = [
       at,
       ...Object.entries(base).flatMap(([name, value]) =>
         /^GIT_CONFIG|^GIT_CEILING|^HOME$|^XDG_CONFIG_HOME$/.test(name) ? [`${name}=${value}`] : [],
       ),
     ].join("\0");
-    const cached = cache.get(key);
-    if (cached !== undefined) {
-      const current = yield* Effect.forEach(cached.stamps, ([file]) => stamp(file));
-      if (
-        current.every((value, index) => value !== undefined && value === cached.stamps[index]![1])
-      )
-        return cached.entries;
-      cache.delete(key);
+    if (cacheable) {
+      const cached = cache.get(key);
+      if (cached !== undefined) {
+        const current = yield* Effect.forEach(cached.stamps, ([kind, file]) => stamp(kind, file));
+        if (
+          current.every((value, index) => value !== undefined && value === cached.stamps[index]![2])
+        )
+          return cached.entries;
+        cache.delete(key);
+      }
     }
-    const entries = yield* read;
-    const files = entries.some(
-      (entry) => entry.key === "extensions.worktreeconfig" && entry.value !== "false",
+    const entries = yield* list({
+      args: [...selectors, "config", "--list", "--show-scope", "--show-origin", "--null"],
+      cwd,
+      env,
+    }).pipe(Effect.map(parseList));
+    // Outside a repository there is no common dir, and nothing to cache.
+    const located = Option.getOrUndefined(
+      yield* list({
+        args: [
+          ...selectors,
+          "rev-parse",
+          "--path-format=absolute",
+          "--git-common-dir",
+          "--absolute-git-dir",
+          "--show-cdup",
+        ],
+        cwd,
+        env,
+      }).pipe(Effect.option),
+    )?.split("\n");
+    const commonDir = located?.[0]?.trim() || undefined;
+    const gitDir = located?.[1]?.trim() || undefined;
+    if (commonDir === undefined || fs === undefined || path === undefined) return entries;
+    const modules = path.join(commonDir, "modules");
+    const submoduleEntries: Array<ConfigEntry> = [];
+    for (const file of yield* moduleConfigs(modules)) {
+      const listed = yield* list({
+        args: [
+          "config",
+          "--file",
+          file,
+          "--includes",
+          "--list",
+          "--show-scope",
+          "--show-origin",
+          "--null",
+        ],
+        cwd,
+        env,
+      });
+      // `--file` reports its entries as `command`; a module's config is as untrusted as the checkout's.
+      for (const entry of parseList(listed)) submoduleEntries.push({ ...entry, scope: "local" });
+    }
+    const all = submoduleEntries.length === 0 ? entries : [...entries, ...submoduleEntries];
+    const dotGit = path.join(at, ".git");
+    if (
+      !cacheable ||
+      // Run from a subfolder, origins are relative to another folder than `at`.
+      located?.[2]?.trim() !== "" ||
+      !entries.some((entry) => entry.scope === "local") ||
+      entries.some(
+        (entry) => entry.key === "extensions.worktreeconfig" && entry.value !== "false",
+      ) ||
+      (yield* fs.exists(modules).pipe(Effect.orElseSucceed(() => true)))
     )
-      ? undefined
-      : sources(entries, at, base.HOME);
-    if (files === undefined) return entries;
-    const stamps: Array<readonly [string, string]> = [];
-    for (const file of files) {
-      const value = yield* stamp(file);
-      if (value === undefined) return entries;
-      stamps.push([file, value]);
+      return all;
+    const files = sources(entries, at, base.HOME);
+    if (files === undefined) return all;
+    // `.git` itself, and a linked worktree's pointer to its common dir, choose which config is read.
+    files.set(dotGit, "link");
+    files.set(modules, "optional");
+    if (gitDir !== undefined && gitDir !== commonDir)
+      files.set(path.join(gitDir, "commondir"), "optional");
+    const stamps: Array<Stamp> = [];
+    for (const [file, kind] of files) {
+      const value = yield* stamp(kind, file);
+      if (value === undefined || (file === modules && value !== "absent")) return all;
+      stamps.push([kind, file, value]);
     }
-    cache.set(key, { stamps, entries });
+    cache.set(key, { stamps, entries: all });
     for (const oldest of cache.keys()) {
       if (cache.size <= MAX_CACHED_REPOSITORIES) break;
       cache.delete(oldest);
     }
-    return entries;
+    return all;
   });
 
   /** The `GIT_CONFIG_*` settings a command gets on top of `env`, which already holds the host's. */
   const env = Effect.fnUntraced(function* <E>(
     input: {
+      readonly operation?: string | undefined;
       readonly args: ReadonlyArray<string>;
       readonly cwd: string;
       readonly env?: NodeJS.ProcessEnv | undefined;
@@ -310,7 +409,10 @@ export const kinSafeGit = Effect.gen(function* () {
   ) {
     if (!on) return {};
     const at = subcommandAt(input.args);
-    const reads = at !== undefined && !READS_NO_REPOSITORY.has(input.args[at]!);
+    const reads =
+      at !== undefined &&
+      input.operation !== READ_OPERATION &&
+      !READS_NO_REPOSITORY.has(input.args[at]!);
     const settings = [
       ...ALWAYS,
       ...(reads
@@ -333,7 +435,7 @@ export const kinSafeGit = Effect.gen(function* () {
       ? at + 1
       : sub === "stash" && given[at + 1] === "show"
         ? at + 2
-        : sub === "blame"
+        : sub === "blame" || sub === "annotate"
           ? -(at + 1)
           : undefined;
     if (after === undefined) return given;
@@ -354,7 +456,7 @@ export const kinSafeGit = Effect.gen(function* () {
       slots
         .withPermits(1)(
           run({
-            operation: "Kin.safeGit.repositoryConfig",
+            operation: READ_OPERATION,
             command: "git",
             args: call.args,
             cwd: call.cwd,
@@ -366,26 +468,5 @@ export const kinSafeGit = Effect.gen(function* () {
     return { ...input, env: { ...input.env, ...added }, args: args(input.args) };
   });
 
-  /** `GitVcsDriver`'s settings, its config read through its own `execute`. */
-  const driverEnv = (
-    input: ExecuteGitInput,
-    base: NodeJS.ProcessEnv,
-    platform: NodeJS.Platform,
-    execute: GitVcsDriver["Service"]["execute"],
-  ) => env(input, base, platform, listWith(execute));
-
-  return { env, driverEnv, args, vcs };
+  return { env, args, vcs };
 });
-
-/** `GitVcsDriver.execute` as a config reader: every hook allowed, as reading config runs none. */
-const listWith =
-  (execute: GitVcsDriver["Service"]["execute"]) => (call: Parameters<ListConfig<never>>[0]) =>
-    execute({
-      operation: "Kin.safeGit.repositoryConfig",
-      cwd: call.cwd,
-      args: call.args,
-      ...(call.env === undefined ? {} : { env: call.env }),
-    } satisfies ExecuteGitInput).pipe(
-      Effect.map((output) => output.stdout),
-      Effect.provideService(RepositoryHooks, { _tag: "all" }),
-    );

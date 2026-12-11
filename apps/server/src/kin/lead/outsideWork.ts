@@ -217,13 +217,21 @@ const UNKNOWN_TASK_STAMP = "delegated-task";
 export const mayReturnChildText = (tool: string) => CHILD_RESULT_TOOLS.has(tool);
 
 /** Places files somewhere of its choosing, possibly inside Avalon Flow's own folders. */
-const PLACES_FILES: ReadonlySet<string> = new Set(["t3_project_clone"]);
+const PLACES_FILES: ReadonlyMap<string, string> = new Map([
+  ["t3_project_clone", "destinationPath"],
+  ["t3_project_create", "workspaceRoot"],
+]);
+const placesFiles = (tool: string, args: unknown) => {
+  const key = PLACES_FILES.get(tool);
+  return key === undefined ? undefined : field(args, key);
+};
 /** Writes text outside the turn that no outside-read label follows. */
 const WRITES_UNLABELLED: ReadonlySet<string> = new Set(["write_pull_request_guides"]);
 
 /** Whether a call lists threads, names one, moves work, changes configuration or browses. */
 export const actsOutsideWork = (tool: string, args: unknown) =>
-  PLACES_FILES.has(tool) ||
+  tool === "t3_project_clone" ||
+  placesFiles(tool, args) !== undefined ||
   WRITES_UNLABELLED.has(tool) ||
   LISTS_THREADS.has(tool) ||
   MOVES_WORK.has(tool) ||
@@ -261,7 +269,8 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
     if (CHANGES_CONFIG.has(tool) || plantsScripts(tool, args)) return outsideWork("config");
     if (usesProfile(tool, args)) return outsideWork("browser_profile");
     if (WRITES_UNLABELLED.has(tool)) return outsideWork("pull_request_guide");
-    if (PLACES_FILES.has(tool) && (yield* inHostSpace(caller, field(args, "destinationPath"))))
+    const placed = placesFiles(tool, args);
+    if (placed !== undefined && (yield* inHostSpace(caller, placed)))
       return outsideWork("host_space");
     if (LISTS_THREADS.has(tool)) return outsideWork("thread");
     const named = namedThreads(args);

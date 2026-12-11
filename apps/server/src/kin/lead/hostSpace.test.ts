@@ -49,6 +49,8 @@ describe("Avalon Flow's own space", () => {
       assert.isFalse(yield* place("~/code/shop"));
       assert.isTrue(yield* place("/srv/kin/x", { env: { KIN_HOME: "/srv/kin" } }));
       assert.isTrue(yield* place("/srv/t3/x", { env: { T3CODE_HOME: "/srv/t3" } }));
+      for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"])
+        assert.isTrue(yield* place("/srv/secrets/x", { env: { [name]: "/srv/secrets" } }), name);
     }),
   );
 

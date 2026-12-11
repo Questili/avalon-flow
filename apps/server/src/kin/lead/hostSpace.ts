@@ -52,6 +52,10 @@ export const inHostSpace = Effect.fn("KinHostSpace.inHostSpace")(
       path.join(home, ".kin"),
       environment.KIN_HOME?.trim() || undefined,
       environment.T3CODE_HOME?.trim() || undefined,
+      // Where a person moved their agents' sign-ins and settings.
+      ...["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"].map(
+        (name) => environment[name]?.trim() || undefined,
+      ),
       FENCE_ROOT,
       RUNNER_ROOT,
       ...HOME_SECRETS.map((name) => path.join(home, name)),

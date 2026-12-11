@@ -72,7 +72,7 @@ import {
 } from "../git/remoteRefs.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as ServerConfig from "../config.ts";
-import { kinSafeGit } from "../kin/fence/safeGit.ts";
+import { kinSafeGit, READ_OPERATION } from "../kin/fence/safeGit.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
 const CHECKPOINT_REFS_PREFIX_SLASH = `${CHECKPOINT_REFS_PREFIX}/`;
@@ -1550,7 +1550,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         for (const name of limits?.off ?? []) {
           Object.assign(env, gitConfigEnv(env, `hook.${name}.enabled`, "false", hostPlatform));
         }
-        Object.assign(env, yield* safeGit.driverEnv(commandInput, env, hostPlatform, executeRaw));
+        Object.assign(
+          env,
+          yield* safeGit.env(commandInput, env, hostPlatform, (call) =>
+            // Reading config runs no hook, so every hook may stay allowed.
+            executeRaw({
+              operation: READ_OPERATION,
+              cwd: call.cwd,
+              args: call.args,
+              ...(call.env === undefined ? {} : { env: call.env }),
+            }).pipe(
+              Effect.map((output) => output.stdout),
+              Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "all" }),
+            ),
+          ),
+        );
         // On the command line, which every Git reads and which wins over all other configuration.
         const spawnArgs =
           limits === undefined
