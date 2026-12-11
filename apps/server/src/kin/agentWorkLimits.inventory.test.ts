@@ -31,6 +31,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "dreaming/retryWindow.ts": "DREAM_DRAIN_LIMIT",
   // The server's own bookkeeping of fenced launches it answers for, not agent work.
   "fence/AgentFence.ts": "MAX_TRACKED_LAUNCHES",
+  "fence/safeGit.ts": "MAX_CACHED_REPOSITORIES SETTLED_MS MAX_INCLUDED_FILES",
   "files/agentReads.ts": "LIMIT",
   "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
