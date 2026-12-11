@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   canLabel: true,
   /** Lifting "owners only" answers "who would see it" until it carries the plan. */
   asks: false,
+  /** Who the host names as gaining; empty when nobody can today. */
+  gains: [{ personId: "p-meera", name: "Meera Iyer" }] as Array<{ personId: string; name: string }>,
   calls: [] as Array<{ id: string; on: boolean; plan?: string }>,
   path: [{ id: "F-0", name: "" }] as Array<{ id: string; name: string }>,
   /** The folder is gone, or hidden: the host answers not found either way. */
@@ -47,13 +49,15 @@ vi.mock(import("./useKinFiles"), async () => {
       canLabel: state.canLabel,
       ownersOnly: async (item: { id: string; name: string }, on: boolean, plan?: string) => {
         state.calls.push({ id: item.id, on, ...(plan === undefined ? {} : { plan }) });
-        if (state.asks && !on && plan === undefined)
+        if (state.asks && !on && plan === undefined) {
+          const { kinFilesWiderText } = await import("@t3tools/client-runtime/kin/kinFiles");
           return {
             _tag: "wider",
-            text: "Meera Iyer would be able to open it there.",
-            gains: [{ personId: "p-meera", name: "Meera Iyer" }],
+            text: kinFilesWiderText(state.gains),
+            gains: state.gains,
             planId: "plan-1",
           };
+        }
         return {
           _tag: "done",
           text: on ? `Made ${item.name} owners only` : `${item.name} is no longer owners only`,
@@ -168,6 +172,35 @@ describe("Owners only in Files", () => {
       ]),
     );
     state.asks = false;
+  });
+
+  it("with nobody gaining today it says so, and the go-ahead names no one", async () => {
+    state.items = [item("F-2", "Pay.txt", { audience: "owners", narrower: true })];
+    state.canLabel = true;
+    state.asks = true;
+    state.gains = [];
+    state.calls = [];
+    await using screen = await page();
+    await userEvent.click(screen.getByRole("button", { name: "More actions for Pay.txt" }));
+    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Owners only" }));
+    await expect.element(screen.getByText("More people could see this later")).toBeVisible();
+    await expect
+      .element(
+        screen.getByText("Nobody new can open it there now. People given that place later would."),
+      )
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Let them see it" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Go ahead" }));
+    await vi.waitFor(() =>
+      expect(state.calls).toEqual([
+        { id: "F-2", on: false },
+        { id: "F-2", on: false, plan: "plan-1" },
+      ]),
+    );
+    state.asks = false;
+    state.gains = [{ personId: "p-meera", name: "Meera Iyer" }];
   });
 
   it("is locked, saying why, where the folder keeps it to the owners", async () => {

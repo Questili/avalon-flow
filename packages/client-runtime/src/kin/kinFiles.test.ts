@@ -32,6 +32,8 @@ import {
   kinFilesUploadRefused,
   kinFilesWhere,
   kinFilesWiderText,
+  kinFilesWiderTitle,
+  kinFilesWidenLabel,
 } from "./kinFiles.ts";
 
 const maya = KinPersonId.make("p-maya");
@@ -371,6 +373,13 @@ describe("changes and refusals", () => {
   it("names who would gain sight, and what Empty Trash deletes", () => {
     const people = (count: number) =>
       Array.from({ length: count }, (_, index) => ({ name: `P${index + 1}` }));
+    expect(kinFilesWiderText([])).toBe(
+      "Nobody new can open it there now. People given that place later would.",
+    );
+    expect(kinFilesWiderTitle([])).toBe("More people could see this later");
+    expect(kinFilesWidenLabel([])).toBe("Go ahead");
+    expect(kinFilesWiderTitle(people(1))).toBe("More people would see this");
+    expect(kinFilesWidenLabel(people(1))).toBe("Let them see it");
     expect(kinFilesWiderText(people(1))).toBe("P1 would be able to open it there.");
     expect(kinFilesWiderText(people(3))).toBe("P1, P2 and P3 would be able to open it there.");
     expect(kinFilesWiderText(people(5))).toBe(

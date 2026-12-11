@@ -18,6 +18,8 @@ import {
   kinFilesUploading,
   kinFilesWhere,
   kinFilesWiderText,
+  kinFilesWiderTitle,
+  kinFilesWidenLabel,
   type KinFileAction,
   type KinFileIcon,
   type KinFilesOutcome,
@@ -1294,7 +1296,7 @@ function WiderDialog(props: {
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{m(KIN_FILES.widerTitle)}</AlertDialogTitle>
+          <AlertDialogTitle>{kinFilesWiderTitle(props.wider?.gains ?? [], m)}</AlertDialogTitle>
           <AlertDialogDescription>
             {props.wider === null ? "" : kinFilesWiderText(props.wider.gains, m)}
           </AlertDialogDescription>
@@ -1308,7 +1310,9 @@ function WiderDialog(props: {
               {m(KIN_FILES.keepNarrow)}
             </Button>
           )}
-          <Button onClick={() => props.onChoose("widen")}>{m(KIN_FILES.widen)}</Button>
+          <Button onClick={() => props.onChoose("widen")}>
+            {kinFilesWidenLabel(props.wider?.gains ?? [], m)}
+          </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

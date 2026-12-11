@@ -93,6 +93,8 @@ export const KIN_FILES = {
   pickerUp: msg("Up one folder"),
   widerTitle: msg("More people would see this"),
   widen: msg("Let them see it"),
+  widerLaterTitle: msg("More people could see this later"),
+  widenLater: msg("Go ahead"),
   keepNarrow: msg("Keep it owners only"),
   avalon: msg("Avalon Flow"),
   you: msg("You"),
@@ -505,6 +507,16 @@ export function kinFilesRefusal(cause: unknown, what: string) {
   return kinFailure(cause, what).text;
 }
 
+/** The question's title: named people now, or only people given that place later. */
+export function kinFilesWiderTitle(gains: ReadonlyArray<unknown>, resolve: M = mFallback): string {
+  return resolve(gains.length === 0 ? KIN_FILES.widerLaterTitle : KIN_FILES.widerTitle);
+}
+
+/** The go-ahead: "Let them see it" only when there is a "them". */
+export function kinFilesWidenLabel(gains: ReadonlyArray<unknown>, resolve: M = mFallback): string {
+  return resolve(gains.length === 0 ? KIN_FILES.widenLater : KIN_FILES.widen);
+}
+
 /** Who would gain sight of an item moved or copied into a wider folder. */
 export function kinFilesWiderText(
   gains: ReadonlyArray<{ readonly name: string }>,
@@ -512,7 +524,8 @@ export function kinFilesWiderText(
 ): string {
   const names = gains.map((gain) => gain.name);
   const count = names.length;
-  if (count === 0) return resolve(msg("More people would be able to open it there."));
+  if (count === 0)
+    return resolve(msg("Nobody new can open it there now. People given that place later would."));
   if (count === 1) return resolve(msg`${{ name: names[0]! }} would be able to open it there.`);
   if (count <= 3)
     return resolve(
