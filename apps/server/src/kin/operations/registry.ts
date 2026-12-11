@@ -182,6 +182,7 @@ export const OPERATION_REGISTRY = {
     access: "owner_level",
     mark: "change",
     transactional: true,
+    humanOnly: true,
   },
   "bills.keep": {
     name: "bills.keep",
@@ -189,6 +190,7 @@ export const OPERATION_REGISTRY = {
     access: accessFromRpc("kin.bills.keepRead"),
     mark: "change",
     transactional: true,
+    humanOnly: true,
   },
 } as const satisfies Record<
   string,

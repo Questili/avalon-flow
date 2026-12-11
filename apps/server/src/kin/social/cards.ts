@@ -26,7 +26,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import { isSqlError, type SqlError } from "effect/sql/SqlError";
 
 import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
 import {
@@ -443,7 +443,19 @@ const governed = Effect.fnUntraced(function* (
         operation,
         target: widget.widgetId,
         args: { payloadHash, posts: sealed.map((post) => post.postId) },
-        execute: () => write,
+        // Typed, as a busy database is worth a retry; `Operations.run` would make it a defect.
+        execute: () =>
+          write.pipe(
+            Effect.catchIf(isSqlError, () =>
+              Effect.fail(
+                new KinChatError({
+                  reason: "unavailable",
+                  message:
+                    "Avalon Flow couldn't save that just now, so nothing changed. Try again.",
+                }),
+              ),
+            ),
+          ),
       },
     )
     .pipe(

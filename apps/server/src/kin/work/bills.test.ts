@@ -3724,9 +3724,23 @@ describe("bills in bulk", () => {
     Effect.gen(function* () {
       const { first, second, batchId } = yield* billPair(true);
       assert.strictEqual(yield* homeCurrency(orgId), "EUR");
-      yield* Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep-clean" });
+      const sql = yield* SqlClient.SqlClient;
+      const recorded = sql<{ operation: string; status: string; via: string }>`SELECT operation,
+          status, via FROM kin_operations WHERE org_id = ${orgId} AND operation LIKE 'bills.%'
+        ORDER BY rowid`;
+      const keepClean = Bills.keepRead(as(rhea), { orgId, batchId, clientRequestId: "keep-clean" });
+      // Refused by the governed check after the caller's own (a demotion between them), then
+      // allowed again: the retry of the same request still keeps and records.
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${rhea}`;
+      assert.include(yield* keepClean.pipe(Effect.flip), { reason: "not_allowed" });
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${rhea}`;
+      yield* keepClean;
       const entered = { ...enteredBill, tax: "2.50", number: "HC-13" };
       const matched = yield* keepEntered(second.sha256, entered);
+      assert.deepStrictEqual(yield* recorded, [
+        { operation: "bills.keepRead", status: "ok", via: "rpc:kin.bills.keepRead" },
+        { operation: "bills.keepEntered", status: "ok", via: "rpc:kin.bills.keepEntered" },
+      ]);
       assert.deepStrictEqual(yield* keepCounts, { expenses: 1, paid: 1, receipts: 1 });
       assert.deepStrictEqual(matched, { duplicateOf: first.expense!.key });
       assert.deepStrictEqual(yield* keepEntered(second.sha256, entered), matched);

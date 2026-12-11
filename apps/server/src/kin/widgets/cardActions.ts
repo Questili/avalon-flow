@@ -82,7 +82,6 @@ import {
 } from "./cardPlans.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import * as Operations from "../operations/Operations.ts";
-import { OPERATION_REGISTRY } from "../operations/registry.ts";
 
 /*
  * The fixed actions a `kin_ask` option may carry (`CARD_ACTIONS`): each is drawn (`draw`) in the
@@ -549,19 +548,31 @@ const recordMoney = Effect.fnUntraced(function* (
   if (outcome.title === NOTHING_DONE || outcome.refused === true || isStalePlan(outcome)) return;
   const payloadHash = yield* payloadHashOf(plan);
   const ops = yield* Operations.resolve();
-  yield* ops.record({
-    orgId: tap.orgId,
-    operation:
-      Object.entries(ASK_ACTIONS).find(([, kind]) => kind === plan.kind)?.[0] ??
-      `money.${plan.kind}`,
-    mark: OPERATION_REGISTRY["money.confirm"].mark,
-    actor: { kind: "person", personId: tap.personId },
-    via: `card:${tap.widget.widgetId}`,
-    target: tap.widget.widgetId,
-    status: "ok",
-    tappedBy: tap.personId,
-    args: { payloadHash },
-  });
+  // Its access check refuses an agent or a demoted tapper, which fails the tap and rolls back both.
+  yield* ops
+    .run(
+      "money.confirm",
+      {
+        orgId: tap.orgId,
+        actor: { kind: "person", personId: tap.personId },
+        via: `card:${tap.widget.widgetId}`,
+        chatId: tap.widget.chatId,
+        tappedBy: tap.personId,
+      },
+      {
+        operation:
+          Object.entries(ASK_ACTIONS).find(([, kind]) => kind === plan.kind)?.[0] ??
+          `money.${plan.kind}`,
+        target: tap.widget.widgetId,
+        args: { payloadHash },
+        execute: () => Effect.void,
+      },
+    )
+    .pipe(
+      Effect.catchTags({
+        EnvironmentAuthorizationError: (error) => Effect.fail(notAllowed(error.message)),
+      }),
+    );
 });
 
 const runPlan = Effect.fn("KinCardActions.runPlan")(function* (

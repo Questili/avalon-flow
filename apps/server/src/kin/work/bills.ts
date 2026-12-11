@@ -3441,28 +3441,37 @@ const governedKeep = Effect.fn("KinBills.governedKeep")(function* <
     inputHash: keep.inputHash,
   });
   const ops = yield* Operations.resolve();
-  const done = yield* ops.run(
-    "bills.keep",
-    {
-      orgId,
-      actor: { kind: "person", personId: person.personId },
-      via: `rpc:kin.bills.${keep.receipt}`,
-      tappedBy: person.personId,
-      opId: `op_bills_${sha256(opKey)}`,
-    },
-    {
-      operation: keep.operation,
-      target: keep.target,
-      args: { payloadHash },
-      // As `workFailure` says it; `Operations.run` would make a database fault a defect.
-      execute: () =>
-        write.pipe(
-          Effect.catchIf(
-            (error: E) => isSqlError(error),
-            (error) => workFailure(Effect.fail(error)),
-          ),
-        ),
-    },
+  const sql = yield* SqlClient.SqlClient;
+  const { owner } = yield* KinIdentity;
+  // The keeper's level, then the governed check, in one transaction: a refusal's row under the
+  // request's own id rolls back with it, so a retry once allowed again still records.
+  const done = yield* requireOwnerLevel(orgId, person.personId, owner, ownerOnly).pipe(
+    Effect.andThen(
+      ops.run(
+        "bills.keep",
+        {
+          orgId,
+          actor: { kind: "person", personId: person.personId },
+          via: `rpc:kin.${keep.operation}`,
+          tappedBy: person.personId,
+          opId: `op_bills_${sha256(opKey)}`,
+        },
+        {
+          operation: keep.operation,
+          target: keep.target,
+          args: { payloadHash },
+          // As `workFailure` says it; `Operations.run` would make a database fault a defect.
+          execute: () =>
+            write.pipe(
+              Effect.catchIf(
+                (error: E) => isSqlError(error),
+                (error) => workFailure(Effect.fail(error)),
+              ),
+            ),
+        },
+      ),
+    ),
+    sql.withTransaction,
   );
   return done.value;
 });
@@ -3489,8 +3498,6 @@ export const keepRead = Effect.fn("KinBills.keepRead")(
         inputHash,
       },
       Effect.gen(function* () {
-        const { owner } = yield* KinIdentity;
-        yield* requireOwnerLevel(input.orgId, person.personId, owner, ownerOnly);
         const again = yield* storedAnswer(
           input.orgId,
           person.personId,
