@@ -223,7 +223,7 @@ export function KinInvoiceActions(
               ) : null}
               {can.void ? (
                 <>
-                  <MenuSeparator />
+                  {offersMake || offersCreditNote ? <MenuSeparator /> : null}
                   <MenuItem variant="destructive" onClick={() => setAsking("void")}>
                     <BanIcon />
                     {KIN_INVOICES.voidAction}

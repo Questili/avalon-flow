@@ -592,14 +592,19 @@ export function KinClientsList(
       prospects,
     );
   // Export sits beside the filter, not inside it: it acts on the list, it doesn't narrow it.
-  const exportFor = (shown: KinMineSide): AppBarAction => ({
-    accessibilityLabel: KIN_MARKETING.exportList,
-    icon: "square.and.arrow.up",
-    onPress: () =>
-      void exporter.run(
-        kinContactListOfClients(kinClientsQuery(props.orgId, { ...clientsOf(shown), text: "" })),
-      ),
-  });
+  const exportFor = (shown: KinMineSide): AppBarAction | null =>
+    tab === "clients"
+      ? {
+          accessibilityLabel: KIN_MARKETING.exportList,
+          icon: "square.and.arrow.up",
+          onPress: () =>
+            void exporter.run(
+              kinContactListOfClients(
+                kinClientsQuery(props.orgId, { ...clientsOf(shown), text: "" }),
+              ),
+            ),
+        }
+      : null;
   const header = (
     <SegmentedControl
       options={kinClientsTabs(seesDeals).map((one) => ({ value: one.id, label: named(one.label) }))}
@@ -671,7 +676,7 @@ type ViewProps = ListProps & {
 
 type ClientsProps = Omit<ViewProps, "menu"> & {
   readonly menuFor: (shown: KinMineSide) => AppBarMenu;
-  readonly exportFor: (shown: KinMineSide) => AppBarAction;
+  readonly exportFor: (shown: KinMineSide) => AppBarAction | null;
   /** Which clients, whoever looks after them. */
   readonly showing: KinClientsFilter;
   readonly side: KinMineSide | null;

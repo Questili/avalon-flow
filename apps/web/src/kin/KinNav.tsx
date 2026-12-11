@@ -95,9 +95,12 @@ function KinNavList(props: KinWorkTarget) {
     money: entries.some((entry) => entry.destination === "money"),
     pathname,
   });
-  // Null follows the page: open while one of its pages is shown, folded otherwise.
-  const [toggled, setToggled] = useState<boolean | null>(null);
-  const expanded = toggled ?? more.active;
+  // A click holds only while the page stays on the same side of More; moving across follows it again.
+  const [override, setOverride] = useState<{
+    readonly active: boolean;
+    readonly open: boolean;
+  } | null>(null);
+  const expanded = override?.active === more.active ? override.open : more.active;
 
   const close = () => {
     if (isMobile) setOpenMobile(false);
@@ -140,7 +143,7 @@ function KinNavList(props: KinWorkTarget) {
               <SidebarMenuButton
                 aria-expanded={expanded}
                 data-kin-nav-more=""
-                onClick={() => setToggled(!expanded)}
+                onClick={() => setOverride({ active: more.active, open: !expanded })}
               >
                 {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
                 <span className="min-w-0 flex-1 truncate">
@@ -214,7 +217,7 @@ function useKinNavMore(
             icon: CalendarClockIcon,
             name: m(KIN_SCHEDULED.title),
             active: /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(pathname),
-            data: { "data-kin-destination": "scheduled" },
+            data: { "data-kin-page": "scheduled" },
             to: {
               to: "/kin/$environmentId/$orgId/scheduled",
               params: { environmentId, orgId },

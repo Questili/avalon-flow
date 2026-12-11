@@ -37,6 +37,7 @@ const QUIET_FIELD =
 export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readonly kit: Kit }) {
   const { block, kit } = props;
   const { m, view } = kit;
+  const [removing, setRemoving] = useState(false);
   const { fields, rows } = kinSpaceListView(view, block.list);
   const row =
     view.opened?.find((one) => one.list === block.list && one.row.key === kit.param)?.row ??
@@ -55,12 +56,10 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
   const titleField = fields.find((field) => field.name === first);
   const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
   const remove = async () => {
-    const out = await kit.send.change({
-      _tag: "remove",
-      list: block.list,
-      key: row.key,
-      rev: row.rev,
-    });
+    setRemoving(true);
+    const out = await kit.send
+      .change({ _tag: "remove", list: block.list, key: row.key, rev: row.rev })
+      .finally(() => setRemoving(false));
     if (!out.ok) {
       toastKinDone("", out.problem);
       return;
@@ -116,6 +115,7 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
               variant="ghost"
               className="mt-2"
               aria-label={`${m(KIN_SPACE_COPY.remove)}: ${title}`}
+              disabled={removing}
               onClick={() => void remove()}
             >
               <Trash2Icon />

@@ -167,6 +167,14 @@ describe("KinNav's More", () => {
     await expect.element(nav.getByRole("link", { name: "Scheduled" })).toBeVisible();
     await userEvent.click(more);
     await expect.element(nav.getByRole("link", { name: "Scheduled" })).not.toBeInTheDocument();
+
+    await screen.router!.navigate({ to: placesPath("scheduled") });
+    await expect.element(more).toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(nav.getByRole("link", { name: "Scheduled" }))
+      .toHaveAttribute("aria-current", "page");
+    await screen.router!.navigate({ to: placesPath("chats") });
+    await expect.element(more).toHaveAttribute("aria-expanded", "false");
   });
 
   it("stays open on one of its own pages, showing that page as current", async () => {

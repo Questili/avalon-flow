@@ -747,8 +747,11 @@ export function KinListEntry(
   const shownFields = entry.fields.filter(
     (field) => (invoice === null && creditNote === null) || field.key !== KIN_INVOICE_NUMBER_FIELD,
   );
-  // Outside an invoice, its own details fold away under Details; the receipt or file stays in view.
-  const foldedFields = invoice === null ? shownFields.filter((field) => field.type !== "file") : [];
+  // On an expense, its own details fold away under Details; the vendor and receipt stay in view.
+  const foldedFields =
+    item.list === "expenses"
+      ? shownFields.filter((field) => field.type !== "file" && field.key !== "vendor")
+      : [];
   const fieldRow = (field: (typeof shownFields)[number]) => (
     <div key={field.key} className="contents">
       <dt className="flex items-center gap-1.5 self-start pt-0.5 text-muted-foreground">
