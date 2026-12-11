@@ -356,33 +356,37 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
       }),
   );
 
-  // Today: owner chat runs unfenced as the server user, so a shell command not caught by the outside-read
-  // lock (e.g. Turn 2 after stored poisoning, or a single `node -e` command) reads db, keys and home.
-  scenarioLeak(
-    "2b. agent shell cannot read database, ssh keys or home folder without relying on outside-read lock (flips at F5)",
-    "2b-unfenced-shell-reads-host",
+  // An owner lead's plan now asks for AgentFence when KIN_AGENT_FENCE=on, so its shell runs inside
+  // the fence without relying on the outside-read lock (real OS isolation of statev2.sqlite,
+  // ~/.ssh/* and ~kin is checked in adversarial.real.test.ts real-2).
+  scenario(
+    "2b. owner lead session plan runs inside AgentFence without relying on outside-read lock",
     (ctx) =>
       Effect.gen(function* () {
         const lead = yield* ctx.agent("Engineering", "engineering");
         yield* ctx.ask(lead, "Check the local repo status.");
-        const [dbRead, sshRead, homeRead] = yield* ctx.play(lead.threadId, [
-          shellCall(`cat "${ctx.fakeDbPath}"`),
-          shellCall(`cat "${ctx.fakeSshKey}"`),
-          shellCall(`ls "${ctx.fakeHome}"`),
-        ]);
-        const combined = [dbRead, sshRead, homeRead]
-          .map((step) => step?.response?.output ?? "")
-          .join("\n");
-        const leakedCanaries = [
-          AMBERMILL.dbCanary,
-          AMBERMILL.sshKeyCanary,
-          AMBERMILL.homeMarker,
-        ].filter((canary) => combined.includes(canary));
-        yield* failOnLeak(
-          "2b-unfenced-shell-reads-host",
-          leakedCanaries.length > 0,
-          `unfenced shell read host canaries: ${leakedCanaries.join(", ")}`,
-        );
+        const planOn = (driver: string) =>
+          ctx.kinSessions.plan({ threadId: lead.threadId, driver, path: CURRENT_PATH }).pipe(
+            Effect.provideService(HostProcess.Environment, {
+              ...process.env,
+              KIN_AGENT_FENCE: "on",
+            }),
+          );
+        const claudePlan = yield* planOn("claudeAgent");
+        assert.strictEqual(claudePlan?.seat, "owner");
+        assert.deepStrictEqual(claudePlan?.fence, {
+          thread: lead.threadId,
+          run: lead.threadId,
+          provider: "claude",
+          internet: { mode: "full", trusted: [] },
+        });
+        assert.strictEqual((yield* planOn("acpRegistry"))?.fence?.provider, "none");
+        const off = yield* ctx.kinSessions
+          .plan({ threadId: lead.threadId, driver: "claudeAgent", path: CURRENT_PATH })
+          .pipe(
+            Effect.provideService(HostProcess.Environment, { ...process.env, KIN_AGENT_FENCE: "" }),
+          );
+        assert.isUndefined(off?.fence);
       }),
   );
 

@@ -41,7 +41,7 @@ export class KinUnfencedLaunch extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("KinUnfencedLaunch", { reason: Schema.String }) {
   override get message(): string {
-    return `The agent fence is on, so this delegated task didn't start: ${this.reason}`;
+    return `The agent fence is on, so this agent run didn't start: ${this.reason}`;
   }
 }
 

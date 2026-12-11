@@ -249,7 +249,16 @@ const apply = (
 ): Options => {
   const seat = companySeat(options);
   if (plan.seat === "dream") return { ...seat, settingSources: [], strictMcpConfig: true };
+  const fenced = plan.fence !== undefined;
   const settings = modelSettingsOnly(seat.settings);
+  const { env: settingsEnvRecord, ...modelSettings } = settings;
+  const settingsEnv = Predicate.isObject(settingsEnvRecord)
+    ? Object.fromEntries(
+        Object.entries(settingsEnvRecord).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string",
+        ),
+      )
+    : undefined;
   const { env } = options;
   const environment = sessionEnvironment(env ?? session.environment);
   const tools = nativeTools(plan);
@@ -319,8 +328,10 @@ const apply = (
               : hooks,
         }),
     settings: {
-      ...session.auth,
-      ...settings,
+      // Fenced runs pass provider credentials through env so AgentFence's credential proxy
+      // replaces them with decoys; never leak real keys or host apiKeyHelper in --settings.
+      ...(fenced ? {} : session.auth),
+      ...(fenced ? modelSettings : settings),
       ...(confined ? {} : NO_PROVIDER_FOOTER),
       ...(confined
         ? {}
@@ -329,10 +340,14 @@ const apply = (
       autoMemoryEnabled: false,
       autoDreamEnabled: false,
       ...(plan.seat === "owner" ? { idleCompaction: false } : {}),
-      env: { ...session.auth.env, ...(settings.env as object | undefined), ...kinSearch },
+      env: fenced
+        ? { ...kinSearch }
+        : { ...session.auth.env, ...(settings.env as object | undefined), ...kinSearch },
     },
     env: {
       ...environment,
+      ...(fenced ? session.auth.env : undefined),
+      ...(fenced ? settingsEnv : undefined),
       ...(plan.shell === undefined
         ? {}
         : {
