@@ -104,11 +104,24 @@ export function useKinRetry(environmentId: EnvironmentId): {
   const host = useKinHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
   const [reconnecting, setReconnecting] = useState(false);
+  // A second tap in the same tick, before the busy state renders, and a screen left meanwhile.
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the screen gone, so a reconnect that ends after it reads nothing
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const retry = (read: () => void) => {
-    if (reconnecting) return;
+    if (inFlight.current) return;
     if (connected) return read();
+    inFlight.current = true;
     setReconnecting(true);
     void run(environmentId).then(() => {
+      inFlight.current = false;
+      if (!mounted.current) return;
       setReconnecting(false);
       read();
     });

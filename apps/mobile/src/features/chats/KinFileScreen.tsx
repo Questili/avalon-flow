@@ -292,7 +292,9 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
           environmentId={environmentId}
           open={open}
           name={item.name}
-          onPress={() => void view()}
+          onPress={() => {
+            if (!busy && !reconnecting) void view();
+          }}
           onUndrawable={() => setUndrawn(pictureKey)}
         />
       ) : null}

@@ -839,6 +839,15 @@ describe("a picture opened on the phone", () => {
     expect(state.viewed).toEqual([]);
   });
 
+  // The round-two review: a drawn picture's tap still opened it while Try again reconnected.
+  it("takes no tap on the picture while Try again reconnects", async () => {
+    state.reconnecting = true;
+    const screen = await scan(false);
+    await act(async () => {});
+    await act(async () => (screen.querySelector("[data-picture]") as HTMLElement).click());
+    expect(state.viewed).toEqual([]);
+  });
+
   it("one it draws stays on the page, and its row opens the viewer", async () => {
     const screen = await scan(false);
     await act(async () => {});
