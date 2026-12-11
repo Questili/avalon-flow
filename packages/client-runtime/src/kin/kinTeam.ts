@@ -509,6 +509,7 @@ export const KIN_INVITE_QR_COPY = {
     ),
   expiredTitle: msg("This invite link no longer works"),
   expiredDetail: msg("It has expired or was cancelled. Make a new link from Team to invite them."),
+  usedDetail: msg("It was used or cancelled. Make a new link from Team if they still need one."),
 } as const;
 
 /** Workspace and inviter names for contextual invite sharing, from the host probe and team list. */
@@ -516,17 +517,17 @@ export function kinTeamShareContext(
   orgs: KinOrgsListResult | null,
   orgId: KinOrgId,
   list: Pick<KinTeamList, "people"> | null,
-  ownerPersonId: string | null,
+  viewerPersonId: string | null,
 ): { readonly workspaceName: string | null; readonly inviterName: string | null } {
   const org = orgs?.orgs.find((candidate) => candidate.orgId === orgId) ?? orgs?.orgs[0];
   const me = orgs?.me.find((entry) => entry.orgId === org?.orgId) ?? orgs?.me[0];
-  const owner =
-    ownerPersonId === null
+  const viewer =
+    viewerPersonId === null
       ? undefined
-      : list?.people.find((person) => person.personId === ownerPersonId);
+      : list?.people.find((person) => person.personId === viewerPersonId);
   return {
     workspaceName: org?.name ?? null,
-    inviterName: me?.displayName ?? owner?.displayName ?? null,
+    inviterName: me?.displayName ?? viewer?.displayName ?? null,
   };
 }
 
@@ -558,18 +559,18 @@ export function kinInviteSharePayload(
   const text =
     inviter !== null && workspace !== null
       ? resolve(
-          msg`${{ inviter }} invited you to join ${{ workspace }} as ${{ name }}. This one-time invite link works once.`,
+          msg`${{ inviter }} invited you to join ${{ workspace }} as ${{ name }}. This invite link works once.`,
         )
       : workspace !== null
         ? resolve(
-            msg`You're invited to join ${{ workspace }} as ${{ name }}. This one-time invite link works once.`,
+            msg`You're invited to join ${{ workspace }} as ${{ name }}. This invite link works once.`,
           )
         : inviter !== null
           ? resolve(
-              msg`${{ inviter }} invited you to join Avalon Flow as ${{ name }}. This one-time invite link works once.`,
+              msg`${{ inviter }} invited you to join Avalon Flow as ${{ name }}. This invite link works once.`,
             )
           : resolve(
-              msg`You're invited to join Avalon Flow as ${{ name }}. This one-time invite link works once.`,
+              msg`You're invited to join Avalon Flow as ${{ name }}. This invite link works once.`,
             );
   return {
     title,
@@ -579,11 +580,24 @@ export function kinInviteSharePayload(
   };
 }
 
-export type KinInviteLiveState = "waiting" | "joined" | "expired";
+export type KinInviteLiveState = "waiting" | "joined" | "used" | "expired";
 
 /**
- * Live status of an open invite view, derived from `list` (`people` + `invites` refreshed on
- * `"people"`), `edits`, and whether the invite has been observed in `list.invites` after creation.
+ * Whether the person a link is for is signed in already, read when the link is made. With no list
+ * read yet, an existing person counts as signed in, so the view never claims a join it can't see.
+ */
+export function kinInviteTargetJoined(
+  invite: { readonly personId: KinPersonId | null },
+  list: Pick<KinTeamList, "joined"> | null,
+): boolean {
+  if (invite.personId === null) return false;
+  return list === null || list.joined.includes(invite.personId);
+}
+
+/**
+ * Live status of an open invite view. "joined" needs the person to go from not signed in to
+ * signed in. A link for another device of someone already signed in has no such signal: gone from
+ * the list, it was used or another owner cancelled it, so it reads "used", never "joined".
  */
 export function kinInviteLiveState(input: {
   readonly invite: Pick<KinMadeInvite, "inviteId" | "handle" | "expiresAt"> & {
@@ -592,14 +606,16 @@ export function kinInviteLiveState(input: {
   readonly list: Pick<KinTeamList, "people" | "joined" | "invites"> | null;
   readonly edits: Pick<KinTeamEdits, "cancelled" | "removed">;
   readonly seen: boolean;
+  /** `kinInviteTargetJoined` when the link was made. */
+  readonly targetWasJoined: boolean;
   readonly nowMs: number;
 }): KinInviteLiveState {
-  const { invite, list, edits, seen, nowMs } = input;
+  const { invite, list, edits, seen, targetWasJoined, nowMs } = input;
   if (edits.cancelled.has(invite.inviteId)) return "expired";
-  const inList = list?.invites.some((held) => held.inviteId === invite.inviteId) ?? false;
-  const expired = Date.parse(invite.expiresAt) <= nowMs;
-  if (inList) return expired ? "expired" : "waiting";
-  if (list === null) return expired ? "expired" : "waiting";
+  if (Date.parse(invite.expiresAt) <= nowMs) return "expired";
+  if (list === null || list.invites.some((held) => held.inviteId === invite.inviteId))
+    return "waiting";
+  if (targetWasJoined) return seen ? "used" : "waiting";
 
   const targetPersonId = invite.personId ?? null;
   const matchedPerson =
@@ -610,14 +626,9 @@ export function kinInviteLiveState(input: {
     matchedPerson !== undefined &&
     list.joined.includes(matchedPerson.personId) &&
     !edits.removed.has(matchedPerson.personId);
-
-  if (!seen) {
-    if (targetPersonId === null && personJoined && !expired) return "joined";
-    return expired ? "expired" : "waiting";
-  }
-
-  if (personJoined && !expired) return "joined";
-  return "expired";
+  // A fast join can land before the first refresh ever showed the invite.
+  if (personJoined) return "joined";
+  return seen ? "expired" : "waiting";
 }
 
 /** What the owner reads beside a link, once: who it lets in, that it works once, and until when. */

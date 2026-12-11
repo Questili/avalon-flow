@@ -8608,9 +8608,10 @@
   ],
   "47cffd17fa542f40": "Este enlace de invitación ya no funciona",
   "e3bd8c736de0114d": "Ha caducado o se ha cancelado. Crea un nuevo enlace desde Equipo para invitarle.",
+  "eb7b6fbdca6fdacf": "Se ha usado o se ha cancelado. Crea un nuevo enlace desde Equipo si aún lo necesita.",
   "04e2882c3a522e8f": ["Únete a ", ["workspace"], " en Avalon Flow"],
   "b3eb2857d7ed800b": "Únete a Avalon Flow",
-  "dede042a64b580e9": [
+  "ad4f7bb30efb3520": [
     ["inviter"],
     " te ha invitado a unirte a ",
     ["workspace"],
@@ -8618,20 +8619,20 @@
     ["name"],
     ". Este enlace de invitación es de un solo uso."
   ],
-  "e9ce92eace16e1c1": [
+  "639621a707008e71": [
     "Tienes una invitación para unirte a ",
     ["workspace"],
     " como ",
     ["name"],
     ". Este enlace de invitación es de un solo uso."
   ],
-  "f0e4830938b80b6c": [
+  "d0d9e495edf88c8f": [
     ["inviter"],
     " te ha invitado a unirte a Avalon Flow como ",
     ["name"],
     ". Este enlace de invitación es de un solo uso."
   ],
-  "27ae1c02ff971a89": [
+  "0e4f5824fca88dc5": [
     "Tienes una invitación para unirte a Avalon Flow como ",
     ["name"],
     ". Este enlace de invitación es de un solo uso."

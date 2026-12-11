@@ -150,6 +150,7 @@ function KinInviteForm(target: KinTeamTarget) {
             />
           ) : made !== null ? (
             <KinInviteLink
+              key={made.inviteId}
               invite={made}
               environmentId={target.environmentId}
               list={list}

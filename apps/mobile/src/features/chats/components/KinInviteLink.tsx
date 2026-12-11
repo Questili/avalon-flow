@@ -7,6 +7,7 @@ import {
   kinInviteLinkCopy,
   kinInviteLiveState,
   kinInviteSharePayload,
+  kinInviteTargetJoined,
   kinShareLink,
   type KinMadeInvite,
   type KinTeamEdits,
@@ -53,11 +54,13 @@ export function KinInviteLink(props: {
   const inList = props.list?.invites.some((held) => held.inviteId === invite.inviteId) ?? false;
   if (inList && seenInviteId !== invite.inviteId) setSeenInviteId(invite.inviteId);
   const seen = inList || seenInviteId === invite.inviteId;
+  const [targetWasJoined] = useState(() => kinInviteTargetJoined(invite, props.list));
   const liveState = kinInviteLiveState({
     invite,
     list: props.list,
     edits: props.edits,
     seen,
+    targetWasJoined,
     nowMs,
   });
   const [copied, setCopied] = useState(false);
@@ -71,12 +74,14 @@ export function KinInviteLink(props: {
       />
     );
   }
-  if (liveState === "expired") {
+  if (liveState === "expired" || liveState === "used") {
     return (
       <EmptyState
         variant="plain"
         title={m(KIN_INVITE_QR_COPY.expiredTitle)}
-        detail={m(KIN_INVITE_QR_COPY.expiredDetail)}
+        detail={m(
+          liveState === "used" ? KIN_INVITE_QR_COPY.usedDetail : KIN_INVITE_QR_COPY.expiredDetail,
+        )}
       />
     );
   }

@@ -11,6 +11,7 @@ import {
   kinInviteLinkCopy,
   kinInviteLiveState,
   kinInviteSharePayload,
+  kinInviteTargetJoined,
   kinInviteTyped,
   kinRemovedNamesake,
   kinShareLink,
@@ -96,6 +97,7 @@ export function KinInviteDialog(props: {
           />
         ) : (
           <InviteLink
+            key={props.state.invite.inviteId}
             invite={props.state.invite}
             environmentId={props.environmentId}
             list={props.list}
@@ -324,11 +326,13 @@ function InviteLink(props: {
   const inList = props.list.invites.some((held) => held.inviteId === invite.inviteId);
   if (inList && seenInviteId !== invite.inviteId) setSeenInviteId(invite.inviteId);
   const seen = inList || seenInviteId === invite.inviteId;
+  const [targetWasJoined] = useState(() => kinInviteTargetJoined(invite, props.list));
   const liveState = kinInviteLiveState({
     invite,
     list: props.list,
     edits: props.edits,
     seen,
+    targetWasJoined,
     nowMs,
   });
   const { copyToClipboard, isCopied } = useCopyToClipboard({
@@ -360,7 +364,7 @@ function InviteLink(props: {
         <DialogTitle>
           {liveState === "joined"
             ? KIN_INVITE_QR_COPY.joinedTitle(invite.displayName, m)
-            : liveState === "expired"
+            : liveState === "expired" || liveState === "used"
               ? m(KIN_INVITE_QR_COPY.expiredTitle)
               : copy.title}
         </DialogTitle>
@@ -376,6 +380,10 @@ function InviteLink(props: {
         ) : liveState === "expired" ? (
           <Alert variant="warning">
             <AlertDescription>{m(KIN_INVITE_QR_COPY.expiredDetail)}</AlertDescription>
+          </Alert>
+        ) : liveState === "used" ? (
+          <Alert variant="info">
+            <AlertDescription>{m(KIN_INVITE_QR_COPY.usedDetail)}</AlertDescription>
           </Alert>
         ) : link === null || shared === null || sharePayload === null ? (
           <Alert variant="error">

@@ -9356,33 +9356,34 @@
   ],
   "47cffd17fa542f40": "Ten link z zaproszeniem już nie działa",
   "e3bd8c736de0114d": "Wygasł lub został anulowany. Utwórz nowy link w sekcji Zespół, aby wysłać zaproszenie.",
+  "eb7b6fbdca6fdacf": "Został użyty lub anulowany. Utwórz nowy link w sekcji Zespół, jeśli nadal jest potrzebny.",
   "04e2882c3a522e8f": ["Dołącz do ", ["workspace"], " w Avalon Flow"],
   "b3eb2857d7ed800b": "Dołącz do Avalon Flow",
-  "dede042a64b580e9": [
+  "ad4f7bb30efb3520": [
     ["inviter"],
     " zaprasza Cię do dołączenia do ",
     ["workspace"],
     " jako ",
     ["name"],
-    ". Ten jednorazowy link z zaproszeniem działa tylko raz."
+    ". Ten link z zaproszeniem działa tylko raz."
   ],
-  "e9ce92eace16e1c1": [
+  "639621a707008e71": [
     "Zaproszono Cię do dołączenia do ",
     ["workspace"],
     " jako ",
     ["name"],
-    ". Ten jednorazowy link z zaproszeniem działa tylko raz."
+    ". Ten link z zaproszeniem działa tylko raz."
   ],
-  "f0e4830938b80b6c": [
+  "d0d9e495edf88c8f": [
     ["inviter"],
     " zaprasza Cię do dołączenia do Avalon Flow jako ",
     ["name"],
-    ". Ten jednorazowy link z zaproszeniem działa tylko raz."
+    ". Ten link z zaproszeniem działa tylko raz."
   ],
-  "27ae1c02ff971a89": [
+  "0e4f5824fca88dc5": [
     "Zaproszono Cię do dołączenia do Avalon Flow jako ",
     ["name"],
-    ". Ten jednorazowy link z zaproszeniem działa tylko raz."
+    ". Ten link z zaproszeniem działa tylko raz."
   ],
   "300d6a7353edadc6": "Prowadzi firmę razem z Tobą: Zadania, Kwota, Klienci, Pliki, agenci i Ustawienia.",
   "6e8822374c17e17d": "Rozmawia z każdym w firmie, chyba że to ograniczysz, i widzi udostępnione mu Zadania.",

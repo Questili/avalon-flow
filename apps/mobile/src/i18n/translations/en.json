@@ -8459,33 +8459,34 @@
   ],
   "47cffd17fa542f40": "This invite link no longer works",
   "e3bd8c736de0114d": "It has expired or was cancelled. Make a new link from Team to invite them.",
+  "eb7b6fbdca6fdacf": "It was used or cancelled. Make a new link from Team if they still need one.",
   "04e2882c3a522e8f": ["Join ", ["workspace"], " on Avalon Flow"],
   "b3eb2857d7ed800b": "Join Avalon Flow",
-  "dede042a64b580e9": [
+  "ad4f7bb30efb3520": [
     ["inviter"],
     " invited you to join ",
     ["workspace"],
     " as ",
     ["name"],
-    ". This one-time invite link works once."
+    ". This invite link works once."
   ],
-  "e9ce92eace16e1c1": [
+  "639621a707008e71": [
     "You're invited to join ",
     ["workspace"],
     " as ",
     ["name"],
-    ". This one-time invite link works once."
+    ". This invite link works once."
   ],
-  "f0e4830938b80b6c": [
+  "d0d9e495edf88c8f": [
     ["inviter"],
     " invited you to join Avalon Flow as ",
     ["name"],
-    ". This one-time invite link works once."
+    ". This invite link works once."
   ],
-  "27ae1c02ff971a89": [
+  "0e4f5824fca88dc5": [
     "You're invited to join Avalon Flow as ",
     ["name"],
-    ". This one-time invite link works once."
+    ". This invite link works once."
   ],
   "300d6a7353edadc6": "Runs the company with you: Tasks, Money, Clients, Files, agents and Settings.",
   "6e8822374c17e17d": "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",

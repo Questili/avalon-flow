@@ -3972,33 +3972,34 @@
   ],
   "47cffd17fa542f40": "Este link de convite não funciona mais",
   "e3bd8c736de0114d": "Ele expirou ou foi cancelado. Crie um novo link em Equipe para convidar a pessoa.",
+  "eb7b6fbdca6fdacf": "Ele foi usado ou cancelado. Crie um novo link em Equipe se a pessoa ainda precisar.",
   "04e2882c3a522e8f": ["Entrar em ", ["workspace"], " no Avalon Flow"],
   "b3eb2857d7ed800b": "Entrar no Avalon Flow",
-  "dede042a64b580e9": [
+  "ad4f7bb30efb3520": [
     ["inviter"],
     " convidou você para entrar em ",
     ["workspace"],
     " como ",
     ["name"],
-    ". Este link de convite de uso único funciona apenas uma vez."
+    ". Este link de convite funciona apenas uma vez."
   ],
-  "e9ce92eace16e1c1": [
+  "639621a707008e71": [
     "Você recebeu um convite para entrar em ",
     ["workspace"],
     " como ",
     ["name"],
-    ". Este link de convite de uso único funciona apenas uma vez."
+    ". Este link de convite funciona apenas uma vez."
   ],
-  "f0e4830938b80b6c": [
+  "d0d9e495edf88c8f": [
     ["inviter"],
     " convidou você para entrar no Avalon Flow como ",
     ["name"],
-    ". Este link de convite de uso único funciona apenas uma vez."
+    ". Este link de convite funciona apenas uma vez."
   ],
-  "27ae1c02ff971a89": [
+  "0e4f5824fca88dc5": [
     "Você recebeu um convite para entrar no Avalon Flow como ",
     ["name"],
-    ". Este link de convite de uso único funciona apenas uma vez."
+    ". Este link de convite funciona apenas uma vez."
   ],
   "300d6a7353edadc6": "Administra a empresa com você: Tarefas, Dinheiro, Clientes, Arquivos, agentes e Configurações.",
   "6e8822374c17e17d": "Conversa com qualquer pessoa da empresa, a menos que você restrinja, e vê as Tarefas compartilhadas com ela.",

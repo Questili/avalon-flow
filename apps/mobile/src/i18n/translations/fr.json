@@ -8638,33 +8638,34 @@
   ],
   "47cffd17fa542f40": "Ce lien d’invitation ne fonctionne plus",
   "e3bd8c736de0114d": "Il a expiré ou a été annulé. Créez un nouveau lien depuis Équipe pour les inviter.",
+  "eb7b6fbdca6fdacf": "Il a été utilisé ou annulé. Créez un nouveau lien depuis Équipe s’ils en ont encore besoin.",
   "04e2882c3a522e8f": ["Rejoindre ", ["workspace"], " sur Avalon Flow"],
   "b3eb2857d7ed800b": "Rejoindre Avalon Flow",
-  "dede042a64b580e9": [
+  "ad4f7bb30efb3520": [
     ["inviter"],
     " vous a invité à rejoindre ",
     ["workspace"],
     " en tant que ",
     ["name"],
-    ". Ce lien d’invitation à usage unique ne fonctionne qu’une seule fois."
+    ". Ce lien d’invitation ne fonctionne qu’une seule fois."
   ],
-  "e9ce92eace16e1c1": [
+  "639621a707008e71": [
     "Vous êtes invité à rejoindre ",
     ["workspace"],
     " en tant que ",
     ["name"],
-    ". Ce lien d’invitation à usage unique ne fonctionne qu’une seule fois."
+    ". Ce lien d’invitation ne fonctionne qu’une seule fois."
   ],
-  "f0e4830938b80b6c": [
+  "d0d9e495edf88c8f": [
     ["inviter"],
     " vous a invité à rejoindre Avalon Flow en tant que ",
     ["name"],
-    ". Ce lien d’invitation à usage unique ne fonctionne qu’une seule fois."
+    ". Ce lien d’invitation ne fonctionne qu’une seule fois."
   ],
-  "27ae1c02ff971a89": [
+  "0e4f5824fca88dc5": [
     "Vous êtes invité à rejoindre Avalon Flow en tant que ",
     ["name"],
-    ". Ce lien d’invitation à usage unique ne fonctionne qu’une seule fois."
+    ". Ce lien d’invitation ne fonctionne qu’une seule fois."
   ],
   "300d6a7353edadc6": "Dirige l'entreprise avec vous : Tâches, Argent, Clients, Fichiers, agents et Paramètres.",
   "6e8822374c17e17d": "Discute avec tout le monde dans l'entreprise sauf si vous le limitez, et voit les Tâches partagées avec elle.",

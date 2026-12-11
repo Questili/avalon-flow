@@ -139,6 +139,7 @@ function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
     return (
       <Frame title="Invite link" onClose={close}>
         <KinInviteLink
+          key={made.inviteId}
           invite={made}
           environmentId={props.environmentId}
           list={team.list}
