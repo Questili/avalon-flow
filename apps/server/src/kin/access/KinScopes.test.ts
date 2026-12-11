@@ -1119,3 +1119,86 @@ it.effect("nothing shared becomes one person's, and where it would go tells noth
     });
   }).pipe(Effect.provide(scopesLayer)),
 );
+
+it.effect(
+  "backfill keeps owner mailbox files private, closes dangling-project docs, and leaves scoped docs alone",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* company("backfill-edge");
+      yield* w.addRecord({ id: "acme", list: "clients" });
+
+      // 1. Owner personal-mailbox attachment created during an owner_only turn stays private to
+      // that owner rather than widening to co-owners.
+      yield* w.addRecord({ id: "odile-mail", list: "docs" });
+      yield* w.addVersion(
+        "odile-mail",
+        1,
+        "owner_only",
+        JSON.stringify({ source: { kind: "mail", privateTo: w.person("odile") } }),
+      );
+
+      // 2. Unfiled docs whose project no longer exists fail closed to owners even when shared or
+      // also linked to a live client.
+      yield* w.addRecord({
+        id: "orphan-proj-shared",
+        list: "docs",
+        project: "deleted-project",
+        shared: true,
+      });
+      yield* w.addRecord({
+        id: "orphan-proj-client",
+        list: "docs",
+        project: "deleted-project",
+        client: "acme",
+      });
+
+      // 3. A doc that already has a scope before backfill is not narrowed when an unscoped file
+      // mirror under an owners-only folder is later backfilled.
+      yield* w.addRecord({ id: "transferred", list: "docs", scope: KIN_SCOPE_COMPANY });
+      yield* w.addVersion("transferred", 1);
+      const root = yield* w.addFile({ id: "root" });
+      const mailFolder = yield* w.addFile({
+        id: "mail",
+        parent: root,
+        role: "mail",
+        audience: "owners",
+      });
+
+      const first = yield* w.scopes.backfillEntityScopes(w.orgId);
+      assert.deepStrictEqual(first, { records: 5, files: 2, chats: 0 });
+      assert.strictEqual(yield* w.scopeOf("kin_records", w.record("odile-mail")), w.own("odile"));
+      assert.strictEqual(
+        yield* w.scopeOf("kin_records", w.record("orphan-proj-shared")),
+        KIN_SCOPE_OWNERS,
+      );
+      assert.strictEqual(
+        yield* w.scopeOf("kin_records", w.record("orphan-proj-client")),
+        KIN_SCOPE_OWNERS,
+      );
+      assert.strictEqual(
+        yield* w.scopeOf("kin_records", w.record("transferred")),
+        KIN_SCOPE_COMPANY,
+      );
+
+      yield* w.scopes.syncMemberships(w.orgId);
+      assert.include(yield* w.readBy(["odile"]), "odile-mail");
+      assert.notInclude(yield* w.readBy(["casper"]), "odile-mail");
+
+      // Now add an unscoped file mirror pointing at the already-scoped doc under an owners-only
+      // folder and re-run backfill: the file is backfilled, the doc keeps its existing scope.
+      const mirror = yield* w.addFile({
+        id: "transferred-mirror",
+        parent: mailFolder,
+        kind: "file",
+        doc: "transferred",
+        docVersion: 1,
+      });
+      const second = yield* w.scopes.backfillEntityScopes(w.orgId);
+      assert.deepStrictEqual(second, { records: 0, files: 1, chats: 0 });
+      assert.strictEqual(yield* w.scopeOf("kin_files", mirror), KIN_SCOPE_OWNERS);
+      assert.strictEqual(
+        yield* w.scopeOf("kin_records", w.record("transferred")),
+        KIN_SCOPE_COMPANY,
+      );
+    }).pipe(Effect.provide(scopesLayer)),
+);

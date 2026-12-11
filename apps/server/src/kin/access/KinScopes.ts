@@ -397,6 +397,7 @@ const make = Effect.gen(function* () {
   const backfillRecords = Effect.fn("KinScopes.backfillRecords")(function* (
     orgId: KinOrgId,
     seen: Set<KinScopeId>,
+    backfilled: Set<string>,
   ) {
     const open = [
       ...(yield* teamLists(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql))),
@@ -432,6 +433,7 @@ const make = Effect.gen(function* () {
         teamList: number;
         teamShared: number;
         companyHome: number;
+        hasProject: number;
         projectId: KinRecordId | null;
         hasParty: number;
         hasClient: number;
@@ -471,6 +473,7 @@ const make = Effect.gen(function* () {
                 AND me.register_id NOT IN ${sql.in(NOT_COMPANY_LISTS)})))) AS money,
           ${onTeamList} AS "teamList", r.team_shared AS "teamShared",
           COALESCE(${home} = 'company', 0) AS "companyHome",
+          r.project_id IS NOT NULL AS "hasProject",
           (SELECT p.record_id FROM kin_records p WHERE p.org_id = r.org_id
             AND p.record_id = r.project_id AND p.register_id = 'projects') AS "projectId",
           r.party_id IS NOT NULL AS "hasParty",
@@ -493,14 +496,17 @@ const make = Effect.gen(function* () {
       const decided = new Map<string, KinScopeId>();
       for (const row of rows) {
         const person = row.privateTo === null ? undefined : decodePerson(row.privateTo);
-        const ownersDoc =
+        // Only mail ambiguity or unreadable mail metadata cancels a personal mailbox; an
+        // owner-only turn saving an attachment from one owner's own mailbox stays private to
+        // that owner rather than widening to co-owners.
+        const mailAmbiguous =
           row.companyMail === 1 ||
-          row.ownerTurn === 1 ||
           row.mailboxes > 1 ||
           (person !== undefined && person._tag === "None");
+        const ownersDoc = mailAmbiguous || row.ownerTurn === 1;
         const facts: RecordScopeFacts = {
           registerId: row.registerId,
-          privateTo: !ownersDoc && person?._tag === "Some" ? person.value : null,
+          privateTo: !mailAmbiguous && person?._tag === "Some" ? person.value : null,
           bank: row.bank === 1,
           labelled: row.labelled === 1,
           ownersDoc,
@@ -512,11 +518,12 @@ const make = Effect.gen(function* () {
           teamList: row.teamList === 1,
           teamShared: row.teamShared === 1,
           companyHome: row.companyHome === 1,
-          projectId: row.projectId,
+          project: row.projectId !== null ? row.projectId : row.hasProject === 1 ? "gone" : null,
           client: row.hasClient === 1 ? "here" : row.hasParty === 1 ? "gone" : null,
         };
         const scope = recordScope(row.recordId, facts);
         decided.set(row.recordId, scope);
+        backfilled.add(row.recordId);
         seen.add(scope);
       }
       yield* assign(orgId, "kin_records", decided);
@@ -528,6 +535,7 @@ const make = Effect.gen(function* () {
   const backfillFiles = Effect.fn("KinScopes.backfillFiles")(function* (
     orgId: KinOrgId,
     seen: Set<KinScopeId>,
+    backfilledRecords: ReadonlySet<string>,
   ) {
     type Node = Pick<FileNodeFacts, "audience" | "role"> & {
       readonly fileId: string;
@@ -618,8 +626,10 @@ const make = Effect.gen(function* () {
         decided.set(row.fileId, scope);
         seen.add(scope);
         // A doc is read only where its place in Files is: the folders narrow the doc as well as
-        // its file. An older version's file narrows that file alone.
-        if (row.recordId === null || docScope == null) continue;
+        // its file. An older version's file narrows that file alone, and a doc that already had a
+        // scope before this backfill keeps it untouched.
+        if (row.recordId === null || docScope == null || !backfilledRecords.has(row.recordId))
+          continue;
         const from = docs.get(row.recordId) ?? docScope;
         const place = narrowerScope(from, fileScope({ ...facts, stale: false }));
         if (place !== from) docs.set(row.recordId, place);
@@ -680,9 +690,10 @@ const make = Effect.gen(function* () {
     function* (orgId: KinOrgId) {
       yield* ensureOrgScopes(orgId);
       const seen = new Set<KinScopeId>();
+      const backfilledRecords = new Set<string>();
       // Entries first: a doc's file and a task's chat start where the doc and the task did.
-      const records = yield* backfillRecords(orgId, seen);
-      const files = yield* backfillFiles(orgId, seen);
+      const records = yield* backfillRecords(orgId, seen, backfilledRecords);
+      const files = yield* backfillFiles(orgId, seen, backfilledRecords);
       const chats = yield* backfillChats(orgId, seen);
       // Someone no longer here still has a scope for what was theirs alone; nobody is in it.
       const now = yield* Clock.currentTimeMillis;

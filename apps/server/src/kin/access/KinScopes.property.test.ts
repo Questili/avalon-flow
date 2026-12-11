@@ -52,7 +52,7 @@ const recordFacts = Arbitrary.all({
   teamList: flag,
   teamShared: flag,
   companyHome: flag,
-  projectId: pickOrNull(["p1"]),
+  project: pickOrNull(["p1", "gone"]),
   client: pickOrNull(["here", "gone"]),
 });
 
@@ -63,7 +63,12 @@ it.prop(
     const facts = {
       ...raw,
       privateTo: raw.privateTo === null ? null : KinPersonId.make(raw.privateTo),
-      projectId: raw.projectId === null ? null : KinRecordId.make(raw.projectId),
+      project:
+        raw.project === null
+          ? null
+          : raw.project === "gone"
+            ? ("gone" as const)
+            : KinRecordId.make(raw.project),
     };
     const scope = recordScope(KinRecordId.make("r1"), facts);
     const closed =
@@ -84,12 +89,16 @@ it.prop(
       assert.isTrue(facts.teamList || facts.teamShared || facts.companyHome);
       // A picture opens only when shared and its latest version was made where others read.
       if (facts.picture !== null) assert.isTrue(facts.picture === "open" && facts.teamShared);
-      // A doc whose client is gone opens to no one below the owners.
-      assert.isFalse(facts.registerId === "docs" && facts.client === "gone" && !facts.teamList);
+      // A doc whose project or client is gone opens to no one below the owners.
+      assert.isFalse(
+        facts.registerId === "docs" &&
+          (facts.project === "gone" || facts.client === "gone") &&
+          !facts.teamList,
+      );
     }
     // Being filed under a project opens a project's scope only to what nothing above closed.
     if (parseKinScopeId(scope)?.kind === "project" && facts.registerId !== "projects")
-      assert.isTrue(facts.projectId !== null && !closed && !facts.money);
+      assert.isTrue(facts.project !== null && facts.project !== "gone" && !closed && !facts.money);
   },
 );
 

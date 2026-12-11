@@ -64,8 +64,8 @@ export interface RecordScopeFacts {
   readonly teamShared: boolean;
   /** A doc filed under Company. */
   readonly companyHome: boolean;
-  /** Its project, when that project still exists. */
-  readonly projectId: KinRecordId | null;
+  /** Its project, or `gone` when it names one that no longer exists. */
+  readonly project: KinRecordId | "gone" | null;
   /** Its client: `gone` when it names one that no longer exists. */
   readonly client: "here" | "gone" | null;
 }
@@ -94,10 +94,12 @@ export const recordScope = (recordId: KinRecordId, facts: RecordScopeFacts): Kin
       return SALES;
     case "work":
     case "milestones":
-      if (facts.projectId !== null) return kinProjectScopeId(facts.projectId);
+      if (facts.project !== null && facts.project !== "gone")
+        return kinProjectScopeId(facts.project);
       return facts.teamShared ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
     case "docs":
-      if (facts.projectId !== null) return kinProjectScopeId(facts.projectId);
+      if (facts.project === "gone") return KIN_SCOPE_OWNERS;
+      if (facts.project !== null) return kinProjectScopeId(facts.project);
       if (facts.client === "gone") return KIN_SCOPE_OWNERS;
       if (facts.client === "here") return SALES;
       return facts.teamShared || facts.companyHome ? KIN_SCOPE_COMPANY : KIN_SCOPE_OWNERS;
