@@ -272,7 +272,10 @@ export const kinSafeGit = Effect.gen(function* () {
     for (const entry of entries) {
       if (entry.scope === "command") continue;
       if (!entry.origin.startsWith("file:")) return undefined;
-      const file = path.resolve(at, entry.origin.slice("file:".length));
+      const rawOrigin = entry.origin.slice("file:".length);
+      const file = path.isAbsolute(rawOrigin)
+        ? rawOrigin
+        : `${at.replace(/\/+$/, "")}/${rawOrigin}`;
       files.set(file, "existing");
       if (!INCLUDE.test(entry.key) || entry.value === undefined) continue;
       const included = entry.value.startsWith("~/")
@@ -634,7 +637,10 @@ export const kinSafeGit = Effect.gen(function* () {
     }
     const read = submoduleEntries.length === 0 ? entries : [...entries, ...submoduleEntries];
     const cdup = located?.[2]?.trim() ?? "";
-    const originsAt = givenGitDir || path.isAbsolute(cdup) ? at : path.resolve(at, cdup);
+    const originsAt =
+      givenGitDir || path.isAbsolute(cdup) || cdup === ""
+        ? at
+        : `${at.replace(/\/+$/, "")}/${cdup}`;
     const dormant = yield* dormantIncludes(read, originsAt, base.HOME, cwd, env, list);
     const all = dormant.length === 0 ? read : [...read, ...dormant];
     const dotGit = path.join(at, ".git");
