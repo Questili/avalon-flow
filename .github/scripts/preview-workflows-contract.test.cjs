@@ -68,12 +68,21 @@ test("desktop-macos-preview-publish.yml serializes publish and cleanup on a shar
 test("desktop-macos-preview.yml stages vite-manifest.release.json immediately before Upload JS bundle", () => {
   const { build } = jobs("workflows/desktop-macos-preview.yml");
   const buildSteps = steps(build);
-  const stageIndex = buildSteps.findIndex((step) => step.startsWith("name: Stage web asset manifest\n"));
+  const stageIndex = buildSteps.findIndex((step) =>
+    step.startsWith("name: Stage web asset manifest\n"),
+  );
   const uploadIndex = buildSteps.findIndex((step) => step.startsWith("name: Upload JS bundle\n"));
 
   assert.notEqual(stageIndex, -1, "Missing Stage web asset manifest step");
-  assert.equal(uploadIndex, stageIndex + 1, "Stage web asset manifest must immediately precede Upload JS bundle");
-  assert.match(buildSteps[stageIndex], /manifest=apps\/server\/dist\/client\/\.vite\/manifest\.json/);
+  assert.equal(
+    uploadIndex,
+    stageIndex + 1,
+    "Stage web asset manifest must immediately precede Upload JS bundle",
+  );
+  assert.match(
+    buildSteps[stageIndex],
+    /manifest=apps\/server\/dist\/client\/\.vite\/manifest\.json/,
+  );
   assert.match(
     buildSteps[stageIndex],
     /cp "\$manifest" apps\/server\/dist\/client\/vite-manifest\.release\.json/,
@@ -149,9 +158,7 @@ test("web-preview.yml uses job-level concurrency, structured JSON parsing, and p
   assert.match(commentStep, /comment\.user\?\.login === "github-actions\[bot\]"/);
 
   // Execute the inline github-script with >100 comments and a non-bot spoofed marker comment.
-  const commentScriptSource = commentStep
-    .split(/^ {10}script: \|\n/m)[1]
-    .replace(/^ {12}/gm, "");
+  const commentScriptSource = commentStep.split(/^ {10}script: \|\n/m)[1].replace(/^ {12}/gm, "");
   const runComment = new (Object.getPrototypeOf(async () => {}).constructor)(
     "github",
     "context",

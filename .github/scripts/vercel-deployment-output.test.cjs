@@ -90,7 +90,11 @@ for (const [label, stdout] of [
   ],
   [
     "non-interactive nested deployment JSON",
-    JSON.stringify({ status: "ok", deployment: { id: "dpl_1", url, readyState: "READY" } }, null, 2),
+    JSON.stringify(
+      { status: "ok", deployment: { id: "dpl_1", url, readyState: "READY" } },
+      null,
+      2,
+    ),
   ],
 ]) {
   test(`web preview: saves one deployment URL from ${label}`, () => {
