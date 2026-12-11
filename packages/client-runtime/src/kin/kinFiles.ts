@@ -424,12 +424,14 @@ export function kinFileActions(
 export function kinFileOwnersOnlySwitch(
   item: Pick<
     KinFileItem,
-    "doc" | "trashed" | "parentId" | "audience" | "narrower" | "role" | "untrusted"
+    "doc" | "trashed" | "parentId" | "audience" | "narrower" | "ownersFixed" | "role" | "untrusted"
   >,
   resolve: M = mFallback,
 ): { readonly checked: boolean; readonly off: string | null } | null {
   if (item.trashed !== undefined || item.parentId === null || item.doc !== undefined) return null;
+  // The host refuses to lift its own mark: no switch there, as with Kin's own folders.
   const kinMark =
+    item.ownersFixed === true ||
     item.untrusted === true ||
     (item.role !== undefined &&
       (item.role === "mail" ||

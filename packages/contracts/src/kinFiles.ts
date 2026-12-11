@@ -67,6 +67,8 @@ export const KinFileItem = Schema.Struct({
   audience: KinFileAudience,
   /** Its own label, or Kin's own owners-only mark, is narrower than its folder's: the lock badge. */
   narrower: Schema.optional(Schema.Literal(true)),
+  /** Kin's own owners-only mark the host never lifts (Money's, From mail's, from outside). */
+  ownersFixed: Schema.optional(Schema.Literal(true)),
   /** A folder Kin made and files into by role; a person may still rename or move it. */
   role: Schema.optional(KinTrimmedText),
   /** A Kin document: it opens in the doc reader, with its history. */

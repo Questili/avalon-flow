@@ -335,6 +335,7 @@ export function build(
       ...((row.audience === "owners" || row.ownersOnly === 1) && parentAudience === "team"
         ? { narrower: true as const }
         : {}),
+      ...(kinMarkFixed(chain) ? { ownersFixed: true as const } : {}),
       ...(filingRole(row.role) === null ? {} : { role: row.role! }),
       ...(row.docKey === null
         ? {}

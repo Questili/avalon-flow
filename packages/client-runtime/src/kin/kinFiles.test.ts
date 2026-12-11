@@ -414,6 +414,10 @@ describe("the Owners only switch", () => {
     for (const role of ["money", "money.bills", "mail", "found"])
       expect(kinFileOwnersOnlySwitch(item({ kind: "folder", role, narrower: true }))).toBeNull();
     expect(kinFileOwnersOnlySwitch(item({ untrusted: true, narrower: true }))).toBeNull();
+    // A copy of a Money bill in Company: the host keeps its mark, so there is no switch to refuse.
+    expect(
+      kinFileOwnersOnlySwitch(item({ audience: "owners", narrower: true, ownersFixed: true })),
+    ).toBeNull();
     expect(kinFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never } }))).toBeNull();
     expect(
       kinFileOwnersOnlySwitch(
