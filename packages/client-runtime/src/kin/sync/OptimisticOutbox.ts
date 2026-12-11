@@ -29,6 +29,21 @@ export interface OutboxItem<P> {
   readonly state: OutboxItemState;
 }
 
+/**
+ * What names one item. Two people (or two companies) may pick the same `clientRequestId`; neither
+ * may ever see, claim or ack the other's item through it.
+ */
+export interface OutboxItemKey {
+  readonly orgId: KinOrgId;
+  readonly authorPersonId: KinPersonId;
+  readonly clientRequestId: string;
+}
+
+const isItem = (item: OutboxItemKey, key: OutboxItemKey) =>
+  item.clientRequestId === key.clientRequestId &&
+  item.orgId === key.orgId &&
+  item.authorPersonId === key.authorPersonId;
+
 export interface OutboxEnqueue<P> {
   readonly clientRequestId: string;
   readonly orgId: KinOrgId;
@@ -45,13 +60,24 @@ export interface OptimisticOutbox<P> {
   /** Every item in the order written. The same array until something changes. */
   readonly items: () => ReadonlyArray<OutboxItem<P>>;
   readonly subscribe: (listener: () => void) => () => void;
-  /** Adds an item, or returns the one already held under that `clientRequestId`. */
+  /**
+   * Adds an item, or returns the one already held under the same key in the same chat. Throws when
+   * that key is already held for another chat: the host would take the resend as the first message.
+   */
   readonly enqueue: (input: OutboxEnqueue<P>) => OutboxItem<P>;
-  /** The chat's oldest item when it may go out now; one at a time per chat keeps the order. */
-  readonly next: (chatId: KinChatId) => OutboxItem<P> | undefined;
-  readonly markSending: (clientRequestId: string) => void;
+  /**
+   * The author's oldest item in the chat when it may go out now. One at a time per author and chat
+   * keeps their order; another person's held item never blocks theirs.
+   */
+  readonly next: (
+    orgId: KinOrgId,
+    chatId: KinChatId,
+    authorPersonId: KinPersonId,
+  ) => OutboxItem<P> | undefined;
+  /** Claims a `pending` item for sending; returns whether it did. */
+  readonly markSending: (key: OutboxItemKey) => boolean;
   /** The host has it. Repeat or unknown acks are no-ops; returns whether one was removed. */
-  readonly ack: (clientRequestId: string) => boolean;
+  readonly ack: (key: OutboxItemKey) => boolean;
   /** Returns the items dropped (only for `removed_from_team`). */
   readonly fail: (orgId: KinOrgId, reason: OutboxFailureReason) => ReadonlyArray<OutboxItem<P>>;
   /**
@@ -87,22 +113,33 @@ export function createOptimisticOutbox<P>(): OptimisticOutbox<P> {
       return () => listeners.delete(listener);
     },
     enqueue: (input) => {
-      const held = items.find((item) => item.clientRequestId === input.clientRequestId);
-      if (held !== undefined) return held;
+      const held = items.find((item) => isItem(item, input));
+      if (held !== undefined) {
+        if (held.chatId === input.chatId) return held;
+        throw new Error("This clientRequestId is already held for another chat");
+      }
       const item: OutboxItem<P> = { ...input, state: "pending" };
       set([...items, item]);
       return item;
     },
-    next: (chatId) => {
-      const head = items.find((item) => item.chatId === chatId);
+    next: (orgId, chatId, authorPersonId) => {
+      const head = items.find(
+        (item) =>
+          item.orgId === orgId && item.chatId === chatId && item.authorPersonId === authorPersonId,
+      );
       return head?.state === "pending" ? head : undefined;
     },
-    markSending: (clientRequestId) =>
-      update((item) => item.clientRequestId === clientRequestId, "sending"),
-    ack: (clientRequestId) => {
-      const before = items.length;
-      set(items.filter((item) => item.clientRequestId !== clientRequestId));
-      return items.length < before;
+    markSending: (key) => {
+      const claimed = items.some((item) => isItem(item, key) && item.state === "pending");
+      if (claimed) update((item) => isItem(item, key) && item.state === "pending", "sending");
+      return claimed;
+    },
+    ack: (key) => {
+      const next = items.filter((item) => !isItem(item, key));
+      // Decided before `set`, so a listener that enqueues again can't flip the answer.
+      const removed = next.length < items.length;
+      set(next);
+      return removed;
     },
     fail: (orgId, reason) => {
       if (reason === "removed_from_team") return drop(orgId);

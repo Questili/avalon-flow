@@ -38,13 +38,19 @@ const realTimer: SessionEvictorTimer = (run, ms) =>
 
 /** One stuck adapter (a disk that never answers) must not hold the rest of sign-out. */
 const SESSION_EVICT_ADAPTER_TIMEOUT_MS = 5_000;
+/** The longest delay `setTimeout` honours; anything above fires at once. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/** A destructive end must reach every adapter even when a lapse for the session is running. */
+const strength = (reason: SessionEndReason) => (reason === "session_lapsed" ? 0 : 1);
 
 export interface SessionEvictor {
   /** Returns a function that unregisters it. */
   readonly register: (adapter: SessionCleanupAdapter) => () => void;
   /**
-   * Runs every adapter at once and settles when each has finished, failed or timed out. A second
-   * call for the same session while one runs gets the same report.
+   * Runs every adapter at once and settles when each has finished, failed or timed out. A call for
+   * a session already ending for an equal or stronger reason gets that run's report; a `sign_out`
+   * or `removed` during a `session_lapsed` run starts its own pass once that one settles.
    */
   readonly evict: (target: SessionEndTarget) => Promise<SessionEvictionReport>;
 }
@@ -54,9 +60,15 @@ export function createSessionEvictor(options?: {
   readonly timer?: SessionEvictorTimer;
 }): SessionEvictor {
   const timeoutMs = options?.timeoutMs ?? SESSION_EVICT_ADAPTER_TIMEOUT_MS;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new RangeError(`timeoutMs must be a whole number from 1 to ${MAX_TIMEOUT_MS}`);
+  }
   const timer = options?.timer ?? realTimer;
   const adapters = new Set<SessionCleanupAdapter>();
-  const running = new Map<string, Promise<SessionEvictionReport>>();
+  const running = new Map<
+    string,
+    { readonly reason: SessionEndReason; readonly report: Promise<SessionEvictionReport> }
+  >();
 
   const runOne = (adapter: SessionCleanupAdapter, target: SessionEndTarget) =>
     new Promise<SessionCleanupOutcome>((resolve) => {
@@ -69,6 +81,10 @@ export function createSessionEvictor(options?: {
         resolve(outcome);
       };
       cancel = timer(() => settle({ name: adapter.name, outcome: "timed_out" }), timeoutMs);
+      if (settled) {
+        cancel();
+        return;
+      }
       try {
         Promise.resolve(adapter.evict(target)).then(
           () => settle({ name: adapter.name, outcome: "done" }),
@@ -79,6 +95,15 @@ export function createSessionEvictor(options?: {
       }
     });
 
+  const runAll = (target: SessionEndTarget) =>
+    Promise.all([...adapters].map((adapter) => runOne(adapter, target))).then(
+      (results): SessionEvictionReport => ({
+        ...target,
+        results,
+        ok: results.every((r) => r.outcome === "done"),
+      }),
+    );
+
   return {
     register: (adapter) => {
       adapters.add(adapter);
@@ -87,15 +112,24 @@ export function createSessionEvictor(options?: {
     evict: (target) => {
       const key = `${target.orgId}\u0000${target.sessionId}`;
       const inFlight = running.get(key);
-      if (inFlight !== undefined) return inFlight;
-      const report = Promise.all([...adapters].map((adapter) => runOne(adapter, target))).then(
-        (results): SessionEvictionReport => {
-          running.delete(key);
-          return { ...target, results, ok: results.every((r) => r.outcome === "done") };
-        },
-      );
-      running.set(key, report);
-      return report;
+      if (inFlight !== undefined && strength(inFlight.reason) >= strength(target.reason)) {
+        return inFlight.report;
+      }
+      const started =
+        inFlight === undefined
+          ? runAll(target)
+          : inFlight.report.then(
+              () => runAll(target),
+              () => runAll(target),
+            );
+      const entry = {
+        reason: target.reason,
+        report: started.finally(() => {
+          if (running.get(key) === entry) running.delete(key);
+        }),
+      };
+      running.set(key, entry);
+      return entry.report;
     },
   };
 }

@@ -61,6 +61,27 @@ describe("hydrateFromSnapshot", () => {
     expect(store.getState()).toBe(before);
     expect(selectByScope(store.getState(), ns, "chat-a")?.syncState).toBe("live");
   });
+
+  it("does nothing for a repeat of what it already shows", () => {
+    const store = createScopedSyncStore<Row>();
+    const kept = { scopeId: "chat-a", cursor: 3, entities: { message: { m1: row("Kept") } } };
+    store.hydrateFromSnapshot(ns, { scopes: [kept] });
+    const before = store.getState();
+    let notified = 0;
+    store.subscribe(() => notified++);
+    store.hydrateFromSnapshot(ns, { scopes: [kept] });
+    expect(notified).toBe(0);
+    expect(store.getState()).toBe(before);
+  });
+
+  it("never brings back a session already evicted", () => {
+    const store = seeded();
+    store.evict(ns);
+    store.hydrateFromSnapshot(ns, {
+      scopes: [{ scopeId: "chat-a", cursor: 3, entities: { message: { m1: row("Late disk") } } }],
+    });
+    expect(store.getState().namespaces).toEqual({});
+  });
 });
 
 describe("applyDelta", () => {
@@ -105,6 +126,42 @@ describe("applyDelta", () => {
       cursor: 8,
     });
     expect(store.applyDelta(ns, delta(8, 9))).toBe("applied");
+  });
+
+  it("clears a gap only with a snapshot at or past its end", () => {
+    const store = seeded();
+    expect(store.applyDelta(ns, delta(7, 8))).toBe("gap");
+    expect(store.applyDelta(ns, delta(8, 10))).toBe("gap");
+    store.applyLiveSnapshot(ns, { scopeId: "chat-a", cursor: 4, entities: {} });
+    expect(selectByScope(store.getState(), ns, "chat-a")).toMatchObject({
+      syncState: "resync_needed",
+      cursor: 5,
+      entities: { message: { m1: row("Invented hello") } },
+    });
+    store.applyLiveSnapshot(ns, { scopeId: "chat-a", cursor: 9, entities: {} });
+    expect(selectByScope(store.getState(), ns, "chat-a")).toMatchObject({
+      syncState: "resync_needed",
+      cursor: 9,
+    });
+    store.applyLiveSnapshot(ns, { scopeId: "chat-a", cursor: 10, entities: {} });
+    expect(selectByScope(store.getState(), ns, "chat-a")).toMatchObject({
+      syncState: "live",
+      cursor: 10,
+    });
+  });
+
+  it("refuses cursors that aren't whole numbers from 0 up, or run backwards", () => {
+    const store = seeded();
+    const before = store.getState();
+    for (const bad of [Number.NaN, -1, Number.POSITIVE_INFINITY, 1.5]) {
+      expect(store.applyDelta(ns, delta(5, bad))).toBe("invalid");
+      expect(store.applyDelta(ns, delta(bad, 6))).toBe("invalid");
+      store.applyLiveSnapshot(ns, { scopeId: "chat-a", cursor: bad, entities: {} });
+      store.applyLiveSnapshot(ns, { scopeId: "chat-z", cursor: bad, entities: {} });
+      store.hydrateFromSnapshot(ns, { scopes: [{ scopeId: "chat-y", cursor: bad, entities: {} }] });
+    }
+    expect(store.applyDelta(ns, delta(7, 6))).toBe("invalid");
+    expect(store.getState()).toBe(before);
   });
 
   it("asks for a snapshot for a scope it never held", () => {
@@ -191,6 +248,69 @@ describe("structural sharing", () => {
       row("Invented hello"),
       row("B only"),
     ]);
+  });
+});
+
+describe("keys that look like Object's own", () => {
+  it("treats __proto__, constructor and toString as ordinary scope, kind and record ids", () => {
+    const store = createScopedSyncStore<Row>();
+    for (const name of ["__proto__", "constructor", "toString"]) {
+      const entities = JSON.parse(`{"${name}": {"${name}": {"title": "As ${name}"}}}`);
+      store.applyLiveSnapshot(ns, { scopeId: name, cursor: 1, entities });
+      expect(
+        store.applyDelta(ns, {
+          scopeId: name,
+          fromCursor: 1,
+          toCursor: 2,
+          upserts: [{ kind: name, id: "more", record: row("More") }],
+          deletes: [],
+        }),
+      ).toBe("applied");
+      const scope = selectByScope(store.getState(), ns, name);
+      expect(Object.keys(scope?.entities ?? {})).toEqual([name]);
+      expect(Object.keys(scope?.entities[name] ?? {})).toEqual([name, "more"]);
+      expect(selectAcrossScopes(store.getState(), ns, [name], name)).toEqual([
+        row(`As ${name}`),
+        row("More"),
+      ]);
+    }
+    expect(Object.keys(store.getState().namespaces)).toHaveLength(1);
+    expect(selectByScope(store.getState(), ns, "hasOwnProperty")).toBeUndefined();
+    expect(selectAcrossScopes(store.getState(), ns, ["valueOf"], "toString")).toEqual([]);
+    expect(store.applyDelta(ns, { ...delta(0, 1), scopeId: "valueOf" })).toBe("gap");
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).title).toBeUndefined();
+  });
+});
+
+describe("evictScope and retainScopes", () => {
+  it("forgets one scope and notifies only when something went", () => {
+    const store = seeded();
+    store.applyLiveSnapshot(ns, { scopeId: "chat-b", cursor: 1, entities: {} });
+    let notified = 0;
+    store.subscribe(() => notified++);
+    store.evictScope(ns, "chat-a");
+    expect(selectByScope(store.getState(), ns, "chat-a")).toBeUndefined();
+    expect(selectByScope(store.getState(), ns, "chat-b")).toBeDefined();
+    store.evictScope(ns, "chat-a");
+    store.evictScope(other, "chat-b");
+    expect(notified).toBe(1);
+  });
+
+  it("keeps only the allowed scopes", () => {
+    const store = seeded();
+    store.applyLiveSnapshot(ns, { scopeId: "chat-b", cursor: 1, entities: {} });
+    store.applyLiveSnapshot(ns, { scopeId: "chat-c", cursor: 1, entities: {} });
+    let notified = 0;
+    store.subscribe(() => notified++);
+    store.retainScopes(ns, ["chat-b"]);
+    expect(Object.values(store.getState().namespaces).map((scopes) => Object.keys(scopes))).toEqual(
+      [["chat-b"]],
+    );
+    store.retainScopes(ns, new Set(["chat-b"]));
+    expect(notified).toBe(1);
+    store.retainScopes(ns, []);
+    expect(store.getState().namespaces).toEqual({});
   });
 });
 

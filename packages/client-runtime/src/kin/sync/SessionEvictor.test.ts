@@ -89,6 +89,80 @@ describe("createSessionEvictor", () => {
     expect((await evictor.evict(target)).results).toEqual([]);
   });
 
+  it("runs a sign-out or removal that arrives during a lapse with its own reason", async () => {
+    for (const reason of ["sign_out", "removed"] as const) {
+      const evictor = createSessionEvictor({ timer: manualTimer().timer });
+      const seen: Array<string> = [];
+      let release: () => void = () => {};
+      evictor.register({
+        name: "outbox",
+        evict: (t) => {
+          seen.push(t.reason);
+          if (t.reason === "session_lapsed") return new Promise<void>((r) => (release = r));
+        },
+      });
+      const lapsed = evictor.evict({ ...target, reason: "session_lapsed" });
+      expect(evictor.evict({ ...target, reason: "session_lapsed" })).toBe(lapsed);
+      const destructive = evictor.evict({ ...target, reason });
+      expect(destructive).not.toBe(lapsed);
+      expect(evictor.evict({ ...target, reason: "session_lapsed" })).toBe(destructive);
+      expect(evictor.evict({ ...target, reason })).toBe(destructive);
+      release();
+      expect((await lapsed).reason).toBe("session_lapsed");
+      expect(await destructive).toMatchObject({ reason, ok: true });
+      expect(seen).toEqual(["session_lapsed", reason]);
+    }
+  });
+
+  it("runs two sessions' evictions apart", async () => {
+    const evictor = createSessionEvictor({ timer: manualTimer().timer });
+    const seen: Array<string> = [];
+    evictor.register({ name: "memory", evict: (t) => void seen.push(t.sessionId) });
+    const first = evictor.evict(target);
+    const second = evictor.evict({ ...target, sessionId: "session-2" });
+    expect(second).not.toBe(first);
+    expect((await first).sessionId).toBe("session-1");
+    expect((await second).sessionId).toBe("session-2");
+    expect(seen).toEqual(["session-1", "session-2"]);
+  });
+
+  it("refuses a timeout setTimeout can't honour", () => {
+    for (const timeoutMs of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+      expect(() => createSessionEvictor({ timeoutMs })).toThrow(RangeError);
+    }
+    expect(() => createSessionEvictor({ timeoutMs: 2_147_483_647 })).not.toThrow();
+  });
+
+  it("starts afresh after a run whose timer threw", async () => {
+    let broken = true;
+    const clock = manualTimer();
+    const evictor = createSessionEvictor({
+      timer: (run, ms) => {
+        if (broken) throw new Error("Invented timer fault");
+        return clock.timer(run, ms);
+      },
+    });
+    evictor.register({ name: "memory", evict: () => {} });
+    await expect(evictor.evict(target)).rejects.toThrow("Invented timer fault");
+    broken = false;
+    expect(await evictor.evict(target)).toMatchObject({ ok: true });
+    expect(clock.pending.size).toBe(0);
+  });
+
+  it("skips an adapter whose timer fired before it started", async () => {
+    const evictor = createSessionEvictor({
+      timer: (run) => {
+        run();
+        return () => {};
+      },
+    });
+    let ran = false;
+    evictor.register({ name: "memory", evict: () => void (ran = true) });
+    const report = await evictor.evict(target);
+    expect(report.results).toEqual([{ name: "memory", outcome: "timed_out" }]);
+    expect(ran).toBe(false);
+  });
+
   it("clears the store and keeps a lapsed session's unsent messages", async () => {
     const store = createScopedSyncStore<string>();
     const outbox = createOptimisticOutbox<string>();

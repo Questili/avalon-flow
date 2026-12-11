@@ -45,9 +45,11 @@ export interface SyncDelta<R> {
 
 /**
  * What a delta did: `stale` was already held; `gap` means the scope now waits for a snapshot,
- * including a scope never snapshotted, since a delta alone can't say what else it holds.
+ * including a scope never snapshotted, since a delta alone can't say what else it holds;
+ * `invalid` carried a cursor that is not a whole number from 0 up, or ran backwards, and changed
+ * nothing.
  */
-export type SyncDeltaOutcome = "applied" | "stale" | "gap";
+export type SyncDeltaOutcome = "applied" | "stale" | "gap" | "invalid";
 
 /** Every namespace's scopes. Unchanged namespaces, scopes and kinds keep their identity. */
 export interface ScopedSyncState<R> {
@@ -57,15 +59,31 @@ export interface ScopedSyncState<R> {
 const syncNamespaceKey = (namespace: SyncNamespace) =>
   `${namespace.orgId}\u0000${namespace.sessionId}`;
 
-const NO_SCOPES: Readonly<Record<string, never>> = {};
-const NO_ENTITIES: SyncEntities<never> = {};
+const isValidCursor = (n: number) => Number.isSafeInteger(n) && n >= 0;
+
+/**
+ * Every map here is keyed by host or caller text, so none inherits from `Object.prototype`:
+ * `__proto__`, `constructor` or `toString` are ordinary keys. Never copy one with `{ ...map }`.
+ */
+const cloneNull = <V>(source?: Readonly<Record<string, V>>): Record<string, V> =>
+  Object.assign(Object.create(null) as Record<string, V>, source);
+
+const own = <V>(map: Readonly<Record<string, V>> | undefined, key: string): V | undefined =>
+  map !== undefined && Object.hasOwn(map, key) ? map[key] : undefined;
+
+const NO_SCOPES: Readonly<Record<string, never>> = Object.freeze(cloneNull<never>());
+const NO_ENTITIES: SyncEntities<never> =
+  Object.freeze(cloneNull<Readonly<Record<string, never>>>());
+
+/** Evicted sessions remembered, so a disk read still in flight can't bring their rows back. */
+const EVICTED_NAMESPACE_MEMORY = 256;
 
 export function selectByScope<R>(
   state: ScopedSyncState<R>,
   namespace: SyncNamespace,
   scopeId: string,
 ): SyncScope<R> | undefined {
-  return state.namespaces[syncNamespaceKey(namespace)]?.[scopeId];
+  return own(own(state.namespaces, syncNamespaceKey(namespace)), scopeId);
 }
 
 /**
@@ -82,8 +100,8 @@ export function createAcrossScopesSelector<R>() {
     scopeIds: ReadonlyArray<string>,
     kind: string,
   ): ReadonlyArray<R> => {
-    const scopes = state.namespaces[syncNamespaceKey(namespace)] ?? NO_SCOPES;
-    const inputs = scopeIds.map((scopeId) => scopes[scopeId]?.entities[kind]);
+    const scopes = own(state.namespaces, syncNamespaceKey(namespace)) ?? NO_SCOPES;
+    const inputs = scopeIds.map((scopeId) => own(own(scopes, scopeId)?.entities, kind));
     if (inputs.length === lastInputs.length && inputs.every((map, i) => map === lastInputs[i])) {
       return lastResult;
     }
@@ -109,15 +127,15 @@ export const selectAcrossScopes = <R>(
 /** Keeps `previous`'s map for each kind whose records are all the same objects. */
 function shareEntities<R>(previous: SyncEntities<R>, next: SyncEntities<R>): SyncEntities<R> {
   let same = Object.keys(previous).length === Object.keys(next).length;
-  const shared: Record<string, Readonly<Record<string, R>>> = {};
+  const shared = cloneNull<Readonly<Record<string, R>>>();
   for (const [kind, records] of Object.entries(next)) {
-    const before = previous[kind];
+    const before = own(previous, kind);
     const ids = Object.keys(records);
     const kept =
       before !== undefined &&
       ids.length === Object.keys(before).length &&
       ids.every((id) => Object.hasOwn(before, id) && before[id] === records[id]);
-    shared[kind] = kept ? before : records;
+    shared[kind] = kept ? before : cloneNull(records);
     if (!kept) same = false;
   }
   return same ? previous : shared;
@@ -128,20 +146,22 @@ function applyChanges<R>(entities: SyncEntities<R>, delta: SyncDelta<R>): SyncEn
   const draft = (kind: string) => {
     let map = touched.get(kind);
     if (map === undefined) {
-      map = { ...entities[kind] };
+      map = cloneNull(own(entities, kind));
       touched.set(kind, map);
     }
     return map;
   };
   for (const { kind, id, record } of delta.upserts) {
-    const view = touched.get(kind) ?? entities[kind] ?? {};
+    const view = touched.get(kind) ?? own(entities, kind) ?? NO_SCOPES;
     if (!Object.hasOwn(view, id) || view[id] !== record) draft(kind)[id] = record;
   }
   for (const { kind, id } of delta.deletes) {
-    if (Object.hasOwn(touched.get(kind) ?? entities[kind] ?? {}, id)) delete draft(kind)[id];
+    if (Object.hasOwn(touched.get(kind) ?? own(entities, kind) ?? NO_SCOPES, id)) {
+      delete draft(kind)[id];
+    }
   }
   if (touched.size === 0) return entities;
-  const next: Record<string, Readonly<Record<string, R>>> = { ...entities };
+  const next = cloneNull(entities);
   for (const [kind, map] of touched) {
     if (Object.keys(map).length === 0) delete next[kind];
     else next[kind] = map;
@@ -155,37 +175,69 @@ export interface ScopedSyncStore<R> {
   readonly subscribe: (listener: () => void) => () => void;
   /**
    * Shows what this device kept, in one step, as `cached`. A scope the host already answered for
-   * is left alone, so a late disk read never hides newer rows or claims to be live.
+   * is left alone, so a late disk read never hides newer rows or claims to be live; so is a
+   * session already evicted, so it never brings deleted rows back.
    */
   readonly hydrateFromSnapshot: (
     namespace: SyncNamespace,
     snapshot: { readonly scopes: ReadonlyArray<SyncScopeSnapshot<R>> },
   ) => void;
   readonly applyDelta: (namespace: SyncNamespace, delta: SyncDelta<R>) => SyncDeltaOutcome;
-  /** The host's whole answer for a scope: replaces it in one step and makes it `live`. */
+  /**
+   * The host's whole answer for a scope: replaces it in one step and makes it `live`. While the
+   * scope waits on a gap, only an answer at or past the gap's end clears it.
+   */
   readonly applyLiveSnapshot: (namespace: SyncNamespace, snapshot: SyncScopeSnapshot<R>) => void;
+  /** Forgets one scope, such as a chat the person lost access to. */
+  readonly evictScope: (namespace: SyncNamespace, scopeId: string) => void;
+  /** Forgets every scope of the session outside `allowedScopeIds`. */
+  readonly retainScopes: (
+    namespace: SyncNamespace,
+    allowedScopeIds: ReadonlySet<string> | ReadonlyArray<string>,
+  ) => void;
   /** Forgets everything held for a session; see `SessionEvictor`. */
   readonly evict: (namespace: SyncNamespace) => void;
 }
 
 export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
-  let state: ScopedSyncState<R> = { namespaces: {} };
+  let state: ScopedSyncState<R> = { namespaces: cloneNull() };
   const listeners = new Set<() => void>();
+  const evicted = new Set<string>();
+  /** For a scope in `resync_needed`, the furthest cursor a skipped delta reached. */
+  const gapEnds = new Map<string, number>();
+  const gapKey = (namespace: SyncNamespace, scopeId: string) =>
+    `${syncNamespaceKey(namespace)}\u0000${scopeId}`;
 
   const commit = (
     namespace: SyncNamespace,
     scopes: Readonly<Record<string, SyncScope<R>>> | undefined,
   ) => {
     const key = syncNamespaceKey(namespace);
-    if (state.namespaces[key] === scopes) return;
-    const namespaces = { ...state.namespaces };
-    if (scopes === undefined) delete namespaces[key];
+    if (own(state.namespaces, key) === scopes) return;
+    const namespaces = cloneNull(state.namespaces);
+    if (scopes === undefined || Object.keys(scopes).length === 0) delete namespaces[key];
     else namespaces[key] = scopes;
     state = { namespaces };
     for (const listener of listeners) listener();
   };
   const scopesOf = (namespace: SyncNamespace) =>
-    state.namespaces[syncNamespaceKey(namespace)] ?? NO_SCOPES;
+    own(state.namespaces, syncNamespaceKey(namespace)) ?? NO_SCOPES;
+  const withScope = (namespace: SyncNamespace, scope: SyncScope<R>) => {
+    const next = cloneNull(scopesOf(namespace));
+    next[scope.scopeId] = scope;
+    commit(namespace, next);
+  };
+  const dropScopes = (namespace: SyncNamespace, drop: (scopeId: string) => boolean) => {
+    const held = scopesOf(namespace);
+    const doomed = Object.keys(held).filter(drop);
+    if (doomed.length === 0) return;
+    const next = cloneNull(held);
+    for (const scopeId of doomed) {
+      delete next[scopeId];
+      gapEnds.delete(gapKey(namespace, scopeId));
+    }
+    commit(namespace, next);
+  };
 
   return {
     getState: () => state,
@@ -194,73 +246,106 @@ export function createScopedSyncStore<R>(): ScopedSyncStore<R> {
       return () => listeners.delete(listener);
     },
     hydrateFromSnapshot: (namespace, snapshot) => {
+      if (evicted.has(syncNamespaceKey(namespace))) return;
       const held = scopesOf(namespace);
       let next: Record<string, SyncScope<R>> | undefined;
       for (const scope of snapshot.scopes) {
-        const current = next?.[scope.scopeId] ?? held[scope.scopeId];
+        if (!isValidCursor(scope.cursor)) continue;
+        const current = own(next, scope.scopeId) ?? own(held, scope.scopeId);
         if (current !== undefined && current.syncState !== "cached") continue;
         if (current !== undefined && current.cursor > scope.cursor) continue;
-        next ??= { ...held };
+        const entities = shareEntities(current?.entities ?? NO_ENTITIES, scope.entities);
+        if (current?.cursor === scope.cursor && current.entities === entities) continue;
+        next ??= cloneNull(held);
         next[scope.scopeId] = {
           scopeId: scope.scopeId,
           cursor: scope.cursor,
           syncState: "cached",
-          entities: shareEntities(current?.entities ?? NO_ENTITIES, scope.entities),
+          entities,
         };
       }
       if (next !== undefined) commit(namespace, next);
     },
     applyDelta: (namespace, delta) => {
-      const held = scopesOf(namespace);
-      const current = held[delta.scopeId];
-      if (current?.syncState === "resync_needed") return "gap";
+      if (
+        !isValidCursor(delta.fromCursor) ||
+        !isValidCursor(delta.toCursor) ||
+        delta.fromCursor > delta.toCursor
+      ) {
+        return "invalid";
+      }
+      const current = own(scopesOf(namespace), delta.scopeId);
+      const gap = gapKey(namespace, delta.scopeId);
+      if (current?.syncState === "resync_needed") {
+        gapEnds.set(gap, Math.max(gapEnds.get(gap) ?? 0, delta.toCursor));
+        return "gap";
+      }
       const cursor = current?.cursor ?? 0;
       if (delta.toCursor <= cursor) return "stale";
       if (current === undefined || delta.fromCursor > cursor) {
-        commit(namespace, {
-          ...held,
-          [delta.scopeId]: {
-            scopeId: delta.scopeId,
-            cursor,
-            syncState: "resync_needed",
-            entities: current?.entities ?? NO_ENTITIES,
-          },
+        gapEnds.set(gap, delta.toCursor);
+        withScope(namespace, {
+          scopeId: delta.scopeId,
+          cursor,
+          syncState: "resync_needed",
+          entities: current?.entities ?? NO_ENTITIES,
         });
         return "gap";
       }
-      commit(namespace, {
-        ...held,
-        [delta.scopeId]: {
-          ...current,
-          cursor: delta.toCursor,
-          entities: applyChanges(current.entities, delta),
-        },
+      withScope(namespace, {
+        ...current,
+        cursor: delta.toCursor,
+        entities: applyChanges(current.entities, delta),
       });
       return "applied";
     },
     applyLiveSnapshot: (namespace, snapshot) => {
-      const held = scopesOf(namespace);
-      const current = held[snapshot.scopeId];
-      // A live snapshot behind live rows is an answer overtaken by deltas already applied.
-      if (current?.syncState === "live" && current.cursor > snapshot.cursor) return;
+      if (!isValidCursor(snapshot.cursor)) return;
+      const current = own(scopesOf(namespace), snapshot.scopeId);
+      // A live snapshot behind held rows is an answer overtaken by deltas already applied.
+      if (
+        current !== undefined &&
+        current.syncState !== "cached" &&
+        current.cursor > snapshot.cursor
+      ) {
+        return;
+      }
+      const gap = gapKey(namespace, snapshot.scopeId);
+      const gapEnd = current?.syncState === "resync_needed" ? gapEnds.get(gap) : undefined;
+      // Rows from before the gap's end are still complete up to their cursor; the gap stays open.
+      const syncState = gapEnd !== undefined && snapshot.cursor < gapEnd ? "resync_needed" : "live";
       const entities = shareEntities(current?.entities ?? NO_ENTITIES, snapshot.entities);
       if (
-        current?.syncState === "live" &&
+        current?.syncState === syncState &&
         current.cursor === snapshot.cursor &&
         current.entities === entities
       ) {
         return;
       }
-      commit(namespace, {
-        ...held,
-        [snapshot.scopeId]: {
-          scopeId: snapshot.scopeId,
-          cursor: snapshot.cursor,
-          syncState: "live",
-          entities,
-        },
+      if (syncState === "live") gapEnds.delete(gap);
+      withScope(namespace, {
+        scopeId: snapshot.scopeId,
+        cursor: snapshot.cursor,
+        syncState,
+        entities,
       });
     },
-    evict: (namespace) => commit(namespace, undefined),
+    evictScope: (namespace, scopeId) => dropScopes(namespace, (held) => held === scopeId),
+    retainScopes: (namespace, allowedScopeIds) => {
+      const allowed = new Set(allowedScopeIds);
+      dropScopes(namespace, (held) => !allowed.has(held));
+    },
+    evict: (namespace) => {
+      const key = syncNamespaceKey(namespace);
+      evicted.delete(key);
+      evicted.add(key);
+      if (evicted.size > EVICTED_NAMESPACE_MEMORY) {
+        evicted.delete(evicted.values().next().value!);
+      }
+      for (const gap of gapEnds.keys()) {
+        if (gap.startsWith(`${key}\u0000`)) gapEnds.delete(gap);
+      }
+      commit(namespace, undefined);
+    },
   };
 }
