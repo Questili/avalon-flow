@@ -110,6 +110,8 @@ import {
 import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
 import { cn } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
+import { loadAttachmentFilePreview } from "./KinLazyFilePreview";
+import { useKinLoadAhead } from "./kinNextCode";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { useNowMinuteMs } from "./useKinClock";
@@ -189,6 +191,7 @@ export function KinFilesPage(
   const listAtom = kinFiles.list({ environmentId, input });
   const result = useAtomValue(listAtom);
   const listed = Option.getOrNull(AsyncResult.value(result));
+  useKinLoadAhead(listed !== null, loadAttachmentFilePreview, "quiet");
   // A folder that's gone reads exactly as one that isn't shared, as a file does.
   const gone =
     AsyncResult.isFailure(result) &&

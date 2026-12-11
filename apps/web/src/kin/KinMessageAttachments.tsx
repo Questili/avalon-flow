@@ -12,6 +12,8 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { cn } from "../lib/utils";
 import type { ChatFileAttachment } from "../types";
 import { openKinFilePreview } from "./KinFilePreview";
+import { loadAttachmentFilePreview } from "./KinLazyFilePreview";
+import { kinLoadOnIntent, useKinLoadAhead } from "./kinNextCode";
 import { kinLocalPreviews } from "./kinOutbox";
 
 const NO_RESOURCES: ReadonlyArray<never> = [];
@@ -33,6 +35,9 @@ export function KinMessageAttachments(props: {
   readonly own?: boolean;
 }) {
   const { attachments, clientMessageId } = props;
+  const hasFiles =
+    props.unposted !== true && attachments.some((attachment) => attachment.type === "file");
+  useKinLoadAhead(hasFiles, loadAttachmentFilePreview, "quiet");
   const local = kinLocalImageUrls(
     attachments,
     useSyncExternalStore(kinLocalPreviews.subscribe, () => kinLocalPreviews.get(clientMessageId)),
@@ -158,6 +163,12 @@ export function KinMessageAttachments(props: {
   return (
     <div
       className={cn("flex flex-col gap-2", props.own === true ? "items-end" : "items-start")}
+      onPointerOverCapture={() => {
+        if (hasFiles) kinLoadOnIntent(loadAttachmentFilePreview);
+      }}
+      onFocusCapture={() => {
+        if (hasFiles) kinLoadOnIntent(loadAttachmentFilePreview);
+      }}
       onErrorCapture={(event) => {
         if (!(event.target instanceof HTMLImageElement)) return;
         const { src } = event.target;

@@ -14,6 +14,7 @@ import { KinChatList } from "./KinChatList";
 import { KinConnectServer } from "./KinConnectServer";
 import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
 import { kinLazy, KinLazy } from "./KinLazy";
+import { kinLoadOnIntent, useKinLoadAhead } from "./kinNextCode";
 import { KinLoadingLine } from "./KinPageLine";
 import { startKinOutbox } from "./kinOutbox";
 import { KinPicturesHost } from "./kinPictures";
@@ -26,7 +27,11 @@ import { KinUpdatedLine } from "./KinUpdatedLine";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom } from "./kinLeadForm";
 import { openKinSettings } from "./kinSettingsAddress";
-import { KIN_SETTINGS_TITLE, KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
+import {
+  KIN_SETTINGS_TITLE,
+  KinSettingsModalHost,
+  loadKinSettingsModalBody,
+} from "./settings/KinSettingsModalFrame";
 import { useKinHost } from "./useKinHost";
 import { kinWaitingWatcher } from "./kinWaitingWatcher";
 
@@ -39,7 +44,13 @@ const KinLeadDialogHost = kinLazy(() =>
 const KinGroupDialogHost = kinLazy(() =>
   import("./KinGroupDialog").then((module) => ({ default: module.KinGroupDialogHost })),
 );
+
+export const loadKinAgentPageHost = () => KinAgentPageHost.load();
+export const loadKinLeadDialogHost = () => KinLeadDialogHost.load();
+export const loadKinGroupDialogHost = () => KinGroupDialogHost.load();
+
 export function KinDialogsWhenOpen() {
+  useKinLoadAhead(true, loadKinAgentPageHost, "quiet");
   const opensAgent = useSearch({
     from: "/_chat/kin",
     select: (search) => search.agent !== undefined,
@@ -86,6 +97,8 @@ function KinSettingsButton() {
       size="icon-xs"
       variant="ghost"
       aria-label={KIN_SETTINGS_TITLE}
+      onPointerEnter={() => kinLoadOnIntent(loadKinSettingsModalBody)}
+      onFocus={() => kinLoadOnIntent(loadKinSettingsModalBody)}
       onClick={() => openKinSettings(router.history)}
     >
       <SettingsIcon />

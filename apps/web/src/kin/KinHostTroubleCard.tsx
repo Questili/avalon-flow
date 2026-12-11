@@ -28,6 +28,9 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { CardFrame } from "./KinCards";
 import { kinClient, refreshKinHost } from "./kinClient";
 import { withKinAgentPage } from "./kinPlaces";
+import { kinLoadOnIntent } from "./kinNextCode";
+import { loadKinAgentPageHost } from "./KinPage";
+import { loadKinSettingsModalBody } from "./settings/KinSettingsModalFrame";
 import { openKinSettings } from "./kinSettingsAddress";
 import { useNowMinuteMs } from "./useKinClock";
 
@@ -161,21 +164,31 @@ export const KinHostTroubleCard = memo(function KinHostTroubleCard(props: {
       )}
       {actions.length === 0 ? null : (
         <div className="flex flex-wrap gap-2">
-          {actions.map((action, index) => (
-            <Button
-              key={action.action}
-              size="sm"
-              variant={index === 0 ? "default" : "outline"}
-              disabled={busy !== null}
-              onClick={() => tap(action.action)}
-            >
-              {busy === action.action
-                ? (busyLabel[action.action] ?? action.label)
-                : action.action === "copy_details" && isCopied
-                  ? KIN_HOST_COPY.copied
-                  : action.label}
-            </Button>
-          ))}
+          {actions.map((action, index) => {
+            const warmAction =
+              action.action === "open_agent"
+                ? () => kinLoadOnIntent(loadKinAgentPageHost)
+                : action.action === "open_daily_limit" || action.action === "open_connection"
+                  ? () => kinLoadOnIntent(loadKinSettingsModalBody)
+                  : undefined;
+            return (
+              <Button
+                key={action.action}
+                size="sm"
+                variant={index === 0 ? "default" : "outline"}
+                disabled={busy !== null}
+                onPointerEnter={warmAction}
+                onFocus={warmAction}
+                onClick={() => tap(action.action)}
+              >
+                {busy === action.action
+                  ? (busyLabel[action.action] ?? action.label)
+                  : action.action === "copy_details" && isCopied
+                    ? KIN_HOST_COPY.copied
+                    : action.label}
+              </Button>
+            );
+          })}
         </div>
       )}
     </CardFrame>

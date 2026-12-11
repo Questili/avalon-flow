@@ -12,6 +12,8 @@ const KinSettingsModalBody = kinLazy(() =>
   import("../KinSettingsView").then((module) => ({ default: module.KinSettingsModalBody })),
 );
 
+export const loadKinSettingsModalBody = () => KinSettingsModalBody.load();
+
 export function KinSettingsModalHost() {
   const section = useLocation({ select: (location) => kinSettingsSectionIn(location.searchStr) });
   const router = useRouter();

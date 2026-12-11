@@ -7,6 +7,8 @@ import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinChatList } from "./KinChatList";
 import { KinNav } from "./KinNav";
 import { KinNewLeadButton } from "./KinNewLeadButton";
+import { kinLoadOnIntent } from "./kinNextCode";
+import { loadKinSettingsModalBody } from "./settings/KinSettingsModalFrame";
 
 /** The app sidebar while Kin is the open list: the same chrome as threads, over Kin's chats. */
 export function KinSidebar() {
@@ -32,10 +34,16 @@ export function KinSidebar() {
           <KinChatList />
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter
-        openSettings={() => openKinSettings(router.history)}
-        hostWarnings={!isChatOnlySession()}
-      />
+      <div
+        className="contents"
+        onPointerOverCapture={() => kinLoadOnIntent(loadKinSettingsModalBody)}
+        onFocusCapture={() => kinLoadOnIntent(loadKinSettingsModalBody)}
+      >
+        <SidebarChromeFooter
+          openSettings={() => openKinSettings(router.history)}
+          hostWarnings={!isChatOnlySession()}
+        />
+      </div>
     </>
   );
 }

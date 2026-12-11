@@ -16,12 +16,15 @@ import {
 import { ThreadContextDragGhost } from "../components/chat/ThreadContextDragGhost";
 import { Command, CommandDialog, CommandDialogPopup, CommandInput } from "../components/ui/command";
 import { kinLazy, KinLazy } from "./KinLazy";
+import { useKinLoadAhead } from "./kinNextCode";
 
 const CommandPaletteDialog = kinLazy(() =>
   import("../components/CommandPalette").then((module) => ({
     default: module.CommandPaletteDialog,
   })),
 );
+
+const loadCommandPalette = () => CommandPaletteDialog.load();
 
 // These frames are the palette on screen too, for the shortcuts that ask whether it is open.
 function PopupMounted() {
@@ -70,6 +73,7 @@ function CommandPaletteFrame(props: { readonly children: ReactNode }) {
  */
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
+  useKinLoadAhead(true, loadCommandPalette, "quiet");
   const state = useCommandPaletteStore();
   const [opened, setOpened] = useState(state.open);
   if (state.open && !opened) setOpened(true);

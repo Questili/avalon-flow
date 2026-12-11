@@ -18,6 +18,8 @@ import { KinAvatar } from "../KinAvatar";
 import { kinClient } from "../kinClient";
 import { openKinLeadForm } from "../KinNewLeadButton";
 import { withKinAgentPage } from "../kinPlaces";
+import { kinLoadOnIntent } from "../kinNextCode";
+import { loadKinAgentPageHost } from "../KinPage";
 import { KinStopSetting } from "../KinStopSetting";
 import { useKinWorkingAgents } from "../useKinHost";
 import {
@@ -61,43 +63,49 @@ export function KinAgentsPage(props: KinSettingsTarget) {
       }
     >
       <KinStopSetting />
-      <KinSettingsSection>
-        {agents === null ? (
-          AsyncResult.isFailure(result) ? (
-            <KinSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(atom)}>
-              {KIN_AGENTS_COPY.loadFailed}
-            </KinSettingsLoadFailed>
+      <div
+        className="contents"
+        onPointerOverCapture={() => kinLoadOnIntent(loadKinAgentPageHost)}
+        onFocusCapture={() => kinLoadOnIntent(loadKinAgentPageHost)}
+      >
+        <KinSettingsSection>
+          {agents === null ? (
+            AsyncResult.isFailure(result) ? (
+              <KinSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(atom)}>
+                {KIN_AGENTS_COPY.loadFailed}
+              </KinSettingsLoadFailed>
+            ) : (
+              <KinSettingsLoading rows={2} />
+            )
+          ) : agents.length === 0 ? (
+            <KinSettingsEmpty>{KIN_AGENTS_COPY.explain}</KinSettingsEmpty>
           ) : (
-            <KinSettingsLoading rows={2} />
-          )
-        ) : agents.length === 0 ? (
-          <KinSettingsEmpty>{KIN_AGENTS_COPY.explain}</KinSettingsEmpty>
-        ) : (
-          agents.map((agent) => (
-            <KinSettingsRow
-              key={agent.agentId}
-              leading={<KinAvatar avatar={kinAgentAvatar(agent.agentId)} size="sm" />}
-              title={agent.name}
-              detail={kinAgentRowLine(agent)}
-              status={
-                agent.paused !== undefined ? (
-                  <KinSettingsStatus tone="quiet">{KIN_AGENTS_PAGE.paused}</KinSettingsStatus>
-                ) : working.has(agent.agentId) ? (
-                  <KinSettingsStatus tone="quiet">{KIN_AGENTS_PAGE.working}</KinSettingsStatus>
-                ) : null
-              }
-              openLabel={KIN_AGENTS_PAGE.open(agent.name)}
-              // Over the Kin page under Settings, which closes as the agent's page opens.
-              onOpen={() =>
-                void navigate({
-                  to: ".",
-                  search: (prev) => withKinAgentPage(prev, agent.agentId),
-                })
-              }
-            />
-          ))
-        )}
-      </KinSettingsSection>
+            agents.map((agent) => (
+              <KinSettingsRow
+                key={agent.agentId}
+                leading={<KinAvatar avatar={kinAgentAvatar(agent.agentId)} size="sm" />}
+                title={agent.name}
+                detail={kinAgentRowLine(agent)}
+                status={
+                  agent.paused !== undefined ? (
+                    <KinSettingsStatus tone="quiet">{KIN_AGENTS_PAGE.paused}</KinSettingsStatus>
+                  ) : working.has(agent.agentId) ? (
+                    <KinSettingsStatus tone="quiet">{KIN_AGENTS_PAGE.working}</KinSettingsStatus>
+                  ) : null
+                }
+                openLabel={KIN_AGENTS_PAGE.open(agent.name)}
+                // Over the Kin page under Settings, which closes as the agent's page opens.
+                onOpen={() =>
+                  void navigate({
+                    to: ".",
+                    search: (prev) => withKinAgentPage(prev, agent.agentId),
+                  })
+                }
+              />
+            ))
+          )}
+        </KinSettingsSection>
+      </div>
       <KinAgentDefaultsSections {...props} />
     </KinSettingsPage>
   );

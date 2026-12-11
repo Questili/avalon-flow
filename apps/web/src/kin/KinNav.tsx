@@ -33,6 +33,16 @@ import {
   kinInboxUnreadAtom,
   kinListShownAt,
 } from "./kinListSwitch";
+import { kinLoadOnIntent } from "./kinNextCode";
+import {
+  KinDealPage,
+  KinFilesPage,
+  KinMoneyActions,
+  KinWorkClientsList,
+  KinWorkListPage,
+  KinWorkMoney,
+  KinWorkProjectsTab,
+} from "./kinPlacePanels";
 import { useKinTasksNeedsYou } from "./useKinAttention";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
@@ -48,6 +58,15 @@ const ICON: Record<KinDestination, LucideIcon> = {
   clients: BriefcaseBusinessIcon,
   files: FolderIcon,
 };
+
+const DESTINATION_LOADERS: Partial<Record<KinDestination, () => Promise<unknown>>> = {
+  money: () => Promise.all([KinWorkMoney.load(), KinMoneyActions.load()]),
+  clients: () => Promise.all([KinWorkClientsList.load(), KinWorkProjectsTab.load()]),
+  files: () => KinFilesPage.load(),
+};
+
+const loadWorkListPage = () => KinWorkListPage.load();
+const loadDealPage = () => KinDealPage.load();
 
 interface KinNavEntry {
   readonly destination: KinDestination;
@@ -98,12 +117,17 @@ function KinNavList(props: KinWorkTarget) {
           {entries.map(({ destination, badge }) => {
             const Icon = ICON[destination];
             const active = current === destination;
+            const loadDestination = DESTINATION_LOADERS[destination];
+            const warmDestination =
+              loadDestination === undefined ? undefined : () => kinLoadOnIntent(loadDestination);
             return (
               <SidebarMenuItem key={destination}>
                 <SidebarMenuButton
                   isActive={active}
                   aria-current={active ? "page" : undefined}
                   data-kin-destination={destination}
+                  onPointerEnter={warmDestination}
+                  onFocus={warmDestination}
                   onClick={close}
                   render={<Link {...kinDestinationLink(destination, props, isMobile, pathname)} />}
                 >
@@ -155,6 +179,8 @@ function KinNavSpaces(
             isActive={active}
             aria-current={active ? "page" : undefined}
             data-kin-space={space.id}
+            onPointerEnter={() => kinLoadOnIntent(loadDealPage)}
+            onFocus={() => kinLoadOnIntent(loadDealPage)}
             onClick={props.onOpen}
             render={
               <Link
@@ -217,6 +243,8 @@ function KinNavLists(
         isActive={active}
         aria-current={active ? "page" : undefined}
         data-kin-page="lists"
+        onPointerEnter={() => kinLoadOnIntent(loadWorkListPage)}
+        onFocus={() => kinLoadOnIntent(loadWorkListPage)}
         onClick={props.onOpen}
         render={
           <Link
@@ -254,6 +282,8 @@ function KinNavListSections(
           isActive={active}
           aria-current={active ? "page" : undefined}
           data-kin-list-section={section.list}
+          onPointerEnter={() => kinLoadOnIntent(loadWorkListPage)}
+          onFocus={() => kinLoadOnIntent(loadWorkListPage)}
           onClick={props.onOpen}
           render={
             <Link

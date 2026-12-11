@@ -21,6 +21,8 @@ import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { kinClient, retryKinAccess } from "./kinClient";
+import { kinLoadOnIntent, useKinLoadAhead } from "./kinNextCode";
+import { KinDealPage } from "./kinPlacePanels";
 import { toastKinDone, toastKinUndo } from "./kinUndoToast";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { ActionsBlock } from "./space/ActionsBlock";
@@ -204,10 +206,13 @@ const WHOLE_DEAL: KinSpacePageBody = {
   blocks: [{ type: "slot", id: "deal-record", slot: "deal" }],
 };
 
+const loadDealPage = () => KinDealPage.load();
+
 function ReadySpace(
   props: KinWorkTarget &
     Opening & { readonly view: KinSpaceView; readonly send: Send; readonly busy: boolean },
 ) {
+  useKinLoadAhead(!props.busy, loadDealPage);
   const kit = useKit(props.view, props.send, props);
   const { body } = props.view;
   const home = body.pages.find((page) => page.param === undefined) ?? body.pages[0];
@@ -235,7 +240,13 @@ function ReadySpace(
       <div className="flex min-h-0 flex-1">
         <SpaceCanvas hidden={opened !== undefined}>
           {home === undefined ? null : (
-            <SpaceBlocks page={home} kit={{ ...kit, param: undefined }} skip={lead?.id ?? null} />
+            <div
+              className="contents"
+              onPointerOverCapture={() => kinLoadOnIntent(loadDealPage)}
+              onFocusCapture={() => kinLoadOnIntent(loadDealPage)}
+            >
+              <SpaceBlocks page={home} kit={{ ...kit, param: undefined }} skip={lead?.id ?? null} />
+            </div>
           )}
         </SpaceCanvas>
         {opened === undefined || props.openKey === null ? null : (

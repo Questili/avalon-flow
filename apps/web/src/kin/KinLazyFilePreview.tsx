@@ -12,6 +12,8 @@ const AttachmentFilePreviewChunk = kinLazy(() =>
   })),
 );
 
+export const loadAttachmentFilePreview = () => AttachmentFilePreviewChunk.load();
+
 /**
  * T3's previewer for a file someone uploaded, only ever as `kinSafePreview` says: a kind from its
  * list, the bytes typed by it, so nothing a file claims to be can run on this page.

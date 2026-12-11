@@ -67,7 +67,7 @@ import {
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinHostAt, useKinInbox } from "./useKinHost";
-import { pressKinTask } from "./kinNextCode";
+import { kinLoadOnIntent, pressKinTask } from "./kinNextCode";
 import { kinListsOf, useKinLists, useKinMoneySummary } from "./useKinMoney";
 import type { useKinMyDueTasks } from "./useKinPlaces";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
@@ -84,6 +84,8 @@ const WORK_READY: KinNeedsWork = { state: { _tag: "ready" }, retry: () => {} };
 const KinAskDialog = kinLazy(() =>
   import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
 );
+
+const loadKinAskDialog = () => KinAskDialog.load();
 
 const ICON: Record<KinNeedsYouRow["kind"], LucideIcon> = {
   task: CircleCheckIcon,
@@ -391,10 +393,13 @@ function KinNeedsBlock(
   const shown = rows;
   const needRow = (row: (typeof rows)[number]) => {
     const Icon = ICON[row.kind];
+    const warmAsk = row.open.type === "ask" ? () => kinLoadOnIntent(loadKinAskDialog) : undefined;
     return (
       <li key={row.id}>
         <button
           type="button"
+          onPointerEnter={warmAsk}
+          onFocus={warmAsk}
           onPointerDown={() => {
             if (row.open.type === "task") pressKinTask(row.open.key, row.title);
           }}

@@ -16,7 +16,10 @@ import { kinClient } from "./kinClient";
 import { openKinPeoplePicker } from "./KinPeopleChat";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom, type KinLeadFormTarget } from "./kinLeadForm";
+import { kinLoadOnIntent } from "./kinNextCode";
+import { loadKinGroupDialogHost, loadKinLeadDialogHost } from "./KinPage";
 import { openKinSettings } from "./kinSettingsAddress";
+import { loadKinSettingsModalBody } from "./settings/KinSettingsModalFrame";
 import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { kinHostTarget, useKinHost } from "./useKinHost";
 import { kinNewChatLabel } from "./kinNewChatLabel";
@@ -90,9 +93,23 @@ function PermittedNewLeadButton(props: { readonly target: KinLeadFormTarget }) {
       teammate: canAddTeammate,
     }),
   );
+  const warmMenuDialogs = () => {
+    if (canAddLead) kinLoadOnIntent(loadKinLeadDialogHost);
+    if (canAddGroup) kinLoadOnIntent(loadKinGroupDialogHost);
+    if (canAddTeammate) kinLoadOnIntent(loadKinSettingsModalBody);
+  };
   return (
     <Menu open={open} onOpenChange={setOpen}>
-      <MenuTrigger render={<NewChatTrigger label={label} tooltipOff={open} />}>
+      <MenuTrigger
+        render={
+          <NewChatTrigger
+            label={label}
+            tooltipOff={open}
+            onPointerEnter={warmMenuDialogs}
+            onFocus={warmMenuDialogs}
+          />
+        }
+      >
         <PlusIcon />
       </MenuTrigger>
       <MenuPopup align="end">

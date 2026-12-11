@@ -116,7 +116,7 @@ import { useGT } from "gt-react";
 import { useKinDestinations } from "./useKinPlaces";
 import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinLoadingLine } from "./KinPageLine";
-import { useKinNextTaskCode } from "./kinNextCode";
+import { kinLoadOnIntent, useKinLoadAhead, useKinNextTaskCode } from "./kinNextCode";
 import { cn } from "../lib/utils";
 import { KinLazy } from "./KinLazy";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "./space/surfaces";
@@ -157,6 +157,28 @@ import {
 import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
 
 const PLACES_ROUTE = "/_chat/kin/$environmentId/$orgId/_places";
+
+const loadSearchDialog = () => KinSearchDialog.load();
+const loadWorkNewDialog = () => KinWorkNewDialog.load();
+const loadClientDialog = () => KinClientDialog.load();
+const loadProjectDialog = () => KinProjectDialog.load();
+const loadDealNewDialog = () => KinDealNewDialog.load();
+const loadImportView = () => KinImportView.load();
+const loadWorkProjectsTab = () => KinWorkProjectsTab.load();
+const loadWorkClientPage = () => KinWorkClientPage.load();
+const loadWorkProjectPage = () => KinWorkProjectPage.load();
+const loadMoneyDetailPanels = () =>
+  Promise.all([
+    KinMoneyPage.load(),
+    KinSendStatementButton.load(),
+    KinSubscriptionsPage.load(),
+    KinBillsPage.load(),
+    KinWorkDates.load(),
+    KinWorkListPage.load(),
+  ]);
+const loadClientsDetailPanels = () =>
+  Promise.all([KinWorkClientPage.load(), KinWorkProjectPage.load(), KinDealNewDialog.load()]);
+const loadFilesDetailPanels = () => Promise.all([KinDocPage.load(), KinFileViewer.load()]);
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -503,7 +525,11 @@ export function KinPlaceView({
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canChangeTasks = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const ready = state._tag === "ready";
-  useKinNextTaskCode(ready && !state.stale && place === "tasks");
+  const liveDrawn = ready && !state.stale;
+  useKinNextTaskCode(liveDrawn && place === "tasks");
+  useKinLoadAhead(liveDrawn && place === "money", loadMoneyDetailPanels);
+  useKinLoadAhead(liveDrawn && place === "clients", loadClientsDetailPanels);
+  useKinLoadAhead(liveDrawn && place === "files", loadFilesDetailPanels);
   const summary = ready ? state.live.summary : null;
   const hostClients = kinWorkHostClients(summary);
   // With Clients off, its pickers and ways in leave every form; its records still open by link.
@@ -702,11 +728,15 @@ export function KinPlaceView({
             if (next !== undefined) onTab(next.id);
           }}
         >
-          {kinClientsTabs(false).map((held) => (
-            <Toggle key={held.id} value={held.id}>
-              {named(held.label)}
-            </Toggle>
-          ))}
+          {kinClientsTabs(false).map((held) => {
+            const warmTab =
+              held.id === "projects" ? () => kinLoadOnIntent(loadWorkProjectsTab) : undefined;
+            return (
+              <Toggle key={held.id} value={held.id} onPointerEnter={warmTab} onFocus={warmTab}>
+                {named(held.label)}
+              </Toggle>
+            );
+          })}
         </ToggleGroup>
       )}
       {!ready ? null : (
@@ -715,6 +745,8 @@ export function KinPlaceView({
             size="icon-sm"
             variant="ghost"
             aria-label={KIN_WORK_HOME.search}
+            onPointerEnter={() => kinLoadOnIntent(loadSearchDialog)}
+            onFocus={() => kinLoadOnIntent(loadSearchDialog)}
             onClick={() => onDialog("search")}
           >
             <SearchIcon />
@@ -735,13 +767,37 @@ export function KinPlaceView({
             </KinLazy>
           ) : place === "tasks" && addTask !== null ? (
             // Nothing can be saved without the host, so it waits greyed.
-            <Button size="sm" disabled={!hostLinked} onClick={() => addTask(KIN_WORK_NO_DRAFT)}>
+            <Button
+              size="sm"
+              disabled={!hostLinked}
+              onPointerEnter={() => kinLoadOnIntent(loadWorkNewDialog)}
+              onFocus={() => kinLoadOnIntent(loadWorkNewDialog)}
+              onClick={() => addTask(KIN_WORK_NO_DRAFT)}
+            >
               <PlusIcon />
               {KIN_WORK_NEW}
             </Button>
           ) : place === "clients" && addClient !== null && addProject !== null ? (
             <Menu>
-              <MenuTrigger render={<Button size="sm" />}>
+              <MenuTrigger
+                render={
+                  <Button
+                    size="sm"
+                    onPointerEnter={() => {
+                      kinLoadOnIntent(loadClientDialog);
+                      kinLoadOnIntent(loadProjectDialog);
+                      if (ownerLevel) kinLoadOnIntent(loadImportView);
+                      if (addDeal !== null) kinLoadOnIntent(loadDealNewDialog);
+                    }}
+                    onFocus={() => {
+                      kinLoadOnIntent(loadClientDialog);
+                      kinLoadOnIntent(loadProjectDialog);
+                      if (ownerLevel) kinLoadOnIntent(loadImportView);
+                      if (addDeal !== null) kinLoadOnIntent(loadDealNewDialog);
+                    }}
+                  />
+                }
+              >
                 <PlusIcon />
                 {KIN_WORK_HOME.add}
               </MenuTrigger>
@@ -772,6 +828,12 @@ export function KinPlaceView({
             <Button
               size="sm"
               aria-label={addClient === null ? KIN_PROJECTS.add : addLabel}
+              onPointerEnter={() =>
+                kinLoadOnIntent(addClient === null ? loadProjectDialog : loadClientDialog)
+              }
+              onFocus={() =>
+                kinLoadOnIntent(addClient === null ? loadProjectDialog : loadClientDialog)
+              }
               onClick={
                 addClient === null
                   ? (addProject ?? undefined)
@@ -1160,6 +1222,18 @@ export function KinPlaceView({
                       ? "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
                       : "hidden"
                 }
+                onPointerOverCapture={() => {
+                  if (place === "money") kinLoadOnIntent(loadMoneyDetailPanels);
+                  else if (place === "files") kinLoadOnIntent(loadFilesDetailPanels);
+                  else if (place === "clients")
+                    kinLoadOnIntent(tab === "projects" ? loadWorkProjectPage : loadWorkClientPage);
+                }}
+                onFocusCapture={() => {
+                  if (place === "money") kinLoadOnIntent(loadMoneyDetailPanels);
+                  else if (place === "files") kinLoadOnIntent(loadFilesDetailPanels);
+                  else if (place === "clients")
+                    kinLoadOnIntent(tab === "projects" ? loadWorkProjectPage : loadWorkClientPage);
+                }}
               >
                 <KinLazy
                   fallback={

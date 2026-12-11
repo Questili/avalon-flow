@@ -7,7 +7,8 @@ vi.mock(import("./KinWorkItemSheet"), () => {
 });
 
 import { fakeTimers, render, stubGlobal } from "../../test/render";
-import { useKinLoadAhead, useKinNextTaskCode } from "./kinNextCode";
+import { kinLazy } from "./KinLazy";
+import { kinLoadOnIntent, useKinLoadAhead, useKinNextTaskCode } from "./kinNextCode";
 
 // It loads ahead once per page for each load, so every case below brings its own.
 function counted() {
@@ -151,5 +152,35 @@ describe("loading the task's code ahead", () => {
     expect(timing.watching()).toBe(0);
     vi.advanceTimersByTime(10_000);
     expect(seen.loads).toBe(0);
+  });
+
+  it("loads nothing on quiet idle once a key came first", async () => {
+    const { seen, load } = counted();
+    using _timing = resourceTiming();
+    using _clock = fakeTimers();
+    await using _screen = await screenLoadingAhead(load, "quiet");
+    dispatchEvent(new KeyboardEvent("keydown", { key: "k" }));
+    vi.advanceTimersByTime(10_000);
+    expect(seen.loads).toBe(0);
+  });
+
+  it("loads on intent once and skips intent loads when saveData is true", async () => {
+    let imports = 0;
+    const Part = kinLazy(async () => {
+      imports += 1;
+      return { default: () => null };
+    });
+
+    {
+      using _saving = savingData();
+      kinLoadOnIntent(() => Part.load());
+      await Promise.resolve();
+      expect(imports).toBe(0);
+    }
+
+    kinLoadOnIntent(() => Part.load());
+    kinLoadOnIntent(() => Part.load());
+    await Promise.resolve();
+    expect(imports).toBe(1);
   });
 });
