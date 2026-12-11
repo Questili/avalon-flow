@@ -79,7 +79,11 @@ import {
   kinWorkFilterCleared,
   kinWorkOwnerSelected,
 } from "@t3tools/client-runtime/kin/kinWorkHome";
-import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
+import {
+  KIN_WORK_TASK_LISTS,
+  kinWorkListsMoved,
+  type KinWorkLive,
+} from "@t3tools/client-runtime/kin/kinWorkStream";
 import { KinRecordKey, type KinRecord } from "@t3tools/contracts";
 import { LegendList } from "@legendapp/list/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -258,10 +262,11 @@ export function KinWorkTaskList(
     else list.start();
     return () => kinTaskLists.hide(kept);
   }, [kept, list, resumed]);
+  const taskSeq = kinWorkListsMoved(live, KIN_WORK_TASK_LISTS);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, and that the host is back, so it reads again only when the rows are behind
   useEffect(() => {
-    if (!props.stale) list.changed(live.seq);
-  }, [list, live.seq, props.stale]);
+    if (!props.stale) list.changed(taskSeq);
+  }, [list, taskSeq, props.stale]);
 
   const { filter } = listState;
   const shown = kinListShown(listState, kinHostLink(useKinHostAt(environmentId)));

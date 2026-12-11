@@ -71,7 +71,11 @@ import {
   type KinWorkList,
   type KinWorkListState,
 } from "@t3tools/client-runtime/kin/kinWorkList";
-import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
+import {
+  KIN_WORK_TASK_LISTS,
+  kinWorkListsMoved,
+  type KinWorkLive,
+} from "@t3tools/client-runtime/kin/kinWorkStream";
 import type { KinRecord, KinRecordKey } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -224,10 +228,11 @@ export function KinTasksList(
     else list.start();
     return () => kinTaskLists.hide(kept);
   }, [kept, list, resumed]);
+  const taskSeq = kinWorkListsMoved(live, KIN_WORK_TASK_LISTS);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, and that the host is back, so it reads again only when the rows are behind
   useEffect(() => {
-    if (!props.stale) list.changed(live.seq);
-  }, [list, live.seq, props.stale]);
+    if (!props.stale) list.changed(taskSeq);
+  }, [list, taskSeq, props.stale]);
 
   const refresh = () => {
     refreshKinWorkLive({ environmentId, orgId });

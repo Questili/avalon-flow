@@ -142,7 +142,7 @@ const clientsList = (onAdd: ((start: string) => void) | null = null) => (
   <AppAtomRegistryProvider>
     <KinWorkClientsList
       {...target}
-      live={{ seq: 1 } as never}
+      live={{ seq: 1, lists: {}, unnamed: 0, unlisted: 0 } as never}
       stale={false}
       directory={{ names } as never}
       onOpen={() => {}}
