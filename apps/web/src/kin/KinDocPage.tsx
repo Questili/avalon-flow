@@ -1,6 +1,7 @@
 import { useGT, useMessages } from "gt-react";
 import { kinDocInTrash } from "@t3tools/client-runtime/kin/kinFiles";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
+import { useKinFormDiscard } from "./KinFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   KIN_RETRY,
@@ -819,6 +820,7 @@ function KinDocSectionEditor(
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const changed = text !== opened.was;
+  const discard = useKinFormDiscard(changed, props.onClose);
   const save = async () => {
     if (busy || !changed) return;
     if (!kinHostConnected(environmentId)) return setProblem(KIN_DOCS.editOffline);
@@ -834,8 +836,7 @@ function KinDocSectionEditor(
     <Dialog
       open
       onOpenChange={(open) => {
-        // Typed words go only by Cancel, never by a stray click outside.
-        if (!open && !busy && !changed) props.onClose();
+        if (!open && !busy) discard.close();
       }}
     >
       <DialogPopup className="max-w-2xl">
@@ -868,7 +869,7 @@ function KinDocSectionEditor(
             </div>
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={props.onClose}>
+            <Button type="button" variant="outline" disabled={busy} onClick={discard.close}>
               {KIN_DOCS.cancel}
             </Button>
             <Button type="submit" disabled={busy || !changed} aria-busy={busy}>
@@ -876,6 +877,7 @@ function KinDocSectionEditor(
             </Button>
           </DialogFooter>
         </form>
+        {discard.ask}
       </DialogPopup>
     </Dialog>
   );

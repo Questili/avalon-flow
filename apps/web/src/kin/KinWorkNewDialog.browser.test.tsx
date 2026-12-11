@@ -47,6 +47,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 });
 
 import { KIN_WORK_NO_DRAFT, KIN_WORK_TITLE_TOO_LONG } from "@t3tools/client-runtime/kin/kinWork";
+import { KIN_FORM_DISCARD } from "@t3tools/client-runtime/kin/kinWorkForms";
 
 import "~/index.css";
 import { render } from "../../test/render";
@@ -73,7 +74,12 @@ function setup() {
   host.searched = [];
 }
 
-function NewTask() {
+function NewTask(
+  props: {
+    readonly onAdded?: () => void;
+    readonly onClose?: () => void;
+  } = {},
+) {
   return (
     <AppAtomRegistryProvider>
       <KinWorkNewDialog
@@ -90,8 +96,8 @@ function NewTask() {
         }
         choices={{ clients, projects: [], doneProjects: [], projectClients: new Map() }}
         start={KIN_WORK_NO_DRAFT}
-        onAdded={() => {}}
-        onClose={() => {}}
+        onAdded={props.onAdded ?? (() => {})}
+        onClose={props.onClose ?? (() => {})}
       />
     </AppAtomRegistryProvider>
   );
@@ -164,5 +170,38 @@ describe("New task on the web", () => {
     await userEvent.click(page.getByRole("combobox", { name: "Client" }));
     await userEvent.keyboard("nobody");
     await expect.element(page.getByText("No client named “nobody”")).toBeVisible();
+  });
+
+  it("closes untouched immediately, asks before discarding typed notes, and saves without asking", async () => {
+    setup();
+    const closed = vi.fn();
+    const added = vi.fn();
+    {
+      await using _screen = await render(<NewTask onClose={closed} onAdded={added} />);
+      await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+      expect(closed).toHaveBeenCalledTimes(1);
+    }
+
+    closed.mockClear();
+    await using _screen = await render(<NewTask onClose={closed} onAdded={added} />);
+    await userEvent.fill(page.getByLabelText("What needs doing"), "Check supplier invoice");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).toBeVisible();
+    expect(closed).not.toHaveBeenCalled();
+
+    await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.keep }));
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).not.toBeInTheDocument();
+    await expect
+      .element(page.getByLabelText("What needs doing"))
+      .toHaveValue("Check supplier invoice");
+
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.discard }));
+    expect(closed).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(page.getByRole("button", { name: "Add task" }));
+    await vi.waitFor(() => expect(added).toHaveBeenCalledTimes(1));
+    await expect.element(page.getByText(KIN_FORM_DISCARD.title)).not.toBeInTheDocument();
   });
 });

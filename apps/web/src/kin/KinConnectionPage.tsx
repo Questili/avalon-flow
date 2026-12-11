@@ -868,6 +868,7 @@ function ToolChangeDialog(props: {
       submitLabel={COPY.accept}
       busy={props.busy}
       problem={props.problem}
+      typed={false}
       onSubmit={() => void props.onAccept()}
       onClose={props.onClose}
     >

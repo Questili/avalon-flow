@@ -126,10 +126,10 @@ export function FormShell(props: {
   /** The field whose hint says why Save waits, read with the button. */
   readonly waitsOn?: string | undefined;
   /** Something typed and not saved: closing asks before it is thrown away. */
-  readonly typed?: boolean;
+  readonly typed: boolean;
   readonly children: React.ReactNode;
 }) {
-  const { close, ask } = useKinFormDiscard(props.typed === true, props.onClose);
+  const { close, ask } = useKinFormDiscard(props.typed, props.onClose);
   return (
     <Dialog
       open

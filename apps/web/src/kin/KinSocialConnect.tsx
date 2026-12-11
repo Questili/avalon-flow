@@ -169,6 +169,7 @@ function SocialSection(props: { readonly environmentId: EnvironmentId; readonly 
           submitLabel={open.row.linkLabel}
           busy={busy}
           problem={problem}
+          typed={false}
           remove={
             <Button
               type="button"
