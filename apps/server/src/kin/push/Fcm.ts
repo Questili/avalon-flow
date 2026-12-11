@@ -23,6 +23,7 @@ import {
   retryAfterHeader,
   retryPush,
   retryTransient,
+  type StillWanted,
 } from "./retryPush.ts";
 
 export const FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -59,7 +60,12 @@ export class KinFcmTransport extends Context.Service<
   KinFcmTransport,
   {
     readonly status: KinPushSendingStatus;
-    readonly send: (push: KinFcmPush, slot?: PushSlot) => Effect.Effect<KinFcmResult>;
+    /** `wanted` is asked before each retry after a wait; false keeps the last answer. */
+    readonly send: (
+      push: KinFcmPush,
+      slot?: PushSlot,
+      wanted?: StillWanted,
+    ) => Effect.Effect<KinFcmResult>;
   }
 >()("t3/kin/push/Fcm/KinFcmTransport") {}
 
@@ -237,7 +243,11 @@ export const makeFcmTransport = Effect.fn("KinFcm.makeTransport")(function* (
 
   return KinFcmTransport.of({
     status: "ready",
-    send: Effect.fn("KinFcmTransport.send")(function* (push: KinFcmPush, slot: PushSlot = noSlot) {
+    send: Effect.fn("KinFcmTransport.send")(function* (
+      push: KinFcmPush,
+      slot: PushSlot = noSlot,
+      wanted?: StillWanted,
+    ) {
       const token = yield* accessToken;
       if (token === undefined) return { status: 0, reason: "auth" };
       return yield* retryPush(
@@ -248,6 +258,7 @@ export const makeFcmTransport = Effect.fn("KinFcm.makeTransport")(function* (
           const renewed = yield* accessToken;
           return renewed === undefined ? result : yield* slot(attempt(push, renewed));
         }),
+        wanted,
       );
     }),
   });
