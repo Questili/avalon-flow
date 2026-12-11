@@ -191,6 +191,14 @@ describe("place addresses", () => {
     },
   );
 
+  it.each(["new", "search", "import", "invoice", "expense"])(
+    "keeps the dialog %s an address asks for, and drops one it doesn't know",
+    (open) => {
+      expect(validateKinPlaceSearch({ open })).toEqual({ open });
+      expect(validateKinPlaceSearch({ open: `${open}s` })).toEqual({ open: undefined });
+    },
+  );
+
   it("opens a retired Docs view link without selecting a view or a record", () => {
     const search = validateKinPlaceSearch({ view: "map" });
     expect(search).toEqual({});

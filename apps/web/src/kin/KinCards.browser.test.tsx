@@ -1531,13 +1531,25 @@ describe("an ended ask card", () => {
   });
 });
 
-/** Waiting on you, unfolded, with one row; a chat not in `chats` is someone else's. */
-async function renderWaiting(item: KinWaitingItem, chats: ReadonlyArray<KinChatSummary>) {
+const WAITING_OPEN_KEY = "kin:chats:waiting-open";
+
+/**
+ * Waiting on you with its rows; a chat not in `chats` is someone else's. Unfolded as this browser
+ * last left it, unless `kept` says to start as a browser that never touched the fold.
+ */
+async function renderWaiting(
+  item: KinWaitingItem,
+  chats: ReadonlyArray<KinChatSummary>,
+  items: ReadonlyArray<KinWaitingItem> = [item],
+  kept: "open" | "untouched" | "as left" = "open",
+) {
+  if (kept === "open") localStorage.setItem(WAITING_OPEN_KEY, "true");
+  else if (kept === "untouched") localStorage.removeItem(WAITING_OPEN_KEY);
   const screen = await render(
     <AppAtomRegistryProvider>
       <KinWaiting
         meIn={() => item.personId}
-        waiting={[item]}
+        waiting={items}
         waitsFor={[]}
         chats={chats}
         directory={{ known: true, agentNames: new Map(), me: new Set(), retiredAgents: new Set() }}
@@ -1546,9 +1558,60 @@ async function renderWaiting(item: KinWaitingItem, chats: ReadonlyArray<KinChatS
       />
     </AppAtomRegistryProvider>,
   );
-  await userEvent.click(page.getByRole("button", { name: /Waiting on you/ }));
+  if (kept === "open")
+    await expect
+      .element(page.getByRole("button", { name: /Waiting on you/ }))
+      .toHaveAttribute("aria-expanded", "true");
   return screen;
 }
+
+describe("the Waiting on you fold", () => {
+  const chats = [{ chatId: "finance-rhea", kind: "direct" } as KinChatSummary];
+  const question = (n: number) =>
+    ({
+      waitingId: `waiting-${n}`,
+      orgId: "org-1",
+      personId: "rhea",
+      chatId: "finance-rhea",
+      messageId: `a${n}`,
+      widgetId: `choice:a${n}`,
+      reason: "question",
+      createdAt: "2026-11-19T02:30:00.000Z",
+      resolvedAt: null,
+      resolution: null,
+      question: `Question ${n}?`,
+    }) as unknown as KinWaitingItem;
+  const fold = () => page.getByRole("button", { name: /Waiting on you/ });
+
+  it("shows up to three without a click, and stays closed once closed by hand", async () => {
+    setup();
+    const items = [question(1), question(2), question(3)];
+    {
+      await using _screen = await renderWaiting(items[0]!, chats, items, "untouched");
+      await expect.element(fold()).toHaveAttribute("aria-expanded", "true");
+      await expect.element(page.getByText("Question 3?")).toBeVisible();
+      await userEvent.click(fold());
+      await expect.element(fold()).toHaveAttribute("aria-expanded", "false");
+    }
+    // Chats drawn again, as after a reload: the fold is as it was left.
+    await using _again = await renderWaiting(items[0]!, chats, items, "as left");
+    await expect.element(fold()).toHaveAttribute("aria-expanded", "false");
+    await expect.element(page.getByText("Question 3?")).not.toBeInTheDocument();
+  });
+
+  it("starts folded over more than three, and stays open once opened by hand", async () => {
+    setup();
+    const items = [question(1), question(2), question(3), question(4)];
+    {
+      await using _screen = await renderWaiting(items[0]!, chats, items, "untouched");
+      await expect.element(fold()).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(fold());
+      await expect.element(page.getByText("Question 4?")).toBeVisible();
+    }
+    await using _again = await renderWaiting(items[0]!, chats, items, "as left");
+    await expect.element(fold()).toHaveAttribute("aria-expanded", "true");
+  });
+});
 
 describe("an ask in Waiting on you", () => {
   it("Waiting on you shows the ask's status and main button; the row opens the card", async () => {

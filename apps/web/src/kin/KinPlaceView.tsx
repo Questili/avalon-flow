@@ -425,6 +425,8 @@ export function KinPlacesRoute() {
   );
 }
 
+const BLANK_TASK = { type: "task", draft: KIN_WORK_NO_DRAFT } as const;
+
 type Adding =
   | { readonly type: "task"; readonly draft: KinWorkDraft }
   | { readonly type: "client"; readonly start: KinClientDraftKind }
@@ -520,11 +522,14 @@ export function KinPlaceView({
   });
   const moneyLists = useKinLists(props, { enabled: ready && place === "money", money: true });
   const [adding, setAdding] = useState<Adding>(null);
-  const taskChoices = useKinWorkChoices(
-    props,
-    ready && hostClients && adding?.type === "task",
-    true,
-  );
+  // Tasks' address alone asks for a blank new task, as ⌘N and the palette's New task do.
+  const newTask =
+    adding?.type === "task"
+      ? adding
+      : dialog === "new" && place === "tasks" && ready && canAdd && hostLinked
+        ? BLANK_TASK
+        : null;
+  const taskChoices = useKinWorkChoices(props, ready && hostClients && newTask !== null, true);
   const searching = dialog === "search";
   // Where the task list starts when it is opened from a client: narrowed to that client.
   const [narrowed, setNarrowed] = useState<KinWorkFilter>(() =>
@@ -727,6 +732,8 @@ export function KinPlaceView({
                 stale={state.stale}
                 lists={moneyLists}
                 onOpenKey={setOpenKey}
+                dialog={dialog}
+                onDialog={onDialog}
               />
             </KinLazy>
           ) : moneyWhere?.money === "bank" ? (
@@ -1244,14 +1251,14 @@ export function KinPlaceView({
             if (dialog === "new") onDialog(null);
           }}
         >
-          {adding?.type === "task" && dialog === "new" ? (
+          {newTask !== null && dialog === "new" ? (
             <KinWorkNewDialog
               {...props}
               directory={directory}
               choices={pickers ? taskChoices : null}
-              start={adding.draft}
+              start={newTask.draft}
               onAdded={(key) => {
-                const fromDeal = adding.draft.deal != null;
+                const fromDeal = newTask.draft.deal != null;
                 setAdding(null);
                 // Added from a client, project or deal, it shows up there: the record stays put.
                 if (record === null && !fromDeal) setOpenKey(key);

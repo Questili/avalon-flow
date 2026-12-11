@@ -53,7 +53,22 @@ const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
   "kin-notifications": "notifications",
   "kin-settle-read-chats": "notifications",
   "kin-chat-opens-in": "appearance",
+  "kin-watch-log": "watches",
+  "kin-memory": "memory",
+  "kin-rules": "rules",
+  "kin-host": "host",
+  "kin-recommendations": "recommendations",
 };
+
+// Found by the page's own name: the page opens with no row to land on, so none is asked for.
+const WHOLE_PAGE: ReadonlySet<string> = new Set([
+  "kin-sections",
+  "kin-watch-log",
+  "kin-memory",
+  "kin-rules",
+  "kin-host",
+  "kin-recommendations",
+]);
 
 const kinEntries = () => KIN_SETTINGS_SEARCH_ITEMS;
 
@@ -77,7 +92,9 @@ describe("an app settings address that moved into Kin's Settings", () => {
       );
       await vi.waitFor(() =>
         expect(screen.router!.state.location.href).toBe(
-          `/kin?settings=${HOLDS[item.id]}&at=${found}`,
+          WHOLE_PAGE.has(item.id)
+            ? `/kin?settings=${HOLDS[item.id]}`
+            : `/kin?settings=${HOLDS[item.id]}&at=${found}`,
         ),
       );
     }

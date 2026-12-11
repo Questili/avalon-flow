@@ -14,6 +14,7 @@ import {
   KIN_MEMORY_TITLE,
   createKinMemoryActions,
   kinMemoryEntrySummary,
+  kinMemoryWaitingCount,
   kinMemoryView,
   kinTeamMemoryView,
   type KinMemoryActions,
@@ -82,8 +83,15 @@ const noAgentsAtom: Atom.Atom<AsyncResult.AsyncResult<KinLeadsListResult, unknow
   AsyncResult.initial(),
 );
 
-/** The way in from the chat list, for the owner only. Its second line says how much waits. */
-export function KinMemoryEntry({ environmentId, orgId }: KinMemoryTarget) {
+/**
+ * The way in from the chat list, for the owner only. Its second line says how much waits; with
+ * `waitingOnly` (over a docked list, where Settings holds Memory) it shows only while some does.
+ */
+export function KinMemoryEntry({
+  environmentId,
+  orgId,
+  waitingOnly = false,
+}: KinMemoryTarget & { readonly waitingOnly?: boolean }) {
   const navigation = useNavigation();
   const allowed = useAtomValue(kinClient.memorySetVisibility.permissionAtom(environmentId));
   const result = useAtomValue(
@@ -92,6 +100,7 @@ export function KinMemoryEntry({ environmentId, orgId }: KinMemoryTarget) {
   const list = Option.getOrNull(AsyncResult.value(result));
   // A failure with nothing read: the host refused, or is away and the page couldn't load either.
   if (!allowed || (list === null && AsyncResult.isFailure(result))) return null;
+  if (waitingOnly && kinMemoryWaitingCount(list) === 0) return null;
   return (
     <KinMemoryEntryRow
       summary={kinMemoryEntrySummary(list)}

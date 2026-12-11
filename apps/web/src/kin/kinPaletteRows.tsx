@@ -11,10 +11,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react";
+import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
+import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
+import { KIN_WORK_NEW } from "@t3tools/client-runtime/kin/kinWork";
 import {
   CalendarClockIcon,
   CalendarDaysIcon,
+  FilePlusIcon,
   FileUpIcon,
   ContactRoundIcon,
   FolderIcon,
@@ -22,18 +27,25 @@ import {
   FolderKanbanIcon,
   ListChecksIcon,
   ListIcon,
+  ListPlusIcon,
   type LucideIcon,
   MessagesSquareIcon,
+  ReceiptIcon,
+  ScanTextIcon,
   WalletIcon,
 } from "lucide-react";
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
+import { toastManager } from "../components/ui/toast";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH } from "./kinPlaces";
+import { useKinBillReader, useKinCanScanBills } from "./useKinBills";
 import { useKinListsReach } from "./useKinMoney";
+import { useKinAccessMeAt } from "./useKinOwnerLevel";
 import { kinClient } from "./kinClient";
+import { useKinOpenBillsChat } from "./useKinOpenChat";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { kinPlacesAtom } from "./kinPlacesAtom";
@@ -264,6 +276,101 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
             ["dates", "calendar", "due", "agenda", "renewals", "gst", "filing"],
             async () => {
               await navigate({ to: KIN_PLACE_PATH.money, params: target, search: { dates: true } });
+            },
+          ),
+        ]
+      : []),
+  ];
+}
+
+/**
+ * What this person may start from anywhere: a task, and Money's invoice, expense and bills, each
+ * behind the gate its own button has on its page, and only while that page would open the form.
+ * `overKin` is whether Kin's pages are on screen, where New's shortcut is the new task's.
+ */
+export function useKinCreateRows(overKin: boolean): ReadonlyArray<CommandPaletteActionItem> {
+  const navigate = useNavigate();
+  const host = useKinHost();
+  const target = kinHostKeptTarget(host);
+  const environmentId = target?.environmentId ?? null;
+  // Tasks opens its form only while the host is linked (`KinPlaceView`).
+  const hostLinked = kinHostLink(host) === "connected";
+  // Money records nothing until a new company's country is chosen (`KinMoneyActions`).
+  const countryNeeded = useKinAccessMeAt(environmentId)?.countryNeeded === true;
+  const shown = useAtomValue(target === null ? noPlacesAtom : kinPlacesAtom(target));
+  const canTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
+  const invoicesOn = useKinSectionOn(environmentId, "invoices");
+  const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
+  const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId));
+  // T3's palette tests answer every atom with [], so the places may be absent there.
+  const destinations = shown?.destinations ?? [];
+  const money = destinations.includes("money") && !countryNeeded;
+  // Bills are added in the chat with the agent that reads them.
+  const bills = money ? target : null;
+  const canBills = useKinCanScanBills(bills);
+  const reader = useKinBillReader(bills);
+  const openBills = useKinOpenBillsChat();
+  if (target === null || destinations.length === 0) return [];
+  const row = (
+    value: string,
+    title: string,
+    Icon: LucideIcon,
+    words: ReadonlyArray<string>,
+    run: () => Promise<void>,
+  ): CommandPaletteActionItem => ({
+    kind: "action",
+    value: `action:kin-new-${value}`,
+    searchTerms: ["kin", "new", "add", "create", ...words],
+    title,
+    icon: <Icon className={ITEM_ICON_CLASS} />,
+    run,
+  });
+  return [
+    ...(canTask && hostLinked && destinations.includes("tasks")
+      ? [
+          {
+            ...row("task", KIN_WORK_NEW, ListPlusIcon, ["task", "todo", "work", "ticket"], () =>
+              navigate({ to: KIN_PLACE_PATH.tasks, params: target, search: { open: "new" } }),
+            ),
+            // Over the coding threads the same keys start a thread, and its row shows them.
+            ...(overKin ? { shortcutCommand: "chat.new" as const } : {}),
+          },
+        ]
+      : []),
+    ...(money && canInvoice && invoicesOn
+      ? [
+          row(
+            "invoice",
+            KIN_MONEY_FORMS.invoice.title,
+            FilePlusIcon,
+            ["invoice", "bill a client"],
+            () =>
+              navigate({ to: KIN_PLACE_PATH.money, params: target, search: { open: "invoice" } }),
+          ),
+        ]
+      : []),
+    ...(money && canExpense
+      ? [
+          row(
+            "expense",
+            KIN_MONEY_FORMS.expense.title,
+            ReceiptIcon,
+            ["expense", "spent", "cost"],
+            () =>
+              navigate({ to: KIN_PLACE_PATH.money, params: target, search: { open: "expense" } }),
+          ),
+        ]
+      : []),
+    ...(canBills && reader != null
+      ? [
+          row(
+            "bills",
+            KIN_BILLS.add,
+            ScanTextIcon,
+            ["bills", "add bills", "scan", "receipts", "photos", "pdf"],
+            async () => {
+              const problem = await openBills(target.environmentId, target.orgId, reader.agentId);
+              if (problem !== null) toastManager.add({ type: "error", title: problem });
             },
           ),
         ]

@@ -24,6 +24,7 @@ import {
   KIN_CACHED_MESSAGE_LIMIT,
   kinBadgeCount,
   kinChatSettled,
+  kinChatWaitingMessage,
   kinInboxSettledSince,
   kinWaitingCount,
   selectKinInboxView,
@@ -332,6 +333,23 @@ describe("kin inbox", () => {
       waiting: [],
     });
     expect(state).toEqual({ chats: [chat("b")], waiting: [] });
+  });
+
+  it("opens a chat that needs the viewer on the oldest card waiting on them there", () => {
+    const items = [
+      waiting("w3", "a", { messageId: "m3" as never, createdAt: at(3) }),
+      waiting("w1", "a", { createdAt: at(1) }),
+      waiting("w2", "a", { messageId: "m2" as never, createdAt: at(2) }),
+      waiting("w0", "b", { messageId: "m0" as never, createdAt: at(0) }),
+      waiting("w4", "a", {
+        messageId: "m4" as never,
+        createdAt: at(0),
+        waitsFor: { personId: "priya" as never, name: "Priya" },
+      }),
+    ];
+    expect(kinChatWaitingMessage(items, chat("a"))).toBe("m2");
+    expect(kinChatWaitingMessage(items, chat("a", { orgId: "other" as never }))).toBeNull();
+    expect(kinChatWaitingMessage([waiting("w1", "a")], chat("a"))).toBeNull();
   });
 });
 

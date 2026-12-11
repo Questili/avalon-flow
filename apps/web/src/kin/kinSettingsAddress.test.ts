@@ -21,6 +21,16 @@ describe("openKinSettingsInstead", () => {
     closeKinSettings(history);
     expect(history.location.search).toBe("?agent=finance&tab=x");
   });
+
+  it("opens Memory filtered to the agent's name from its page, and Back brings the page back", () => {
+    const history = createMemoryHistory({ initialEntries: ["/kin/env/org/chat-1?agent=finance"] });
+    openKinSettingsInstead(history, "memory", "agent", "Finance lead");
+    expect(`${history.location.pathname}${history.location.search}`).toBe(
+      "/kin/env/org/chat-1?settings=memory&find=Finance+lead",
+    );
+    closeKinSettings(history);
+    expect(history.location.search).toBe("?agent=finance");
+  });
 });
 
 const answeredHost = {
@@ -50,4 +60,10 @@ describe("kinMovedSettingsSearch", () => {
       expect(kinMovedSettingsSearch(host, "company", "kin-stop")).toEqual(expected);
     },
   );
+
+  it("opens a page found by its own name with no row to wait for", () => {
+    expect(
+      kinMovedSettingsSearch({ ...answeredHost, connected: true }, "company", "kin-memory"),
+    ).toEqual({ settings: "memory" });
+  });
 });
