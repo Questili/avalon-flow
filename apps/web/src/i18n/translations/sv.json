@@ -24037,5 +24037,10 @@
   "f32512db61cb3c09": "Ny chatt, grupp eller teammedlem",
   "1eb78fc5dfc6b951": "Ny chatt, agent eller teammedlem",
   "7d234a93183cefba": "Ny chatt eller agent",
-  "2799a6282314bb21": "Ny chatt eller teammedlem"
+  "2799a6282314bb21": "Ny chatt eller teammedlem",
+  "4822d1ef02ba87f3": ["Avbruten, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Stoppad, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Bara den som lade upp eller stoppade det, eller ägaren eller en delägare i chatten, kan starta det igen.",
+  "f34b6aa4b1e1d2fc": "Den som lade upp det har slutat, så ingen kan starta det igen.",
+  "021282afe0cd0363": "Du kan inte starta det igen: det körs med en agent du inte arbetar med."
 }

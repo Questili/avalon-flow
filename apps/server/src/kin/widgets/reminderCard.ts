@@ -3,6 +3,7 @@ import {
   KinChatError,
   KinReminderCard,
   KinWidgetId,
+  type KinPersonId,
   kinDeferralWidgetId,
   type KinReminderCardAction,
   type KinWidget,
@@ -104,6 +105,8 @@ export const applyReminderTap = Effect.fn("KinReminderCard.apply")(function* (
   widget: KinWidget,
   tap: Effect.Success<ReturnType<typeof describeReminderTap>>,
   now: number,
+  /** Who tapped: a snooze is theirs, so a later Start again by someone else keeps it. */
+  by: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { card, action } = tap;
@@ -146,7 +149,7 @@ export const applyReminderTap = Effect.fn("KinReminderCard.apply")(function* (
   const snapshot = yield* decodeSnapshot(run.snapshot).pipe(
     Effect.mapError(() => invalid("This reminder changed. Check it again.")),
   );
-  const snoozed = yield* encodeSnapshot({ ...snapshot, snoozedUntil: until });
+  const snoozed = yield* encodeSnapshot({ ...snapshot, snoozedUntil: until, snoozedBy: by });
   yield* sql`UPDATE kin_deferral_runs SET state = 'snoozed', snapshot_json = ${snoozed},
       updated_at = ${now}
     WHERE org_id = ${orgId} AND item_id = ${card.itemId} AND state = ${run.state}`;

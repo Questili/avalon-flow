@@ -24217,5 +24217,10 @@
   "f32512db61cb3c09": "Novo chat, grupo ou colega",
   "1eb78fc5dfc6b951": "Novo chat, agente ou colega",
   "7d234a93183cefba": "Novo chat ou agente",
-  "2799a6282314bb21": "Novo chat ou colega"
+  "2799a6282314bb21": "Novo chat ou colega",
+  "4822d1ef02ba87f3": ["Cancelado, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Interrompido, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Só quem criou ou parou, ou o dono ou um codono nesse chat, pode iniciar de novo.",
+  "f34b6aa4b1e1d2fc": "A pessoa que criou isto saiu, então ninguém pode iniciar de novo.",
+  "021282afe0cd0363": "Você não pode iniciar isto de novo: ele roda com um agente com quem você não trabalha."
 }

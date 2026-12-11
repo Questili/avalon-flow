@@ -14891,5 +14891,10 @@
   ],
   "67e5545ea396d3b0": "Pausad",
   "7283697f21aceba9": [["name"], " är pausad. Meddelanden väntar tills den återupptas."],
-  "dc30ee33a06feb89": "Återuppta"
+  "dc30ee33a06feb89": "Återuppta",
+  "4822d1ef02ba87f3": ["Avbruten, ", ["day"], ", ", ["time"], "."],
+  "6980633f28ff68ea": ["Stoppad, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Bara den som lade upp eller stoppade det, eller ägaren eller en delägare i chatten, kan starta det igen.",
+  "f34b6aa4b1e1d2fc": "Den som lade upp det har slutat, så ingen kan starta det igen.",
+  "021282afe0cd0363": "Du kan inte starta det igen: det körs med en agent du inte arbetar med."
 }
