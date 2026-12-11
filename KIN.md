@@ -86,6 +86,17 @@ Run `ops/kin/hosted-app/publish.sh --build-only` to prepare the static output in
 
 For phone links, set `KIN_APPLE_TEAM_ID` (the 10-character Apple team ID) and `KIN_ANDROID_CERT_SHA256` (one or more comma-separated SHA-256 fingerprints of the certificates that sign the distributed Android app) when running `--build-only`. This generates both `.well-known` files for the production app; if an identity is missing, its file makes no claim. For Google Play, use the Play app signing certificate, not the upload certificate. Before building iOS, enable Associated Domains on the production App ID and regenerate its signing provisioning profile. Avalon Flow opens coding thread URLs at its home screen, with setup available if the phone has no team connected.
 
+## Operational runbooks
+
+See [Operational runbooks](docs/kin/KT.md#operational-runbooks) in the handover brief for the full index. The six Avalon Flow runbooks live in `docs/operations/`:
+
+- [docs/operations/kin-test-rigs.md](docs/operations/kin-test-rigs.md) — choosing among Avalon Flow's nine verification, simulation, replay, and diagnostic rigs.
+- [docs/operations/kin-release.md](docs/operations/kin-release.md) — release checks, host deploys, marking releases, and publishing phone updates.
+- [docs/operations/kin-lookbook.md](docs/operations/kin-lookbook.md) — capturing, comparing, and accepting visual look book snapshots.
+- [docs/operations/kin-sim.md](docs/operations/kin-sim.md) — targeted simulator audits, fault/wire shaping, and first-time-worker runs.
+- [docs/operations/kin-replay.md](docs/operations/kin-replay.md) — importing and inspecting a sealed local copy of a detached SQLite backup.
+- [docs/operations/kin-characters.md](docs/operations/kin-characters.md) — setting agents' character docs from Markdown files on the host.
+
 ## CI on the fork
 
 Avalon Flow uses GitHub's standard hosted runners for checks and the web, relay, and unsigned desktop previews. They are free for public repositories. During an upstream sync, keep `ubuntu-24.04`, `windows-2025`, and `macos-26` for these jobs. Keep native package installs on the runner's default APT sources instead of restoring Blacksmith's mirror setup.

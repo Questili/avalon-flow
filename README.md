@@ -58,6 +58,7 @@ The code keeps the product's earlier name, Kin, in its identifiers: the `kin` co
 - Avalon Flow's code is in its own files: [apps/server/src/kin/](apps/server/src/kin/) for the server, [apps/web/src/kin/](apps/web/src/kin/) for web and desktop, [apps/mobile/src/features/chats/](apps/mobile/src/features/chats/) for the phone, and `packages/contracts/src/kin*.ts` and [packages/client-runtime/src/kin/](packages/client-runtime/src/kin/) for what they share.
 - T3 Code's files keep T3 Code's text so merges from T3 Code stay clean. [scripts/kin-brand.ts](scripts/kin-brand.ts) applies Avalon Flow's name, icons and app identities at build time, on a copy. [KIN.md](KIN.md) has the branch, branding and sync rules.
 - [docs/kin/RULES.md](docs/kin/RULES.md) lists the mistakes the checks refuse, and [CONTRIBUTING.md](CONTRIBUTING.md) says how changes come in.
+- [docs/kin/KT.md#operational-runbooks](docs/kin/KT.md#operational-runbooks) indexes the operational runbooks for releases, test rigs, the simulator, sealed replay, the look book, and agent characters.
 
 ## Security
 

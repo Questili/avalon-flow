@@ -49,7 +49,7 @@ All Avalon Flow work is on branch `main` of `Questili/avalon-flow`, a public for
 | `apps/server/src/kin/featureMap/`      | Every feature, where it is on web and phone, for which roles, and its proof                                                                                       |
 | `apps/server/src/kin/fence/`           | The agent fence (`AgentFence`): runs agent processes in a separate runner (Linux) or sandbox (macOS). Built, not switched on yet: no agent launch goes through it |
 | `apps/server/src/kin/operations/`      | Every action as one audited operation with its risk mark (`registry.ts`); held actions settle here                                                                |
-| `apps/server/src/kin/replay/`          | Sealed replay: a copied database runs with outward work skipped (`KinSealed`)                                                                                     |
+| `apps/server/src/kin/replay/`          | Sealed replay: a copied database runs with outward work skipped (`KinSealed`); see [kin-replay.md](../operations/kin-replay.md)                                   |
 | `apps/server/src/kin/why/`             | Why something happened or didn't: a turn's writes, held items, trigger and push decisions, health                                                                 |
 | `packages/contracts/src/kin*.ts`       | Schemas shared by server and clients                                                                                                                              |
 | `packages/client-runtime/src/kin/`     | Client logic and words shared by web and mobile                                                                                                                   |
@@ -116,12 +116,23 @@ Set up the repo as upstream's [development runbook](../operations/00_development
 
 Real lead turns cost money. Use an inexpensive model on a supported provider while developing.
 
-To verify without a model, `node scripts/kin-verify.ts up` starts an isolated, seeded Avalon Flow whose leads run on a scripted no-model agent (allowed only on a dev server); `.agents/skills/verify-kin/SKILL.md` covers it and its lifecycle scripts.
+To verify without a model, `node scripts/kin-verify.ts up` starts an isolated, seeded Avalon Flow whose leads run on a scripted no-model agent (allowed only on a dev server); `.agents/skills/verify-kin/SKILL.md` covers it and its lifecycle scripts, and [kin-test-rigs.md](../operations/kin-test-rigs.md) compares all nine verification and diagnostic rigs.
 Every Avalon Flow route, pane, phone screen and agent tool belongs to a feature in `apps/server/src/kin/featureMap/feature-map.yaml`; `featureMap.test.ts` fails when one is unlisted, a proof file is missing, or a path breaks the depth rule without a reason, and `node apps/server/scripts/kin-feature-map.ts <out.md>` renders it.
 
 ## The Avalon Flow host
 
 Avalon Flow runs from a source build on an always-on Linux machine, as a dedicated `kin` user. [ops/kin/host/README.md](../../ops/kin/host/README.md) covers install, updates, creating the first lead, backups and reading reply latency.
+
+## Operational runbooks
+
+| Runbook                                              | Purpose                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [kin-test-rigs.md](../operations/kin-test-rigs.md)   | Choose among Avalon Flow's nine verification, simulation, replay, and diagnostic rigs |
+| [kin-release.md](../operations/kin-release.md)       | Run release checks, deploy to the host, mark releases, and publish phone updates      |
+| [kin-lookbook.md](../operations/kin-lookbook.md)     | Capture, compare, and accept visual look book snapshots of the main web screens       |
+| [kin-sim.md](../operations/kin-sim.md)               | Run targeted simulator audits, fault and wire shaping, and first-time-worker runs     |
+| [kin-replay.md](../operations/kin-replay.md)         | Import and inspect a sealed local copy of a detached SQLite backup                    |
+| [kin-characters.md](../operations/kin-characters.md) | List and update agents' character docs from Markdown files on the host                |
 
 ## Shipping work
 
