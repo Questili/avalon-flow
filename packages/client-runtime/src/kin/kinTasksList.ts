@@ -1022,22 +1022,28 @@ export function kinTaskRowMenu(input: {
   readonly record: KinRecord;
   readonly now: Date;
   readonly zone: string | null;
+  /** `kin.work.update` for this session; defaults to true. */
+  readonly edit?: boolean;
   /** `kin.work.assign` for this session. */
   readonly give: boolean;
+  /** Precomputed quick due choices for this render, avoiding recomputation per row. */
+  readonly dueChoices?: ReadonlyArray<{ readonly day: string; readonly label: string }>;
 }): ReadonlyArray<KinTaskRowMenuEntry> {
   const { record } = input;
   const can = record.can;
   if (can === undefined || kinWorkClosed(record.state)) return [];
+  const canEdit = (input.edit ?? true) && can.edit;
   const urgent = record.urgent === true;
+  const dueChoices = canEdit ? (input.dueChoices ?? kinWorkDueChoices(input.now, input.zone)) : [];
   return [
-    ...(can.edit
+    ...(canEdit
       ? [
           {
             id: "due",
             title: KIN_TASK_RECORD.due,
             image: "clock",
             subactions: [
-              ...kinWorkDueChoices(input.now, input.zone).map((choice) => ({
+              ...dueChoices.map((choice) => ({
                 id: `due:${choice.day}`,
                 title: choice.label,
                 pick: { type: "due" as const, day: choice.day },
@@ -1065,7 +1071,7 @@ export function kinTaskRowMenu(input: {
           },
         ]
       : []),
-    ...(can.edit
+    ...(canEdit
       ? [
           {
             id: "urgent",

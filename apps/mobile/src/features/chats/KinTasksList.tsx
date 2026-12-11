@@ -40,6 +40,7 @@ import {
   KIN_WORK_SEARCH_PLACEHOLDER,
   kinWorkAvatar,
   kinWorkByMove,
+  kinWorkDueChoices,
   kinWorkHostEdits,
   kinWorkListFooter,
   kinWorkNothing,
@@ -184,6 +185,7 @@ export function KinTasksList(
   const hostEdits = kinWorkHostEdits(live.summary);
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId)) && hostEdits;
   const now = new Date(useNowMinuteMs());
+  const dueChoices = kinWorkDueChoices(now, names.zone);
   const chatsLive = useKinTaskChatsLive(environmentId);
   const rowChat = useKinTaskRowChat(environmentId, orgId);
   const viewer =
@@ -724,9 +726,16 @@ export function KinTasksList(
                     onGive={() =>
                       navigation.navigate("KinWorkAssign", { ...base, task: record.key })
                     }
-                    {...(canChange
+                    {...(canChange || canGive
                       ? {
-                          menu: kinTaskRowMenu({ record, now, zone: names.zone, give: canGive }),
+                          menu: kinTaskRowMenu({
+                            record,
+                            now,
+                            zone: names.zone,
+                            edit: canChange,
+                            give: canGive,
+                            dueChoices,
+                          }),
                           onMenu: (pick: KinWorkAction | "give") =>
                             pick === "give"
                               ? navigation.navigate("KinWorkAssign", { ...base, task: record.key })

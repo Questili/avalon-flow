@@ -1219,7 +1219,12 @@ describe("kinTaskRowMenu", () => {
   } as const;
 
   it("offers Due, Give to and Urgent from the list, each only where the host says", () => {
-    const menu = kinTaskRowMenu({ record: row("T-1", { can }), now, zone: "UTC", give: true });
+    const menu = kinTaskRowMenu({
+      record: row("T-1", { can }),
+      now,
+      zone: "UTC",
+      give: true,
+    });
     expect(menu.map((entry) => entry.id)).toEqual(["due", "give", "urgent"]);
     // Wednesday: today, tomorrow, Friday, next Monday, two weeks; no "No date" with none set.
     expect(menu[0]?.subactions?.map((one) => one.title)).toEqual([
@@ -1243,6 +1248,16 @@ describe("kinTaskRowMenu", () => {
     expect(kinTaskRowMenuPick(dated, "due:none")).toEqual({ type: "due", day: null });
     expect(dated[1]?.title).toBe("Not urgent");
     expect(kinTaskRowMenuPick(dated, "urgent")).toEqual({ type: "urgent", urgent: false });
+
+    // Assign-only session (`edit: false`, `give: true`) offers Give to without Due or Urgent.
+    const giveOnly = kinTaskRowMenu({
+      record: row("T-2c", { can }),
+      now,
+      zone: "UTC",
+      edit: false,
+      give: true,
+    });
+    expect(giveOnly.map((entry) => entry.id)).toEqual(["give"]);
   });
 
   it("offers nothing on a closed task, one the reader can't edit or give, or from an older host", () => {

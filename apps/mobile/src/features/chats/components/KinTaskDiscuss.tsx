@@ -425,12 +425,14 @@ export function useKinTaskRowChat(
         ? undefined
         : { chatId: chat.chatId, unread: chat.unread, lastMessage: null });
     const talk = kinTaskRowDiscussion(known, chat?.unread, chat);
-    const chatId = talk?.chatId ?? known?.chatId ?? null;
-    if (chatId === null) return null;
+    // The host puts `chatId` on every task row, member or not; unread is only counted for active
+    // members, and the inbox only holds chats the reader is in.
+    if (talk === null && chat === undefined) return null;
+    const chatId = talk?.chatId ?? chat!.chatId;
     return {
       unread: talk?.unread ?? 0,
       preview: talk?.preview ?? null,
-      label: talk === null ? words.taskChat : words.unread(talk.unread),
+      label: talk === null ? `${words.taskChat}. ${words.openChat}` : words.unread(talk.unread),
       onOpen: () =>
         navigation.navigate("KinChat", {
           environmentId: String(environmentId),

@@ -308,6 +308,7 @@ export function kinChatWaitingMessage(
 ) {
   let oldest: KinWaitingItem | null = null;
   for (const item of waiting) {
+    // The host only sets `waitsFor` when a card waits on someone other than the viewer.
     if (item.waitsFor !== undefined || item.resolvedAt !== null || item.messageId === null)
       continue;
     if (item.orgId !== chat.orgId || item.chatId !== chat.chatId) continue;

@@ -18,7 +18,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -196,6 +196,7 @@ function KinChatsForHost({
       : [];
   const openAgentChat = useKinOpenAgentChat();
   const docked = useKinTab() !== null;
+  const jumpedWaiting = useRef(new Map<string, string>());
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       {newLeadAt === null ? (
@@ -280,7 +281,15 @@ function KinChatsForHost({
             if (state._tag !== "ready") return;
             const chat = state.inbox.value.chats.find((held) => held.chatId === chatId);
             if (chat === undefined) return;
-            const message = kinChatWaitingMessage(state.inbox.value.waiting, chat);
+            const waiting = kinChatWaitingMessage(state.inbox.value.waiting, chat);
+            // Land on the oldest waiting card the first time; repeat opens go to the bottom.
+            const key = String(chatId);
+            const message =
+              waiting === null
+                ? (jumpedWaiting.current.delete(key), null)
+                : jumpedWaiting.current.get(key) === waiting
+                  ? null
+                  : (jumpedWaiting.current.set(key, waiting), waiting);
             navigation.navigate("KinChat", {
               environmentId: state.environmentId,
               orgId: chat.orgId,

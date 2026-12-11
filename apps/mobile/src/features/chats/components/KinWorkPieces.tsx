@@ -422,7 +422,7 @@ export function KinWorkTaskRow(props: {
         )}
       </View>
       {/* At the largest sizes the title keeps the row's width; the count goes under it. */}
-      {!grows || discussion === null ? null : (
+      {!grows || discussion === null || discussion.unread === 0 ? null : (
         <View className="flex-row pb-3 pl-12">
           <KinUnreadButton
             count={discussion.unread}
@@ -478,7 +478,6 @@ const LEAD_TONE = {
 
 const groupRadius = Platform.OS === "android" ? MOBILE_SHAPE.group.android : MOBILE_SHAPE.group.ios;
 
-/** A row's corners in its group's card: rounded at the card's ends. */
 const kinMenuAction = (entry: KinTaskRowMenuEntry): MenuAction => ({
   id: entry.id,
   title: entry.title,
@@ -486,6 +485,7 @@ const kinMenuAction = (entry: KinTaskRowMenuEntry): MenuAction => ({
   ...(entry.subactions === undefined ? {} : { subactions: entry.subactions.map(kinMenuAction) }),
 });
 
+/** A row's corners in its group's card: rounded at the card's ends. */
 export const kinCardCorners = (first: boolean, last: boolean) => ({
   borderTopLeftRadius: first ? groupRadius : 0,
   borderTopRightRadius: first ? groupRadius : 0,
@@ -533,7 +533,7 @@ export function KinTaskRow(props: {
   const grows = useKinTextGrows();
   const busy = status?.kind === "busy";
   const symbol = <KinWorkStateSymbol state={row.state} />;
-  const menu = props.saving || props.onMenu === undefined ? [] : (props.menu ?? []);
+  const menu = props.onMenu === undefined ? [] : (props.menu ?? []);
   const { onMenu } = props;
   const title = (
     <Pressable
@@ -553,6 +553,7 @@ export function KinTaskRow(props: {
                   })),
             ),
             onAccessibilityAction: ({ nativeEvent }) => {
+              if (props.saving) return;
               const pick = kinTaskRowMenuPick(menu, nativeEvent.actionName);
               if (pick !== null) onMenu?.(pick);
             },
@@ -656,6 +657,7 @@ export function KinTaskRow(props: {
               <Menu
                 actions={menu.map(kinMenuAction)}
                 onPressAction={({ nativeEvent }) => {
+                  if (props.saving) return;
                   const pick = kinTaskRowMenuPick(menu, nativeEvent.event);
                   if (pick !== null) onMenu?.(pick);
                 }}
@@ -674,7 +676,7 @@ export function KinTaskRow(props: {
             )}
           </View>
           {/* At the largest sizes the title keeps the row's width; the count goes under it. */}
-          {!grows || discussion === null ? null : (
+          {!grows || discussion === null || discussion.unread === 0 ? null : (
             <View className="flex-row">
               <KinUnreadButton
                 count={discussion.unread}
