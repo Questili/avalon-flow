@@ -2,6 +2,8 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthKinChatScope,
   AuthSessionId,
+  KIN_SCOPE_COMPANY,
+  KIN_SCOPE_OWNERS,
   EnvironmentId,
   KIN_TASK_DISCUSSION_DETAIL_PREVIEW_MAX,
   KIN_TASK_DISCUSSION_PREVIEW_MAX,
@@ -45,8 +47,9 @@ import { KinIdentity, type AgentIdentity, type PersonIdentity } from "../chat/Ki
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
-import { turnAudience } from "../lead/Audience.ts";
+import { ownerOnlyChat, turnAudience, turnPeople } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
+import { liveScopes } from "../access/liveScopes.ts";
 import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
@@ -2323,6 +2326,208 @@ it.effect.each([
         );
         // Past the sight check, the reply stops only at the floor this test never opened.
         assert.notInclude(JSON.stringify(post), "record not found");
+      }),
+    ),
+);
+
+const scopeOfChat = (ctx: Ctx, chatId: string) =>
+  ctx.sql<{ scope: string | null }>`SELECT scope_id AS scope FROM kin_chats
+    WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`.pipe(Effect.map((rows) => rows[0]?.scope));
+
+it.effect(
+  "the owner speaking first in a shared task's discussion is answered for everyone who reads the task",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        yield* liveScopes(ctx.sql).syncMemberships(ctx.orgId);
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: repaint the stockroom",
+          owner: { _tag: "person", personId: ctx.rhea.personId },
+          clientRequestId: "owner-first",
+        });
+        yield* OwnerWork.share([ctx.rhea], { orgId: ctx.orgId, keys: [task.key], shared: true });
+        // With a co-owner, so the task has a discussion: the two of them are all who are in it.
+        const opened = yield* discuss([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          withPersonId: meeraId,
+        });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const { chatId } = opened.chat;
+        yield* ctx.groups.addMember([ctx.rhea], {
+          chatId,
+          principal: { _tag: "agent", agentId: chief },
+        });
+        // Nobody below the owner level has opened it yet.
+        assert.deepStrictEqual(
+          yield* ctx.sql`SELECT person_id AS "personId" FROM kin_chat_members
+            WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId} AND principal_kind = 'person'
+              AND left_at IS NULL ORDER BY person_id`,
+          [meeraId, ctx.rhea.personId].toSorted().map((personId) => ({ personId })),
+        );
+        assert.strictEqual(yield* scopeOfChat(ctx, chatId), KIN_SCOPE_COMPANY);
+        const sent = yield* ctx.chats.send(ctx.rhea, {
+          chatId,
+          body: "Invented: @Chief what does the paint cost?",
+          clientMessageId: "owner-first-ask",
+        });
+        const { wake, audience } = yield* turnIn(
+          ctx,
+          "owner-first",
+          chatId,
+          ctx.rhea.personId,
+          sent.messageId,
+        );
+        assert.strictEqual(audience, "shared");
+        const reach = yield* turnPeople({ orgId: ctx.orgId, agentId: chief, wakeupId: wake });
+        assert.deepStrictEqual(reach?.people, [arjunId, zoyaId]);
+        assert.deepStrictEqual(reach?.askers, []);
+      }),
+    ),
+);
+
+it.effect(
+  "a chat is moved to another scope only when it is a group about no task, and one opened to others is theirs at once",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        yield* liveScopes(ctx.sql).syncMemberships(ctx.orgId);
+        const people = yield* KinPeople.KinPeople.pipe(
+          Effect.provide(
+            KinPeople.layer.pipe(
+              Layer.provide(
+                Layer.mock(SessionStore)({ cookieName: "test", legacyCookieName: undefined }),
+              ),
+            ),
+          ),
+        );
+        yield* ctx.sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('move-owner', ${ctx.orgId}, ${ctx.rhea.personId}, ${NOW})`;
+        const session = {
+          sessionId: AuthSessionId.make("move-owner"),
+          subject: "owner",
+          method: "bearer-access-token" as const,
+          scopes: [AuthKinChatScope],
+        };
+        const move = (chatId: KinChatId) =>
+          people.transferScope(session, { orgId: ctx.orgId, chatId, scopeId: KIN_SCOPE_COMPANY });
+
+        // Her own chat with the agent stays hers alone.
+        const direct = ctx.ownerAgentChat.chatId;
+        const directScope = yield* scopeOfChat(ctx, direct);
+        const kept = yield* Effect.flip(move(direct));
+        assert.include(kept, { reason: "not_allowed" });
+        assert.include(kept.message, "stays theirs");
+        assert.strictEqual(yield* scopeOfChat(ctx, direct), directScope);
+
+        // A task's discussion goes where its task does, never on its own.
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: renew the lease",
+          owner: { _tag: "person", personId: ctx.rhea.personId },
+          clientRequestId: "move-task",
+        });
+        const opened = yield* discuss([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          withPersonId: meeraId,
+        });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        assert.strictEqual(yield* scopeOfChat(ctx, opened.chat.chatId), KIN_SCOPE_OWNERS);
+        assert.include(yield* Effect.flip(move(opened.chat.chatId)), { reason: "not_allowed" });
+        assert.strictEqual(yield* scopeOfChat(ctx, opened.chat.chatId), KIN_SCOPE_OWNERS);
+
+        // A group of the owner, a co-owner and the agent: an owner-only turn is answering there.
+        const group = yield* ctx.groups.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: board notes",
+          agentIds: [chief],
+          personIds: [meeraId],
+        });
+        const sent = yield* ctx.chats.send(ctx.rhea, {
+          chatId: group.chatId,
+          body: "Invented: @Chief what is the margin?",
+          clientMessageId: "move-ask",
+        });
+        const { wake, audience } = yield* turnIn(
+          ctx,
+          "move",
+          group.chatId,
+          ctx.rhea.personId,
+          sent.messageId,
+        );
+        const turn = { orgId: ctx.orgId, agentId: chief, wakeupId: wake };
+        assert.strictEqual(audience, "owner_only");
+        assert.isTrue(yield* ownerOnlyChat(turn, group.chatId));
+
+        assert.deepStrictEqual(yield* move(group.chatId), {
+          previousScopeId: KIN_SCOPE_OWNERS,
+          scopeId: KIN_SCOPE_COMPANY,
+          widened: true,
+        });
+        // The running turn was built for the owners alone: it finishes nowhere.
+        assert.lengthOf(
+          yield* ctx.sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${ctx.orgId}
+            AND wakeup_id = ${wake} AND status = 'running' AND aborted_at IS NOT NULL`,
+          1,
+        );
+        // Still only the owner and a co-owner in it, and already everyone's to read.
+        assert.deepStrictEqual(
+          yield* ctx.sql`SELECT person_id AS "personId" FROM kin_chat_members
+            WHERE org_id = ${ctx.orgId} AND chat_id = ${group.chatId}
+              AND principal_kind = 'person' AND left_at IS NULL ORDER BY person_id`,
+          [meeraId, ctx.rhea.personId].toSorted().map((personId) => ({ personId })),
+        );
+        assert.strictEqual(yield* turnAudience(turn), "shared");
+        assert.isFalse(yield* ownerOnlyChat(turn, group.chatId));
+      }),
+    ),
+);
+
+it.effect(
+  "a shared promise made on a deal kept private is the owners' from its first write, and so is its discussion",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const byOwner = {
+          actor: { _tag: "person" as const, personId: ctx.rhea.personId },
+          via: "owner" as const,
+        };
+        const client = yield* ctx.records.create(ctx.orgId, byOwner, {
+          list: "clients",
+          originKey: "quiet client",
+          title: "Invented: quiet client",
+          owner: { _tag: "person", personId: ctx.rhea.personId },
+        });
+        const quiet = yield* Deals.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          party: client.row.key,
+          title: "Invented quiet buyout",
+          sensitive: true,
+          clientRequestId: "quiet-deal",
+        });
+        const { row } = yield* ctx.records.create(ctx.orgId, byOwner, {
+          originKey: "quiet promise",
+          title: "Invented: send the buyout terms",
+          owner: { _tag: "person", personId: ctx.rhea.personId },
+          partyId: client.row.recordId,
+          category: "obligation",
+          team: true,
+          links: [dealLink({ recordId: quiet.deal.recordId, key: quiet.deal.key })],
+        });
+        assert.deepStrictEqual(
+          yield* ctx.sql`SELECT scope_id AS scope FROM kin_records
+            WHERE org_id = ${ctx.orgId} AND record_id = ${row.recordId}`,
+          [{ scope: KIN_SCOPE_OWNERS }],
+        );
+        const opened = yield* discuss([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: row.key,
+          withPersonId: meeraId,
+        });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        assert.strictEqual(yield* scopeOfChat(ctx, opened.chat.chatId), KIN_SCOPE_OWNERS);
       }),
     ),
 );

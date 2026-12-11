@@ -98,6 +98,7 @@ import * as McpGateway from "./connections/McpGateway.ts";
 import * as DevFakeSocial from "./social/DevFakeSocial.ts";
 import * as DevFakeImages from "./pictures/DevFakeImages.ts";
 
+import { nameOrgScopes } from "./access/KinScopes.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
@@ -138,6 +139,14 @@ const enabled = Layer.effect(
     const { owner } = yield* KinIdentity;
     yield* HostPolicy.check();
     yield* checkPublicUrl();
+    // Work reads by scope: a start that could not name them leaves teammates reading only
+    // their own part of things until the next one, never more than they may.
+    yield* nameOrgScopes(owner.orgId).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin could not name access scopes", Cause.pretty(cause)),
+      ),
+    );
     const sealed = yield* isSealed;
     if (!sealed) {
       yield* indexStoredSteps(owner.orgId).pipe(
