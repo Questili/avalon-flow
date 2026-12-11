@@ -4132,9 +4132,9 @@ const make = Effect.gen(function* () {
           "invalid_state",
           "Couldn't confirm which account that was. Nothing changed; try again.",
         );
-      // Under the mailbox's fence and refresh permit: no move, send or refresh sees half of it.
-      // The generation and account commit before the tokens are stored, so no rollback leaves
-      // them under the old generation (`OAuthVault.readForShownAccount`).
+      // Under the mailbox's fence and refresh permit, commit needs_sign_in + sign_in_gen before
+      // storing tokens, then activate + record account_label after. Any crash or write error
+      // leaves the connection durably needs_sign_in rather than active with mismatched tokens.
       const kept = yield* fenced(
         [row.connectionId],
         withRefreshPermit(
@@ -4154,23 +4154,22 @@ const make = Effect.gen(function* () {
                 // An account no one confirmed may be another, and so may one first named now:
                 // cards made before it no longer send.
                 const sameAccount = named !== null && was !== "";
-                yield* sql`UPDATE kin_connections SET state = 'active', last_error = NULL,
-                    sign_in_gen = sign_in_gen + ${sameAccount ? 0 : 1},
-                    account_label = COALESCE(${named}, account_label), issuer = ${issuer},
-                    resource = ${entry.plan.resource ?? null}, updated_at = ${now}
-                  WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}`;
+                yield* sql`UPDATE kin_connections SET state = 'needs_sign_in',
+                    sign_in_gen = sign_in_gen + ${sameAccount ? 0 : 1}, updated_at = ${now}
+                  WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
+                    AND removed_at IS NULL`;
                 return { _tag: "moved" as const };
               }),
             );
             if (settled._tag !== "moved") return settled;
-            // Stored tokens that failed to save are another account's for all Kin knows.
-            yield* secrets
-              .setSignIn(row.connectionId, Redacted.make(secret))
-              .pipe(
-                Effect.tapError(() =>
-                  markSignInExpired(input.orgId, row, "default").pipe(Effect.ignore),
-                ),
-              );
+            yield* secrets.setSignIn(row.connectionId, Redacted.make(secret));
+            yield* sql.withTransaction(
+              sql`UPDATE kin_connections SET state = 'active', last_error = NULL,
+                  account_label = COALESCE(${named}, account_label), issuer = ${issuer},
+                  resource = ${entry.plan.resource ?? null}, updated_at = ${now}
+                WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
+                  AND removed_at IS NULL`,
+            );
             return settled;
           }).pipe(Effect.uninterruptible),
         ),
