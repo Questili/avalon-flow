@@ -23947,7 +23947,6 @@
   "f2b2c64b66136b77": "Chats: dina agenter, rum och personer",
   "8b5dd86b016d9f04": "Uppgifter: vad som är öppet och vem som har det",
   "1eb15968cb8b476f": "Pengar: vem som är skyldig dig, vad som kom in och vad som gick ut",
-  "a1f6232e7f4516fc": "Kunder: vad du är skyldig dem och vad de är skyldiga dig",
   "30a1937feb92099b": "Filer: varje dokument och fil, i sin mapp",
   "f3e88408e842ab40": [
     "Svaret finns i den egna chatten mellan ",
@@ -23989,6 +23988,10 @@
     ["name"],
     ": Avalon Flow kunde inte lämna över det."
   ],
+  "567794d19e823f73": "Ge den ett namn för att lägga till den.",
+  "fb8fd9dd7315c43e": "Avalon Flow-inställningar",
+  "b0948d9f82028b68": "Kunder: vem du arbetar för, deras projekt och kontakter",
+  "23721c72d711cf99": "Visa allas",
   "67e5545ea396d3b0": "Pausad",
   "7283697f21aceba9": [["name"], " är pausad. Meddelanden väntar tills den återupptas."],
   "dc30ee33a06feb89": "Återuppta",

@@ -24190,7 +24190,6 @@
   "f2b2c64b66136b77": "Chats: deine Agenten, Räume und Personen",
   "8b5dd86b016d9f04": "Aufgaben: was offen ist und wer es hat",
   "1eb15968cb8b476f": "Geld: wer dir etwas schuldet, was hereinkam und was hinausging",
-  "a1f6232e7f4516fc": "Kunden: was du ihnen schuldest und was sie dir schulden",
   "30a1937feb92099b": "Dateien: jedes Dokument und jede Datei, in ihrem Ordner",
   "f3e88408e842ab40": ["Die Antwort steht im eigenen Chat von ", ["name"], " mit ", ["agent"], "."],
   "4cd852c2326c20d6": [
@@ -24231,6 +24230,10 @@
     ["name"],
     " hat die Antwort nicht erhalten: Avalon Flow konnte sie nicht übergeben."
   ],
+  "567794d19e823f73": "Gib ihm einen Namen, um ihn hinzuzufügen.",
+  "fb8fd9dd7315c43e": "Avalon-Flow-Einstellungen",
+  "b0948d9f82028b68": "Kunden: für wen du arbeitest, ihre Projekte und Kontakte",
+  "23721c72d711cf99": "Alle anzeigen",
   "67e5545ea396d3b0": "Pausiert",
   "7283697f21aceba9": [["name"], " ist pausiert. Nachrichten warten, bis es fortgesetzt wird."],
   "dc30ee33a06feb89": "Fortsetzen",

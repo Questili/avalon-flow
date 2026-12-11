@@ -355,7 +355,7 @@ const CONNECTION_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 const TYPE_LABELS: Partial<Record<OrchestrationV2TurnItem["type"], string>> = {
   file_search: "Checking my notes",
-  command_execution: "Working in a terminal",
+  command_execution: "Running a step",
   file_change: "Editing files",
   web_search: "Searching the web",
 };
