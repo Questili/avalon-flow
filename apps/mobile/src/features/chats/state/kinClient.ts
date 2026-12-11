@@ -76,23 +76,35 @@ export const saveKinDockAtom = connectionAtomRuntime.fn(
     ),
 );
 
-const forgetKinCacheAtom = connectionAtomRuntime.fn((environmentId: EnvironmentId) =>
-  clearKinCache(environmentId).pipe(
-    Effect.andThen(
-      Effect.sync(() => {
-        appAtomRegistry.refresh(kinCachedOrgsAtom(environmentId));
-        appAtomRegistry.refresh(kinCachedDockAtom(environmentId));
-      }),
+// One per environment: two companies dropped together each finish, neither interrupts the other.
+const forgetKinCacheAtom = Atom.family((environmentId: EnvironmentId) =>
+  connectionAtomRuntime.fn((_: void) =>
+    clearKinCache(environmentId).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          appAtomRegistry.refresh(kinCachedOrgsAtom(environmentId));
+          appAtomRegistry.refresh(kinCachedDockAtom(environmentId));
+        }),
+      ),
     ),
   ),
 );
 
 /** A removed host's directory and dock go from memory too, so the next person never reads them. */
 export const forgetKinCache = (environmentId: EnvironmentId): Promise<void> => {
-  appAtomRegistry.set(forgetKinCacheAtom, environmentId);
+  const forget = forgetKinCacheAtom(environmentId);
+  // Mounted for the call: an unmounted family member would be dropped before its result came.
+  const unmount = appAtomRegistry.mount(forget);
+  appAtomRegistry.set(forget, undefined);
   return Effect.runPromise(
-    AtomRegistry.getResult(appAtomRegistry, forgetKinCacheAtom, { suspendOnWaiting: true }),
-  ).then(() => undefined);
+    AtomRegistry.getResult(appAtomRegistry, forget, { suspendOnWaiting: true }),
+  ).then(
+    () => unmount(),
+    (cause: unknown) => {
+      unmount();
+      throw cause;
+    },
+  );
 };
 
 /** The shared Kin client, with this phone's device cache for the directory, chat list and chats. */
@@ -103,8 +115,9 @@ const kin = makeKinClient(connectionAtomRuntime, appAtomRegistry, {
     result: KinOrgsListResult,
   ) {
     const identity = kinOutboxIdentity(result) ?? null;
-    const changed = yield* syncKinCacheIdentity(environmentId, identity);
-    yield* Effect.promise(() => syncKinOutboxIdentity(environmentId, identity, changed));
+    yield* syncKinCacheIdentity(environmentId, identity, (changed) =>
+      Effect.promise(() => syncKinOutboxIdentity(environmentId, identity, changed)),
+    );
     yield* withKinCache(orgsCache.save(environmentId, ORGS_CACHE_KEY, result));
     appAtomRegistry.refresh(kinCachedOrgsAtom(environmentId));
   }),

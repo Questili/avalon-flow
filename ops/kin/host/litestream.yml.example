@@ -1,0 +1,27 @@
+# Optional continuous SQLite WAL replication for the Avalon Flow host (Litestream 0.5+).
+# Copy to /etc/kin-litestream/litestream.yml (0640 root:kin) and put bucket
+# settings and credentials in /etc/kin-litestream/litestream.env (0640 root:kin).
+# Edit the database path below if the `kin` user's home directory is not /home/kin.
+# See ops/kin/host/README.md ("Continuous WAL replication (Litestream)").
+#
+# Environment variables expected in /etc/kin-litestream/litestream.env:
+#   KIN_LITESTREAM_BUCKET=<encrypted S3 or R2 bucket name>
+#   KIN_LITESTREAM_ENDPOINT=<https://<account-id>.r2.cloudflarestorage.com or S3 endpoint>
+#   KIN_LITESTREAM_PATH=<key prefix, e.g. avalon-flow/statev2.sqlite>
+#   AWS_ACCESS_KEY_ID=<access key id>
+#   AWS_SECRET_ACCESS_KEY=<secret access key>
+
+snapshot:
+  interval: 24h
+  retention: 168h
+
+dbs:
+  - path: /home/kin/.t3/userdata/statev2.sqlite
+    replica:
+      url: s3://${KIN_LITESTREAM_BUCKET}/${KIN_LITESTREAM_PATH}
+      # Litestream 0.5 auto-detects *.r2.cloudflarestorage.com endpoints.
+      # For other custom S3-compatible stores, set force-path-style: true or region as needed.
+      endpoint: ${KIN_LITESTREAM_ENDPOINT}
+      access-key-id: ${AWS_ACCESS_KEY_ID}
+      secret-access-key: ${AWS_SECRET_ACCESS_KEY}
+      sync-interval: 1s

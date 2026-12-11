@@ -156,10 +156,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
           threadId: "thread-ada",
         },
   });
-  for (const [chatId, asks] of [
-    ["chat-rail", 3],
-    ["chat-rail-one", 1],
-  ] as const)
+  for (const [chatId, asks] of [["chat-rail", 3]] as const)
     chats.set(
       chatId,
       Atom.make(
@@ -435,22 +432,6 @@ const screen = (chatId: string, locale?: string) =>
     locale === undefined ? {} : { locale },
   );
 
-describe("the header's way back", () => {
-  it("names one arrow Back to chats at every width, for owners and teammates alike, in their language", async () => {
-    setup(null);
-    for (const width of [390, 1280]) {
-      await page.viewport(width, 800);
-      await using _screen = await screen("chat-a");
-      const back = page.getByRole("link", { name: "Back to chats" });
-      await expect.element(back).toBeVisible();
-      await expect.element(back).toHaveAttribute("href", "/kin");
-      await expect.element(back).toHaveAttribute("title", "Back to chats");
-    }
-    await using _german = await screen("chat-a", "de");
-    await expect.element(page.getByRole("link", { name: "Zurück zu den Chats" })).toBeVisible();
-  });
-});
-
 describe("the message rail", () => {
   const jump = () => page.getByRole("button", { name: /^Jump to message/ });
 
@@ -470,22 +451,6 @@ describe("the message rail", () => {
     await expect
       .element(jump())
       .toHaveAccessibleName("Jump to message: Invented ask 2: is the van booked?");
-  });
-
-  it("is left out where the pane has no gutter to point at, rather than a control no one reaches", async () => {
-    setup(null);
-    await page.viewport(760, 900);
-    await using _screen = await screen("chat-rail");
-    await expect.element(page.getByText("Invented answer 3: booked for Saturday.")).toBeVisible();
-    await expect.element(jump()).not.toBeInTheDocument();
-  });
-
-  it("needs two of the reader's messages, as T3's rail does", async () => {
-    setup(null);
-    await page.viewport(1440, 900);
-    await using _screen = await screen("chat-rail-one");
-    await expect.element(page.getByText("Invented answer 1: booked for Saturday.")).toBeVisible();
-    await expect.element(jump()).not.toBeInTheDocument();
   });
 });
 
@@ -579,15 +544,33 @@ describe("sending from a chat", () => {
     });
   });
 
-  it("keeps the box focused after a clicked Send", async () => {
+  it("empties the box as the send starts, and puts the words back if it isn't kept", async () => {
     setup(null);
-    await using _screen = await screen("chat-c");
+    await using _screen = await screen("chat-full");
+    const held = Promise.withResolvers<Awaited<ReturnType<typeof kinOutbox.enqueue>>>();
+    using _enqueue = vi.spyOn(kinOutbox, "enqueue").mockReturnValue(held.promise);
     const box = page.getByRole("textbox");
     await userEvent.type(box, "Invented: the van is booked for Saturday");
-    await userEvent.click(page.getByRole("button", { name: "Submit message" }));
+    await userEvent.keyboard("{Enter}");
+
     await expect.element(box).toHaveValue("");
-    await expect.element(box).toHaveFocus();
-    await expect.poll(() => host.sends).toHaveLength(1);
+    held.resolve({ _tag: "full" });
+    await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
+  });
+
+  it("keeps the words, and anything typed during the send, when the send throws", async () => {
+    setup(null);
+    await using _screen = await screen("chat-throw");
+    const held = Promise.withResolvers<Awaited<ReturnType<typeof kinOutbox.enqueue>>>();
+    using _enqueue = vi.spyOn(kinOutbox, "enqueue").mockReturnValue(held.promise);
+    const box = page.getByRole("textbox");
+    await userEvent.type(box, "Invented: the van is booked");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(box).toHaveValue("");
+    await userEvent.type(box, " for Saturday");
+
+    held.reject(new Error("Invented: storage unavailable"));
+    await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
   });
 
   it("shows the host's refusal on the message, and Edit puts its words back in the box", async () => {

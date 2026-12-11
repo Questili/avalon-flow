@@ -133,6 +133,7 @@ import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
 import { asPersonWaits, type KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { undoDeferral } from "../triggers/KinTriggerService.ts";
+import { START_AGAIN_ACTIONS } from "../triggers/deferrals.ts";
 import * as FollowUps from "../watches/followUps.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
@@ -478,6 +479,7 @@ export type KinChatServiceShape = {
     readonly taskId?: NodeId;
     readonly title: string;
     readonly model: string | null;
+    readonly brief?: string;
   }) => Effect.Effect<KinWidget, ServiceError, OrchestratorV2 | ServerEnvironment>;
   readonly reviseChoice: (input: {
     readonly orgId: KinOrgId;
@@ -2053,10 +2055,8 @@ const make = Effect.gen(function* () {
       const card = yield* decodeDeferralCard(widget.state).pipe(
         Effect.mapError(() => invalidState),
       );
-      if (
-        card.itemId !== request.value ||
-        (card.closed !== "cancelled" && card.closed !== "undone")
-      )
+      // Only a card closed on a stopped run carries Start again (`START_AGAIN_ACTIONS`).
+      if (card.itemId !== request.value || card.actions?.includes("start_again") !== true)
         return yield* invalidState;
       const isOwner = yield* ownerLevel(identity.orgId, identity.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -2149,7 +2149,7 @@ const make = Effect.gen(function* () {
         ...widget,
         // A tap's results are the card's own words, shown to whoever may tap it.
         audience: "chat",
-        state: { ...card, closed: "undone" },
+        state: { ...card, closed: "undone", actions: START_AGAIN_ACTIONS },
         expectedRevision: widget.revision,
         closedAt: at,
         updatedAt: at,
@@ -2219,7 +2219,12 @@ const make = Effect.gen(function* () {
           Effect.mapError(cardTapError),
         );
       if (reminder !== null) {
-        const state = yield* ReminderCard.applyReminderTap(widget, reminder, nowMs).pipe(
+        const state = yield* ReminderCard.applyReminderTap(
+          widget,
+          reminder,
+          nowMs,
+          identity.personId,
+        ).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(Repository.KinChatRepository, repo),
           Effect.provideService(Hub.KinChatHub, hub),
@@ -2642,8 +2647,10 @@ const make = Effect.gen(function* () {
     // A shared chat's own reminder or routine is its asker's, the owner's or a co-owner's.
     const asker = chatOwnAsker(widget);
     // A shared chat's own: its setter, or the owner or a co-owner by their live access.
+    // Start again is decided once, by its own rule (`FollowUps.restartFollowUp`).
     if (
       asker !== undefined &&
+      !(widget.type === "deferral" && request.actionId === "start_again") &&
       asker.personId !== identity.personId &&
       !(yield* ownerLevel(identity.orgId, identity.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -2663,8 +2670,8 @@ const make = Effect.gen(function* () {
     )
       return yield* notAllowed;
     // A deferral is the company's: its taps are a live owner's or co-owner's, by company access,
-    // never by owning the chat. Its asker may Undo their own shared-chat reminder, and anyone who
-    // can see a cancelled or undone deferral's chat and title may start it again.
+    // never by owning the chat. Its asker may Undo their own shared-chat reminder; Start again is
+    // its setter's, the owner level's in its chat, or the stopper's own (`FollowUps` decides).
     if (
       widget.type === "deferral" &&
       request.actionId !== "start_again" &&
@@ -5137,6 +5144,7 @@ const make = Effect.gen(function* () {
         remoteEnvironmentId: null,
         title: input.title,
         model: input.model,
+        ...(input.brief === undefined ? {} : { brief: input.brief }),
         status: "waiting",
         pullRequests: [],
         lastError: null,
@@ -5567,11 +5575,13 @@ const make = Effect.gen(function* () {
           )
             return yield* invalidState;
           state = {
-            ...Struct.omit(next, ["failure"]),
+            // The brief is what the task was handed: the server's record, never the caller's.
+            ...Struct.omit(next, ["failure", "brief"]),
             status: previous.status,
             pullRequests: previous.pullRequests,
             lastError: previous.lastError,
             ...(previous.failure === undefined ? {} : { failure: previous.failure }),
+            ...(previous.brief === undefined ? {} : { brief: previous.brief }),
             updatedAt: previous.updatedAt,
           };
           if (

@@ -30,9 +30,16 @@ const { state } = vi.hoisted(() => ({
     answer: null as unknown,
     shared: [] as Array<string>,
     viewed: [] as Array<string>,
+    fileText: "" as string,
+    shareSays: null as string | null,
+    shareWait: undefined as Promise<void> | undefined,
+    reconnected: 0,
+    reconnecting: false,
     done: null as unknown,
     undoAsks: false,
     undoPlans: [] as Array<string | undefined>,
+    moves: [] as Array<{ readonly to: string; readonly whenWider?: string }>,
+    moveSays: [] as Array<unknown>,
     doneSet: [] as Array<unknown>,
     alerts: [] as Array<{
       readonly title: string;
@@ -43,6 +50,7 @@ const { state } = vi.hoisted(() => ({
 
 const press = (props: Props) => props.onPress as (() => void) | undefined;
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   View: ({ children }: Props) => <div>{children}</div>,
   Pressable: (props: Props) => (
@@ -121,11 +129,15 @@ vi.mock("./state/useKinFiles", async () => {
     kinFilesFetchLocal: async () => state.local,
     kinFilesShare: async (input: { readonly file: { readonly name: string } }) => {
       state.shared.push(input.file.name);
-      return null;
+      await state.shareWait;
+      return state.shareSays;
     },
     kinFilesPick: async () => ({ drafts: [], error: null }),
     kinFilesReleaseUploads: async () => {},
-    kinFilesReportDone: () => null,
+    kinFilesReportDone: (
+      _target: unknown,
+      outcome: { readonly _tag: string; readonly text: string },
+    ) => (outcome._tag === "done" ? null : outcome.text),
     kinFilesUploadDrafts: async () => ({ _tag: "failed", text: "" }),
     useKinFileItem: () => held(state.item),
     useKinFileLines: () => held(state.lines),
@@ -136,9 +148,23 @@ vi.mock("./state/useKinFiles", async () => {
       undo: async (batchId: string, plan?: string) => {
         state.undoPlans.push(plan);
         if (state.undoAsks && plan === undefined)
-          return { _tag: "wider", text: "Meera Iyer would see it.", gains: [], planId: "plan-1" };
+          return {
+            _tag: "wider",
+            text: "Meera Iyer would see it.",
+            gains: [{ personId: "p-meera", name: "Meera Iyer" }],
+            planId: "plan-1",
+          };
         state.undone.push(batchId);
         return { _tag: "done", text: "", batchId: null };
+      },
+      moveOrCopy: async (
+        _mode: string,
+        _ids: unknown,
+        to: { readonly id: string },
+        whenWider?: string,
+      ) => {
+        state.moves.push({ to: to.id, ...(whenWider === undefined ? {} : { whenWider }) });
+        return state.moveSays.shift() ?? { _tag: "done", text: "", batchId: null };
       },
       bringBack: async (fileId: string, version: string) => {
         state.brought.push(`${fileId}:${version}`);
@@ -165,6 +191,16 @@ vi.mock("./state/useKinWork", () => ({
   }),
 }));
 vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
+// As the chat's Reconnect: off the host, a retry reconnects first, then reads.
+vi.mock("./state/useKinReconnect", () => ({
+  useKinRetry: () => ({
+    retry: (read: () => void) => {
+      if (state.host.connected !== true) state.reconnected += 1;
+      read();
+    },
+    reconnecting: state.reconnecting,
+  }),
+}));
 vi.mock("./state/kinChatOnly", () => ({ kinPlacesAtom: () => ({ read: "places" }) }));
 vi.mock("./state/useKinMoney", () => ({
   useKinLists: () => ({ state: state.lists, refresh: () => {} }),
@@ -175,6 +211,7 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () 
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
     refresh: () => {},
+    get: (atom: { readonly read?: string }) => (atom.read === "done" ? state.done : null),
     set: (atom: { readonly read?: string }, value: unknown) => {
       if (atom.read === "done") state.doneSet.push(value);
     },
@@ -187,8 +224,17 @@ vi.mock("../../lib/attachmentDownload", () => ({ nativeViewerErrorMessage: () =>
 vi.mock("../../native/NativeScrollViewMarker", () => ({ NativeScrollView: () => null }));
 vi.mock("../../components/ui/AppBar", () => ({
   AppBar: (props: Props) => (
-    <header data-back={props.onBack === undefined ? "no" : "yes"}>
+    <header
+      data-back={props.onBack === undefined ? "no" : "yes"}
+      data-search={
+        props.search === undefined
+          ? "none"
+          : `${String((props.search as Props).placement)}/${String((props.search as Props).compactToolbar)}`
+      }
+      data-menus={((props.menus ?? []) as ReadonlyArray<Props>).length}
+    >
       <h1>{String(props.title)}</h1>
+      <p data-subtitle="">{props.subtitle == null ? "" : String(props.subtitle)}</p>
       {((props.actions ?? []) as ReadonlyArray<Props>).map((one) => (
         <button key={String(one.accessibilityLabel)} type="button" onClick={press(one)}>
           {String(one.accessibilityLabel)}
@@ -204,7 +250,12 @@ vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
 vi.mock("../../components/ui/Button", () => ({
   Button: (props: Props) => (
-    <button type="button" aria-label={props.accessibilityLabel as string} onClick={press(props)}>
+    <button
+      type="button"
+      aria-label={props.accessibilityLabel as string}
+      data-full-width={String(props.fullWidth === true)}
+      onClick={press(props)}
+    >
       {String(props.label)}
     </button>
   ),
@@ -231,7 +282,13 @@ vi.mock("../../components/ui/FilePreviewModal", () => ({
 }));
 vi.mock("../../components/ui/ListRow", () => ({
   ListRow: (props: Props) => (
-    <button type="button" data-row="" onClick={press(props)}>
+    <button
+      type="button"
+      data-row=""
+      data-detail={props.detail === undefined ? "" : String(props.detail)}
+      disabled={props.disabled === true}
+      onClick={press(props)}
+    >
       {String(props.label)}
     </button>
   ),
@@ -259,9 +316,42 @@ vi.mock("../../components/ui/ListSection", () => ({
     </section>
   ),
 }));
-vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: (props: Props) =>
+    props.title === "Tell Avalon Flow what you sell" ? (
+      <div data-menu="">
+        {props.children}
+        {(props.actions as ReadonlyArray<{ readonly id: string; readonly title: string }>).map(
+          (one) => (
+            <button
+              key={one.id}
+              type="button"
+              onClick={() =>
+                (props.onPressAction as (e: unknown) => void)({ nativeEvent: { event: one.id } })
+              }
+            >
+              {one.title}
+            </button>
+          ),
+        )}
+      </div>
+    ) : null,
+}));
 vi.mock("../../components/ui/Notice", () => ({
-  Notice: ({ message }: Props) => <p role="alert">{String(message)}</p>,
+  Notice: ({ message, action }: Props) => (
+    <>
+      <p role="alert">{String(message)}</p>
+      {action === undefined ? null : (
+        <button
+          type="button"
+          disabled={(action as { pending?: boolean }).pending === true}
+          onClick={(action as { onPress: () => void }).onPress}
+        >
+          {(action as { label: string }).label}
+        </button>
+      )}
+    </>
+  ),
 }));
 vi.mock("../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: Props) => <div>{children}</div>,
@@ -288,13 +378,32 @@ vi.mock("./components/KinListBanner", () => ({
 vi.mock("./components/KinLoadFailed", () => ({
   KinLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
 }));
-vi.mock("./components/KinTasksUndoToast", () => ({
-  KinTasksUndoToast: (props: Props) =>
-    props.onUndo === null ? null : (
-      <button type="button" onClick={props.onUndo as () => void}>
-        Undo
-      </button>
-    ),
+vi.mock("../../components/ui/Toast", () => ({
+  Toast: (props: Props) => {
+    const action = props.action as { readonly label: string; readonly onPress: () => void };
+    return (
+      <div data-toast="" data-single-line={String(props.singleLine === true)}>
+        {String(props.message)}
+        {action === undefined ? null : (
+          <button type="button" onClick={action.onPress}>
+            {action.label}
+          </button>
+        )}
+      </div>
+    );
+  },
+}));
+vi.mock("expo-file-system", () => ({
+  File: class {
+    text = async () => state.fileText;
+  },
+}));
+vi.mock("../../native/SelectableMarkdownText", () => ({
+  SelectableMarkdownText: ({ markdown }: Props) => <div data-markdown="">{String(markdown)}</div>,
+}));
+vi.mock("../../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => async () => {} }));
+vi.mock("../files/FileMarkdownPreview", () => ({
+  useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
 }));
 vi.mock("./components/KinWorkPieces", () => ({
   KinWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
@@ -308,6 +417,7 @@ vi.mock("./components/KinWorkPieces", () => ({
 
 import { KinFileList } from "./components/KinFileList";
 import { KinTabContext } from "./components/KinTab";
+import { KinFileMoveScreen } from "./KinFileSheets";
 import { KinFileScreen } from "./KinFileScreen";
 import { KinFilesPage, KinFilesScreen } from "./KinFilesScreen";
 import { KinListsPage } from "./KinListsScreen";
@@ -368,19 +478,28 @@ afterEach(async () => {
   state.answer = null;
   state.shared = [];
   state.viewed = [];
+  state.fileText = "";
+  state.shareSays = null;
+  state.shareWait = undefined;
+  state.reconnected = 0;
+  state.reconnecting = false;
   state.done = null;
   state.undoAsks = false;
   state.undoPlans = [];
+  state.moves = [];
+  state.moveSays = [];
   state.doneSet = [];
   state.alerts = [];
 });
 
+let redraw: (node: ReactNode) => Promise<void> = async () => {};
 async function render(node: ReactNode) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () => root.render(node));
   unmount = () => act(async () => root.unmount());
+  redraw = (next) => act(async () => root.render(next));
   return container;
 }
 const click = (container: HTMLElement, text: string) =>
@@ -431,19 +550,113 @@ describe("Files on the phone", () => {
     await click(screen, "Playbook");
     await click(screen, "Brief.txt");
     expect(state.pushed.map((one) => [one.name, one.params])).toEqual([
-      ["KinFiles", { environmentId: "env-1", orgId: "org-1", folder: "F-3" }],
+      [
+        "KinFiles",
+        {
+          environmentId: "env-1",
+          orgId: "org-1",
+          folder: "F-3",
+          name: "Brand",
+          above: ["Company"],
+        },
+      ],
       ["KinDoc", { environmentId: "env-1", orgId: "org-1", doc: "D-8" }],
-      ["KinFile", { environmentId: "env-1", orgId: "org-1", file: "F-4" }],
+      ["KinFile", { environmentId: "env-1", orgId: "org-1", file: "F-4", name: "Brief.txt" }],
     ]);
   });
 
-  it("offers What we sell's three ways in Company while it has none", async () => {
+  it("offers What we sell's three ways in Company while it has none, from one row and not a card", async () => {
     state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
-    state.starter = { agent: "Sales", start: async () => true };
+    const started: Array<string> = [];
+    state.starter = {
+      agent: "Sales",
+      start: async (draft: string) => {
+        started.push(draft);
+        return true;
+      },
+    };
     const screen = await render(
       <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
     );
-    expect(screen.textContent).toContain("Sales");
+    const row = screen.querySelector("[data-menu]");
+    expect(row?.textContent).toContain("What we sell");
+    expect(row?.textContent).toContain("Not written yet");
+    expect(screen.textContent).not.toContain("Your agents read this");
+    await click(screen, "Tell Sales about it");
+    expect(started).toEqual([expect.stringContaining("Let's write What we sell")]);
+  });
+
+  it("keeps search under the title and + in the bar at every level, so nothing floats over the last row", async () => {
+    state.list = { path: [], items: [company] };
+    const top = await render(
+      <KinTabContext value={tab as never}>
+        <KinFilesPage {...target} folderId={null} trash={false} />
+      </KinTabContext>,
+    );
+    expect(top.querySelector("header")?.dataset.search).toBe("top/false");
+    await unmount?.();
+    state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+    const inside = await render(
+      <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    expect(inside.querySelector("header")?.dataset.search).toBe("top/false");
+    expect(inside.querySelector("header")?.dataset.menus).toBe("1");
+  });
+});
+
+// The iPhone critique: every push showed "Files" with no path for about a second.
+describe("a folder or file pushed on the phone", () => {
+  it("names the folder and its path from the first frame, before the folder is read", async () => {
+    const screen = await render(
+      <KinFilesScreen
+        route={
+          {
+            params: {
+              environmentId: "env-1",
+              orgId: "org-1",
+              folder: "F-3",
+              name: "Brand",
+              above: ["Files", "Company"],
+            },
+          } as never
+        }
+      />,
+    );
+    expect(screen.querySelector("[data-loading]")).not.toBeNull();
+    expect(screen.querySelector("h1")?.textContent).toBe("Brand");
+    expect(screen.querySelector("[data-subtitle]")?.textContent).toBe("Files › Company");
+  });
+
+  // The iPhone critique: from six deep the bar cut the end, so the real parents never showed.
+  it("cuts a deep path in the middle, keeping the top and the nearest two parents", async () => {
+    state.list = {
+      folder: item({ id: "F-3", kind: "folder", name: "Final" }),
+      path: ["", "Company", "Projects", "2026", "Q4", "Orbit", "Dental", "Launch", "Assets"].map(
+        (name, index) => ({ id: `F-${10 + index}`, name }),
+      ),
+      items: [],
+    };
+    const screen = await render(
+      <KinFilesPage {...target} folderId={"F-3" as never} trash={false} />,
+    );
+    expect(screen.querySelector("h1")?.textContent).toBe("Final");
+    expect(screen.querySelector("[data-subtitle]")?.textContent).toBe(
+      "Files › … › Launch › Assets",
+    );
+  });
+
+  it("names the file while it is read", async () => {
+    const screen = await render(
+      <KinFileScreen
+        route={
+          {
+            params: { environmentId: "env-1", orgId: "org-1", file: "F-2", name: "Brief.txt" },
+          } as never
+        }
+      />,
+    );
+    expect(screen.querySelector("[data-loading]")).not.toBeNull();
+    expect(screen.querySelector("h1")?.textContent).toBe("Brief.txt");
   });
 });
 
@@ -490,6 +703,67 @@ describe("Undo on the phone's Files", () => {
     expect(state.undoPlans).toEqual([undefined, "plan-1"]);
     expect(state.undone).toEqual(["b-move"]);
     expect(state.doneSet).toEqual([null]);
+  });
+
+  // The iPhone critique: "Moved Launch checklist.md to Tr…", over a row, followed the person into
+  // another folder and stayed about 48 seconds across sheets.
+  it("names where it went in full, under the list rather than over a row", async () => {
+    state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+    state.done = {
+      ...target,
+      text: "Moved Launch checklist.md to Lumen Grove Clinics",
+      batchId: "b-move",
+      at: 1,
+    };
+    const screen = await render(
+      <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    const toast = screen.querySelector<HTMLElement>("[data-toast]");
+    expect(toast?.textContent).toContain("to Lumen Grove Clinics");
+    expect(toast?.dataset.singleLine).toBe("false");
+    // After the list in the page, so it takes room of its own.
+    const list = screen.querySelector("[data-menu], button[aria-label]")!;
+    expect(list.compareDocumentPosition(toast!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("goes when the person leaves the folder it showed in", async () => {
+    state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+    state.done = { ...target, text: "Moved Brief.txt to Trash", batchId: "b-move", at: 1 };
+    await render(<KinFilesPage {...target} folderId={"F-1" as never} trash={false} />);
+    expect(state.doneSet).toEqual([]);
+    await unmount?.();
+    unmount = null;
+    expect(state.doneSet).toEqual([null]);
+  });
+
+  it("goes after the usual eight seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+      state.done = { ...target, text: "Moved Brief.txt to Trash", batchId: "b-move", at: 1 };
+      await render(<KinFilesPage {...target} folderId={"F-1" as never} trash={false} />);
+      await act(async () => vi.advanceTimersByTime(7_999));
+      expect(state.doneSet).toEqual([]);
+      await act(async () => vi.advanceTimersByTime(1));
+      expect(state.doneSet).toEqual([null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("still goes after eight seconds when the folder redraws meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+      state.done = { ...target, text: "Moved Brief.txt to Trash", batchId: "b-move", at: 1 };
+      await render(<KinFilesPage {...target} folderId={"F-1" as never} trash={false} />);
+      await act(async () => vi.advanceTimersByTime(5_000));
+      await redraw(<KinFilesPage {...target} folderId={"F-1" as never} trash={false} />);
+      await act(async () => vi.advanceTimersByTime(3_000));
+      expect(state.doneSet).toEqual([null]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -553,6 +827,264 @@ describe("a file opened on the phone", () => {
   });
 });
 
+describe("a text file opened on the phone", () => {
+  const open = async (name: string, mimeType: string, words: string) => {
+    state.item = {
+      item: item({ name }),
+      path: [],
+      open: { url: "/api/kin/files/org-1/F-2", name, mimeType, bytes: words.length },
+    };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = words;
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    return screen;
+  };
+
+  // The Android walk: an agent's .md and an uploaded .txt showed only a row that handed the file
+  // to another app, or to none.
+  it("shows an agent's Markdown on its page as a doc reads, with no row that hands it away", async () => {
+    const screen = await open("Kickoff brief.md", "text/markdown", "# Kickoff\n\nGoals.");
+    expect(screen.querySelector("[data-markdown]")?.textContent).toBe("# Kickoff\n\nGoals.");
+    expect([...screen.querySelectorAll("button")].map((one) => one.textContent)).not.toContain(
+      "Kickoff brief.md",
+    );
+    expect(state.viewed).toEqual([]);
+  });
+
+  // The review: a 10 MB log became one string and one block of text on the page.
+  it("reads only as much as T3's own text preview; a longer file keeps its row", async () => {
+    state.item = {
+      item: item({ name: "server.log" }),
+      path: [],
+      open: {
+        url: "/api/kin/files/org-1/F-2",
+        name: "server.log",
+        mimeType: "text/plain",
+        bytes: 2 * 1024 * 1024,
+      },
+    };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = "never read";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.textContent).not.toContain("never read");
+    expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Open",
+      "Share or save",
+    ]);
+  });
+
+  it("shows a plain text file's words as written, whatever its label", async () => {
+    const screen = await open("meeting-notes.txt", "application/octet-stream", "# not a heading\n");
+    expect(screen.querySelector("[data-markdown]")).toBeNull();
+    expect(screen.textContent).toContain("# not a heading");
+    expect(state.viewed).toEqual([]);
+  });
+});
+
+describe("a picture too large to show, opened on the phone", () => {
+  const huge = async () => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "site-scan.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "site-scan.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    return render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+  };
+
+  // The Android walk: a 29 MB picture showed no picture and no words, and a failed save had only ×.
+  // The Android walk: the file page had two identical Share buttons, in the bar and on the page.
+  it("offers Share or save once", async () => {
+    const screen = await huge();
+    const shares = [...screen.querySelectorAll("button")].filter(
+      (one) => one.textContent === "Share or save",
+    );
+    expect(shares).toHaveLength(1);
+  });
+
+  it("says it's too large to show here, beside Share or save", async () => {
+    const screen = await huge();
+    expect(screen.querySelector("[data-picture]")).toBeNull();
+    expect(screen.textContent).toContain("This file is too large to show here.");
+    expect(screen.textContent).toContain("Share or save");
+  });
+
+  it("offers Try again when saving fails, and trying again shares it", async () => {
+    const screen = await huge();
+    state.shareSays = "Couldn't open that file.";
+    await click(screen, "Share or save");
+    expect(screen.querySelector("[role=alert]")?.textContent).toBe("Couldn't open that file.");
+    state.shareSays = null;
+    await click(screen, "Try again");
+    expect(state.shared).toEqual(["site-scan.png", "site-scan.png"]);
+    expect(screen.querySelector("[role=alert]")).toBeNull();
+  });
+});
+
+describe("a large file of any kind, opened on the phone", () => {
+  // The iPhone walk: a 29 MB text file went straight to the system viewer and hung a minute.
+  it("is never fetched to be shown: it says so and its row shares it", async () => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "server.log.txt",
+      mimeType: "text/plain",
+      bytes: 29 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "server.log.txt" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = "never read";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.textContent).toContain("This file is too large to show here.");
+    expect(screen.textContent).not.toContain("never read");
+    // One row that shares, not the file's own row beside Share or save doing the same.
+    const rows = [...screen.querySelectorAll("[data-row]")].map((one) => one.textContent);
+    expect(rows).toEqual(["Share or save"]);
+    await click(screen, "Share or save");
+    expect(state.viewed).toEqual([]);
+    expect(state.shared).toEqual(["server.log.txt"]);
+  });
+});
+
+describe("Try again in Files while the host is away", () => {
+  it("reconnects first, as the chat's Reconnect does, then reads", async () => {
+    state.host = { _tag: "host", connected: false };
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "a.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "a.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.shareSays = "Couldn't open that file.";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await click(screen, "Share or save");
+    state.shareSays = null;
+    await click(screen, "Try again");
+    expect(state.reconnected).toBe(1);
+    expect(state.shared).toEqual(["a.png", "a.png"]);
+  });
+});
+
+describe("Try again while it reconnects", () => {
+  // The review: off the host, Try again showed nothing for up to 20 s, and a second tap on Share
+  // or save started a second share.
+  it("shows Try again busy and takes no second tap on Share or save", async () => {
+    state.host = { _tag: "host", connected: false };
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "a.png",
+      mimeType: "image/png",
+      bytes: 30 * 1024 * 1024,
+    };
+    state.item = { item: item({ name: "a.png" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.answer = AsyncResult.success({ open });
+    state.shareSays = "Couldn't open that file.";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await click(screen, "Share or save");
+    state.reconnecting = true;
+    await unmount?.();
+    const again = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    const share = [...again.querySelectorAll("button")].find(
+      (one) => one.textContent === "Share or save",
+    );
+    expect(share?.disabled).toBe(true);
+  });
+});
+
+describe("a PDF opened on the phone", () => {
+  const pdf = async () => {
+    const { AsyncResult } = await import("effect/reactivity");
+    const open = {
+      url: "/api/kin/files/org-1/F-2",
+      name: "Orbit launch plan.pdf",
+      mimeType: "application/pdf",
+      bytes: 13 * 1024,
+    };
+    state.item = { item: item({ name: "Orbit launch plan.pdf" }), path: [], open };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/plan.pdf", dispose: () => {} };
+    state.answer = AsyncResult.success({ open });
+    return render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+  };
+
+  // The iPhone critique: the page repeated the bar's name and kind as a row, beside Share.
+  it("has one Open row and one Share, never the file's name again", async () => {
+    const screen = await pdf();
+    expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Open",
+      "Share or save",
+    ]);
+    await click(screen, "Open");
+    expect(state.viewed).toEqual(["Orbit launch plan.pdf"]);
+  });
+
+  // The iPhone critique: tapping Share put a spinner block above Versions and shoved it down.
+  it("says Share is opening on its own row, with nothing put in above Versions", async () => {
+    const screen = await pdf();
+    let release = () => {};
+    state.shareWait = new Promise((resolve) => (release = resolve));
+    const before = screen.querySelectorAll("[data-loading]").length;
+    await click(screen, "Share or save");
+    expect(screen.querySelectorAll("[data-loading]")).toHaveLength(before);
+    const rows = [...screen.querySelectorAll<HTMLButtonElement>("[data-row]")];
+    expect(rows.map((one) => [one.textContent, one.dataset.detail, one.disabled])).toEqual([
+      ["Open", "", true],
+      ["Share or save", "Opening…", true],
+    ]);
+    await act(async () => release());
+    expect(screen.querySelector<HTMLElement>("[data-row]:last-child")?.dataset.detail).toBe("");
+  });
+});
+
 describe("a picture opened on the phone", () => {
   const scan = async (undrawable: boolean) => {
     const { AsyncResult } = await import("effect/reactivity");
@@ -574,22 +1106,134 @@ describe("a picture opened on the phone", () => {
     );
   };
 
-  it("one this phone can't draw leaves no empty box, and its row shares it instead of a blank viewer", async () => {
+  it("one this phone can't draw leaves no empty box, and keeps the row that opens it", async () => {
     const screen = await scan(true);
     await act(async () => {});
     expect(screen.querySelector("[data-picture]")).toBeNull();
-    await click(screen, "Floor plan.tiff");
+    expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Open",
+      "Share or save",
+    ]);
+    await click(screen, "Share or save");
     expect(state.shared).toEqual(["Floor plan.tiff"]);
     expect(state.viewed).toEqual([]);
   });
 
-  it("one it draws stays on the page, and its row opens the viewer", async () => {
+  // The round-two review: a drawn picture's tap still opened it while Try again reconnected.
+  it("takes no tap on the picture while Try again reconnects", async () => {
+    state.reconnecting = true;
+    const screen = await scan(false);
+    await act(async () => {});
+    await act(async () => (screen.querySelector("[data-picture]") as HTMLElement).click());
+    expect(state.viewed).toEqual([]);
+  });
+
+  // The iPhone critique: a picture's page repeated the bar's name and kind as a row to open it.
+  it("one it draws stays on the page and opens from itself, with Share its only row", async () => {
     const screen = await scan(false);
     await act(async () => {});
     expect(screen.querySelector("[data-picture]")).not.toBeNull();
-    await click(screen, "Floor plan.tiff");
+    expect([...screen.querySelectorAll("[data-row]")].map((one) => one.textContent)).toEqual([
+      "Share or save",
+    ]);
+    await act(async () => (screen.querySelector("[data-picture]") as HTMLElement).click());
     expect(state.viewed).toEqual(["Floor plan.tiff"]);
     expect(state.shared).toEqual([]);
+  });
+});
+
+describe("Move to on the phone", () => {
+  const picker = () => {
+    state.list = {
+      folder: company,
+      path: [{ id: "F-0", name: "" }],
+      items: [
+        item({ id: "F-7", kind: "folder", name: "From mail", parentId: "F-1", narrower: true }),
+        item({ id: "F-8", kind: "folder", name: "Archive", parentId: "F-1" }),
+      ],
+    };
+    return render(
+      <KinFileMoveScreen
+        route={
+          {
+            params: {
+              environmentId: "env-1",
+              orgId: "org-1",
+              mode: "move",
+              id: "F-4",
+              name: "Assigning work.md",
+              parent: "F-9",
+            },
+          } as never
+        }
+      />,
+    );
+  };
+
+  // The iPhone critique: the picker dropped the Owners only mark Files shows on From mail.
+  it("marks an owners-only folder as Files does", async () => {
+    const screen = await picker();
+    const labels = [...screen.querySelectorAll("button[aria-label]")].map((one) =>
+      one.getAttribute("aria-label"),
+    );
+    expect(labels).toContain("From mail, Owners only");
+    expect(labels).toContain("Archive");
+  });
+
+  // The iPhone critique: the move was an unlabelled tick in the bar.
+  it("names the choice and the folder it puts it in", async () => {
+    const screen = await picker();
+    const button = [...screen.querySelectorAll<HTMLElement>("button")].find(
+      (one) => one.textContent === "Move to Company",
+    );
+    expect(button?.dataset.fullWidth).toBe("true");
+    await click(screen, "Move to Company");
+    expect(state.moves).toEqual([{ to: "F-1" }]);
+  });
+
+  // The iPhone critique: Keep it owners only, Let them see it and Cancel looked the same.
+  it("makes keeping it owners only the main choice when more people would see it", async () => {
+    state.moveSays = [
+      {
+        _tag: "wider",
+        text: "Meera Iyer would see it.",
+        gains: [{ personId: "p-meera", name: "Meera Iyer" }],
+        planId: "plan-1",
+      },
+    ];
+    const screen = await picker();
+    await click(screen, "Move to Company");
+    const buttons = state.alerts[0]!.buttons as ReadonlyArray<{
+      readonly text: string;
+      readonly isPreferred?: boolean;
+      readonly onPress?: () => void;
+    }>;
+    // On an iPhone (this test's platform) the safe choice comes first; Android fills the last action.
+    expect(buttons.map((one) => [one.text, one.isPreferred === true])).toEqual([
+      ["Cancel", false],
+      ["Keep it owners only", true],
+      ["Let them see it", false],
+    ]);
+    // Cancel does nothing; only its own button widens.
+    expect(buttons.find((one) => one.text === "Cancel")!.onPress).toBeUndefined();
+    await act(async () => buttons.find((one) => one.text === "Keep it owners only")!.onPress!());
+    expect(state.moves).toEqual([{ to: "F-1" }, { to: "F-1", whenWider: "keepNarrow" }]);
+  });
+
+  // The iPhone critique: "already on Avalon Flow's computer there".
+  it("says a name clash in plain words, naming the folder and the file", async () => {
+    state.moveSays = [
+      {
+        _tag: "refused",
+        text: "Something of that name is already on Avalon Flow's computer there, so nothing was changed.",
+      },
+    ];
+    const screen = await picker();
+    await click(screen, "Move to Company");
+    expect(screen.textContent).toContain(
+      "Company already has something called Assigning work.md, so nothing was changed.",
+    );
+    expect(screen.textContent).not.toContain("computer");
   });
 });
 
@@ -597,7 +1241,10 @@ describe("a client's or project's Files on the phone", () => {
   it("is one counted row on a client's page that opens its folder", async () => {
     state.under = {
       folder: item({ id: "F-9", kind: "folder", name: "Acme" }),
-      path: [],
+      path: [
+        { id: "F-0", name: "" },
+        { id: "F-8", name: "Clients" },
+      ],
       items: [item({})],
     };
     const screen = await render(
@@ -606,7 +1253,16 @@ describe("a client's or project's Files on the phone", () => {
     expect(screen.querySelector("[data-fold]")?.textContent).toContain("Files");
     await click(screen, "Files");
     expect(state.pushed).toEqual([
-      { name: "KinFiles", params: { environmentId: "env-1", orgId: "org-1", folder: "F-9" } },
+      {
+        name: "KinFiles",
+        params: {
+          environmentId: "env-1",
+          orgId: "org-1",
+          folder: "F-9",
+          name: "Acme",
+          above: ["Files", "Clients"],
+        },
+      },
     ]);
   });
 

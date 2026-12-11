@@ -64,6 +64,8 @@ import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testk
 import * as KinWhy from "../why/KinWhy.ts";
 import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/scheduledTaskCard.ts";
 import * as Scheduled from "./KinScheduled.ts";
+import * as FollowUps from "../watches/followUps.ts";
+import { viewerOfPeople } from "../work/teamView.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
 import { scheduledId } from "./rows.ts";
 import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.ts";
@@ -347,6 +349,8 @@ it.effect(
       assert.isFalse(mine.canListEveryone);
       assert.strictEqual(mine.allowance.cap, 20);
       assert.strictEqual(mine.allowance.resetsAt, iso(reset));
+      // Run ceilings are off unless the host turns them on, so clients don't show one.
+      assert.isFalse(mine.allowance.limited);
       assert.deepInclude(
         mine.items.find(({ id }) => id === reminderId),
         {
@@ -1927,4 +1931,53 @@ it.effect(
       }
     }).pipe(Effect.provide(layersFor([teamMemoryItem])));
   },
+);
+
+it.effect(
+  "a reminder deleted from Scheduled shows as stopped by who deleted it, comes back with Start again, and fires once",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('outsider-a', ${orgId}, 'outsider', 'Outsider', ${timestamp}, 'member')`;
+      (yield* FollowUps.KinFollowUpItems).remember(orgId, {
+        head: "invented",
+        items: seedItems.map((head) => ({ head, body: "" })),
+        duplicateIds: new Set(),
+      });
+      const readerOf = (personId: string) => ({
+        personId: KinPersonId.make(personId),
+        viewer: viewerOfPeople([KinPersonId.make(personId)]),
+      });
+      const setter = readerOf(member.personId);
+      const shown = () =>
+        service
+          .list(member, list)
+          .pipe(Effect.map(({ items }) => items.some(({ id }) => id === reminderId)));
+      for (const round of [1, 2]) {
+        yield* service.delete(member, key(reminderId));
+        assert.isFalse(yield* shown(), `round ${round}: deleted`);
+        const listed = (yield* FollowUps.list(orgId, setter)).followUps.find(
+          ({ itemId }) => itemId === reminder.id,
+        );
+        assert.deepInclude(listed?.stopped?.by, { personId: member.personId, you: true });
+        // Someone who never could see it can't start it again.
+        assert.include(
+          yield* FollowUps.start(orgId, readerOf("outsider-a"), reminder.id).pipe(Effect.flip),
+          { reason: "not_found" },
+        );
+        assert.isFalse(yield* shown());
+        yield* FollowUps.start(orgId, setter, reminder.id);
+        assert.isTrue(yield* shown(), `round ${round}: Start again brings it back to Scheduled`);
+      }
+      yield* TestClock.setTime(at + 600_000);
+      yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
+      yield* (yield* Handler.KinHandler).drain(orgId);
+      assert.deepEqual(
+        yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${office}
+          AND body LIKE 'Reminder:%' ORDER BY seq`,
+        [{ body: "Reminder: Call the shop." }],
+      );
+    }).pipe(Effect.provide(Layer.merge(layer, FollowUps.itemsLayer))),
 );

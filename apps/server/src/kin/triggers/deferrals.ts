@@ -1,3 +1,4 @@
+import { followUpsMoved, scheduledMoved } from "../scheduled/wait.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { reminderLateNoteMs } from "../handler/stale.ts";
 import {
@@ -90,6 +91,8 @@ export const DeferralSnapshot = Schema.Struct({
   graceEndsAt: Schema.optional(Schema.Number),
   /** The re-armed due fire's instant while a reminder is `snoozed`. */
   snoozedUntil: Schema.optional(Schema.Number),
+  /** Who snoozed it: Start again by anyone else keeps their snooze. */
+  snoozedBy: Schema.optional(KinPersonId),
   reminderAgent: Schema.optionalKey(KinAgentId),
   /** The item's chat and source event, kept when its decision card is posted, for [Start now]. */
   source: Schema.optional(
@@ -103,6 +106,10 @@ export const DeferralSnapshot = Schema.Struct({
   restarts: Schema.optional(Schema.Number),
   /** Who started it again after it was stopped: its due work runs with their reach. */
   restartedBy: Schema.optional(KinPersonId),
+  /** The event the item was set from, so its due turn can name who set it (`memorySetter`). */
+  setFrom: Schema.optional(KinEventId),
+  /** Started again past this due time: it fires at once, and is late by that. */
+  wasDue: Schema.optional(Schema.Number),
 });
 export type DeferralSnapshot = typeof DeferralSnapshot.Type;
 
@@ -138,6 +145,7 @@ export const deferralSnapshot = (
   supersededBy: item.superseded_by,
   links: item.links,
   github,
+  ...(item.source_event === undefined ? {} : { setFrom: item.source_event }),
 });
 
 const then: Record<OnDue, string> = {
@@ -231,11 +239,19 @@ export const promiserLead = Effect.fn("Deferrals.promiserLead")(function* (
 export const RESTARTER_LEFT = "Whoever started it again has left the company.";
 
 /**
+ * What a card closed on a stopped run carries: its run is open to Start again. A card closed
+ * because its item ended (done, or cancelled in memory) carries none, so no one is offered it.
+ */
+export const START_AGAIN_ACTIONS = ["start_again"];
+
+/**
  * A follow-up started again by someone removed from the company since: it no longer runs for
- * them. Its run goes back to stopped, where anyone who can see it may start it again.
+ * them. Its run goes back to stopped, where its setter or the owner level in its chat may start
+ * it again.
  */
 export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(function* (
   sql: SqlClient.SqlClient,
+  cards: Pick<Effect.Success<typeof makeDeferralCards>, "close">,
   input: {
     readonly orgId: KinOrgId;
     readonly itemId: KinMemoryItemId;
@@ -249,9 +265,26 @@ export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(fu
   const [person] = yield* sql<{ active: number }>`SELECT removed_at IS NULL AS active
     FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${input.restartedBy}`;
   if (person?.active === 1) return false;
-  yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${input.now}
+  // Stopped by no person: the lists say when, and name nobody.
+  const stopped = yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
+      snapshot_json = CASE WHEN json_valid(snapshot_json)
+        THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.hiddenFor'), '$.stoppedAt', ${input.now})
+        ELSE json_object('stoppedAt', ${input.now}) END,
+      updated_at = ${input.now}
     WHERE org_id = ${input.orgId} AND item_id = ${input.itemId} AND due_at = ${input.dueAt}
-      AND state = ${input.from}`;
+      AND state = ${input.from} RETURNING item_id`;
+  // Its card stops offering Undo, which acts only on an armed run, and offers Start again.
+  if (stopped.length > 0) {
+    yield* cards.close({
+      orgId: input.orgId,
+      itemId: input.itemId,
+      now: input.now,
+      closed: "cancelled",
+      restartable: true,
+    });
+    yield* scheduledMoved(input.orgId);
+    yield* followUpsMoved(input.orgId);
+  }
   return true;
 });
 
@@ -401,6 +434,8 @@ export const makeDeferralCards = Effect.gen(function* () {
     readonly now: number;
     readonly closed: KinDeferralCard["closed"];
     readonly fired?: true;
+    /** Its run is stopped, not ended: the card offers Start again (`START_AGAIN_ACTIONS`). */
+    readonly restartable?: true;
   }) {
     const { orgId, itemId } = input;
     const widgetId = KinWidgetId.make(deferralWidgetId(orgId, itemId));
@@ -418,18 +453,33 @@ export const makeDeferralCards = Effect.gen(function* () {
           Option.isSome(hub) ? Effect.provideService(effect, KinChatHub, hub.value) : effect,
       );
     }
-    if (existing.value.closedAt !== null) return;
     const previous = existing.value.state;
+    const card = typeof previous === "object" && previous !== null ? previous : undefined;
+    const offered: ReadonlyArray<unknown> =
+      card !== undefined && "actions" in card && Array.isArray(card.actions) ? card.actions : [];
+    // Closed already by a person's stop: only an end of the item itself (its agent's cancel, or
+    // memory's done) changes it, taking Start again away, since nothing could start then.
+    if (existing.value.closedAt !== null) {
+      if (input.restartable || card === undefined || !offered.includes("start_again")) return;
+    }
     const state =
-      typeof previous === "object" && previous !== null
-        ? { ...previous, closed: input.closed, ...(input.fired ? { actions: [] } : {}) }
-        : previous;
+      card === undefined
+        ? previous
+        : {
+            ...card,
+            closed: input.closed ?? ("closed" in card ? card.closed : undefined),
+            actions: input.restartable
+              ? START_AGAIN_ACTIONS
+              : input.fired
+                ? []
+                : offered.filter((action) => action !== "start_again"),
+          };
     const widget = yield* repo.updateWidget({
       ...existing.value,
       audience: "chat",
       state,
       expectedRevision: existing.value.revision,
-      closedAt: at,
+      closedAt: existing.value.closedAt ?? at,
       updatedAt: at,
     });
     yield* publish({ type: "widget.updated", orgId, widget });
@@ -487,13 +537,15 @@ export const makeDeferralStarter = Effect.gen(function* () {
     const { orgId, itemId, dueAt, at, now } = input;
     const lead = yield* promiserLead(sql, orgId, input.item);
     if (lead === undefined) return false;
-    const [run] = yield* sql<{ restartedBy: KinPersonId | null }>`SELECT CASE
-        WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.restartedBy') END
-        AS "restartedBy"
+    const [run] = yield* sql<{ restartedBy: KinPersonId | null; wasDue: number | null }>`SELECT
+        CASE WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.restartedBy') END
+          AS "restartedBy",
+        CASE WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.wasDue') END
+          AS "wasDue"
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${itemId} AND due_at = ${dueAt}`;
     const restartedBy = run?.restartedBy ?? undefined;
     if (
-      yield* stopIfRestarterLeft(sql, {
+      yield* stopIfRestarterLeft(sql, cards, {
         orgId,
         itemId,
         dueAt,
@@ -532,7 +584,7 @@ export const makeDeferralStarter = Effect.gen(function* () {
           provenance: input.provenance,
           dedupeKey,
           subject: { type: "deferral", itemId, phase: "due" },
-          lateByMs: Math.max(0, at - dueAt),
+          lateByMs: Math.max(0, at - (run?.wasDue ?? dueAt)),
           ...(origin === undefined ? {} : { origin }),
           ...(input.chatId === undefined ? {} : { chatId: input.chatId }),
           ...(asked.length === 0 ? {} : { askedIn: asked.map((row) => row.wakeupId) }),

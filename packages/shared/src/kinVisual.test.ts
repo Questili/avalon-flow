@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_VISUAL_FRAMED_GUARD,
   KIN_VISUAL_OPEN,
   KIN_VISUAL_OUTER_DOCUMENT,
   kinVisualOuterDocument,
@@ -96,6 +97,54 @@ const writeCall = (page: string) => {
   ) as [string, string];
 };
 const written = (page: string) => writeCall(page)[0];
+
+describe("a reader's page outside a frame", () => {
+  // The page's last script, run as a browser would, with a window that is or isn't framed.
+  const writes = (page: string, framed: boolean) => {
+    const script = page.slice(
+      page.lastIndexOf("<script>") + "<script>".length,
+      -"</script>".length,
+    );
+    const window: { parent?: unknown } = {};
+    window.parent = framed ? {} : window;
+    const calls: Array<unknown> = [];
+    new Function("window", "document", script)(window, {
+      write: (...a: unknown[]) => calls.push(a),
+    });
+    return calls.length;
+  };
+
+  // Over plain http the server can't tell a frame's request from a tab's; opened on its own a
+  // sandboxed page's window is its own parent, and nothing would hold its navigation.
+  it("writes the agent's markup only inside a frame", () => {
+    const page = kinVisualPageDocument("<p>hi</p>", [], { framed: true });
+    expect(page.lastIndexOf(`<script>${KIN_VISUAL_FRAMED_GUARD}document.write(`)).toBe(
+      page.lastIndexOf("<script>"),
+    );
+    expect(writes(page, true)).toBe(1);
+    expect(writes(page, false)).toBe(0);
+  });
+
+  // The round-two review: comments a browser closes at once put the agent's script ahead of the
+  // prelude and the guard, raw, when the page's own doctype was echoed.
+  it.each(["<!-->", "<!--->", "<!-- --!>"])(
+    "runs nothing the agent wrote ahead of the prelude, even after %s",
+    (opener) => {
+      const page = kinVisualPageDocument(
+        `${opener}<script>evil()</script><!-- --><!doctype html><html><head></head><body>hi</body></html>`,
+        [],
+        { framed: true },
+      );
+      expect(page.startsWith('<!doctype html><script>(function(){"use strict";')).toBe(true);
+      expect(page.split("<script>").length).toBe(3);
+      expect(writes(page, false)).toBe(0);
+    },
+  );
+
+  it("is written top-level for the picture renderer, which asks for no frame", () => {
+    expect(writes(kinVisualPageDocument("<p>hi</p>"), false)).toBe(1);
+  });
+});
 
 describe("kinVisualPageDocument", () => {
   it("puts the theme and the helper ahead of the agent's markup and leaves that markup alone", () => {

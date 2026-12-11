@@ -320,7 +320,7 @@ grep -q '^IOWeight=10$' /etc/systemd/system/kin-agent.slice || fail "kin-agent.s
 if grep -q "/home/$KIN_USER" /etc/systemd/system/kin-agent@.service; then
   fail "kin-agent@.service still references /home/$KIN_USER (H1 violation)"
 fi
-grep -q '^FENCE_VERSION=4$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_VERSION=4"
+grep -q '^FENCE_VERSION=5$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_VERSION=5"
 grep -q '^FENCE_MCP_PORT=3773$' /etc/kin-agent/version || fail "/etc/kin-agent/version missing FENCE_MCP_PORT=3773"
 
 echo "== 5. Second real run (idempotency) =="

@@ -8823,7 +8823,7 @@ it.effect(
       assert.deepStrictEqual(
         (yield* notices).slice(givenOn).map((row) => row.body),
         [
-          "Lead lead gave you W-1 Invented: draft the onboarding copy.",
+          "Owner, via Lead lead, gave you W-1 Invented: draft the onboarding copy.",
           "Lead lead took over W-1 Invented: draft the onboarding copy: Invented: quicker.",
         ],
       );
@@ -8856,7 +8856,7 @@ it.effect(
       assert.isUndefined((yield* telling()).told);
       assert.deepStrictEqual(
         (yield* notices).slice(quiet).map((row) => row.body),
-        ["Lead lead gave you W-1 Invented: draft the onboarding copy."],
+        ["Owner, via Lead lead, gave you W-1 Invented: draft the onboarding copy."],
       );
       // Held, then moved on: the one never told hears nothing of it, and the mark goes. A new
       // turn, so the owner's hand moves above came before it.

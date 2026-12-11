@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
@@ -20,12 +21,16 @@ const read = MobileSecureStorage.MobileSecureStorage.pipe(
 );
 
 /** Who on this phone dismissed the line that says what Kin is. */
-export const kinIntroDismissedAtom = connectionAtomRuntime.atom(
-  read.pipe(
-    Effect.map((keys) => new Set(keys)),
-    Effect.orElseSucceed(() => new Set<string>()),
-  ),
-);
+export const kinIntroDismissedAtom = connectionAtomRuntime
+  .atom(
+    read.pipe(
+      Effect.map((keys) => new Set(keys)),
+      Effect.orElseSucceed(() => new Set<string>()),
+    ),
+  )
+  // Read once at start (`installKin`) and kept: read on Chats' first draw, the line popped in a
+  // moment after the rows and pushed them down.
+  .pipe(Atom.keepAlive);
 
 export const dismissKinIntroAtom = connectionAtomRuntime.fn((person: string, get) =>
   read.pipe(

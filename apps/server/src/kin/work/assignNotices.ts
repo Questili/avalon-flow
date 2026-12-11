@@ -387,6 +387,10 @@ const withAfterReading = Effect.fn("KinAssignNotices.withAfterReading")(function
   return out;
 });
 
+/** A task an agent gave because someone asked is that person's to give, as the task itself says. */
+const giverOf = (agent: string, notice: AssignNotice) =>
+  notice.by === undefined ? agent : `${notice.by}, via ${agent},`;
+
 /** One message for the person: a line when it is one task, else a list under one heading. */
 const bodyFor = (
   agent: string,
@@ -411,7 +415,7 @@ const bodyFor = (
     return given.length === 1
       ? given[0]!.row.category === "meeting"
         ? meetingLine(agent, given[0]!, clock, now)
-        : ended(`${agent} gave you ${line(given[0]!, clock)}`)
+        : ended(`${giverOf(agent, given[0]!)} gave you ${line(given[0]!, clock)}`)
       : participants.length === 1
         ? participantSentence(participants[0]!)
         : projects.length === 1
@@ -424,7 +428,7 @@ const bodyFor = (
   return [
     given.length === 0
       ? `${agent}:`
-      : `${agent} gave you ${given.length === 1 ? "a task" : `${given.length} tasks`}:`,
+      : `${given.every((notice) => notice.by === given[0]!.by) ? giverOf(agent, given[0]!) : agent} gave you ${given.length === 1 ? "a task" : `${given.length} tasks`}:`,
     ...given.map((notice) => `• ${line(notice, clock)}`),
     ...participants.map((notice) => `• ${participantSentence(notice)}`),
     ...projects.map((notice) => `• ${capital(line(notice, clock))}`),
@@ -652,7 +656,7 @@ export const tellHolding = Effect.fn("KinAssignNotices.tell")(function* (
   }
   for (const [personId, all] of byPerson) {
     const person = KinPersonId.make(personId);
-    const theirs = yield* withAfterReading(
+    let theirs = yield* withAfterReading(
       turn.orgId,
       person,
       yield* dropUnheard(turn.orgId, person, all),
@@ -711,6 +715,24 @@ export const tellHolding = Effect.fn("KinAssignNotices.tell")(function* (
     const [profile] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
       WHERE org_id = ${turn.orgId} AND person_id = ${person}`;
     const giver = agent.name;
+    const asked: Array<AssignNotice> = [];
+    for (const notice of theirs) {
+      const [asker] =
+        notice.kind === "given"
+          ? yield* sql<{ id: string; name: string }>`SELECT p.person_id AS id,
+              p.display_name AS name FROM kin_record_changes c
+              JOIN kin_people p ON p.org_id = c.org_id AND p.person_id = c.asked_by_person_id
+              WHERE c.org_id = ${turn.orgId} AND c.record_id = ${notice.row.recordId}
+                AND c.rev = ${notice.row.rev}
+              ORDER BY c.seq DESC LIMIT 1`
+          : [];
+      asked.push(
+        asker === undefined || asker.id === person
+          ? notice
+          : { ...notice, by: firstName(asker.name) },
+      );
+    }
+    theirs = asked;
     const clock = {
       zone: profile?.zone ?? fallbackZone,
       company: fallbackZone,

@@ -81,6 +81,7 @@ export const KIN_FILES = {
   size: msg("Size"),
   changed: msg("Changed"),
   ownersOnly: msg("Owners only"),
+  ownersOnlyByFolder: msg("Its folder is owners only."),
   fromOutside: msg("From outside"),
   fromOutsideNote: msg("From outside the company. Open it only if you expected it."),
   savedAfterReading: (source: string) => msg`Saved after reading: ${{ source }}`,
@@ -92,6 +93,8 @@ export const KIN_FILES = {
   pickerUp: msg("Up one folder"),
   widerTitle: msg("More people would see this"),
   widen: msg("Let them see it"),
+  widerLaterTitle: msg("More people could see this later"),
+  widenLater: msg("Go ahead"),
   keepNarrow: msg("Keep it owners only"),
   avalon: msg("Avalon Flow"),
   you: msg("You"),
@@ -121,10 +124,16 @@ export const KIN_FILES = {
   back: msg({ context: "button, returns to the folder" })`Back`,
   viewerGone: msg("This file isn't here any more"),
   viewerGoneDetail: msg("It may have been deleted, or it isn't shared with you."),
+  folderGone: msg("This folder isn't here any more"),
+  toFiles: msg("Go to Files"),
   tooLarge: msg("This file is too large to show here."),
+  cantShow: msg("This file can't be shown here."),
+  retry: msg("Retry"),
+  dismiss: msg("Dismiss"),
   filedUnderEmpty: msg("No files here yet."),
   filedUnderFailed: msg("Couldn't read these files."),
   whatWeSell: msg("What we sell"),
+  whatWeSellUnwritten: msg("Not written yet"),
   allInFiles: msg("See all in Files"),
 } as const;
 
@@ -155,6 +164,13 @@ export function kinFileActionLabel(
     return resolve(KIN_FILES.open);
   return resolve(KIN_FILES.download);
 }
+
+/**
+ * The folders above one, as a bar's one line: past three, the middle goes, so the top and the
+ * nearest two parents always show ("Files › … › Launch › Assets").
+ */
+export const kinFilesTrail = (names: ReadonlyArray<string>) =>
+  (names.length <= 3 ? names : [names[0], "…", ...names.slice(-2)]).join(" › ");
 
 /** A search hit's folder, as a person reads it: "Files › Clients › Lumen Grove". */
 export const kinFilesWhere = (path: ReadonlyArray<KinFileStep>, resolve: M = mFallback) =>
@@ -225,6 +241,9 @@ function kinFileIcon(item: Pick<KinFileItem, "kind" | "doc" | "mimeType" | "name
   const type = item.mimeType?.toLowerCase() ?? "";
   if (type === "application/pdf" || /\.pdf$/i.test(item.name)) return "pdf" satisfies KinFileIcon;
   if (type.startsWith("image/")) return "image" satisfies KinFileIcon;
+  // An uploaded Markdown file reads as the written docs beside it do.
+  if (type === "text/markdown" || /\.(md|markdown)$/i.test(item.name))
+    return "doc" satisfies KinFileIcon;
   return "file" satisfies KinFileIcon;
 }
 
@@ -236,12 +255,14 @@ const KIND_WORDS = {
   file: KIN_FILES.file,
 } as const;
 
-/** "12 KB", "3.4 MB": what a person reads, base 1024 as file managers show it. */
+/**
+ * "12 KB", "3.4 MB": what a person reads, base 1024 as file managers show it. Nothing is counted
+ * in bytes, so "1007 B" never sits above "1 KB": a file under 1 KB is "1 KB", an empty one "0 KB".
+ */
 function kinFileSize(bytes: number | undefined, resolve: M = mFallback): string {
   if (bytes === undefined) return "";
-  if (bytes < 1024) return resolve(msg`${{ bytes }} B`);
   const units = ["KB", "MB", "GB", "TB"] as const;
-  let value = bytes / 1024;
+  let value = bytes === 0 ? 0 : Math.max(bytes, 1024) / 1024;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024;
@@ -405,7 +426,36 @@ export function kinFileActions(
   ];
 }
 
+/**
+ * The "Owners only" switch on one item's menu, for the owner level: on when its own label keeps it
+ * to the owners, off when the team's folder decides. Null where no one may change it here: Kin's
+ * own mark (Money, From mail, from outside), a doc (its sight is the doc's), Trash, the top.
+ */
+export function kinFileOwnersOnlySwitch(
+  item: Pick<
+    KinFileItem,
+    "doc" | "trashed" | "parentId" | "audience" | "narrower" | "ownersFixed" | "role" | "untrusted"
+  >,
+  resolve: M = mFallback,
+): { readonly checked: boolean; readonly off: string | null } | null {
+  if (item.trashed !== undefined || item.parentId === null || item.doc !== undefined) return null;
+  // The host refuses to lift its own mark: no switch there, as with Kin's own folders.
+  const kinMark =
+    item.ownersFixed === true ||
+    item.untrusted === true ||
+    (item.role !== undefined &&
+      (item.role === "mail" ||
+        item.role === "found" ||
+        item.role === "money" ||
+        item.role.startsWith("money.")));
+  if (kinMark) return null;
+  if (item.audience === "team") return { checked: false, off: null };
+  if (item.narrower === true) return { checked: true, off: null };
+  return { checked: true, off: resolve(KIN_FILES.ownersOnlyByFolder) };
+}
+
 export type KinFileChangeKind =
+  | "ownersOnly"
   | "upload"
   | "makeFolder"
   | "rename"
@@ -427,6 +477,10 @@ export function kinFilesChangedText(
   const name = changed.items[0]?.name ?? "";
   const one = count === 1;
   switch (kind) {
+    case "ownersOnly":
+      return changed.items[0]?.audience === "owners"
+        ? resolve(msg`Made ${{ name }} owners only`)
+        : resolve(msg`${{ name }} is no longer owners only`);
     case "upload":
       return one ? resolve(msg`Uploaded ${{ name }}`) : resolve(msg`Uploaded ${{ count }} files`);
     case "makeFolder":
@@ -465,6 +519,16 @@ export function kinFilesRefusal(cause: unknown, what: string) {
   return kinFailure(cause, what).text;
 }
 
+/** The question's title: named people now, or only people given that place later. */
+export function kinFilesWiderTitle(gains: ReadonlyArray<unknown>, resolve: M = mFallback): string {
+  return resolve(gains.length === 0 ? KIN_FILES.widerLaterTitle : KIN_FILES.widerTitle);
+}
+
+/** The go-ahead: "Let them see it" only when there is a "them". */
+export function kinFilesWidenLabel(gains: ReadonlyArray<unknown>, resolve: M = mFallback): string {
+  return resolve(gains.length === 0 ? KIN_FILES.widenLater : KIN_FILES.widen);
+}
+
 /** Who would gain sight of an item moved or copied into a wider folder. */
 export function kinFilesWiderText(
   gains: ReadonlyArray<{ readonly name: string }>,
@@ -472,7 +536,8 @@ export function kinFilesWiderText(
 ): string {
   const names = gains.map((gain) => gain.name);
   const count = names.length;
-  if (count === 0) return resolve(msg("More people would be able to open it there."));
+  if (count === 0)
+    return resolve(msg("Nobody new can open it there now. People given that place later would."));
   if (count === 1) return resolve(msg`${{ name: names[0]! }} would be able to open it there.`);
   if (count <= 3)
     return resolve(
@@ -540,6 +605,33 @@ export function kinFilesNameTaken(
     : resolve(msg`There's already something called ${{ name: clash.name }} in this folder.`);
 }
 
+/** What an upload under way says from its first moment: the file, or how many. */
+export function kinFilesUploading(
+  files: ReadonlyArray<{ readonly name: string }>,
+  resolve: M = mFallback,
+): string {
+  const count = files.length;
+  if (count === 1) return resolve(msg`Uploading ${{ name: files[0]!.name }}…`);
+  return resolve(
+    msg`Uploading ${plural({ count }, { one: part`${{ count }} file`, other: part`${{ count }} files` })}…`,
+  );
+}
+
+/** Files an upload didn't keep (the connection or the host dropped it), named so they can be sent again. */
+export function kinFilesNotUploaded(
+  files: ReadonlyArray<{ readonly name: string }>,
+  resolve: M = mFallback,
+): string {
+  const count = files.length;
+  if (count === 1)
+    return resolve(msg`${{ name: files[0]!.name }} wasn't uploaded, so it isn't in this folder.`);
+  const name = files[0]!.name;
+  const more = count - 1;
+  return resolve(
+    msg`${{ name }} and ${plural({ more }, { one: part`${{ more }} more file`, other: part`${{ more }} more files` })} weren't uploaded, so they aren't in this folder.`,
+  );
+}
+
 /** Files this device won't send: too large for the upload path, or empty. */
 export function kinFilesUploadRefused(
   files: ReadonlyArray<{ readonly name: string; readonly size: number }>,
@@ -557,6 +649,26 @@ export function kinFilesUploadRefused(
 }
 
 /** Moving or copying into a folder: none into itself, below itself, or where it already is. */
+/** The picker's way to put it in the folder open there, naming that folder: "Move to Archive". */
+export const kinFilesPutLabel = (copy: boolean, folder: string, resolve: M = mFallback) =>
+  copy ? resolve(msg`Copy to ${{ folder }}`) : resolve(msg`Move to ${{ folder }}`);
+
+/**
+ * The host's refusal when the folder already holds that name ("…already on Avalon Flow's computer
+ * there…"), in plain words naming both; any other refusal as the host said it.
+ */
+export function kinFilesClashText(
+  refused: string,
+  folder: string,
+  name: string,
+  resolve: M = mFallback,
+): string {
+  if (!refused.startsWith("Something of that name is already")) return refused;
+  return resolve(
+    msg`${{ folder }} already has something called ${{ name }}, so nothing was changed.`,
+  );
+}
+
 export function kinFilesPickerProblem(
   moving: ReadonlyArray<Pick<KinFileItem, "id" | "parentId">>,
   target: { readonly id: KinFileItem["id"]; readonly path: ReadonlyArray<KinFileStep> },

@@ -19,6 +19,7 @@ import {
   type KinPushToken,
   type KinPushTopic,
   kinPeopleChatTeamId,
+  kinCodeSpan,
   KIN_DEVICE_LINKED_NOTICE,
 } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
@@ -797,6 +798,46 @@ describe("KinPushSender", () => {
       yield* notify({ _tag: "message", orgId, messageId });
       assert.isAbove(apns.sent.length, 0);
       for (const alert of alerts(apns.sent)) assert.strictEqual(alert?.body, "Two tasks are late.");
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect.each([
+    "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)",
+    "t3-thread:abc",
+    "See [foo](t3-thread:abc) now",
+  ])("rings words Kin quoted as written, with none of their markup taken away: %s", (words) => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      const messageId = yield* postMessage(sql, "system", "posted", {
+        chatId: "chat_dm",
+        kind: "system",
+        body: `Reminder: “${kinCodeSpan(words)}”`,
+      });
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.isAbove(apns.sent.length, 0);
+      for (const alert of alerts(apns.sent))
+        assert.strictEqual(alert?.body, `Reminder: “${words}”`);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("rings a person's code as it always did, its spaces kept", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      const messageId = yield* postMessage(
+        sql,
+        { personId: owner, memberId: "m_owner" },
+        "posted",
+        {
+          body: "Run `npm test` and `npm build`",
+          mentions: ["m_priya"],
+        },
+      );
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.isAbove(apns.sent.length, 0);
+      for (const alert of alerts(apns.sent))
+        assert.strictEqual(alert?.body, "Run npm test and npm build");
     }).pipe(Effect.provide(build(apns)));
   });
 
@@ -2276,6 +2317,155 @@ describe("KinPushSender", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
+  it.effect("a phone whose session expired hears nothing until it signs in again", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql, devices } = yield* seed;
+      const told = Effect.gen(function* () {
+        apns.sent.length = 0;
+        const messageId = yield* postMessage(
+          sql,
+          { personId: owner, memberId: "m_owner" },
+          "posted",
+          { mentions: ["m_priya"] },
+        );
+        yield* notify({ _tag: "message", orgId, messageId });
+        return apns.sent.map((push) => push.token);
+      });
+      assert.deepStrictEqual(yield* told, [memberPhone]);
+      // Lapsed, not revoked, and nothing reconciled it yet: still nothing goes.
+      yield* sql`UPDATE auth_sessions SET expires_at = ${T} WHERE session_id = 'sess-member'`;
+      assert.deepStrictEqual(yield* told, []);
+      assert.deepStrictEqual(yield* devices.forPeople(orgId, [member]), []);
+      // A session the host doesn't know can't sign in either.
+      yield* sql`UPDATE auth_sessions SET expires_at = '2026-12-07T00:00:00.000Z'
+        WHERE session_id = 'sess-member'`;
+      yield* devices.register(caller("sess-member", member), {
+        orgId,
+        token: memberPhone,
+        platform: "ios",
+        apsEnvironment: "development",
+      });
+      yield* sql`DELETE FROM auth_sessions WHERE session_id = 'sess-member'`;
+      assert.deepStrictEqual(yield* told, []);
+      // Signing in again registers the phone under the new session, and it hears again.
+      yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,
+          expires_at)
+        VALUES ('sess-member-2', 'sess-member-2', '[]', 'bearer-access-token', ${T},
+          '2026-12-07T00:00:00.000Z')`;
+      yield* devices.register(caller("sess-member-2", member), {
+        orgId,
+        token: memberPhone,
+        platform: "ios",
+        apsEnvironment: "development",
+      });
+      assert.deepStrictEqual(yield* told, [memberPhone]);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("a phone one person's session expired on is never used for the next one", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql, devices } = yield* seed;
+      yield* sql`UPDATE auth_sessions SET expires_at = ${T} WHERE session_id = 'sess-owner-phone'`;
+      // Priya signs in on the owner's old phone, with no key in common: it becomes hers.
+      yield* devices.register(caller("sess-member", member), {
+        orgId,
+        token: ownerPhone,
+        platform: "ios",
+        apsEnvironment: "development",
+      });
+      assert.deepStrictEqual(
+        (yield* devices.forPeople(orgId, [owner, member])).map((d) => [d.personId, d.token]),
+        [
+          [member, ownerPhone],
+          [member, memberPhone],
+          [owner, ownerTablet],
+        ],
+      );
+      // What is the owner's reaches only the owner's own live device.
+      apns.sent.length = 0;
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya" },
+        "posted",
+        { chatId: "chat_team", mentions: ["m_owner"] },
+      );
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.deepStrictEqual(
+        apns.sent.map((push) => push.token),
+        [ownerTablet],
+      );
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("a push waiting to retry when its phone's session expires isn't sent again", () => {
+    let tried = Deferred.makeUnsafe<void>();
+    const sent: Array<KinApnsPush> = [];
+    let answers: Array<KinApnsResult> = [];
+    const apns = {
+      sent,
+      answers: new Map<string, KinApnsResult>(),
+      layer: Layer.succeed(KinApnsTransport, {
+        status: "ready",
+        send: (push, slot = noSlot, wanted) =>
+          retryPush(
+            slot(
+              Effect.sync(() => {
+                sent.push(push);
+                Deferred.doneUnsafe(tried, Effect.void);
+                return answers.shift() ?? { status: 200, reason: undefined };
+              }),
+            ),
+            Effect.succeed,
+            wanted,
+          ),
+      }),
+    };
+    return Effect.gen(function* () {
+      const { sender, sql, devices } = yield* seed;
+      const sendOnce = (during: "nothing" | "moves" | "expires") =>
+        Effect.gen(function* () {
+          sent.length = 0;
+          tried = Deferred.makeUnsafe<void>();
+          answers = [{ status: 503, reason: "ServiceUnavailable" }];
+          const messageId = yield* postMessage(
+            sql,
+            { personId: owner, memberId: "m_owner" },
+            "posted",
+            { mentions: ["m_priya"] },
+          );
+          const sending = yield* sender.notify({ _tag: "message", orgId, messageId });
+          yield* Deferred.await(tried);
+          if (during === "moves") {
+            yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,
+                expires_at)
+              VALUES ('sess-member-2', 'x', '[]', 'bearer-access-token', ${T},
+                '2026-12-07T00:00:00.000Z')`;
+            yield* devices.register(caller("sess-member-2", member), {
+              orgId,
+              token: memberPhone,
+              platform: "ios",
+              apsEnvironment: "development",
+            });
+            yield* sql`UPDATE auth_sessions SET expires_at = ${T} WHERE session_id = 'sess-member'`;
+          }
+          if (during === "expires")
+            yield* sql`UPDATE auth_sessions SET expires_at = ${T}
+              WHERE session_id IN ('sess-member', 'sess-member-2')`;
+          yield* TestClock.adjust("1 minute");
+          yield* Fiber.join(sending);
+          return sent.map((push) => push.token);
+        });
+      // Signed in throughout: the retry goes.
+      assert.deepStrictEqual(yield* sendOnce("nothing"), [memberPhone, memberPhone]);
+      // Reconnected under a new session during the wait, as the same person: the retry goes.
+      assert.deepStrictEqual(yield* sendOnce("moves"), [memberPhone, memberPhone]);
+      // Signed out during the wait: only the first try ever went.
+      assert.deepStrictEqual(yield* sendOnce("expires"), [memberPhone]);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
   it.effect("sends to several devices at once, at most four", () => {
     let inFlight = 0;
     let peak = 0;
@@ -3163,21 +3353,10 @@ describe("KinPushDevices", () => {
         })).removed,
       );
       yield* sql`UPDATE auth_sessions SET revoked_at = ${T} WHERE session_id = 'sess-member'`;
-      // An expired session isn't revoked: its socket can outlive it.
-      yield* sql`UPDATE auth_sessions SET expires_at = ${T} WHERE session_id = 'sess-owner-phone'`;
       assert.strictEqual(yield* devices.reconcileSessions(), 1);
       assert.deepStrictEqual(yield* tokens(sql), [
         { token: ownerPhone, person_id: owner, session_id: "sess-owner-phone" },
       ]);
-      // T3 Connect rotates to a new session id while the socket stays open, and nothing moves
-      // the registration to it: the phone keeps hearing on its first session's row.
-      yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
-        VALUES ('sess-owner-phone-2', 'sess-owner-phone', '[]', 'bearer-access-token', ${T},
-          '2026-12-07T00:00:00.000Z')`;
-      assert.deepStrictEqual(
-        (yield* devices.forPeople(orgId, [owner])).map((device) => device.token),
-        [ownerPhone],
-      );
       yield* sql`ALTER TABLE kin_push_devices RENAME TO kin_push_devices_gone`;
       const broken = yield* Effect.exit(
         devices.unregister(caller("sess-owner-phone", owner), { orgId, token: ownerPhone }),
@@ -3219,7 +3398,7 @@ describe("KinPushDevices", () => {
   });
 
   it.effect(
-    "hands a token to another person only once its session is revoked, gone, or expired and re-paired",
+    "hands a token to another person only once its session can't sign in, or its key re-pairs",
     () => {
       const apns = makeApns();
       return Effect.gen(function* () {
@@ -3249,22 +3428,28 @@ describe("KinPushDevices", () => {
             assert.deepStrictEqual(yield* owners, [{ person_id: owner }]);
           });
         yield* refuses(takeover);
-        // Two keyless callers never share a proof key, even after expiry.
-        yield* sql`UPDATE auth_sessions SET expires_at = ${T} WHERE session_id = 'sess-owner-phone'`;
-        yield* refuses(takeover);
-        yield* sql`UPDATE auth_sessions SET expires_at = '2026-12-07T00:00:00.000Z'
-        WHERE session_id = 'sess-owner-phone'`;
         yield* sql`UPDATE kin_push_devices SET proof_key_thumbprint = ${phoneKey}
         WHERE token = ${ownerPhone}`;
         // The same proof key can't take a device whose session is still live.
         yield* refuses(repair);
-        yield* sql`UPDATE auth_sessions SET expires_at = ${T} WHERE session_id = 'sess-owner-phone'`;
-        // Expiry alone doesn't free it for another key.
+        // A T3 Connect session past its hour still signs in while its key is a trusted Connect
+        // device, so only the same key, re-paired, takes the phone.
+        yield* sql`UPDATE auth_sessions SET expires_at = ${T}, subject = 'cloud-connect'
+        WHERE session_id = 'sess-owner-phone'`;
+        yield* sql`INSERT INTO auth_connect_devices (proof_key_thumbprint, approved_at)
+        VALUES (${phoneKey}, ${T})`;
         yield* refuses(takeover);
         yield* refuses(
           registerFrom(caller("sess-member", member, { proofKeyThumbprint: "q".repeat(43) })),
         );
         yield* repair;
+        assert.deepStrictEqual(yield* owners, [{ person_id: member }]);
+        // A session that expired frees the phone for whoever signs in on it next, any key or none.
+        yield* sql`UPDATE kin_push_devices SET person_id = ${owner},
+        session_id = 'sess-owner-phone', proof_key_thumbprint = NULL WHERE token = ${ownerPhone}`;
+        yield* sql`UPDATE auth_sessions SET subject = 'sess-owner-phone'
+        WHERE session_id = 'sess-owner-phone'`;
+        yield* takeover;
         assert.deepStrictEqual(yield* owners, [{ person_id: member }]);
         for (const release of [
           sql`UPDATE auth_sessions SET revoked_at = ${T} WHERE session_id = 'sess-owner-phone'`,
@@ -3290,6 +3475,20 @@ describe("KinPushDevices", () => {
       Effect.flatMap((sessions) => sessions.issue({ proofKeyThumbprint, ttl })),
       Effect.map((issued) => caller(issued.sessionId, personId, { proofKeyThumbprint })),
     );
+  /** A T3 Connect phone: hour-long sessions, a new one per connect, its key a trusted device. */
+  const connectPhone = (
+    personId: KinPersonId,
+    proofKeyThumbprint: string,
+    ttl: Duration.Duration,
+  ) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const sessions = yield* SessionStore.SessionStore;
+      const issued = yield* sessions.issue({ proofKeyThumbprint, ttl, subject: "cloud-connect" });
+      yield* sql`INSERT INTO auth_connect_devices (proof_key_thumbprint, approved_at)
+        VALUES (${proofKeyThumbprint}, ${T}) ON CONFLICT DO NOTHING`;
+      return caller(issued.sessionId, personId, { proofKeyThumbprint });
+    });
   const registerToken = (from: KinPushCaller, deviceToken: KinPushToken) =>
     KinPushDevices.pipe(
       Effect.flatMap((devices) =>
@@ -3377,28 +3576,65 @@ describe("KinPushDevices", () => {
     }).pipe(Effect.provide(buildRelay(apns)));
   });
 
-  it.effect("revoking a session after it expired keeps its device", () => {
+  it.effect("a T3 Connect phone keeps its device past a late revoke, until its trust ends", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
       const { sql, devices } = yield* seed;
       const sessions = yield* SessionStore.SessionStore;
-      const phone = yield* relay(owner, "relay-a", Duration.minutes(1));
+      const phone = yield* connectPhone(owner, "relay-a", Duration.minutes(1));
       yield* registerToken(phone, relayToken);
       yield* TestClock.adjust(Duration.minutes(2));
       yield* sessions.revoke(phone.session.sessionId);
       yield* devices.reconcileSessions();
       assert.deepStrictEqual(yield* holder(sql, relayToken), [{ person_id: owner }]);
+      // Removed from Connect devices: the next send drops it.
+      yield* sql`DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = 'relay-a'`;
+      yield* devices.reconcileSessions();
+      assert.deepStrictEqual(yield* holder(sql, relayToken), []);
+      // Trusted again, then its key kept out: dropped too.
+      const again = yield* connectPhone(owner, "relay-a", Duration.minutes(1));
+      yield* registerToken(again, relayToken);
+      yield* TestClock.adjust(Duration.minutes(2));
+      yield* sessions.revoke(
+        (yield* connectPhone(owner, "relay-a", Duration.hours(1))).session.sessionId,
+      );
+      yield* devices.reconcileSessions();
+      assert.deepStrictEqual(yield* holder(sql, relayToken), []);
     }).pipe(Effect.provide(buildRelay(apns)));
   });
 
   it.effect(
-    "hands a relay phone's token to another person only once reconcile would drop it",
+    "a T3 Connect phone unused for 30 days gets nothing; one used yesterday still hears",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { sql, devices } = yield* seed;
+        const phone = yield* connectPhone(owner, "relay-a", Duration.hours(1));
+        yield* registerToken(phone, relayToken);
+        yield* TestClock.adjust(Duration.days(30));
+        // It connected yesterday: a new session, and the phone registered again.
+        yield* registerToken(yield* connectPhone(owner, "relay-a", Duration.hours(1)), relayToken);
+        yield* TestClock.adjust(Duration.days(1));
+        assert.isTrue(
+          (yield* devices.forPeople(orgId, [owner])).some((device) => device.token === relayToken),
+        );
+        yield* TestClock.adjust(Duration.days(30));
+        assert.isFalse(
+          (yield* devices.forPeople(orgId, [owner])).some((device) => device.token === relayToken),
+        );
+        assert.deepStrictEqual(yield* holder(sql, relayToken), []);
+      }).pipe(Effect.provide(buildRelay(apns)));
+    },
+  );
+
+  it.effect(
+    "hands a T3 Connect phone's token to another person only once reconcile would drop it",
     () => {
       const apns = makeApns();
       return Effect.gen(function* () {
         const { sql } = yield* seed;
         const sessions = yield* SessionStore.SessionStore;
-        const first = yield* relay(owner, "relay-a", Duration.minutes(1));
+        const first = yield* connectPhone(owner, "relay-a", Duration.minutes(1));
         yield* registerToken(first, relayToken);
         yield* TestClock.adjust(Duration.minutes(2));
         const takeover = registerToken(caller("sess-member", member), relayToken);
@@ -4679,6 +4915,31 @@ describe("KinPushSender withdrawals", () => {
       assert.deepStrictEqual(yield* sentRows(sql), [
         { person_id: owner, topic: "c:chat_pair", withdrawn: 1 },
       ]);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("a withdrawal still owed when the phone's session expires never goes", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql, sender } = yield* seedTopical;
+      yield* pairChat(sql);
+      const from = { personId: member, memberId: "m_priya_pair" };
+      const a = yield* postMessage(sql, from, "posted", { chatId: "chat_pair", body: "A" });
+      yield* notify({ _tag: "message", orgId, messageId: a });
+      yield* readChat(sql);
+      apns.answers.set(ownerPhone, { status: 503, reason: "ServiceUnavailable" });
+      yield* sender.settle(orgId, { topics: ["c:chat_pair" as KinPushTopic] });
+      yield* afterBatch(sender);
+      apns.answers.delete(ownerPhone);
+      yield* sql`UPDATE auth_sessions SET expires_at = ${T} WHERE session_id = 'sess-owner-phone'`;
+      apns.sent.length = 0;
+      yield* sender.recover;
+      yield* sender.settle(orgId, { topics: ["c:chat_pair" as KinPushTopic] });
+      yield* afterBatch(sender);
+      assert.deepStrictEqual(
+        apns.sent.filter((push) => push.token === ownerPhone),
+        [],
+      );
     }).pipe(Effect.provide(build(apns)));
   });
 

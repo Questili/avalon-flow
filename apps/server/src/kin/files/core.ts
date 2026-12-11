@@ -1,7 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the company's tree on disk: lstat, hard links and clones, which Effect's FileSystem lacks.
+// @effect-diagnostics nodeBuiltinImport:off -- removes a legacy restore copy from the server's own attachment store.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 
 import {
   KIN_CODING_AGENT_UNNAMED,
@@ -36,12 +35,7 @@ import * as Stream from "effect/Stream";
 import { settledSignals } from "../hashedLive.ts";
 import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { shortHash } from "../shortHash.ts";
-import {
-  createAttachmentId,
-  parseAttachmentFileExtension,
-  resolveAttachmentPathById,
-} from "../../attachmentStore.ts";
-import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
+import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import type { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
 import { DAY_MS } from "../durations.ts";
@@ -61,6 +55,8 @@ import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { fileOpen } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
+import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
+import type { BlobStore } from "../storage/BlobStore.ts";
 import { type AgentSaveTarget, saveMimeType } from "./saveTarget.ts";
 import {
   checkName,
@@ -71,10 +67,9 @@ import {
   splitPath,
   storedNameKey,
   suffixed,
-  TEMP_PREFIX,
 } from "./names.ts";
-import { probeNames } from "./diskNames.ts";
 import { isReadableFileMime, readAllText, readContents } from "./readContents.ts";
+import { blobCopyId, docStored, isBlobCopy, type Stored } from "./stored.ts";
 import * as V from "./visibility.ts";
 import {
   audienceOf,
@@ -105,8 +100,6 @@ import {
 const SAVE_MAX_BYTES = 100 * 1024 * 1024;
 /** The changes that make a version of a file: who could open it then is kept on each. */
 const VERSION_OPS: ReadonlySet<string> = new Set(["make", "write", "copy"]);
-/** One disk step for a tap; past it the tap says so and the check looks again. An assumption. */
-const DISK_STEP = Duration.seconds(30);
 const TRASH_MIN_RUNNING = Duration.toNanosUnsafe(Duration.days(1));
 /** Rows read at a time while passing over what a viewer can't see. */
 const PAGE = 200;
@@ -137,6 +130,8 @@ const kinMarkFixed = (chain: ReadonlyArray<Row>) => {
     !(row.audience === "owners" && chain.some((node) => node.role === "money"))
   );
 };
+const PRIVATE_MAIL =
+  "This came from someone's own mailbox, so even an owners-only copy would show it to others. Let them see it, or cancel.";
 export const OWNERS_ALWAYS =
   "Money stays with the owners and people with Money, and From mail with the owners, wherever they are.";
 // A doc's own changes go through its doc (`docItems.ts`); these refusals keep any other way out.
@@ -195,69 +190,30 @@ const actorColumns = (
 };
 const isOwnTap = (actor: FilesActor) => actor._tag === "person" && actor.ownTap;
 
-export type DiskFailure = { readonly _tag: "DiskFailure"; readonly code: string | undefined };
-export const diskMessage = (failure: DiskFailure, done = "nothing was changed") =>
-  failure.code === "ENOSPC"
-    ? `Avalon Flow's computer is out of space, so ${done}. Free some space and try again.`
-    : failure.code === "EACCES" || failure.code === "EPERM" || failure.code === "EROFS"
-      ? `Avalon Flow can't write in that folder on its computer, so ${done}.`
-      : failure.code === "TIMEOUT"
-        ? "Avalon Flow's computer didn't finish in time, so this may not have happened. Files checks again and will say."
-        : failure.code === "LINK"
-          ? `A folder on Avalon Flow's computer points outside Files, so ${done}. The owner can see it in Files' check.`
-          : failure.code === "EEXIST"
-            ? `Something of that name is already on Avalon Flow's computer there, so ${done}.`
-            : `Avalon Flow couldn't change that on its computer, so ${done}.`;
-// A step a tap gave up on, or a sweep that was stopped, still finishes on disk; the layer waits
-// for these before it lets go of the folders, so nothing is written after they are gone.
-const inFlight = new Set<Promise<unknown>>();
-export const diskSettled = Effect.promise(() => Promise.allSettled(inFlight));
-export const disk = <A>(label: string, run: () => Promise<A>, waitForCompletion = false) => {
-  const work = Effect.tryPromise({
-    try: () => {
-      const step = run();
-      inFlight.add(step);
-      const done = () => void inFlight.delete(step);
-      step.then(done, done);
-      return step;
-    },
-    catch: (cause): DiskFailure => ({
-      _tag: "DiskFailure",
-      code: (cause as NodeJS.ErrnoException | undefined)?.code,
-    }),
-  }).pipe(Effect.withSpan(`KinFiles.disk.${label}`));
-  return waitForCompletion
-    ? work
-    : work.pipe(
-        Effect.timeoutOrElse({
-          duration: DISK_STEP,
-          orElse: () => Effect.fail<DiskFailure>({ _tag: "DiskFailure", code: "TIMEOUT" }),
-        }),
-      );
-};
-export const asChatError = (failure: DiskFailure) => invalid(diskMessage(failure));
-
-// Not `readContained`: that reads a whole file into memory, and this hashes uploads up to their
-// limit. Every path here is in the server's own stores (the attachment store and Files' tree and
-// staging under the state dir), never an agent's workspace, so no agent can plant a link there.
-const sha256Of = (path: string) =>
-  disk(
-    "hash",
-    () =>
-      new Promise<{ sha256: string; bytes: number }>((resolve, reject) => {
-        const hash = NodeCrypto.createHash("sha256");
-        let bytes = 0;
-        NodeFS.createReadStream(path)
-          .on("data", (chunk) => {
-            bytes += chunk.length;
-            hash.update(chunk);
-          })
-          .on("error", reject)
-          .on("end", () => resolve({ sha256: hash.digest("hex"), bytes }));
-      }),
+/** Why bytes couldn't be kept, as the person is told it: nothing else changed. */
+const notStored = (error: { readonly cause?: unknown }) => {
+  const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
+  return invalid(
+    code === "ENOSPC"
+      ? "Avalon Flow's computer is out of space, so nothing was changed. Free some space and try again."
+      : "Avalon Flow couldn't store that file on its computer, so nothing was changed.",
   );
+};
+/** Why a file in the server's own stores couldn't be kept: unreadable, or no room for it. */
+const notKept = (error: { readonly cause?: unknown }) => {
+  const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
+  return code === "ENOENT" || code === "EINVAL" || code === "ELOOP" || code === "EMLINK"
+    ? invalid("Avalon Flow couldn't read that file on its computer, so nothing was changed.")
+    : notStored(error);
+};
+type Content = { readonly sha256: string; readonly bytes: number };
+const contentOf = (data: Uint8Array): Content => ({
+  sha256: NodeCrypto.createHash("sha256").update(data).digest("hex"),
+  bytes: data.byteLength,
+});
 
-export type FilesRoots = { readonly stateDir: string; readonly attachmentsDir: string };
+/** The attachment store (uploads, bills, Docs' files, restore copies from before the blob store). */
+export type FilesRoots = { readonly attachmentsDir: string; readonly blobsDir: string };
 
 /** The service as `KinFiles` holds it, before the upkeep adds Kin's own filing on top. */
 export type FilesCore = ReturnType<typeof build>;
@@ -266,15 +222,10 @@ export function build(
   roots: FilesRoots,
   sql: SqlClient.SqlClient,
   store: Option.Option<KinAttachmentStore["Service"]>,
+  blobs: BlobStore["Service"],
   lock: Semaphore.Semaphore,
   started: { readonly wall: number; readonly monotonic: bigint } | undefined,
 ) {
-  /** Where Files' own bytes live: restore copies, and Files' tree and staging. */
-  const storeRoots = [roots.attachmentsDir, roots.stateDir];
-  const rootDir = (orgId: KinOrgId) =>
-    NodePath.join(roots.stateDir, "kin", "files", shortHash(orgId, 24));
-  const trashDir = (orgId: KinOrgId) =>
-    NodePath.join(roots.stateDir, "kin", "files-trash", shortHash(orgId, 24));
   const signals = settledSignals<KinOrgId>("250 millis");
   // Moves `kin.files.subscribe` once the change commits, never for a rollback.
   const announce = (orgId: KinOrgId) => sql.afterCommit(signals.publish(orgId));
@@ -329,9 +280,11 @@ export function build(
       name: row.name,
       parentId: row.parentId,
       audience: audienceOf(chain),
-      ...(row.audience === "owners" && parentAudience === "team"
+      // A person's own label or Kin's own mark (Money, From mail, from outside): the same badge.
+      ...((row.audience === "owners" || row.ownersOnly === 1) && parentAudience === "team"
         ? { narrower: true as const }
         : {}),
+      ...(kinMarkFixed(chain) ? { ownersFixed: true as const } : {}),
       ...(filingRole(row.role) === null ? {} : { role: row.role! }),
       ...(row.docKey === null
         ? {}
@@ -387,298 +340,110 @@ export function build(
   });
   const stepsOf = (chain: ReadonlyArray<Row>): ReadonlyArray<KinFileStep> =>
     chain.slice(0, -1).map((row) => ({ id: row.fileId, name: row.name }));
-  type Place = {
-    readonly kind: "files" | "trash" | "staging";
-    readonly orgId: KinOrgId;
-    readonly parts: ReadonlyArray<string>;
-  };
-  /** Where an item sits on disk: under its deepest trashed folder's Trash slot, else the tree. */
-  const diskPathOf = (orgId: KinOrgId, chain: ReadonlyArray<Row>): Place => {
-    for (let at = chain.length - 1; at >= 1; at -= 1)
-      if (chain[at]!.trashedAt !== null)
-        return {
-          kind: "trash",
-          orgId,
-          parts: [chain[at]!.fileId, ...chain.slice(at).map((row) => row.diskName)],
-        };
-    return { kind: "files", orgId, parts: chain.slice(1).map((row) => row.diskName) };
-  };
-  const fail = (code: string) => Object.assign(new Error(code), { code });
-  const lstat = (path: string) => NodeFS.promises.lstat(path, { bigint: true });
-  const lstatOrNone = (path: string) =>
-    lstat(path).catch((cause: NodeJS.ErrnoException) => {
-      if (cause.code === "ENOENT") return undefined;
-      throw cause;
-    });
-  type Inode = Pick<NodeFS.BigIntStats, "dev" | "ino">;
-  const sameInode = (actual: Inode | undefined, expected: Inode) =>
-    actual?.dev === expected.dev && actual.ino === expected.ino;
-  const matchesRow = (info: NodeFS.BigIntStats | undefined, row: Row) =>
-    info !== undefined &&
-    info.ino !== 0n &&
-    String(info.dev) === row.device &&
-    String(info.ino) === row.inode &&
-    (row.kind === "folder" ? info.isDirectory() : info.isFile());
-  const parentAt = async (target: string) => {
-    const path = NodePath.dirname(target);
-    const info = await lstatOrNone(path);
-    if (info?.isDirectory() !== true) return undefined;
-    if ((await NodeFS.promises.realpath(path)).normalize("NFC") !== path.normalize("NFC"))
-      return undefined;
-    return info;
-  };
-  const parentOf = async (target: string) => {
-    const parent = await parentAt(target);
-    if (parent === undefined) throw fail("ENOENT");
-    return parent;
-  };
-  const placedAt = async (target: string, parent: Inode, item: Inode) => {
-    if (!sameInode(await parentAt(target), parent)) return undefined;
-    const there = await lstatOrNone(target);
-    return sameInode(there, item) ? there : undefined;
-  };
-  // The host's state folder is the one trusted root; it may itself sit behind a link.
-  let trusted: Promise<string> | undefined;
-  /**
-   * A place as a path under the trusted state folder: every folder from there down, the Files
-   * or Trash base included, must be a real folder and never a link, or nothing is touched.
-   */
-  const anchor = async (place: Place) => {
-    trusted ??= NodeFS.promises.realpath(roots.stateDir);
-    let at = await trusted;
-    const base = [
-      "kin",
-      place.kind === "files" ? "files" : place.kind === "trash" ? "files-trash" : "files-staging",
-      shortHash(place.orgId, 24),
-    ];
-    for (const part of base) {
-      at = NodePath.join(at, part);
-      const info = await lstatOrNone(at);
-      if (info === undefined)
-        await NodeFS.promises.mkdir(at).catch((cause: NodeJS.ErrnoException) => {
-          if (cause.code !== "EEXIST") throw cause;
-        });
-      const now = info ?? (await lstat(at));
-      if (now.isSymbolicLink() || !now.isDirectory()) throw fail("LINK");
-    }
-    const root = at;
-    for (const part of place.parts) {
-      at = NodePath.join(at, part);
-      if (!at.startsWith(`${root}${NodePath.sep}`)) throw fail("LINK");
-      const info = await lstatOrNone(at);
-      if (info === undefined) break;
-      if (info.isSymbolicLink()) throw fail("LINK");
-    }
-    return NodePath.join(root, ...place.parts);
-  };
-  const checkPlace = (place: Place) => disk("check", () => anchor(place));
-  const placeOf = Effect.fn("KinFiles.placeOf")(function* (
-    orgId: KinOrgId,
-    chain: ReadonlyArray<Row>,
-  ) {
-    return yield* checkPlace(diskPathOf(orgId, chain)).pipe(Effect.mapError(asChatError));
-  });
-  /** Where the Docs mirror stages a doc's text: anchored like the tree, never through a link. */
-  const stagingDir = (orgId: KinOrgId) =>
-    checkPlace({ kind: "staging", orgId, parts: [] }).pipe(Effect.mapError(asChatError));
-  const trashSlot = (orgId: KinOrgId, row: Row) =>
-    checkPlace({ kind: "trash", orgId, parts: [row.fileId, row.diskName] }).pipe(
-      Effect.mapError(asChatError),
+  const copyRow = (orgId: KinOrgId, sha: string) =>
+    sql<{ attachmentId: string; bytes: number }>`SELECT attachment_id AS "attachmentId", bytes
+      FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${sha}`.pipe(
+      Effect.map((rows) => rows[0]),
     );
-  const statOf = (path: string) => disk("stat", () => lstatOrNone(path));
-  /** Puts `write`'s result at `target`, never over anything there: a temp beside it, then a link. */
-  // Every disk step below leaves nothing half-done in the tree that a later change could move
-  // away from under it: a late step then finds its paths gone and fails cleanly.
-  const placeNow = async (
-    orgId: KinOrgId,
-    target: string,
-    write: (temp: string) => Promise<unknown>,
-  ) => {
-    // Written in the company's staging folder, never inside the target's folder.
-    const staging = await anchor({ kind: "staging", orgId, parts: [] });
-    const temp = NodePath.join(staging, `${TEMP_PREFIX}${NodeCrypto.randomUUID()}`);
-    try {
-      await write(temp);
-      const info = await lstat(temp);
-      await NodeFS.promises.link(temp, target);
-      return info;
-    } finally {
-      await NodeFS.promises.rm(temp, { force: true });
-    }
-  };
-  const cloneTo = (source: string) => (temp: string) =>
-    NodeFS.promises.copyFile(source, temp, NodeFS.constants.COPYFILE_FICLONE);
-  /**
-   * Moves an item from one real path to another and never over anything there, a file by a link
-   * and a folder only into an empty name. A case-only rename goes through a temp name beside it.
-   */
-  const relocateNow = async (
-    orgId: KinOrgId,
-    from: string,
-    to: string,
-    info: NodeFS.BigIntStats,
-    fromParent: Inode,
-    toParent: Inode,
-  ) => {
-    if (info.isSymbolicLink()) throw fail("LINK");
-    // Never makes the target's folder: one that is gone stays gone.
-    const caseOnly =
-      from !== to &&
-      NodePath.dirname(from) === NodePath.dirname(to) &&
-      nameKey(NodePath.basename(from)) === nameKey(NodePath.basename(to));
-    if (caseOnly) {
-      // A disk that folds case would take `to` for `from`: through a temp name beside it.
-      const temp = NodePath.join(
-        NodePath.dirname(from),
-        `${TEMP_PREFIX}${NodeCrypto.randomUUID()}`,
-      );
-      const existing = await lstatOrNone(to);
-      if (existing !== undefined && !sameInode(existing, info)) throw fail("EEXIST");
-      await NodeFS.promises.rename(from, temp);
-      try {
-        if (!(await placedAt(temp, fromParent, info))) throw fail("ESTALE");
-        if ((await lstatOrNone(to)) !== undefined) throw fail("EEXIST");
-        await NodeFS.promises.rename(temp, to);
-      } catch (cause) {
-        if ((await placedAt(temp, fromParent, info)) && (await lstatOrNone(from)) === undefined)
-          await NodeFS.promises.rename(temp, from).catch(() => undefined);
-        throw cause;
-      }
-      return;
-    }
-    if (info.isDirectory()) {
-      if ((await lstatOrNone(to)) !== undefined) throw fail("EEXIST");
-      await NodeFS.promises.rename(from, to);
-      return;
-    }
-    // A file is linked at its new name, never over anything; its old name then goes out of the
-    // tree at once (into staging) and is dropped there.
-    await NodeFS.promises.link(from, to);
-    if (!(await placedAt(to, toParent, info))) {
-      const there = await lstatOrNone(to).catch(() => undefined);
-      if (
-        there !== undefined &&
-        sameInode(there, info) &&
-        there.nlink > 1n &&
-        (await parentAt(to)) !== undefined
-      )
-        await NodeFS.promises.unlink(to).catch(() => undefined);
-      throw fail("ESTALE");
-    }
-    const staging = await anchor({ kind: "staging", orgId, parts: [] });
-    const gone = NodePath.join(staging, `${TEMP_PREFIX}${NodeCrypto.randomUUID()}`);
-    try {
-      if (!(await placedAt(from, fromParent, info))) throw fail("ESTALE");
-      await NodeFS.promises.rename(from, gone);
-    } catch (cause) {
-      if (
-        (cause as NodeJS.ErrnoException).code === "EXDEV" &&
-        (await placedAt(to, toParent, info)) &&
-        (await placedAt(from, fromParent, info))
-      )
-        return NodeFS.promises.unlink(from);
-      const there = await placedAt(to, toParent, info);
-      if (there !== undefined && there.nlink > 1n)
-        await NodeFS.promises.unlink(to).catch(() => undefined);
-      throw cause;
-    }
-    await NodeFS.promises.unlink(gone).catch(() => undefined);
-  };
-  /** An item moved from `from` to `to` as a step's act, with its way back. */
-  const relocating = (orgId: KinOrgId, from: string, to: string) => async () => {
-    const info = await lstat(from);
-    const fromParent = await parentOf(from);
-    const toParent =
-      NodePath.dirname(to) === NodePath.dirname(from) ? fromParent : await parentOf(to);
-    await relocateNow(orgId, from, to, info, fromParent, toParent);
-    return async (late: Late) => {
-      const placed = late.rollback.path(to);
-      const original = late.rollback.path(from);
-      if (
-        !(await placedAt(placed, toParent, info)) ||
-        !sameInode(await parentAt(original), fromParent) ||
-        late.stale
-      )
-        return;
-      await relocateNow(orgId, placed, original, info, toParent, fromParent);
-      if (info.isDirectory()) late.rollback.moved(placed, original);
-    };
-  };
-  /** Deleting for good happens only in Kin's Trash folder, at a slot that is no link. */
-  const dropEmptySlot = (orgId: KinOrgId, fileId: string) =>
-    disk("dropSlot", async () => {
-      const slot = await anchor({ kind: "trash", orgId, parts: [fileId] });
-      await NodeFS.promises.rmdir(slot);
-    });
-
-  const copyPath = (attachmentId: string) => {
-    const extension = parseAttachmentFileExtension(attachmentId);
-    return extension === null
-      ? null
-      : resolveAttachmentRelativePath({
-          attachmentsDir: roots.attachmentsDir,
-          relativePath: `${attachmentId}.${extension}`,
-        });
-  };
-  /** Restore copies whose removal is in flight, by `org/sha256`. */
-  const dropping = new Set<string>();
+  /** The restore copy of these bytes: in the blob store, or a legacy copy in the attachment store. */
   const copyOf = Effect.fn("KinFiles.copyOf")(function* (orgId: KinOrgId, sha: string | null) {
     if (sha === null) return undefined;
-    const [row] = yield* sql<{ attachmentId: string; bytes: number }>`SELECT
-        attachment_id AS "attachmentId", bytes FROM kin_file_copies
-      WHERE org_id = ${orgId} AND sha256 = ${sha}`;
+    const row = yield* copyRow(orgId, sha);
     if (row === undefined) return undefined;
-    const path = resolveAttachmentPathById({
-      attachmentsDir: roots.attachmentsDir,
-      attachmentId: row.attachmentId,
-    });
-    return path === null ? undefined : { ...row, path };
+    if (!isBlobCopy(row.attachmentId)) {
+      const path = resolveAttachmentPathById({
+        attachmentsDir: roots.attachmentsDir,
+        attachmentId: row.attachmentId,
+      });
+      return path === null
+        ? undefined
+        : ({ bytes: row.bytes, path, root: roots.attachmentsDir } satisfies Stored);
+    }
+    const path = yield* blobs.pathFor(sha).pipe(Effect.option);
+    return Option.isNone(path)
+      ? undefined
+      : ({ bytes: row.bytes, path: path.value, root: roots.blobsDir } satisfies Stored);
+  });
+  /** A file's bytes as it holds them now: a doc's from its version in Docs, else its restore copy. */
+  const storedOf = (orgId: KinOrgId, row: Pick<Row, "recordId" | "docVersion" | "sha256">) =>
+    row.recordId !== null && row.docVersion !== null
+      ? docStored(roots.attachmentsDir, orgId, row.recordId, row.docVersion).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )
+      : copyOf(orgId, row.sha256);
+  /** A legacy copy whose file is still in the attachment store restores these bytes already. */
+  const keptAlready = Effect.fn("KinFiles.keptAlready")(function* (
+    orgId: KinOrgId,
+    sha256: string,
+  ) {
+    const held = yield* copyRow(orgId, sha256);
+    return (
+      held !== undefined &&
+      !isBlobCopy(held.attachmentId) &&
+      resolveAttachmentPathById({
+        attachmentsDir: roots.attachmentsDir,
+        attachmentId: held.attachmentId,
+      }) !== null
+    );
+  });
+  /** Names a blob just put as the company's restore copy of its content, healing a lost legacy one. */
+  const recordCopy = Effect.fn("KinFiles.recordCopy")(function* (
+    orgId: KinOrgId,
+    content: Content,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* recordBlobRef({
+      orgId,
+      kind: "file",
+      key: content.sha256,
+      sha256: content.sha256,
+      bytes: content.bytes,
+      scopeId: null,
+    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    yield* sql`INSERT INTO kin_file_copies (org_id, sha256, attachment_id, bytes, made_at)
+      VALUES (${orgId}, ${content.sha256}, ${blobCopyId(orgId, content.sha256)},
+        ${content.bytes}, ${now})
+      ON CONFLICT (org_id, sha256) DO UPDATE SET attachment_id = excluded.attachment_id,
+        bytes = excluded.bytes`;
   });
   /**
-   * Keeps the restore copy of these bytes, once per content: a hard link when `source` is already
-   * in the store (no extra space), else a clone where the disk has them, else a real copy.
+   * Keeps these bytes as the restore copy of their content, once per company, in the blob store.
+   * The blob and the row naming it land together under the blob guard, so no collection falls
+   * between them. A legacy copy of the same content still on disk already restores it.
    */
-  const keepCopy = Effect.fn("KinFiles.keepCopy")(function* (
-    orgId: KinOrgId,
-    source: { readonly path: string; readonly name: string; readonly linkable: boolean },
-    content: { readonly sha256: string; readonly bytes: number },
-  ) {
-    const held = yield* copyOf(orgId, content.sha256);
-    const leaving = dropping.has(`${orgId}/${content.sha256}`);
-    // A copy whose removal may still land is never adopted: the content gets a fresh one, and
-    // the old stays tracked under its own key until its bytes are gone, landed or failed.
-    if (held !== undefined && !leaving) return held.attachmentId;
-    if (held !== undefined)
-      yield* sql`UPDATE kin_file_copies SET sha256 = ${`stray:${held.attachmentId}`}
-        WHERE org_id = ${orgId} AND sha256 = ${content.sha256}`;
-    const extension = NodePath.extname(source.name).slice(1) || "bin";
-    const attachmentId = createAttachmentId("kin-chat", extension);
-    const target = attachmentId === null ? null : copyPath(attachmentId);
-    if (attachmentId === null || target === null)
-      return yield* invalid(diskMessage({ _tag: "DiskFailure", code: undefined }));
-    yield* disk("copy", async () => {
-      await NodeFS.promises.mkdir(roots.attachmentsDir, { recursive: true });
-      if (source.linkable)
-        try {
-          await NodeFS.promises.link(source.path, target);
-          return;
-        } catch {
-          // Another disk: copy it instead.
-        }
-      await NodeFS.promises.copyFile(
-        source.path,
-        target,
-        NodeFS.constants.COPYFILE_FICLONE | NodeFS.constants.COPYFILE_EXCL,
-      );
-    }).pipe(Effect.mapError(asChatError));
-    const now = yield* Clock.currentTimeMillis;
-    yield* sql`INSERT INTO kin_file_copies (org_id, sha256, attachment_id, bytes, made_at)
-      VALUES (${orgId}, ${content.sha256}, ${attachmentId}, ${content.bytes}, ${now})
-      ON CONFLICT (org_id, sha256) DO UPDATE SET attachment_id = excluded.attachment_id,
-        bytes = excluded.bytes, made_at = excluded.made_at`;
-    return attachmentId;
+  const keep = Effect.fn("KinFiles.keep")(function* (orgId: KinOrgId, data: Uint8Array) {
+    const content = contentOf(data);
+    if (yield* keptAlready(orgId, content.sha256)) return content;
+    yield* withBlobRefGuard(
+      Effect.gen(function* () {
+        yield* blobs.put(data).pipe(Effect.mapError(notStored));
+        yield* recordCopy(orgId, content);
+      }),
+    );
+    return content;
   });
-  /** Copies no file and no change of the last 30 days still names: only time, or emptying Trash. */
+  /**
+   * `keep` for a file in the server's own stores (an upload, a bill, Docs' file), streamed into the
+   * blob store and hashed on the way, so its size never has to fit in memory. Where a legacy copy
+   * on disk already holds it, the blob just put names nothing and goes with the next collection.
+   */
+  const keepStoreFile = Effect.fn("KinFiles.keepStoreFile")(function* (
+    orgId: KinOrgId,
+    path: string,
+  ) {
+    return yield* withBlobRefGuard(
+      Effect.gen(function* () {
+        const put = yield* blobs.putFile(path).pipe(Effect.mapError(notKept));
+        const content: Content = { sha256: put.sha256, bytes: put.bytes };
+        if (!(yield* keptAlready(orgId, content.sha256))) yield* recordCopy(orgId, content);
+        return content;
+      }),
+    );
+  });
+  /**
+   * Copies no file and no change of the last 30 days still names: only time, or emptying Trash.
+   * A blob goes with the garbage collection once no row names it; a legacy copy's file goes now.
+   */
   const dropUnusedCopies = Effect.fn("KinFiles.dropUnusedCopies")(function* (orgId: KinOrgId) {
     const now = yield* Clock.currentTimeMillis;
     const unused = yield* sql<{ sha256: string; attachmentId: string }>`SELECT c.sha256,
@@ -687,24 +452,22 @@ export function build(
         AND NOT EXISTS (SELECT 1 FROM kin_files f WHERE f.org_id = c.org_id AND f.sha256 = c.sha256)
         AND NOT EXISTS (SELECT 1 FROM kin_file_changes h WHERE h.org_id = c.org_id
           AND h.at > ${now - TRASH_MS} AND c.sha256 IN (h.before_sha, h.after_sha))`;
-    // A copy stays recorded until its bytes are gone, so a failed removal is tried again; one
-    // given up on but still running is marked until it settles, so nothing adopts it meanwhile.
+    // A legacy copy stays recorded until its file is gone, so a failed removal is tried again.
     for (const copy of unused) {
-      const path = copyPath(copy.attachmentId);
-      const key = `${orgId}/${copy.sha256}`;
+      const path = isBlobCopy(copy.attachmentId)
+        ? null
+        : resolveAttachmentPathById({
+            attachmentsDir: roots.attachmentsDir,
+            attachmentId: copy.attachmentId,
+          });
       const removed =
         path === null
           ? true
-          : yield* disk("dropCopy", async () => {
-              dropping.add(key);
-              try {
-                await NodeFS.promises.rm(path, { force: true });
-              } finally {
-                dropping.delete(key);
-              }
-            }).pipe(
-              Effect.as(true),
-              Effect.orElseSucceed(() => false),
+          : yield* Effect.promise(() =>
+              NodeFS.promises.rm(path, { force: true }).then(
+                () => true,
+                () => false,
+              ),
             );
       if (removed)
         yield* sql`DELETE FROM kin_file_copies WHERE org_id = ${orgId} AND sha256 = ${copy.sha256}`;
@@ -746,9 +509,8 @@ export function build(
     readonly sha256?: string | null;
     readonly bytes?: number | null;
     readonly mimeType?: string | null;
-    /** The outside mark its bytes carry (a mirrored doc's version), else the turn's own. */
+    /** The outside mark its bytes carry (a doc's version), else the turn's own. */
     readonly outside?: string;
-    readonly identity?: Inode | null;
     readonly untrusted?: boolean;
     readonly trashed?: boolean;
   };
@@ -764,7 +526,7 @@ export function build(
     const diskName = row.diskName ?? row.name;
     yield* sql`INSERT INTO kin_files (org_id, file_id, serial, kind, parent_id, name, name_key,
         disk_name, disk_key, audience, owners_only, role, record_id, source_key, doc_version, sha256, bytes, mime_type,
-        device, inode, untrusted,
+        untrusted,
         created_at, changed_at, changed_by_kind, changed_by_id, changed_by_key, trashed_at,
         trashed_by_kind, trashed_by_id, trashed_by_key)
       VALUES (${orgId}, ${fileId}, ${serial}, ${row.kind}, ${row.parentId}, ${row.name},
@@ -773,8 +535,6 @@ export function build(
         ${row.ownersOnly === true ? 1 : 0}, ${row.role ?? null}, ${row.recordId ?? null}, ${row.sourceKey ?? null},
         ${row.docVersion ?? null},
         ${row.sha256 ?? null}, ${row.bytes ?? null}, ${row.mimeType ?? null},
-        ${row.identity == null ? null : String(row.identity.dev)},
-        ${row.identity == null ? null : String(row.identity.ino)},
         ${row.untrusted === true ? 1 : 0}, ${at}, ${at}, ${by.kind}, ${by.id}, ${by.key},
         ${row.trashed === true ? at : null}, ${row.trashed === true ? by.kind : null},
         ${row.trashed === true ? by.id : null}, ${row.trashed === true ? by.key : null})`;
@@ -841,26 +601,11 @@ export function build(
       changed_by_id = ${by.id}, changed_by_key = ${by.key} WHERE org_id = ${orgId} AND file_id = ${fileId}`;
   };
   const newBatch = () => `fb-${NodeCrypto.randomUUID()}`;
-  /** One step of a change: what it does on disk, how to put that back, and its index rows. */
-  type Step = {
-    readonly onDisk: Effect.Effect<void, KinChatError>;
-    /** Told the run gave up before its commit: disk work that lands later undoes itself. */
-    readonly giveUp?: (afterPutBack: Promise<Rollback>) => void;
-    /** The items whose place on disk it changes, fenced once the run commits. */
-    readonly touches?: ReadonlyArray<Touch>;
-    readonly putBack: (rollback: Rollback) => Effect.Effect<void, DiskFailure>;
-    readonly index: Effect.Effect<void, KinChatError | SqlError>;
-    /** Tidying once the index has taken the change; it never undoes anything. */
-    readonly settle?: Effect.Effect<void>;
-  };
-  const indexOnly = (index: Step["index"]): Step => ({
-    onDisk: Effect.void,
-    putBack: () => Effect.void,
-    index,
-  });
+  /** One step of a change: the index rows it writes, inside the change's one transaction. */
+  type Step = Effect.Effect<void, KinChatError | SqlError>;
   /**
    * A change as it is planned, before anything moves: every row as the steps so far leave it,
-   * the disk names they take, and the steps. Each step is checked against this, so a change of
+   * the unique names they take, and the steps. Each step is checked against this, so a change of
    * many items, or an Undo of many steps, is checked whole before the first one runs.
    */
   type Draft = {
@@ -929,172 +674,13 @@ export function build(
       chains.flatMap((chain) => (sees(viewer, chain, records) ? [chain.at(-1)!.fileId] : [])),
     );
   });
-  /** An item a step moves or writes, and where it is once the step is done. */
-  type Touch = { readonly key: string; readonly path: string };
-  const touch = (orgId: KinOrgId, fileId: string, path: string): Touch => ({
-    key: `${orgId}/${fileId}`,
-    path,
-  });
-  /**
-   * Each item's fence: bumped, with its place on disk, whenever a run that changed it commits.
-   * A step given up on reads it before acting again: a later change owns the item now.
-   */
-  const fences = new Map<string, { readonly gen: number; readonly path: string }>();
-  const backing = new Set<Promise<unknown>>();
-  type Rollback = {
-    readonly path: (path: string) => string;
-    readonly moved: (from: string, to: string) => void;
-    readonly retryAfterLate: Array<() => Promise<unknown>>;
-  };
-  type Late = {
-    readonly stale: boolean;
-    readonly now: (key: string) => string | undefined;
-    readonly rollback: Rollback;
-  };
-  /**
-   * A step's disk work: `act` does it and returns its way back. Given up on while still going
-   * (a timeout, an interrupted tap), it lands later and goes back by itself, unless a later
-   * change owns its items by then; the act, the flag and the put-back share one thread.
-   */
-  const diskAct = (
-    label: string,
-    act: () => Promise<((late: Late) => Promise<unknown>) | undefined>,
-    touches: ReadonlyArray<Touch>,
-    failed: (failure: DiskFailure) => KinChatError = asChatError,
-  ): Pick<Step, "onDisk" | "giveUp" | "touches" | "putBack"> => {
-    const seen = touches.map((one) => fences.get(one.key)?.gen ?? 0);
-    const late = (rollback: Rollback): Late => ({
-      get stale() {
-        return touches.some((one, n) => (fences.get(one.key)?.gen ?? 0) !== seen[n]);
-      },
-      now: (key) => fences.get(key)?.path,
-      rollback,
-    });
-    let afterPutBack: Promise<Rollback> | undefined;
-    let undo: ((late: Late) => Promise<unknown>) | undefined;
-    let pending: Promise<void> | undefined;
-    const perform = async () => {
-      const back = await act();
-      if (back === undefined) return;
-      if (afterPutBack === undefined) {
-        undo = back;
-        return;
-      }
-      const rollback = await afterPutBack;
-      try {
-        await back(late(rollback));
-      } finally {
-        for (const retry of rollback.retryAfterLate.splice(0)) await retry().catch(() => undefined);
-      }
-    };
-    return {
-      onDisk: disk(label, () => {
-        const work = perform();
-        pending = work;
-        const settled = () => {
-          backing.delete(work);
-          pending = undefined;
-        };
-        void work.then(settled, settled);
-        return work;
-      }).pipe(Effect.mapError(failed)),
-      giveUp: (done) => {
-        afterPutBack = done;
-        if (pending !== undefined) backing.add(pending);
-      },
-      touches,
-      putBack: (rollback) =>
-        Effect.suspend(() => {
-          const back = undo;
-          undo = undefined;
-          if (back === undefined) return Effect.void;
-          const reverse = () => back(late(rollback));
-          return disk(
-            `${label}.back`,
-            async () => {
-              try {
-                await reverse();
-              } catch (cause) {
-                if ((cause as NodeJS.ErrnoException).code === "ENOTEMPTY")
-                  rollback.retryAfterLate.push(reverse);
-                throw cause;
-              }
-            },
-            true,
-          );
-        }),
-    };
-  };
+  /** Every step of a change in one transaction, after `beforeCommit`: all of it lands, or none. */
   const runGuarded = Effect.fn("KinFiles.run")(function* <E, R>(
     steps: ReadonlyArray<Step>,
     beforeCommit: Effect.Effect<void, E, R>,
   ) {
-    let committed = false;
-    // A late child can land inside a folder this same rollback put back. Follow only our moves.
-    const restored: Array<{ from: string; to: string }> = [];
-    const rollback: Rollback = {
-      path: (path) =>
-        restored.reduce(
-          (at, { from, to }) =>
-            at.startsWith(`${from}${NodePath.sep}`) ? to + at.slice(from.length) : at,
-          path,
-        ),
-      moved: (from, to) => void restored.push({ from, to }),
-      retryAfterLate: [],
-    };
-    const putBack = Effect.gen(function* () {
-      const done = Promise.withResolvers<Rollback>();
-      for (const step of steps) step.giveUp?.(done.promise);
-      // A timed-out wait still leaves work for later changes and shutdown to wait for.
-      backing.add(done.promise);
-      inFlight.add(done.promise);
-      yield* Effect.forEach(
-        steps.toReversed(),
-        (step) =>
-          step
-            .putBack(rollback)
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Kin couldn't put a file back after a failed change.", cause),
-              ),
-            ),
-        { discard: true },
-      ).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            backing.delete(done.promise);
-            inFlight.delete(done.promise);
-            done.resolve(rollback);
-          }),
-        ),
-        Effect.forkDetach({ startImmediately: true }),
-      );
-      yield* Effect.promise(() => done.promise).pipe(Effect.timeoutOption(DISK_STEP));
-    });
-    const settle = Effect.suspend(() =>
-      committed
-        ? Effect.forEach(steps, (step) => step.settle ?? Effect.void, { discard: true })
-        : Effect.void,
-    );
-    const fence = () => {
-      committed = true;
-      for (const step of steps)
-        for (const one of step.touches ?? [])
-          fences.set(one.key, { gen: (fences.get(one.key)?.gen ?? 0) + 1, path: one.path });
-    };
-    yield* Effect.gen(function* () {
-      for (const step of steps) yield* step.onDisk;
-      yield* sql.withTransaction(
-        sql
-          .afterCommit(Effect.sync(fence))
-          .pipe(
-            Effect.andThen(beforeCommit),
-            Effect.andThen(Effect.forEach(steps, (step) => step.index, { discard: true })),
-          ),
-      );
-    }).pipe(
-      Effect.onError(() => Effect.suspend(() => (committed ? Effect.void : putBack))),
-      Effect.ensuring(settle),
+    yield* sql.withTransaction(
+      beforeCommit.pipe(Effect.andThen(Effect.forEach(steps, (step) => step, { discard: true }))),
     );
   });
   const run = (steps: ReadonlyArray<Step>) => runGuarded(steps, Effect.void);
@@ -1129,26 +715,13 @@ export function build(
       : !viewer.all
         ? Effect.fail(refused(OWNERS_ONLY))
         : Effect.void;
-  const lockedChange = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    lock.withPermits(1)(
-      Effect.suspend(() =>
-        backing.size === 0
-          ? effect
-          : Effect.promise(() => Promise.allSettled(backing)).pipe(
-              // A put-back that never returns must not leave later changes unanswered.
-              Effect.timeoutOrElse({
-                duration: DISK_STEP,
-                orElse: () => Effect.fail(asChatError({ _tag: "DiskFailure", code: "TIMEOUT" })),
-              }),
-              Effect.andThen(effect),
-            ),
-      ),
-    );
+  const lockedChange = <A, E, R>(effect: Effect.Effect<A, E, R>) => lock.withPermits(1)(effect);
 
   /**
-   * Who below the owner level may open each item, as it stands or as a change would leave it:
-   * its folders' audiences, its own label, the clients and projects behind its folders, and a
-   * doc's reach in Docs. Widening is any change after which someone may open what they couldn't.
+   * Who may open each item, as it stands or as a change would leave it: its folders' audiences,
+   * its own label, the clients and projects behind its folders, and a doc's reach in Docs. The
+   * owner level opens everything but one person's own mail, so it gains only where that stops
+   * being theirs alone. Widening is any change after which someone may open what they couldn't.
    */
   const readersOf = Effect.fn("KinFiles.readersOf")(function* (
     orgId: KinOrgId,
@@ -1158,10 +731,12 @@ export function build(
       personId: KinPersonId;
       name: string;
       money: number;
+      ownerLevel: number;
     }>`SELECT p.person_id AS "personId",
-        p.display_name AS name, COALESCE(p.sees_money, 0) AS money FROM kin_people p
+        p.display_name AS name, COALESCE(p.sees_money, 0) AS money,
+        CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 1 ELSE 0 END AS "ownerLevel"
+      FROM kin_people p
       WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-        AND NOT (${sql.literal(isOwnerLevelSql("p"))})
       ORDER BY p.display_name, p.person_id`;
     const all = [...rows];
     const each: Array<{
@@ -1169,11 +744,14 @@ export function build(
       readonly seen: Map<string, ReadonlySet<string>>;
     }> = [];
     for (const person of team) {
-      const viewer: Viewer = {
-        all: false,
-        people: [{ personId: person.personId, owner: false, money: person.money === 1 }],
-        who: [person.personId],
-      };
+      const viewer: Viewer =
+        person.ownerLevel === 1
+          ? { all: true, who: [person.personId] }
+          : {
+              all: false,
+              people: [{ personId: person.personId, owner: false, money: person.money === 1 }],
+              who: [person.personId],
+            };
       each.push({ viewer, seen: yield* recordsSeen(orgId, viewer, all) });
     }
     const readers = (chain: ReadonlyArray<Row>) =>
@@ -1282,6 +860,15 @@ export function build(
         exceeds(reachOf(outcome.after), outcome.before) ? [n] : [],
       ),
     );
+    // Keeping it to the owners can't keep one person's own mail theirs alone.
+    if (
+      proposal.whenWider === "keepNarrow" &&
+      [...wider].some((n) => {
+        const { before, after } = proposal.outcomes[n]!;
+        return before.private !== undefined && reachOf(after).private !== before.private;
+      })
+    )
+      return yield* invalid(PRIVATE_MAIL);
     if (wider.size === 0 || proposal.whenWider === "keepNarrow")
       return { _tag: "go", narrow: wider } satisfies Verdict;
     if (!(isOwnTap(actor) && viewer.all)) {
@@ -1405,7 +992,7 @@ export function build(
       yield* run(steps);
       return undefined;
     }
-    const replanned = yield* run([indexOnly(verdict.recheck), ...steps]).pipe(
+    const replanned = yield* run([verdict.recheck, ...steps]).pipe(
       Effect.as(false),
       Effect.catchIf(
         (error) => error === replan,
@@ -1438,14 +1025,6 @@ export function build(
     { role: "mail", name: "From mail", parent: null, audience: "owners" },
     { role: "unfiled", name: "Unfiled", parent: null, audience: "team" },
   ];
-  const probes = new Map<KinOrgId, Promise<Awaited<ReturnType<typeof probeNames>>>>();
-  const diskNames = (orgId: KinOrgId) =>
-    disk("probeNames", () => {
-      const pending =
-        probes.get(orgId) ?? anchor({ kind: "files", orgId, parts: [] }).then(probeNames);
-      probes.set(orgId, pending);
-      return pending;
-    }).pipe(Effect.option);
   const ready = new Set<string>();
   /**
    * The folder holding a role in the live tree. One under a folder in Trash holds it no longer:
@@ -1492,10 +1071,8 @@ export function build(
       });
       draft.rows.set(id, after.at(-1)!);
       draft.steps.push(
-        indexOnly(
-          sql`UPDATE kin_files SET role = ${released(role, id)}
-            WHERE org_id = ${orgId} AND file_id = ${id}`.pipe(Effect.asVoid),
-        ),
+        sql`UPDATE kin_files SET role = ${released(role, id)}
+          WHERE org_id = ${orgId} AND file_id = ${id}`.pipe(Effect.asVoid),
       );
     }
   });
@@ -1517,7 +1094,9 @@ export function build(
     }
     return false;
   });
-  const nameTaken = invalid(diskMessage({ _tag: "DiskFailure", code: "EEXIST" }));
+  const nameTaken = invalid(
+    "Something of that name is already in that folder, so nothing was changed.",
+  );
 
   const agentDraftName = (name: string) =>
     suffixed(name.lastIndexOf(".") === 0 ? `Untitled${name}` : name, "agent draft");
@@ -1526,7 +1105,7 @@ export function build(
     parent: ReadonlyArray<Row>,
     name: string,
     fileId: string,
-    mode: "change" | "role" | "found" | "numbered" | "agent-save" = "change",
+    mode: "change" | "numbered" | "agent-save" = "change",
   ) {
     const parentId = parent.at(-1)!.fileId;
     const stored = yield* rowsBy(sql`f.org_id = ${draft.orgId} AND f.parent_id = ${parentId}
@@ -1545,19 +1124,7 @@ export function build(
         claimed.set(key, matches);
       }
     }
-    const path = yield* placeOf(draft.orgId, parent);
-    const entries = yield* disk("names", () =>
-      NodeFS.promises.readdir(path).catch((cause: NodeJS.ErrnoException) => {
-        if (cause.code === "ENOENT") return [];
-        throw cause;
-      }),
-    ).pipe(Effect.mapError(asChatError));
-    const tracked = new Set(stored.map((row) => row.diskName));
-    const foreign = new Set(
-      entries.filter((entry) => !tracked.has(entry.normalize("NFC"))).map(nameKey),
-    );
     const visibleClash = Effect.fnUntraced(function* (key: string) {
-      if (foreign.has(key)) return true;
       const matching = claimed.get(key);
       if (matching === undefined || draft.viewer === undefined) return false;
       if (matching.some((row) => draft.rows.has(row.fileId))) return true;
@@ -1580,10 +1147,9 @@ export function build(
       for (let n = 2; yield* visibleClash(nameKey(shownName)); n += 1)
         shownName = numbered(preferred, n);
     } else if (
-      // Kin's own filing (no viewer) takes a free name on disk beside a file Files never held.
-      mode === "change"
-        ? draft.viewer !== undefined && (yield* visibleClash(nameKey(name)))
-        : mode === "role" && foreign.has(nameKey(name))
+      mode === "change" &&
+      draft.viewer !== undefined &&
+      (yield* visibleClash(nameKey(name)))
     ) {
       return yield* nameTaken;
     }
@@ -1594,9 +1160,7 @@ export function build(
       suffixed(shownName, fileId),
       suffixed(shownName, `${fileId} ${NodeCrypto.randomBytes(4).toString("hex")}`),
     ]) {
-      const folded = nameKey(candidate);
-      if (!claimed.has(folded) && !foreign.has(folded))
-        return { name: shownName, diskName: candidate };
+      if (!claimed.has(nameKey(candidate))) return { name: shownName, diskName: candidate };
     }
     return yield* nameTaken;
   });
@@ -1605,8 +1169,6 @@ export function build(
     fileId: "",
     serial: 0,
     diskName: fields.name,
-    device: null,
-    inode: null,
     audience: null,
     ownersOnly: 0,
     role: null,
@@ -1652,19 +1214,18 @@ export function build(
       allowOutsideSave,
     });
   };
-  type Source = { readonly path: string; readonly name: string; readonly linkable: boolean };
   /**
-   * A new folder, or a file from bytes on disk at `source` with its restore copy kept first,
-   * under `parent` in the plan. Checked like any change; a role it takes is the live tree's.
+   * A new folder, or a file of `content` (its bytes kept already, or a doc's own), under `parent`
+   * in the plan. Checked like any change; a role it takes is the live tree's.
    */
   const planNew = Effect.fn("KinFiles.planNew")(function* (
     draft: Draft,
     actor: FilesActor,
     batchId: string,
     parent: ReadonlyArray<Row>,
-    fields: Omit<NewRow, "parentId" | "diskName" | "fileId" | "sha256" | "bytes" | "identity">,
+    fields: Omit<NewRow, "parentId" | "diskName" | "fileId" | "sha256" | "bytes">,
     op: "make" | "copy" | "upload",
-    source?: Source,
+    content?: Content,
     nameMode: "change" | "numbered" | "agent-save" = "change",
     allowOutsideSave = false,
   ) {
@@ -1684,11 +1245,6 @@ export function build(
       }),
       allowOutsideSave,
     );
-    const content =
-      fields.kind === "file" && source !== undefined
-        ? yield* sha256Of(source.path).pipe(Effect.mapError(asChatError))
-        : undefined;
-    if (content !== undefined && source !== undefined) yield* keepCopy(orgId, source, content);
     const fileId = yield* freshId(draft);
     if (fields.role !== undefined && fields.role !== null)
       yield* planRelease(draft, actor, fields.role, fileId);
@@ -1697,16 +1253,9 @@ export function build(
       parent,
       fields.name,
       fileId,
-      fields.role === "found"
-        ? "found"
-        : fields.role != null
-          ? "role"
-          : op === "make"
-            ? nameMode
-            : "numbered",
+      fields.role != null ? "change" : op === "make" ? nameMode : "numbered",
     );
     const name = fields.role == null ? shownName : diskName;
-    const target = NodePath.join(yield* placeOf(orgId, parent), diskName);
     const outside = fields.outside ?? (yield* outsideTurnStamp(orgId, actor));
     const untrusted = fields.untrusted === true || outside !== undefined;
     const row = sketch({
@@ -1726,39 +1275,8 @@ export function build(
       untrusted: untrusted ? 1 : 0,
     });
     draft.rows.set(fileId, row);
-    let identity: Inode | null = null;
-    draft.steps.push({
-      ...(source === undefined
-        ? diskAct(
-            "mkdir",
-            async () => {
-              const parent = await parentOf(target);
-              await NodeFS.promises.mkdir(target);
-              const folder = await lstat(target);
-              identity = folder;
-              return async (late: Late) => {
-                const placed = late.rollback.path(target);
-                if ((await placedAt(placed, parent, folder)) && !late.stale)
-                  await NodeFS.promises.rmdir(placed);
-              };
-            },
-            [touch(orgId, fileId, target)],
-          )
-        : diskAct(
-            "place",
-            async () => {
-              const parent = await parentOf(target);
-              const info = await placeNow(orgId, target, cloneTo(source.path));
-              identity = info;
-              return async (late: Late) => {
-                const placed = late.rollback.path(target);
-                if ((await placedAt(placed, parent, info)) && !late.stale)
-                  await NodeFS.promises.unlink(placed);
-              };
-            },
-            [touch(orgId, fileId, target)],
-          )),
-      index: Effect.gen(function* () {
+    draft.steps.push(
+      Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
         yield* insertRow(
           orgId,
@@ -1771,7 +1289,6 @@ export function build(
             diskName,
             sha256: content?.sha256 ?? null,
             bytes: content?.bytes ?? null,
-            identity,
             untrusted,
           },
           at,
@@ -1791,7 +1308,7 @@ export function build(
           at,
         );
       }),
-    });
+    );
     return row;
   });
   /** A folder Kin makes for a role, made again if it was trashed; filed by role, never by name. */
@@ -1803,39 +1320,7 @@ export function build(
     audience: Audience,
   ) {
     const held = yield* roleRow(orgId, role);
-    if (held !== undefined) {
-      const chain = yield* chainOf(orgId, held.fileId);
-      const path = yield* placeOf(orgId, chain);
-      const info = yield* statOf(path).pipe(Effect.mapError(asChatError));
-      if (matchesRow(info, held)) return held.fileId;
-      if (info !== undefined || held.device === null) return yield* nameTaken;
-
-      let identity: Inode | undefined;
-      yield* run([
-        {
-          ...diskAct(
-            "recreateRole",
-            async () => {
-              const parent = await parentOf(path);
-              await NodeFS.promises.mkdir(path);
-              const folder = await lstat(path);
-              identity = folder;
-              return async (late) => {
-                const placed = late.rollback.path(path);
-                if ((await placedAt(placed, parent, folder)) && !late.stale)
-                  await NodeFS.promises.rmdir(placed);
-              };
-            },
-            [touch(orgId, held.fileId, path)],
-          ),
-          index: Effect.suspend(
-            () => sql`UPDATE kin_files SET device = ${identity === undefined ? null : String(identity.dev)},
-          inode = ${identity === undefined ? null : String(identity.ino)} WHERE org_id = ${orgId} AND file_id = ${held.fileId}`,
-          ),
-        },
-      ]);
-      return held.fileId;
-    }
+    if (held !== undefined) return held.fileId;
     const draft = draftOf(orgId);
     const parent = yield* chainNow(draft, parentId);
     const system: FilesActor = { _tag: "system" };
@@ -1859,77 +1344,9 @@ export function build(
     yield* run(draft.steps);
     return made.fileId;
   });
-  const restored = new Map<KinOrgId, { readonly updated: number } | { readonly refused: string }>();
-  const relearnTree = Effect.fn("KinFiles.relearnTree")(function* (
-    orgId: KinOrgId,
-    top: Row,
-    rootPath: string,
-    root: NodeFS.BigIntStats,
-  ) {
-    const device = String(root.dev);
-    if (top.device === null || top.device === device) return;
-    const indexed = yield* rowsBy(sql`f.org_id = ${orgId} ORDER BY f.serial`);
-    // Mixed or missing device evidence can't distinguish a partial restore from a substitution.
-    if (
-      root.dev === 0n ||
-      top.device === "0" ||
-      indexed.some((row) => row.device !== top.device || row.inode === null || row.inode === "0")
-    ) {
-      restored.set(orgId, { refused: "The index does not show one previous device for the tree." });
-      return;
-    }
-    const byId = new Map(indexed.map((row) => [row.fileId, row]));
-    const identities = new Map<string, string>();
-    const inodes = new Set<bigint>();
-    for (const row of indexed) {
-      const chain = chainIn(byId, row.fileId);
-      const info =
-        row.fileId === top.fileId
-          ? root
-          : chain[0]?.fileId === top.fileId
-            ? yield* checkPlace(diskPathOf(orgId, chain)).pipe(
-                Effect.flatMap(statOf),
-                Effect.orElseSucceed(() => undefined),
-              )
-            : undefined;
-      if (
-        info === undefined ||
-        info.dev !== root.dev ||
-        info.ino === 0n ||
-        inodes.has(info.ino) ||
-        !(row.kind === "folder"
-          ? info.isDirectory()
-          : info.isFile() && (row.bytes === null || info.size === BigInt(row.bytes)))
-      ) {
-        restored.set(orgId, { refused: "The restored tree does not match the index." });
-        return;
-      }
-      inodes.add(info.ino);
-      identities.set(row.fileId, String(info.ino));
-    }
-    if (!sameInode(yield* statOf(rootPath).pipe(Effect.mapError(asChatError)), root)) {
-      restored.set(orgId, { refused: "The Files root changed during the check." });
-      return;
-    }
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        for (const [id, inode] of identities)
-          yield* sql`UPDATE kin_files SET device = ${device}, inode = ${inode}
-            WHERE org_id = ${orgId} AND file_id = ${id}`;
-      }),
-    );
-    restored.set(orgId, { updated: identities.size });
-  });
   const initializeTree = Effect.fn("KinFiles.initializeTree")(function* (orgId: KinOrgId) {
     if (ready.has(orgId)) return;
-    const rootPath = yield* checkPlace({ kind: "files", orgId, parts: [] }).pipe(
-      Effect.mapError(asChatError),
-    );
-    const root = yield* statOf(rootPath).pipe(Effect.mapError(asChatError));
-    if (root?.isDirectory() !== true) return yield* notFound;
-    yield* diskNames(orgId);
     const [top] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.parent_id IS NULL`);
-    if (top !== undefined) yield* relearnTree(orgId, top, rootPath, root);
     let rootId = top?.fileId;
     if (rootId === undefined) {
       const at = yield* Clock.currentTimeMillis;
@@ -1938,7 +1355,7 @@ export function build(
         insertRow(
           orgId,
           { _tag: "system" },
-          { fileId, kind: "folder", parentId: null, name: "", audience: "team", identity: root },
+          { fileId, kind: "folder", parentId: null, name: "", audience: "team" },
           at,
         ),
       );
@@ -2120,8 +1537,7 @@ export function build(
         : yield* resolvePath(orgId, viewer, input.path);
     const row = chain.at(-1)!;
     const now = yield* Clock.currentTimeMillis;
-    const copy =
-      row.kind === "file" && !trashedIn(chain) ? yield* copyOf(orgId, row.sha256) : undefined;
+    const copy = row.kind === "file" && !trashedIn(chain) ? yield* storedOf(orgId, row) : undefined;
     const labels = yield* outsideLabelsFor(orgId, viewer, [chain], actor);
     return {
       item: itemOf(chain, now, labels.get(row.fileId)),
@@ -2141,7 +1557,7 @@ export function build(
 
   /**
    * A file's bytes for the bytes route, for this requester as they are now: a live file they may
-   * open, by its restore copy, whatever its size (the route streams it). Anything else is none, as
+   * open, by its stored bytes, whatever its size (the route streams it). Anything else is none, as
    * a file that isn't there.
    */
   const bytesFor = Effect.fn("KinFiles.bytesFor")(function* (
@@ -2154,10 +1570,8 @@ export function build(
     const row = chain?.at(-1);
     if (chain === undefined || row === undefined || row.kind !== "file" || trashedIn(chain))
       return undefined;
-    const copy = yield* copyOf(orgId, row.sha256);
-    return copy === undefined
-      ? undefined
-      : { _tag: "bytes" as const, path: copy.path, name: row.name, bytes: copy.bytes };
+    const stored = yield* storedOf(orgId, row);
+    return stored === undefined ? undefined : { ...stored, name: row.name };
   });
   const readForAgent = Effect.fn("KinFiles.readForAgent")(function* (
     orgId: KinOrgId,
@@ -2173,13 +1587,10 @@ export function build(
     const row = chain.at(-1)!;
     if (row.kind !== "file") return yield* notFound;
     const sha = row.sha256;
-    const copy = sha === null ? undefined : yield* copyOf(orgId, sha);
-    if (sha === null || copy === undefined)
+    const stored = sha === null ? undefined : yield* storedOf(orgId, row);
+    if (sha === null || stored === undefined)
       return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
-    const body = yield* readContents(
-      { ...copy, mimeType: row.mimeType, roots: storeRoots },
-      offset,
-    );
+    const body = yield* readContents({ ...stored, mimeType: row.mimeType }, offset);
     const reach = reachOf(chain);
     return {
       id: row.fileId,
@@ -2259,11 +1670,8 @@ export function build(
   const hostsKeyOf = (sha: string, mimeType: string | null) =>
     `${mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf" ? "pdf" : "text"}:${sha}`;
   /** Stored bytes as text, or undefined when they can't be read as text. */
-  const textOf = (
-    bytes: { readonly path: string; readonly bytes: number },
-    mimeType: string | null,
-  ) =>
-    Effect.result(readAllText({ ...bytes, mimeType, roots: storeRoots })).pipe(
+  const textOf = (stored: Stored, mimeType: string | null) =>
+    Effect.result(readAllText({ ...stored, mimeType })).pipe(
       Effect.map((read) => (read._tag === "Success" ? read.success : undefined)),
     );
   /**
@@ -2274,7 +1682,7 @@ export function build(
   const personEditKeepsMark = Effect.fn("KinFiles.personEditKeepsMark")(function* (
     orgId: KinOrgId,
     row: Row,
-    next: { readonly path: string; readonly bytes: number; readonly sha256: string },
+    next: Content,
   ) {
     if (!(yield* readFileOutsideStamps(orgId, [row.fileId])).has(row.fileId)) return false;
     const outsideTurn = (alias: string) =>
@@ -2291,9 +1699,10 @@ export function build(
       LIMIT 1`;
     if (cleanBefore !== undefined) return false;
     const before = yield* copyOf(orgId, row.sha256);
-    if (before === undefined) return true;
+    const kept = yield* copyOf(orgId, next.sha256);
+    if (before === undefined || kept === undefined) return true;
     const stamped = yield* textOf(before, row.mimeType);
-    const after = yield* textOf(next, row.mimeType);
+    const after = yield* textOf(kept, row.mimeType);
     return stamped === undefined || after === undefined || markedHostSurvives(stamped, after);
   });
   /** Searches live text/PDF files visible to `actor` for a verbatim web address match. */
@@ -2311,9 +1720,12 @@ export function build(
       fileId: string;
       sha256: string;
       mimeType: string | null;
+      recordId: string | null;
+      docVersion: number | null;
       changedByKind: string;
       agentBytes: number;
-    }>`SELECT file_id AS "fileId", sha256, mime_type AS "mimeType",
+    }>`SELECT file_id AS "fileId", sha256, mime_type AS "mimeType", record_id AS "recordId",
+        doc_version AS "docVersion",
         changed_by_kind AS "changedByKind", sha256 IN (${agentWritten}) AS "agentBytes"
       FROM kin_files
       WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
@@ -2336,6 +1748,8 @@ export function build(
     );
     type CandidateFile = {
       readonly sha256: string;
+      readonly recordId: string | null;
+      readonly docVersion: number | null;
       readonly mimeType: string | null;
       readonly personTyped: boolean;
       readonly hostsKey: string;
@@ -2354,6 +1768,8 @@ export function build(
       seenSha.add(shaKey);
       (isPdf ? pdfFiles : textFiles).push({
         sha256: row.sha256,
+        recordId: row.recordId,
+        docVersion: row.docVersion,
         mimeType: row.mimeType,
         personTyped,
         hostsKey,
@@ -2361,11 +1777,9 @@ export function build(
     }
     for (const file of [...textFiles, ...pdfFiles]) {
       if (textHosts.get(file.hostsKey)?.has(hostKey) === false) continue;
-      const copy = yield* copyOf(orgId, file.sha256);
+      const copy = yield* storedOf(orgId, file);
       if (copy === undefined) continue;
-      const read = yield* Effect.result(
-        readAllText({ ...copy, mimeType: file.mimeType, roots: storeRoots }),
-      );
+      const read = yield* Effect.result(readAllText({ ...copy, mimeType: file.mimeType }));
       if (read._tag === "Failure") continue;
       const body = read.success;
       if (!textHosts.has(file.hostsKey)) rememberHosts(file.hostsKey, addressHostsIn(body));
@@ -2447,13 +1861,14 @@ export function build(
     );
   });
 
-  /** A new file from bytes already on disk at `source`, with its restore copy kept first. */
+  /** A new file of `content`, whose bytes are kept already or are a doc's own. */
   const addFile = Effect.fn("KinFiles.addFile")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
     batchId: string,
     parentChain: ReadonlyArray<Row>,
-    source: Source,
+    name: string,
+    content: Content,
     extra: Omit<NewRow, "kind" | "name" | "parentId"> & { readonly mimeType: string },
   ) {
     const draft = draftOf(orgId);
@@ -2462,9 +1877,9 @@ export function build(
       actor,
       batchId,
       parentChain,
-      { ...extra, kind: "file", name: source.name },
+      { ...extra, kind: "file", name },
       "make",
-      source,
+      content,
     );
     yield* run(draft.steps);
     return made.fileId;
@@ -2505,17 +1920,13 @@ export function build(
             parent,
             { kind: "file", name, mimeType: attachment.mimeType },
             "upload",
-            { path, name, linkable: true },
+            yield* keepStoreFile(orgId, path),
           );
           ids.push(made.fileId);
         }
         yield* run(draft.steps);
-        // Each upload's own file is now the restore copy or a duplicate of one: drop duplicates.
-        for (const attachment of claimed.attachments) {
-          const [kept] = yield* sql`SELECT 1 FROM kin_file_copies
-            WHERE org_id = ${orgId} AND attachment_id = ${attachment.id}`;
-          if (kept === undefined) yield* store.value.remove([attachment.id]);
-        }
+        // Each upload's bytes are in the blob store now: its claimed file goes.
+        yield* store.value.remove(claimed.attachments.map((attachment) => attachment.id));
         return changed(batchId, yield* itemsOf(orgId, viewer, ids));
       }),
     ).pipe(Effect.tapError(() => store.value.release(claimed)));
@@ -2528,6 +1939,8 @@ export function build(
     recordId: null,
     docKey: null,
     whatWeSell: 0,
+    // A copy is a plain file: no doc behind it, so nothing keeps it one person's own mail.
+    privateTo: null,
     audience,
   });
   type CopyNode = {
@@ -2597,8 +2010,6 @@ export function build(
     const row = chain.at(-1)!;
     const toId = to.at(-1)!.fileId;
     const { diskName } = yield* freeNames(draft, to, change.name, row.fileId);
-    const from = yield* placeOf(orgId, chain);
-    const target = NodePath.join(yield* placeOf(orgId, to), diskName);
     draft.rows.set(row.fileId, {
       ...row,
       parentId: toId,
@@ -2606,11 +2017,8 @@ export function build(
       diskName,
       audience: change.audience,
     });
-    draft.steps.push({
-      ...(from === target
-        ? { onDisk: Effect.void, putBack: () => Effect.void }
-        : diskAct("relocate", relocating(orgId, from, target), [touch(orgId, row.fileId, target)])),
-      index: Effect.gen(function* () {
+    draft.steps.push(
+      Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
         yield* sql`UPDATE kin_files SET parent_id = ${toId}, name = ${change.name},
             name_key = ${storedNameKey(change.name)}, disk_name = ${diskName},
@@ -2647,7 +2055,17 @@ export function build(
             at,
           );
       }),
-    });
+    );
+  });
+  /** The kept bytes a copy of this file takes: its restore copy, or a doc's bytes kept now. */
+  const keptContent = Effect.fn("KinFiles.keptContent")(function* (orgId: KinOrgId, row: Row) {
+    const held = row.sha256 === null ? undefined : yield* copyRow(orgId, row.sha256);
+    if (row.recordId === null && row.sha256 !== null && held !== undefined)
+      return { sha256: row.sha256, bytes: held.bytes };
+    const stored = yield* storedOf(orgId, row);
+    if (stored === undefined)
+      return yield* invalid("Avalon Flow doesn't have that file's bytes, so nothing was copied.");
+    return yield* "data" in stored ? keep(orgId, stored.data) : keepStoreFile(orgId, stored.path);
   });
   /** Makes a copy as planned: each item a plain new row, with the label the plan settled on. */
   const planCopy = Effect.fn("KinFiles.planCopy")(function* (
@@ -2669,17 +2087,8 @@ export function build(
         untrusted: row.untrusted === 1,
         mimeType: row.kind === "file" ? (row.mimeType ?? "application/octet-stream") : null,
       };
-      const source =
-        row.kind === "file"
-          ? {
-              path:
-                (yield* copyOf(draft.orgId, row.sha256))?.path ??
-                (yield* placeOf(draft.orgId, node.source)),
-              name: row.name,
-              linkable: false,
-            }
-          : undefined;
-      const copy = yield* planNew(draft, actor, batchId, parent, fields, "copy", source);
+      const content = row.kind === "file" ? yield* keptContent(draft.orgId, row) : undefined;
+      const copy = yield* planNew(draft, actor, batchId, parent, fields, "copy", content);
       made.push([...parent, copy]);
       // The copy's bytes are its source's, so its label says what they were written after too.
       const stamp =
@@ -2687,7 +2096,7 @@ export function build(
           ? (yield* readFileOutsideStamps(draft.orgId, [row.fileId])).get(row.fileId)
           : undefined;
       if (stamp !== undefined)
-        draft.steps.push(indexOnly(writeFileOutsideStamp(draft.orgId, copy.fileId, stamp)));
+        draft.steps.push(writeFileOutsideStamp(draft.orgId, copy.fileId, stamp));
     }
     return made[0]!.at(-1)!.fileId;
   });
@@ -2831,7 +2240,7 @@ export function build(
   });
 
   /**
-   * The one way into Trash, for a tap, an Undo and the Docs mirror alike. A folder first leaves
+   * The one way into Trash, for a tap, an Undo and a doc's own file alike. A folder first leaves
    * out, up to its parent, what the asker can't see and any Kin document (Docs' own to delete):
    * nobody puts in Trash what they can't see, and nothing says it was there. Each such move is
    * the asker's change in the same batch, so Undo puts it back; moved up, none is any wider.
@@ -2878,24 +2287,14 @@ export function build(
     }
     const now = yield* chainNow(draft, chain.at(-1)!.fileId);
     const row = now.at(-1)!;
-    const from = yield* placeOf(orgId, now);
-    const slot = yield* trashSlot(orgId, row);
     const reach = yield* encodeReach(reachOf(now));
     draft.rows.set(row.fileId, {
       ...row,
       trashedAt: yield* Clock.currentTimeMillis,
       trashedReach: reach,
     });
-    draft.steps.push({
-      ...diskAct(
-        "trash",
-        async () => {
-          await NodeFS.promises.mkdir(NodePath.dirname(slot), { recursive: true });
-          return relocating(orgId, from, slot)();
-        },
-        [touch(orgId, row.fileId, slot)],
-      ),
-      index: Effect.gen(function* () {
+    draft.steps.push(
+      Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
         const observedAt = yield* Clock.monotonicTimeNanos;
         yield* sql.afterCommit(
@@ -2919,7 +2318,7 @@ export function build(
           at,
         );
       }),
-    });
+    );
   });
   /** Plans each item into Trash; one already there with a folder of the plan goes with it. */
   const planTrashAll = Effect.fn("KinFiles.planTrashAll")(function* (
@@ -3048,12 +2447,9 @@ export function build(
       (elsewhere || (verdict._tag === "go" && verdict.narrow.size > 0));
     const audience = narrow ? "owners" : row.audience;
     const { diskName: name } = yield* freeNames(draft, homeChain, row.name, row.fileId);
-    const from = yield* placeOf(orgId, chain);
-    const target = NodePath.join(yield* placeOf(orgId, homeChain), name);
     draft.rows.set(row.fileId, { ...landed, diskName: name, audience });
-    draft.steps.push({
-      ...diskAct("restore", relocating(orgId, from, target), [touch(orgId, row.fileId, target)]),
-      index: Effect.gen(function* () {
+    draft.steps.push(
+      Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
         yield* sql`UPDATE kin_files SET trashed_at = NULL, trashed_by_kind = NULL,
             trashed_by_id = NULL, trashed_by_key = NULL, trashed_reach_json = NULL, parent_id = ${folder.fileId},
@@ -3095,9 +2491,7 @@ export function build(
             at,
           );
       }),
-      // Only the emptied slot: never what may have been trashed into it again since.
-      settle: dropEmptySlot(orgId, row.fileId).pipe(Effect.ignore),
-    });
+    );
     return {
       id: row.fileId,
       folder: { id: folder.fileId, name: folder.name },
@@ -3110,7 +2504,6 @@ export function build(
     batchId: string,
     chain: ReadonlyArray<Row>,
   ) {
-    yield* recoverHolds(orgId);
     const draft = draftOf(orgId);
     const placed = yield* planRestore(draft, actor, batchId, chain);
     yield* run(draft.steps);
@@ -3126,8 +2519,6 @@ export function build(
     yield* rootOf(orgId);
     return yield* lockedChange(
       Effect.gen(function* () {
-        // A stopped Empty Trash may have left a slot set aside: back first, so Restore finds it.
-        yield* recoverHolds(orgId);
         const chains: Array<ReadonlyArray<Row>> = [];
         for (const id of new Set(ids)) {
           const chain = yield* seen(orgId, viewer, id, "trashed");
@@ -3156,344 +2547,30 @@ export function build(
     );
   });
 
-  const HOLD_PREFIX = `${TEMP_PREFIX}purge-`;
-  const FOUND_NAME = "Found on the computer";
-  const FOUND_SOURCE = "found:";
-  type TrashEntry = { readonly parts: ReadonlyArray<string>; readonly info: NodeFS.BigIntStats };
-  // After a restart there is no proof left for a committed hold; keep it for the check.
-  const reclaimable = new Map<
-    string,
-    {
-      readonly entries: ReadonlyArray<{ readonly parts: ReadonlyArray<string>; readonly row: Row }>;
-      readonly slots: ReadonlyArray<string>;
-    }
-  >();
-  const removeEmpty = (path: string) =>
-    NodeFS.promises.rmdir(path).catch((cause: NodeJS.ErrnoException) => {
-      if (cause.code !== "ENOENT" && cause.code !== "ENOTEMPTY" && cause.code !== "ENOTDIR")
-        throw cause;
-    });
-  const reclaimHold = async (orgId: KinOrgId, hold: string) => {
-    const base = await anchor({ kind: "trash", orgId, parts: [hold] });
-    const authorization = reclaimable.get(base);
-    if (authorization !== undefined) {
-      for (const { parts, row } of authorization.entries.toReversed()) {
-        const path = await anchor({ kind: "trash", orgId, parts: [hold, ...parts] });
-        if (!matchesRow(await lstatOrNone(path), row)) continue;
-        if (row.kind === "folder") await removeEmpty(path);
-        else await NodeFS.promises.rm(path, { force: true });
-      }
-      for (const id of authorization.slots)
-        await removeEmpty(await anchor({ kind: "trash", orgId, parts: [hold, id] }));
-      reclaimable.delete(base);
-    }
-    await removeEmpty(base);
-  };
-  const scanTrash = (orgId: KinOrgId, id: string) =>
-    disk("scanTrash", async () => {
-      const slot = await anchor({ kind: "trash", orgId, parts: [id] });
-      if ((await lstatOrNone(slot))?.isDirectory() !== true) return [];
-      const entries: Array<TrashEntry> = [];
-      const visit = async (dir: string, parts: ReadonlyArray<string>) => {
-        for (const name of (await NodeFS.promises.readdir(dir)).toSorted()) {
-          const path = NodePath.join(dir, name);
-          const info = await lstatOrNone(path);
-          if (info === undefined) continue;
-          const next = [...parts, name];
-          entries.push({ parts: next, info });
-          if (info.isDirectory()) await visit(path, next);
-        }
-      };
-      await visit(slot, [id]);
-      return entries;
-    }).pipe(Effect.mapError(asChatError));
-  const planFound = Effect.fn("KinFiles.planFound")(function* (
-    draft: Draft,
-    parent: ReadonlyArray<Row>,
-    batchId: string,
-    entries: ReadonlyArray<TrashEntry>,
-  ) {
-    const { orgId } = draft;
-    const system: FilesActor = { _tag: "system" };
-    const first = entries[0]!;
-    const fileId = yield* freshId(draft);
-    const rawName = first.parts.at(-1)!;
-    const checked = checkName(rawName);
-    const { diskName: targetName } = yield* freeNames(
-      draft,
-      parent,
-      typeof checked === "string" ? checked : fileNameOf(rawName, ""),
-      fileId,
-      "found",
-    );
-    const slot = yield* checkPlace({ kind: "trash", orgId, parts: [first.parts[0]!] }).pipe(
-      Effect.mapError(asChatError),
-    );
-    const from = NodePath.join(slot, ...first.parts.slice(1));
-    const target = NodePath.join(yield* placeOf(orgId, parent), targetName);
-    draft.steps.push({
-      ...diskAct(
-        "findInTrash",
-        async () => {
-          const fromParent = await parentOf(from);
-          const toParent = await parentOf(target);
-          if (!(await placedAt(from, fromParent, first.info))) throw fail("ESTALE");
-          if ((await lstatOrNone(target)) !== undefined) throw fail("EEXIST");
-          await NodeFS.promises.rename(from, target);
-          return async (late) => {
-            if (
-              !(await placedAt(target, toParent, first.info)) ||
-              !sameInode(await parentAt(from), fromParent) ||
-              (await lstatOrNone(from)) !== undefined ||
-              late.stale
-            )
-              return;
-            await NodeFS.promises.rename(target, from);
-          };
-        },
-        [touch(orgId, fileId, target)],
-      ),
-      index: Effect.void,
-    });
-
-    const indexed = new Map<string, string>();
-    const names = new Set<string>();
-    for (const entry of entries) {
-      const top = entry === first;
-      const key = NodePath.join(...entry.parts);
-      const parentId = top ? parent.at(-1)!.fileId : indexed.get(NodePath.dirname(key));
-      if (
-        parentId === undefined ||
-        parent.length + entry.parts.length - first.parts.length >= MAX_CHAIN
-      )
-        continue;
-      if (!entry.info.isDirectory() && !entry.info.isFile()) continue;
-      const diskName = top ? targetName : entry.parts.at(-1)!;
-      const name = checkName(diskName);
-      if (typeof name !== "string") continue;
-      const claim = `${parentId}/${storedNameKey(diskName)}`;
-      if (names.has(claim)) continue;
-      names.add(claim);
-      const id = top ? fileId : yield* freshId(draft);
-      indexed.set(key, id);
-      const source = { path: NodePath.join(slot, ...entry.parts.slice(1)), name, linkable: false };
-      const content = entry.info.isFile()
-        ? yield* sha256Of(source.path).pipe(Effect.mapError(asChatError))
-        : undefined;
-      if (content !== undefined) yield* keepCopy(orgId, source, content);
-      const fields = {
-        fileId: id,
-        parentId,
-        kind: entry.info.isDirectory() ? ("folder" as const) : ("file" as const),
-        name,
-        diskName,
-        audience: "owners" as const,
-        ownersOnly: true,
-        sourceKey: FOUND_SOURCE + id,
-        sha256: content?.sha256 ?? null,
-        bytes: entry.info.isFile() ? (content?.bytes ?? Number(entry.info.size)) : null,
-        mimeType: entry.info.isFile() ? "application/octet-stream" : null,
-        identity: entry.info,
-        untrusted: true,
-      };
-      draft.rows.set(id, sketch({ ...fields, ownersOnly: 1, untrusted: 1 }));
-      draft.steps.push(
-        indexOnly(
-          Effect.gen(function* () {
-            const at = yield* Clock.currentTimeMillis;
-            yield* insertRow(orgId, system, fields, at);
-            yield* record(
-              orgId,
-              system,
-              batchId,
-              { fileId: id, op: "make", toParent: parentId, toName: name },
-              at,
-            );
-          }),
-        ),
-      );
-    }
-  });
   /**
-   * What an earlier purge left set aside (it stopped, or the host did): back to its slot while
-   * its row is in Trash, else reclaimed; and slots no trashed row names, as below. Runs under the
-   * change lock, at every purge, sweep, Restore and Undo, so no purge is ever in progress.
-   */
-  const recoverHolds = Effect.fn("KinFiles.recoverHolds")(function* (orgId: KinOrgId) {
-    const found = yield* disk("findHolds", async () => {
-      const base = await anchor({ kind: "trash", orgId, parts: [] });
-      const names = await NodeFS.promises.readdir(base);
-      const holds = await Promise.all(
-        names
-          .filter((name) => name.startsWith(HOLD_PREFIX))
-          .map(async (hold) => ({
-            hold,
-            ids: await NodeFS.promises.readdir(
-              await anchor({ kind: "trash", orgId, parts: [hold] }),
-            ),
-          })),
-      );
-      return { holds, slots: names.filter((name) => !name.startsWith(TEMP_PREFIX)) };
-    }).pipe(Effect.orElseSucceed(() => ({ holds: [], slots: [] })));
-    const ids = [...found.holds.flatMap(({ ids }) => ids), ...found.slots];
-    if (ids.length === 0) return;
-    const rows = yield* sql<{ fileId: string; trashed: number }>`SELECT file_id AS "fileId",
-        trashed_at IS NOT NULL AS trashed FROM kin_files
-      WHERE org_id = ${orgId} AND file_id IN ${sql.in(ids)}`;
-    const inTrash = new Set(rows.flatMap((row) => (row.trashed === 1 ? [row.fileId] : [])));
-    yield* disk("recoverHolds", async () => {
-      for (const { hold, ids } of found.holds) {
-        for (const id of ids) {
-          if (!inTrash.has(id)) continue;
-          const aside = await anchor({ kind: "trash", orgId, parts: [hold, id] });
-          const slot = await anchor({ kind: "trash", orgId, parts: [id] });
-          if ((await lstatOrNone(slot)) === undefined) await NodeFS.promises.rename(aside, slot);
-        }
-        await reclaimHold(orgId, hold);
-      }
-      for (const id of found.slots) {
-        if (inTrash.has(id)) continue;
-        await removeEmpty(await anchor({ kind: "trash", orgId, parts: [id] }));
-      }
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't tidy Trash's set-aside.", cause),
-      ),
-    );
-  });
-  /**
-   * Deletes for good what is in Trash: the subtree, its rows, and copies nothing else names. All
-   * or none: every slot is first moved aside into a private hold, the rows and their history
-   * then go in one transaction, and only after it commits are the bytes reclaimed. On any
-   * failure every slot goes back and every row stays.
+   * Deletes for good what is in Trash: each item, what is under it, their rows and the copies
+   * nothing else names, in one transaction. An item trashed on its own inside one of them stays in
+   * Trash, at the top of Files. The blobs go with the next garbage collection.
    */
   const purge = Effect.fn("KinFiles.purge")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
     rows: ReadonlyArray<Row>,
   ) {
-    yield* recoverHolds(orgId);
     const batchId = newBatch();
-    const hold = `${HOLD_PREFIX}${NodeCrypto.randomUUID()}`;
-    const draft = draftOf(orgId);
     const indexed = yield* rowsBy(sql`f.org_id = ${orgId} ORDER BY f.serial`);
     const byId = new Map(indexed.map((row) => [row.fileId, row]));
     const bySlot = new Map(rows.map((row) => [row.fileId, [row]]));
-    const expected = new Map<string, Row>();
-    const descendants = new Set<string>();
-    const protectedIds = new Set<string>();
-    for (const row of indexed) {
-      const chain = chainIn(byId, row.fileId);
-      const slot = chain.findLastIndex((node) => node.trashedAt !== null);
-      if (slot >= 0 && bySlot.has(chain[slot]!.fileId)) {
-        const path = NodePath.join(
-          chain[slot]!.fileId,
-          ...chain.slice(slot).map((node) => node.diskName),
-        );
-        expected.set(path, row);
-        // The Trash page counts slots; a listed folder covers rows inside its slot.
-        if (row.trashedAt === null) descendants.add(row.fileId);
-      } else if (row.device !== null && row.inode !== null) {
-        protectedIds.add(`${row.device}/${row.inode}`);
+    for (const row of indexed)
+      if (row.trashedAt === null) {
+        const slot = chainIn(byId, row.fileId).findLast((node) => node.trashedAt !== null);
+        if (slot !== undefined) bySlot.get(slot.fileId)?.push(row);
       }
-    }
-    const reclaim: Array<{ parts: ReadonlyArray<string>; row: Row }> = [];
-    let found: ReadonlyArray<Row> | undefined;
-    let extras = 0;
-    for (const row of rows) {
-      const entries = yield* scanTrash(orgId, row.fileId);
-      const foreign = new Map<string, Array<TrashEntry>>();
-      for (const entry of entries) {
-        const path = NodePath.join(...entry.parts);
-        const tracked = expected.get(path);
-        const under = foreign.get(NodePath.dirname(path));
-        if (under !== undefined) {
-          under.push(entry);
-          foreign.set(path, under);
-        } else if (
-          tracked !== undefined &&
-          matchesRow(entry.info, tracked) &&
-          !protectedIds.has(`${entry.info.dev}/${entry.info.ino}`)
-        ) {
-          reclaim.push({ parts: entry.parts, row: tracked });
-          if (descendants.delete(tracked.fileId)) bySlot.get(row.fileId)!.push(tracked);
-        } else {
-          foreign.set(path, [entry]);
-        }
-      }
-      for (const group of new Set(foreign.values())) {
-        if (found === undefined) {
-          const root = indexed.find((one) => one.parentId === null);
-          if (root === undefined) return yield* notFound;
-          const held = yield* roleRow(orgId, "found");
-          if (held === undefined) {
-            const folder = yield* planNew(
-              draft,
-              { _tag: "system" },
-              batchId,
-              [root],
-              {
-                kind: "folder",
-                name: FOUND_NAME,
-                audience: "owners",
-                ownersOnly: true,
-                role: "found",
-              },
-              "make",
-            );
-            found = [root, folder];
-          } else {
-            found = chainIn(byId, held.fileId);
-            const path = yield* placeOf(orgId, found);
-            if (!matchesRow(yield* statOf(path).pipe(Effect.mapError(asChatError)), held))
-              return yield* nameTaken;
-          }
-        }
-        yield* planFound(draft, found, batchId, group);
-        extras += group.length;
-      }
-    }
-    if (descendants.size !== 0)
-      return yield* invalid(
-        diskMessage({ _tag: "DiskFailure", code: "ESTALE" }, "Trash wasn't emptied"),
-      );
-    const notEmptied = (failure: DiskFailure) =>
-      invalid(diskMessage(failure, "Trash wasn't emptied"));
-    // A staging step given up on (a slow disk, a dropped tap) still finishes on disk: the
-    // runner's put-back covers it, landing late or not.
-    const steps = rows.map((row): Step => ({
-      ...diskAct(
-        "holdAside",
-        async () => {
-          const slot = await anchor({ kind: "trash", orgId, parts: [row.fileId] });
-          const aside = await anchor({ kind: "trash", orgId, parts: [hold, row.fileId] });
-          const info = await lstatOrNone(slot);
-          if (info === undefined) return;
-          const slotParent = await parentOf(slot);
-          await NodeFS.promises.mkdir(NodePath.dirname(aside), { recursive: true });
-          const holdParent = await parentOf(aside);
-          await NodeFS.promises.rename(slot, aside);
-          // Not once a later purge owns the item: the sweep reclaims what is left set aside.
-          return async (late: Late) => {
-            if (
-              !(await placedAt(aside, holdParent, info)) ||
-              !sameInode(await parentAt(slot), slotParent) ||
-              (await lstatOrNone(slot)) !== undefined ||
-              late.stale
-            )
-              return;
-            await NodeFS.promises.rename(aside, slot);
-            if (sameInode(await parentAt(aside), holdParent))
-              await NodeFS.promises.rmdir(NodePath.dirname(aside)).catch(() => undefined);
-          };
-        },
-        [touch(orgId, row.fileId, `${hold}/${row.fileId}`)],
-        notEmptied,
-      ),
-      index: Effect.gen(function* () {
+    const root = indexed.find((one) => one.parentId === null);
+    yield* run([
+      Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
-        const root = indexed.find((one) => one.parentId === null);
-        for (const purged of bySlot.get(row.fileId)!) {
+        for (const purged of [...bySlot.values()].flat()) {
           yield* record(
             orgId,
             actor,
@@ -3517,38 +2594,13 @@ export function build(
               WHERE org_id = ${orgId} AND record_id = ${purged.recordId}`;
           yield* dropFileOutsideStamp(orgId, purged.fileId);
         }
-      }),
-    }));
-    const aside = disk("hold", () => anchor({ kind: "trash", orgId, parts: [hold] }));
-    const settle = aside.pipe(
-      Effect.tap(() =>
-        Effect.sync(() => {
-          for (const row of rows) trashedSince.delete(trashKey(orgId, row.fileId));
-        }),
-      ),
-      Effect.tap((path) =>
-        Effect.sync(() =>
-          reclaimable.set(path, {
-            entries: reclaim,
-            slots: rows.map((row) => row.fileId),
+        yield* sql.afterCommit(
+          Effect.sync(() => {
+            for (const row of rows) trashedSince.delete(trashKey(orgId, row.fileId));
           }),
-        ),
-      ),
-      Effect.andThen(disk("reclaim", () => reclaimHold(orgId, hold))),
-      Effect.catchCause((cause) => Effect.logWarning("Kin couldn't reclaim emptied Trash.", cause)),
-    );
-    yield* run([...draft.steps, ...steps, { ...indexOnly(Effect.void), settle }]).pipe(
-      Effect.onError(() =>
-        aside.pipe(
-          Effect.flatMap((path) => disk("dropHold", () => NodeFS.promises.rmdir(path))),
-          Effect.ignore,
-        ),
-      ),
-    );
-    if (extras > 0)
-      yield* Effect.logInfo("Files kept extra items from Trash under Found on the computer.", {
-        count: extras,
-      });
+        );
+      }),
+    ]);
     yield* dropUnusedCopies(orgId);
     return rows.length;
   });
@@ -3577,7 +2629,6 @@ export function build(
     yield* ensureTree(orgId);
     return yield* lockedChange(
       Effect.gen(function* () {
-        yield* recoverHolds(orgId);
         const wall = yield* Clock.currentTimeMillis;
         const monotonic = yield* Clock.monotonicTimeNanos;
         const elapsed = monotonic - started.monotonic;
@@ -3616,28 +2667,26 @@ export function build(
     const row = chain.at(-1)!;
     draft.rows.set(row.fileId, { ...row, audience });
     draft.steps.push(
-      indexOnly(
-        Effect.gen(function* () {
-          const at = yield* Clock.currentTimeMillis;
-          yield* sql`UPDATE kin_files SET audience = ${audience}
-            WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
-          yield* touched(orgId, row.fileId, actor, at);
-          yield* record(
-            orgId,
-            actor,
-            batchId,
-            {
-              fileId: row.fileId,
-              op: "label",
-              fromParent: row.parentId,
-              toParent: row.parentId,
-              beforeAudience: row.audience,
-              afterAudience: audience,
-            },
-            at,
-          );
-        }),
-      ),
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis;
+        yield* sql`UPDATE kin_files SET audience = ${audience}
+          WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
+        yield* touched(orgId, row.fileId, actor, at);
+        yield* record(
+          orgId,
+          actor,
+          batchId,
+          {
+            fileId: row.fileId,
+            op: "label",
+            fromParent: row.parentId,
+            toParent: row.parentId,
+            beforeAudience: row.audience,
+            afterAudience: audience,
+          },
+          at,
+        );
+      }),
     );
   };
   /** An item's own audience. Narrowing is anyone's who sees it; widening is a person's own tap. */
@@ -3753,7 +2802,6 @@ export function build(
     yield* rootOf(orgId);
     return yield* lockedChange(
       Effect.gen(function* () {
-        yield* recoverHolds(orgId);
         const steps = yield* changesOf(orgId, batchId);
         if (steps.length === 0) return yield* notFound;
         // Whether it was undone, or what it did, is said only to someone who sees every item in it.
@@ -3876,7 +2924,10 @@ export function build(
                 return yield* invalid(
                   "Avalon Flow kept no copy of what was there, so this can't be undone.",
                 );
-              yield* planWrite(draft, actor, undoId, chain, copy.path);
+              yield* planWrite(draft, actor, undoId, chain, {
+                sha256: step.beforeSha!,
+                bytes: copy.bytes,
+              });
               break;
             }
           }
@@ -3893,13 +2944,11 @@ export function build(
               );
         if (bound._tag === "wider") return bound satisfies KinFilesChangeResult;
         draft.steps.push(
-          indexOnly(
-            sql`UPDATE kin_file_changes SET undone_in = ${undoId}
-              WHERE org_id = ${orgId} AND batch_id = ${batchId}`.pipe(Effect.asVoid),
-          ),
+          sql`UPDATE kin_file_changes SET undone_in = ${undoId}
+            WHERE org_id = ${orgId} AND batch_id = ${batchId}`.pipe(Effect.asVoid),
         );
         if (bound.recheck !== undefined) {
-          const again = yield* run([indexOnly(bound.recheck), ...draft.steps]).pipe(
+          const again = yield* run([bound.recheck, ...draft.steps]).pipe(
             Effect.as(undefined),
             Effect.catchIf(
               (error) => error === replan,
@@ -3947,7 +2996,6 @@ export function build(
     yield* rootOf(orgId);
     return yield* lockedChange(
       Effect.gen(function* () {
-        yield* recoverHolds(orgId);
         const [batchId, op, lineFile] = versionId.split("/");
         if (lineFile !== fileId || !VERSION_OPS.has(op ?? "")) return yield* notFound;
         const [version] = yield* sql<{
@@ -3984,31 +3032,36 @@ export function build(
             ? undefined
             : yield* readOutsideStamp({ orgId, wakeupId: wrote.wakeupId as never });
         const batch = newBatch();
-        yield* planWrite(draft, actor, batch, chain, copy.path, {
-          broughtBack: true,
-          ...(outside === undefined ? {} : { outside }),
-        });
+        yield* planWrite(
+          draft,
+          actor,
+          batch,
+          chain,
+          { sha256: version.afterSha, bytes: copy.bytes },
+          {
+            broughtBack: true,
+            ...(outside === undefined ? {} : { outside }),
+          },
+        );
         yield* run(draft.steps);
         return changed(batch, yield* itemsOf(orgId, viewer, [fileId]));
       }),
     );
   });
 
-  /** New bytes for a file in place, its old ones kept as a restore copy first. */
+  /** New bytes for a file in place: `content` is kept already (or a doc's own), as are its old ones. */
   const planWrite = Effect.fn("KinFiles.planWrite")(function* (
     draft: Draft,
     actor: FilesActor,
     batchId: string,
     chain: ReadonlyArray<Row>,
-    source: string,
+    content: Content,
     extra: {
       readonly docVersion?: number;
       readonly allowOutsideSave?: boolean;
-      /** The outside mark the bytes carry (a mirrored doc's version), else the turn's own. */
+      /** The outside mark the bytes carry (a doc's version), else the turn's own. */
       readonly outside?: string;
       readonly broughtBack?: boolean;
-      /** `source` is Files' or the store's own and never changes: its copy is a link to it. */
-      readonly linkable?: boolean;
     } = {},
   ) {
     const { orgId } = draft;
@@ -4021,23 +3074,14 @@ export function build(
       whenWider: "require",
       allowOutsideSave: extra.allowOutsideSave === true,
     });
-    const target = yield* placeOf(orgId, chain);
-    const content = yield* sha256Of(source).pipe(Effect.mapError(asChatError));
     if (row.sha256 === content.sha256 && extra.docVersion === undefined) return;
-    yield* keepCopy(
-      orgId,
-      { path: source, name: row.name, linkable: extra.linkable === true },
-      content,
-    );
     const outside = extra.outside ?? (yield* outsideTurnStamp(orgId, actor));
     const dropsMark =
       outside === undefined &&
       isDirectPersonHandEdit(actor._tag, !isOwnTap(actor)) &&
-      !(yield* personEditKeepsMark(orgId, row, { path: source, ...content }));
+      !(yield* personEditKeepsMark(orgId, row, content));
     const untrusted = row.untrusted === 1 || outside !== undefined;
     const docVersion = extra.docVersion ?? row.docVersion;
-    const previous = yield* copyOf(orgId, row.sha256);
-    const item = touch(orgId, row.fileId, target);
     draft.rows.set(row.fileId, {
       ...row,
       sha256: content.sha256,
@@ -4045,43 +3089,11 @@ export function build(
       docVersion,
       untrusted: untrusted ? 1 : 0,
     });
-    let identity: Inode | undefined;
-    draft.steps.push({
-      ...diskAct(
-        "replace",
-        async () => {
-          // Written in staging, never beside the target, then renamed over it in one step.
-          const staging = await anchor({ kind: "staging", orgId, parts: [] });
-          const temp = NodePath.join(staging, `${TEMP_PREFIX}${NodeCrypto.randomUUID()}`);
-          const parent = await parentOf(target);
-          let landed: NodeFS.BigIntStats;
-          try {
-            await NodeFS.promises.copyFile(source, temp, NodeFS.constants.COPYFILE_FICLONE);
-            landed = await lstat(temp);
-            identity = landed;
-            await NodeFS.promises.rename(temp, target);
-          } catch (cause) {
-            await NodeFS.promises.rm(temp, { force: true }).catch(() => undefined);
-            throw cause;
-          }
-          return async (late: Late) => {
-            // A later change owns the file: never write over it. Only a landing of this step's
-            // own at a name the file no longer has is taken away again.
-            const placed = late.rollback.path(target);
-            if (!(await placedAt(placed, parent, landed))) return;
-            if (late.stale) {
-              if (late.now(item.key) !== placed) await NodeFS.promises.unlink(placed);
-              return;
-            }
-            if (previous !== undefined) await NodeFS.promises.copyFile(previous.path, placed);
-          };
-        },
-        [item],
-      ),
-      index: Effect.gen(function* () {
+    draft.steps.push(
+      Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
         yield* sql`UPDATE kin_files SET sha256 = ${content.sha256}, bytes = ${content.bytes},
-            device = ${identity === undefined ? null : String(identity.dev)}, inode = ${identity === undefined ? null : String(identity.ino)}, doc_version = ${docVersion}, untrusted = ${untrusted ? 1 : 0}
+            doc_version = ${docVersion}, untrusted = ${untrusted ? 1 : 0}
           WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         if (outside !== undefined) yield* writeFileOutsideStamp(orgId, row.fileId, outside);
         else if (dropsMark) yield* dropFileOutsideStamp(orgId, row.fileId);
@@ -4102,22 +3114,18 @@ export function build(
           at,
         );
       }),
-    });
+    );
   });
   const replaceBytes = Effect.fn("KinFiles.replaceBytes")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
     batchId: string,
     chain: ReadonlyArray<Row>,
-    source: string,
-    extra: {
-      readonly docVersion?: number;
-      readonly outside?: string;
-      readonly linkable?: boolean;
-    } = {},
+    content: Content,
+    extra: { readonly docVersion?: number; readonly outside?: string } = {},
   ) {
     const draft = draftOf(orgId);
-    yield* planWrite(draft, actor, batchId, chain, source, extra);
+    yield* planWrite(draft, actor, batchId, chain, content, extra);
     yield* run(draft.steps);
   });
 
@@ -4158,16 +3166,22 @@ export function build(
     // Bytes Files couldn't bring back are never saved over: the save lands beside them instead.
     const kept = (one: Row) =>
       copyOf(orgId, one.sha256).pipe(Effect.map((copy) => copy !== undefined));
-    const over = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
-    const beside = "id" in target && !(yield* kept(row));
+    const keptOver = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
+    const uncopied = "id" in target && !(yield* kept(row));
+    const reach = reachOf(shown ?? chain);
+    // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
+    // Elsewhere the save is a new file kept to the owners, beside any file it would replace.
+    const ownersOnly = !reach.owners && (yield* turnSensitive(orgId, actor.wakeupId));
+    // Kept to the owners only for a turn the owner level alone is behind: anyone else couldn't
+    // open what it saved.
+    if (ownersOnly && !viewer.all)
+      return yield* refused("This turn saw private information and can't save a file here.");
+    const over = ownersOnly ? undefined : keptOver;
+    const beside = "id" in target && (uncopied || ownersOnly);
     const folder = beside ? chain.slice(0, -1) : chain;
     // A save that lands beside a file it would have saved over takes that file's own sight.
     const lender = beside ? chain : over === undefined ? shown : undefined;
     const lent = lender?.at(-1);
-    const reach = reachOf(over ?? lender ?? folder);
-    // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
-    if (!reach.owners && (yield* turnSensitive(orgId, actor.wakeupId)))
-      return yield* refused("This turn saw private information and can't save a file here.");
     const replace = ("id" in target && !beside) || over !== undefined;
     const name =
       "id" in target ? row.name : (over?.at(-1)?.name ?? (yield* nameOrFail(target.name)));
@@ -4175,6 +3189,7 @@ export function build(
     if (mimeType === undefined) return yield* invalid("Choose a .txt, .md or .pdf file.");
     if (replace && (over?.at(-1) ?? row).mimeType !== mimeType)
       return yield* invalid("Choose a .txt, .md or .pdf file.");
+    const lentSight = lent === undefined ? undefined : ownSight(lent);
     return {
       chain: over ?? (replace ? chain : folder),
       row: over?.at(-1) ?? row,
@@ -4182,7 +3197,10 @@ export function build(
       name,
       mimeType,
       replace,
-      sight: lent === undefined ? undefined : ownSight(lent),
+      sight: ownersOnly
+        ? { ownersOnly: false, untrusted: false, ...lentSight, audience: "owners" as const }
+        : lentSight,
+      ownersOnly,
     };
   });
 
@@ -4203,31 +3221,74 @@ export function build(
       message: "That file changed. Read the latest version before saving it again.",
     });
     const requestedName = "name" in target ? yield* nameOrFail(target.name) : null;
-    const saved = (id: string, name: string, revision: string, createdName = name) => ({
+    const saved = (
+      id: string,
+      name: string,
+      revision: string,
+      createdName = name,
+      ownersOnly = false,
+      kept = ownersOnly,
+    ): {
+      readonly id: string;
+      readonly name: string;
+      readonly revision: string;
+      readonly message?: string;
+      readonly keptToOwners?: true;
+      /** The saved file is kept from some who open its folder: name it nowhere they read. */
+      readonly ownersReach?: true;
+    } => ({
       id,
       name,
       revision,
-      ...("id" in target && id !== target.id
+      ...(ownersOnly || kept ? { ownersReach: true as const } : {}),
+      ...(ownersOnly
         ? {
-            message: `Saved as a new file, “${name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
+            keptToOwners: true as const,
+            message:
+              "id" in target ||
+              (requestedName !== null && nameKey(createdName) !== nameKey(requestedName))
+                ? `Saved as a new file, “${name}”, kept to the owners: this turn read private information, so the file already there was left as it is, and only the owner and co-owners see the new one until an owner opens it to more people in Files.`
+                : `Saved, kept to the owners: this turn read private information, so only the owner and co-owners see “${name}” until an owner opens it to more people in Files.`,
           }
-        : requestedName !== null && nameKey(createdName) !== nameKey(requestedName)
+        : "id" in target && id !== target.id
           ? {
-              message: `Saved as “${name}”, beside “${requestedName}” there, which was left as it is.`,
+              message: `Saved as a new file, “${name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
             }
-          : {}),
+          : requestedName !== null && nameKey(createdName) !== nameKey(requestedName)
+            ? {
+                message: `Saved as “${name}”, beside “${requestedName}” there, which was left as it is.`,
+              }
+            : {}),
     });
+    const keptFrom = (chain: ReadonlyArray<Row>) => {
+      const reach = reachOf(chain);
+      return reach.owners || reach.money === true || reach.private !== undefined;
+    };
     const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
       const [entry] = yield* sql<{
         id: string;
         revision: string;
         createdName: string | null;
-      }>`SELECT file_id AS id, after_sha AS revision, to_name AS "createdName"
+        op: string;
+      }>`SELECT file_id AS id, after_sha AS revision, to_name AS "createdName", op
         FROM kin_file_changes WHERE org_id = ${orgId} AND batch_id = ${batchId} AND after_sha IS NOT NULL
         LIMIT 1`;
       if (entry === undefined) return undefined;
       const visible = yield* seen(orgId, yield* viewerOf(orgId, current), entry.id);
-      return saved(entry.id, visible.at(-1)!.name, entry.revision, entry.createdName ?? undefined);
+      // Only a file this save made, kept to the owners by its own mark where its folder isn't.
+      const ownersOnly =
+        entry.op === "make" &&
+        visible.at(-1)!.audience === "owners" &&
+        !reachOf(visible.slice(0, -1)).owners &&
+        (yield* turnSensitive(orgId, current.wakeupId));
+      return saved(
+        entry.id,
+        visible.at(-1)!.name,
+        entry.revision,
+        entry.createdName ?? undefined,
+        ownersOnly,
+        keptFrom(visible),
+      );
     });
     const already = yield* replay(actor);
     if (already !== undefined) return already;
@@ -4235,75 +3296,76 @@ export function build(
     if ("id" in target && first.row.sha256 !== target.revision) return yield* changedRevision;
     const data = yield* prepare(first.mimeType);
     if (data.byteLength > SAVE_MAX_BYTES) return yield* invalid("That file is too large to save.");
-    const staged = NodePath.join(yield* stagingDir(orgId), NodeCrypto.randomUUID());
-    const contents = NodeCrypto.createHash("sha256").update(data).digest("hex");
-    const remove = () =>
-      disk("discardAgentFile", () => NodeFS.promises.rm(staged, { force: true }), true).pipe(
-        Effect.ignore,
-      );
-    return yield* Effect.acquireUseRelease(
-      disk(
-        "stageAgentFile",
-        () => NodeFS.promises.writeFile(staged, data, { flag: "wx", mode: 0o600 }),
-        true,
-      ).pipe(Effect.mapError(asChatError), Effect.onError(remove)),
-      () =>
-        lockedChange(
-          Effect.gen(function* () {
-            const current = yield* authorize;
-            const again = yield* replay(current);
-            if (again !== undefined) return again;
-            const place = yield* savePlace(orgId, current, target);
-            if (
-              place.mimeType !== first.mimeType ||
-              ("id" in target && place.row.sha256 !== target.revision)
-            )
-              return yield* changedRevision;
-            const recheck = Effect.gen(function* () {
-              const final = yield* authorize;
-              const landed = yield* savePlace(orgId, final, target);
-              if (
-                final.forPerson !== current.forPerson ||
-                final.people.length !== current.people.length ||
-                !final.people.every((person) => current.people.includes(person)) ||
-                landed.row.sha256 !== place.row.sha256 ||
-                landed.row.parentId !== place.row.parentId ||
-                landed.row.audience !== place.row.audience ||
-                landed.row.ownersOnly !== place.row.ownersOnly ||
-                landed.row.untrusted !== place.row.untrusted ||
-                landed.replace !== place.replace ||
-                !sameSight(landed.sight, place.sight) ||
-                landed.name !== place.name ||
-                landed.mimeType !== place.mimeType ||
-                exceeds(reachOf(place.chain), reachOf(landed.chain))
-              )
-                return yield* changedRevision;
-            });
-            const draft = draftOf(orgId, place.viewer);
-            if (place.replace) {
-              yield* planWrite(draft, current, batchId, place.chain, staged, {
-                allowOutsideSave: true,
-                linkable: true,
-              });
-              yield* runGuarded(draft.steps, recheck);
-              return saved(place.row.fileId, place.name, contents);
-            }
-            const made = yield* planNew(
-              draft,
-              current,
-              batchId,
-              place.chain,
-              { kind: "file", name: place.name, mimeType: place.mimeType, ...place.sight },
-              "make",
-              { path: staged, name: place.name, linkable: true },
-              requestedName !== null || "id" in target ? "agent-save" : "numbered",
-              true,
-            );
-            yield* runGuarded(draft.steps, recheck);
-            return saved(made.fileId, made.name, contents);
-          }),
-        ),
-      remove,
+    const contents = contentOf(data).sha256;
+    return yield* lockedChange(
+      Effect.gen(function* () {
+        const current = yield* authorize;
+        const again = yield* replay(current);
+        if (again !== undefined) return again;
+        const place = yield* savePlace(orgId, current, target);
+        if (
+          place.mimeType !== first.mimeType ||
+          ("id" in target && place.row.sha256 !== target.revision)
+        )
+          return yield* changedRevision;
+        const recheck = Effect.gen(function* () {
+          const final = yield* authorize;
+          const landed = yield* savePlace(orgId, final, target);
+          if (
+            final.forPerson !== current.forPerson ||
+            final.people.length !== current.people.length ||
+            !final.people.every((person) => current.people.includes(person)) ||
+            landed.row.sha256 !== place.row.sha256 ||
+            landed.row.parentId !== place.row.parentId ||
+            landed.row.audience !== place.row.audience ||
+            landed.row.ownersOnly !== place.row.ownersOnly ||
+            landed.row.untrusted !== place.row.untrusted ||
+            landed.replace !== place.replace ||
+            landed.ownersOnly !== place.ownersOnly ||
+            !sameSight(landed.sight, place.sight) ||
+            landed.name !== place.name ||
+            landed.mimeType !== place.mimeType ||
+            exceeds(reachOf(place.chain), reachOf(landed.chain))
+          )
+            return yield* changedRevision;
+        });
+        const draft = draftOf(orgId, place.viewer);
+        const kept = yield* keep(orgId, data);
+        if (place.replace) {
+          yield* planWrite(draft, current, batchId, place.chain, kept, {
+            allowOutsideSave: true,
+          });
+          yield* runGuarded(draft.steps, recheck);
+          return saved(
+            place.row.fileId,
+            place.name,
+            contents,
+            place.name,
+            false,
+            keptFrom(place.chain),
+          );
+        }
+        const made = yield* planNew(
+          draft,
+          current,
+          batchId,
+          place.chain,
+          { kind: "file", name: place.name, mimeType: place.mimeType, ...place.sight },
+          "make",
+          kept,
+          requestedName !== null || "id" in target ? "agent-save" : "numbered",
+          true,
+        );
+        yield* runGuarded(draft.steps, recheck);
+        return saved(
+          made.fileId,
+          made.name,
+          contents,
+          made.name,
+          place.ownersOnly,
+          keptFrom([...place.chain, draft.rows.get(made.fileId)!]),
+        );
+      }),
     );
   });
 
@@ -4525,170 +3587,29 @@ export function build(
     return { files: out };
   });
 
-  /** Where the index and the disk disagree; it changes nothing, and says what it found. */
+  /** Files whose bytes Files no longer holds; it changes nothing, and says what it found. */
   const check = Effect.fn("KinFiles.check")(function* (orgId: KinOrgId, actor: FilesActor) {
     if (!(yield* viewerOf(orgId, actor)).all) return yield* refused(OWNERS_ONLY);
     yield* rootOf(orgId);
     const rows = yield* rowsBy(sql`f.org_id = ${orgId}`);
     const byId = new Map(rows.map((row) => [row.fileId, row]));
     const problems: Array<KinFilesProblem> = [];
-    const restore = restored.get(orgId);
-    if (restore !== undefined) {
-      if ("updated" in restore)
-        yield* Effect.logInfo(
-          "Files learned new identities after the tree changed devices.",
-          restore,
-        );
-      else
-        yield* Effect.logWarning(
-          "Files did not refresh identities after a device change.",
-          restore,
-        );
-    }
-    const diskProbe = Option.getOrUndefined(yield* diskNames(orgId));
-    yield* Effect.logInfo(
-      "Files name comparison on this disk.",
-      diskProbe ?? {
-        foldsCase: "unknown",
-        foldsUnicodeForm: "unknown",
-      },
-    );
-    const known = new Map<string, Set<string>>();
-    // Nothing under a link is looked at: the link itself is the one problem reported.
-    const flagged = new Set<string>();
-    const walked: Array<{ readonly chain: ReadonlyArray<Row>; readonly path: string }> = [];
-    const chains = rows
-      .map((row) => chainIn(byId, row.fileId))
-      .filter((chain) => chain.length > 0)
-      .toSorted((a, b) => a.length - b.length);
-    for (const chain of chains) {
-      const row = chain.at(-1)!;
-      if (
-        (trashedIn(chain) && row.trashedAt === null) ||
-        chain.some((node) => flagged.has(node.fileId))
-      )
-        continue;
+    for (const row of rows) {
+      if (row.kind !== "file" || row.sha256 === null) continue;
+      if ((yield* storedOf(orgId, row)) !== undefined) continue;
       const shown =
         row.trashedAt !== null
           ? `Trash › ${row.name}`
-          : chain
+          : chainIn(byId, row.fileId)
               .slice(1)
               .map((node) => node.name)
-              .join(" › ") || "Files";
-      if (
-        row.sourceKey?.startsWith(FOUND_SOURCE) ||
-        chain.slice(0, -1).some((one) => one.role === "found")
-      )
-        problems.push({ id: row.fileId, path: shown, problem: "unknown" });
-      const place = diskPathOf(orgId, chain);
-      if (row.trashedAt === null && row.parentId !== null) {
-        const dir = NodePath.join(
-          yield* checkPlace({ ...place, parts: place.parts.slice(0, -1) }).pipe(
-            Effect.orElseSucceed(() => ""),
-          ),
-        );
-        const names = known.get(dir) ?? new Set<string>();
-        names.add(row.diskName);
-        known.set(dir, names);
-      }
-      const path = yield* checkPlace(place).pipe(Effect.option);
-      if (path._tag === "None") {
-        flagged.add(row.fileId);
-        problems.push({ id: row.fileId, path: shown, problem: "link" });
-        continue;
-      }
-      const info = yield* statOf(path.value).pipe(Effect.orElseSucceed(() => undefined));
-      if (info?.isSymbolicLink() === true) {
-        flagged.add(row.fileId);
-        problems.push({ id: row.fileId, path: shown, problem: "link" });
-        continue;
-      }
-      if (info === undefined) problems.push({ id: row.fileId, path: shown, problem: "missing" });
-      else if (row.kind === "folder" && !info.isDirectory())
-        problems.push({ id: row.fileId, path: shown, problem: "not_a_folder" });
-      else if (
-        (row.device !== null && !matchesRow(info, row)) ||
-        (row.kind === "file" &&
-          (!info.isFile() || (row.bytes !== null && info.size !== BigInt(row.bytes))))
-      )
-        problems.push({ id: row.fileId, path: shown, problem: "changed" });
-      else if (row.kind === "folder" && row.trashedAt === null && !trashedIn(chain))
-        walked.push({ chain, path: path.value });
+              .join(" › ");
+      problems.push({ id: row.fileId, path: shown, problem: "missing" });
     }
-    for (const { chain, path } of walked) {
-      const entries = yield* disk("list", () => NodeFS.promises.readdir(path)).pipe(
-        Effect.orElseSucceed(() => []),
-      );
-      const names = known.get(path) ?? new Set<string>();
-      const display = (entry: string) =>
-        [...chain.slice(1).map((node) => node.name), entry].join(" › ");
-      for (const entry of entries)
-        if (!entry.startsWith(TEMP_PREFIX) && !names.has(entry.normalize("NFC")))
-          problems.push({ path: display(entry), problem: "unknown" });
-      const collisions = new Set<string>();
-      for (const group of [names, entries]) {
-        const folds = new Map<string, string[]>();
-        for (const name of group) {
-          const key = nameKey(name);
-          const siblings = folds.get(key) ?? [];
-          siblings.push(name);
-          folds.set(key, siblings);
-        }
-        for (const siblings of folds.values()) {
-          if (siblings.length < 2) continue;
-          const signature = siblings.toSorted().join("\0");
-          if (collisions.has(signature)) continue;
-          collisions.add(signature);
-          const namesOnDisk = new Set(entries);
-          const aliases = yield* disk("checkNameAlias", async () => {
-            const targets: Array<{ name: string; info: Inode }> = [];
-            for (const name of siblings) {
-              const info = await lstatOrNone(NodePath.join(path, name));
-              if (info === undefined || info.isSymbolicLink()) return undefined;
-              if (
-                targets.some(
-                  (target) =>
-                    sameInode(info, target.info) &&
-                    (!namesOnDisk.has(name) || !namesOnDisk.has(target.name)),
-                )
-              )
-                return true;
-              targets.push({ name, info });
-            }
-            return false;
-          }).pipe(Effect.orElseSucceed(() => undefined));
-          yield* Effect.logWarning("Files found names with the same index key.", {
-            diskTreatsThemAsOne: aliases ?? "unknown",
-            names: siblings.map(display),
-            probe: diskProbe,
-          });
-          for (const entry of siblings) problems.push({ path: display(entry), problem: "changed" });
-        }
-      }
-    }
-    const orphaned = yield* disk("checkTrash", async () => {
-      const path = await anchor({ kind: "trash", orgId, parts: [] });
-      const ids = new Set(rows.filter((row) => row.trashedAt !== null).map((row) => row.fileId));
-      const unknown = [];
-      for (const entry of (await NodeFS.promises.readdir(path)).toSorted()) {
-        if (ids.has(entry)) continue;
-        const slot = NodePath.join(path, entry);
-        const info = await lstatOrNone(slot);
-        if (
-          info !== undefined &&
-          (!info.isDirectory() || (await NodeFS.promises.readdir(slot)).length > 0)
-        )
-          unknown.push(entry);
-      }
-      return unknown;
-    }).pipe(Effect.orElseSucceed(() => []));
-    for (const entry of orphaned) problems.push({ path: `Trash › ${entry}`, problem: "unknown" });
     return { checkedAt: iso(yield* Clock.currentTimeMillis), problems };
   });
 
   return {
-    rootDir,
-    trashDir,
     ensureTree,
     list,
     get,
@@ -4728,17 +3649,17 @@ export function build(
     readForAgent,
     saveForAgent,
     check,
-    /** Kin's own filing, for the Docs mirror and the backfill (`upkeep.ts`): no viewer, no refusals. */
+    /** Kin's own filing, for docs, bills and the backfill (`upkeep.ts`): no viewer, no refusals. */
     own: {
       sql,
       roots,
-      diskNames,
       rowsBy,
       rootOf,
       ensureFolder,
       lockedChange,
       chainOf,
       addFile,
+      keepStoreFile,
       newBatch,
       trashItems,
       restoreOne,
@@ -4749,8 +3670,8 @@ export function build(
       chainNow,
       planMove,
       run,
-      stagingDir,
       trashedIn,
+      blobs,
       starting: STARTING,
     },
   };

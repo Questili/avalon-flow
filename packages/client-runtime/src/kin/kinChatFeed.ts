@@ -22,6 +22,7 @@ import {
   kinIsBrief,
   kinThreadLinksAsWords,
   kinPlainTables,
+  KIN_CODE_SPAN,
   kinWhenFormat,
   scanKinDocFences,
 } from "@t3tools/contracts";
@@ -1125,39 +1126,39 @@ export function kinLinkToOpen(href: string): string | null {
 
 const NOTE_URL = /https:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g;
 
-/** One of Kin's own notes as words and the web addresses in them, each to open as a link. */
+/**
+ * One of Kin's own notes as words and the web addresses in them, each to open as a link. Words Kin
+ * quoted in a code span (`kinCodeSpan`) show as written and never link.
+ */
 export function kinNoteParts(
   text: string,
 ): ReadonlyArray<{ readonly text: string; readonly href: string | null }> {
   const parts: Array<{ text: string; href: string | null }> = [];
+  const words = (value: string) => {
+    if (value === "") return;
+    const last = parts.at(-1);
+    if (last !== undefined && last.href === null) last.text += value;
+    else parts.push({ text: value, href: null });
+  };
+  const linked = (value: string) => {
+    let at = 0;
+    for (const match of value.matchAll(NOTE_URL)) {
+      const href = kinLinkToOpen(match[0]);
+      if (href === null) continue;
+      words(value.slice(at, match.index));
+      parts.push({ text: match[0], href });
+      at = match.index + match[0].length;
+    }
+    words(value.slice(at));
+  };
   let at = 0;
-  for (const match of text.matchAll(NOTE_URL)) {
-    const href = kinLinkToOpen(match[0]);
-    if (href === null) continue;
-    if (match.index > at) parts.push({ text: text.slice(at, match.index), href: null });
-    parts.push({ text: match[0], href });
-    at = match.index + match[0].length;
+  for (const span of text.matchAll(KIN_CODE_SPAN)) {
+    linked(text.slice(at, span.index));
+    words(span[2]!);
+    at = span.index + span[0].length;
   }
-  if (at < text.length || parts.length === 0) parts.push({ text: text.slice(at), href: null });
-  return parts;
-}
-
-const escapeNoteText = (text: string) => text.replace(/[\\`*_[\]{}()#+.!|~<>&-]/g, "\\$&");
-
-/**
- * A note with a web address as Markdown whose only markup is its links, so the chat opens them as
- * it opens an agent's; null for a note with none, which stays plain words.
- */
-export function kinNoteMarkdown(text: string): string | null {
-  const parts = kinNoteParts(text);
-  if (parts.every((part) => part.href === null)) return null;
-  return parts
-    .map((part) =>
-      part.href === null
-        ? escapeNoteText(part.text)
-        : `[${escapeNoteText(part.text)}](${part.href})`,
-    )
-    .join("");
+  linked(text.slice(at));
+  return parts.length === 0 ? [{ text: "", href: null }] : parts;
 }
 
 /**
@@ -1202,13 +1203,89 @@ const OUTSIDE_SOURCE = /^\s*<?\s*(?:https?:|\/\/)/i;
 const HTML_OUTSIDE_SOURCE =
   /^<img\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*["']?\s*(?:https?:|\/\/)/i;
 
+const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})/;
+const FENCE_CLOSE_TICKS = /^\s{0,3}```\s*$/;
+const MID_LINE_FENCE = /^(\s*\S.*?)\s*(```[\w+#.-]*)\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const tableCells = (line: string) =>
+  line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").length;
+
+/**
+ * Puts words written before a code fence or table header on their own line, for drawing only:
+ * only when a bare closing ``` is the next fence, or a piped delimiter row fits the header once
+ * the words go. Nothing changes inside a block, which only its own kind of fence closes.
+ */
+export function kinBlocksOnOwnLines(body: string): string {
+  const lines = body.split("\n");
+  // From each line on, whether the first fence line is a bare ``` close: filled from the end, so
+  // the scan stays linear.
+  const closesNext = new Uint8Array(lines.length + 1);
+  for (let at = lines.length - 1; at >= 0; at -= 1) {
+    const line = lines[at]!;
+    closesNext[at] = FENCE_OPEN.test(line)
+      ? FENCE_CLOSE_TICKS.test(line)
+        ? 1
+        : 0
+      : closesNext[at + 1]!;
+  }
+  const out: Array<string> = [];
+  let open: { readonly char: string; readonly length: number } | null = null;
+  lines.forEach((line, at) => {
+    const mark = FENCE_OPEN.exec(line)?.[1] ?? null;
+    if (open !== null) {
+      if (
+        mark !== null &&
+        mark[0] === open.char &&
+        mark.length >= open.length &&
+        line.trim() === mark
+      )
+        open = null;
+      out.push(line);
+      return;
+    }
+    if (mark !== null) {
+      open = { char: mark[0]!, length: mark.length };
+      out.push(line);
+      return;
+    }
+    const fence = MID_LINE_FENCE.exec(line);
+    if (
+      fence !== null &&
+      !fence[1]!.includes("```") &&
+      closesNext[at + 1] === 1 &&
+      // A bare ``` ending a sentence is the words' own; one opening code sits on the next line.
+      (fence[2]!.length > 3 || (lines[at + 1] ?? "").trim() !== "")
+    ) {
+      out.push(fence[1]!, fence[2]!);
+      open = { char: "`", length: 3 };
+      return;
+    }
+    const rule = lines[at + 1];
+    const bar = line.indexOf("|");
+    if (rule !== undefined && bar > 0 && rule.includes("|") && TABLE_RULE.test(rule)) {
+      const before = line.substring(0, bar).trim();
+      const header = line.substring(bar);
+      if (
+        before !== "" &&
+        tableCells(line) !== tableCells(rule) &&
+        tableCells(header) === tableCells(rule)
+      ) {
+        out.push(before, "", header);
+        return;
+      }
+    }
+    out.push(line);
+  });
+  return out.join("\n");
+}
+
 /**
  * The body a bubble renders. A picture from an outside web address stays, for the renderer to
  * load through our own server; any other picture (a file, inline bytes) becomes its words, since a
  * bubble has no file of its own to show.
  */
 export const kinBodyMarkdown = (body: string) =>
-  replaceMarkdownImages(kinThreadLinksAsWords(body), (source, _alt, written) =>
+  replaceMarkdownImages(kinThreadLinksAsWords(kinBlocksOnOwnLines(body)), (source, _alt, written) =>
     OUTSIDE_SOURCE.test(source) ? written : null,
   ).replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
 

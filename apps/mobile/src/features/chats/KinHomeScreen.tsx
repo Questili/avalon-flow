@@ -27,6 +27,7 @@ import { KinListId, type SessionGrantInput } from "@t3tools/contracts";
 import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { useGT } from "gt-react-native";
 import { Activity, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -45,14 +46,29 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinChatsList } from "./KinChatsScreen";
-import { kinMountedTabs } from "./kinHomeTabs";
+import {
+  kinHomeEnded,
+  kinHomeTabBody,
+  kinMountedTabs,
+  kinTabThemes,
+  type KinHomeEnded,
+  type KinTabThemes,
+} from "./kinHomeTabs";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { KinListTab } from "./KinListScreen";
 import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
 import { useKinTasksNeedsYou } from "./state/useKinAttention";
 import { KinPlace } from "./KinWorkScreen";
 import { KinTabContext, kinTabFoot } from "./components/KinTab";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
-import { kinPlacesAtom, useKinAccessEnded, useKinAppShell } from "./state/kinChatOnly";
+import {
+  kinPlacesAtom,
+  useKinAccessEnded,
+  useKinAppShell,
+  useKinRevoked,
+} from "./state/kinChatOnly";
+import { KIN_SIGNED_OUT } from "./kinOnlyCopy";
 import { kinCachedDockAtom, saveKinDockAtom } from "./state/kinClient";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
@@ -86,11 +102,21 @@ export function KinHomeScreen(props: {
       : null;
   const workTarget =
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+  // Only the company on screen: another paired company's ended access leaves this one alone.
+  const revoked = useKinRevoked();
+  const teammateEnded = useKinAccessEnded();
+  const ended = kinHomeEnded(host, revoked, teammateEnded);
 
   if (KIN_ONLY && !catalog.isReady) return <View className="flex-1 bg-screen" />;
   if (KIN_ONLY && catalog.entries.size === 0) return <KinWelcome />;
   const chatsOnly =
     session !== null && kinDockTabs(session, true, { money: false, clients: false }).length === 1;
+  // An ended session shows its message alone: no dock, nothing the phone held of the company.
+  if (ended !== null) {
+    return (
+      <KinHomeTabs tabs={["chats"]} known workTarget={null} hostOlder={hostOlder} ended={ended} />
+    );
+  }
   if (workTarget === null || chatsOnly) {
     return (
       <KinHomeTabs tabs={["chats"]} known={chatsOnly} workTarget={null} hostOlder={hostOlder} />
@@ -167,12 +193,29 @@ function KinHomeTabs(props: {
   readonly known: boolean;
   readonly workTarget: KinWorkTarget | null;
   readonly hostOlder: boolean;
+  /** This company ended the phone's session: a teammate's access, or an owner's sign-in. */
+  readonly ended?: KinHomeEnded;
 }) {
   const m = useMessages();
   const navigation = useNavigation();
+  const gt = useGT();
   const { tabs, workTarget } = props;
   const teammate = useKinAppShell() === "chatOnly";
-  const accessEnded = useKinAccessEnded().length > 0;
+  const ended = props.ended ?? null;
+  const endedCopy =
+    ended === "owner"
+      ? {
+          title: m(KIN_SIGNED_OUT.title),
+          detail: m(KIN_SIGNED_OUT.detail),
+          action: m(KIN_SIGNED_OUT.action),
+          open: () => navigation.navigate("SettingsEnvironmentNew"),
+        }
+      : {
+          title: m(ACCESS_ENDED.title),
+          detail: m(ACCESS_ENDED.detail),
+          action: m(ACCESS_ENDED.action),
+          open: () => navigation.navigate("KinJoin"),
+        };
   const insets = useSafeAreaInsets();
   const held = useAtomValue(kinHomeTabAtom);
   const { shown: tab, leave } = kinDockSelection<KinDockTab>({
@@ -184,6 +227,10 @@ function KinHomeTabs(props: {
   const [mounted, setMounted] = useState<ReadonlyArray<KinDockTab>>(() => [tab]);
   const nextMounted = kinMountedTabs(mounted, tab, tabs);
   if (nextMounted !== mounted) setMounted(nextMounted);
+  const { themeId, themeAppearance } = useAppearancePreferences();
+  const [themes, setThemes] = useState<KinTabThemes<KinDockTab> | null>(null);
+  const nextThemes = kinTabThemes(themes, tab, getMobileUniwindThemeName(themeId, themeAppearance));
+  if (nextThemes !== themes) setThemes(nextThemes);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host took the open place away: let it go, so switching it back on doesn't reopen it
   useEffect(() => {
     if (leave) {
@@ -201,17 +248,23 @@ function KinHomeTabs(props: {
     return true;
   });
   const settings: AppBarAction = {
-    accessibilityLabel: "Settings",
+    accessibilityLabel: gt({ context: "button: opens app settings" })`Settings`,
     icon: "gearshape",
     primary: true,
     onPress: () => navigation.navigate("SettingsKin"),
   };
   const renderTab = (id: KinDockTab) => {
     const list = kinListOfSection(id);
-    if (list !== null && isListId(list) && workTarget !== null) {
+    const body = kinHomeTabBody({
+      tab: id,
+      accessEnded: ended !== null,
+      list: list !== null && isListId(list),
+      work: workTarget !== null,
+    });
+    if (body === "list" && list !== null && isListId(list) && workTarget !== null) {
       return <KinListTab {...workTarget} list={list} />;
     }
-    if (id !== "chats" && !kinIsListSection(id) && workTarget !== null) {
+    if (body === "place" && id !== "chats" && !kinIsListSection(id) && workTarget !== null) {
       return (
         <KinPlace
           {...workTarget}
@@ -221,14 +274,14 @@ function KinHomeTabs(props: {
         />
       );
     }
-    return accessEnded ? (
+    return body === "accessEnded" ? (
       <KinHomeMessage title="Avalon Flow" bottomClearance={bottomClearance} actions={[settings]}>
         <EmptyState
           variant="plain"
-          title={m(ACCESS_ENDED.title)}
-          detail={m(ACCESS_ENDED.detail)}
-          actionLabel={m(ACCESS_ENDED.action)}
-          onAction={() => navigation.navigate("KinJoin")}
+          title={endedCopy.title}
+          detail={endedCopy.detail}
+          actionLabel={endedCopy.action}
+          onAction={endedCopy.open}
         />
       </KinHomeMessage>
     ) : (
@@ -253,7 +306,10 @@ function KinHomeTabs(props: {
       />
       <KinTabContext value={docked ? { bottomClearance, settings } : null}>
         {nextMounted.map((id) => (
-          <Activity key={id} mode={id === tab ? "visible" : "hidden"}>
+          <Activity
+            key={`${id}:${nextThemes.fresh[id] ?? 0}`}
+            mode={id === tab ? "visible" : "hidden"}
+          >
             <View className="flex-1">{renderTab(id)}</View>
           </Activity>
         ))}
@@ -353,6 +409,7 @@ function KinHomeMessage(props: {
 /** First run of a Kin-only app: the two ways in, and nothing about coding. */
 function KinWelcome() {
   const navigation = useNavigation();
+  const gt = useGT();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <NativeStackScreenOptions options={{ headerTitle: undefined }} />
@@ -365,23 +422,25 @@ function KinWelcome() {
         >
           <EmptyState
             variant="plain"
-            title="Welcome to Avalon Flow"
-            detail="Joining a team? Use the link they sent you. Running Avalon Flow for your own team? Connect this phone to the computer it runs on."
-            action={
-              <View className="items-center gap-3">
-                <Button
-                  tone="primary"
-                  label="I have a join link"
-                  onPress={() => navigation.navigate("KinJoin")}
-                />
-                <Button
-                  tone="secondary"
-                  label="Set up Avalon Flow for my team"
-                  onPress={() => navigation.navigate("ConnectionsNew")}
-                />
-              </View>
-            }
+            title={gt`Welcome to Avalon Flow`}
+            detail={gt`Joining a team? Use the link they sent you. Running Avalon Flow for your own team? Connect this phone to the computer it runs on.`}
           />
+          {/* Beside the empty state, not in its action: that slot is only as wide as its content, so
+              full-width buttons there had no width on Android and sat left of centre on iOS. */}
+          <View className="w-full max-w-sm gap-3 self-center">
+            <Button
+              tone="primary"
+              fullWidth
+              label={gt`I have a join link`}
+              onPress={() => navigation.navigate("KinJoin")}
+            />
+            <Button
+              tone="secondary"
+              fullWidth
+              label={gt`Set up Avalon Flow for my team`}
+              onPress={() => navigation.navigate("ConnectionsNew")}
+            />
+          </View>
         </KinScrollView>
       </ScreenContent>
     </View>

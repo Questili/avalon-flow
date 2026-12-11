@@ -82,6 +82,8 @@ export function makeKinFilesHooks<R, ER>(
       restore: useAtomCommand(files.restore, quiet),
       emptyTrash: useAtomCommand(files.emptyTrash, quiet),
       undo: useAtomCommand(files.undo, quiet),
+      label: useAtomCommand(files.label, quiet),
+      setAudience: useAtomCommand(files.setAudience, quiet),
       bringBack: useAtomCommand(files.bringBack, quiet),
     };
     const bump = useAtomSet(changedAtom);
@@ -102,6 +104,31 @@ export function makeKinFilesHooks<R, ER>(
     return {
       canChange: useAtomValue(files.move.permissionAtom(environmentId)),
       canEmpty: useAtomValue(files.emptyTrash.permissionAtom(environmentId)),
+      canLabel: useAtomValue(files.label.permissionAtom(environmentId)),
+      /**
+       * An item's own "owners only", a file's label or a folder's; `plan` answers the "who would
+       * see it" question an earlier try asked.
+       */
+      ownersOnly: async (
+        item: Pick<KinFileItem, "id" | "kind">,
+        on: boolean,
+        plan?: KinFilePlanId,
+      ) => {
+        const withPlan = plan === undefined ? {} : { plan };
+        return settle(
+          "ownersOnly",
+          item.kind === "file"
+            ? await run.label({
+                environmentId,
+                input: { orgId, id: item.id, label: on ? "owners" : null, ...withPlan },
+              })
+            : await run.setAudience({
+                environmentId,
+                input: { orgId, id: item.id, audience: on ? "owners" : "team", ...withPlan },
+              }),
+          null,
+        );
+      },
       makeFolder: async (parentId: KinFileId, name: string) =>
         settle(
           "makeFolder",

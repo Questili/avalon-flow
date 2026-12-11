@@ -1275,7 +1275,8 @@ function KinChoiceCard(props: {
             {(status?.behind === true ? [] : stopOptions).map((option) => (
               <div key={option.id} className="flex flex-col gap-0.5">
                 <Button
-                  variant="outline"
+                  // The yes of a yes/no pair, a send card's Confirm, is the card's one main action.
+                  variant={option.kind === "yes" ? "default" : "outline"}
                   size="sm-multiline"
                   aria-busy={pending === option.id}
                   disabled={
@@ -1584,7 +1585,7 @@ function KinSendLines(props: {
       {props.lines.map((line) => (
         <div key={line.label} className="contents">
           <dt className="text-muted-foreground">{line.label}</dt>
-          <dd className="flex min-w-0 items-start justify-between gap-2">
+          <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
             <span className="min-w-0 break-words text-foreground">
               <AddressPieces value={line.value} />
             </span>
@@ -1809,7 +1810,7 @@ function KinSendDetail(props: {
                 render={
                   <Button
                     size="xs"
-                    variant="ghost"
+                    variant="link"
                     aria-busy={pickFrom.busy}
                     disabled={pickFrom.busy}
                   />
@@ -2109,7 +2110,8 @@ function KinDeferralCard(props: {
           {actionRows.grid.map((action) => (
             <Button
               key={action.id}
-              variant="outline"
+              // A due reminder's Done is its one main action, as Confirm is a send card's.
+              variant={action.id === "done" ? "default" : "outline"}
               size="sm"
               aria-label={action.accessibilityLabel}
               aria-busy={pending === action.id}

@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { KIN_DEVICES_COPY } from "@t3tools/client-runtime/kin/kinDevices";
 import {
   KIN_THIS_PHONE_COPY,
+  kinLeftEverything,
   kinSignOutExits,
   kinSignOutGroup,
   type KinPhoneLeaver,
@@ -129,7 +130,14 @@ export function KinThisPhoneScreen() {
     team: string,
     leaver: KinPhoneLeaver,
   ) => {
-    const outcomes = await letGo(group.map((one) => one.environmentId));
+    const ids = group.map((one) => one.environmentId);
+    const outcomes = await letGo(ids);
+    // Nothing left to show here: back to the first screen, which is Welcome again. A stack that
+    // already rebuilt itself around Welcome has taken this screen away.
+    const held = shown.map((one) => one.environmentId);
+    if (!inCodingApp && kinLeftEverything(held, ids) && navigation.isFocused()) {
+      navigation.dispatch(StackActions.popToTop());
+    }
     const notice = kinPushLeaveNotice({
       team,
       leaver,
@@ -182,6 +190,8 @@ export function KinThisPhoneScreen() {
     <KinConnection
       key={environment.environmentId}
       environment={environment}
+      // The team's name where it is known: the computer's own name ("DESKTOP-…") means nothing here.
+      name={knownTeamOf(environment) ?? nameOf(environment)}
       onForget={
         inCodingApp || hasExit(environment.environmentId) ? null : () => askForget(environment)
       }
@@ -269,6 +279,7 @@ export function KinThisPhoneScreen() {
 /** One computer this phone holds: where it stands, a way to try again now, and Forget. */
 function KinConnection(props: {
   readonly environment: EnvironmentPresentation;
+  readonly name: string;
   readonly onForget: (() => void) | null;
 }) {
   const { environment, onForget } = props;
@@ -279,7 +290,7 @@ function KinConnection(props: {
       <View accessible className="bg-grouped-card">
         <ListRowLayout
           icon="desktopcomputer"
-          label={environment.label}
+          label={props.name}
           description={
             environment.displayUrl === null ? undefined : shortAddress(environment.displayUrl)
           }

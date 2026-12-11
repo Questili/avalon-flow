@@ -3,7 +3,6 @@ import { manualScheduledFire } from "../scheduled/runs.ts";
 import { scheduledId } from "../scheduled/rows.ts";
 import {
   CommandId,
-  DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
   KinAgentId,
   KinEventId,
   type KinEvent,
@@ -26,6 +25,7 @@ import {
   ThreadId,
   type TurnTokenUsage,
   kinCharacterSeat,
+  kinRouteModel,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -2327,24 +2327,29 @@ const make = Effect.gen(function* () {
             const missingFromProvider = (candidate: ModelSelection) =>
               providerModelProblem(hostSettings, providerOf(candidate), candidate.model) !==
               undefined;
-            let own = current.model;
-            let background = false;
-            const backgroundModel =
-              hostSettings.kinBackgroundModelSelection === undefined
-                ? DEFAULT_KIN_BACKGROUND_MODEL_SELECTION
-                : hostSettings.kinBackgroundModelSelection;
-            if (backgroundModel !== null && backgroundWake(events.map((event) => event._tag))) {
-              const listed = providerOf(backgroundModel);
-              const reason =
-                problemOf(backgroundModel) ??
-                (listed?.auth.status === "unauthenticated"
-                  ? `${listed.displayName ?? listed.instanceId} is signed out.`
-                  : undefined);
-              if (reason === undefined) {
-                own = backgroundModel;
-                background = true;
-              } else yield* Effect.logInfo("Kin background model not used", { reason });
-            }
+            const route = kinRouteModel({
+              lane: backgroundWake(events.map((event) => event._tag)) ? "background" : "lead",
+              flagship: current.model,
+              routineSetting: hostSettings.kinBackgroundModelSelection,
+              driverOf: (candidate) => driverOf(hostSettings, candidate),
+              otherProviders: hostSettings.kinNonClaudeAgents,
+              devServer,
+              problemOf: (candidate) => {
+                const listed = providerOf(candidate);
+                return (
+                  problemOf(candidate) ??
+                  (listed?.auth.status === "unauthenticated"
+                    ? `${listed.displayName ?? listed.instanceId} is signed out.`
+                    : undefined)
+                );
+              },
+            });
+            if (route.passedOver !== undefined)
+              yield* Effect.logInfo("Kin background model not used", {
+                reason: route.passedOver,
+              });
+            const own = route.model;
+            const background = route.tier === "routine";
             const { model: modelSelection } = chooseLeadModel({
               own,
               companyDefault: yield* companyDefaultModel(orgId).pipe(

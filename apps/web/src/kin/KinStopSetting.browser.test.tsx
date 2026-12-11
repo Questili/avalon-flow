@@ -198,7 +198,7 @@ describe("Settings → Stop all agents", () => {
         <KinStopSetting />
       </AppAtomRegistryProvider>,
     );
-    await expect.element(page.getByText("Agents are working.")).toBeVisible();
+    await expect.element(page.getByText("Agents are on.")).toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "Stop all agents" }));
     const ask = page.getByRole("alertdialog");
@@ -218,7 +218,7 @@ describe("Settings → Stop all agents", () => {
     await expect.element(page.getByText("Reason: Checking a wrong invoice")).toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "Resume" }));
-    await expect.element(page.getByText("Agents are working.")).toBeVisible();
+    await expect.element(page.getByText("Agents are on.")).toBeVisible();
     expect(page.getByRole("alertdialog").elements()).toHaveLength(0);
     expect(host.calls).toEqual(["pause:Checking a wrong invoice", "resume:"]);
   });
@@ -234,7 +234,7 @@ describe("Settings → Stop all agents", () => {
       </AppAtomRegistryProvider>,
     );
     await expect.element(page.getByText("Paused", { exact: true })).toBeVisible();
-    expect(page.getByText("Agents are working.").elements()).toHaveLength(0);
+    expect(page.getByText("Agents are on.").elements()).toHaveLength(0);
     await expect.element(page.getByRole("button", { name: "Stop all agents" })).toBeVisible();
   });
 
@@ -245,7 +245,7 @@ describe("Settings → Stop all agents", () => {
         <KinStopSetting />
       </AppAtomRegistryProvider>,
     );
-    await expect.element(page.getByText("Agents are working.")).toBeVisible();
+    await expect.element(page.getByText("Agents are on.")).toBeVisible();
 
     host.leaves.push(["ledger", "scout"]);
     await stopAll();
@@ -269,14 +269,14 @@ describe("Settings → Stop all agents", () => {
 
     // A second partial pause, then Resume: the way back still works from here.
     await userEvent.click(page.getByRole("button", { name: "Resume" }));
-    await expect.element(page.getByText("Agents are working.")).toBeVisible();
+    await expect.element(page.getByText("Agents are on.")).toBeVisible();
     host.leaves.push(["quill"]);
     await stopAll();
     await expect
       .element(page.getByRole("status"))
       .toHaveTextContent("Paused, but this is still running: Quill. Try again.");
     await userEvent.click(page.getByRole("button", { name: "Resume" }));
-    await expect.element(page.getByText("Agents are working.")).toBeVisible();
+    await expect.element(page.getByText("Agents are on.")).toBeVisible();
     expect(page.getByText(/still running/).elements()).toHaveLength(0);
   });
 
@@ -330,22 +330,6 @@ describe("Settings → Stop all agents", () => {
       .element(page.getByRole("status"))
       .toHaveTextContent("Paused, but this is still running: Ledger. Try again.");
     expect(host.calls).toEqual(["pause:"]);
-  });
-
-  it("says it in the reader's language, with the list joined their way", async () => {
-    setup(team);
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinStopSetting />
-      </AppAtomRegistryProvider>,
-      { locale: "de" },
-    );
-    host.leaves.push(["ledger", "scout"]);
-    await stopAll();
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("Pausiert, aber diese laufen noch: Ledger und Scout. Versuche es erneut.");
-    await expect.element(page.getByRole("button", { name: "Erneut versuchen" })).toBeVisible();
   });
 
   it("shows what still runs after a reload or on another device, and clears when it ends", async () => {

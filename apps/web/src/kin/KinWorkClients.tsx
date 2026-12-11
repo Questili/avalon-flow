@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import {
   useKinClientsStart,
@@ -228,6 +228,8 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
   };
   const marketing = useKinMarketing(props);
   const { filter } = state;
+  const gt = useGT();
+  const showEveryone = gt`Show everyone's`;
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
   const prospects = useKinProspectsShown(props);
   const m = useMessages();
@@ -392,13 +394,26 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
             <KinWorkNotice
               title={nothing.title}
               detail={nothing.detail}
-              {...(nothing.offerNew && props.onAdd !== null
+              {...((nothing.offerNew && props.onAdd !== null) || filter.lookedAfter !== "anyone"
                 ? {
                     action: (
-                      <Button onClick={() => props.onAdd?.(firstKind)}>
-                        <PlusIcon />
-                        {firstKind === "client" ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect}
-                      </Button>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {nothing.offerNew && props.onAdd !== null ? (
+                          <Button onClick={() => props.onAdd?.(firstKind)}>
+                            <PlusIcon />
+                            {firstKind === "client" ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect}
+                          </Button>
+                        ) : null}
+                        {/* The empty line says to show everyone's; this does it, so no one hunts for the chip. */}
+                        {filter.lookedAfter === "anyone" ? null : (
+                          <Button
+                            variant="outline"
+                            onClick={() => setFilter({ ...filter, lookedAfter: "anyone" })}
+                          >
+                            {showEveryone}
+                          </Button>
+                        )}
+                      </div>
                     ),
                   }
                 : {})}

@@ -83,6 +83,7 @@ import { DAY_MS } from "../pulse/thresholds.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as CardActions from "./cardActions.ts";
 import { plansOf, takesAsDefault } from "./cardPlans.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { FEWER_THAN_TWO, NOTHING_TIMED } from "./choiceCard.ts";
 import { dayIn } from "../work/money.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
@@ -3729,6 +3730,24 @@ it.effect("a foreign credit question records once when two phones tap", () =>
       AND widget_id = ${widget.widgetId} AND kind = 'widget_action' ORDER BY message_id`;
       assert.lengthOf(actions, 1);
       assert.lengthOf(yield* kin.payments(), 1);
+      // One governed record of the one run, sealed over the plan the card showed.
+      const governed = yield* kin.sql<{
+        operation: string;
+        status: string;
+        tappedBy: string;
+        target: string;
+        args: string;
+      }>`SELECT operation, status, tapped_by AS "tappedBy", target, args_json AS args
+        FROM kin_operations WHERE org_id = ${kin.orgId} AND via = ${`card:${widget.widgetId}`}`;
+      assert.lengthOf(governed, 1);
+      const [ran] = governed;
+      const plans = [...(yield* plansOf(kin.orgId, widget.widgetId)).values()];
+      const sealed = plans.find((plan) => `money.${plan.kind}` === ran!.operation);
+      assert.isDefined(sealed, ran!.operation);
+      assert.deepInclude(ran, { status: "ok", tappedBy: kin.owner.personId });
+      assert.deepStrictEqual(JSON.parse(ran!.args), {
+        payloadHash: yield* payloadHashOf(sealed),
+      });
     }),
   ),
 );
@@ -3762,6 +3781,12 @@ it.effect.each(["paid", "voided", "edited", "part paid"] as const)(
         const before = yield* kin.payments();
         yield* kin.tap(kin.owner, widget.widgetId, "option-1", "stale");
         assert.deepStrictEqual(yield* kin.payments(), before);
+        // A stale plan rolls its governed record back with the tap.
+        assert.deepStrictEqual(
+          yield* kin.sql`SELECT op_id FROM kin_operations
+            WHERE org_id = ${orgId} AND operation LIKE 'money.%'`,
+          [],
+        );
         assert.deepStrictEqual(card(yield* kin.widget(widget.widgetId)).outcome, {
           title: "Nothing was done",
           text: `${kin.bank.key} or ${invoice.key} changed since this was offered, so nothing was done.`,

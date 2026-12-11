@@ -8,7 +8,7 @@ import { retryPush } from "./retryPush.ts";
 type Answer = { readonly status: number; readonly retryAfter?: Duration.Duration };
 
 /** A gateway that gives `answers` in order, and the recovery path that notes it ran. */
-const gateway = (answers: ReadonlyArray<Answer>) => {
+const gateway = (answers: ReadonlyArray<Answer>, wanted?: Effect.Effect<boolean>) => {
   const left = [...answers];
   const tries: Array<number> = [];
   const recovered: Array<number> = [];
@@ -17,11 +17,14 @@ const gateway = (answers: ReadonlyArray<Answer>) => {
     tries.push(answer.status);
     return answer;
   });
-  const send = retryPush(attempt, (answer) =>
-    Effect.sync(() => {
-      recovered.push(answer.status);
-      return answer;
-    }),
+  const send = retryPush(
+    attempt,
+    (answer) =>
+      Effect.sync(() => {
+        recovered.push(answer.status);
+        return answer;
+      }),
+    wanted,
   );
   return { send, tries, recovered };
 };
@@ -70,5 +73,18 @@ it.effect("a refusal is never tried again; only a first one may renew credential
     const { send, recovered } = gateway([{ status: 503 }, { status: 401 }]);
     assert.deepStrictEqual((yield* withRetryWaits(send, 1)).result, { status: 401 });
     assert.deepStrictEqual(recovered, []);
+  }),
+);
+
+it.effect("a push no longer wanted after its wait isn't tried again", () =>
+  Effect.gen(function* () {
+    let asked = 0;
+    const wanted = Effect.sync(() => (asked += 1) < 2);
+    const { send, tries } = gateway([{ status: 503 }, { status: 503 }, { status: 200 }], wanted);
+    const { result, waits } = yield* withRetryWaits(send, 2);
+    // Wanted at the first wait, signed out by the second: the last answer stands.
+    assert.deepStrictEqual(result, { status: 503 });
+    assert.deepStrictEqual(waits, [1000, 4000]);
+    assert.deepStrictEqual(tries, [503, 503]);
   }),
 );

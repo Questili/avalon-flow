@@ -148,3 +148,24 @@ it.effect("task news with neither a chat nor a banner says so by ids only and te
       assert.notInclude(said, secret);
   }).pipe(Effect.provide(harness(logs, tries)));
 });
+
+it.effect("a task an agent gave because someone asked names who asked, via the agent", () => {
+  const logs: Array<unknown> = [];
+  const tries = { count: 0 };
+  return Effect.gen(function* () {
+    const notices = yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES ('mate-chat', ${orgId}, 'direct', ${`${mate}:${lead}`}, 0, ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('mate-chat-mate', ${orgId}, 'mate-chat', 'person', ${mate}, 'member', ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+      VALUES ('mate-chat-lead', ${orgId}, 'mate-chat', 'agent', ${lead}, 'member', ${at})`;
+    yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+        kind, fields_json, asked_by_person_id)
+      VALUES (${orgId}, 'r-W-1', ${notices[0]!.row.rev}, 0, 'agent', ${lead}, 'lead', 'updated',
+        '[]', 'owner')`;
+    yield* tellHolding(turn, notices);
+    assert.deepStrictEqual(yield* posted, ["Owner, via Lead, gave you W-1 Invented secret plan."]);
+  }).pipe(Effect.provide(harness(logs, tries)));
+});

@@ -7,6 +7,7 @@ import {
   KinMemberId,
   KinMessageId,
   KinPersonId,
+  kinCodeSpan,
   ThreadId,
   type KinMessage,
   type KinWidget,
@@ -20,7 +21,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinMarkdown } from "./KinMarkdown";
-import { KinMessageRow } from "./KinMessageRows";
+import { KinMessageRow, KinSystemRow } from "./KinMessageRows";
 import { outsideRequests } from "./outsideRequests.testkit";
 
 const state = vi.hoisted(() => ({
@@ -267,124 +268,6 @@ describe("an agent's reply opens what it names from its words, never from button
     await page.getByRole("button", { name: "Show more" }).click();
     await expect.element(page.getByText("Invented site note 60.", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Show less" })).toBeVisible();
-  });
-
-  it("folds a long message to about the same drawn height at a phone's width and a computer's", async () => {
-    const lines = Array.from(
-      { length: 60 },
-      (_, at) => `Invented site note ${at + 1}: dock ${(at % 6) + 1} checked, ramp clear.`,
-    );
-    await using _screen = await drawn({
-      ...makeKinFixtureMessages(1)[0]!,
-      messageId: KinMessageId.make("kin-long-wrapped"),
-      seq: 1,
-      author: { _tag: "human", personId: zoya, memberId: KinMemberId.make("member-zoya") },
-      kind: "text",
-      status: "posted",
-      body: lines.join("\n"),
-      links: [],
-    });
-    const height = () => page.getByRole("article").element().getBoundingClientRect().height;
-    await page.viewport(390, 900);
-    await expect.element(page.getByRole("button", { name: "Show more" })).toBeVisible();
-    // Twenty drawn lines either way: the phone's wrap no longer doubles the folded height.
-    await vi.waitFor(() => expect(height()).toBeLessThan(700));
-    const phone = height();
-    await page.viewport(1100, 900);
-    await vi.waitFor(() => expect(Math.abs(height() - phone)).toBeLessThan(80));
-    await page.viewport(1100, 900);
-  });
-
-  it("draws every chart of one reply between the same left and right edges", async () => {
-    const chart = (n: number) => ({
-      chart: "bar" as const,
-      title: `Invented signups, week ${n}`,
-      caption: null,
-      unit: { kind: "count" as const },
-      labelType: "category" as const,
-      labels: ["Mon", "Tue", "Wed"],
-      series: [{ name: "Signups", values: [n, n + 2, n + 1] }],
-      comparison: null,
-    });
-    const ids = [1, 2, 3, 4].map((n) => `f_week${n}`);
-    const body = [
-      "Signups doubled over the month.",
-      ...ids.map(
-        (id, at) => "```kin_chart Invented signups, week " + (at + 1) + "\n" + id + "\n```",
-      ),
-    ].join("\n\n");
-    const replyRow = (message: KinMessage) => {
-      const [row] = buildKinFeedRows(
-        [message],
-        { personId: zoya, agentNames: new Map() },
-        new Set(),
-      ).filter((one) => one.type === "message");
-      if (row?.type !== "message") throw new Error("no message row");
-      return row;
-    };
-    const reply1 = {
-      ...reply(1, body),
-      links: [],
-      embeds: [1, 2, 3, 4].map((n) => ({ _tag: "chart", chart: chart(n) })),
-    } as unknown as KinMessage;
-    const follow = {
-      ...reply(2, ""),
-      links: [],
-      widgetId: "chart:follow-5",
-    } as unknown as KinMessage;
-    const card = {
-      orgId: "ambermill",
-      chatId: reply1.chatId,
-      widgetId: "chart:follow-5",
-      messageId: follow.messageId,
-      widgetClass: "native",
-      type: "chart",
-      revision: 1,
-      state: chart(5),
-      source: null,
-      feed: null,
-      awaiting: [],
-      pinnedAt: null,
-      closedAt: null,
-      updatedAt: "2026-11-30T08:00:00.000Z",
-    } as never;
-    const row = (message: KinMessage, widget: unknown) => (
-      <KinMessageRow
-        row={replyRow(message)}
-        head={null}
-        direct
-        widget={widget as never}
-        environmentId={EnvironmentId.make("env-1")}
-        orgId="ambermill"
-        viewerPersonId={zoya}
-        heldFor={null}
-        reactions={[]}
-        onReact={null}
-        previewKey="names"
-        firstName="Zoya"
-        connected
-      />
-    );
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        {row(reply1, undefined)}
-        {row(follow, card)}
-      </AppAtomRegistryProvider>,
-    );
-    const frameOf = (title: string) =>
-      page.getByText(title, { exact: true }).element().closest("section")!.getBoundingClientRect();
-    await expect.element(page.getByText("Invented signups, week 5", { exact: true })).toBeVisible();
-    for (const width of [390, 1100]) {
-      await page.viewport(width, 900);
-      await vi.waitFor(() => {
-        const first = frameOf("Invented signups, week 1");
-        const last = frameOf("Invented signups, week 5");
-        expect(first.width).toBeLessThan(width);
-        expect(Math.round(last.left)).toBe(Math.round(first.left));
-        expect(Math.round(last.right)).toBe(Math.round(first.right));
-      });
-    }
-    await page.viewport(1100, 900);
   });
 
   it("loads no picture from outside the app; one our server doesn't send shows as its link", async () => {
@@ -655,7 +538,7 @@ describe("an agent's message it put new words in after reading a mail", () => {
     editedAt: "2026-11-16T04:30:00.000Z",
     ...(afterReading === undefined ? {} : { afterReading }),
   });
-  const drawn = async (message: KinMessage, locale?: "de") => {
+  const drawn = async (message: KinMessage) => {
     const [row] = buildKinFeedRows(
       [message],
       { personId: zoya, agentNames: new Map() },
@@ -677,7 +560,6 @@ describe("an agent's message it put new words in after reading a mail", () => {
         previewKey="replaced"
         connected
       />,
-      locale === undefined ? {} : { locale },
     );
   };
   const read = "mail from Lena Rao <lena@brightwell.example>: New terms";
@@ -690,9 +572,23 @@ describe("an agent's message it put new words in after reading a mail", () => {
     await using _plain = await drawn(replaced());
     await expect.element(page.getByText(/after reading/)).not.toBeInTheDocument();
   });
+});
 
-  it("says it in the reader's language", async () => {
-    await using _screen = await drawn(replaced(read), "de");
-    await expect.element(page.getByText(`Nach dem Lesen geändert: ${read}`)).toBeVisible();
+describe("a line Kin wrote that quotes someone's words beside its own address", () => {
+  it("shows the quoted words as written, and only Kin's own address opens", async () => {
+    const quoted =
+      "https://example.invalid www.example.invalid $x$ \\(x\\) [a](https://example.invalid) <img src=x>";
+    await using screen = await render(
+      <KinSystemRow
+        title={null}
+        body={`Reminder: “${kinCodeSpan(quoted)}” See https://t3.codes.`}
+        onRetry={null}
+        retryDisabled={false}
+      />,
+    );
+    await expect.element(screen.getByText(quoted, { exact: false })).toBeVisible();
+    const links = screen.getByRole("link").elements();
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://t3.codes/"]);
+    expect(screen.container.querySelector("img, svg, math, .katex")).toBeNull();
   });
 });

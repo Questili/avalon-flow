@@ -1,6 +1,6 @@
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
-import { type OrchestrationV2Subagent, ThreadId } from "@t3tools/contracts";
+import { KIN_TASK_BRIEF_MAX, type OrchestrationV2Subagent, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -32,6 +32,9 @@ const titleOf = (task: OrchestrationV2Subagent) =>
     (task.title ?? task.prompt.split("\n").find((line) => line.trim() !== "") ?? "Task").trim(),
     120,
   );
+
+const briefOf = (task: OrchestrationV2Subagent) =>
+  capText(task.prompt.replaceAll("\0", ""), KIN_TASK_BRIEF_MAX);
 
 /**
  * A task an agent hands to T3 (`delegate_task`) gets a card in the chat its reply lands in
@@ -92,6 +95,7 @@ export const make = Effect.gen(function* () {
           taskId: task.id,
           title: titleOf(task),
           model: task.model,
+          brief: briefOf(task),
         })
         .pipe(services);
       carded.add(child);
