@@ -24215,7 +24215,6 @@
   "f2b2c64b66136b77": "Chats : vos agents, salons et personnes",
   "8b5dd86b016d9f04": "Tâches : ce qui est ouvert et qui s'en charge",
   "1eb15968cb8b476f": "Argent : qui vous doit, ce qui est entré et ce qui est sorti",
-  "a1f6232e7f4516fc": "Clients : ce que vous leur devez et ce qu'ils vous doivent",
   "30a1937feb92099b": "Fichiers : chaque document et fichier, dans son dossier",
   "f3e88408e842ab40": [
     "La réponse se trouve dans la discussion de ",
@@ -24268,5 +24267,9 @@
     "La réponse n'a pas été transmise à ",
     ["name"],
     " : Avalon Flow n'a pas pu la transmettre."
-  ]
+  ],
+  "567794d19e823f73": "Donnez-lui un nom pour l'ajouter.",
+  "fb8fd9dd7315c43e": "Réglages d'Avalon Flow",
+  "b0948d9f82028b68": "Clients : pour qui vous travaillez, leurs projets et contacts",
+  "23721c72d711cf99": "Afficher ceux de tout le monde"
 }

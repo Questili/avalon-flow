@@ -24105,7 +24105,6 @@
   "f2b2c64b66136b77": "Chats: tus agentes, salas y personas",
   "8b5dd86b016d9f04": "Tareas: qué está abierto y quién lo tiene",
   "1eb15968cb8b476f": "Dinero: quién te debe, qué entró y qué salió",
-  "a1f6232e7f4516fc": "Clientes: lo que les debes y lo que te deben",
   "30a1937feb92099b": "Archivos: cada documento y archivo, en su carpeta",
   "f3e88408e842ab40": [
     "La respuesta está en el chat propio de ",
@@ -24158,5 +24157,9 @@
     "La respuesta no se entregó a ",
     ["name"],
     ": Avalon Flow no pudo entregarla."
-  ]
+  ],
+  "567794d19e823f73": "Ponle un nombre para añadirlo.",
+  "fb8fd9dd7315c43e": "Ajustes de Avalon Flow",
+  "b0948d9f82028b68": "Clientes: para quién trabajas, sus proyectos y contactos",
+  "23721c72d711cf99": "Mostrar los de todos"
 }

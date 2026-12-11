@@ -89,7 +89,7 @@ it("gives every lead tool a status a person would say, never Kin's own vocabular
     "Using a connected app",
   ]);
   expect(toolLabel({ type: "command_execution", title: "ls" } as OrchestrationV2TurnItem)).toBe(
-    "Working in a terminal",
+    "Running a step",
   );
   expect(call("something_new")).toBe(PHASE_LABELS.tool);
 });

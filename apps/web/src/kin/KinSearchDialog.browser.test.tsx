@@ -3,7 +3,11 @@ import type { KinSearchHitView, KinSearchState } from "@t3tools/client-runtime/k
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-const state = vi.hoisted(() => ({ search: null as unknown }));
+const state = vi.hoisted(() => ({
+  search: null as unknown,
+  ownerLevel: true,
+  reach: null as { readonly money: boolean; readonly clients: boolean } | null,
+}));
 
 vi.mock(import("./useKinDocs"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -18,7 +22,12 @@ vi.mock(import("./useKinShell"), async (importOriginal) => ({
 }));
 vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => {
   const { KIN_SCOPE_ALL } = await import("@t3tools/client-runtime/kin/kinViewerScope");
-  return { ...(await importOriginal()), useKinViewerScope: (() => KIN_SCOPE_ALL) as never };
+  return {
+    ...(await importOriginal()),
+    useKinViewerScope: (() => KIN_SCOPE_ALL) as never,
+    useKinOwnerLevel: (() => state.ownerLevel) as never,
+    useKinPlaceReach: (() => state.reach) as never,
+  };
 });
 
 import "~/index.css";
@@ -28,7 +37,12 @@ import { KinSearchDialog } from "./KinSearchDialog";
 
 const at = "2026-11-18T10:00:00.000Z";
 
-function setup(search: Partial<KinSearchState>) {
+function setup(
+  search: Partial<KinSearchState>,
+  viewer: { readonly ownerLevel: boolean; readonly money?: boolean } = { ownerLevel: true },
+) {
+  state.ownerLevel = viewer.ownerLevel;
+  state.reach = viewer.ownerLevel ? null : { money: viewer.money ?? false, clients: true };
   state.search = {
     text: "",
     closed: false,
@@ -56,8 +70,29 @@ describe("KinSearchDialog", () => {
     setup({});
     await using screen = await render(dialog());
     await expect
-      .element(screen.getByText(/by any words in them or an identifier like W-12\.$/))
+      .element(screen.getByText(/by any words in them or an identifier like W-12\./))
       .toBeVisible();
+  });
+
+  it("says what it searches and that chat messages aren't, before typing and on a miss", async () => {
+    setup({});
+    await using screen = await render(dialog());
+    await expect.element(screen.getByText("Search your work")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Search everything");
+    await expect.element(screen.getByText(/Chat messages aren't searched here\.$/)).toBeVisible();
+    setup({ text: "message 36", answered: "message 36", hits: [] });
+    await screen.rerender(dialog());
+    await expect.element(screen.getByText(/Try fewer or different words\./)).toBeVisible();
+    await expect.element(screen.getByText(/Chat messages aren't searched here\.$/)).toBeVisible();
+  });
+
+  it("never names money to a teammate the host finds none for", async () => {
+    setup({}, { ownerLevel: false, money: false });
+    await using screen = await render(dialog());
+    await expect
+      .element(screen.getByRole("searchbox"))
+      .toHaveAttribute("placeholder", "Search tasks, clients and docs");
+    expect(screen.container.textContent).not.toMatch(/money/i);
   });
 
   it("shows each result's identifier beside its kind and state", async () => {

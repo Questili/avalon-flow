@@ -191,11 +191,14 @@ export const kinDocPieceKey = (piece: KinDocPiece, index: number) =>
     ? `${index}:${piece.embed.attachmentId}`
     : `${index}:${piece.type}`;
 
+/** Search reads records, never what was said in a chat; both its empty states say so. */
+const NOT_CHATS = "Chat messages aren't searched here.";
+
 export const KIN_SEARCH = {
   title: "Search",
   placeholder: "Search tasks, clients, docs and money",
   hint: {
-    title: "Search everything",
+    title: "Search your work",
     detail: "Tasks, clients, contacts, projects, docs and money, by any words in them.",
   },
   failed: "Couldn't search",
@@ -248,7 +251,7 @@ export const kinSearchHint = (scope: KinViewerScope, shell?: KinShell | null, se
 };
 
 // A task's prefix, so a teammate without Money is not shown one that finds nothing.
-const SEARCH_BY = "by any words in them or an identifier like W-12.";
+const SEARCH_BY = `by any words in them or an identifier like W-12. ${NOT_CHATS}`;
 
 const upperFirst = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -1261,7 +1264,7 @@ const KIN_SEARCH_MAX = 200;
 
 export const kinSearchNothing = (text: string, scope: KinViewerScope = KIN_SCOPE_ALL) => ({
   title: scope.all ? "Nothing found" : "Nothing you can see matches",
-  detail: `Nothing ${scope.all ? "" : "you can see "}matches “${text.trim()}”. Try fewer or different words.`,
+  detail: `Nothing ${scope.all ? "" : "you can see "}matches “${text.trim()}”. Try fewer or different words. ${NOT_CHATS}`,
 });
 
 /**
