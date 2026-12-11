@@ -1,0 +1,203 @@
+// @effect-diagnostics nodeBuiltinImport:off -- tests set up temp directories, symlinks, mtimes, and corrupt bytes on disk.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+
+import * as BlobStore from "./BlobStore.ts";
+
+const withTempStore = <A, E>(
+  fn: (rootDir: string, store: BlobStore.BlobStore["Service"]) => Effect.Effect<A, E>,
+) =>
+  Effect.acquireUseRelease(
+    Effect.promise(() => NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-blobstore-"))),
+    (rootDir) =>
+      Effect.gen(function* () {
+        const store = yield* BlobStore.BlobStore;
+        return yield* fn(rootDir, store);
+      }).pipe(Effect.provide(BlobStore.layer(rootDir))),
+    (rootDir) =>
+      Effect.promise(() =>
+        NodeFS.promises.rm(rootDir, { recursive: true, force: true }).catch(() => undefined),
+      ),
+  );
+
+describe("BlobStore", () => {
+  it.effect("stores content-addressed blobs, deduplicates puts, and serves stat/has/pathFor", () =>
+    withTempStore((rootDir, store) =>
+      Effect.gen(function* () {
+        const payload = new TextEncoder().encode("immutable avalon flow blob");
+        const first = yield* store.put(payload);
+        assert.isTrue(first.created);
+        assert.strictEqual(first.bytes, payload.byteLength);
+        assert.match(first.sha256, /^[0-9a-f]{64}$/);
+
+        const second = yield* store.put(payload);
+        assert.isFalse(second.created);
+        assert.strictEqual(second.sha256, first.sha256);
+        assert.strictEqual(second.bytes, payload.byteLength);
+
+        assert.isTrue(yield* store.has(first.sha256));
+        const st = yield* store.stat(first.sha256);
+        assert.strictEqual(st.sha256, first.sha256);
+        assert.strictEqual(st.bytes, payload.byteLength);
+
+        const resolvedPath = yield* store.pathFor(first.sha256);
+        assert.strictEqual(
+          resolvedPath,
+          NodePath.join(NodePath.resolve(rootDir), first.sha256.slice(0, 2), first.sha256),
+        );
+
+        const loaded = yield* store.get(first.sha256, { verify: true });
+        assert.deepStrictEqual(loaded, payload);
+
+        const shardEntries = yield* Effect.promise(() =>
+          NodeFS.promises.readdir(NodePath.join(rootDir, first.sha256.slice(0, 2))),
+        );
+        assert.deepStrictEqual(shardEntries, [first.sha256]);
+      }),
+    ),
+  );
+
+  it.effect("detects on-disk corruption when verify is true", () =>
+    withTempStore((_rootDir, store) =>
+      Effect.gen(function* () {
+        const stored = yield* store.put(new TextEncoder().encode("original content"));
+        const diskPath = yield* store.pathFor(stored.sha256);
+        yield* Effect.promise(() => NodeFS.promises.writeFile(diskPath, "tampered content"));
+
+        const unverified = yield* store.get(stored.sha256);
+        assert.strictEqual(new TextDecoder().decode(unverified), "tampered content");
+
+        const exit = yield* Effect.exit(store.get(stored.sha256, { verify: true }));
+        assert.isTrue(Exit.isFailure(exit));
+        const error = yield* Effect.flip(store.get(stored.sha256, { verify: true }));
+        assert.instanceOf(error, BlobStore.BlobCorruptError);
+        assert.strictEqual(error.reason, "digest_mismatch");
+      }),
+    ),
+  );
+
+  it.effect("refuses symlinks via O_NOFOLLOW across get, stat, has, pathFor, and put", () =>
+    withTempStore((rootDir, store) =>
+      Effect.gen(function* () {
+        const payload = new TextEncoder().encode("symlink trap payload");
+        const stored = yield* store.put(payload);
+        const diskPath = yield* store.pathFor(stored.sha256);
+        const externalTarget = NodePath.join(rootDir, "outside.txt");
+
+        yield* Effect.promise(async () => {
+          await NodeFS.promises.writeFile(externalTarget, "secret outside file");
+          await NodeFS.promises.unlink(diskPath);
+          await NodeFS.promises.symlink(externalTarget, diskPath);
+        });
+
+        const ops: ReadonlyArray<Effect.Effect<void, BlobStore.BlobStoreError>> = [
+          Effect.asVoid(store.get(stored.sha256)),
+          Effect.asVoid(store.stat(stored.sha256)),
+          Effect.asVoid(store.has(stored.sha256)),
+          Effect.asVoid(store.pathFor(stored.sha256)),
+          Effect.asVoid(store.put(payload)),
+        ];
+        for (const op of ops) {
+          const err = yield* Effect.flip(op);
+          assert.instanceOf(err, BlobStore.BlobCorruptError);
+          assert.strictEqual(err.reason, "symlink");
+        }
+      }),
+    ),
+  );
+
+  it.effect("rejects invalid hashes and reports missing blobs with typed errors", () =>
+    withTempStore((_rootDir, store) =>
+      Effect.gen(function* () {
+        for (const badHash of ["", "abc", "A".repeat(64), "../".padEnd(64, "0"), "z".repeat(64)]) {
+          const err = yield* Effect.flip(store.get(badHash));
+          assert.instanceOf(err, BlobStore.BlobInvalidHashError);
+          assert.strictEqual(err.sha256Length, badHash.length);
+        }
+
+        const missingHash = "0".repeat(64);
+        assert.isFalse(yield* store.has(missingHash));
+
+        const getErr = yield* Effect.flip(store.get(missingHash));
+        assert.instanceOf(getErr, BlobStore.BlobNotFoundError);
+        assert.strictEqual(getErr.sha256, missingHash);
+
+        const statErr = yield* Effect.flip(store.stat(missingHash));
+        assert.instanceOf(statErr, BlobStore.BlobNotFoundError);
+
+        const pathErr = yield* Effect.flip(store.pathFor(missingHash));
+        assert.instanceOf(pathErr, BlobStore.BlobNotFoundError);
+      }),
+    ),
+  );
+
+  it.effect("respects GC grace window for unreferenced blobs and stale temp files", () =>
+    withTempStore((rootDir, store) =>
+      Effect.gen(function* () {
+        const kept = yield* store.put(new TextEncoder().encode("keep-me"));
+        const oldUnref = yield* store.put(new TextEncoder().encode("delete-me-old"));
+        const youngUnref = yield* store.put(new TextEncoder().encode("keep-me-young"));
+
+        const shardDir = NodePath.join(rootDir, oldUnref.sha256.slice(0, 2));
+        const staleTemp = NodePath.join(shardDir, `.blob-tmp-${oldUnref.sha256}-stale`);
+        const youngTemp = NodePath.join(shardDir, `.blob-tmp-${oldUnref.sha256}-young`);
+
+        const oldStat = yield* store.stat(oldUnref.sha256);
+        const pastSec = Math.floor((oldStat.mtimeMs - 120_000) / 1000);
+        yield* Effect.promise(async () => {
+          await NodeFS.promises.writeFile(staleTemp, "partial-stale");
+          await NodeFS.promises.writeFile(youngTemp, "partial-young");
+          const oldBlobPath = NodePath.join(shardDir, oldUnref.sha256);
+          const keptBlobPath = NodePath.join(rootDir, kept.sha256.slice(0, 2), kept.sha256);
+          await NodeFS.promises.utimes(oldBlobPath, pastSec, pastSec);
+          await NodeFS.promises.utimes(keptBlobPath, pastSec, pastSec);
+          await NodeFS.promises.utimes(staleTemp, pastSec, pastSec);
+        });
+
+        const gc = yield* store.deleteUnreferenced(new Set([kept.sha256]), { minAgeMs: 60_000 });
+        assert.strictEqual(gc.deletedBlobs, 1);
+        assert.strictEqual(gc.deletedTemps, 1);
+        assert.strictEqual(gc.skippedYoung, 2);
+        assert.isAbove(gc.reclaimedBytes, 0);
+
+        assert.isTrue(yield* store.has(kept.sha256));
+        assert.isFalse(yield* store.has(oldUnref.sha256));
+        assert.isTrue(yield* store.has(youngUnref.sha256));
+
+        const remainingTemps = yield* Effect.promise(() => NodeFS.promises.readdir(shardDir));
+        assert.include(remainingTemps, NodePath.basename(youngTemp));
+        assert.notInclude(remainingTemps, NodePath.basename(staleTemp));
+      }),
+    ),
+  );
+
+  it.effect("surfaces typed BlobStorageError when root cannot be created", () =>
+    Effect.gen(function* () {
+      const tmpFile = yield* Effect.promise(async () => {
+        const dir = await NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-blob-err-"));
+        const filePath = NodePath.join(dir, "not-a-dir");
+        await NodeFS.promises.writeFile(filePath, "blocking file");
+        return { dir, filePath };
+      });
+      try {
+        const err = yield* Effect.flip(
+          Effect.gen(function* () {
+            const store = yield* BlobStore.BlobStore;
+            return yield* store.put(new TextEncoder().encode("blocked"));
+          }).pipe(Effect.provide(BlobStore.layer(tmpFile.filePath))),
+        );
+        assert.instanceOf(err, BlobStore.BlobStorageError);
+        assert.strictEqual(err.operation, "put");
+      } finally {
+        yield* Effect.promise(() =>
+          NodeFS.promises.rm(tmpFile.dir, { recursive: true, force: true }),
+        );
+      }
+    }),
+  );
+});
