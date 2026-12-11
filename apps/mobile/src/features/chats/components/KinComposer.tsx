@@ -494,6 +494,7 @@ export function KinComposer({
             ...(held === null ? {} : { refs: [held.ref] }),
           }),
         kinOutbox.discard,
+        wordsOnly,
       );
     const queued = sendQueue.current.then(enqueue);
     sendQueue.current = queued.catch(() => undefined);
