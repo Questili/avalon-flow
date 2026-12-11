@@ -214,6 +214,11 @@ export interface FakeWorld {
   }[];
   reactions: { on: string; content: string; by?: string }[];
   checks: Record<string, string[]>;
+  /** Optional rich check-runs (including large `output.summary`) keyed by `owner/repo@sha`. */
+  checkRuns?: Record<
+    string,
+    { name: string; status?: string; conclusion: string | null; summary?: string }[]
+  >;
   commitStatuses?: Record<
     string,
     { context: string; state: "success" | "failure" | "error" | "pending" }[]
@@ -1512,16 +1517,15 @@ export class FakeGitHub {
       }
       if (method === "GET" && (found = /^(issues|pulls)\/(\d+)\/comments$/.exec(rest))) {
         const kind = found[1] === "issues" ? "issue" : "review";
+        const matching = this.world.comments.filter(
+          (comment) =>
+            comment.repo.toLowerCase() === repo.toLowerCase() &&
+            comment.number === Number(found![2]) &&
+            comment.kind === kind &&
+            (comment.updated_at ?? comment.created_at) >= sinceMs,
+        );
         return ok(
-          this.world.comments
-            .filter(
-              (comment) =>
-                comment.repo.toLowerCase() === repo.toLowerCase() &&
-                comment.number === Number(found![2]) &&
-                comment.kind === kind &&
-                (comment.updated_at ?? comment.created_at) >= sinceMs,
-            )
-            .map((comment) => this.commentJson(comment)),
+          this.paged(matching, url.searchParams).map((comment) => this.commentJson(comment)),
         );
       }
       if (method === "GET" && rest === "actions/permissions") {
@@ -1538,17 +1542,39 @@ export class FakeGitHub {
         return ok({ total_count: statuses.length, statuses });
       }
       if (method === "GET" && (found = /^commits\/([^/]+)\/check-runs$/.exec(rest))) {
-        const failing = this.world.checks[`${repo.toLowerCase()}@${found[1]}`] ?? [];
-        const etag = `"c${failing.length}-${found[1]}"`;
+        const key = `${repo.toLowerCase()}@${found[1]}`;
+        const allRuns: Array<{
+          name: string;
+          status: string;
+          conclusion: string | null;
+          output?: { summary: string };
+        }> =
+          this.world.checkRuns?.[key]?.map((run) => ({
+            name: run.name,
+            status: run.status ?? "completed",
+            conclusion: run.conclusion,
+            ...(run.summary === undefined ? {} : { output: { summary: run.summary } }),
+          })) ??
+          (this.world.checks[key] ?? []).map((name) => ({
+            name,
+            status: "completed",
+            conclusion: "failure",
+          }));
+        const perPage = Number(url.searchParams.get("per_page") ?? 30);
+        const page = Number(url.searchParams.get("page") ?? 1);
+        const pageRuns = this.paged(allRuns, url.searchParams);
+        const failed = pageRuns.filter((run) => run.conclusion === "failure").length;
+        const summaryBytes = pageRuns.reduce(
+          (sum, run) => sum + (run.output?.summary?.length ?? 0),
+          0,
+        );
+        const etag = `"c${allRuns.length}-p${perPage}x${page}-${failed}-${summaryBytes}-${found[1]}"`;
         if (headers["if-none-match"] === etag)
           return { status: 304, headers: { etag }, body: null };
         return ok(
           {
-            check_runs: failing.map((name) => ({
-              name,
-              status: "completed",
-              conclusion: "failure",
-            })),
+            total_count: allRuns.length,
+            check_runs: pageRuns,
           },
           { etag },
         );
