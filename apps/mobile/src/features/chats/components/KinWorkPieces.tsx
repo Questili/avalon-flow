@@ -45,6 +45,7 @@ import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { RefreshControl } from "../../../components/ui/RefreshControl";
+import { kinFrameUnderBar } from "./kinFrameUnderBar";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
@@ -153,7 +154,7 @@ export function KinWorkFrame(
     | "refresh"
     | "search"
   > & {
-    /** A form: taps reach its buttons while the keyboard is up. */
+    /** A form. Every frame now clears the bar as a form did, so it changes nothing. */
     readonly form?: boolean;
     /** A problem drawn at the top: the form scrolls up to it whenever it changes. */
     readonly showTop?: string | null;
@@ -170,7 +171,7 @@ export function KinWorkFrame(
     readonly children: React.ReactNode;
   },
 ) {
-  const { form, showTop, footer, scrollRef, pull, children, ...bar } = props;
+  const { form: _form, showTop, footer, scrollRef, pull, children, ...bar } = props;
   const navigation = useNavigation();
   const tab = useKinTab();
   const guarded = props.guardBack === true;
@@ -209,7 +210,11 @@ export function KinWorkFrame(
           className="flex-1"
           refreshControl={
             pull === undefined ? undefined : (
-              <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
+              <RefreshControl
+                refreshing={pull.refreshing}
+                onRefresh={pull.onRefresh}
+                progressViewOffset={barOverlap}
+              />
             )
           }
           // Every frame, not only a form: a task page's pickers have a search field too, and
@@ -217,13 +222,10 @@ export function KinWorkFrame(
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           automaticallyAdjustKeyboardInsets
-          // A form insets itself under the bar: React Native clamps a scroll above offset 0, so
-          // with UIKit's automatic inset a problem drawn at the top could never be scrolled to.
-          contentInsetAdjustmentBehavior={form ? "never" : "automatic"}
-          scrollIndicatorInsets={form ? { top: barOverlap } : undefined}
+          {...kinFrameUnderBar(barOverlap)}
           contentContainerStyle={{
             padding: 16,
-            paddingTop: form ? 16 + barOverlap : 16,
+            paddingTop: 16 + barOverlap,
             paddingBottom: 32 + footerHeight,
             gap: 20,
           }}

@@ -195,7 +195,7 @@ describe("kinSearchHit", () => {
     ).toBe("C-1");
   });
 
-  it("shows a record's identifier and state, and no identifier for what memory keeps", () => {
+  it("shows a record's key only when the search names it, and never for what memory keeps", () => {
     const base = {
       recordId: KinRecordId.make("w12"),
       title: "Fix the tins",
@@ -212,7 +212,7 @@ describe("kinSearchHit", () => {
     ] as const;
     expect(
       rows.map((row) => {
-        const hit = kinSearchHit({ ...base, ...row });
+        const hit = kinSearchHit({ ...base, ...row }, null, `tins ${row.key.toLowerCase()}`);
         return [hit.identifier, hit.closed, hit.accessibilityLabel];
       }),
     ).toEqual([
@@ -222,16 +222,24 @@ describe("kinSearchHit", () => {
       ["BT-4", "Closed", "Bank transaction: Fix the tins. BT-4. Closed"],
       [null, null, "Remembered: Fix the tins"],
     ]);
+    // Found by its words, a record reads by its title alone: a key is not what a person reads.
+    const byWords = kinSearchHit({ ...base, ...rows[0] }, null, "tins");
+    expect([byWords.identifier, byWords.accessibilityLabel]).toEqual([null, "Task: Fix the tins"]);
+    expect(kinSearchHit({ ...base, ...rows[0] }, null, "W-1").identifier).toBeNull();
     // A snippet that ends its own sentence gets no second full stop.
     expect(
-      kinSearchHit({
-        ...base,
-        key: "P-1",
-        kind: "projects",
-        closed: false,
-        title: "Lumen Grove",
-        snippet: "Ask the clinic before launch.",
-      }).accessibilityLabel,
+      kinSearchHit(
+        {
+          ...base,
+          key: "P-1",
+          kind: "projects",
+          closed: false,
+          title: "Lumen Grove",
+          snippet: "Ask the clinic before launch.",
+        },
+        null,
+        "P-1",
+      ).accessibilityLabel,
     ).toBe("Project: Lumen Grove. Ask the clinic before launch. P-1");
   });
 });

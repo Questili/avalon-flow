@@ -1180,8 +1180,21 @@ const snippetText = (snippet: string) =>
     .replace(/(?:· )+(?=·)/g, "")
     .trim();
 
-/** `shell` names a client in the company's own word for Clients. */
-export function kinSearchHit(hit: KinSearchHit, shell?: KinShell | null): KinSearchHitView {
+const namesKey = (asked: string, key: string) =>
+  asked
+    .toUpperCase()
+    .split(/[^A-Z0-9/-]+/)
+    .includes(key.toUpperCase());
+
+/**
+ * `shell` names a client in the company's own word for Clients. `asked` is the search's words: a
+ * record's key (W-7, C-2) shows only when they name it, since a person reads the title, not the key.
+ */
+export function kinSearchHit(
+  hit: KinSearchHit,
+  shell?: KinShell | null,
+  asked = "",
+): KinSearchHitView {
   const text = snippetText(hit.snippet);
   const snippet = text === hit.title ? "" : text;
   const section =
@@ -1190,7 +1203,7 @@ export function kinSearchHit(hit: KinSearchHit, shell?: KinShell | null): KinSea
       : { id: hit.section.id, title: hit.section.title };
   const closed = !hit.closed ? null : hit.kind === "docs" ? KIN_DOCS.archived : "Closed";
   // A memory hit's key is a memory item id, not something a person can type back.
-  const identifier = hit.kind === "memory" ? null : hit.key;
+  const identifier = hit.kind !== "memory" && namesKey(asked, hit.key) ? hit.key : null;
   const kindLabel =
     hit.bankTransaction === true
       ? "Bank transaction"
