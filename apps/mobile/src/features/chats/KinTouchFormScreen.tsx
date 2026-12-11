@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -47,6 +48,7 @@ const FOLD = kinShortFormFold("touch");
 
 /** Log a call, meeting or email with a client by hand; when, and a next step, under More. */
 export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormParams>) {
+  const m = useMessages();
   const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
@@ -96,7 +98,9 @@ export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormPara
     });
     setSaving(false);
     if (result._tag !== "Success")
-      return setFailed(kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed));
+      return setFailed(
+        kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed, undefined, m),
+      );
     appAtomRegistry.refresh(kinClient.workClient({ environmentId, input: { orgId, key: party } }));
     leave();
     navigation.goBack();

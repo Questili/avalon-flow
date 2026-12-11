@@ -143,7 +143,11 @@ export function KinListsPage(props: KinWorkTarget) {
         detail={m(KIN_LISTS_PAGE.refusedDetail)}
       />
     ) : state._tag === "gone" ? (
-      <EmptyState variant="plain" {...KIN_OFFLINE_PAGE} />
+      <EmptyState
+        variant="plain"
+        title={m(KIN_OFFLINE_PAGE.title)}
+        detail={m(KIN_OFFLINE_PAGE.detail)}
+      />
     ) : state._tag === "failed" ? (
       <KinLoadFailed title={KIN_LISTS.loadFailed} cause={state.cause} onRetry={lists.refresh} />
     ) : index !== null && index.active.length === 0 && index.archived.length === 0 ? (

@@ -386,6 +386,7 @@ function RulePage(props: {
   readonly ruleId: string;
   readonly removed: boolean;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { target, connectionId, ruleId } = props;
   const { environmentId, orgId } = target;
@@ -650,7 +651,7 @@ function RulePage(props: {
             <KinWorkLoading label={COPY.loading} />
           ) : history._tag === "Failure" ? (
             <ListActionRow
-              label={kinFailureText(history.cause, COPY.historyFailed)}
+              label={kinFailureText(history.cause, COPY.historyFailed, undefined, m)}
               tone="danger"
               onPress={reloadHistory}
             />

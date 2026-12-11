@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_AGENT_PAGE } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
@@ -122,6 +123,7 @@ function KinLeadBody(props: {
   readonly orgId: KinOrgId;
   readonly agentId: string;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, agentId } = props;
   // The owner's list keeps their retired agents, so one still has details and a way back.
@@ -285,11 +287,11 @@ function KinLeadBody(props: {
             <EmptyState
               variant="plain"
               title={KIN_AGENT_PAGE.loadFailed}
-              detail={KIN_CHECK_CONNECTION}
+              detail={m(KIN_CHECK_CONNECTION)}
               action={
                 <Button
                   tone="secondary"
-                  label={KIN_RETRY}
+                  label={m(KIN_RETRY)}
                   onPress={() => appAtomRegistry.refresh(atom)}
                 />
               }

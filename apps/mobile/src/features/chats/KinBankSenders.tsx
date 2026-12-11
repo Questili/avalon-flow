@@ -98,7 +98,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   if (gate === "offline") {
     return (
       <ListSection title={KIN_BANK_SENDERS.title} footer={KIN_BANK_SENDERS.description}>
-        <ListRowLayout label={KIN_OFFLINE_PAGE.detail} />
+        <ListRowLayout label={m(KIN_OFFLINE_PAGE.detail)} />
       </ListSection>
     );
   }

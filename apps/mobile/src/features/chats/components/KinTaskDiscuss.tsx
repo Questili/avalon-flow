@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { CommonActions, StackActions, useNavigation } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -200,6 +201,7 @@ export function useKinTaskDiscuss(props: {
   /** A chat was made or joined: the task's page reads its Discuss card again. */
   readonly onOpened: () => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, itemKey } = props;
   const navigation = useNavigation();
   const words = useKinTaskDiscussWords();
@@ -226,7 +228,9 @@ export function useKinTaskDiscuss(props: {
     });
     setBusy(false);
     if (AsyncResult.isFailure(outcome)) {
-      Dialog.alert(kinFailureText(squashAtomCommandFailure(outcome), words.notOpened));
+      Dialog.alert(
+        kinFailureText(squashAtomCommandFailure(outcome), words.notOpened, undefined, m),
+      );
       return;
     }
     if (outcome.value._tag === "solo") {

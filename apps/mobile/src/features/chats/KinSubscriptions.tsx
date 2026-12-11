@@ -286,6 +286,7 @@ function Frame(props: {
 }
 
 function KinSubscriptionsGate(props: KinWorkTarget) {
+  const m = useMessages();
   const navigation = useNavigation();
   const work = useKinWork(props);
   const ready = work._tag === "ready";
@@ -308,8 +309,8 @@ function KinSubscriptionsGate(props: KinWorkTarget) {
           <EmptyState
             variant="plain"
             title={KIN_SUBSCRIPTIONS.loadFailed}
-            detail={KIN_CHECK_CONNECTION}
-            action={<Button tone="secondary" label={KIN_RETRY} onPress={lists.refresh} />}
+            detail={m(KIN_CHECK_CONNECTION)}
+            action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={lists.refresh} />}
           />
         ) : (
           <KinWorkLoading label="Loading subscriptions" />

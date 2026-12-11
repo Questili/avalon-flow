@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -234,14 +235,15 @@ function UnderBar(props: { readonly children: React.ReactNode }) {
 }
 
 function Failed(props: { readonly cause: unknown; readonly onRetry: () => void }) {
-  const failure = kinFailure(props.cause, `${KIN_BILLS.loadFailed}.`);
+  const m = useMessages();
+  const failure = kinFailure(props.cause, `${KIN_BILLS.loadFailed}.`, undefined, m);
   return (
     <EmptyState
       variant="plain"
       title={KIN_BILLS.loadFailed}
-      detail={failure.retry ? KIN_CHECK_CONNECTION : failure.text}
+      detail={failure.retry ? m(KIN_CHECK_CONNECTION) : failure.text}
       {...(failure.retry
-        ? { action: <Button tone="secondary" label={KIN_RETRY} onPress={props.onRetry} /> }
+        ? { action: <Button tone="secondary" label={m(KIN_RETRY)} onPress={props.onRetry} /> }
         : {})}
     />
   );
@@ -266,6 +268,7 @@ function ScanBills(props: KinWorkTarget) {
 }
 
 function Batches(props: KinWorkTarget) {
+  const m = useMessages();
   const bottomInset = useKinBottomInset();
   const navigation = useNavigation();
   const { allowed, state, list } = useKinBillBatchesList(props);
@@ -330,7 +333,7 @@ function Batches(props: KinWorkTarget) {
                 <Button
                   tone="secondary"
                   size="compact"
-                  label={KIN_RETRY}
+                  label={m(KIN_RETRY)}
                   loading={state.loadingMore}
                   disabled={state.loadingMore}
                   onPress={() => void list.loadMore()}

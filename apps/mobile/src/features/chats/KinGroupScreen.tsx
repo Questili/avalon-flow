@@ -128,6 +128,7 @@ function KinGroupBody(props: {
   readonly orgId: KinOrgId;
   readonly chatId: KinChatId;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, chatId } = props;
   const host = useKinHostAt(environmentId);
@@ -167,7 +168,7 @@ function KinGroupBody(props: {
               action={
                 <Button
                   tone="secondary"
-                  label={KIN_RETRY}
+                  label={m(KIN_RETRY)}
                   onPress={() => appAtomRegistry.refresh(atom)}
                 />
               }
@@ -557,6 +558,7 @@ function KinTeamRoomTeammates(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
 }) {
+  const m = useMessages();
   const leadsAtom = kinClient.leads({
     environmentId: props.environmentId,
     input: { orgId: props.orgId },
@@ -598,7 +600,12 @@ function KinTeamRoomTeammates(props: {
             }).then((outcome) => {
               if (AsyncResult.isFailure(outcome))
                 Dialog.alert(
-                  kinFailureText(squashAtomCommandFailure(outcome), KIN_COMPANY_CHAT_COPY.failed),
+                  kinFailureText(
+                    squashAtomCommandFailure(outcome),
+                    KIN_COMPANY_CHAT_COPY.failed,
+                    undefined,
+                    m,
+                  ),
                 );
               refresh();
             });

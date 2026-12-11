@@ -263,7 +263,7 @@ function KinDocStates(props: DocTarget) {
           action={
             <Button
               tone="secondary"
-              label={KIN_RETRY}
+              label={m(KIN_RETRY)}
               loading={reconnecting}
               disabled={reconnecting}
               onPress={() => retry(refresh)}
@@ -517,6 +517,8 @@ function KinDocBody(
         kinFailureText(
           AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
           KIN_DOCS.exportPdfFailed,
+          undefined,
+          m,
         ),
       );
     openRecord("KinDoc", { environmentId, orgId, doc: made.key });

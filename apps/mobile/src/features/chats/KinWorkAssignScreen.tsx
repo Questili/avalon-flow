@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -149,6 +150,7 @@ function KinWorkAssignGate(props: ItemTarget) {
 }
 
 function KinWorkAssignBody(props: ItemTarget) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, itemKey } = props;
   const itemAtom = kinClient.workItem({ environmentId, input: { orgId, key: itemKey } });
@@ -187,7 +189,7 @@ function KinWorkAssignBody(props: ItemTarget) {
             action={
               <Button
                 tone="secondary"
-                label={KIN_RETRY}
+                label={m(KIN_RETRY)}
                 onPress={() => appAtomRegistry.refresh(itemAtom)}
               />
             }

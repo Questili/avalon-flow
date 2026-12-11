@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -85,6 +86,7 @@ export function KinSocialSection(props: {
   readonly params: KinConnectionsParams;
   readonly target: KinConnectionsTarget;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { result, reload, view, actions } = useSocial(
     props.target.environmentId,
@@ -98,7 +100,7 @@ export function KinSocialSection(props: {
       <Notice
         tone="danger"
         message={COPY.loadFailed}
-        action={{ label: KIN_RETRY, onPress: reload }}
+        action={{ label: m(KIN_RETRY), onPress: reload }}
       />
     ) : null;
   const rows = kinSocialRows(view);

@@ -110,7 +110,7 @@ export async function kinFilesUploadDrafts(
     return { _tag: "failed", text } as const;
   };
   if (AsyncResult.isFailure(prepared))
-    return failed(`${m(KIN_FILES.uploadDropped)} ${KIN_CHECK_CONNECTION}`);
+    return failed(`${m(KIN_FILES.uploadDropped)} ${m(KIN_CHECK_CONNECTION)}`);
   if (prepared.value.status !== "ready") return failed(m(KIN_FILES.uploadFailed));
   const attachments = prepared.value.attachments.flatMap((uploaded): Array<KinAttachment> => {
     if ("dataUrl" in uploaded) return [];

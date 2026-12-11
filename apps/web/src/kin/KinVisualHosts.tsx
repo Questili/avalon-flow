@@ -50,7 +50,9 @@ export function KinVisualHosts(props: {
     setBusy(false);
     reload();
     if (!AsyncResult.isSuccess(result))
-      setSealProblem(kinFailureText(squashAtomCommandFailure(result), m(SEAL.failed)));
+      setSealProblem(
+        kinFailureText(squashAtomCommandFailure(result), m(SEAL.failed), undefined, m),
+      );
   };
 
   const change = async (host: string, on: boolean) => {
@@ -65,13 +67,18 @@ export function KinVisualHosts(props: {
       return;
     }
     setProblem(
-      kinFailureText(squashAtomCommandFailure(result), on ? COPY.addFailed : COPY.removeFailed),
+      kinFailureText(
+        squashAtomCommandFailure(result),
+        on ? m(COPY.addFailed) : m(COPY.removeFailed),
+        undefined,
+        m,
+      ),
     );
   };
 
   return (
     <>
-      <KinSettingsSection title={COPY.section} problem={sealProblem}>
+      <KinSettingsSection title={m(COPY.section)} problem={sealProblem}>
         <KinSettingsRow
           title={m(SEAL.title)}
           wrap
@@ -87,9 +94,9 @@ export function KinVisualHosts(props: {
         />
         {read?.sealed === true ? (
           <KinSettingsRow
-            title={COPY.title}
+            title={m(COPY.title)}
             wrap
-            detail={COPY.summary(read.hosts)}
+            detail={COPY.summary(read.hosts, m)}
             onOpen={() => {
               setProblem(null);
               setOpen(true);
@@ -99,14 +106,14 @@ export function KinVisualHosts(props: {
       </KinSettingsSection>
       {!open ? null : (
         <KinSettingsDialog
-          title={COPY.title}
-          description={COPY.detail}
+          title={m(COPY.title)}
+          description={m(COPY.detail)}
           busy={busy}
           problem={problem}
           onClose={() => setOpen(false)}
         >
           {hosts === null || hosts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{COPY.none}</p>
+            <p className="text-sm text-muted-foreground">{m(COPY.none)}</p>
           ) : (
             <ul className="flex flex-col divide-y rounded-lg border">
               {hosts.map((host) => (
@@ -116,10 +123,10 @@ export function KinVisualHosts(props: {
                     size="xs"
                     variant="ghost"
                     disabled={busy}
-                    aria-label={`${COPY.remove} ${host}`}
+                    aria-label={`${m(COPY.remove)} ${host}`}
                     onClick={() => void change(host, false)}
                   >
-                    {COPY.remove}
+                    {m(COPY.remove)}
                   </Button>
                 </li>
               ))}
@@ -133,7 +140,7 @@ export function KinVisualHosts(props: {
             }}
           >
             <Input
-              aria-label={COPY.inputLabel}
+              aria-label={m(COPY.inputLabel)}
               placeholder={COPY.placeholder}
               value={draft}
               autoCapitalize="none"
@@ -142,7 +149,7 @@ export function KinVisualHosts(props: {
               onChange={(event) => setDraft(event.target.value)}
             />
             <Button type="submit" variant="outline" disabled={busy || draft.trim() === ""}>
-              {COPY.add}
+              {m(COPY.add)}
             </Button>
           </form>
         </KinSettingsDialog>

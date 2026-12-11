@@ -168,6 +168,7 @@ function BriefForm(
     readonly refresh: () => void;
   },
 ) {
+  const m = useMessages();
   const navigation = useNavigation();
   const save = useAtomCommand(kinClient.briefSave, { reportFailure: false });
   // As the form opened: a refresh while it is open must not count as the person's change.
@@ -189,7 +190,7 @@ function BriefForm(
     setSaving(false);
     props.refresh();
     if (AsyncResult.isFailure(done))
-      setProblem(kinFailureText(squashAtomCommandFailure(done), KIN_BRIEFS.failed));
+      setProblem(kinFailureText(squashAtomCommandFailure(done), KIN_BRIEFS.failed, undefined, m));
     else {
       leave();
       navigation.goBack();

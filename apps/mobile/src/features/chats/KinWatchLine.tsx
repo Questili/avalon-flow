@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -32,6 +33,7 @@ import { KinPlainSheet } from "./components/KinPlainSheet";
  * with no watch shows nothing.
  */
 export function KinWatchLine(props: KinWorkTarget & { readonly recordKey: KinRecordKey }) {
+  const m = useMessages();
   const { environmentId, orgId, recordKey } = props;
   const navigation = useNavigation();
   const watchesAtom = kinClient.watches({ environmentId, input: { orgId, recordKey } });
@@ -66,7 +68,14 @@ export function KinWatchLine(props: KinWorkTarget & { readonly recordKey: KinRec
     });
     setBusy(null);
     if (!AsyncResult.isSuccess(result))
-      setProblem(kinFailureText(squashAtomCommandFailure(result), KIN_WATCH_COPY.failed[action]));
+      setProblem(
+        kinFailureText(
+          squashAtomCommandFailure(result),
+          KIN_WATCH_COPY.failed[action],
+          undefined,
+          m,
+        ),
+      );
     // Done, the line on the page says what changed; a refusal stays in the sheet to be read.
     else setOpen(false);
     appAtomRegistry.refresh(watchesAtom);

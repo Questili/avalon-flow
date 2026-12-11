@@ -185,6 +185,35 @@ export function ownedSource(kinOwned: readonly string[]) {
     /\.[cm]?[jt]sx?$/.test(file) && (ours(file) || /^apps\/[^/]+\/src\/kin\//.test(file));
 }
 
+export const KIN_COPY_ROOTS =
+  /^(?:apps\/(?:web\/src\/kin|mobile\/src\/features\/chats)|packages\/client-runtime\/src\/kin)\//;
+
+export function copyBaselineProblems(
+  baseline: Counts,
+  existingFiles: ReadonlySet<string>,
+  previous?: Counts,
+  actual?: Counts,
+) {
+  const problems = previous ? risingCounts(baseline, previous, "untranslated copy") : [];
+  for (const [file, allowed] of Object.entries(baseline)) {
+    if (!KIN_COPY_ROOTS.test(file) || !existingFiles.has(file)) {
+      problems.push(
+        `${file}: stale untranslated copy baseline entry (${allowed}). Remove deleted or out-of-scope files from scripts/kin-untranslated-copy-baseline.json.`,
+      );
+      continue;
+    }
+    if (actual !== undefined) {
+      const found = actual[file] ?? 0;
+      if (found < allowed) {
+        problems.push(
+          `${file}: untranslated copy baseline is ${allowed}, but only ${found} violations remain. Lower or remove its entry in scripts/kin-untranslated-copy-baseline.json.`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
 export const countCopySuppressions = (source: string) =>
   [
     ...source.matchAll(
@@ -207,6 +236,7 @@ function run(base: string | undefined) {
   ) as { kinOwned: string[] };
   const files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0");
   const counts: Counts = {};
+  const existingCopyFiles = new Set<string>();
   const copySuppressions = new Map<string, number>();
   const inScope = ownedSource(config.kinOwned);
   for (const file of [...new Set(files)].sort()) {
@@ -215,11 +245,8 @@ function run(base: string | undefined) {
     if (!NodeFS.existsSync(absolute)) continue;
     const source = NodeFS.readFileSync(absolute, "utf8");
     const violations = scanBoundedWork(file, source);
-    if (
-      /^(?:apps\/(?:web\/src\/kin|mobile\/src\/features\/chats)|packages\/client-runtime\/src\/kin)\//.test(
-        file,
-      )
-    ) {
+    if (KIN_COPY_ROOTS.test(file)) {
+      existingCopyFiles.add(file);
       const suppressions = countCopySuppressions(source);
       if (suppressions) copySuppressions.set(file, suppressions);
     }
@@ -258,7 +285,7 @@ function run(base: string | undefined) {
     console.log(
       `Untranslated copy baseline: ${size(copy)} violations across ${Object.keys(copy).length} files.`,
     );
-    if (previous) problems.push(...risingCounts(copy, previous, "untranslated copy"));
+    problems.push(...copyBaselineProblems(copy, existingCopyFiles, previous));
   }
   if (problems.length) {
     console.error(problems.join("\n"));

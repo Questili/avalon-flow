@@ -1115,6 +1115,7 @@ export function KinPendingBubble(props: {
   readonly onEdit: () => void;
   readonly onDiscard: () => void;
 }) {
+  const m = useMessages();
   const { entry } = props;
   const failed = entry.state === "failed";
   const [now, setNow] = useState(() => Date.now());
@@ -1218,7 +1219,7 @@ export function KinPendingBubble(props: {
         {stuck ? (
           <Pressable onPress={() => void kinOutbox.deliver(props.environmentId)} hitSlop={12}>
             <Text textRole="caption" className="font-t3-medium text-foreground">
-              {KIN_RETRY}
+              {m(KIN_RETRY)}
             </Text>
           </Pressable>
         ) : null}

@@ -166,6 +166,7 @@ function KinClientGate(props: ClientTarget) {
 }
 
 function KinClientStates(props: ClientTarget) {
+  const m = useMessages();
   const navigation = useNavigation();
   const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
   const shell = useKinShell(props.environmentId);
@@ -189,7 +190,7 @@ function KinClientStates(props: ClientTarget) {
         <EmptyState
           variant="plain"
           {...kinSectionNamedWords(shell, KIN_CLIENT_FAILED)}
-          action={<Button tone="secondary" label={KIN_RETRY} onPress={refresh} />}
+          action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
         />
       )}
     </KinWorkFrame>
@@ -203,6 +204,7 @@ function KinClientBody(
     readonly onRefresh: () => void;
   },
 ) {
+  const m = useMessages();
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
   const { environmentId, orgId, page } = props;
@@ -254,7 +256,12 @@ function KinClientBody(
           setRefused(
             result._tag === "Success"
               ? null
-              : kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed),
+              : kinFailureText(
+                  squashAtomCommandFailure(result),
+                  KIN_CLIENTS.touchFailed,
+                  undefined,
+                  m,
+                ),
           );
           props.onRefresh();
         }),
@@ -982,7 +989,7 @@ function KinClientBody(
                   <Button
                     tone="secondary"
                     size="compact"
-                    label={KIN_RETRY}
+                    label={m(KIN_RETRY)}
                     onPress={history.list.refresh}
                   />
                 </View>
@@ -1001,7 +1008,7 @@ function KinClientBody(
                   <Button
                     tone="secondary"
                     size="compact"
-                    label={history.state.moreFailed ? KIN_RETRY : KIN_CLIENTS.earlier}
+                    label={history.state.moreFailed ? m(KIN_RETRY) : KIN_CLIENTS.earlier}
                     loading={history.state.loadingMore}
                     disabled={history.state.loadingMore}
                     onPress={() => void history.list.loadMore()}

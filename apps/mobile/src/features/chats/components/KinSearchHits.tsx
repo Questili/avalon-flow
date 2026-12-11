@@ -8,7 +8,7 @@ import type { KinSearchHitView, KinSearchState } from "@t3tools/client-runtime/k
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { KinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
 import type { KinShell } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -31,6 +31,7 @@ export function KinSearchHits(props: {
   readonly quietWhenNone?: boolean;
   readonly shell?: KinShell | null | undefined;
 }) {
+  const m = useMessages();
   const { state } = props;
   const gt = useGT();
   const grows = useKinTextGrows();
@@ -52,7 +53,7 @@ export function KinSearchHits(props: {
         <View className="px-4 pb-2">
           <Notice
             tone="danger"
-            message={kinFailureText(state.failed.cause, `${KIN_SEARCH.failed}.`)}
+            message={kinFailureText(state.failed.cause, `${KIN_SEARCH.failed}.`, undefined, m)}
           />
         </View>
       ) : null}

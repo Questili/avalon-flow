@@ -32,12 +32,11 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mFallback, msg, part, plural, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { formatKinTime } from "./kinScreenState.ts";
 import { KIN_SERVICE_SLOW, KIN_SERVICE_UNREACHED, kinFailureText } from "./kinAnswers.ts";
-import { kinCount } from "./kinCount.ts";
 import { kinSettingSetAll, kinSettingSpread } from "./kinSettingsSpread.ts";
 
 /**
@@ -45,81 +44,86 @@ import { kinSettingSetAll, kinSettingSpread } from "./kinSettingsSpread.ts";
  * form's check, and the add and remove flows. Web and mobile only draw what this returns.
  */
 /** How a pasted key or secret is kept, said the same way under every key field. */
-export const KIN_KEY_KEPT = "Avalon Flow stores it and never shows it again.";
+export const KIN_KEY_KEPT = msg("Avalon Flow stores it and never shows it again.");
 
 export const KIN_CONNECTIONS_COPY = {
-  describedChanged: "What the service says it does changed too.",
-  inputsChanged: "What it takes changed too.",
-  title: "Connections",
-  purpose: "What your agents can look things up in, and what they may do there.",
-  noKin: "Connect to your Avalon Flow to manage its connections.",
+  describedChanged: msg("What the service says it does changed too."),
+  inputsChanged: msg("What it takes changed too."),
+  title: msg("Connections"),
+  purpose: msg("What your agents can look things up in, and what they may do there."),
+  noKin: msg("Connect to your Avalon Flow to manage its connections."),
   github: "GitHub",
-  rowDetail: "Outside services your agents can read from.",
-  intro:
+  rowDetail: msg("Outside services your agents can read from."),
+  intro: msg(
     "Services your agents can use, in chats only you can see. You choose each tool they may use, and nothing is sent without your Confirm.",
-  add: "Add connection",
-  emptyTitle: "Nothing connected yet",
-  emptyDetail: "Connect a service and your agents can look things up in it for you.",
-  loadFailed: "Couldn't load your connections",
-  onlyOwner: "Only the owner manages connections.",
-  addTitle: "Add a connection",
-  serviceLabel: "Service",
-  chooseService: "Choose a service",
-  nameLabel: "Name",
-  nameOptional: "Name (optional)",
-  namePlaceholder: "Shown to you and your agents",
-  urlLabel: "Server address",
+  ),
+  add: msg("Add connection"),
+  emptyTitle: msg("Nothing connected yet"),
+  emptyDetail: msg("Connect a service and your agents can look things up in it for you."),
+  loadFailed: msg("Couldn't load your connections"),
+  onlyOwner: msg("Only the owner manages connections."),
+  addTitle: msg("Add a connection"),
+  serviceLabel: msg("Service"),
+  chooseService: msg("Choose a service"),
+  nameLabel: msg("Name"),
+  nameOptional: msg("Name (optional)"),
+  namePlaceholder: msg("Shown to you and your agents"),
+  urlLabel: msg("Server address"),
   urlPlaceholder: "https://mcp.example.com/mcp",
-  keyLabel: "Key",
-  keyPlaceholder: "Paste the key",
+  keyLabel: msg("Key"),
+  keyPlaceholder: msg("Paste the key"),
   keyHint: KIN_KEY_KEPT,
-  keyOptional: "Leave empty if the server needs no key.",
-  connect: "Connect",
-  connecting: "Connecting…",
-  soon: "Can't be added yet",
-  signIn: "Sign in",
-  signInAgain: "Sign in again",
-  signInTo: (label: string) => `Sign in to ${label}`,
-  signInOpens: (host: string) => `Opens ${host} to sign in. Avalon Flow never sees your password.`,
-  waiting: "Waiting for you to sign in…",
-  waitingDetail: (host: string) =>
-    `Finish signing in at ${host}. This page updates when you're back.`,
-  pasteLabel: "Didn't come back?",
-  pasteHint: "After signing in, copy the address of the page you land on and paste it here.",
+  keyOptional: msg("Leave empty if the server needs no key."),
+  connect: msg("Connect"),
+  connecting: msg("Connecting…"),
+  soon: msg("Can't be added yet"),
+  signIn: msg("Sign in"),
+  signInAgain: msg("Sign in again"),
+  signInTo: (label: string, resolve: M = mFallback) => resolve(msg`Sign in to ${{ label }}`),
+  signInOpens: (host: string, resolve: M = mFallback) =>
+    resolve(msg`Opens ${{ host }} to sign in. Avalon Flow never sees your password.`),
+  waiting: msg("Waiting for you to sign in…"),
+  waitingDetail: (host: string, resolve: M = mFallback) =>
+    resolve(msg`Finish signing in at ${{ host }}. This page updates when you're back.`),
+  pasteLabel: msg("Didn't come back?"),
+  pasteHint: msg("After signing in, copy the address of the page you land on and paste it here."),
   pastePlaceholder: "https://…?code=…",
-  finish: "Finish",
-  needsSetup: "Needs setup",
-  orgLabel: "Organization",
-  orgPlaceholder: "Optional, for example my-company",
-  secretUrlLabel: "Server address",
+  finish: msg("Finish"),
+  needsSetup: msg("Needs setup"),
+  orgLabel: msg("Organization"),
+  orgPlaceholder: msg("Optional, for example my-company"),
+  secretUrlLabel: msg("Server address"),
   secretUrlPlaceholder: "https://…zohomcp.com/mcp/…",
-  secretUrlHint: `This address works like a password. ${KIN_KEY_KEPT}`,
-  redirectLabel: "Return address",
-  copy: "Copy",
-  copied: "Copied",
-  saveClient: "Save and continue",
-  ownClient: "This account signs in with its own client",
-  ownClientDetail:
+  secretUrlHint: msg(
+    "This address works like a password. Avalon Flow stores it and never shows it again.",
+  ),
+  redirectLabel: msg("Return address"),
+  copy: msg("Copy"),
+  copied: msg("Copied"),
+  saveClient: msg("Save and continue"),
+  ownClient: msg("This account signs in with its own client"),
+  ownClientDetail: msg(
     "If this account's organization keeps its sign-in client to itself, paste that client here. Only this account uses it.",
-  usualClient: "Use the usual client",
-  accountTitle: "Account",
-  noteLabel: "What it's for",
-  notePlaceholder: "For example: client work, or personal, never send from here",
-  noteHint: "Your agents read this when they choose which account to send from.",
-  noteNone: "No note yet. Your agents pick by what you've told them.",
-  noteAdd: "Add a note",
-  noteEdit: "Edit note",
-  noteTitle: "What is this account for?",
-  sendsFrom: "Sends from",
-  defaultAddress: "default",
-  toolsTitle: "Tools",
+  ),
+  usualClient: msg("Use the usual client"),
+  accountTitle: msg("Account"),
+  noteLabel: msg("What it's for"),
+  notePlaceholder: msg("For example: client work, or personal, never send from here"),
+  noteHint: msg("Your agents read this when they choose which account to send from."),
+  noteNone: msg("No note yet. Your agents pick by what you've told them."),
+  noteAdd: msg("Add a note"),
+  noteEdit: msg("Edit note"),
+  noteTitle: msg("What is this account for?"),
+  sendsFrom: msg("Sends from"),
+  defaultAddress: msg("default"),
+  toolsTitle: msg("Tools"),
   toolsDetail: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   ),
-  modeOff: "Off",
+  modeOff: msg("Off"),
   modeAllowed: msg("Allowed"),
-  modeRead: "Read",
-  modeAsk: "Ask me",
+  modeRead: msg("Read"),
+  modeAsk: msg("Ask me"),
   modeAskFirst: msg("Ask me first"),
   modeWaitsForTap: msg("Waits for your tap"),
   modeLabel: msg("When asked"),
@@ -135,7 +139,7 @@ export const KIN_CONNECTIONS_COPY = {
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   ),
-  alwaysAsk: "Sends from your account: always asks you",
+  alwaysAsk: msg("Sends from your account: always asks you"),
   holdNotJudged: msg("Not looked at yet."),
   holdUnsure: msg("Could not tell what this does."),
   holdSendsMoney: msg("Sends money. Choosing Allowed runs it without your tap."),
@@ -147,82 +151,95 @@ export const KIN_CONNECTIONS_COPY = {
   holdChangedSendsMail: msg(
     "Changed since you allowed it, and sends mail. Choosing Allowed runs it without your tap.",
   ),
-  sendSignInLabel: "Sign in to send",
-  sendSignInDetail: "Sign in again to allow sending. Reading keeps working.",
-  noTools: "This service lists no tools.",
-  suggested: "Turn on suggested",
-  suggestedDetail: "Tools the service says only read, and sending set to ask you first.",
-  refresh: "Check for changes",
-  refreshing: "Checking…",
-  changedTitle: "Changed since you last looked",
-  changedShort: "Changed",
-  lookAt: "Look at the change",
-  changedDetail:
+  sendSignInLabel: msg("Sign in to send"),
+  sendSignInDetail: msg("Sign in again to allow sending. Reading keeps working."),
+  noTools: msg("This service lists no tools."),
+  suggested: msg("Turn on suggested"),
+  suggestedDetail: msg("Tools the service says only read, and sending set to ask you first."),
+  refresh: msg("Check for changes"),
+  refreshing: msg("Checking…"),
+  changedTitle: msg("Changed since you last looked"),
+  changedShort: msg("Changed"),
+  lookAt: msg("Look at the change"),
+  changedDetail: msg(
     "The service updated this tool. Agents can still use it under its current safety mark; look at what changed when you have a moment.",
-  accept: "Allow the new version",
-  acceptAll: "Allow all changes",
-  instructionsChanged: "The service changed its notes to agents.",
-  callsTitle: "Recent use",
-  noCalls: "No agent has used this yet.",
-  earlierCalls: "Earlier",
-  openWeb: "Can reach the open web",
-  reachTitle: "Reaches only this service",
-  reachRow: "Only reads this service",
-  reachShort: "Turn off if it can also read other websites.",
-  reachDetail:
+  ),
+  accept: msg("Allow the new version"),
+  acceptAll: msg("Allow all changes"),
+  instructionsChanged: msg("The service changed its notes to agents."),
+  callsTitle: msg("Recent use"),
+  noCalls: msg("No agent has used this yet."),
+  earlierCalls: msg("Earlier"),
+  openWeb: msg("Can reach the open web"),
+  reachTitle: msg("Reaches only this service"),
+  reachRow: msg("Only reads this service"),
+  reachShort: msg("Turn off if it can also read other websites."),
+  reachDetail: msg(
     "Turn this off if the service can fetch pages or data from elsewhere. Agents then stop using it in a chat once they have read anything from outside.",
-  pause: "Pause",
-  resume: "Resume",
-  pausedDetail: "Paused. Agents can't use it until you resume it.",
-  rename: "Rename",
-  renameTitle: (mail: boolean) => (mail ? "Name in Avalon Flow" : "Rename service"),
-  renameHint: "Shown in Avalon Flow instead of the address. The address doesn't change.",
-  replaceKey: "Replace key",
-  replaceKeyTitle: "Replace the key",
-  replaceKeyDetail: "Avalon Flow checks the new key right away. The old one is forgotten.",
-  save: "Save",
-  remove: "Remove connection",
-  removeTitle: (label: string) => `Remove ${label}?`,
-  removeDetail:
+  ),
+  pause: msg("Pause"),
+  resume: msg("Resume"),
+  pausedDetail: msg("Paused. Agents can't use it until you resume it."),
+  rename: msg("Rename"),
+  renameTitle: (mail: boolean, resolve: M = mFallback) =>
+    resolve(mail ? msg("Name in Avalon Flow") : msg("Rename service")),
+  renameHint: msg("Shown in Avalon Flow instead of the address. The address doesn't change."),
+  replaceKey: msg("Replace key"),
+  replaceKeyTitle: msg("Replace the key"),
+  replaceKeyDetail: msg("Avalon Flow checks the new key right away. The old one is forgotten."),
+  save: msg("Save"),
+  remove: msg("Remove connection"),
+  removeTitle: (label: string, resolve: M = mFallback) => resolve(msg`Remove ${{ label }}?`),
+  removeDetail: msg(
     "Agents stop using it at once and Avalon Flow deletes its key. To use it again, add it again.",
-  removeConfirm: "Remove",
+  ),
+  removeConfirm: msg("Remove"),
 } as const;
 
 const isChatError = Schema.is(KinChatError);
 
 /** A failure the host sent back, in the owner's words, with what to do about it. */
-function kinConnectionErrorText(message: string): string {
+function kinConnectionErrorText(message: string, resolve: M = mFallback): string {
   if (/refused the key/i.test(message))
-    return "The service didn't accept the key. Make a new key there and use Replace key.";
-  if (/key is missing/i.test(message)) return "The key is missing. Use Replace key to add it.";
-  if (/couldn't reach/i.test(message)) return `${message} ${KIN_SERVICE_UNREACHED}`;
-  if (/didn't answer in time/i.test(message)) return `${message} ${KIN_SERVICE_SLOW}`;
+    return resolve(
+      msg("The service didn't accept the key. Make a new key there and use Replace key."),
+    );
+  if (/key is missing/i.test(message))
+    return resolve(msg("The key is missing. Use Replace key to add it."));
+  if (/couldn't reach/i.test(message)) return `${message} ${resolve(KIN_SERVICE_UNREACHED)}`;
+  if (/didn't answer in time/i.test(message)) return `${message} ${resolve(KIN_SERVICE_SLOW)}`;
   if (/public internet addresses|only over https|name or password/i.test(message))
-    return `${message} Use the service's public https address.`;
-  if (/redirect/i.test(message)) return `${message} Use the address the redirect points to.`;
+    return resolve(msg`${{ message }} Use the service's public https address.`);
+  if (/redirect/i.test(message))
+    return resolve(msg`${{ message }} Use the address the redirect points to.`);
   if (/HTTP (404|405)/.test(message))
-    return `${message} Check the server address the service gave you.`;
+    return resolve(msg`${{ message }} Check the server address the service gave you.`);
   return message;
 }
 
 /** Why an owner action on a connection failed, from the command's result. */
-function kinConnectionProblem(error: unknown, doing: string): string {
+function kinConnectionProblem(error: unknown, doing: string, resolve: M = mFallback): string {
   if (isChatError(error) && error.reason === "disabled")
-    return "Avalon Flow is turned off on this server.";
+    return resolve(msg("Avalon Flow is turned off on this server."));
   // The service's own failure, passed on by the host, says what to fix there.
   if (
     isChatError(error) &&
     error.message !== "" &&
     !["not_allowed", "not_found", "conflict"].includes(error.reason)
   )
-    return kinConnectionErrorText(error.message);
-  return kinFailureText(error, `Couldn't ${doing}.`, {
-    gone: "That connection is no longer here.",
-    device: `This device isn't allowed to ${doing}.`,
-    ...(isChatError(error) && error.message === ""
-      ? { refused: KIN_CONNECTIONS_COPY.onlyOwner }
-      : {}),
-  });
+    return kinConnectionErrorText(error.message, resolve);
+  return kinFailureText(
+    error,
+    resolve(msg`Couldn't ${{ doing }}.`),
+    {
+      gone: resolve(msg("That connection is no longer here.")),
+      device: resolve(msg`This device isn't allowed to ${{ doing }}.`),
+      ...(isChatError(error) && error.message === ""
+        ? { refused: resolve(KIN_CONNECTIONS_COPY.onlyOwner) }
+        : {}),
+    },
+    resolve,
+  );
 }
 
 export type KinConnectionTone = "ok" | "attention" | "error" | "muted";
@@ -235,27 +252,29 @@ export interface KinConnectionStatus {
 
 /** The outside websites visuals may load from: rarely needed, so folded under Advanced. */
 export const KIN_VISUAL_HOSTS = {
-  allowFailed: "Couldn't allow it.",
-  openLink: "Open this link?",
-  advanced: "Advanced",
-  section: "Charts",
-  title: "Websites charts can load from",
-  count: (count: number) => (count === 0 ? "None" : String(count)),
-  summary: (hosts: ReadonlyArray<string>) =>
+  allowFailed: msg("Couldn't allow it."),
+  openLink: msg("Open this link?"),
+  advanced: msg("Advanced"),
+  section: msg("Charts"),
+  title: msg("Websites charts can load from"),
+  count: (count: number, resolve: M = mFallback) =>
+    count === 0 ? resolve(msg("None")) : String(count),
+  summary: (hosts: ReadonlyArray<string>, resolve: M = mFallback) =>
     hosts.length === 0
-      ? "None. Charts stay offline."
+      ? resolve(msg("None. Charts stay offline."))
       : hosts.length === 1
         ? (hosts[0] ?? "")
-        : `${hosts[0]} and ${hosts.length - 1} more`,
-  detail:
+        : resolve(msg`${{ host: hosts[0] ?? "" }} and ${{ count: hosts.length - 1 }} more`),
+  detail: msg(
     "Charts and pictures your agents make can't reach the internet. Add a website only if one needs maps, images or data from it. That website can see what the chart shows.",
-  none: "None added.",
+  ),
+  none: msg("None added."),
   placeholder: "maps.example.com",
-  inputLabel: "Website to add",
-  add: "Add",
-  remove: "Remove",
-  addFailed: "Couldn't add that website.",
-  removeFailed: "Couldn't remove that website.",
+  inputLabel: msg("Website to add"),
+  add: msg("Add"),
+  remove: msg("Remove"),
+  addFailed: msg("Couldn't add that website."),
+  removeFailed: msg("Couldn't remove that website."),
 } as const;
 
 /** The owner's one switch: charts load from any website, or only from the ones on the list. */
@@ -282,17 +301,31 @@ export const kinConnectionProvider = (connection: Pick<KinConnection, "preset" |
   connection.preset === null ? connection.urlHost : PROVIDER_NAMES[connection.preset];
 
 /** One line on how a connection stands: paused, broken, waiting on the owner, or working. */
-export function kinConnectionStatus(connection: KinConnection): KinConnectionStatus {
+export function kinConnectionStatus(
+  connection: KinConnection,
+  resolve: M = mFallback,
+): KinConnectionStatus {
   if (connection.paused)
-    return { tone: "muted", label: "Paused", detail: KIN_CONNECTIONS_COPY.pausedDetail };
+    return {
+      tone: "muted",
+      label: resolve(msg("Paused")),
+      detail: resolve(KIN_CONNECTIONS_COPY.pausedDetail),
+    };
   // Ahead of errors: an expired sign-in also fails every listing until the owner signs in.
   if (connection.state === "needs_sign_in")
-    return { tone: "error", label: "Needs sign-in", detail: "Sign in again to keep using it." };
+    return {
+      tone: "error",
+      label: resolve(msg("Needs sign-in")),
+      detail: resolve(msg("Sign in again to keep using it.")),
+    };
   if (connection.state === "error" || connection.lastError !== null)
     return {
       tone: "error",
-      label: "Can't connect",
-      detail: kinConnectionErrorText(connection.lastError ?? "Avalon Flow couldn't reach it."),
+      label: resolve(msg("Can't connect")),
+      detail: kinConnectionErrorText(
+        connection.lastError ?? resolve(msg("Avalon Flow couldn't reach it.")),
+        resolve,
+      ),
     };
   const changed = connection.changedTools;
   const instructions =
@@ -304,27 +337,43 @@ export function kinConnectionStatus(connection: KinConnection): KinConnectionSta
   )
     return {
       tone: "attention",
-      label: KIN_CONNECTIONS_COPY.sendSignInLabel,
-      detail: KIN_CONNECTIONS_COPY.sendSignInDetail,
+      label: resolve(KIN_CONNECTIONS_COPY.sendSignInLabel),
+      detail: resolve(KIN_CONNECTIONS_COPY.sendSignInDetail),
     };
   if (connection.state === "needs_review" || changed > 0 || instructions)
     return {
       tone: "attention",
-      label: "Needs a look",
+      label: resolve(msg("Needs a look")),
       detail:
         changed > 0
-          ? `${kinCount(changed, "tool changed", "tools changed")} since you last looked.`
-          : KIN_CONNECTIONS_COPY.instructionsChanged,
+          ? resolve(
+              msg`${plural(
+                { count: changed },
+                {
+                  one: part`${{ count: changed }} tool changed since you last looked.`,
+                  other: part`${{ count: changed }} tools changed since you last looked.`,
+                },
+              )}`,
+            )
+          : resolve(KIN_CONNECTIONS_COPY.instructionsChanged),
     };
   return {
     tone: connection.readTools === 0 ? "muted" : "ok",
-    label: connection.readTools === 0 ? "No tools on" : "On",
+    label: connection.readTools === 0 ? resolve(msg("No tools on")) : resolve(msg("On")),
     detail:
       connection.readTools === 0
-        ? "Turn on the tools agents may use."
+        ? resolve(msg("Turn on the tools agents may use."))
         : (connection.sendAs?.length ?? 0) > 0 && connection.needsSignInToSend !== true
-          ? "Avalon Flow reads it, and sends only after you confirm."
-          : `Agents can use ${kinCount(connection.readTools, "tool", "tools")}.`,
+          ? resolve(msg("Avalon Flow reads it, and sends only after you confirm."))
+          : resolve(
+              msg`${plural(
+                { count: connection.readTools },
+                {
+                  one: part`Agents can use ${{ count: connection.readTools }} tool.`,
+                  other: part`Agents can use ${{ count: connection.readTools }} tools.`,
+                },
+              )}`,
+            ),
   };
 }
 
@@ -466,16 +515,23 @@ export const kinToolMark = (row: KinToolRow, mode: KinConnectionToolMode): Modes
   mode === "off" ? [{ tool: row.name, mode }] : [{ tool: row.name, mode, digest: row.digest }];
 
 /** One shared mode label for web and phone tool rows. */
-export const kinToolModeOptionLabel = (mode: KinConnectionToolMode, mail: boolean): string =>
-  mode === "off"
-    ? KIN_CONNECTIONS_COPY.modeOff
-    : mode === "read"
-      ? KIN_CONNECTIONS_COPY.modeAllowed
-      : mail
-        ? KIN_CONNECTIONS_COPY.modeAskFirst
-        : KIN_CONNECTIONS_COPY.modeWaitsForTap;
+export const kinToolModeOptionLabel = (
+  mode: KinConnectionToolMode,
+  mail: boolean,
+  resolve: M = mFallback,
+): string =>
+  resolve(
+    mode === "off"
+      ? KIN_CONNECTIONS_COPY.modeOff
+      : mode === "read"
+        ? KIN_CONNECTIONS_COPY.modeAllowed
+        : mail
+          ? KIN_CONNECTIONS_COPY.modeAskFirst
+          : KIN_CONNECTIONS_COPY.modeWaitsForTap,
+  );
 
-export const kinToolModeLabel = (mode: KinConnectionToolMode) => kinToolModeOptionLabel(mode, true);
+export const kinToolModeLabel = (mode: KinConnectionToolMode, resolve: M = mFallback) =>
+  kinToolModeOptionLabel(mode, true, resolve);
 
 /** The off tools with a suggested mark, unchanged since shown: one tap sets them. */
 export const kinSuggestedModes = (rows: ReadonlyArray<KinToolRow>): Modes =>
@@ -590,39 +646,53 @@ export const KIN_OWNER_CLIENT_SETUP: Readonly<
   >
 > = {
   google: {
-    title: "Set up Google once",
-    detail:
+    title: msg("Set up Google once"),
+    detail: msg(
       "Google needs a sign-in client from your company's Google Cloud. It takes about ten minutes, on a computer, and you do it once. If your company already has a Google sign-in client for a mail app, you can use it instead: add the address below to its Authorized redirect URIs and paste its client ID and secret.",
+    ),
     steps: [
-      "In Google Cloud console (console.cloud.google.com), signed in to the company account, create a project named Avalon Flow.",
-      "In APIs & Services → Library, turn on the Gmail API and the Google Calendar API.",
-      "In Google Auth Platform → Branding, fill in the app name, and under Audience choose Internal.",
-      "In Clients → Create client, choose Web application, and under Authorized redirect URIs add exactly this address:",
-      "Copy the client ID and client secret Google shows, and paste them below.",
+      msg(
+        "In Google Cloud console (console.cloud.google.com), signed in to the company account, create a project named Avalon Flow.",
+      ),
+      msg("In APIs & Services → Library, turn on the Gmail API and the Google Calendar API."),
+      msg(
+        "In Google Auth Platform → Branding, fill in the app name, and under Audience choose Internal.",
+      ),
+      msg(
+        "In Clients → Create client, choose Web application, and under Authorized redirect URIs add exactly this address:",
+      ),
+      msg("Copy the client ID and client secret Google shows, and paste them below."),
     ].map((text, index) => ({ text, address: index === 3 })),
-    clientIdLabel: "Client ID",
-    clientIdPlaceholder: "…apps.googleusercontent.com",
-    secretLabel: "Client secret",
+    clientIdLabel: msg("Client ID"),
+    clientIdPlaceholder: msg("…apps.googleusercontent.com"),
+    secretLabel: msg("Client secret"),
     host: "accounts.google.com",
-    changeClient: "Use a different Google client",
-    accountClient: accountClient("google", "This account is in another Google Workspace"),
+    changeClient: msg("Use a different Google client"),
+    accountClient: accountClient("google", msg("This account is in another Google Workspace")),
   },
   microsoft: {
-    title: "Set up Microsoft once",
-    detail:
+    title: msg("Set up Microsoft once"),
+    detail: msg(
       "Microsoft needs Avalon Flow registered as an app. It takes about ten minutes, on a computer, and you do it once; every work, school or outlook.com account then signs in with it. If your organization asks an admin to approve new apps, the admin approves Avalon Flow the first time. An app your company already has with a Web redirect and a client secret works too: add the address below to its Web redirect URIs and paste its application ID and secret.",
+    ),
     steps: [
-      "On a computer, open entra.microsoft.com, sign in with your work account, and go to App registrations → New registration.",
-      "Name it Avalon Flow. Under Supported account types, choose Accounts in any organizational directory and personal Microsoft accounts.",
-      "Under Redirect URI, choose Public client/native (mobile & desktop) and paste exactly this address, then Register:",
-      "Open Authentication, turn on Allow public client flows, and save.",
-      "On Overview, copy the Application (client) ID and paste it below. No secret is needed.",
+      msg(
+        "On a computer, open entra.microsoft.com, sign in with your work account, and go to App registrations → New registration.",
+      ),
+      msg(
+        "Name it Avalon Flow. Under Supported account types, choose Accounts in any organizational directory and personal Microsoft accounts.",
+      ),
+      msg(
+        "Under Redirect URI, choose Public client/native (mobile & desktop) and paste exactly this address, then Register:",
+      ),
+      msg("Open Authentication, turn on Allow public client flows, and save."),
+      msg("On Overview, copy the Application (client) ID and paste it below. No secret is needed."),
     ].map((text, index) => ({ text, address: index === 2 })),
-    clientIdLabel: "Application (client) ID",
+    clientIdLabel: msg("Application (client) ID"),
     clientIdPlaceholder: "00000000-0000-0000-0000-000000000000",
-    secretLabel: "Client secret, only if you made one",
+    secretLabel: msg("Client secret, only if you made one"),
     host: "login.microsoftonline.com",
-    changeClient: "Use a different Microsoft app",
+    changeClient: msg("Use a different Microsoft app"),
     accountClient: accountClient("microsoft"),
   },
 };
@@ -635,6 +705,7 @@ export function kinSignInClientCheck(
   service: KinOwnerClientService,
   clientId: string,
   clientSecret: string,
+  resolve: M = mFallback,
 ):
   | { readonly ok: true; readonly input: KinConnectionSetSignInClientInput }
   | { readonly ok: false; readonly problem: string } {
@@ -642,12 +713,16 @@ export function kinSignInClientCheck(
   const rule = KIN_SIGN_IN_CLIENTS[service];
   const id = clientId.trim();
   const secret = clientSecret.trim();
-  if (id === "") return { ok: false, problem: `Paste the ${setup.clientIdLabel}.` };
+  if (id === "")
+    return {
+      ok: false,
+      problem: resolve(msg`Paste the ${{ label: resolve(setup.clientIdLabel) }}.`),
+    };
   if (secret === "" && rule.secret === "required")
-    return { ok: false, problem: "Paste both the client ID and the client secret." };
+    return { ok: false, problem: resolve(msg("Paste both the client ID and the client secret.")) };
   if (!rule.clientId.test(id)) return { ok: false, problem: rule.notClientId };
   if (id.length > 512 || secret.length > 4096)
-    return { ok: false, problem: "That's too long to be a sign-in client." };
+    return { ok: false, problem: resolve(msg("That's too long to be a sign-in client.")) };
   return {
     ok: true,
     input: {
@@ -664,12 +739,13 @@ export function kinSignInCheck(
   draft: KinConnectionDraft,
   services: ReadonlyArray<KinConnectionService>,
   returnTo: KinConnectionSignInReturn,
+  resolve: M = mFallback,
 ):
   | { readonly ok: true; readonly input: KinConnectionSignInStartInput }
   | { readonly ok: false; readonly problem: string } {
   const service = services.find((entry) => entry.service === draft.service);
   if (service === undefined || service.connect !== "sign_in" || draft.service === "custom")
-    return { ok: false, problem: "That service connects with a key." };
+    return { ok: false, problem: resolve(msg("That service connects with a key.")) };
   const clientId = draft.clientId.trim();
   const clientSecret = draft.clientSecret.trim();
   const rule = kinIsOwnerClientService(draft.service)
@@ -679,19 +755,27 @@ export function kinSignInCheck(
   if (ownClient) {
     if (!rule.clientId.test(clientId)) return { ok: false, problem: rule.notClientId };
     if (clientSecret === "" && rule.secret === "required")
-      return { ok: false, problem: "Paste the client secret too." };
-  } else if (service.needsSetup) return { ok: false, problem: `Set up ${service.label} first.` };
+      return { ok: false, problem: resolve(msg("Paste the client secret too.")) };
+  } else if (service.needsSetup)
+    return { ok: false, problem: resolve(msg`Set up ${{ label: service.label }} first.`) };
   const label = draft.label.trim();
   const org = draft.org.trim();
   const secretUrl = draft.secretUrl.trim();
-  if (label.length > 80) return { ok: false, problem: "Keep the name under 80 characters." };
+  if (label.length > 80)
+    return { ok: false, problem: resolve(msg("Keep the name under 80 characters.")) };
   if (org !== "" && !/^[\w.-]{1,100}(\/[\w.-]{1,100})?$/.test(org))
-    return { ok: false, problem: "Use the organization's short name, as in its address." };
+    return {
+      ok: false,
+      problem: resolve(msg("Use the organization's short name, as in its address.")),
+    };
   if (service.fields.includes("secretUrl")) {
     if (secretUrl === "")
-      return { ok: false, problem: `Paste the server address ${service.label} gave you.` };
+      return {
+        ok: false,
+        problem: resolve(msg`Paste the server address ${{ label: service.label }} gave you.`),
+      };
     if (!URL.canParse(secretUrl) || new URL(secretUrl).protocol !== "https:")
-      return { ok: false, problem: "The address should start with https://." };
+      return { ok: false, problem: resolve(msg("The address should start with https://.")) };
   }
   return {
     ok: true,
@@ -727,25 +811,40 @@ export function kinConnectionAddCheck(
   orgId: KinOrgId,
   draft: KinConnectionDraft,
   services: ReadonlyArray<KinConnectionService>,
+  resolve: M = mFallback,
 ):
   | { readonly ok: true; readonly input: KinConnectionAddInput }
   | { readonly ok: false; readonly problem: string } {
   const service = services.find((entry) => entry.service === draft.service);
   if (service === undefined || !service.available)
-    return { ok: false, problem: `${service?.label ?? "That service"} can't be added yet.` };
+    return {
+      ok: false,
+      problem:
+        service === undefined
+          ? resolve(msg("That service can't be added yet."))
+          : resolve(msg`${{ label: service.label }} can't be added yet.`),
+    };
   if (service.connect === "sign_in")
-    return { ok: false, problem: `${service.label} connects by signing in.` };
+    return {
+      ok: false,
+      problem: resolve(msg`${{ label: service.label }} connects by signing in.`),
+    };
   const label = draft.label.trim();
   const key = draft.key.trim();
   const url = draft.url.trim();
-  if (label.length > 80) return { ok: false, problem: "Keep the name under 80 characters." };
-  if (key.length > 4096) return { ok: false, problem: "That key is too long to be a key." };
+  if (label.length > 80)
+    return { ok: false, problem: resolve(msg("Keep the name under 80 characters.")) };
+  if (key.length > 4096)
+    return { ok: false, problem: resolve(msg("That key is too long to be a key.")) };
   if (draft.service !== "custom" && key === "")
-    return { ok: false, problem: `Paste your ${service.label} key to connect.` };
+    return {
+      ok: false,
+      problem: resolve(msg`Paste your ${{ label: service.label }} key to connect.`),
+    };
   if (draft.service === "custom") {
-    if (url === "") return { ok: false, problem: "Enter the server's address." };
+    if (url === "") return { ok: false, problem: resolve(msg("Enter the server's address.")) };
     if (!URL.canParse(url) || new URL(url).protocol !== "https:")
-      return { ok: false, problem: "The address should start with https://." };
+      return { ok: false, problem: resolve(msg("The address should start with https://.")) };
   }
   return {
     ok: true,
@@ -772,22 +871,30 @@ export function kinCallRow(
   call: KinConnectionCall,
   now: Date,
   tools: ReadonlyArray<Pick<KinToolRow, "name" | "title">> = [],
+  resolve: M = mFallback,
 ): KinCallRow {
-  const who = call.agentName ?? "An agent";
+  const who = call.agentName ?? resolve(msg("An agent"));
   const tool = tools.find((row) => row.name === call.toolName)?.title ?? call.toolName;
   const outcome =
     call.status === "ok"
-      ? "Done"
+      ? resolve(msg("Done"))
       : call.status === "offered"
-        ? "Asked you to connect it"
+        ? resolve(msg("Asked you to connect it"))
         : call.status === "awaiting_approval"
-          ? "Waiting for your Confirm"
+          ? resolve(msg("Waiting for your Confirm"))
           : call.status === "refused"
-            ? `Not allowed${call.refusedReason === null ? "" : `: ${call.refusedReason}`}`
-            : `Failed${call.refusedReason === null ? "" : `: ${kinConnectionErrorText(call.refusedReason)}`}`;
+            ? call.refusedReason === null
+              ? resolve(msg("Not allowed"))
+              : resolve(msg`Not allowed: ${{ reason: call.refusedReason }}`)
+            : call.refusedReason === null
+              ? resolve(msg("Failed"))
+              : resolve(
+                  msg`Failed: ${{ reason: kinConnectionErrorText(call.refusedReason, resolve) }}`,
+                );
   return {
     key: call.callId,
-    title: call.status === "offered" ? `${who} · ${tool}` : `${who} used ${tool}`,
+    title:
+      call.status === "offered" ? `${who} · ${tool}` : resolve(msg`${{ who }} used ${{ tool }}`),
     detail: outcome,
     ok: call.status === "ok" || call.status === "offered",
     // @effect-diagnostics-next-line globalDate:off - the shared clock-and-day label takes a Date.
@@ -800,11 +907,18 @@ type Outcome<A> =
   | { readonly ok: true; readonly value: A }
   | { readonly ok: false; readonly problem: string };
 
-const settle = async <A>(sent: Sent<A>, doing: string): Promise<Outcome<A>> => {
+const settle = async <A>(
+  sent: Sent<A>,
+  doing: string,
+  resolve: M = mFallback,
+): Promise<Outcome<A>> => {
   const result = await sent;
   return AsyncResult.isSuccess(result)
     ? { ok: true, value: result.value }
-    : { ok: false, problem: kinConnectionProblem(squashAtomCommandFailure(result), doing) };
+    : {
+        ok: false,
+        problem: kinConnectionProblem(squashAtomCommandFailure(result), doing, resolve),
+      };
 };
 
 /**
@@ -819,8 +933,10 @@ export function createKinConnectionActions(options: {
   readonly signInFinish: (input: KinConnectionSignInFinishInput) => Sent<KinConnectionDetail>;
   readonly setSignInClient: (input: KinConnectionSetSignInClientInput) => Sent<KinConnectionsView>;
   readonly refresh: () => void;
+  readonly resolve?: M;
 }) {
   const { orgId } = options;
+  const resolve = options.resolve ?? mFallback;
   return {
     /** Starts signing in to a new service from the draft: the host answers with the page to open. */
     signInNew: async (
@@ -828,21 +944,25 @@ export function createKinConnectionActions(options: {
       services: ReadonlyArray<KinConnectionService>,
       returnTo: KinConnectionSignInReturn,
     ): Promise<Outcome<KinConnectionSignInStart>> => {
-      const checked = kinSignInCheck(orgId, draft, services, returnTo);
+      const checked = kinSignInCheck(orgId, draft, services, returnTo, resolve);
       if (!checked.ok) return checked;
-      return settle(options.signInStart(checked.input), "start the sign-in");
+      return settle(options.signInStart(checked.input), "start the sign-in", resolve);
     },
     /** Starts signing in again to a connection whose sign-in expired. */
     signInAgain: (connectionId: KinConnectionId, returnTo: KinConnectionSignInReturn) =>
-      settle(options.signInStart({ orgId, connectionId, returnTo }), "start the sign-in"),
+      settle(options.signInStart({ orgId, connectionId, returnTo }), "start the sign-in", resolve),
     /** Hands the address the service sent the browser back to to the host, which finishes. */
     signInFinish: async (response: string): Promise<Outcome<KinConnectionId>> => {
       const text = response.trim();
       if (text === "" || text.length > 16_384 || !/[?&]state=/.test(text))
-        return { ok: false, problem: "Paste the whole address of the page you landed on." };
+        return {
+          ok: false,
+          problem: resolve(msg("Paste the whole address of the page you landed on.")),
+        };
       const outcome = await settle(
         options.signInFinish({ orgId, response: text }),
         "finish the sign-in",
+        resolve,
       );
       options.refresh();
       return outcome.ok ? { ok: true, value: outcome.value.connection.connectionId } : outcome;
@@ -852,9 +972,13 @@ export function createKinConnectionActions(options: {
       clientId: string,
       clientSecret: string,
     ): Promise<Outcome<null>> => {
-      const checked = kinSignInClientCheck(orgId, service, clientId, clientSecret);
+      const checked = kinSignInClientCheck(orgId, service, clientId, clientSecret, resolve);
       if (!checked.ok) return checked;
-      const outcome = await settle(options.setSignInClient(checked.input), "save the client");
+      const outcome = await settle(
+        options.setSignInClient(checked.input),
+        "save the client",
+        resolve,
+      );
       options.refresh();
       return outcome.ok ? { ok: true, value: null } : outcome;
     },
@@ -863,14 +987,14 @@ export function createKinConnectionActions(options: {
       draft: KinConnectionDraft,
       services: ReadonlyArray<KinConnectionService>,
     ): Promise<Outcome<KinConnectionId>> => {
-      const checked = kinConnectionAddCheck(orgId, draft, services);
+      const checked = kinConnectionAddCheck(orgId, draft, services, resolve);
       if (!checked.ok) return checked;
-      const outcome = await settle(options.add(checked.input), "connect it");
+      const outcome = await settle(options.add(checked.input), "connect it", resolve);
       options.refresh();
       return outcome.ok ? { ok: true, value: outcome.value.connection.connectionId } : outcome;
     },
     remove: async (connectionId: KinConnectionId): Promise<Outcome<null>> => {
-      const outcome = await settle(options.remove({ orgId, connectionId }), "remove it");
+      const outcome = await settle(options.remove({ orgId, connectionId }), "remove it", resolve);
       options.refresh();
       return outcome.ok ? { ok: true, value: null } : outcome;
     },
@@ -880,8 +1004,12 @@ export function createKinConnectionActions(options: {
 export type KinConnectionActions = ReturnType<typeof createKinConnectionActions>;
 
 /** Runs one owner change on a connection and answers with the problem, if any. */
-export const kinConnectionChange = async <A>(sent: Sent<A>, doing: string) => {
-  const outcome = await settle(sent, doing);
+export const kinConnectionChange = async <A>(
+  sent: Sent<A>,
+  doing: string,
+  resolve: M = mFallback,
+) => {
+  const outcome = await settle(sent, doing, resolve);
   return outcome.ok ? null : outcome.problem;
 };
 
@@ -912,15 +1040,36 @@ const MAIN_CALENDAR_RULE = msg(
 const KIN_MAIL_TOOL_COPY: Readonly<
   Record<string, { readonly title: string; readonly line: string }>
 > = {
-  mail_list_threads: { title: "See recent mail", line: "The latest conversations in this inbox." },
-  mail_search: { title: "Search mail", line: "Find messages by who sent them, words or dates." },
-  mail_read_thread: { title: "Read a conversation", line: "One conversation, start to finish." },
-  calendar_list_events: { title: "See the calendar", line: "Events over the coming days." },
-  calendar_get_event: { title: "Read an event", line: "One event, with who's invited." },
-  mail_send: { title: "Send an email", line: "A new email from this account." },
-  mail_reply: { title: "Reply to a conversation", line: "An answer in a conversation." },
+  mail_list_threads: {
+    title: msg("See recent mail"),
+    line: msg("The latest conversations in this inbox."),
+  },
+  mail_search: {
+    title: msg("Search mail"),
+    line: msg("Find messages by who sent them, words or dates."),
+  },
+  mail_read_thread: {
+    title: msg("Read a conversation"),
+    line: msg("One conversation, start to finish."),
+  },
+  calendar_list_events: {
+    title: msg("See the calendar"),
+    line: msg("Events over the coming days."),
+  },
+  calendar_get_event: {
+    title: msg("Read an event"),
+    line: msg("One event, with who's invited."),
+  },
+  mail_send: {
+    title: msg("Send an email"),
+    line: msg("A new email from this account."),
+  },
+  mail_reply: {
+    title: msg("Reply to a conversation"),
+    line: msg("An answer in a conversation."),
+  },
   calendar_save_event: {
-    title: "Add or change an event",
+    title: msg("Add or change an event"),
     line: MAIN_CALENDAR_RULE,
   },
   calendar_delete_event: {
@@ -979,62 +1128,69 @@ export const kinIsMailConnection = (connection: Pick<KinConnection, "kind" | "pr
   (connection.preset === "google" || connection.preset === "microsoft");
 
 export const KIN_MAIL_COPY = {
-  section: "Company mail and calendar",
-  providerAccounts: (preset: "google" | "microsoft") =>
-    preset === "google" ? "Google accounts" : "Microsoft accounts",
-  open: "Open",
-  sectionDetail:
+  section: msg("Company mail and calendar"),
+  providerAccounts: (preset: "google" | "microsoft", resolve: M = mFallback) =>
+    resolve(preset === "google" ? msg("Google accounts") : msg("Microsoft accounts")),
+  open: msg("Open"),
+  sectionDetail: msg(
     "For every company account. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
+  ),
   /** Under a choice one account's tools don't share. */
-  differsByTool: "Set differently for each tool below. Pick one to set them all.",
-  accountDetail:
+  differsByTool: msg("Set differently for each tool below. Pick one to set them all."),
+  accountDetail: msg(
     "Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
-  add: "Add company account",
-  addTitle: (provider: string) => `Add a ${provider} account`,
-  empty: "Add a Google or Microsoft account and your agents can read mail and your calendar.",
-  loadFailed: "Couldn't load your accounts.",
-  changeFailed: "Couldn't change that. Nothing else was changed.",
-  agentsMay: "What agents may do",
-  eachTool: "Each tool",
-  eachToolDetail: (on: number, all: number) => `${on} of ${all} on. Set them one by one here.`,
-  pausedDetail: "Agents can't use it until you resume.",
-  noteTitle: "What it's for",
-  noteNone: "Not set",
-  nameTitle: "Name",
-  sendsFromTitle: "Sends from",
-  signInTitle: "Sign-in",
-  signInDetail: "Renew it if the service asks you to.",
-  accountSection: (mail: boolean) => (mail ? "Account" : "Service"),
-  keyDetail: "Kept out of sight. Replace it when the service gives you a new one.",
-  keyHint: `Avalon Flow checks it right away. ${KIN_KEY_KEPT}`,
-  hide: "Hide",
-  show: "Show",
-  turnOn: (count: number) => `Turn on (${count})`,
-  refreshDetail: "Ask the service for its current list.",
-  check: "Check",
-  callsFailed: "Couldn't load recent use.",
-  signInLapsed: "This account's sign-in stopped working, so agents can't use it.",
-  removeAccount: "Remove this account",
-  removeService: "Remove this service",
-  nameNeeded: "Give it a name.",
-  keyNeeded: "Paste the new key.",
-  tooLong: "That's too long.",
-  before: "Before",
-  now: "Now",
-  noDescription: "No description.",
-  allFailed: "Couldn't change every account. Some may already have the new choice.",
-  pauseTitle: "Pause",
-  pauseDetail: "Agents stop using it until you resume. Nothing else changes.",
-  resumeTitle: "Paused",
-  removeRowDetail: "Agents stop using it at once.",
-  pauseOrRemove: "Pause or remove",
-  otherServices: "Other services",
-  otherServicesEmpty: "Connect another service and your agents can look things up in it.",
-  addService: "Add service",
-  addServiceTitle: "Add a service",
-  removeAccountTitle: (address: string) => `Remove ${address}?`,
-  removeAccountDetail:
+  ),
+  add: msg("Add company account"),
+  addTitle: (provider: string, resolve: M = mFallback) =>
+    resolve(msg`Add a ${{ provider }} account`),
+  empty: msg("Add a Google or Microsoft account and your agents can read mail and your calendar."),
+  loadFailed: msg("Couldn't load your accounts."),
+  changeFailed: msg("Couldn't change that. Nothing else was changed."),
+  agentsMay: msg("What agents may do"),
+  eachTool: msg("Each tool"),
+  eachToolDetail: (on: number, all: number, resolve: M = mFallback) =>
+    resolve(msg`${{ on }} of ${{ all }} on. Set them one by one here.`),
+  pausedDetail: msg("Agents can't use it until you resume."),
+  noteTitle: msg("What it's for"),
+  noteNone: msg("Not set"),
+  nameTitle: msg("Name"),
+  sendsFromTitle: msg("Sends from"),
+  signInTitle: msg("Sign-in"),
+  signInDetail: msg("Renew it if the service asks you to."),
+  accountSection: (mail: boolean, resolve: M = mFallback) =>
+    resolve(mail ? msg("Account") : msg("Service")),
+  keyDetail: msg("Kept out of sight. Replace it when the service gives you a new one."),
+  keyHint: msg("Avalon Flow checks it right away. Avalon Flow stores it and never shows it again."),
+  hide: msg("Hide"),
+  show: msg("Show"),
+  turnOn: (count: number, resolve: M = mFallback) => resolve(msg`Turn on (${{ count }})`),
+  refreshDetail: msg("Ask the service for its current list."),
+  check: msg("Check"),
+  callsFailed: msg("Couldn't load recent use."),
+  signInLapsed: msg("This account's sign-in stopped working, so agents can't use it."),
+  removeAccount: msg("Remove this account"),
+  removeService: msg("Remove this service"),
+  nameNeeded: msg("Give it a name."),
+  keyNeeded: msg("Paste the new key."),
+  tooLong: msg("That's too long."),
+  before: msg("Before"),
+  now: msg("Now"),
+  noDescription: msg("No description."),
+  allFailed: msg("Couldn't change every account. Some may already have the new choice."),
+  pauseTitle: msg("Pause"),
+  pauseDetail: msg("Agents stop using it until you resume. Nothing else changes."),
+  resumeTitle: msg("Paused"),
+  removeRowDetail: msg("Agents stop using it at once."),
+  pauseOrRemove: msg("Pause or remove"),
+  otherServices: msg("Other services"),
+  otherServicesEmpty: msg("Connect another service and your agents can look things up in it."),
+  addService: msg("Add service"),
+  addServiceTitle: msg("Add a service"),
+  removeAccountTitle: (address: string, resolve: M = mFallback) =>
+    resolve(msg`Remove ${{ address }}?`),
+  removeAccountDetail: msg(
     "Agents stop using it at once and Avalon Flow forgets its sign-in. To use it again, add it again.",
+  ),
 } as const;
 
 export const KIN_MAIL_PERMISSIONS: ReadonlyArray<{
@@ -1047,7 +1203,7 @@ export const KIN_MAIL_PERMISSIONS: ReadonlyArray<{
 }> = [
   {
     permission: "read",
-    title: "Read mail and calendar",
+    title: msg("Read mail and calendar"),
     options: [
       { value: "read", label: KIN_CONNECTIONS_COPY.modeAllowed },
       { value: "ask", label: KIN_CONNECTIONS_COPY.modeAskFirst },
@@ -1056,7 +1212,7 @@ export const KIN_MAIL_PERMISSIONS: ReadonlyArray<{
   },
   {
     permission: "send",
-    title: "Send mail and replies",
+    title: msg("Send mail and replies"),
     options: [
       { value: "ask", label: KIN_CONNECTIONS_COPY.modeAskFirst },
       { value: "off", label: KIN_CONNECTIONS_COPY.modeOff },
@@ -1064,7 +1220,7 @@ export const KIN_MAIL_PERMISSIONS: ReadonlyArray<{
   },
   {
     permission: "calendar",
-    title: "Add, change or delete calendar events",
+    title: msg("Add, change or delete calendar events"),
     options: [
       { value: "read", label: KIN_CONNECTIONS_COPY.modeAllowed },
       { value: "ask", label: KIN_CONNECTIONS_COPY.modeAskFirst },
@@ -1125,26 +1281,27 @@ export function kinUseRow(
   call: KinConnectionCall,
   now: Date,
   tools: ReadonlyArray<Pick<KinToolRow, "name" | "title">>,
+  resolve: M = mFallback,
 ): KinCallRow {
   const tool = tools.find((row) => row.name === call.toolName);
-  const what = tool === undefined ? call.toolName : kinToolCopy(tool).title;
+  const what = tool === undefined ? call.toolName : resolve(kinToolCopy(tool).title);
   const outcome =
     call.status === "ok"
-      ? "Done"
+      ? resolve(msg("Done"))
       : call.status === "offered"
-        ? "Asked you to connect it"
+        ? resolve(msg("Asked you to connect it"))
         : call.status === "awaiting_approval"
-          ? "Waiting for you"
+          ? resolve(msg("Waiting for you"))
           : call.status === "refused"
-            ? "Not allowed by your settings"
+            ? resolve(msg("Not allowed by your settings"))
             : /sign-?in/i.test(call.refusedReason ?? "")
-              ? "Didn't go through: the sign-in had expired"
-              : "Didn't go through";
+              ? resolve(msg("Didn't go through: the sign-in had expired"))
+              : resolve(msg("Didn't go through"));
   return {
     key: call.callId,
     title: what,
     // @effect-diagnostics-next-line globalDate:off - the shared clock-and-day label takes a Date.
-    detail: `${call.agentName ?? "An agent"} · ${outcome} · ${formatKinTime(new Date(call.createdAt), now)}`,
+    detail: `${call.agentName ?? resolve(msg("An agent"))} · ${outcome} · ${formatKinTime(new Date(call.createdAt), now)}`,
     ok: call.status === "ok" || call.status === "offered" || call.status === "awaiting_approval",
     // @effect-diagnostics-next-line globalDate:off - the shared clock-and-day label takes a Date.
     time: formatKinTime(new Date(call.createdAt), now),
@@ -1157,57 +1314,97 @@ export function kinUseRow(
  * mailbox is connected and which address, never what is in it.
  */
 export const KIN_MY_MAILBOX_COPY = {
-  title: "Your mailboxes",
-  none: "Connect your own Google or Microsoft mail, and Avalon Flow drafts your follow-ups from it. Nothing is sent until you tap Confirm, and only you see what is in it.",
-  connected: (address: string) =>
-    `Connected as ${address}. Avalon Flow drafts your follow-ups from it; only you confirm what goes.`,
-  needsSignIn: (address: string) =>
-    `${address} needs signing in again before Avalon Flow can draft or send from it.`,
-  several: "Avalon Flow drafts your follow-ups from these; only you confirm what goes from each.",
-  connect: (label: string) => `Connect ${label}`,
+  title: msg("Your mailboxes"),
+  none: msg(
+    "Connect your own Google or Microsoft mail, and Avalon Flow drafts your follow-ups from it. Nothing is sent until you tap Confirm, and only you see what is in it.",
+  ),
+  connected: (address: string, resolve: M = mFallback) =>
+    resolve(
+      msg`Connected as ${{ address }}. Avalon Flow drafts your follow-ups from it; only you confirm what goes.`,
+    ),
+  needsSignIn: (address: string, resolve: M = mFallback) =>
+    resolve(
+      msg`${{ address }} needs signing in again before Avalon Flow can draft or send from it.`,
+    ),
+  several: msg(
+    "Avalon Flow drafts your follow-ups from these; only you confirm what goes from each.",
+  ),
+  connect: (label: string, resolve: M = mFallback) => resolve(msg`Connect ${{ label }}`),
   /** On the web the row already names the provider. */
-  connectShort: "Connect",
-  connectAnother: "Connect another mailbox",
-  notReady: (label: string, options?: { readonly connectionsInSettings?: boolean }) =>
-    `${label} isn't set up for this company yet. The owner sets it up once ${
-      options?.connectionsInSettings === false
-        ? "in Avalon Flow on a computer, under Settings › Connections"
-        : "in Connections"
-    }.`,
-  signInAgain: "Sign in again",
-  disconnect: "Disconnect",
-  loadFailed: "Couldn't load your mailbox",
-  teammatesTitle: "Teammates' mailboxes",
-  teammatesFooter:
+  connectShort: msg("Connect"),
+  connectAnother: msg("Connect another mailbox"),
+  notReady: (
+    label: string,
+    options?: { readonly connectionsInSettings?: boolean },
+    resolve: M = mFallback,
+  ) =>
+    options?.connectionsInSettings === false
+      ? resolve(
+          msg`${{ label }} isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections.`,
+        )
+      : resolve(
+          msg`${{ label }} isn't set up for this company yet. The owner sets it up once in Connections.`,
+        ),
+  signInAgain: msg("Sign in again"),
+  disconnect: msg("Disconnect"),
+  loadFailed: msg("Couldn't load your mailbox"),
+  teammatesTitle: msg("Teammates' mailboxes"),
+  teammatesFooter: msg(
     "Which address each person connected. Avalon Flow never shows you what is in it or sends from it for you.",
-  teammateNeedsSignIn: "Needs signing in again",
+  ),
+  teammateNeedsSignIn: msg("Needs signing in again"),
   /** Whose a connected mailbox is, said beside it. */
-  companys: "Company account",
-  yours: "Yours",
-  makeMine: "Make this my own mailbox",
+  companys: msg("Company account"),
+  yours: msg("Yours"),
+  makeMine: msg("Make this my own mailbox"),
   /** Said to a co-owner where the owner has the move (`kinTakesMailbox`). */
-  takeAsCoOwner:
+  takeAsCoOwner: msg(
     "Only the owner can make a company mailbox their own. If this is your personal account, remove it here and connect it again under Your mailboxes.",
-  makeMineRow: "Avalon Flow stops watching it for the company. Your sign-in stays.",
-  makeMineTitle: (address: string) => `Make ${address} your own mailbox?`,
-  makeMineDetail:
+  ),
+  makeMineRow: msg("Avalon Flow stops watching it for the company. Your sign-in stays."),
+  makeMineTitle: (address: string, resolve: M = mFallback) =>
+    resolve(msg`Make ${{ address }} your own mailbox?`),
+  makeMineDetail: msg(
     "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or in a shared or group chat. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
-  makeMineAction: "Make it mine",
-  makeCompanys: "Make this the company's mailbox",
-  makeCompanysTitle: (address: string) => `Make ${address} the company's mailbox?`,
-  makeCompanysDetail:
+  ),
+  makeMineAction: msg("Make it mine"),
+  makeCompanys: msg("Make this the company's mailbox"),
+  makeCompanysTitle: (address: string, resolve: M = mFallback) =>
+    resolve(msg`Make ${{ address }} the company's mailbox?`),
+  makeCompanysDetail: msg(
     "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's or co-owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
-  makeCompanysAction: "Make it the company's",
+  ),
+  makeCompanysAction: msg("Make it the company's"),
   moving: "move this mailbox",
 } as const;
 
 /** Who reads a person's own mailboxes, said under them: the owner's agents also prepare for him. */
-export const kinOwnMailboxReads = (kind: KinPersonAccess | null | undefined, count: number) => {
-  const [these, them] = count === 1 ? ["it", "it"] : ["these", "them"];
-  return kind === "owner"
-    ? `Your agents read ${these} only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches ${them} for the company.`
-    : `Agents read ${these} only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches ${them} for the company.`;
-};
+export const kinOwnMailboxReads = (
+  kind: KinPersonAccess | null | undefined,
+  count: number,
+  resolve: M = mFallback,
+) =>
+  kind === "owner"
+    ? resolve(
+        msg`${plural(
+          { count },
+          {
+            "=1": "Your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
+            other:
+              "Your agents read these only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company.",
+          },
+        )}`,
+      )
+    : resolve(
+        msg`${plural(
+          { count },
+          {
+            "=1": "Agents read it only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
+            other:
+              "Agents read these only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company.",
+          },
+        )}`,
+      );
 
 /** Kin keeps no record of who signed a company mailbox in, so only the owner takes one. */
 export const kinTakesMailbox = (kind: KinPersonAccess | null | undefined) => kind === "owner";
@@ -1217,48 +1414,64 @@ export const kinMyMailboxes = (view: KinMyMailbox) =>
   view.mailboxes ?? (view.mailbox === null ? [] : [view.mailbox]);
 
 /** What Your mailboxes says: none yet, several, or the one, connected or needing a sign-in. */
-export const kinMyMailboxLine = (view: KinMyMailbox) => {
+export const kinMyMailboxLine = (view: KinMyMailbox, resolve: M = mFallback) => {
   const all = kinMyMailboxes(view);
   const mailbox = all[0];
-  if (mailbox === undefined) return { _tag: "none" as const, text: KIN_MY_MAILBOX_COPY.none };
-  if (all.length > 1) return { _tag: "several" as const, text: KIN_MY_MAILBOX_COPY.several };
-  const address = mailbox.account ?? mailbox.preset ?? KIN_MY_MAILBOX_COPY.title;
+  if (mailbox === undefined)
+    return { _tag: "none" as const, text: resolve(KIN_MY_MAILBOX_COPY.none) };
+  if (all.length > 1)
+    return { _tag: "several" as const, text: resolve(KIN_MY_MAILBOX_COPY.several) };
+  const address = mailbox.account ?? mailbox.preset ?? resolve(KIN_MY_MAILBOX_COPY.title);
   return mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true
-    ? { _tag: "signIn" as const, text: KIN_MY_MAILBOX_COPY.needsSignIn(address) }
-    : { _tag: "connected" as const, text: KIN_MY_MAILBOX_COPY.connected(address) };
+    ? { _tag: "signIn" as const, text: KIN_MY_MAILBOX_COPY.needsSignIn(address, resolve) }
+    : { _tag: "connected" as const, text: KIN_MY_MAILBOX_COPY.connected(address, resolve) };
 };
 
 /** Settings → Connections, top to bottom: what needs a sign-in, whose mail, what agents do with it. */
 export const KIN_CONNECTIONS_LIST = {
-  attention: "Needs attention",
-  stopped: (address: string) => `${address} needs signing in again`,
-  stoppedDetail: "Agents can't use this company mail until you sign in again.",
-  stoppedSeveral: (count: number) => `${count} company mail accounts need signing in again`,
-  stoppedSeveralDetail: "Agents can't use them until you sign in again. Open each one below.",
-  ownMail: "Your own mail",
-  companyMail: "Company mail",
-  companyMailDetail:
+  attention: msg("Needs attention"),
+  stopped: (address: string, resolve: M = mFallback) =>
+    resolve(msg`${{ address }} needs signing in again`),
+  stoppedDetail: msg("Agents can't use this company mail until you sign in again."),
+  stoppedSeveral: (count: number, resolve: M = mFallback) =>
+    resolve(msg`${{ count }} company mail accounts need signing in again`),
+  stoppedSeveralDetail: msg("Agents can't use them until you sign in again. Open each one below."),
+  ownMail: msg("Your own mail"),
+  companyMail: msg("Company mail"),
+  companyMailDetail: msg(
     "Every agent can use these. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
-  addCompanyMail: "Add company mail",
+  ),
+  addCompanyMail: msg("Add company mail"),
   /** Company mailboxes shown before "Show N more": about a screen's worth. */
   companyMailShown: 8,
-  moreMail: (count: number) => `Show ${count} more ${count === 1 ? "mailbox" : "mailboxes"}`,
-  fewerMail: "Show fewer",
-  needsSignIn: "needs sign-in",
-  mailWork: "What agents do with company mail",
-  mailRulesDetail: "What agents do when certain mail arrives",
-  bankDetail: "Alerts become bank transactions",
-  billsDetail: "Bills become suggested expenses",
-  waiting: (count: number) => `${count} waiting`,
-  otherConnections: "Other connections",
-  notConnected: "Not connected",
-  connected: "Connected",
-  githubDetail: "Code and pull requests",
-  socialDetail: "Posts agents draft for you",
-  picturesDetail: "Pictures agents make for you",
-  stale: (time: string) => `Avalon Flow's computer hasn't answered since ${time}`,
-  staleDetail:
+  moreMail: (count: number, resolve: M = mFallback) =>
+    resolve(
+      msg`${plural(
+        { count },
+        {
+          one: part`Show ${{ count }} more mailbox`,
+          other: part`Show ${{ count }} more mailboxes`,
+        },
+      )}`,
+    ),
+  fewerMail: msg("Show fewer"),
+  needsSignIn: msg("needs sign-in"),
+  mailWork: msg("What agents do with company mail"),
+  mailRulesDetail: msg("What agents do when certain mail arrives"),
+  bankDetail: msg("Alerts become bank transactions"),
+  billsDetail: msg("Bills become suggested expenses"),
+  waiting: (count: number, resolve: M = mFallback) => resolve(msg`${{ count }} waiting`),
+  otherConnections: msg("Other connections"),
+  notConnected: msg("Not connected"),
+  connected: msg("Connected"),
+  githubDetail: msg("Code and pull requests"),
+  socialDetail: msg("Posts agents draft for you"),
+  picturesDetail: msg("Pictures agents make for you"),
+  stale: (time: string, resolve: M = mFallback) =>
+    resolve(msg`Avalon Flow's computer hasn't answered since ${{ time }}`),
+  staleDetail: msg(
     "This is the last list it sent. Nothing here is lost; changes wait until it answers.",
+  ),
 } as const;
 
 /** Company mail accounts whose sign-in stopped: said first on Connections, and kept in their group. */
@@ -1286,14 +1499,17 @@ export function kinCompanyMail(connections: ReadonlyArray<KinConnection>) {
 }
 
 /** A company mail account's line: its provider, then what is wrong, if anything. */
-export function kinCompanyMailLine(connection: KinConnection): {
+export function kinCompanyMailLine(
+  connection: KinConnection,
+  resolve: M = mFallback,
+): {
   readonly text: string;
   readonly problem: boolean;
 } {
   const provider = kinConnectionProvider(connection);
-  const status = kinConnectionStatus(connection);
+  const status = kinConnectionStatus(connection, resolve);
   if (connection.state === "needs_sign_in" && !connection.paused)
-    return { text: `${provider} · ${KIN_CONNECTIONS_LIST.needsSignIn}`, problem: true };
+    return { text: `${provider} · ${resolve(KIN_CONNECTIONS_LIST.needsSignIn)}`, problem: true };
   return status.tone === "ok"
     ? { text: provider, problem: false }
     : { text: `${provider} · ${status.label.toLowerCase()}`, problem: status.tone === "error" };
@@ -1336,18 +1552,29 @@ export const kinHeldSince = (result: AsyncResult.AsyncResult<unknown, unknown>):
 
 /** A mail account's own page: its name in Kin, a stopped sign-in, and signing in again. */
 export const KIN_ACCOUNT_PAGE = {
-  nameTitle: "Name in Avalon Flow",
-  addName: "Add a name",
-  stoppedTitle: "Needs sign-in",
-  stoppedDetail:
+  nameTitle: msg("Name in Avalon Flow"),
+  addName: msg("Add a name"),
+  stoppedTitle: msg("Needs sign-in"),
+  stoppedDetail: msg(
     "Agents can't read or send from this account until you sign in again. Its settings and rules stay as they are.",
-  pausedUntil: "Paused until you sign in again.",
-  againTitle: (address: string) => `Sign in to ${address} again?`,
-  againDetail: (rules: number | null) =>
+  ),
+  pausedUntil: msg("Paused until you sign in again."),
+  againTitle: (address: string, resolve: M = mFallback) =>
+    resolve(msg`Sign in to ${{ address }} again?`),
+  againDetail: (rules: number | null, resolve: M = mFallback) =>
     rules === null || rules === 0
-      ? "Its settings stay as they are."
-      : `Its settings and ${rules === 1 ? "1 rule" : `${rules} rules`} stay as they are.`,
-  againAction: (provider: string) => `Continue to ${provider}`,
+      ? resolve(msg("Its settings stay as they are."))
+      : resolve(
+          msg`${plural(
+            { count: rules },
+            {
+              one: "Its settings and 1 rule stay as they are.",
+              other: part`Its settings and ${{ count: rules }} rules stay as they are.`,
+            },
+          )}`,
+        ),
+  againAction: (provider: string, resolve: M = mFallback) =>
+    resolve(msg`Continue to ${{ provider }}`),
 } as const;
 
 /** The name a person gave an account, or null when it only repeats the address or provider. */

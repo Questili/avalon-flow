@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import {
   KIN_MORE_FAILED,
   KIN_CHECK_CONNECTION,
@@ -200,6 +201,7 @@ export function KinListTab(props: KinWorkTarget & { readonly list: KinListId }) 
 function KinListGate(
   props: KinWorkTarget & { readonly list: KinListId; readonly initial: KinListFilter },
 ) {
+  const m = useMessages();
   const navigation = useNavigation();
   const tab = useKinTab();
   const work = useKinWork(props);
@@ -225,7 +227,7 @@ function KinListGate(
           <EmptyState
             variant="plain"
             title={KIN_LISTS.entriesFailed}
-            detail={KIN_CHECK_CONNECTION}
+            detail={m(KIN_CHECK_CONNECTION)}
           />
         ) : (
           <KinLoading
@@ -243,7 +245,12 @@ function KinListGate(
       : undefined;
   if (def === undefined) {
     const found = lists.state._tag === "ready";
-    const failure = kinFailure(lists.state._tag === "failed" ? lists.state.cause : null, "");
+    const failure = kinFailure(
+      lists.state._tag === "failed" ? lists.state.cause : null,
+      "",
+      undefined,
+      m,
+    );
     const retry = !found && failure.retry;
     return (
       <KinWorkFrame title={KIN_LISTS.title} onBack={back}>
@@ -255,7 +262,7 @@ function KinListGate(
             retry || back !== undefined ? (
               <Button
                 tone="secondary"
-                label={retry ? KIN_RETRY : "Back"}
+                label={retry ? m(KIN_RETRY) : "Back"}
                 onPress={retry || back === undefined ? lists.refresh : back}
               />
             ) : undefined
@@ -468,6 +475,7 @@ function KinListEntries(
     readonly initial: KinListFilter;
   },
 ) {
+  const m = useMessages();
   const navigation = useNavigation();
   const tab = useKinTab();
   const bottomInset = useKinBottomInset();
@@ -845,13 +853,13 @@ function KinListEntries(
             footer === null ? null : (
               <View className="items-start gap-2 px-5 py-4">
                 <Text textRole="footnote" className="text-foreground-muted">
-                  {state.moreFailed ? KIN_MORE_FAILED : footer}
+                  {state.moreFailed ? m(KIN_MORE_FAILED) : footer}
                 </Text>
                 {state.more ? (
                   <Button
                     tone="secondary"
                     size="compact"
-                    label={state.moreFailed ? KIN_RETRY : "Show more"}
+                    label={state.moreFailed ? m(KIN_RETRY) : "Show more"}
                     loading={state.loadingMore}
                     disabled={state.loadingMore}
                     onPress={() => void entries.loadMore()}
@@ -1196,6 +1204,7 @@ export function KinDatesScreen({ route }: StaticScreenProps<KinDatesParams>) {
 }
 
 function KinDatesBody(props: KinWorkTarget) {
+  const m = useMessages();
   const navigation = useNavigation();
   const work = useKinWork(props);
   const ready = work._tag === "ready";
@@ -1289,7 +1298,7 @@ function KinDatesBody(props: KinWorkTarget) {
           </Text>
         )}
         {calendarNotice.retry ? (
-          <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={calendar.retry} />
+          <Button tone="secondary" size="compact" label={m(KIN_RETRY)} onPress={calendar.retry} />
         ) : null}
       </View>
     );

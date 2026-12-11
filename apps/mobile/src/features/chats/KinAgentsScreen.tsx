@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -225,6 +226,7 @@ function KinTeamAgentRow(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
 }) {
+  const m = useMessages();
   const leadsAtom = kinClient.leads({
     environmentId: props.environmentId,
     input: { orgId: props.orgId },
@@ -260,7 +262,12 @@ function KinTeamAgentRow(props: {
           }).then((outcome) => {
             if (AsyncResult.isFailure(outcome))
               Dialog.alert(
-                kinFailureText(squashAtomCommandFailure(outcome), KIN_TEAM_AGENT_COPY.failed),
+                kinFailureText(
+                  squashAtomCommandFailure(outcome),
+                  KIN_TEAM_AGENT_COPY.failed,
+                  undefined,
+                  m,
+                ),
               );
             refresh();
           });

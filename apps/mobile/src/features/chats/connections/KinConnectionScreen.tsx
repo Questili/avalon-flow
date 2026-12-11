@@ -68,10 +68,11 @@ import { KinLoadFailed } from "../components/KinLoadFailed";
 
 /** One connection as its record: how it stands, its tools inline, recent use, and its controls. */
 export function KinConnectionScreen({ route }: StaticScreenProps<KinConnectionParams>) {
+  const m = useMessages();
   const target = decodeConnectionsTarget(route.params);
   const connectionId = decodeConnectionId(route.params);
   return target === null || connectionId === null ? (
-    <KinConnectionsMissing title={COPY.title} />
+    <KinConnectionsMissing title={m(COPY.title)} />
   ) : (
     <ConnectionRecord params={route.params} target={target} connectionId={connectionId} />
   );
@@ -122,7 +123,7 @@ function ConnectionRecord(props: {
     if (busy !== null) return;
     setBusy(key);
     setProblem(null);
-    const failed = await kinConnectionChange(sent(), doing);
+    const failed = await kinConnectionChange(sent(), doing, m);
     setBusy(null);
     reload();
     setProblem(failed);
@@ -143,7 +144,7 @@ function ConnectionRecord(props: {
   if (detail === null)
     return (
       <View collapsable={false} className="flex-1 bg-screen">
-        <AppBar title={COPY.title} onBack={() => navigation.goBack()} />
+        <AppBar title={m(COPY.title)} onBack={() => navigation.goBack()} />
         <ScreenContent surface="screen">
           <View className="p-4">
             {/* A removed one says it is gone, with no Retry; Back is the list. */}
@@ -162,7 +163,7 @@ function ConnectionRecord(props: {
     );
 
   const { connection } = detail;
-  const status = kinConnectionStatus(connection);
+  const status = kinConnectionStatus(connection, m);
   // A stopped sign-in says what it stopped and that the account's settings and rules are kept.
   const stopped =
     kinIsMailConnection(connection) && connection.state === "needs_sign_in" && !connection.paused;
@@ -187,11 +188,12 @@ function ConnectionRecord(props: {
   const askSignInAgain = () => {
     const provider = kinConnectionProvider(connection);
     Dialog.confirm({
-      title: ACCOUNT.againTitle(connection.accountLabel ?? connection.label),
+      title: ACCOUNT.againTitle(connection.accountLabel ?? connection.label, m),
       message: ACCOUNT.againDetail(
         kinIsMailConnection(connection) ? (rules?.rules.length ?? null) : null,
+        m,
       ),
-      confirmText: ACCOUNT.againAction(provider ?? COPY.signIn),
+      confirmText: ACCOUNT.againAction(provider ?? m(COPY.signIn), m),
       onConfirm: () => void signInAgain(),
     });
   };
@@ -208,10 +210,10 @@ function ConnectionRecord(props: {
     else if (done !== null && !done.ok) setProblem(done.problem);
   };
   const confirmRemove = () =>
-    Dialog.alert(COPY.removeTitle(connection.label), COPY.removeDetail, [
+    Dialog.alert(COPY.removeTitle(connection.label, m), m(COPY.removeDetail), [
       { text: "Cancel", style: "cancel" },
       {
-        text: COPY.removeConfirm,
+        text: m(COPY.removeConfirm),
         style: "destructive",
         onPress: () =>
           void actions.remove(props.connectionId).then((outcome) => {
@@ -224,19 +226,19 @@ function ConnectionRecord(props: {
   // iOS cuts an alert title after two lines, so a long address goes in the message.
   const confirmTake = () =>
     Dialog.alert(
-      `${MINE.makeMine}?`,
-      `${connection.accountLabel ?? connection.label}\n\n${MINE.makeMineDetail}`,
+      `${m(MINE.makeMine)}?`,
+      `${connection.accountLabel ?? connection.label}\n\n${m(MINE.makeMineDetail)}`,
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: MINE.makeMineAction,
+          text: m(MINE.makeMineAction),
           onPress: () =>
             void move({
               environmentId,
               input: { orgId, connectionId: props.connectionId, to: "mine" },
             }).then((done) => {
               if (AsyncResult.isSuccess(done)) navigation.goBack();
-              else setProblem(kinFailureText(done, MINE.moving));
+              else setProblem(kinFailureText(done, m(MINE.moving), undefined, m));
             }),
         },
       ],
@@ -256,8 +258,8 @@ function ConnectionRecord(props: {
               {stopped ? (
                 <ListRowLayout
                   icon="exclamationmark.triangle"
-                  label={ACCOUNT.stoppedTitle}
-                  description={ACCOUNT.stoppedDetail}
+                  label={m(ACCOUNT.stoppedTitle)}
+                  description={m(ACCOUNT.stoppedDetail)}
                 />
               ) : (
                 <ListRowLayout
@@ -272,11 +274,11 @@ function ConnectionRecord(props: {
           {problem === null ? null : <ErrorBanner message={problem} />}
 
           {connection.kind === "builtin" ? (
-            <ListSection title={COPY.accountTitle} footer={COPY.noteHint}>
+            <ListSection title={m(COPY.accountTitle)} footer={m(COPY.noteHint)}>
               <ListActionRow
                 tone="accent"
-                label={connection.note ?? COPY.noteAdd}
-                description={connection.note == null ? COPY.noteNone : COPY.noteEdit}
+                label={connection.note ?? m(COPY.noteAdd)}
+                description={connection.note == null ? m(COPY.noteNone) : m(COPY.noteEdit)}
                 onPress={() =>
                   navigation.navigate("KinConnectionEdit", { ...props.params, edit: "note" })
                 }
@@ -286,7 +288,9 @@ function ConnectionRecord(props: {
                   <ListRowLayout
                     label={one.name === null ? one.address : `${one.name} <${one.address}>`}
                     description={
-                      one.isDefault ? `${COPY.sendsFrom} · ${COPY.defaultAddress}` : COPY.sendsFrom
+                      one.isDefault
+                        ? `${m(COPY.sendsFrom)} · ${m(COPY.defaultAddress)}`
+                        : m(COPY.sendsFrom)
                     }
                   />
                 </View>
@@ -303,13 +307,13 @@ function ConnectionRecord(props: {
           ) : null}
 
           <ListSection
-            title={COPY.toolsTitle}
+            title={m(COPY.toolsTitle)}
             footer={kinIsMailConnection(connection) ? m(COPY.toolsDetail) : m(COPY.toolsDetailHeld)}
           >
             {changed.length > 1 ? (
               <ListActionRow
                 tone="accent"
-                label={COPY.acceptAll}
+                label={m(COPY.acceptAll)}
                 loading={busy === "accept"}
                 disabled={busy !== null}
                 onPress={() =>
@@ -322,7 +326,7 @@ function ConnectionRecord(props: {
             {suggested.length > 0 ? (
               <ListActionRow
                 tone="accent"
-                label={`${COPY.suggested} (${suggested.length})`}
+                label={`${m(COPY.suggested)} (${suggested.length})`}
                 loading={busy === "suggested"}
                 disabled={busy !== null}
                 onPress={() =>
@@ -334,7 +338,7 @@ function ConnectionRecord(props: {
             ) : null}
             {rows.length === 0 ? (
               <View className="bg-grouped-card">
-                <ListRowLayout label={COPY.noTools} />
+                <ListRowLayout label={m(COPY.noTools)} />
               </View>
             ) : (
               rows.map((row) => {
@@ -356,7 +360,7 @@ function ConnectionRecord(props: {
                     <View className="gap-1 bg-grouped-card pb-3">
                       <ListRowLayout
                         label={title}
-                        description={toolLine(row, reasonLine, ownerOnlyLine, mailLine)}
+                        description={toolLine(row, reasonLine, ownerOnlyLine, mailLine, m)}
                       />
                       <View className="gap-2 px-4">
                         <View className="gap-1">
@@ -407,7 +411,7 @@ function ConnectionRecord(props: {
                       <>
                         <View className="gap-2 bg-grouped-card px-4 pb-3">
                           <Text textRole="footnote" className="text-foreground-muted">
-                            {COPY.changedDetail}
+                            {m(COPY.changedDetail)}
                           </Text>
                           <Text textRole="footnote" className="text-foreground-muted">
                             Before: {row.change.before ?? "No description."}
@@ -417,18 +421,18 @@ function ConnectionRecord(props: {
                           </Text>
                           {row.change.inputsChanged ? (
                             <Text textRole="footnote" className="text-foreground">
-                              {COPY.inputsChanged}
+                              {m(COPY.inputsChanged)}
                             </Text>
                           ) : null}
                           {row.change.labelsChanged ? (
                             <Text textRole="footnote" className="text-foreground">
-                              {COPY.describedChanged}
+                              {m(COPY.describedChanged)}
                             </Text>
                           ) : null}
                         </View>
                         <ListActionRow
                           tone="accent"
-                          label={COPY.accept}
+                          label={m(COPY.accept)}
                           loading={busy === `accept:${row.name}`}
                           disabled={busy !== null}
                           onPress={() =>
@@ -448,7 +452,7 @@ function ConnectionRecord(props: {
             )}
             <ListActionRow
               tone="accent"
-              label={busy === "refresh" ? COPY.refreshing : COPY.refresh}
+              label={busy === "refresh" ? m(COPY.refreshing) : m(COPY.refresh)}
               loading={busy === "refresh"}
               disabled={busy !== null}
               onPress={() =>
@@ -459,7 +463,7 @@ function ConnectionRecord(props: {
             />
           </ListSection>
 
-          <ListSection title={COPY.callsTitle}>
+          <ListSection title={m(COPY.callsTitle)}>
             <CallsPage
               environmentId={environmentId}
               input={ref}
@@ -491,9 +495,9 @@ function ConnectionRecord(props: {
             </ListSection>
           ) : null}
 
-          <ListSection footer={COPY.reachDetail}>
+          <ListSection footer={m(COPY.reachDetail)}>
             <KinWorkToggleRow
-              label={COPY.reachTitle}
+              label={m(COPY.reachTitle)}
               value={connection.reach === "closed"}
               disabled={busy !== null}
               onValueChange={(closed) =>
@@ -506,12 +510,12 @@ function ConnectionRecord(props: {
 
           <ListSection
             {...(canMove && !takes && kinIsMailConnection(connection)
-              ? { footer: MINE.takeAsCoOwner }
+              ? { footer: m(MINE.takeAsCoOwner) }
               : {})}
           >
             <ListActionRow
               tone="accent"
-              label={kinIsMailConnection(connection) ? ACCOUNT.nameTitle : COPY.rename}
+              label={kinIsMailConnection(connection) ? m(ACCOUNT.nameTitle) : m(COPY.rename)}
               onPress={() =>
                 navigation.navigate("KinConnectionEdit", { ...props.params, edit: "rename" })
               }
@@ -519,7 +523,7 @@ function ConnectionRecord(props: {
             {connection.auth === "oauth" ? (
               <ListActionRow
                 tone="accent"
-                label={COPY.signInAgain}
+                label={m(COPY.signInAgain)}
                 loading={busy === "signIn"}
                 disabled={busy !== null}
                 onPress={askSignInAgain}
@@ -528,7 +532,7 @@ function ConnectionRecord(props: {
             {connection.auth === "key" ? (
               <ListActionRow
                 tone="accent"
-                label={COPY.replaceKey}
+                label={m(COPY.replaceKey)}
                 onPress={() =>
                   navigation.navigate("KinConnectionEdit", { ...props.params, edit: "key" })
                 }
@@ -536,7 +540,7 @@ function ConnectionRecord(props: {
             ) : null}
             <ListActionRow
               tone="accent"
-              label={connection.paused ? COPY.resume : COPY.pause}
+              label={connection.paused ? m(COPY.resume) : m(COPY.pause)}
               loading={busy === "pause"}
               disabled={busy !== null}
               onPress={() =>
@@ -548,14 +552,14 @@ function ConnectionRecord(props: {
             {canMove && takes && kinIsMailConnection(connection) ? (
               <ListActionRow
                 tone="accent"
-                label={MINE.makeMine}
+                label={m(MINE.makeMine)}
                 disabled={busy !== null}
                 onPress={confirmTake}
               />
             ) : null}
             <ListActionRow
               tone="danger"
-              label={COPY.remove}
+              label={m(COPY.remove)}
               disabled={busy !== null}
               onPress={confirmRemove}
             />
@@ -571,14 +575,15 @@ const toolLine = (
   holdReasonLine: string | null,
   ownerOnlyLine: string | null,
   mailLine: string | null,
+  m: ReturnType<typeof useMessages>,
 ) =>
   [
     row.change === null ? (mailLine ?? row.description) : null,
-    row.state === "changed" ? COPY.changedTitle : null,
+    row.state === "changed" ? m(COPY.changedTitle) : null,
     holdReasonLine,
     ownerOnlyLine,
-    row.alwaysAsk ? COPY.alwaysAsk : null,
-    row.openWeb ? COPY.openWeb : null,
+    row.alwaysAsk ? m(COPY.alwaysAsk) : null,
+    row.openWeb ? m(COPY.openWeb) : null,
   ]
     .filter((part): part is string => part !== null && part !== "")
     .join("\n") || undefined;
@@ -597,6 +602,7 @@ function CallsPage(props: {
   readonly nowMs: number;
   readonly rows: ReadonlyArray<KinToolRow>;
 }) {
+  const m = useMessages();
   const calls = Option.getOrNull(
     AsyncResult.value(
       useAtomValue(
@@ -615,13 +621,13 @@ function CallsPage(props: {
   if (calls.calls.length === 0 && props.before === null)
     return (
       <View className="bg-grouped-card">
-        <ListRowLayout label={COPY.noCalls} />
+        <ListRowLayout label={m(COPY.noCalls)} />
       </View>
     );
   return (
     <>
       {calls.calls.map((call) => {
-        const line = kinCallRow(call, new Date(props.nowMs), props.rows);
+        const line = kinCallRow(call, new Date(props.nowMs), props.rows, m);
         return (
           <View key={line.key} accessible className="bg-grouped-card">
             <ListRowLayout
@@ -636,7 +642,7 @@ function CallsPage(props: {
       {calls.next === null ? null : props.earlier > 0 ? (
         <CallsPage {...props} before={calls.next} earlier={props.earlier - 1} />
       ) : (
-        <ListActionRow label={COPY.earlierCalls} onPress={props.onEarlier} />
+        <ListActionRow label={m(COPY.earlierCalls)} onPress={props.onEarlier} />
       )}
     </>
   );

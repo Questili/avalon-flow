@@ -83,7 +83,9 @@ export function KinCheckInRows(props: Target & { readonly beyond: ReadonlyArray<
       });
       refreshKinBriefs(props.environmentId, props.orgId);
       if (AsyncResult.isFailure(done))
-        Dialog.alert(kinFailureText(squashAtomCommandFailure(done), KIN_CHECK_INS.failed));
+        Dialog.alert(
+          kinFailureText(squashAtomCommandFailure(done), KIN_CHECK_INS.failed, undefined, m),
+        );
     });
   return (
     <>
@@ -212,6 +214,7 @@ function CheckInForm(
     readonly refresh: () => void;
   },
 ) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { checkIn, result } = props;
   const fields = kinBriefSheetFields({ checkIn });
@@ -233,7 +236,9 @@ function CheckInForm(
     setSaving(false);
     props.refresh();
     if (AsyncResult.isFailure(done))
-      setProblem(kinFailureText(squashAtomCommandFailure(done), KIN_CHECK_INS.failed));
+      setProblem(
+        kinFailureText(squashAtomCommandFailure(done), KIN_CHECK_INS.failed, undefined, m),
+      );
     else if (close) navigation.goBack();
   };
   const tap = (action: KinCheckInActInput["action"]) =>

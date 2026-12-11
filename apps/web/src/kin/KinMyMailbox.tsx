@@ -18,6 +18,7 @@ import type {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { PlusIcon } from "lucide-react";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";
@@ -43,7 +44,8 @@ type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId 
  * see which address is connected, sign in again, disconnect. Nobody else's is shown here.
  */
 export function KinMyMailbox(props: Target & { readonly title?: string }) {
-  const title = props.title ?? COPY.title;
+  const m = useMessages();
+  const title = props.title ?? m(COPY.title);
   const { environmentId, orgId } = props;
   const atom = kinClient.myMailbox({ environmentId, input: { orgId } });
   const result = useAtomValue(atom);
@@ -65,13 +67,13 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
     return (
       <KinSettingsSection title={title}>
         {AsyncResult.isFailure(result) ? (
-          <KinSettingsLoadFailed onRetry={reload}>{COPY.loadFailed}</KinSettingsLoadFailed>
+          <KinSettingsLoadFailed onRetry={reload}>{m(COPY.loadFailed)}</KinSettingsLoadFailed>
         ) : (
           <KinSettingsLoading />
         )}
       </KinSettingsSection>
     );
-  const line = kinMyMailboxLine(view);
+  const line = kinMyMailboxLine(view, m);
   const all = kinMyMailboxes(view);
   /** A first mailbox, another beside those connected, or one of them again. */
   const signIn = async (service: KinConnectionPreset, again?: KinConnectionId) => {
@@ -119,13 +121,13 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
     setProblem(null);
     const done = await move({ environmentId, input: { orgId, connectionId, to: "company" } });
     setBusy(false);
-    if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, COPY.moving));
+    if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, m(COPY.moving)));
   };
   return (
     <KinSettingsSection
       title={title}
       description={
-        all.length === 0 ? line.text : `${line.text} ${kinOwnMailboxReads(viewer, all.length)}`
+        all.length === 0 ? line.text : `${line.text} ${kinOwnMailboxReads(viewer, all.length, m)}`
       }
       problem={problem}
       action={
@@ -133,7 +135,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
           <Menu>
             <MenuTrigger render={<Button size="xs" variant="outline" disabled={busy} />}>
               <PlusIcon />
-              {COPY.connectAnother}
+              {m(COPY.connectAnother)}
             </MenuTrigger>
             <MenuPopup align="end">
               {view.services.map((service) => (
@@ -142,7 +144,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
                   disabled={!service.ready}
                   onClick={() => void signIn(service.service)}
                 >
-                  {service.ready ? service.label : COPY.notReady(service.label)}
+                  {service.ready ? service.label : COPY.notReady(service.label, undefined, m)}
                 </MenuItem>
               ))}
             </MenuPopup>
@@ -156,16 +158,16 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
               key={service.service}
               title={service.label}
               wrap
-              detail={service.ready ? undefined : COPY.notReady(service.label)}
+              detail={service.ready ? undefined : COPY.notReady(service.label, undefined, m)}
               control={
                 <Button
                   size="xs"
                   variant="outline"
                   disabled={!service.ready || busy}
-                  aria-label={COPY.connect(service.label)}
+                  aria-label={COPY.connect(service.label, m)}
                   onClick={() => void signIn(service.service)}
                 >
-                  {COPY.connectShort}
+                  {m(COPY.connectShort)}
                 </Button>
               }
             />
@@ -176,11 +178,11 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
               <KinSettingsRow
                 key={mailbox.connectionId}
                 stack
-                title={mailbox.account ?? COPY.title}
-                detail={COPY.yours}
+                title={mailbox.account ?? m(COPY.title)}
+                detail={m(COPY.yours)}
                 status={
                   lapsed ? (
-                    <KinSettingsStatus tone="attention">{COPY.signInAgain}</KinSettingsStatus>
+                    <KinSettingsStatus tone="attention">{m(COPY.signInAgain)}</KinSettingsStatus>
                   ) : null
                 }
                 control={
@@ -192,7 +194,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
                         disabled={busy}
                         onClick={() => void signIn(mailbox.preset!, mailbox.connectionId)}
                       >
-                        {COPY.signInAgain}
+                        {m(COPY.signInAgain)}
                       </Button>
                     ) : null}
                     {canMove ? (
@@ -202,7 +204,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
                         disabled={busy}
                         onClick={() => setMoving(mailbox)}
                       >
-                        {COPY.makeCompanys}
+                        {m(COPY.makeCompanys)}
                       </Button>
                     ) : null}
                     <Button
@@ -211,7 +213,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
                       disabled={busy}
                       onClick={() => void disconnect(mailbox.connectionId)}
                     >
-                      {COPY.disconnect}
+                      {m(COPY.disconnect)}
                     </Button>
                   </div>
                 }
@@ -223,9 +225,9 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
           moving === null
             ? null
             : {
-                title: COPY.makeCompanysTitle(moving.account ?? COPY.title),
-                detail: COPY.makeCompanysDetail,
-                action: COPY.makeCompanysAction,
+                title: COPY.makeCompanysTitle(moving.account ?? m(COPY.title), m),
+                detail: m(COPY.makeCompanysDetail),
+                action: m(COPY.makeCompanysAction),
               }
         }
         onConfirm={() => {
@@ -261,6 +263,7 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
 export function KinPeopleMailboxes(
   props: Target & { readonly mailboxes: ReadonlyArray<KinPersonMailbox> },
 ) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const people = useAtomValue(kinClient.people({ environmentId, input: { orgId } }));
   const names = new Map(
@@ -277,19 +280,19 @@ export function KinPeopleMailboxes(
   if (teammates.length === 0) return null;
   return (
     <KinSettingsSection
-      title={COPY.teammatesTitle}
-      description={COPY.teammatesFooter}
+      title={m(COPY.teammatesTitle)}
+      description={m(COPY.teammatesFooter)}
       problem={problem}
     >
       {teammates.map((mailbox) => (
         <KinSettingsRow
           key={mailbox.connectionId}
           stack
-          title={names.get(mailbox.personId) ?? mailbox.account ?? COPY.title}
+          title={names.get(mailbox.personId) ?? mailbox.account ?? m(COPY.title)}
           detail={mailbox.account ?? undefined}
           status={
             mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true ? (
-              <KinSettingsStatus tone="attention">{COPY.teammateNeedsSignIn}</KinSettingsStatus>
+              <KinSettingsStatus tone="attention">{m(COPY.teammateNeedsSignIn)}</KinSettingsStatus>
             ) : null
           }
           control={
@@ -307,7 +310,7 @@ export function KinPeopleMailboxes(
                 )
               }
             >
-              {COPY.disconnect}
+              {m(COPY.disconnect)}
             </Button>
           }
         />

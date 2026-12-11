@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -21,6 +22,7 @@ export const KinMemoryChangesCard = memo(function KinMemoryChangesCard(props: {
   readonly changes: KinMemoryChangesCardView;
   readonly environmentId: EnvironmentId;
 }) {
+  const m = useMessages();
   const { changes, environmentId } = props;
   const canUndo = useAtomValue(kinClient.memoryUndo.permissionAtom(environmentId));
   const send = useAtomCommand(kinClient.memoryUndo, { reportFailure: false });
@@ -76,7 +78,7 @@ export const KinMemoryChangesCard = memo(function KinMemoryChangesCard(props: {
                 <Button
                   size="compact"
                   tone="text"
-                  label={failure === null ? "Undo" : KIN_RETRY}
+                  label={failure === null ? "Undo" : m(KIN_RETRY)}
                   accessibilityLabel={`Undo: ${item.line}`}
                   loading={pending === item.itemId}
                   disabled={pending !== null && pending !== item.itemId}

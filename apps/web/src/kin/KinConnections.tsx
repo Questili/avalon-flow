@@ -136,11 +136,12 @@ const isMailService = (service: KinConnectionService) =>
 
 /** Settings → Connections: mail and calendar, GitHub, social, pictures, other services, then charts. */
 export function KinConnectionsSettings() {
+  const m = useMessages();
   const target = kinNewLeadTarget(useKinHost());
   return target === null ? (
     <KinSettingsPage>
       <KinSettingsSection>
-        <KinSettingsEmpty>{COPY.noKin}</KinSettingsEmpty>
+        <KinSettingsEmpty>{m(COPY.noKin)}</KinSettingsEmpty>
       </KinSettingsSection>
     </KinSettingsPage>
   ) : (
@@ -224,13 +225,14 @@ function ConnectionsBody(
     signInFinish: (input) => signInFinish({ environmentId, input }),
     setSignInClient: (input) => setSignInClient({ environmentId, input }),
     refresh: reload,
+    resolve: m,
   });
   const connections = view?.connections ?? [];
   const accounts = kinCompanyMail(connections);
   // Accounts needing a sign-in sort first, so a fold never hides one.
   const mailFold = kinFold(accounts, LIST.companyMailShown, allMail, {
-    more: LIST.moreMail,
-    fewer: LIST.fewerMail,
+    more: (count) => LIST.moreMail(count, m),
+    fewer: m(LIST.fewerMail),
   });
   const stopped = kinMailNeedingSignIn(accounts);
   const others = connections.filter((connection) => !kinIsMailConnection(connection));
@@ -276,7 +278,7 @@ function ConnectionsBody(
   if (opened !== null) {
     const address = opened.accountLabel ?? opened.label;
     return (
-      <KinSettingsSubpage title={address} backTo={COPY.title} onBack={back}>
+      <KinSettingsSubpage title={address} backTo={m(COPY.title)} onBack={back}>
         <KinConnectionPage
           environmentId={environmentId}
           orgId={orgId}
@@ -294,7 +296,7 @@ function ConnectionsBody(
   }
   if (open?.kind === "github")
     return (
-      <KinSettingsSubpage title={COPY.github} backTo={COPY.title} onBack={back}>
+      <KinSettingsSubpage title={m(COPY.github)} backTo={m(COPY.title)} onBack={back}>
         <KinGitHubPage environmentId={environmentId} orgId={orgId} />
       </KinSettingsSubpage>
     );
@@ -305,7 +307,7 @@ function ConnectionsBody(
   );
   if (open?.kind === "mailRules")
     return (
-      <KinSettingsSubpage title={RULES.allTitle} backTo={COPY.title} onBack={back}>
+      <KinSettingsSubpage title={RULES.allTitle} backTo={m(COPY.title)} onBack={back}>
         <KinSettingsPage
           purpose={RULES.allDescription}
           action={
@@ -334,7 +336,7 @@ function ConnectionsBody(
     );
   if (open?.kind === "bank")
     return (
-      <KinSettingsSubpage title={BANK.title} backTo={COPY.title} onBack={back}>
+      <KinSettingsSubpage title={BANK.title} backTo={m(COPY.title)} onBack={back}>
         <KinSettingsPage>
           <KinBankSendersSection environmentId={environmentId} orgId={orgId} />
         </KinSettingsPage>
@@ -342,7 +344,7 @@ function ConnectionsBody(
     );
   if (open?.kind === "statements")
     return (
-      <KinSettingsSubpage title={gt`Statement passwords`} backTo={COPY.title} onBack={back}>
+      <KinSettingsSubpage title={gt`Statement passwords`} backTo={m(COPY.title)} onBack={back}>
         <KinSettingsPage>
           <KinStatementPasswordsSection environmentId={environmentId} orgId={orgId} />
         </KinSettingsPage>
@@ -350,7 +352,7 @@ function ConnectionsBody(
     );
   if (open?.kind === "bills")
     return (
-      <KinSettingsSubpage title={BILLS.title} backTo={COPY.title} onBack={back}>
+      <KinSettingsSubpage title={BILLS.title} backTo={m(COPY.title)} onBack={back}>
         <KinSettingsPage>
           <KinBillSendersSection environmentId={environmentId} orgId={orgId} />
         </KinSettingsPage>
@@ -362,36 +364,36 @@ function ConnectionsBody(
       key={connection.connectionId}
       title={title}
       detail={detail}
-      status={rowStatus(kinConnectionStatus(connection))}
-      openLabel={`${MAIL.open}: ${title}`}
+      status={rowStatus(kinConnectionStatus(connection, m))}
+      openLabel={`${m(MAIL.open)}: ${title}`}
       onOpen={() => setOpen({ kind: "connection", id: connection.connectionId })}
     />
   );
   const firstStopped = stopped[0];
 
   return (
-    <KinSettingsPage purpose={COPY.purpose}>
+    <KinSettingsPage purpose={m(COPY.purpose)}>
       {props.staleSince === null ? null : (
         <Alert>
-          <AlertTitle>{LIST.stale(formatKinTime(new Date(props.staleSince)))}</AlertTitle>
-          <AlertDescription>{LIST.staleDetail}</AlertDescription>
+          <AlertTitle>{LIST.stale(formatKinTime(new Date(props.staleSince)), m)}</AlertTitle>
+          <AlertDescription>{m(LIST.staleDetail)}</AlertDescription>
           <AlertAction>
             <Button size="sm" variant="outline" onClick={reload}>
-              {KIN_RETRY}
+              {m(KIN_RETRY)}
             </Button>
           </AlertAction>
         </Alert>
       )}
       {firstStopped === undefined ? null : (
-        <section aria-label={LIST.attention}>
+        <section aria-label={m(LIST.attention)}>
           <Alert variant="error">
             <AlertTitle>
               {stopped.length === 1
-                ? LIST.stopped(firstStopped.accountLabel ?? firstStopped.label)
-                : LIST.stoppedSeveral(stopped.length)}
+                ? LIST.stopped(firstStopped.accountLabel ?? firstStopped.label, m)
+                : LIST.stoppedSeveral(stopped.length, m)}
             </AlertTitle>
             <AlertDescription>
-              {stopped.length === 1 ? LIST.stoppedDetail : LIST.stoppedSeveralDetail}
+              {stopped.length === 1 ? m(LIST.stoppedDetail) : m(LIST.stoppedSeveralDetail)}
             </AlertDescription>
             {stopped.length === 1 ? (
               <AlertAction>
@@ -402,7 +404,7 @@ function ConnectionsBody(
                     setOpen({ kind: "connection", id: firstStopped.connectionId, signIn: true })
                   }
                 >
-                  {COPY.signInAgain}
+                  {m(COPY.signInAgain)}
                 </Button>
               </AlertAction>
             ) : null}
@@ -410,7 +412,7 @@ function ConnectionsBody(
         </section>
       )}
       <div className="flex flex-col gap-5">
-        <KinMyMailbox environmentId={environmentId} orgId={orgId} title={LIST.ownMail} />
+        <KinMyMailbox environmentId={environmentId} orgId={orgId} title={m(LIST.ownMail)} />
         <KinPeopleMailboxes
           environmentId={environmentId}
           orgId={orgId}
@@ -423,7 +425,7 @@ function ConnectionsBody(
           connections={view?.theirs ?? []}
         />
         <KinSettingsSection
-          title={LIST.companyMail}
+          title={m(LIST.companyMail)}
           description={accounts.length === 0 ? undefined : m(LIST.companyMailDetail)}
           searchId={searchableSetting("kin-connections").id}
           action={
@@ -431,7 +433,7 @@ function ConnectionsBody(
               <Menu>
                 <MenuTrigger render={<Button size="xs" variant="outline" disabled={stale} />}>
                   <PlusIcon />
-                  {LIST.addCompanyMail}
+                  {m(LIST.addCompanyMail)}
                 </MenuTrigger>
                 <MenuPopup align="end">
                   {mailServices.map((service) => (
@@ -439,10 +441,10 @@ function ConnectionsBody(
                       key={service.service}
                       disabled={!service.available}
                       onClick={() =>
-                        setAdding({ title: MAIL.addTitle(service.label), offered: [service] })
+                        setAdding({ title: MAIL.addTitle(service.label, m), offered: [service] })
                       }
                     >
-                      {service.available ? service.label : `${service.label} · ${COPY.soon}`}
+                      {service.available ? service.label : `${service.label} · ${m(COPY.soon)}`}
                     </MenuItem>
                   ))}
                 </MenuPopup>
@@ -452,12 +454,12 @@ function ConnectionsBody(
         >
           {view === null ? (
             props.failed ? (
-              <KinSettingsLoadFailed onRetry={reload}>{MAIL.loadFailed}</KinSettingsLoadFailed>
+              <KinSettingsLoadFailed onRetry={reload}>{m(MAIL.loadFailed)}</KinSettingsLoadFailed>
             ) : (
               <KinSettingsLoading rows={3} />
             )
           ) : accounts.length === 0 ? (
-            <KinSettingsEmpty>{MAIL.empty}</KinSettingsEmpty>
+            <KinSettingsEmpty>{m(MAIL.empty)}</KinSettingsEmpty>
           ) : (
             mailFold.rows.map((account) => {
               const address = account.accountLabel ?? account.label;
@@ -472,8 +474,8 @@ function ConnectionsBody(
                   detail={[label, kinConnectionProvider(account)]
                     .filter((part) => part !== null)
                     .join(" · ")}
-                  status={rowStatus(kinConnectionStatus(account))}
-                  openLabel={`${MAIL.open}: ${address}`}
+                  status={rowStatus(kinConnectionStatus(account, m))}
+                  openLabel={`${m(MAIL.open)}: ${address}`}
                   onOpen={() => setOpen({ kind: "connection", id: account.connectionId })}
                 />
               );
@@ -498,23 +500,25 @@ function ConnectionsBody(
       <KinPicturesConnect environmentId={environmentId} orgId={orgId} />
       {view === null ? null : (
         <KinSettingsSection
-          title={MAIL.otherServices}
+          title={m(MAIL.otherServices)}
           action={
             servicesToAdd.length === 0 ? undefined : (
               <Button
                 size="xs"
                 variant="outline"
                 disabled={stale}
-                onClick={() => setAdding({ title: MAIL.addServiceTitle, offered: servicesToAdd })}
+                onClick={() =>
+                  setAdding({ title: m(MAIL.addServiceTitle), offered: servicesToAdd })
+                }
               >
                 <PlusIcon />
-                {MAIL.addService}
+                {m(MAIL.addService)}
               </Button>
             )
           }
         >
           {others.length === 0 ? (
-            <KinSettingsEmpty>{MAIL.otherServicesEmpty}</KinSettingsEmpty>
+            <KinSettingsEmpty>{m(MAIL.otherServicesEmpty)}</KinSettingsEmpty>
           ) : (
             others
               .toSorted(
@@ -557,6 +561,7 @@ function MailWorkSection(
   },
 ) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const statements = useKinStatementPasswords(props);
   const rulesPermission = useAtomValue(kinClient.mailRulesList.permissionStateAtom(environmentId));
@@ -577,7 +582,7 @@ function MailWorkSection(
       kind: "mailRules" as const,
       shown: rules._tag !== "absent",
       title: RULES.allTitle,
-      detail: LIST.mailRulesDetail,
+      detail: m(LIST.mailRulesDetail),
       waiting: kinWaitingCount(
         rules._tag === "ready" ? rules.rules : rules._tag === "empty" ? [] : null,
         (rule) => rule.state === "proposed",
@@ -587,7 +592,7 @@ function MailWorkSection(
       kind: "bank" as const,
       shown: bankPermission !== "refused" && bank._tag !== "refused",
       title: BANK.title,
-      detail: LIST.bankDetail,
+      detail: m(LIST.bankDetail),
       waiting: kinWaitingCount(
         bank._tag === "ready" ? bank.value.rows : null,
         (row) => row.state === "waiting",
@@ -597,7 +602,7 @@ function MailWorkSection(
       kind: "bills" as const,
       shown: billPermission !== "refused" && bills._tag !== "refused",
       title: BILLS.title,
-      detail: LIST.billsDetail,
+      detail: m(LIST.billsDetail),
       waiting: kinWaitingCount(
         bills._tag === "ready" ? bills.value.rows : null,
         (row) => row.state === "waiting",
@@ -613,7 +618,7 @@ function MailWorkSection(
   ].filter((row) => row.shown);
   if (rows.length === 0) return null;
   return (
-    <KinSettingsSection title={LIST.mailWork}>
+    <KinSettingsSection title={m(LIST.mailWork)}>
       {rows.map((row) => (
         <KinSettingsRow
           key={row.kind}
@@ -621,10 +626,10 @@ function MailWorkSection(
           detail={row.detail}
           status={
             row.waiting === null || row.waiting === 0 ? null : (
-              <KinSettingsStatus tone="attention">{LIST.waiting(row.waiting)}</KinSettingsStatus>
+              <KinSettingsStatus tone="attention">{LIST.waiting(row.waiting, m)}</KinSettingsStatus>
             )
           }
-          openLabel={`${MAIL.open}: ${row.title}`}
+          openLabel={`${m(MAIL.open)}: ${row.title}`}
           onOpen={() => props.onOpen(row.kind)}
         />
       ))}
@@ -649,6 +654,7 @@ export function AddDialog(props: {
   readonly onClose: () => void;
   readonly onAdded: (id: KinConnectionId) => void;
 }) {
+  const m = useMessages();
   const services = kinAddableServices(props.offered);
   const first = services.find((entry) => entry.available)?.service ?? "custom";
   const [draft, setDraft] = useState<KinConnectionDraft>(() => kinConnectionDraft(first));
@@ -739,7 +745,7 @@ export function AddDialog(props: {
               <div className="flex flex-col gap-1.5">
                 {services.length === 1 ? null : (
                   <>
-                    <Label htmlFor={ids.service}>{COPY.serviceLabel}</Label>
+                    <Label htmlFor={ids.service}>{m(COPY.serviceLabel)}</Label>
                     <Select
                       items={services.map((entry) => ({
                         value: entry.service,
@@ -757,21 +763,22 @@ export function AddDialog(props: {
                         setDraft({ ...kinConnectionDraft(picked.service), key: draft.key });
                       }}
                     >
-                      <SelectTrigger id={ids.service} aria-label={COPY.serviceLabel}>
-                        <SelectValue placeholder={COPY.chooseService} />
+                      <SelectTrigger id={ids.service} aria-label={m(COPY.serviceLabel)}>
+                        <SelectValue placeholder={m(COPY.chooseService)} />
                       </SelectTrigger>
                       <SelectPopup>
-                        {services.map((entry) => (
-                          <SelectItem
-                            key={entry.service}
-                            value={entry.service}
-                            disabled={!entry.available}
-                          >
-                            {kinServiceNote(entry) === undefined
-                              ? entry.label
-                              : `${entry.label} · ${kinServiceNote(entry)}`}
-                          </SelectItem>
-                        ))}
+                        {services.map((entry) => {
+                          const note = kinServiceNote(entry);
+                          return (
+                            <SelectItem
+                              key={entry.service}
+                              value={entry.service}
+                              disabled={!entry.available}
+                            >
+                              {note === undefined ? entry.label : `${entry.label} · ${m(note)}`}
+                            </SelectItem>
+                          );
+                        })}
                       </SelectPopup>
                     </Select>
                   </>
@@ -785,17 +792,18 @@ export function AddDialog(props: {
                       ownerClient === null
                         ? service.label
                         : KIN_OWNER_CLIENT_SETUP[ownerClient].host,
+                      m,
                     )}
                   </p>
                 ) : null}
               </div>
               {!chosen ? null : custom ? (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={ids.url}>{COPY.urlLabel}</Label>
+                  <Label htmlFor={ids.url}>{m(COPY.urlLabel)}</Label>
                   <Input
                     id={ids.url}
                     value={draft.url}
-                    placeholder={COPY.urlPlaceholder}
+                    placeholder={m(COPY.urlPlaceholder)}
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
@@ -806,11 +814,11 @@ export function AddDialog(props: {
               {/* A named service's name only repeated it; a server of your own needs one. */}
               {chosen && custom ? (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={ids.name}>{COPY.nameLabel}</Label>
+                  <Label htmlFor={ids.name}>{m(COPY.nameLabel)}</Label>
                   <Input
                     id={ids.name}
                     value={draft.label}
-                    placeholder={COPY.namePlaceholder}
+                    placeholder={m(COPY.namePlaceholder)}
                     autoComplete="off"
                     onChange={(event) => setDraft({ ...draft, label: event.target.value })}
                   />
@@ -818,28 +826,28 @@ export function AddDialog(props: {
               ) : null}
               {!chosen || signIn ? null : (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={ids.key}>{COPY.keyLabel}</Label>
+                  <Label htmlFor={ids.key}>{m(COPY.keyLabel)}</Label>
                   <Input
                     id={ids.key}
                     type="password"
                     value={draft.key}
-                    placeholder={COPY.keyPlaceholder}
+                    placeholder={m(COPY.keyPlaceholder)}
                     autoComplete="off"
                     spellCheck={false}
                     onChange={(event) => setDraft({ ...draft, key: event.target.value })}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {custom ? `${COPY.keyOptional} ${COPY.keyHint}` : COPY.keyHint}
+                    {custom ? `${m(COPY.keyOptional)} ${m(COPY.keyHint)}` : m(COPY.keyHint)}
                   </p>
                 </div>
               )}
               {service?.fields.includes("org") === true ? (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={ids.org}>{COPY.orgLabel}</Label>
+                  <Label htmlFor={ids.org}>{m(COPY.orgLabel)}</Label>
                   <Input
                     id={ids.org}
                     value={draft.org}
-                    placeholder={COPY.orgPlaceholder}
+                    placeholder={m(COPY.orgPlaceholder)}
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
@@ -849,17 +857,17 @@ export function AddDialog(props: {
               ) : null}
               {service?.fields.includes("secretUrl") === true ? (
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={ids.secretUrl}>{COPY.secretUrlLabel}</Label>
+                  <Label htmlFor={ids.secretUrl}>{m(COPY.secretUrlLabel)}</Label>
                   <Input
                     id={ids.secretUrl}
                     type="password"
                     value={draft.secretUrl}
-                    placeholder={COPY.secretUrlPlaceholder}
+                    placeholder={m(COPY.secretUrlPlaceholder)}
                     autoComplete="off"
                     spellCheck={false}
                     onChange={(event) => setDraft({ ...draft, secretUrl: event.target.value })}
                   />
-                  <p className="text-xs text-muted-foreground">{COPY.secretUrlHint}</p>
+                  <p className="text-xs text-muted-foreground">{m(COPY.secretUrlHint)}</p>
                 </div>
               ) : null}
               {setup && ownerClient !== null ? (
@@ -888,7 +896,7 @@ export function AddDialog(props: {
                     variant="ghost"
                     onClick={() => setChangingClient(true)}
                   >
-                    {KIN_OWNER_CLIENT_SETUP[ownerClient].changeClient}
+                    {m(KIN_OWNER_CLIENT_SETUP[ownerClient].changeClient)}
                   </Button>
                   {accountClient === null ? null : (
                     <Button
@@ -897,7 +905,7 @@ export function AddDialog(props: {
                       variant="ghost"
                       onClick={() => setOwnClient(true)}
                     >
-                      {accountClient.label}
+                      {m(accountClient.label)}
                     </Button>
                   )}
                 </div>
@@ -905,17 +913,17 @@ export function AddDialog(props: {
               {accountClient !== null && ownerClient !== null && ownClient ? (
                 <fieldset className="flex flex-col gap-3 rounded-md border border-border p-3">
                   <legend className="px-1 text-xs font-medium text-foreground">
-                    {accountClient.label}
+                    {m(accountClient.label)}
                   </legend>
-                  <p className="text-xs text-muted-foreground">{accountClient.detail}</p>
+                  <p className="text-xs text-muted-foreground">{m(accountClient.detail)}</p>
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor={ids.clientId}>
-                      {KIN_OWNER_CLIENT_SETUP[ownerClient].clientIdLabel}
+                      {m(KIN_OWNER_CLIENT_SETUP[ownerClient].clientIdLabel)}
                     </Label>
                     <Input
                       id={ids.clientId}
                       value={draft.clientId}
-                      placeholder={KIN_OWNER_CLIENT_SETUP[ownerClient].clientIdPlaceholder}
+                      placeholder={m(KIN_OWNER_CLIENT_SETUP[ownerClient].clientIdPlaceholder)}
                       autoComplete="off"
                       spellCheck={false}
                       onChange={(event) => setDraft({ ...draft, clientId: event.target.value })}
@@ -923,7 +931,7 @@ export function AddDialog(props: {
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor={ids.clientSecret}>
-                      {KIN_OWNER_CLIENT_SETUP[ownerClient].secretLabel}
+                      {m(KIN_OWNER_CLIENT_SETUP[ownerClient].secretLabel)}
                     </Label>
                     <Input
                       id={ids.clientSecret}
@@ -944,7 +952,7 @@ export function AddDialog(props: {
                       setDraft({ ...draft, clientId: "", clientSecret: "" });
                     }}
                   >
-                    {COPY.usualClient}
+                    {m(COPY.usualClient)}
                   </Button>
                 </fieldset>
               ) : null}
@@ -980,7 +988,7 @@ export function AddDialog(props: {
                 disabled={busy || !chosen || (!signIn && !custom && draft.key.trim() === "")}
                 aria-busy={busy}
               >
-                {busy ? COPY.connecting : signIn ? COPY.signIn : COPY.connect}
+                {busy ? m(COPY.connecting) : signIn ? m(COPY.signIn) : m(COPY.connect)}
               </Button>
             )}
           </DialogFooter>

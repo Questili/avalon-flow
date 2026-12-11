@@ -3,6 +3,7 @@ import { KIN_CONNECTIONS_COPY } from "@t3tools/client-runtime/kin/kinConnections
 import { EnvironmentId, KinConnectionId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
@@ -33,6 +34,7 @@ export function decodeConnectionId(params: KinConnectionParams): KinConnectionId
 
 /** A Connections screen opened with params that name nothing. */
 export function KinConnectionsMissing(props: { readonly title: string; readonly sheet?: boolean }) {
+  const m = useMessages();
   const navigation = useNavigation();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -47,7 +49,7 @@ export function KinConnectionsMissing(props: { readonly title: string; readonly 
           <EmptyState
             variant="plain"
             title="This link doesn't open anything"
-            detail={KIN_CONNECTIONS_COPY.onlyOwner}
+            detail={m(KIN_CONNECTIONS_COPY.onlyOwner)}
           />
         </View>
       </ScreenContent>

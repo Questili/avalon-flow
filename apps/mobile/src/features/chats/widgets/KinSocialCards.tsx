@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import type { KinCardNotice } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
 import {
   KIN_SOCIAL_ACTION_LABELS,
@@ -189,6 +190,7 @@ function PostRow(props: {
 
 /** A file on a card, shared through the phone's own sheet so the owner can save or send it. */
 function useShareFile(environmentId: EnvironmentId, media: KinSocialMedia | null) {
+  const m = useMessages();
   const uri = useAssetUrl(environmentId, media === null ? null : attachmentOf(media));
   return uri === null || media === null
     ? null
@@ -199,7 +201,10 @@ function useShareFile(environmentId: EnvironmentId, media: KinSocialMedia | null
           attachment: { name: media.name, mimeType: media.mimeType },
           signal: controller.signal,
         }).catch((error: unknown) =>
-          Dialog.alert("Couldn't open the file", kinFailure(error, "Couldn't open the file.").text),
+          Dialog.alert(
+            "Couldn't open the file",
+            kinFailure(error, "Couldn't open the file.", undefined, m).text,
+          ),
         );
       };
 }

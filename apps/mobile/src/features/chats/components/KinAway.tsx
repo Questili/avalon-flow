@@ -21,7 +21,7 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -52,6 +52,7 @@ export function KinAwaySection(props: {
   readonly mine: boolean;
   readonly mayEdit: boolean;
 }) {
+  const m = useMessages();
   const { profile } = props;
   const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
   const [picking, setPicking] = useState(false);
@@ -68,7 +69,7 @@ export function KinAwaySection(props: {
     });
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) return true;
-    setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_AWAY.failed));
+    setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_AWAY.failed, undefined, m));
     return false;
   };
   return (
@@ -193,6 +194,7 @@ export function KinHandOverRow(props: {
   readonly separated?: boolean;
   readonly onDone?: (moved: number) => void;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, from } = props;
   const handOver = useAtomCommand(kinClient.workHandOver, { reportFailure: false });
   const [open, setOpen] = useState(false);
@@ -211,7 +213,14 @@ export function KinHandOverRow(props: {
         setCounted(
           AsyncResult.isSuccess(outcome)
             ? { keys: outcome.value.keys }
-            : { problem: kinFailureText(squashAtomCommandFailure(outcome), KIN_HAND_OVER.failed) },
+            : {
+                problem: kinFailureText(
+                  squashAtomCommandFailure(outcome),
+                  KIN_HAND_OVER.failed,
+                  undefined,
+                  m,
+                ),
+              },
         ),
     );
   };
@@ -223,7 +232,7 @@ export function KinHandOverRow(props: {
     setSaid(
       AsyncResult.isSuccess(back)
         ? KIN_HAND_OVER.undone
-        : kinFailureText(squashAtomCommandFailure(back), KIN_HAND_OVER.failed),
+        : kinFailureText(squashAtomCommandFailure(back), KIN_HAND_OVER.failed, undefined, m),
     );
   };
   return (
@@ -279,6 +288,7 @@ export function KinHandOverSheet(props: {
   }) => void;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   const bottomInset = useUnadjustedBottomInset();
   const gt = useGT();
   const { environmentId, orgId, from } = props;
@@ -308,7 +318,9 @@ export function KinHandOverSheet(props: {
     });
     setBusy(false);
     if (!AsyncResult.isSuccess(outcome))
-      return setFailed(kinFailureText(squashAtomCommandFailure(outcome), KIN_HAND_OVER.failed));
+      return setFailed(
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_HAND_OVER.failed, undefined, m),
+      );
     const moved = outcome.value.keys;
     props.onGiven({
       text: `${KIN_HAND_OVER.done(moved.length, choice.name)}${KIN_HAND_OVER.kept(outcome.value.kept)}`,

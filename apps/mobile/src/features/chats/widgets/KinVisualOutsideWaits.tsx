@@ -54,7 +54,7 @@ export function KinVisualOutsideWaits(props: {
     setProblem(
       AsyncResult.isSuccess(result)
         ? failed
-        : kinFailure(squashAtomCommandFailure(result), failed).text,
+        : kinFailure(squashAtomCommandFailure(result), failed, undefined, m).text,
     );
   };
   return (

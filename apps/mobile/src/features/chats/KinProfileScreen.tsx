@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { useOpenKinPeopleChat } from "./KinPeoplePickScreen";
 import { KinTimeZonePicker } from "./components/KinTimeZonePicker";
@@ -493,6 +493,7 @@ function ProfileForm(props: {
   readonly mine: boolean;
   readonly holding: KinProfileHolding;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, profile } = props;
   const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
@@ -531,7 +532,9 @@ function ProfileForm(props: {
     const outcome = await send(checked.changes);
     setBusy(null);
     if (!AsyncResult.isSuccess(outcome))
-      return setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_PROFILE_COPY.failed));
+      return setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_PROFILE_COPY.failed, undefined, m),
+      );
     saved.current = true;
     navigation.goBack();
   };
@@ -557,7 +560,10 @@ function ProfileForm(props: {
     setProblem(null);
     const outcome = await send({ picture: null });
     if (AsyncResult.isSuccess(outcome)) setPictureDone(KIN_PROFILE_COPY.pictureRemoved);
-    else setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_PROFILE_COPY.failed));
+    else
+      setProblem(
+        kinFailureText(squashAtomCommandFailure(outcome), KIN_PROFILE_COPY.failed, undefined, m),
+      );
     setBusy(null);
   };
 

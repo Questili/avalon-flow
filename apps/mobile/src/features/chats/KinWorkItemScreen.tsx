@@ -303,6 +303,7 @@ function KinWorkItemGate(props: ItemTarget) {
 }
 
 function KinWorkItemBody(props: ItemTarget) {
+  const m = useMessages();
   const titleField = useRef<ComponentRef<typeof TextInput>>(null);
   const briefField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
@@ -436,7 +437,7 @@ function KinWorkItemBody(props: ItemTarget) {
             action={
               <Button
                 tone="secondary"
-                label={KIN_RETRY}
+                label={m(KIN_RETRY)}
                 onPress={() => appAtomRegistry.refresh(itemAtom)}
               />
             }
@@ -461,7 +462,7 @@ function KinWorkItemBody(props: ItemTarget) {
     openDetail({ name: "Thread", params: thread });
   const linkFailed = (outcome: AsyncResult.AsyncResult<unknown, unknown>, what: string) => {
     if (!AsyncResult.isFailure(outcome)) return false;
-    Dialog.alert(kinFailureText(squashAtomCommandFailure(outcome), what));
+    Dialog.alert(kinFailureText(squashAtomCommandFailure(outcome), what, undefined, m));
     return true;
   };
   const askLink = () =>

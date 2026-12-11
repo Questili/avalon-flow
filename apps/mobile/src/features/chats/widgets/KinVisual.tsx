@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -88,6 +89,7 @@ function KinVisualWebView(props: {
   readonly onWaits?: () => void;
   readonly onLoadError: () => void;
 }) {
+  const m = useMessages();
   const theme = useHtmlRenderTheme();
   const [initialTheme] = useState(theme);
   const [generation, setGeneration] = useState(0);
@@ -164,7 +166,7 @@ function KinVisualWebView(props: {
       asking.current = false;
     };
     Dialog.confirm({
-      title: KIN_VISUAL_HOSTS.openLink,
+      title: m(KIN_VISUAL_HOSTS.openLink),
       message: `A link in “${props.title}” goes to:\n\n${url}`,
       confirmText: "Open link",
       onCancel: done,
@@ -338,6 +340,7 @@ export const KinVisual = memo(function KinVisual(props: {
     readonly heights?: ReadonlyArray<readonly [number, number]> | undefined;
   };
 }) {
+  const m = useMessages();
   const { attachmentId, title } = props.visual;
   const resource = {
     _tag: "attachment" as const,
@@ -509,7 +512,7 @@ export const KinVisual = memo(function KinVisual(props: {
             </Text>
             <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void retry()}>
               <Text textRole="footnote" className="font-t3-medium text-primary">
-                {KIN_RETRY}
+                {m(KIN_RETRY)}
               </Text>
             </Pressable>
           </View>

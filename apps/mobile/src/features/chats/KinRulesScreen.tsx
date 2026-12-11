@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -466,6 +467,7 @@ function KinRulesLoadFailed(props: {
   readonly result: AsyncResult.Failure<KinMemoryRules, unknown>;
   readonly onRetry: () => void;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const problem = kinRulesProblem(squashAtomCommandFailure(props.result), "", "phone");
   return (
@@ -474,7 +476,7 @@ function KinRulesLoadFailed(props: {
       title={KIN_RULES_COPY.loadFailed}
       detail={problem.text.trim()}
       {...(problem.retry
-        ? { action: <Button tone="secondary" label={KIN_RETRY} onPress={props.onRetry} /> }
+        ? { action: <Button tone="secondary" label={m(KIN_RETRY)} onPress={props.onRetry} /> }
         : problem.kind === "pair_again"
           ? {
               action: (

@@ -38,7 +38,12 @@ export function KinPausedLine(props: {
     setBusy(false);
     setProblem(
       AsyncResult.isFailure(outcome)
-        ? kinFailureText(squashAtomCommandFailure(outcome), KIN_AGENT_PAGE.changeFailed)
+        ? kinFailureText(
+            squashAtomCommandFailure(outcome),
+            KIN_AGENT_PAGE.changeFailed,
+            undefined,
+            m,
+          )
         : null,
     );
   };
