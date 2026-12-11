@@ -2,11 +2,18 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { kinPickedPhotoName } from "./kinPickedName";
 
-const name = (fileName: string | null, mimeType = "image/png", index = 0, video = false) =>
+const name = (
+  fileName: string | null,
+  mimeType = "image/png",
+  index = 0,
+  video = false,
+  android = true,
+) =>
   kinPickedPhotoName({
     fileName,
     mimeType,
     video,
+    android,
     index,
     now: new Date(2026, 11, 11, 9, 5, 7),
     words: { photo: (when) => `Photo ${when}`, video: (when) => `Video ${when}` },
@@ -24,5 +31,10 @@ describe("a photo added to Files from the library", () => {
     expect(name("1000000033", "image/jpeg")).toBe("Photo 2026-12-11 09.05.07.jpg");
     expect(name(null, "video/mp4", 0, true)).toBe("Video 2026-12-11 09.05.07.mp4");
     expect(name("  ", "application/octet-stream")).toBe("Photo 2026-12-11 09.05.07");
+  });
+
+  it("keeps an all-digit name picked on iOS, whose picker reports the file's own name", () => {
+    expect(name("92.png", "image/png", 0, false, false)).toBe("92.png");
+    expect(name(null, "image/png", 0, false, false)).toBe("Photo 2026-12-11 09.05.07.png");
   });
 });

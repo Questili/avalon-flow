@@ -8,6 +8,8 @@ export function kinPickedPhotoName(input: {
   readonly fileName: string | null | undefined;
   readonly mimeType: string;
   readonly video: boolean;
+  /** Only Android's picker reports a media id; an all-digit name elsewhere is the file's own. */
+  readonly android: boolean;
   readonly now: Date;
   /** This pick's place among several made at once, from 0, so each keeps its own name. */
   readonly index: number;
@@ -17,7 +19,7 @@ export function kinPickedPhotoName(input: {
   };
 }): string {
   const given = input.fileName?.trim() ?? "";
-  if (given !== "" && !WITHHELD_NAME.test(given)) return given;
+  if (given !== "" && !(input.android && WITHHELD_NAME.test(given))) return given;
   const extension = /\.([a-z0-9]+)$/i.exec(given)?.[1] ?? extensionOf(input.mimeType);
   const when = stamp(input.now) + (input.index > 0 ? ` (${input.index + 1})` : "");
   const base = input.video ? input.words.video(when) : input.words.photo(when);

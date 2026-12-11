@@ -64,6 +64,8 @@ vi.mock("../../../lib/composerImages", () => ({
   removePersistedComposerAttachmentFile: pickers.remove,
 }));
 vi.mock("../../../lib/uuid", () => ({ uuidv4: () => "one" }));
+const platform = vi.hoisted(() => ({ OS: "ios" }));
+vi.mock("react-native", () => ({ Platform: platform }));
 
 import { kinFilesDownload, kinFilesPick } from "./kinFilesLocal";
 
@@ -111,6 +113,23 @@ describe("kinFilesPick", () => {
       }),
     );
     expect(picked.drafts.map((draft) => draft.type)).toEqual(["file"]);
+  });
+
+  it("renames a picked media id on Android only", async () => {
+    fs.sizes.set("file:///cache/92.png", MB);
+    const pick = async (os: string) => {
+      platform.OS = os;
+      pickers.persist.mockClear();
+      pickers.library.mockResolvedValue({
+        canceled: false,
+        assets: [{ type: "image", uri: "file:///cache/92.png", fileName: "92.png" }],
+      });
+      await kinFilesPick("photo");
+      return (pickers.persist.mock.calls[0]?.[0] as { name: string } | undefined)?.name;
+    };
+    expect(await pick("ios")).toBe("92.png");
+    expect(await pick("android")).toMatch(/^Photo \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.png$/);
+    platform.OS = "ios";
   });
 
   it("refuses a file over the Files limit with Files' sentence, keeping nothing", async () => {

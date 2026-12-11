@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinLinkLanding, openKinLinksTogether, takeStackedKinLink } from "./kinLinkLanding";
+import { kinLinkLanding, kinLinkStacks, openKinLinksTogether } from "./kinLinkLanding";
 
 const KIN = new Set(["KinFile", "KinFiles", "KinChat", "KinChats", "KinCompanyChats", "KinWork"]);
 const file = { name: "KinFile", params: { environmentId: "e", orgId: "o", file: "f1" } };
@@ -58,12 +58,39 @@ describe("a Kin link opened while Kin is Home", () => {
 });
 
 describe("a notification's paths", () => {
-  it("land the first over Home and stack the rest on it", () => {
-    openKinLinksTogether(2);
-    expect(takeStackedKinLink()).toBe(false);
-    expect(takeStackedKinLink()).toBe(true);
-    expect(takeStackedKinLink()).toBe(false);
-    openKinLinksTogether(1);
-    expect(takeStackedKinLink()).toBe(false);
+  const opened = (paths: ReadonlyArray<string>, fail?: string) => {
+    const seen: Array<[string, boolean]> = [];
+    const navigate = (path: string) => {
+      seen.push([path, kinLinkStacks()]);
+      if (path === fail) throw new Error("no route");
+    };
+    return { seen, run: () => openKinLinksTogether(paths, navigate) };
+  };
+
+  it("land the first over Home and stack the rest on it, and nothing after", () => {
+    const record = opened(["/kin/chat/1", "/kin/task/2", "/kin/task/3"]);
+    record.run();
+    expect(record.seen).toEqual([
+      ["/kin/chat/1", false],
+      ["/kin/task/2", true],
+      ["/kin/task/3", true],
+    ]);
+    // A link opened next (a home link, a coding link, another notification) lands on its own.
+    expect(kinLinkStacks()).toBe(false);
+    const single = opened(["/kin/chat/4"]);
+    single.run();
+    expect(single.seen).toEqual([["/kin/chat/4", false]]);
+    opened([]).run();
+    expect(kinLinkStacks()).toBe(false);
+  });
+
+  it("stop stacking when a path fails to open", () => {
+    const record = opened(["/kin/chat/1", "/bad", "/kin/task/3"], "/bad");
+    expect(record.run).toThrow("no route");
+    expect(record.seen).toEqual([
+      ["/kin/chat/1", false],
+      ["/bad", true],
+    ]);
+    expect(kinLinkStacks()).toBe(false);
   });
 });

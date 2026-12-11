@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinFiles";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { Platform } from "react-native";
 
 import { m } from "../../../i18n/messages";
 import {
@@ -98,6 +99,7 @@ async function pickLibrary(): Promise<ReadonlyArray<Picked>> {
         fileName: asset.fileName,
         mimeType,
         video: asset.type === "video",
+        android: Platform.OS === "android",
         now,
         index,
         words: {

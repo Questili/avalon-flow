@@ -44,24 +44,27 @@ function sameParams(a: object | undefined, b: object | undefined) {
   return left.length === Object.keys(right).length && left.every(([k, v]) => right[k] === v);
 }
 
-let burst = { landed: true, stacked: 0 };
+let stacking = false;
 
 /**
- * The next `count` Kin links are one landing: the first lands over Home and the rest push over it,
- * as a notification's paths do (a record over the chat it was told in). Links run in the order
- * they are opened, also when they wait for the navigator.
+ * A notification's paths as one landing: the first lands over Home and the rest push over it, as a
+ * record over the chat it was told in. Call it once the navigator is ready, so every path resolves
+ * in this one pass and no other link can come between them or inherit the stacking.
  */
-export function openKinLinksTogether(count: number) {
-  burst = count > 1 ? { landed: false, stacked: count - 1 } : { landed: true, stacked: 0 };
+export function openKinLinksTogether(
+  paths: ReadonlyArray<string>,
+  navigate: (path: string) => void,
+) {
+  const [first, ...rest] = paths;
+  if (first === undefined) return;
+  navigate(first);
+  stacking = true;
+  try {
+    for (const path of rest) navigate(path);
+  } finally {
+    stacking = false;
+  }
 }
 
-/** Whether this link pushes over the one before it in a landing, counting it off. */
-export function takeStackedKinLink(): boolean {
-  if (!burst.landed) {
-    burst = { ...burst, landed: true };
-    return false;
-  }
-  if (burst.stacked === 0) return false;
-  burst = { ...burst, stacked: burst.stacked - 1 };
-  return true;
-}
+/** Whether the link being resolved pushes over the one before it in a landing. */
+export const kinLinkStacks = () => stacking;

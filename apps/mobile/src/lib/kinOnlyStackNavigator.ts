@@ -9,7 +9,7 @@ import { AdaptiveWorkspaceLayout as PlatformWorkspaceLayout } from "../features/
 import { AppHomeScreen } from "../features/layout/workspace/AppHomeScreen";
 import { pageRoute } from "../features/layout/route-options";
 import { KIN_SCREENS } from "../features/chats/routes";
-import { kinLinkLanding, takeStackedKinLink } from "../features/chats/kinLinkLanding";
+import { kinLinkLanding, kinLinkStacks } from "../features/chats/kinLinkLanding";
 import { readKinIsHome } from "../features/chats/state/kinHome";
 import { rootNavigationRef } from "./rootNavigation";
 import { CONNECT_TO_TEAM } from "../features/chats/kinOnlyCopy";
@@ -33,7 +33,7 @@ const KIN_LINKED_ROUTES = new Set(
 export const kinOnlyActionFromState = (state: Parameters<typeof kinRoutes.isHomeLinkState>[0]) => {
   if (KIN_ONLY_ROUTES !== null && kinRoutes.isHomeLinkState(state))
     return CommonActions.reset({ index: 0, routes: [{ name: "Home" }] });
-  if (takeStackedKinLink()) return undefined;
+  if (kinLinkStacks()) return undefined;
   return kinLinkLanding({
     link: state,
     current: rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined,

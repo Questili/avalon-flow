@@ -246,12 +246,14 @@ export function resolveKinHostAt(input: {
       ? previous.probe
       : probe;
   if (!candidate.connected) {
+    // No saved directory means it was forgotten (sign-out, removal): nothing of who was here holds.
+    const cached = input.cachedOrgs?.(candidate.environmentId) ?? null;
     return {
       _tag: "host",
       environmentId: candidate.environmentId,
       connected: false,
       ...connectingOf(candidate),
-      probe: held(kinOfflineProbe(input.cachedOrgs?.(candidate.environmentId) ?? null)),
+      probe: cached === null ? kinOfflineProbe(null) : held(kinOfflineProbe(cached)),
     };
   }
   const probe = held(input.probe(candidate.environmentId));

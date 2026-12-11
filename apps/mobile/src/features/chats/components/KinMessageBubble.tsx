@@ -92,7 +92,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useViewabilityAmount } from "@legendapp/list/react-native";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { kinFramesStayMounted } from "./kinFramesInView";
+import { kinFramesInView } from "./kinFramesInView";
 import { KinOutsideMediaPlaceContext } from "./kinOutsidePlace";
 import { kinOutbox } from "../state/kinOutboxDelivery";
 import { KinVisualInView } from "../widgets/KinVisual";
@@ -728,11 +728,13 @@ export function KinReplyFooter(props: {
   );
 }
 
-/** Tells a page's frames whether its row is near the screen, so only those load a WebView. */
+/** Tells a page's frames whether its row is on screen, so only those keep a WebView. */
 function KinFramesInView(props: { readonly children: ReactNode }) {
-  // The list renders a row only inside its draw distance, which is within the keep margin.
-  const [inView, setInView] = useState(true);
-  useViewabilityAmount((token) => setInView((mounted) => kinFramesStayMounted(mounted, token)));
+  const [inView, setInView] = useState(false);
+  const [frames] = useState(() => kinFramesInView(setInView));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the pending unload timer on unmount
+  useEffect(() => frames.dispose, [frames]);
+  useViewabilityAmount(frames.onToken);
   return <KinVisualInView value={inView}>{props.children}</KinVisualInView>;
 }
 
