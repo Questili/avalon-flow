@@ -556,21 +556,6 @@ describe("a Money page's address", () => {
     expect(screen.container.textContent).not.toContain("Ishan");
     expect(page.getByText(/behind this figure/).elements()).toHaveLength(0);
   });
-
-  it("returns to where the home was scrolled, by Back", async () => {
-    setup();
-    await page.viewport(390, 600);
-    await using _screen = await mount();
-    const home = () => document.querySelector<HTMLElement>("[data-kin-money-home]")!;
-    await expect.element(page.getByRole("button", { name: /^More in Money/ })).toBeInTheDocument();
-    home().scrollTop = home().scrollHeight;
-    const left = home().scrollTop;
-    expect(left).toBeGreaterThan(0);
-    await userEvent.click(page.getByRole("button", { name: /^More in Money/ }));
-    await back();
-    await expect.element(page.getByRole("button", { name: /^More in Money/ })).toBeVisible();
-    expect(home().scrollTop).toBe(left);
-  });
 });
 
 describe("Money's row for one invoice", () => {

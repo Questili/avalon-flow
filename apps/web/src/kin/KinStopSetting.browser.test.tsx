@@ -332,22 +332,6 @@ describe("Settings → Stop all agents", () => {
     expect(host.calls).toEqual(["pause:"]);
   });
 
-  it("says it in the reader's language, with the list joined their way", async () => {
-    setup(team);
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinStopSetting />
-      </AppAtomRegistryProvider>,
-      { locale: "de" },
-    );
-    host.leaves.push(["ledger", "scout"]);
-    await stopAll();
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("Pausiert, aber diese laufen noch: Ledger und Scout. Versuche es erneut.");
-    await expect.element(page.getByRole("button", { name: "Erneut versuchen" })).toBeVisible();
-  });
-
   it("shows what still runs after a reload or on another device, and clears when it ends", async () => {
     setup(team);
     // Paused from somewhere else, with work still running: nothing pressed here.

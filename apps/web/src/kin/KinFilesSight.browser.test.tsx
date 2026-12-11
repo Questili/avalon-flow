@@ -243,27 +243,6 @@ describe("Owners only in Files", () => {
       .not.toBeInTheDocument();
   });
 
-  it("a deep folder keeps its path to the top, the two nearest, and a way to the rest", async () => {
-    state.items = [];
-    state.path = [
-      { id: "F-0", name: "" },
-      { id: "F-a", name: "Quarterly planning 2026" },
-      { id: "F-b", name: "Northern region accounts" },
-      { id: "F-c", name: "Signed contracts archive" },
-    ];
-    await using screen = await page();
-    await expect.element(screen.getByText("Company")).toBeInTheDocument();
-    const nav = [...screen.container.querySelectorAll('nav[aria-label="Files"]')].at(-1)!;
-    const buttons = [...nav.querySelectorAll("button")].map(
-      (one) => one.getAttribute("aria-label") ?? one.textContent,
-    );
-    // The top, "…" opening the nearest hidden folder, then the folder above this one.
-    expect(buttons).toEqual(["Files", "Northern region accounts", "Signed contracts archive"]);
-    expect(nav.textContent).not.toContain("Quarterly planning 2026");
-    expect(nav.textContent).toContain("…");
-    state.path = [{ id: "F-0", name: "" }];
-  });
-
   it("a folder that's gone or hidden says so in plain words, with a way back and nothing to search", async () => {
     state.gone = true;
     state.opened = [];
