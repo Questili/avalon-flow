@@ -7,7 +7,7 @@ const a = "env-a" as EnvironmentId;
 const b = "env-b" as EnvironmentId;
 
 describe("kinDropCompanies", () => {
-  it("drops the outbox first, then everything else the phone holds of the company", () => {
+  it("drops everything the phone holds of the company", () => {
     expect(KIN_DROP_STEPS.map((step) => step.name)).toEqual([
       "outbox",
       "waiting",
@@ -18,7 +18,7 @@ describe("kinDropCompanies", () => {
     ]);
   });
 
-  it("clears two companies that end together, each step finishing before the next starts", async () => {
+  it("clears two companies that end together, the first wholly before the second", async () => {
     const log: string[] = [];
     const slow = (name: string): KinDropStep => ({
       name,
@@ -31,17 +31,17 @@ describe("kinDropCompanies", () => {
     await kinDropCompanies([a, b], [slow("outbox"), slow("cache")]);
     expect(log).toEqual([
       "outbox:env-a:start",
-      "outbox:env-a:done",
       "cache:env-a:start",
+      "outbox:env-a:done",
       "cache:env-a:done",
       "outbox:env-b:start",
-      "outbox:env-b:done",
       "cache:env-b:start",
+      "outbox:env-b:done",
       "cache:env-b:done",
     ]);
   });
 
-  it("goes on with the rest when one step fails", async () => {
+  it("one step that fails or stalls holds none of the others", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const ran: string[] = [];
     await kinDropCompanies(
@@ -52,6 +52,16 @@ describe("kinDropCompanies", () => {
       ],
     );
     expect(ran).toEqual(["cache"]);
+    const stalled = kinDropCompanies(
+      [a],
+      [
+        { name: "cache", run: () => new Promise<void>(() => {}) },
+        { name: "drafts", run: async () => void ran.push("drafts") },
+      ],
+    );
+    await Promise.resolve();
+    expect(ran).toEqual(["cache", "drafts"]);
+    void stalled;
     warn.mockRestore();
   });
 });

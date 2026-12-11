@@ -93,10 +93,18 @@ const forgetKinCacheAtom = Atom.family((environmentId: EnvironmentId) =>
 /** A removed host's directory and dock go from memory too, so the next person never reads them. */
 export const forgetKinCache = (environmentId: EnvironmentId): Promise<void> => {
   const forget = forgetKinCacheAtom(environmentId);
+  // Mounted for the call: an unmounted family member would be dropped before its result came.
+  const unmount = appAtomRegistry.mount(forget);
   appAtomRegistry.set(forget, undefined);
   return Effect.runPromise(
     AtomRegistry.getResult(appAtomRegistry, forget, { suspendOnWaiting: true }),
-  ).then(() => undefined);
+  ).then(
+    () => unmount(),
+    (cause: unknown) => {
+      unmount();
+      throw cause;
+    },
+  );
 };
 
 /** The shared Kin client, with this phone's device cache for the directory, chat list and chats. */

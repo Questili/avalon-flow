@@ -7,13 +7,13 @@ export interface KinDropStep {
 }
 
 /**
- * Everything this phone holds of a company whose access ended, step by step: the next person to
+ * Everything this phone holds of a company whose access ended: the next person to
  * join on this phone, who may be someone else, inherits none of it. Each step settles on its own,
  * so one failure never leaves the rest behind. Lazy imports: these reach the connection runtime.
  */
 export const KIN_DROP_STEPS: ReadonlyArray<KinDropStep> = [
   {
-    // First: a later join by someone else must never send or show what was queued here.
+    // A later join by someone else must never send or show what was queued here.
     name: "outbox",
     run: (environmentId) =>
       import("./kinOutboxRemoval").then((kin) => kin.clearKinOutboxEnvironment(environmentId)),
@@ -58,18 +58,21 @@ export const KIN_DROP_STEPS: ReadonlyArray<KinDropStep> = [
   },
 ];
 
-/** Drops each company in turn, every step awaited, so two ending together are both cleared. */
+/**
+ * Drops each company in turn, so two ending together are both cleared. A company's steps touch
+ * separate stores and run together, each awaited, so one that stalls holds none of the others.
+ */
 export async function kinDropCompanies(
   environmentIds: ReadonlyArray<EnvironmentId>,
   steps: ReadonlyArray<KinDropStep> = KIN_DROP_STEPS,
 ): Promise<void> {
   for (const environmentId of environmentIds) {
-    for (const step of steps) {
-      try {
-        await step.run(environmentId);
-      } catch (cause) {
-        console.warn(`[kin] couldn't drop ${step.name} for an ended company`, cause);
-      }
-    }
+    await Promise.all(
+      steps.map((step) =>
+        step.run(environmentId).catch((cause: unknown) => {
+          console.warn(`[kin] couldn't drop ${step.name} for an ended company`, cause);
+        }),
+      ),
+    );
   }
 }
