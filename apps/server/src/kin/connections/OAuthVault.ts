@@ -49,9 +49,10 @@ export interface ShownAccount {
 }
 
 /**
- * One door to credentials and their sign-in generation; any sign-in, reconnect or revoke bumps it.
- * Read a credential through `readForShownAccount`, which checks the shown account before and after
- * the read; that holds while every writer commits the bump before writing, as `revoke` does.
+ * One door to credentials and their sign-in generation. `readForShownAccount` checks the shown
+ * account before and after a read; that holds while every writer moves the generation no later
+ * than its credential: committed first (`revoke`), or bumped first in the write's transaction,
+ * which a read's checks wait on.
  */
 export class OAuthVault extends Context.Service<
   OAuthVault,
@@ -98,9 +99,17 @@ export class OAuthVault extends Context.Service<
   }
 >()("t3/kin/connections/OAuthVault") {}
 
-const make = Effect.gen(function* () {
+type GenerationGate = Pick<
+  OAuthVault["Service"],
+  "generation" | "shownAccount" | "verifyGeneration" | "readForShownAccount" | "revoke"
+>;
+
+/**
+ * The vault's generation checks alone, over the database and connection secrets: for a service
+ * that already holds those and keeps no secrets of its own here.
+ */
+export const makeGenerationGate = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const store = yield* ServerSecretStore.ServerSecretStore;
   const connectionSecrets = yield* KinConnectionSecrets;
 
   const connectionOf = Effect.fnUntraced(function* (orgId: KinOrgId, connectionId: string) {
@@ -118,13 +127,6 @@ const make = Effect.gen(function* () {
     return row;
   });
 
-  const generation = Effect.fn("OAuthVault.generation")(function* (
-    orgId: KinOrgId,
-    connectionId: string,
-  ) {
-    return (yield* connectionOf(orgId, connectionId)).gen;
-  });
-
   const verifyGeneration = Effect.fn("OAuthVault.verifyGeneration")(function* (
     orgId: KinOrgId,
     connectionId: string,
@@ -135,31 +137,19 @@ const make = Effect.gen(function* () {
     if (row.pausedAt !== null) return yield* paused;
     if (row.state === "needs_sign_in") return yield* needsSignIn;
     if (row.gen !== expectedSignInGen) return yield* signedInElsewhere;
+    // Addresses compare without case, as a card's account always has.
     if (
       expectedAccountLabel !== undefined &&
       expectedAccountLabel !== null &&
-      row.accountLabel !== expectedAccountLabel
+      row.accountLabel?.toLowerCase() !== expectedAccountLabel.toLowerCase()
     )
       return yield* signedInElsewhere;
   });
 
-  return OAuthVault.of({
-    putSecret: Effect.fn("OAuthVault.putSecret")(function* (orgId, key, value) {
-      const name = yield* vaultName(orgId, key);
-      yield* store
-        .set(name, new TextEncoder().encode(Redacted.value(value)))
-        .pipe(Effect.mapError(() => unavailable));
+  const gate: GenerationGate = {
+    generation: Effect.fn("OAuthVault.generation")(function* (orgId, connectionId) {
+      return (yield* connectionOf(orgId, connectionId)).gen;
     }),
-    getSecret: Effect.fn("OAuthVault.getSecret")(function* (orgId, key) {
-      const name = yield* vaultName(orgId, key);
-      const bytes = yield* store.get(name).pipe(Effect.mapError(() => unavailable));
-      return Option.map(bytes, (value) => Redacted.make(new TextDecoder().decode(value)));
-    }),
-    removeSecret: Effect.fn("OAuthVault.removeSecret")(function* (orgId, key) {
-      const name = yield* vaultName(orgId, key);
-      yield* store.remove(name).pipe(Effect.mapError(() => unavailable));
-    }),
-    generation,
     shownAccount: Effect.fn("OAuthVault.shownAccount")(function* (orgId, connectionId) {
       const row = yield* connectionOf(orgId, connectionId);
       return { signInGen: row.gen, accountLabel: row.accountLabel };
@@ -184,6 +174,31 @@ const make = Effect.gen(function* () {
       if (bumped.length === 0) return yield* notConnected;
       yield* connectionSecrets.remove(connectionId);
     }),
+  };
+  return gate;
+});
+
+const make = Effect.gen(function* () {
+  const store = yield* ServerSecretStore.ServerSecretStore;
+  const gate = yield* makeGenerationGate;
+
+  return OAuthVault.of({
+    putSecret: Effect.fn("OAuthVault.putSecret")(function* (orgId, key, value) {
+      const name = yield* vaultName(orgId, key);
+      yield* store
+        .set(name, new TextEncoder().encode(Redacted.value(value)))
+        .pipe(Effect.mapError(() => unavailable));
+    }),
+    getSecret: Effect.fn("OAuthVault.getSecret")(function* (orgId, key) {
+      const name = yield* vaultName(orgId, key);
+      const bytes = yield* store.get(name).pipe(Effect.mapError(() => unavailable));
+      return Option.map(bytes, (value) => Redacted.make(new TextDecoder().decode(value)));
+    }),
+    removeSecret: Effect.fn("OAuthVault.removeSecret")(function* (orgId, key) {
+      const name = yield* vaultName(orgId, key);
+      yield* store.remove(name).pipe(Effect.mapError(() => unavailable));
+    }),
+    ...gate,
   });
 });
 

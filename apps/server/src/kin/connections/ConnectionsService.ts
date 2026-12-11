@@ -226,6 +226,7 @@ import { mailKey } from "./mailKey.ts";
 import { MAIL_PRESETS, mailProviderOf } from "./mailProviders.ts";
 import { mailSenderVoices } from "./mailSenderVoice.ts";
 import * as OAuth from "./OAuth.ts";
+import { makeGenerationGate } from "./OAuthVault.ts";
 import {
   instructionsDigest,
   pinDigest,
@@ -673,6 +674,14 @@ export const KEY_FROM_TEAMMATE =
 
 type People = ReadonlyArray<PersonIdentity>;
 type SignInMode = "default" | "calendar";
+
+/** A credential read's own failure, carried past the vault's checks unchanged. */
+class ReadFailed<E> {
+  readonly error: E;
+  constructor(error: E) {
+    this.error = error;
+  }
+}
 
 class CalendarKey extends Data.Class<{
   readonly orgId: KinOrgId;
@@ -1443,6 +1452,7 @@ const make = Effect.gen(function* () {
   const identity = yield* KinIdentity;
   const refresh = yield* KinRefreshObserver;
   const secrets = yield* KinConnectionSecrets;
+  const vault = yield* makeGenerationGate;
   const gateway = yield* KinMcpGateway;
   const levelGate = yield* KinLevelGate;
   const asks = yield* KinAsks;
@@ -2887,25 +2897,30 @@ const make = Effect.gen(function* () {
         FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${caller.personId}`;
     if (row.auth !== "key")
       return yield* fail("invalid_state", "This connection doesn't use a key.");
-    // A new key may be another account's: cards drawn before it no longer send. Moved once
-    // the key is stored, so no card drawn before the move can bind to the new key's generation.
-    yield* secrets.set(
-      row.connectionId,
-      Redacted.make<ConnectionKey>({
-        header: row.authHeader ?? DEFAULT_KEY_HEADER,
-        key: Redacted.value(input.key),
-      }),
-    );
-    // Under the fence a removal takes: one that landed first gets no key back, and nothing listed.
+    // A new key may be another account's: cards drawn before it no longer send. The generation
+    // moves before the key is stored, in one transaction, so no read can pair the new key with
+    // the old generation (`OAuthVault.readForShownAccount`). Under the fence a removal takes: one
+    // that landed first gets no key back, and nothing listed.
     const lapsed = yield* fenced(
       [row.connectionId],
-      sql.withTransaction(lapseAllowed(input.orgId, row)),
+      sql.withTransaction(
+        lapseAllowed(input.orgId, row).pipe(
+          Effect.tap((moved) =>
+            moved === undefined
+              ? Effect.void
+              : secrets.set(
+                  row.connectionId,
+                  Redacted.make<ConnectionKey>({
+                    header: row.authHeader ?? DEFAULT_KEY_HEADER,
+                    key: Redacted.value(input.key),
+                  }),
+                ),
+          ),
+        ),
+      ),
     );
-    if (lapsed === undefined) {
-      yield* forget(input.orgId, row.connectionId);
-      return yield* notFound;
-    }
-    // One record of who replaced the k    // One record of who replaced the key, with each Allowed it lapsed.
+    if (lapsed === undefined) return yield* notFound;
+    // One record of who replaced the key, with each Allowed it lapsed.
     yield* ops.run(
       "connections.keyReplaced",
       {
@@ -4125,23 +4140,28 @@ const make = Effect.gen(function* () {
           "invalid_state",
           `That signed in as ${account}, but this connection is ${row.accountLabel}. Nothing changed. To connect ${account}, add it as another account.`,
         );
-      // An account no one confirmed may be another: cards made before it no longer send. Moved
-      // before the new tokens are stored, so a send that reads them also sees the move.
-      yield* sql.withTransaction(
+      // An account no one confirmed may be another, and so may one first named now: cards made
+      // before it no longer send. The generation and account move before the new tokens are
+      // stored, in one transaction, so no read pairs them with the old generation
+      // (`OAuthVault.readForShownAccount`).
+      const sameAccount = account !== null && row.accountLabel !== null;
+      const kept = yield* sql.withTransaction(
         Effect.gen(function* () {
-          if (account === null)
-            yield* sql`UPDATE kin_connections SET sign_in_gen = sign_in_gen + 1
-                WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}`;
+          const moved = yield* sql`UPDATE kin_connections SET state = 'active', last_error = NULL,
+                sign_in_gen = sign_in_gen + ${sameAccount ? 0 : 1},
+                account_label = COALESCE(${account}, account_label), issuer = ${issuer},
+                resource = ${entry.plan.resource ?? null}, updated_at = ${now}
+              WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
+                AND removed_at IS NULL
+              RETURNING 1`;
+          if (moved.length === 0) return false;
           yield* secrets.setSignIn(row.connectionId, Redacted.make(secret));
+          return true;
         }),
       );
+      if (!kept) return yield* notFound;
       if (provider !== undefined) yield* invalidateCalendar(row.connectionId);
       yield* gateway.invalidate(row.connectionId);
-      yield* sql`UPDATE kin_connections SET state = 'active', last_error = NULL,
-            account_label = COALESCE(${account}, account_label), issuer = ${issuer},
-            resource = ${entry.plan.resource ?? null}, updated_at = ${now}
-          WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
-            AND removed_at IS NULL`;
       yield* touched(input.orgId);
       yield* relist(input.orgId, { ...row, state: "active" }).pipe(Effect.ignore);
       return row.connectionId;
@@ -7835,22 +7855,45 @@ const make = Effect.gen(function* () {
     const leaving = Effect.sync(() => {
       started = true;
     });
-    // Read again once the credential is in hand: a sign-in moves the generation before its tokens.
-    const asShown = connectionById(orgId, row.connectionId).pipe(
-      provideSql,
-      Effect.flatMap((now) =>
-        now !== undefined && signedInAsShown(row, now)
-          ? Effect.void
-          : Effect.fail(fail("unavailable", accountMoved(now ?? connection, false))),
-      ),
-    );
+    // The card's account, as the vault checks it; a refusal reads as the card's own.
+    const shown = { signInGen: row.signInGen, accountLabel: row.account };
+    const notAsShown = (refused: KinChatError) =>
+      connectionById(orgId, row.connectionId).pipe(
+        provideSql,
+        Effect.flatMap((now) =>
+          Effect.fail(
+            now === undefined || !signedInAsShown(row, now)
+              ? fail("unavailable", accountMoved(now ?? connection, false))
+              : refused,
+          ),
+        ),
+      );
+    const asShown = vault
+      .verifyGeneration(orgId, row.connectionId, shown.signInGen, shown.accountLabel)
+      .pipe(Effect.catch(notAsShown));
+    // The credential is read between two checks of the card's account: a sign-in moves the
+    // generation no later than its tokens, so a credential read here is the shown account's.
+    const readAsShown = <A, E>(
+      read: Effect.Effect<A, E>,
+    ): Effect.Effect<A, E | KinChatError | SqlError.SqlError> =>
+      vault
+        .readForShownAccount(
+          orgId,
+          row.connectionId,
+          shown,
+          read.pipe(Effect.mapError((error) => new ReadFailed(error))),
+        )
+        .pipe(
+          Effect.catch((error): Effect.Effect<never, E | KinChatError | SqlError.SqlError> =>
+            error instanceof ReadFailed ? Effect.fail(error.error) : notAsShown(error),
+          ),
+        );
     const sent = yield* Effect.gen(function* () {
       if (prepared._tag === "call") {
         if (definition === undefined) return yield* unavailable;
         const result = yield* withSignIn(orgId, connection, (force) =>
           attempt(
-            target(orgId, connection, force).pipe(
-              Effect.tap(() => asShown),
+            readAsShown(target(orgId, connection, force)).pipe(
               // Inside the connection's fence, as a mail's hand-off: a removal waits for it.
               Effect.flatMap((to) =>
                 fenced(
@@ -7910,8 +7953,7 @@ const make = Effect.gen(function* () {
         );
       return yield* withSignIn(orgId, connection, (force) =>
         attempt(
-          tokenOf(orgId, connection, force).pipe(
-            Effect.tap(() => asShown),
+          readAsShown(tokenOf(orgId, connection, force)).pipe(
             Effect.flatMap((token) =>
               sendMail(provider, http, token, prepared, mailboxOf(connection), handOff).pipe(
                 provideSql,

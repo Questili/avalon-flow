@@ -89,6 +89,8 @@ export interface OperationRunOptions<A, E, R, H = never> {
   readonly statusOf?: (result: A) => "ok" | "error";
   readonly errorOf?: (result: A) => string | null;
   readonly errorTextOf?: (error: E) => string;
+  /** Runs `execute` outside any SQLite transaction, even for a transactional entry: its work leaves Avalon Flow. */
+  readonly outside?: boolean | undefined;
   /** When false, skip writing a row on execute (used when a nested tap updates the held row). */
   readonly writeRow?: boolean | undefined;
   /** When `execute` returns a held result itself (e.g. outside-text card draft), record as held. */
@@ -495,7 +497,7 @@ const make = Effect.gen(function* () {
     const opId = caller.opId ?? newOpId();
     const tappedBy = isValidPersonTap(caller) ? caller.tappedBy! : null;
 
-    if (entry.transactional) {
+    if (entry.transactional && options.outside !== true) {
       const started = yield* Clock.currentTimeMillis;
       const value = yield* sql
         .withTransaction(

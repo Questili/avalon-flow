@@ -515,14 +515,14 @@ const identity = Layer.mock(KinIdentity)({
 });
 
 type Card = Parameters<KinLevelGate["Service"]["ask"]>[1] & { readonly widgetId: string };
-/** What a test runs once: as the gate is asked for a card, before it is bound; before the next key is stored; before the next sign-in is read. */
+/** What a test runs once: as the gate is asked for a card, before it is bound; just after the next key is stored; before the next sign-in is read. */
 type Hooks = {
   readonly memorySignIns?: boolean;
   beforeCard?: Effect.Effect<void> | undefined;
-  beforeKey?: Effect.Effect<void> | undefined;
+  afterKey?: Effect.Effect<void> | undefined;
   beforeSignInRead?: Effect.Effect<void> | undefined;
 };
-const once = (hooks: Hooks, name: "beforeKey" | "beforeSignInRead") =>
+const once = (hooks: Hooks, name: "afterKey" | "beforeSignInRead") =>
   Effect.suspend(() => {
     const run = hooks[name];
     hooks[name] = undefined;
@@ -545,7 +545,7 @@ const secretsFor = (hooks: Hooks) =>
       return ConnectionSecrets.KinConnectionSecrets.of({
         ...real,
         set: (connectionId, key) =>
-          once(hooks, "beforeKey").pipe(Effect.andThen(real.set(connectionId, key))),
+          real.set(connectionId, key).pipe(Effect.andThen(once(hooks, "afterKey"))),
         getSignIn: (connectionId) =>
           once(hooks, "beforeSignInRead").pipe(Effect.andThen(getSignIn(connectionId))),
         setSignIn,
@@ -1652,11 +1652,13 @@ describe("KinConnections", () => {
               "PostHog is signed in as another account since this card was made, so nothing was sent.",
           } as const;
           assert.deepStrictEqual(yield* connections.sendAsk(orgId, twelve), moved);
-          // A card drawn and confirmed while the next key is being stored was made for the old one.
+          // A card confirmed before the next key, sent the moment that key is stored: the
+          // generation moved first, so it never goes with a key it wasn't made for.
           const context = yield* Effect.context<KinConnections | SqlClient.SqlClient>();
-          let thirteen = "";
-          hooks.beforeKey = drawn("thirteen").pipe(
-            Effect.map((askId) => void (thirteen = askId)),
+          const thirteen = yield* drawn("thirteen");
+          let duringKey: unknown;
+          hooks.afterKey = connections.sendAsk(orgId, thirteen).pipe(
+            Effect.map((outcome) => void (duringKey = outcome)),
             Effect.orDie,
             Effect.provide(context),
           );
@@ -1665,7 +1667,7 @@ describe("KinConnections", () => {
             connectionId: posthog,
             key: Redacted.make("phx_INVENTED_third_key_5a7f"),
           });
-          assert.deepStrictEqual(yield* connections.sendAsk(orgId, thirteen), moved);
+          assert.deepStrictEqual(duringKey, moved);
           // A bare 404 once the request left: it may have run, so it is not sent again.
           const fourteen = yield* drawn("fourteen");
           yield* fake.set({ ...BASE, callError: { status: 404 } });
@@ -5755,20 +5757,29 @@ describe("a person's own key connection", () => {
   );
 
   it.effect("a key replaced as its connection is removed brings nothing back", () =>
-    withAsks(BASE, (fake, _cards, hooks) =>
+    withAsks(BASE, (fake) =>
       Effect.gen(function* () {
         const connections = yield* KinConnections;
         yield* team;
         const id = yield* addMine;
         const ref = { orgId, connectionId: id };
-        const context = yield* Effect.context<KinConnections>();
-        hooks.beforeKey = connections
-          .remove(owner, ref)
-          .pipe(Effect.asVoid, Effect.orDie, Effect.provide(context));
+        // The removal holds the connection's fence as the replacement starts: the key is stored
+        // under that fence with its generation, so the replacement finds it gone and stores none.
+        const inFence = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const removing = yield* connections
+          .remove(owner, ref, () =>
+            Deferred.succeed(inFence, undefined).pipe(Effect.andThen(Deferred.await(release))),
+          )
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(inFence);
         const asked = fake.requests.length;
-        const refused = yield* connections
+        const replacing = yield* connections
           .mineSetKey(mate, { ...ref, key: Redacted.make(TYPED) })
-          .pipe(Effect.flip);
+          .pipe(Effect.flip, Effect.forkChild);
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(removing);
+        const refused = yield* Fiber.join(replacing);
         assert.strictEqual(refused.reason, "not_found");
         assert.isFalse(yield* keyStored(id));
         assert.strictEqual(fake.requests.length, asked, "nothing is listed with it");

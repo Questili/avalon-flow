@@ -311,6 +311,40 @@ describe("ActionGateway", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a confirmed mail leaves outside any write transaction, and still settles once", () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const inTransaction = yield* Ref.make<ReadonlyArray<boolean>>([]);
+      const send = {
+        ...actions(yield* Ref.make(0)).send,
+        execute: (payload: Mail) =>
+          Effect.serviceOption(sql.transactionService).pipe(
+            Effect.flatMap((open) =>
+              Ref.update(inTransaction, (all) => [...all, open._tag === "Some"]),
+            ),
+            Effect.as(`sent to ${payload.to}`),
+          ),
+      } satisfies ActionGateway.GatewayAction<Mail, string>;
+      const gateway = yield* ActionGateway.ActionGateway;
+      const held = heldOf(yield* gateway.propose(agent, send, mail));
+      yield* gateway.confirm(tap, send, {
+        opId: held.opId,
+        payload: mail,
+        expectedPayloadHash: held.payloadHash,
+      });
+      // A person's own tap runs at once, through the same door.
+      yield* gateway.propose(tap, send, mail);
+      assert.deepStrictEqual(yield* Ref.get(inTransaction), [false, false]);
+      assert.deepStrictEqual(yield* rowOf(held.opId), {
+        status: "ok",
+        tappedBy: ownerId,
+        error: null,
+      });
+      assert.strictEqual(yield* auditCount(held.opId), 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect.prop(
     "any number of concurrent confirms runs the action at most once",
     [
