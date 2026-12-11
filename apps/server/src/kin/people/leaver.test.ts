@@ -1307,6 +1307,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_scheduled_control: "paused_by",
   kin_scheduled_memory: "owner_person_id",
   kin_schedules: "agent_id said_by",
+  // A removed person's rows open nothing (every scope read asks `removed_at`); the next sync drops them.
+  kin_scope_members: "granted_by person_id",
   kin_session_bindings: "person_id",
   kin_shadow_entries: "agent_id",
   kin_social_posts: "agent_id confirmed_by",
