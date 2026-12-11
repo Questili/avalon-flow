@@ -92,6 +92,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "memory/MemoryLander.ts": "MAX_BATCHES_PER_RUN",
   "memory/MemoryPullRequests.ts": "MAX_OPEN_PAGES MAX_RUNS CHECK_DEADLINE",
   "memory/decisions.ts": "TITLE_MAX",
+  // Read sizes for one ledger call and how far a number series steps over hand-given numbers.
+  "money/MoneyLedger.ts":
+    "MONEY_LIST_LIMIT MONEY_PAYMENTS_LIMIT MONEY_SUMMARY_LIMIT NUMBER_ATTEMPTS",
   "numbers/words.ts": "SHARED_LIMIT",
   "open/KinOpen.ts": "ROW_CAP FACT_CAP",
   "people/leaver.ts": "LABEL_MAX",

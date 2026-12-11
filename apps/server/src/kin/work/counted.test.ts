@@ -39,6 +39,10 @@ const OWN_READS: Readonly<Record<string, number>> = {
   "pulse/senses/projects.ts": 1,
   // Download everything: each entry's own amount and payments, copied out as they are, never summed.
   "work/exportBundle.ts": 2,
+  // The ledger's payment columns, one entry's at a time; its backfill copies each entry's own
+  // amount and payments as they are, never summed.
+  "money/MoneyLedger.ts": 1,
+  "money/backfill.ts": 2,
   // Duplicate and paired-entry candidates, including the two sign filters for undated refunds.
   "work/leadWork.ts": 4,
   // A payment's received-amount columns, used only in queries that apply the rule; the bank

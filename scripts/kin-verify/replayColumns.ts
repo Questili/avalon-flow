@@ -204,6 +204,15 @@ export const replayColumns = new Map([
   ["kin_memory_shared_writes", "bytes item_id org_id person_id wakeup_id written_at"],
   ["kin_memory_slot_versions", "at by_kind org_id path previous_sha256 scope_id seq sha256"],
   ["kin_memory_slots", "bytes org_id path scope_id sha256 updated_at"],
+  [
+    "kin_money_entries",
+    "counterparty_id created_at currency due_date entry_id issued_date kind number org_id paid_minor rev scope_id source_record_id status subtotal_minor tax_minor title total_minor updated_at void_reason voided_at",
+  ],
+  [
+    "kin_money_payments",
+    "amount_minor created_at currency entry_id method org_id paid_date payment_id reference reversed_by_payment_id reverses_payment_id source_payment_id",
+  ],
+  ["kin_money_sequences", "kind next_value org_id prefix"],
   ["kin_message_attachments", "attachment_id chat_id message_id org_id"],
   ["kin_message_names", "message_id names_json org_id"],
   ["kin_message_outside_media", "address fetch_url host kind load message_id org_id position"],
