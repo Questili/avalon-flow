@@ -617,6 +617,33 @@ describe("a text file opened on the phone", () => {
     expect(state.viewed).toEqual([]);
   });
 
+  // The review: a 10 MB log became one string and one block of text on the page.
+  it("reads only as much as T3's own text preview; a longer file keeps its row", async () => {
+    state.item = {
+      item: item({ name: "server.log" }),
+      path: [],
+      open: {
+        url: "/api/kin/files/org-1/F-2",
+        name: "server.log",
+        mimeType: "text/plain",
+        bytes: 2 * 1024 * 1024,
+      },
+    };
+    state.lines = { changes: [line({ id: "b0/make/F-2", batchId: "b0", op: "make" })] };
+    state.local = { uri: "file:///cache/F-2", dispose: () => {} };
+    state.fileText = "never read";
+    const screen = await render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.textContent).not.toContain("never read");
+    expect([...screen.querySelectorAll("button")].map((one) => one.textContent)).toContain(
+      "server.log",
+    );
+  });
+
   it("shows a plain text file's words as written, whatever its label", async () => {
     const screen = await open("meeting-notes.txt", "application/octet-stream", "# not a heading\n");
     expect(screen.querySelector("[data-markdown]")).toBeNull();

@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinFiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, KinFileId, KinOrgId, type KinFilesGetResult } from "@t3tools/contracts";
+import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
 import { Image as ExpoImage } from "expo-image";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -182,7 +183,11 @@ function KinFileView(props: KinWorkTarget & { readonly fileId: KinFileId }) {
   const subtitle = [row.kind, row.size].filter((one) => one !== "").join(" · ");
   // Decided before anything is fetched: past it no kind is opened here, only shared or saved.
   const tooLarge = open !== undefined && open.bytes > KIN_FILE_SHOWN_MAX_BYTES;
-  const reads = open === undefined || tooLarge ? null : kinFileReadsAs(open);
+  // Words are read in place only as far as T3's own text preview reads; past it, the row opens it.
+  const reads =
+    open === undefined || tooLarge || open.bytes > FILE_TEXT_PREVIEW_MAX_BYTES
+      ? null
+      : kinFileReadsAs(open);
 
   // Reads the newest bytes again, so a file brought back shows as it is now.
   const fresh = async () => {
