@@ -84,7 +84,7 @@ export const KIN_MONEY = {
   askMessage: "Start tracking our expenses and invoices.",
   onlyOwner: {
     title: "Money isn't open to you",
-    detail: "Money is kept by whoever runs this Avalon Flow.",
+    detail: "The owner and co-owners keep Money. Ask one of them if you need something from it.",
   },
   /** A company made new records no money until its country is chosen (`countryNeeded`). */
   countryFirst: {

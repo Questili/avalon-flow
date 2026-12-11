@@ -627,11 +627,14 @@ const KIN_RPC_ACCESS = {
   // A person's own devices; another person's are the owner level's (KinPeople checks which).
   "kin.people.listDevices": "person",
   "kin.people.revokeDevice": "person",
+  "kin.people.letDeviceBackIn": "owner_level",
   "kin.people.linkDevice": "person",
   "kin.people.removeAccess": "owner_level",
   "kin.people.setGithubLogin": "person",
   "kin.people.setAccess": "org_owner",
   "kin.people.setPlaces": "owner_level",
+  // Whoever runs the chat's scope: the owner level, or a project's lead (KinScopes checks which).
+  "kin.scopes.transfer": "person",
   "kin.access.me": "person",
   // Each person's own coding-agent keys; the service lets the owner level see and end others'.
   "kin.tasksKeys.issue": "person",
@@ -782,11 +785,13 @@ export const KIN_RPC_AGGREGATES = {
   "kin.people.createInvite": "kin-people",
   "kin.people.listDevices": "kin-people",
   "kin.people.revokeDevice": "kin-people",
+  "kin.people.letDeviceBackIn": "kin-people",
   "kin.people.linkDevice": "kin-people",
   "kin.people.removeAccess": "kin-people",
   "kin.people.setGithubLogin": "kin-people",
   "kin.people.setAccess": "kin-people",
   "kin.people.setPlaces": "kin-people",
+  "kin.scopes.transfer": "kin-people",
   "kin.access.me": "kin-people",
   "kin.people.setOwnerName": "kin-people",
   "kin.people.profiles": "kin-people",

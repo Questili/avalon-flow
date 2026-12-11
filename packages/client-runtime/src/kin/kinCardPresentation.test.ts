@@ -885,6 +885,48 @@ describe("choice cards", () => {
     ]);
   });
 
+  it("says where a sent held call's answer went, and warns when it went nowhere", () => {
+    const call = (answer?: Record<string, string>) =>
+      choice({
+        revision: 3,
+        state: {
+          ...choiceState(null),
+          send: {
+            service: "PostHog",
+            action: "call",
+            from: null,
+            to: [],
+            cc: [],
+            subject: "list_orders",
+            body: "{}",
+            attachments: [],
+            outcome: {
+              state: "sent",
+              reason: null,
+              at: "2026-11-08T09:06:00.000Z",
+              ...(answer === undefined ? {} : { answer }),
+            },
+          },
+        },
+      }).send;
+    const who = { personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" };
+    expect(
+      [call(), call({ ...who, status: "archived" }), call({ ...who, status: "elsewhere" })].map(
+        (send) => [send?.outcome, send?.answer],
+      ),
+    ).toEqual([
+      [{ tone: "ok", text: "Sent" }, null],
+      [
+        { tone: "ok", text: "Sent" },
+        { warn: true, text: "Its answer wasn't given to Mira: their chat with Chief is archived." },
+      ],
+      [
+        { tone: "ok", text: "Sent" },
+        { warn: false, text: "Its answer is in Mira's own chat with Chief." },
+      ],
+    ]);
+  });
+
   it("offers a mail's own words to edit before it goes, and hands them over as typed", () => {
     const mail = (send: Record<string, unknown>, answer: unknown = null) =>
       choice({
@@ -2320,6 +2362,7 @@ describe("kinSendTapOwner", () => {
     noBank: null,
     folds: true,
     outcome: null,
+    answer: null,
     edit: null,
     edited: null,
     mayHaveGone: null,

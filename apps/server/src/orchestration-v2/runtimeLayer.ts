@@ -1,3 +1,4 @@
+import { fencedAdapterRegistry } from "../kin/lead/turn/providers/infrastructure.ts";
 import * as KinTriggerSink from "../kin/triggers/KinTriggerSink.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
@@ -157,7 +158,7 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerCommandOutputHubProvided,
-      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
+      fencedAdapterRegistry(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
       layerEventSink,
       IdAllocator.layer,
       layerProviderEventIngestorProvided,

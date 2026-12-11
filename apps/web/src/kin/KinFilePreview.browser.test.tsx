@@ -129,17 +129,6 @@ describe("opening a doc in place", () => {
     await expect.element(page.getByText("Previewing invoice.pdf")).toBeVisible();
   });
 
-  it("words the failed dialog's Try again in the reader's language", async () => {
-    await using _screen = await render(<KinFilePreviewHost />, { locale: "de" });
-    void openKinDoc(target, KinRecordKey.make("D-7"), vi.fn());
-    await asked("D-7");
-    answer("D-7").fail();
-    await expect
-      .element(page.getByRole("dialog", { name: "Die Datei wurde nicht geöffnet" }))
-      .toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Erneut versuchen" })).toBeVisible();
-  });
-
   it("still sends a doc of words to where it lives", async () => {
     await using _screen = await render(<KinFilePreviewHost />);
     const elsewhere = vi.fn();

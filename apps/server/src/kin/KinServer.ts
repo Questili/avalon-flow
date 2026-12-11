@@ -56,9 +56,13 @@ import type { KinFollowUpItems } from "./watches/followUps.ts";
 import type { KinWhy } from "./why/KinWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
 import type { AgentFence } from "./fence/AgentFence.ts";
+import type { BlobStore } from "./storage/BlobStore.ts";
+import type { ScopedMemoryStore } from "./storage/ScopedMemoryStore.ts";
 
 export type Services =
   | AgentFence
+  | BlobStore
+  | ScopedMemoryStore
   | Operations
   | KinWhy
   | KinAsks

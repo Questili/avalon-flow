@@ -27,6 +27,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -230,6 +231,7 @@ const ambermill = Effect.gen(function* () {
   ] as const)
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, ${access})`;
+  yield* scopesNamed(orgId);
   const chatOf = new Map<string, KinChatId>();
   for (const [id, name, domain] of [
     ["chief", "Chief of staff", "chief-of-staff"],
@@ -649,6 +651,7 @@ it.effect("a question is asked once, and its default is taken once at its day", 
           owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_inv8', 'invoices', 'INV-8', 'VIOM retainer', 'person',
           ${owner.personId}, 'person', 'inv8', 0, 0)`;
+      yield* scopesNamed(orgId);
       yield* wake(
         "finance",
         yield* chats.send(owner, {
@@ -722,6 +725,7 @@ it.effect("no card is raised about what is set aside, but its owner may be asked
             origin_key, created_at, updated_at)
           VALUES (${orgId}, ${id}, ${list}, ${key}, ${`Invented ${key}`}, 'open', 'agent',
             'finance', ${party}, '{}', 'person', ${owner.personId}, ${`origin-${id}`}, 0, 0)`;
+      yield* scopesNamed(orgId);
       // Finance set the client aside on Rhea's word until Thursday.
       yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id, until_at,
           set_by_kind, set_by_id, on_word_of, note, set_at)
@@ -1502,12 +1506,14 @@ const askingTeam = Effect.gen(function* () {
   ] as const)
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, 'member')`;
+  yield* scopesNamed(orgId);
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
     VALUES (${orgId}, 'projects', 'Projects', 'P', 1, 0) ON CONFLICT DO NOTHING`;
   yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
       owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
     VALUES (${orgId}, 'rec_shoot', 'projects', 'P-4', 'Monsoon shoot', 'open', 'person', 'arjun',
       'person', 'shoot', 0, 0)`;
+  yield* scopesNamed(orgId);
   const person = (id: string) => ({
     _tag: "person" as const,
     orgId,
@@ -1876,11 +1882,13 @@ it.effect("who may be asked for someone else, and what refuses it", () =>
       // The agent as a tool shows it is not the person whose name starts the same.
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES ('finance-team', ${orgId}, 'finance-team', 'Finance Team', 0, 'member')`;
+      yield* scopesNamed(orgId);
       yield* refused(
         askFor("chief", rhea, { to: "Finance (finance)" }),
         /No one called Finance \(finance\)/,
       );
       yield* sql`UPDATE kin_people SET removed_at = 0 WHERE person_id = 'finance-team'`;
+      yield* scopesNamed(orgId);
       // Through Finance, once Rhea restricted Dev and Finance, nothing is asked.
       yield* Reach.setLimit({
         orgId: KinOrgId.make(orgId),
@@ -2130,7 +2138,9 @@ it.effect(
             owner_id, created_by_kind, origin_key, created_at, updated_at)
           VALUES (${orgId}, ${id}, 'clients', ${key}, ${title}, 'person', ${owner.personId},
             'person', ${id}, 0, 0)`;
+        yield* scopesNamed(orgId);
         yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+        yield* scopesNamed(orgId);
         const zoyaChat = yield* chiefChat("zoya");
         const proposal = (key: string, text: string) => ({
           to: "Rhea",
@@ -2423,11 +2433,14 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
           owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_harbourline', 'clients', 'C-7', 'Harbourline Hotels', 'person',
           ${owner.personId}, 'person', 'harbourline', 0, 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
           owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_tidewater', 'clients', 'C-8', 'Tidewater Freight', 'person',
           ${owner.personId}, 'person', 'tidewater', 0, 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+      yield* scopesNamed(orgId);
       // Who it is for is the one client or deal key it holds, however it is written around it.
       yield* refused(
         fromZoya({ draft: { kind: "proposal", for: "Harbourline Hotels" } }),
@@ -3005,6 +3018,7 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
           owner_id, party_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_tide_deal', 'deals', 'DL-3', 'Tidewater depots', 'person',
           ${owner.personId}, 'rec_tidewater', 'person', 'tide-deal', 0, 0)`;
+      yield* scopesNamed(orgId);
       const dealUp = yield* sendUp("zoya", "Tidewater depots proposal: three sites", {
         kind: "proposal",
         for: "DL-3",
@@ -3207,7 +3221,9 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
             owner_id, created_by_kind, origin_key, created_at, updated_at)
           VALUES (${orgId}, ${id}, 'clients', ${key}, ${title}, 'person', ${team.owner.personId},
             'person', ${origin}, 0, 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1 WHERE person_id = 'zoya'`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-zoya', ${orgId}, 'zoya', 0)`;
       // Our own Instagram works; Harbourline's group has none, so its posts can't go out yet.
@@ -3727,8 +3743,10 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
           owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_harbourline', 'clients', 'C-7', 'Harbourline Hotels', 'person',
           ${owner.personId}, 'person', 'harbourline', 0, 0)`;
+      yield* scopesNamed(orgId);
       // Zoya sees clients and Files: a draft is a doc, opened by Files' rule alone.
       yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1 WHERE person_id = 'zoya'`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-zoya', ${orgId}, 'zoya', 0)`;
       const zoyaChat = yield* chiefChat("zoya");
@@ -3909,6 +3927,7 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       // Arjun, with Docs, Clients and Money on and its link on his own project, reads none of it.
       yield* sql`UPDATE kin_people SET sees_docs = 1, sees_clients = 1, sees_money = 1
         WHERE person_id = 'arjun'`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, created_at)
         SELECT org_id, record_id, 'record', 'rec_shoot', 'relates', 0 FROM kin_records
         WHERE org_id = ${orgId} AND key = ${priced.key}`;
@@ -3936,6 +3955,7 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       // Without Docs or a project he leads, and in her chat, his read with her card's id takes the
       // card's own path, which reads as him: refused all the same.
       yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = 'arjun'`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_records SET owner_id = ${owner.personId} WHERE record_id = 'rec_shoot'`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
           person_id, role, joined_at)
@@ -4357,6 +4377,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
             owner_id, created_by_kind, origin_key, created_at, updated_at)
           VALUES (${orgId}, ${id}, 'clients', ${key}, ${title}, 'person', ${owner.personId},
             'person', ${id}, 0, 0)`;
+      yield* scopesNamed(orgId);
       // An invoice of ₹45,000 only Rhea sees.
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0) ON CONFLICT DO NOTHING`;
@@ -4364,7 +4385,9 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
           owner_id, created_by_kind, origin_key, created_at, updated_at, amount_minor, currency)
         VALUES (${orgId}, 'rec_inv', 'invoices', 'INV-4', 'Bramble shoot', 'person',
           ${owner.personId}, 'person', 'rec_inv', 0, 0, 4500000, 'INR')`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1 WHERE person_id IN ('zoya', 'arjun')`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-zoya', ${orgId}, 'zoya', 0)`;
       const zoyaChat = yield* chiefChat("zoya");
@@ -4752,6 +4775,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
       const roundsBefore = (yield* drafts).length;
       yield* sql`UPDATE kin_records SET fields_json = json_remove(fields_json, '$.draftFor')
         WHERE org_id = ${orgId} AND key = ${mail.key}`;
+      yield* scopesNamed(orgId);
       const unseen = yield* LeadDocs.edit(scopeOf("chief"), {
         key: mail.key,
         sourceEventId: edit.eventId,
@@ -4764,6 +4788,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
       assert.deepStrictEqual(yield* herMessages, herBefore);
       yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.draftFor', 'zoya')
         WHERE org_id = ${orgId} AND key = ${mail.key}`;
+      yield* scopesNamed(orgId);
       // Her edit of Zoya's own mail, a doc Zoya opens, goes up with it.
       const cardsBefore = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_widgets
         WHERE org_id = ${orgId} AND chat_id = ${chatOf("chief")} AND type = 'doc'`;
@@ -5387,7 +5412,9 @@ it.effect("a question asked for someone that nobody answers lapses, and its chat
           owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_harbourline', 'clients', 'C-7', 'Harbourline Hotels', 'person',
           ${team.owner.personId}, 'person', 'harbourline', 0, 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id IN ('dev', 'zoya')`;
+      yield* scopesNamed(orgId);
       const devChat = yield* chiefChat("dev");
       const dev = yield* wakeOn("chief", "dev", devChat, "Did the client approve the quote?");
       const ask = (to: string, question: string, intent: string) =>
@@ -5406,6 +5433,7 @@ it.effect("a question asked for someone that nobody answers lapses, and its chat
         [true, false, false],
       );
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = 'dev'`;
+      yield* scopesNamed(orgId);
       const stateOf = (id: string) => questionRow(sql, id).pipe(Effect.map((row) => row.state));
       const lapsedWakes = sql<{ key: string; chatId: string; origin: string }>`SELECT
           dedupe_key AS key, json_extract(json, '$.chatId') AS "chatId",
@@ -5958,6 +5986,7 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
           created_by_id, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_w7', 'work', 'W-7', 'Build the client portal', 'waiting', 'agent',
           'finance', 'person', ${owner.personId}, '{}', 'person', ${owner.personId}, 'w7', 0, 0)`;
+      yield* scopesNamed(orgId);
       const asking = yield* wake(
         "finance",
         yield* chats.send(owner, {
@@ -5972,6 +6001,7 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
             created_by_id, origin_key, created_at, updated_at)
           VALUES (${orgId}, 'rec_w8', 'work', 'W-8', 'Pick the portal host', 'waiting', 'agent',
             'finance', 'person', ${owner.personId}, '{}', 'agent', 'finance', 'w8', 0, 0)`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_record_changes (seq, org_id, record_id, rev, at, actor_kind,
             actor_id, via, kind, fields_json, wakeup_id)
           VALUES ((SELECT COALESCE(MAX(seq), 0) + 1 FROM kin_record_changes), ${orgId}, 'rec_w8', 1,

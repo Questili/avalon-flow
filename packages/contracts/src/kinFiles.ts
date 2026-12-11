@@ -65,8 +65,10 @@ export const KinFileItem = Schema.Struct({
   parentId: Schema.NullOr(KinFileId),
   /** Who may open it now: the narrowest of its folders and its own label. */
   audience: KinFileAudience,
-  /** Its own label is narrower than its folder's: the lock badge. */
+  /** Its own label, or Kin's own owners-only mark, is narrower than its folder's: the lock badge. */
   narrower: Schema.optional(Schema.Literal(true)),
+  /** Kin's own owners-only mark the host never lifts (Money's, From mail's, from outside). */
+  ownersFixed: Schema.optional(Schema.Literal(true)),
   /** A folder Kin made and files into by role; a person may still rename or move it. */
   role: Schema.optional(KinTrimmedText),
   /** A Kin document: it opens in the doc reader, with its history. */
@@ -96,8 +98,6 @@ export const KinFileItem = Schema.Struct({
 export type KinFileItem = typeof KinFileItem.Type;
 
 export const KIN_FILES_TRASH_DAYS = 30;
-/** Files keeps a copy to open, download and bring back of a file up to this size. */
-export const KIN_FILES_OPEN_MAX_BYTES = 100 * 1024 * 1024;
 /** Where a file's bytes are fetched: `${KIN_FILES_ROUTE}/<org>/<file id>`, never a shared link. */
 export const KIN_FILES_ROUTE = "/api/kin/files";
 

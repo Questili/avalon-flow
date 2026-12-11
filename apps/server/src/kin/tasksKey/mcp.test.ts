@@ -2071,11 +2071,20 @@ it.effect("both task lists continue past a full first page to a new assignment",
       title: "Invented fill vase",
       owner: zoya,
     });
-    const screen = yield* Work.list(reader, { orgId, open: true, byMove: true });
-    assert.include(
-      screen.records.map((row) => row.key),
-      fresh.key,
-    );
+    // Tasks draws dated work first, so the undated assignment comes on a later page.
+    const seen: Array<string> = [];
+    let cursor: string | undefined;
+    do {
+      const screen = yield* Work.list(reader, {
+        orgId,
+        open: true,
+        byMove: true,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      seen.push(...screen.records.map((row) => row.key));
+      cursor = screen.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    assert.include(seen, fresh.key);
     hasResult(yield* read("get_task", { key: fresh.key }), { key: fresh.key });
     for (const [tool, args] of [
       ["list_tasks", { holder: "me" }],

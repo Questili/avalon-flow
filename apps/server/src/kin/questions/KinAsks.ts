@@ -52,6 +52,7 @@ import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import {
+  confirmerLane,
   heldCallIn,
   heldCallOutcome,
   heldCallText,
@@ -511,6 +512,7 @@ const make = Effect.gen(function* () {
         AND ma.principal_kind = 'agent' AND ma.agent_id = ${agentId}
         AND ma.left_at IS NULL
       WHERE c.org_id = ${orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
+        AND c.direct_key = ${LeadAccess.directKey(personId, agentId)}
       LIMIT 1`;
     if (found !== undefined) return found.chatId;
     const [lead] = yield* sql<{
@@ -560,8 +562,8 @@ const make = Effect.gen(function* () {
     answerButton?: string,
     /** On `settled-asker`: the stamp of what the told chat's turn is shown, such as a result. */
     shown?: string,
-    /** On `settled-asker`: an owner-level confirmer told in their own chat, not the asking one. */
-    confirmer?: KinPersonId,
+    /** On `settled-asker`: the confirmer's own chat (`confirmerLane`), told instead of the asking one. */
+    confirmerChat?: KinChatId,
   ) {
     // No agent asked Kin's own card, so none is told of it. The one named exception is not the
     // ask's: an action its tap runs may change a record an agent holds, and that agent hears its
@@ -600,8 +602,7 @@ const make = Effect.gen(function* () {
     if (mode === "settled-asker") {
       // A held call settled. A teammate's: the chat it was asked in hears how, and its result.
       // An owner's held because others read that chat: only the confirmer's own chat hears it.
-      if (confirmer !== undefined)
-        yield* publish(yield* ownChat(row.orgId, row.agentId, confirmer, now), false, false, true);
+      if (confirmerChat !== undefined) yield* publish(confirmerChat, false, false, true);
       else if (row.chatId !== row.askerChatId) yield* publish(row.askerChatId, false, false, true);
       return;
     }
@@ -662,8 +663,19 @@ const make = Effect.gen(function* () {
     const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${orgId} AND widget_id = ${widgetId} AND ending = 'answered'
         AND ${sql.literal(tellsAgent)}`;
-    if (row === undefined) return;
-    yield* outbox(row, "answered", now, "settled-asker", undefined, shown, confirmer);
+    if (row === undefined) return undefined;
+    if (confirmer === undefined) {
+      yield* outbox(row, "answered", now, "settled-asker", undefined, shown);
+      return undefined;
+    }
+    const first = yield* confirmerLane(row.orgId, row.agentId, confirmer);
+    // None yet: one is made for it, and the rule is read again on the chat it made.
+    if (first._tag === "missing") yield* ownChat(row.orgId, row.agentId, confirmer, now);
+    const lane =
+      first._tag === "missing" ? yield* confirmerLane(row.orgId, row.agentId, confirmer) : first;
+    if (lane._tag === "delivered")
+      yield* outbox(row, "answered", now, "settled-asker", undefined, shown, lane.chatId);
+    return lane;
   }, context);
 
   const tellSend = Effect.fn("KinAsks.tellSend")(function* (

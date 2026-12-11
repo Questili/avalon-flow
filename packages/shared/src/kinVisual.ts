@@ -390,6 +390,11 @@ export interface KinVisualLook {
   readonly brand?: KinVisualBrand | undefined;
   /** A picture fills its frame edge to edge on the theme's background, rather than a card's. */
   readonly picture?: boolean | undefined;
+  /**
+   * Served to readers: the page writes its markup only inside a frame, so opened on its own
+   * (where nothing holds its navigation) it is empty. The picture renderer loads it top-level.
+   */
+  readonly framed?: boolean | undefined;
 }
 const BLANK_LOGO =
   "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz4=";
@@ -549,6 +554,9 @@ wrap(EP,"toggleAttribute",function(f){return function(q,force){var s=S(q);if(att
 call(watch,new MO(function(m){var i,j,l,n,p;for(i=0;i<m.length;i++){l=call(gAdded,m[i]);for(j=call(listLen,l)-1;j>=0;j--){n=call(item,l,[j]);if(sealed(n)){p=call(gParent,n);if(p)call(rm,p,[n]);}else if(call(gType,n)===1)clean(n);}}}),[D,{childList:true,subtree:true}]);
 })();`;
 
+/** What a reader's page checks before writing its markup: that it sits in a frame. */
+export const KIN_VISUAL_FRAMED_GUARD = "if(window.parent!==window)";
+
 const LEADING_DOCTYPE = /^\uFEFF?\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i;
 const THEME_SHEET = '<style id="t3-theme">';
 
@@ -577,7 +585,10 @@ export function kinVisualPageDocument(
   const at = doctype === null ? 0 : doctype[0].length;
   const markup = JSON.stringify(themed.slice(at)).replace(/</g, "\\u003c");
   const allowed = outsideSources(outside);
-  return `${themed.slice(0, at)}<script>${KIN_VISUAL_PRELUDE}</script><script>document.write(${markup},${JSON.stringify(allowed.join(" "))})</script>`;
+  const guard = look.framed === true ? KIN_VISUAL_FRAMED_GUARD : "";
+  // Nothing the agent wrote lands outside the write: a comment a browser closes early (`<!-->`)
+  // ahead of its doctype would run a script before the prelude and the guard.
+  return `${doctype === null ? "" : "<!doctype html>"}<script>${KIN_VISUAL_PRELUDE}</script><script>${guard}document.write(${markup},${JSON.stringify(allowed.join(" "))})</script>`;
 }
 
 /** What a page or a picture may hold: sealed, Kin's libraries, the theme and the brand. */

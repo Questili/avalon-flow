@@ -50,6 +50,7 @@ import {
   TrimmedNonEmptyString,
   kinPageWithLines,
 } from "@t3tools/contracts";
+import { liveScopes } from "../access/liveScopes.ts";
 import { kinDocBlocks } from "@t3tools/shared/kinDocBlocks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
@@ -1074,6 +1075,7 @@ const make = Effect.gen(function* () {
       `substr(body, 1, ${PREVIEW_BODY_PREFIX_CHARS}) AS "body", length(body) AS "bodyLength"`,
     );
   const sql = yield* SqlClient.SqlClient;
+  const scopes = liveScopes(sql);
   const idsIn = (ids: ReadonlyArray<string>) =>
     sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
   const historyStatus = (owner: Statement.Fragment, memberId: string | Statement.Fragment | null) =>
@@ -1953,6 +1955,7 @@ const make = Effect.gen(function* () {
           yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at, access)
  VALUES (${personId}, ${orgId}, ${input.ownerHandle}, ${input.ownerDisplayName}, NULL, ${input.createdAt}, 'owner')
  ON CONFLICT (person_id) DO NOTHING RETURNING person_id`;
+          yield* scopes.syncMemberships(orgId);
           if (input.companyProfileJson !== undefined)
             yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
    updated_by_kind, updated_by_id)
@@ -2429,7 +2432,13 @@ const make = Effect.gen(function* () {
     ),
     insertPerson: Effect.fn("KinChatRepository.insertPerson")(
       function* (input) {
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at) VALUES (${input.personId}, ${input.orgId}, ${input.handle}, ${input.displayName}, ${input.githubLogin}, ${input.createdAt})`;
+        // Their scopes with them: nobody is on the team for a moment with no scope to read by.
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at) VALUES (${input.personId}, ${input.orgId}, ${input.handle}, ${input.displayName}, ${input.githubLogin}, ${input.createdAt})`;
+            yield* scopes.syncMemberships(input.orgId);
+          }),
+        );
       },
       Effect.mapError(toRepositoryError("KinChatRepository.insertPerson")),
     ),
@@ -2524,7 +2533,14 @@ const make = Effect.gen(function* () {
               yield* recordJoin(sql, input);
               return yield* requireRecord(memberOne(input));
             }
+            // One person's chat with an agent is theirs alone, and no longer once a second joins.
+            const scopeBefore =
+              input.principal._tag === "person"
+                ? yield* scopes.chatFactScope(input.orgId, input.chatId)
+                : undefined;
             yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, role, joined_at, left_at, muted_until, principal_kind, person_id, agent_id) VALUES (${input.orgId}, ${input.chatId}, ${input.memberId}, ${input.role}, ${input.joinedAt}, ${input.leftAt}, ${input.mutedUntil}, ${input.principal._tag}, ${input.principal._tag === "person" ? input.principal.personId : null}, ${input.principal._tag === "agent" ? input.principal.agentId : null}) ON CONFLICT DO NOTHING RETURNING member_id`;
+            if (input.principal._tag === "person")
+              yield* scopes.followChatFacts(input.orgId, input.chatId, scopeBefore);
             yield* recordJoin(sql, input);
             return yield* requireRecord(memberOne(input));
           }),
@@ -2662,6 +2678,8 @@ const make = Effect.gen(function* () {
  }`,
               })(input),
             );
+            // Named as it is made: one nobody is in yet is the owners' until its people say more.
+            yield* scopes.followChatFacts(input.orgId, found.chatId);
             const [hydrated] = yield* hydrateTasks(input.orgId, [found]);
             return hydrated!;
           }),

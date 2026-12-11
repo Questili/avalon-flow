@@ -145,9 +145,11 @@ import { KinListEntryBody } from "./KinListEntry";
 import { kinListsOf, useKinLists } from "./state/useKinMoney";
 import { KinMakeDocumentStep } from "./KinInvoice";
 import type { KinMakeStep } from "./kinMakeStep";
+import { kinTaskPageFields, kinTaskPageTyped } from "./kinTaskPageTyped";
 import {
   KIN_URGENT_SYMBOL,
   KinWorkFieldBox,
+  useKinAskBeforeDiscard,
   KinWorkFrame,
   KinWorkLoading,
   KinWorkTaskRow,
@@ -309,6 +311,7 @@ function KinWorkItemBody(props: ItemTarget) {
   const openLinked = useKinOpenLinked(props);
   const itemAtom = kinClient.workItem({ environmentId, input: { orgId, key: itemKey } });
   const { state: changed, changes } = useKinWorkChanges(props);
+  const [stepDraft, setStepDraft] = useState("");
   const state = kinWorkItemState(useAtomValue(itemAtom), useKinWorkAnswer(props, itemKey));
   useKinWorkItemWatch(
     props,
@@ -323,6 +326,15 @@ function KinWorkItemBody(props: ItemTarget) {
   const listName = kinListsOf(lists).find((def) => def.list === entryOf)?.name ?? "";
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
+  // Leaving with a title, brief or step typed and not saved asks first, as the app's forms do.
+  // Native Back and the iOS swipe stay: the stack holds them while this guard is on.
+  const leaveUnasked = useKinAskBeforeDiscard(
+    kinTaskPageTyped(
+      changed.edit,
+      stepDraft,
+      kinTaskPageFields(state._tag === "ready" ? state.item : null, canChange),
+    ),
+  );
   const canDiscuss = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
   const chatsLive = useKinTaskChatsLive(environmentId);
   const rowChat = useKinTaskRowChat(environmentId, orgId);
@@ -642,7 +654,8 @@ function KinWorkItemBody(props: ItemTarget) {
         undo: notice.undo,
         text: notice.text,
       });
-    // They may no longer see it: Tasks says so, with its Undo.
+    // They may no longer see it: Tasks says so, with its Undo. Nothing typed here is theirs to keep.
+    leaveUnasked();
     back();
   };
   const setWith = (said: "removed" | "left", key: string) => {
@@ -1015,6 +1028,8 @@ function KinWorkItemBody(props: ItemTarget) {
       {view.steps === null ? null : (
         <KinTaskSteps
           steps={view.steps}
+          draft={stepDraft}
+          onDraft={setStepDraft}
           disabled={saving}
           onTick={
             act === null || !view.steps.editable
@@ -1295,6 +1310,9 @@ function KinUrgentFlag() {
  */
 function KinTaskSteps(props: {
   readonly steps: KinWorkStepsView;
+  /** Held by the page, so leaving with a step typed asks first. */
+  readonly draft: string;
+  readonly onDraft: (draft: string) => void;
   readonly disabled: boolean;
   readonly onTick: ((index: number, title: string, done: boolean) => void) | null;
   readonly onChange:
@@ -1304,8 +1322,7 @@ function KinTaskSteps(props: {
       ) => void)
     | null;
 }) {
-  const { steps, onTick, onChange } = props;
-  const [draft, setDraft] = useState("");
+  const { steps, onTick, onChange, draft, onDraft: setDraft } = props;
   const [allOpen, setAllOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
   const held = steps.items.map((item) => ({ title: item.title, done: item.done }));

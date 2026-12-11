@@ -256,13 +256,10 @@ function DialogPresentation(props: DialogPresentationProps) {
                 }}
               >
                 <OutlinedTextField.Label>
-                  <Text style={bodyTypography}>{props.request.title}</Text>
+                  <Text style={bodyTypography}>
+                    {props.inputPlaceholder || props.request.title}
+                  </Text>
                 </OutlinedTextField.Label>
-                {props.inputPlaceholder ? (
-                  <OutlinedTextField.Placeholder>
-                    <Text style={bodyTypography}>{props.inputPlaceholder}</Text>
-                  </OutlinedTextField.Placeholder>
-                ) : null}
               </OutlinedTextField>
             </Column>
           </AlertDialog.Text>

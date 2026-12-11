@@ -30,6 +30,7 @@ import {
   MIGRATIONS,
   migrationIds,
   supersededIn,
+  supersededPathsIn,
 } from "./kin-branch-checks.ts";
 
 const decodeGuards = Schema.decodeSync(ApprovedGuards);
@@ -142,6 +143,110 @@ describe("kin branch checks", () => {
       checkSurvival({ merged, tip, head: () => renamed.join("\n"), superseded: new Set() }),
       [],
     );
+  });
+
+  it("allows Supersedes-path for matching file or dir prefixes, rejects broad paths, and blocks unlisted paths", () => {
+    const addedA = Array.from({ length: 12 }, (_, n) => line(n));
+    const addedB = Array.from({ length: 12 }, (_, n) => line(n + 100));
+    const diff = [
+      "+++ b/apps/server/src/kin/legacy/one.ts",
+      ...addedA.map((text) => `+${text}`),
+      "+++ b/apps/server/src/kin/legacy-extra/two.ts",
+      ...addedB.map((text) => `+${text}`),
+    ].join("\n");
+    const files = addedLines(diff);
+    const merged = [{ pr: 410, files }];
+    const tip = (path: string) =>
+      path === "apps/server/src/kin/legacy/one.ts" ? addedA.join("\n") : addedB.join("\n");
+
+    // Matching directory prefix (with or without trailing slash) allows only files under that dir,
+    // never a sibling sharing a string prefix (`legacy-extra`).
+    const dirOnly = supersededPathsIn(
+      "refactor: replace legacy\n\nSupersedes-path: apps/server/src/kin/legacy/",
+    );
+    assert.deepStrictEqual(dirOnly.problems, []);
+    assert.deepStrictEqual(dirOnly.paths, ["apps/server/src/kin/legacy"]);
+    const partial = checkSurvival({
+      merged,
+      tip,
+      head: () => undefined,
+      superseded: new Set(),
+      supersededPaths: dirOnly.paths,
+    });
+    assert.lengthOf(partial, 1);
+    assert.include(partial[0], "apps/server/src/kin/legacy-extra/two.ts");
+
+    // Comma- and multi-line-separated exact files and directory prefixes both match.
+    const both = supersededPathsIn(
+      [
+        "refactor: consolidate legacy subsystems",
+        "",
+        "Supersedes-path: apps/server/src/kin/legacy, apps/server/src/kin/other/",
+        "Supersedes-path: apps/server/src/kin/legacy-extra/two.ts",
+      ].join("\n"),
+    );
+    assert.deepStrictEqual(both.problems, []);
+    assert.deepStrictEqual(
+      checkSurvival({
+        merged,
+        tip,
+        head: () => undefined,
+        superseded: new Set(),
+        supersededPaths: both.paths,
+      }),
+      [],
+    );
+
+    // Overly broad paths (including top-level app/package dirs), wildcards, absolute paths, and
+    // traversal segments are rejected and never bypass.
+    for (const bad of [
+      ".",
+      "./",
+      "/",
+      "*",
+      "**",
+      "apps/*",
+      "apps/server/*",
+      "apps",
+      "apps/",
+      "apps/server",
+      "apps/server/",
+      "apps/web",
+      "packages/contracts",
+      "ops/kin",
+      "../kin/legacy",
+      "/apps/server",
+    ]) {
+      const parsed = supersededPathsIn(`Supersedes-path: ${bad}`);
+      assert.deepStrictEqual(parsed.paths, [], bad);
+      assert.lengthOf(parsed.problems, 1, bad);
+      const direct = checkSurvival({
+        merged,
+        tip,
+        head: () => undefined,
+        superseded: new Set(),
+        supersededPaths: [bad],
+      });
+      assert.isAtLeast(direct.length, 3, bad);
+    }
+
+    // Specific two-segment files (e.g. scripts/kin-branch-checks.ts) are accepted.
+    const twoSegFile = supersededPathsIn("Supersedes-path: scripts/kin-branch-checks.ts");
+    assert.deepStrictEqual(twoSegFile.problems, []);
+    assert.deepStrictEqual(twoSegFile.paths, ["scripts/kin-branch-checks.ts"]);
+
+    // A later commit's Supersedes-path trailer replaces an earlier typo without rewriting history.
+    const fixedLater = supersededPathsIn([
+      "wip: typo\n\nSupersedes-path: apps/server",
+      "fix: narrow path\n\nSupersedes-path: apps/server/src/kin/legacy",
+    ]);
+    assert.deepStrictEqual(fixedLater.problems, []);
+    assert.deepStrictEqual(fixedLater.paths, ["apps/server/src/kin/legacy"]);
+
+    // Empty trailer is also rejected.
+    const empty = supersededPathsIn("Supersedes-path:   ");
+    assert.deepStrictEqual(empty.paths, []);
+    assert.lengthOf(empty.problems, 1);
   });
 
   it("refuses a sentence of three or more words typed into both Kin clients, or its twin", () => {

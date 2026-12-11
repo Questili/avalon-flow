@@ -137,7 +137,7 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
         } as const;
       }
       if (
-        yield* stopIfRestarterLeft(sql, {
+        yield* stopIfRestarterLeft(sql, cards, {
           orgId,
           itemId,
           dueAt,
@@ -188,7 +188,8 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
         return yield* cards.write({ orgId, itemId, state, chatId, now, saidBy: item?.said_by });
       });
       const ask = Effect.fn("KinHandler.ask")(function* (why: ReadonlyArray<string>) {
-        const copy = askCopy({ dueAt, now, clock, startable, why });
+        // Started again past its due: how late is counted from the due it was meant for.
+        const copy = askCopy({ dueAt: snapshot.wasDue ?? dueAt, now, clock, startable, why });
         const posted = yield* post({ ...card("asked", copy.text), ...copy });
         yield* setState("asked");
         return posted ? ({ outcome: "posted" } as const) : skipped;

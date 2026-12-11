@@ -29,14 +29,7 @@ import { KinServer, type Services as KinServices } from "../KinServer.ts";
 import { aroundChildOpen, useDescriptorBackend } from "../openBeneath.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { filesTest, itemOf, meera, orgId, owner, rhea, setup } from "./files.testkit.ts";
-import {
-  downloadFile,
-  fileForRequester,
-  fileHeaders,
-  layer as filesRoute,
-  TOO_LARGE,
-  tooLarge,
-} from "./http.ts";
+import { downloadFile, fileForRequester, fileHeaders, layer as filesRoute } from "./http.ts";
 
 const test = filesTest();
 
@@ -60,9 +53,7 @@ describe("Files bytes", () => {
       const invoice = yield* upload(owner, invoices, "INV-7.txt", "120");
       const chat = session([AuthKinChatScope]);
       const got = (person: typeof rhea, id: string, who = chat) =>
-        fileForRequester(files, who, as(person), orgId, id).pipe(
-          Effect.map((file) => (file?._tag === "bytes" ? file.name : file?._tag)),
-        );
+        fileForRequester(files, who, as(person), orgId, id).pipe(Effect.map((file) => file?.name));
       assert.deepStrictEqual(
         [
           yield* got(meera, brief.id),
@@ -97,7 +88,7 @@ describe("Files bytes", () => {
       assert.strictEqual(headers["cache-control"], "private, no-store");
     }));
 
-  test("serves the authorized restore copy as bounded passive bytes, even for HTML and SVG", () =>
+  test("serves the authorized stored copy as bounded passive bytes, even for HTML and SVG", () =>
     Effect.gen(function* () {
       const { files, roleOf, upload, stateDir } = yield* setup;
       const company = yield* roleOf("company");
@@ -113,10 +104,10 @@ describe("Files bytes", () => {
           orgId,
           item.id,
         );
-        if (file?._tag !== "bytes")
+        if (file === undefined || !("path" in file))
           return yield* Effect.die("The test reader must be able to open the file.");
-        const attachmentsDir = NodePath.join(stateDir, "attachments");
-        const receive = downloadFile(file, attachmentsDir).pipe(
+        const filePath = file.path;
+        const receive = downloadFile(file).pipe(
           Effect.map(HttpServerResponse.toWeb),
           Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
         );
@@ -134,7 +125,7 @@ describe("Files bytes", () => {
         assert.strictEqual(response.headers.get("content-length"), String(body.length));
         assert.strictEqual(yield* Effect.promise(() => response.text()), body);
 
-        yield* Effect.promise(() => NodeFS.promises.appendFile(file.path, "\nextra"));
+        yield* Effect.promise(() => NodeFS.promises.appendFile(filePath, "\nextra"));
         const changed = yield* receive;
         assert.strictEqual(changed.status, 404);
         assert.strictEqual(yield* Effect.promise(() => changed.text()), "");
@@ -142,8 +133,8 @@ describe("Files bytes", () => {
         const outside = NodePath.join(stateDir, `outside-${name}`);
         yield* Effect.promise(async () => {
           await NodeFS.promises.writeFile(outside, body);
-          await NodeFS.promises.rm(file.path);
-          await NodeFS.promises.symlink(outside, file.path);
+          await NodeFS.promises.rm(filePath);
+          await NodeFS.promises.symlink(outside, filePath);
         });
         assert.strictEqual((yield* receive).status, 404);
       }
@@ -162,8 +153,9 @@ describe("Files bytes", () => {
         orgId,
         item.id,
       );
-      if (stored?._tag !== "bytes")
+      if (stored === undefined || !("path" in stored))
         return yield* Effect.die("The test reader must be able to open the file.");
+      const storedPath = stored.path;
       const services = yield* Layer.build(
         HttpRouter.serve(filesRoute, { disableListenLog: true, disableLogger: true }).pipe(
           Layer.provideMerge(
@@ -195,7 +187,7 @@ describe("Files bytes", () => {
         `${KIN_FILES_ROUTE}/${orgId}/${item.id}`,
         HttpServer.formatAddress(Context.get(services, HttpServer.HttpServer).address),
       );
-      let ino = NodeFS.statSync(stored.path, { bigint: true }).ino;
+      let ino = NodeFS.statSync(storedPath, { bigint: true }).ino;
       // Descriptors on the stored copy itself; sockets and the rest of the process don't count.
       const openOnCopy = () =>
         NodeFS.readdirSync("/dev/fd").filter((fd) => {
@@ -215,12 +207,12 @@ describe("Files bytes", () => {
       };
       const hooked = yield* Effect.acquireRelease(
         Effect.promise(() =>
-          aroundChildOpen(NodePath.basename(stored.path), (open) => open().then(watched)),
+          aroundChildOpen(NodePath.basename(storedPath), (open) => open().then(watched)),
         ),
         () => Effect.sync(() => useDescriptorBackend(undefined)),
       );
       if (!hooked) {
-        const probe = yield* Effect.promise(() => NodeFS.promises.open(stored.path));
+        const probe = yield* Effect.promise(() => NodeFS.promises.open(storedPath));
         const handles = Object.getPrototypeOf(probe) as { close: () => Promise<void> };
         yield* Effect.promise(() => probe.close());
         const close = handles.close;
@@ -264,7 +256,7 @@ describe("Files bytes", () => {
       let received = "";
       const whole = yield* ask("GET", (_request, response) => {
         NodeFS.writeFileSync(NodePath.join(stateDir, "swap.txt"), "x".repeat(body.length));
-        NodeFS.renameSync(NodePath.join(stateDir, "swap.txt"), stored.path);
+        NodeFS.renameSync(NodePath.join(stateDir, "swap.txt"), storedPath);
         response.setEncoding("utf8");
         response.on("data", (text: string) => void (received += text));
       });
@@ -281,8 +273,8 @@ describe("Files bytes", () => {
         orgId,
         item.id,
       );
-      assert.strictEqual(swapped?._tag, "bytes");
-      ino = NodeFS.statSync(stored.path, { bigint: true }).ino;
+      assert.isDefined(swapped);
+      ino = NodeFS.statSync(storedPath, { bigint: true }).ino;
       // A HEAD: headers only, and the descriptor still closes.
       const head = yield* ask("HEAD", (_request, response) => response.resume());
       assert.deepStrictEqual(head, { status: 200, length: String(body.length) });
@@ -294,15 +286,50 @@ describe("Files bytes", () => {
       yield* ask("GET", (request, response) => response.once("data", () => request.destroy()));
       assert.strictEqual(openOnCopy(), 0);
     }));
-  test("R4. a file too large to keep a copy of tells its reader so in plain text, never its bytes", () =>
-    Effect.sync(() => {
-      const response = tooLarge();
-      assert.strictEqual(response.status, 413);
-      assert.strictEqual(response.headers["cache-control"], "no-store");
-      assert.strictEqual(response.headers["x-content-type-options"], "nosniff");
-      assert.strictEqual(
-        response.body._tag === "Uint8Array" ? new TextDecoder().decode(response.body.body) : "",
-        TOO_LARGE,
+  test("a file over 100 MB keeps its copy and downloads, streamed from it", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, stateDir } = yield* setup;
+      const company = yield* roleOf("company");
+      const size = 100 * 1024 * 1024 + 1;
+      const pending = NodePath.join(stateDir, "pending", "pending-archive");
+      NodeFS.writeFileSync(pending, "");
+      NodeFS.truncateSync(pending, size);
+      const uploaded = yield* files.upload(
+        orgId,
+        owner,
+        company,
+        [
+          {
+            type: "file",
+            id: "pending-archive",
+            name: "Archive.txt",
+            mimeType: "text/plain",
+            sizeBytes: size,
+          },
+        ],
+        "session:test",
       );
+      const item = itemOf(uploaded);
+      const file = yield* fileForRequester(
+        files,
+        session([AuthKinChatScope]),
+        as(meera),
+        orgId,
+        item.id,
+      );
+      if (file === undefined || !("path" in file))
+        return yield* Effect.die("A file this size must still download.");
+      assert.strictEqual(file.bytes, size);
+      const response = yield* downloadFile(file).pipe(
+        Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
+      );
+      assert.strictEqual(response.body._tag, "Stream");
+      const web = HttpServerResponse.toWeb(response);
+      assert.strictEqual(web.headers.get("content-length"), String(size));
+      // The first piece is enough: the rest streams the same way.
+      const reader = web.body!.getReader();
+      const first = yield* Effect.promise(() => reader.read());
+      assert.isAbove(first.value?.byteLength ?? 0, 0);
+      yield* Effect.promise(() => reader.cancel());
     }));
 });

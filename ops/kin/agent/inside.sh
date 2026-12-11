@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs inside the sandbox (after --unshare-net on Linux) before the requested program.
 # Reads the program and its arguments (one file each) into "$@", starts the loopback-to-Unix-socket
-# MCP bridge, applies the sanitized child env file (and immediately unlinks it), enters the
+# MCP and credential proxy bridges, applies the sanitized child env file (and immediately unlinks it), enters the
 # working folder, raises OOM score so the runner survives an agent OOM under OOMPolicy=continue,
 # then execs the requested command.
 set -eu
@@ -41,29 +41,37 @@ if [ "$#" -eq 0 ]; then
   exit 127
 fi
 
-if [ -n "${KIN_MCP_PORT:-}" ] && [ -n "${KIN_MCP_SOCK:-}" ]; then
-  socat "TCP-LISTEN:${KIN_MCP_PORT},bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:${KIN_MCP_SOCK}" </dev/null >/dev/null 2>&1 &
+# Bridges 127.0.0.1:<port> on the run's own loopback to a host Unix socket: the MCP server, and
+# the host's credential proxy, which holds the real sign-ins this run only has decoys for.
+start_bridge() {
+  bridge_port="$1"
+  bridge_sock="$2"
+  bridge_name="$3"
+  socat "TCP-LISTEN:${bridge_port},bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:${bridge_sock}" </dev/null >/dev/null 2>&1 &
   bridge_pid=$!
-  hex_port=$(printf '%04X' "$KIN_MCP_PORT")
-  ready=0
+  hex_port=$(printf '%04X' "$bridge_port")
   i=0
   while [ "$i" -lt 100 ]; do
     if ! kill -0 "$bridge_pid" 2>/dev/null; then
-      echo "kin-agent inside: MCP bridge exited early" >&2
+      echo "kin-agent inside: ${bridge_name} bridge exited early" >&2
       exit 1
     fi
     if grep -qi "0100007F:${hex_port} 00000000:0000 0A" /proc/net/tcp 2>/dev/null; then
-      ready=1
-      break
+      return 0
     fi
     sleep 0.02
     i=$((i + 1))
   done
-  if [ "$ready" -ne 1 ]; then
-    echo "kin-agent inside: MCP bridge did not start listening on 127.0.0.1:${KIN_MCP_PORT}" >&2
-    kill "$bridge_pid" 2>/dev/null || true
-    exit 1
-  fi
+  echo "kin-agent inside: ${bridge_name} bridge did not start listening on 127.0.0.1:${bridge_port}" >&2
+  kill "$bridge_pid" 2>/dev/null || true
+  exit 1
+}
+
+if [ -n "${KIN_MCP_PORT:-}" ] && [ -n "${KIN_MCP_SOCK:-}" ]; then
+  start_bridge "$KIN_MCP_PORT" "$KIN_MCP_SOCK" MCP
+fi
+if [ -n "${KIN_CRED_PORT:-}" ] && [ -n "${KIN_CRED_SOCK:-}" ]; then
+  start_bridge "$KIN_CRED_PORT" "$KIN_CRED_SOCK" "credential proxy"
 fi
 
 if [ "${KIN_CLEAR_NO_PROXY:-}" = "1" ]; then
@@ -81,7 +89,7 @@ if [ -n "${KIN_CHILD_ENV_FILE:-}" ]; then
   fi
 fi
 
-unset KIN_MCP_SOCK KIN_CLEAR_NO_PROXY
+unset KIN_MCP_SOCK KIN_CRED_PORT KIN_CRED_SOCK KIN_CLEAR_NO_PROXY
 
 # Resolved here, inside the sandbox: a link another run of this thread swaps in can't take the
 # run outside its own folder, because the folder entered is checked after the move.

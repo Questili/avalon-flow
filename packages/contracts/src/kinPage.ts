@@ -242,6 +242,28 @@ const BARE_THREAD_LINK = /[^\S\n]*<?t3-thread:[^\s<>()]*[^\s<>().,;:!?'"]>?/gi;
 export const kinThreadLinksAsWords = (body: string) =>
   body.replace(THREAD_LINK, "$1").replace(BARE_THREAD_LINK, "");
 
+/**
+ * Words a person or agent wrote, inside a line Kin itself writes: one line of visible characters
+ * (at most 500) in a code span, so they parse as no markup or link and read as quoted, not Kin's.
+ */
+export function kinCodeSpan(value: string): string {
+  const content = Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " "))
+    .slice(0, 500)
+    .join("");
+  const longestRun = Math.max(
+    0,
+    ...Array.from(content.matchAll(/`+/g), (match) => match[0].length),
+  );
+  const fence = "`".repeat(longestRun + 1);
+  return `${fence} ${content} ${fence}`;
+}
+
+/** Each code span `kinCodeSpan` writes, as its words. */
+export const KIN_CODE_SPAN = /(?<!`)(`+) ([\s\S]*?) \1(?!`)/g;
+
+/** A Kin line as people read it: its code spans as their plain words. */
+export const kinShownText = (text: string) => text.replace(KIN_CODE_SPAN, "$2");
+
 export function kinPlainBody(body: string): string {
   const { lines, found } = scanKinDocFences(body);
   if (found.length === 0) return body;

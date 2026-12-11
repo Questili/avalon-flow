@@ -25,7 +25,7 @@ export const TRASH_MS = KIN_FILES_TRASH_DAYS * DAY_MS;
 
 /**
  * Who asks: a person's own tap in a signed-in client, an agent for the people behind its turn,
- * a person's coding-agent key, or Kin itself (the backfill, the Docs mirror, the sweep). Kin
+ * a person's coding-agent key, or Kin itself (the backfill, each doc's file, the sweep). Kin
  * filing what Docs or a bill already holds acts on its own authority and records `author` as the
  * one who made it. Only a person's own tap may let more people see a file or delete one for good.
  */
@@ -51,10 +51,8 @@ export type Row = {
   readonly kind: Kind;
   readonly parentId: string | null;
   readonly name: string;
-  /** Its name on disk: the name, unless another item in the folder had it first. */
+  /** Its unique name in its folder: the name, unless another item there had it first. */
   readonly diskName: string;
-  readonly device: string | null;
-  readonly inode: string | null;
   readonly audience: Audience;
   /** Kin keeps it to the owners wherever it goes: Money, From mail and what Kin files there. */
   readonly ownersOnly: number;
@@ -88,7 +86,7 @@ export type Row = {
   readonly privateTo: string | null;
 };
 const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId", f.name,
-  f.disk_name AS "diskName", f.device, f.inode, f.trashed_reach_json AS "trashedReach",
+  f.disk_name AS "diskName", f.trashed_reach_json AS "trashedReach",
   f.audience, f.owners_only AS "ownersOnly", f.role, f.record_id AS "recordId",
   (SELECT d.key FROM kin_records d WHERE d.org_id = f.org_id AND d.record_id = f.record_id) AS "docKey",
   EXISTS (SELECT 1 FROM kin_records d WHERE d.org_id = f.org_id AND d.record_id = f.record_id
@@ -215,8 +213,8 @@ export const viewerOf = Effect.fn("KinFiles.viewerOf")(function* (
 });
 /**
  * Which entries each person sees, for judging a chain a change would leave (`sees`): the client,
- * project or task behind each role folder by the one gate (`gateRecordSeen`), and each mirrored
- * doc by the one doc rule now (the doc and its latest version). Stored items are judged by
+ * project or task behind each role folder by the one gate (`gateRecordSeen`), and each doc's
+ * file by the one doc rule now (the doc and its latest version). Stored items are judged by
  * `visible`, which asks `fileOpen` itself; the two are held equal by `fileRule.test.ts`.
  */
 export const recordsSeen = Effect.fn("KinFiles.recordsSeen")(function* (
@@ -245,8 +243,8 @@ export const recordsSeen = Effect.fn("KinFiles.recordsSeen")(function* (
 });
 /**
  * What gates a chain: the client, project or task behind each role folder in it, and each
- * mirrored doc at the version Files holds. A doc is open only when that version is the latest and
- * the person reads it in Docs now: while the mirror is behind, it is closed below the owner level.
+ * doc's file at the version Files holds. A doc is open only when that version is the latest and
+ * the person reads it in Docs now: while Files is behind Docs, it is closed below the owner level.
  */
 const gatesOf = (chain: ReadonlyArray<Row>) =>
   chain.flatMap((node) => {
@@ -264,23 +262,44 @@ export type Reach = {
   readonly owners: boolean;
   readonly money?: boolean | undefined;
   readonly gates: ReadonlyArray<string>;
+  /** Saved from this person's own mailbox: theirs alone, the owner level kept out too. */
+  readonly private?: string | undefined;
 };
 const moneyItem = (chain: ReadonlyArray<Row>) =>
   chain.at(-1)?.untrusted !== 1 && chain.some((node) => node.role === "money");
 export const reachOf = (chain: ReadonlyArray<Row>): Reach => {
   const money = moneyItem(chain);
   const kinMark = chain.some((node) => node.ownersOnly === 1);
+  const privateTo = chain.at(-1)?.privateTo ?? null;
   return {
     owners: chain.some((node) => node.audience === "owners" || (!money && node.ownersOnly === 1)),
     ...(money && kinMark ? { money: true } : {}),
     gates: [...new Set(gatesOf(chain))].toSorted(),
+    ...(privateTo === null ? {} : { private: privateTo }),
   };
 };
+/**
+ * What the one rule reads of a plain file's own row (`reachOf`; `teamView.ts` `fileChainOpen`,
+ * `moneyOpen`), beyond its folders: a new file in the same folder with these is seen as it is.
+ */
+export const ownSight = (row: Row) => ({
+  audience: row.audience,
+  ownersOnly: row.ownersOnly === 1,
+  untrusted: row.untrusted === 1,
+});
+type OwnSight = ReturnType<typeof ownSight>;
+/** Two own sights alike in every part `ownSight` takes; neither given is alike too. */
+export const sameSight = (a: OwnSight | undefined, b: OwnSight | undefined) =>
+  a === undefined || b === undefined
+    ? a === b
+    : (Object.keys(a) as Array<keyof OwnSight>).every((key) => a[key] === b[key]);
+
 const ReachJson = Schema.fromJsonString(
   Schema.Struct({
     owners: Schema.Boolean,
     money: Schema.optional(Schema.Boolean),
     gates: Schema.Array(Schema.String),
+    private: Schema.optional(Schema.String),
   }),
 );
 export const encodeReach = Schema.encodeEffect(ReachJson);
@@ -290,12 +309,16 @@ export const reachIn = (row: Row): Reach | undefined =>
   row.trashedReach === null
     ? undefined
     : Option.getOrElse(readReach(row.trashedReach), () => ({ owners: true, gates: [] }));
-/** `after` lets someone in that `before` kept out: the owners' or Money's no longer, or a gate gone. */
+/**
+ * `after` lets someone in that `before` kept out: one person's own mail no longer theirs alone (the
+ * owner level counts), the owners' or Money's no longer, or a gate gone.
+ */
 export const exceeds = (after: Reach, before: Reach) =>
-  !after.owners &&
-  (before.owners ||
-    (before.money === true && after.money !== true) ||
-    before.gates.some((gate) => !after.gates.includes(gate)));
+  (before.private !== undefined && after.private !== before.private) ||
+  (!after.owners &&
+    (before.owners ||
+      (before.money === true && after.money !== true) ||
+      before.gates.some((gate) => !after.gates.includes(gate))));
 /** Of these clients, projects and tasks, the ones whose folder this person may open. */
 const gatesSeen = Effect.fn("KinFiles.gatesSeen")(function* (
   orgId: KinOrgId,

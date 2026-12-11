@@ -49,7 +49,7 @@ you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
+keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
 phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
 notifications there. If a computer doesn't confirm, because the phone is offline or Avalon Flow doesn't
 answer, the phone says so once, and its notifications may keep coming until the phone is removed
@@ -520,15 +520,22 @@ any of them and it opens in place, beside the folder on a wide window or over it
 Ask an agent to write or change a doc and it edits only the sections that change. Every version
 is kept: open **History** to see what changed and, as owner or co-owner, restore an older one. When
 you open a doc, Avalon Flow says what changed since you last opened it. A file's **Versions** shows
-who saved each version, a person or an agent working for someone; for 30 days you can bring back
-the one before. An agent that saves over a file saves its next version, so nothing is lost. A
-version stays with the people who could open the file when it was saved: a teammate who can open
-it only since then sees the versions after that, not the ones before.
+who saved each version, a person or an agent working for someone; **Bring this back** works on any
+earlier version whose copy Files still keeps (for 30 days, or longer while a change names it) and
+saves it as a new version. An agent that saves over a file saves its next version, so nothing is
+lost — unless the agent is in an owner-only turn that read private information, in which case it
+leaves an existing shared file untouched, saves a new **Owners only** file beside it, and keeps
+that file off a shared task's links. A version stays with the people who could open the file when
+it was saved: a teammate who can open it only since then sees the versions after that, not the ones
+before.
 
 Everyone on the team sees Files, except what is kept to the owners (marked **Owners only**, which
 holds in Money too), a doc marked private, money files without **Can see Money**, and mail saved
-from a mailbox that isn't theirs. Mail someone saved from their own mailbox is theirs alone; the
-owner and co-owners don't see it in Files either. A teammate's own draft has **Who reads** on it.
+from a mailbox that isn't theirs. Owners and co-owners can turn **Owners only** on or off from a
+file or folder's item menu (except on docs, Trash, or items Avalon Flow keeps to owners itself);
+turning it off asks you to confirm before opening the item to more people. Mail someone saved from
+their own mailbox is theirs alone; the owner and co-owners don't see it in Files either. A
+teammate's own draft has **Who reads** on it.
 A page someone uploaded is shown as its text, never run; a picture or video shows as itself, as it
 does in a chat; open a PDF or a written doc in place, and download anything else.
 

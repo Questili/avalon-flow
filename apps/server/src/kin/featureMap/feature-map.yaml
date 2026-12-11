@@ -2236,6 +2236,7 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
+  "rpc:kin.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
@@ -2287,8 +2288,6 @@ unlisted:
   "web:docs": An old Docs address; it redirects to Files with the doc open, not a screen.
   "phone:KinFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
   "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
-  "rpc:kin.files.setAudience": Served on every host; the web and phone Files screens don't use it yet.
-  "rpc:kin.files.label": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.chips": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.reach": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.check": Served on every host; the web and phone Files screens don't use it yet.

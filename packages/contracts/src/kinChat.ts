@@ -632,6 +632,27 @@ export const KinSendTry = Schema.Struct({
   draftLeft: Schema.optionalKey(Schema.Literal(true)),
 });
 export type KinSendTry = typeof KinSendTry.Type;
+/**
+ * Where a confirmed held call's answer went when not to the card's own chat (`elsewhere`: the
+ * confirmer's own chat with the agent), or why its confirmer didn't get it. Clients word it.
+ */
+export const KinSendAnswer = Schema.Struct({
+  status: Schema.Literals([
+    "elsewhere",
+    "demoted",
+    "retired",
+    "archived",
+    "person_left",
+    "agent_left",
+    "other_reader",
+    "not_delivered",
+  ]),
+  personId: KinPersonId,
+  name: KinTrimmedText.check(Schema.isMaxLength(200)),
+  agentId: KinAgentId,
+  agent: KinTrimmedText.check(Schema.isMaxLength(200)),
+});
+export type KinSendAnswer = typeof KinSendAnswer.Type;
 export const KinSendCard = Schema.Struct({
   service: KinTrimmedText.check(Schema.isMaxLength(80)),
   action: Schema.Literals(["email", "reply", "event", "call"]),
@@ -687,6 +708,8 @@ export const KinSendCard = Schema.Struct({
       state: Schema.Literals(["sending", "sent", "failed"]),
       reason: Schema.NullOr(KinText.check(Schema.isMaxLength(500))),
       at: IsoDateTime,
+      /** On a held call that answered: where its answer went, or why its confirmer got none. */
+      answer: Schema.optionalKey(KinSendAnswer),
     }),
   ),
   /**
@@ -944,6 +967,9 @@ export const KinTaskFailure = Schema.Literals([
 ]);
 export type KinTaskFailure = typeof KinTaskFailure.Type;
 
+/** A task card's brief is cut to this, so it can't swell every chat read that carries the card. */
+export const KIN_TASK_BRIEF_MAX = 2_000;
+
 export const KinTaskCardState = Schema.Struct({
   taskId: NodeId,
   environmentId: EnvironmentId,
@@ -951,6 +977,8 @@ export const KinTaskCardState = Schema.Struct({
   remoteEnvironmentId: Schema.NullOr(EnvironmentId),
   title: KinTrimmedText,
   model: Schema.NullOr(KinText),
+  /** What the agent handed the task, so the person sees everything it carried; absent from older cards. */
+  brief: Schema.optional(KinText.check(Schema.isMaxLength(KIN_TASK_BRIEF_MAX))),
   status: Schema.Literals([
     "working",
     "waiting",

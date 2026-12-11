@@ -13,24 +13,16 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { downloadContentDisposition } from "../../http.ts";
-import * as ServerConfig from "../../config.ts";
 import { requestUrl } from "../../requestUrl.ts";
 import { type ContainedHandle, openContainedFile } from "../containedFile.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
 import { KinFiles } from "./KinFiles.ts";
+import type { Stored } from "./stored.ts";
 
 const missing = () =>
   HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } });
-/** Said only to someone who may read the file; anyone else gets `missing`. */
-export const TOO_LARGE = "This file is too large to open here yet.";
-export const tooLarge = () =>
-  HttpServerResponse.text(TOO_LARGE, {
-    status: 413,
-    headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" },
-  });
-
 /**
  * How a file's bytes go out: always a download, of a type no browser runs or sniffs, never
  * cached, so nothing in a file can act in Kin's page.
@@ -45,21 +37,21 @@ export const fileHeaders = (name: string) => ({
 });
 
 /**
- * A file's stored copy, opened only inside the attachment store the server owns, through the one
- * contained open (`containedFile.ts`): no link followed, no file changed under it, exactly the
- * bytes Files recorded. A copy shares its bytes with an attachment as a hard link, so one is fine.
- * The bytes go out from that same descriptor as they are read, never held whole.
+ * A file's stored bytes: a doc's text as it is, or a stored copy opened only inside its own store
+ * through the one contained open (`containedFile.ts`): no link followed, no file changed under it,
+ * exactly the bytes Files recorded. The bytes go out from that same descriptor as they are read.
  */
 export const downloadFile = Effect.fn("KinFiles.http.download")(function* (
-  file: { readonly path: string; readonly name: string; readonly bytes: number },
-  attachmentsDir: string,
+  file: Stored & { readonly name: string },
 ) {
+  if ("data" in file)
+    return HttpServerResponse.uint8Array(file.data, { headers: fileHeaders(file.name) });
   // The request's scope owns the descriptor: Node writes a streamed body before that scope
   // closes, and a HEAD, a client gone or an interrupted open still closes it.
   const opened = yield* Effect.acquireRelease(
     Effect.promise(() =>
       openContainedFile(file.path, {
-        allowedRoots: [{ kind: "server", path: attachmentsDir }],
+        allowedRoots: [{ kind: "server", path: file.root }],
         maxBytes: file.bytes,
         singleLink: false,
       }),
@@ -151,8 +143,7 @@ export const layer = HttpRouter.add(
       );
     }).pipe(Effect.provideContext(services), Effect.option);
     if (Option.isNone(file) || file.value === undefined) return missing();
-    if (file.value._tag === "tooLarge") return tooLarge();
-    return yield* downloadFile(file.value, (yield* ServerConfig.ServerConfig).attachmentsDir);
+    return yield* downloadFile(file.value);
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Kin Files download refused.", cause).pipe(Effect.as(missing())),

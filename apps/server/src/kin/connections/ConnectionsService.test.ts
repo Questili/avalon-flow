@@ -42,6 +42,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
@@ -515,14 +516,14 @@ const identity = Layer.mock(KinIdentity)({
 });
 
 type Card = Parameters<KinLevelGate["Service"]["ask"]>[1] & { readonly widgetId: string };
-/** What a test runs once: as the gate is asked for a card, before it is bound; before the next key is stored; before the next sign-in is read. */
+/** What a test runs once: as the gate is asked for a card, before it is bound; before the next key or sign-in is read. */
 type Hooks = {
   readonly memorySignIns?: boolean;
   beforeCard?: Effect.Effect<void> | undefined;
-  beforeKey?: Effect.Effect<void> | undefined;
+  beforeKeyRead?: Effect.Effect<void> | undefined;
   beforeSignInRead?: Effect.Effect<void> | undefined;
 };
-const once = (hooks: Hooks, name: "beforeKey" | "beforeSignInRead") =>
+const once = (hooks: Hooks, name: "beforeKeyRead" | "beforeSignInRead") =>
   Effect.suspend(() => {
     const run = hooks[name];
     hooks[name] = undefined;
@@ -544,8 +545,8 @@ const secretsFor = (hooks: Hooks) =>
         : real.setSignIn;
       return ConnectionSecrets.KinConnectionSecrets.of({
         ...real,
-        set: (connectionId, key) =>
-          once(hooks, "beforeKey").pipe(Effect.andThen(real.set(connectionId, key))),
+        get: (connectionId) =>
+          once(hooks, "beforeKeyRead").pipe(Effect.andThen(real.get(connectionId))),
         getSignIn: (connectionId) =>
           once(hooks, "beforeSignInRead").pipe(Effect.andThen(getSignIn(connectionId))),
         setSignIn,
@@ -1312,10 +1313,15 @@ describe("KinConnections", () => {
             connectionId: id,
             teammatesAllowed: false,
           });
+          // Named in a chat teammates read, it answers as a name that matches nothing.
           const closed = yield* connections
             .call(scope, { connection: id, tool: "query" })
             .pipe(Effect.flip);
-          assert.strictEqual(closed.message, Connections.CLOSED_TO_TEAMMATES("PostHog"));
+          const none = yield* connections
+            .call(scope, { connection: "conn_invented_none", tool: "query" })
+            .pipe(Effect.flip);
+          assert.strictEqual(closed.message, none.message);
+          assert.notInclude(closed.message, "PostHog");
         }),
       ),
   );
@@ -1647,20 +1653,25 @@ describe("KinConnections", () => {
               "PostHog is signed in as another account since this card was made, so nothing was sent.",
           } as const;
           assert.deepStrictEqual(yield* connections.sendAsk(orgId, twelve), moved);
-          // A card drawn and confirmed while the next key is being stored was made for the old one.
-          const context = yield* Effect.context<KinConnections | SqlClient.SqlClient>();
-          let thirteen = "";
-          hooks.beforeKey = drawn("thirteen").pipe(
-            Effect.map((askId) => void (thirteen = askId)),
-            Effect.orDie,
-            Effect.provide(context),
+          // A card's send that passed its first check and is reading the key as the next key
+          // lands: it reads the new key, and the check after the read refuses it.
+          const thirteen = yield* drawn("thirteen");
+          const reading = yield* Deferred.make<void>();
+          const resume = yield* Deferred.make<void>();
+          hooks.beforeKeyRead = Deferred.succeed(reading, undefined).pipe(
+            Effect.andThen(Deferred.await(resume)),
           );
+          const sending = yield* connections.sendAsk(orgId, thirteen).pipe(Effect.forkChild);
+          yield* Deferred.await(reading);
           yield* connections.setKey(owner, {
             orgId,
             connectionId: posthog,
             key: Redacted.make("phx_INVENTED_third_key_5a7f"),
           });
-          assert.deepStrictEqual(yield* connections.sendAsk(orgId, thirteen), moved);
+          const calledBefore = fake.requests.length;
+          yield* Deferred.succeed(resume, undefined);
+          assert.deepStrictEqual(yield* Fiber.join(sending), moved);
+          assert.strictEqual(fake.requests.length, calledBefore, "nothing went with the new key");
           // A bare 404 once the request left: it may have run, so it is not sent again.
           const fourteen = yield* drawn("fourteen");
           yield* fake.set({ ...BASE, callError: { status: 404 } });
@@ -2864,8 +2875,9 @@ describe("KinConnections sign-in", () => {
         assert.strictEqual(restored.connection.state, "active");
         assert.include((yield* call(id, "query")).quoted ?? "", "pageviews: 42");
 
-        // A refresh that began before a sign-in again answers after it: the new sign-in's
-        // tokens stay, the refresh's answer is dropped, and the call goes with the new ones.
+        // A sign-in again waits for a refresh already out: its tokens are stored after the
+        // refresh's answer, never under it. The racing call may go with either; what stays is
+        // the sign-in's, as the next call shows.
         yield* TestClock.adjust("2 hours");
         const arrived = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
@@ -2878,12 +2890,12 @@ describe("KinConnections sign-in", () => {
           connectionId: id,
           returnTo: "web",
         });
-        yield* connections.signInFinish(owner, {
-          orgId,
-          response: vendor.approve(anew.authorizationUrl),
-        });
+        const signingIn = yield* connections
+          .signInFinish(owner, { orgId, response: vendor.approve(anew.authorizationUrl) })
+          .pipe(Effect.forkChild);
         release.resolve();
-        assert.include((yield* Fiber.join(racing)).quoted ?? "", "pageviews: 42");
+        yield* Fiber.join(signingIn);
+        yield* Fiber.await(racing);
         assert.include((yield* call(id, "query")).quoted ?? "", "pageviews: 42");
         const after = yield* connections.get(owner, { orgId, connectionId: id });
         assert.strictEqual(after.connection.state, "active");
@@ -2941,8 +2953,7 @@ describe("KinConnections sign-in", () => {
         vendor.vendor.revoked = true;
         assert.deepStrictEqual(yield* connections.sendAsk(orgId, asked!.askId), {
           state: "failed",
-          reason:
-            "Sentry's sign-in expired. The owner can sign in again in Settings. Nothing was sent.",
+          reason: "Sentry needs signing in again in Settings › Connections, so nothing was sent.",
         });
       }),
     ),
@@ -5750,26 +5761,66 @@ describe("a person's own key connection", () => {
   );
 
   it.effect("a key replaced as its connection is removed brings nothing back", () =>
-    withAsks(BASE, (fake, _cards, hooks) =>
+    withFake({ ...BASE, tools: [...BASE.tools, PAY] }, (fake) =>
       Effect.gen(function* () {
         const connections = yield* KinConnections;
+        const sql = yield* SqlClient.SqlClient;
         yield* team;
         const id = yield* addMine;
         const ref = { orgId, connectionId: id };
-        const context = yield* Effect.context<KinConnections>();
-        hooks.beforeKey = connections
-          .remove(owner, ref)
-          .pipe(Effect.asVoid, Effect.orDie, Effect.provide(context));
-        const asked = fake.requests.length;
-        const refused = yield* connections
+        yield* turnIn(`${mateId}-chat`, mateId);
+        yield* call(LABEL, "pay_invoice");
+        const [card] = yield* sql<{ widget: string }>`SELECT widget_id AS widget
+          FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
+        const askId = (yield* answer(card!.widget, mateId, true))!.askId;
+        // A confirmed call out holds the connection's fence, outside SQLite.
+        const arrived = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        yield* fake.set({
+          ...BASE,
+          tools: [...BASE.tools, PAY],
+          held: {
+            method: "tools/call",
+            until: () => {
+              arrived.resolve();
+              return release.promise;
+            },
+          },
+        });
+        const sending = yield* connections.sendAsk(orgId, askId).pipe(Effect.forkChild);
+        yield* Effect.promise(() => arrived.promise);
+        // The replacement has read the live row once `replaceKey` starts; it then waits on the fence.
+        const keyFile = Effect.gen(function* () {
+          const config = yield* ServerConfig;
+          return yield* (yield* FileSystem.FileSystem).readFile(
+            `${config.secretsDir}/kin-connection-${id}.bin`,
+          );
+        });
+        const before = yield* keyFile;
+        const replacingKey = Promise.withResolvers<void>();
+        const tracer = Tracer.make({
+          span: (options) => {
+            if (options.name === "KinConnections.replaceKey") replacingKey.resolve();
+            return new Tracer.NativeSpan(options);
+          },
+        });
+        const replacing = yield* connections
           .mineSetKey(mate, { ...ref, key: Redacted.make(TYPED) })
-          .pipe(Effect.flip);
+          .pipe(Effect.flip, Effect.withTracer(tracer), Effect.forkChild);
+        yield* Effect.promise(() => replacingKey.promise);
+        // A removal commits while it waits, as one that held the fence first would.
+        yield* sql`UPDATE kin_connections SET removed_at = 1 WHERE connection_id = ${id}`;
+        const asked = fake.requests.length;
+        release.resolve();
+        yield* Fiber.join(sending);
+        const refused = yield* Fiber.join(replacing);
         assert.strictEqual(refused.reason, "not_found");
-        assert.isFalse(yield* keyStored(id));
+        // The replacement found it gone and stored nothing: the old key is as it was.
+        assert.deepStrictEqual(yield* keyFile, before);
         assert.strictEqual(fake.requests.length, asked, "nothing is listed with it");
         assert.deepStrictEqual(
           (yield* operations).map(({ operation }) => operation),
-          ["connections.ownAdded", "connections.ownRemoved"],
+          ["connections.ownAdded"],
         );
       }),
     ),

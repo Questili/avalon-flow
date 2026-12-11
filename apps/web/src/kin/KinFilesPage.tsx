@@ -4,17 +4,22 @@ import {
   kinFileActionLabel,
   kinFileActions,
   kinFileMoreLabel,
+  kinFileOwnersOnlySwitch,
   kinFileRow,
   kinFilesCrumbs,
   kinFilesEmptyTrashDetail,
   kinFilesEmptyTrashTitle,
   kinFilesNameTaken,
+  kinFilesNotUploaded,
   kinFilesPickerProblem,
   kinFilesSorted,
   kinFilesStemEnd,
   kinFilesUploadRefused,
+  kinFilesUploading,
   kinFilesWhere,
   kinFilesWiderText,
+  kinFilesWiderTitle,
+  kinFilesWidenLabel,
   type KinFileAction,
   type KinFileIcon,
   type KinFilesOutcome,
@@ -24,6 +29,7 @@ import {
   kinWhatWeSellWays,
   type KinWhatWeSellWay,
 } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -35,9 +41,10 @@ import {
   type KinRecordKey,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
   ChevronLeftIcon,
   MessageSquareIcon,
@@ -54,7 +61,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 
-import { Alert, AlertDescription } from "../components/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../components/ui/alert";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -85,7 +92,14 @@ import {
 } from "../components/ui/empty";
 import { Input } from "../components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../components/ui/input-group";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../components/ui/menu";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import {
@@ -96,7 +110,7 @@ import {
 import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
 import { cn } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
-import { KinLoadFailed, KinWorkRowSkeletons } from "./KinWorkParts";
+import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinFiles, uploadKinFile, useKinFilesChanges, useKinFilesSearch } from "./useKinFiles";
@@ -106,6 +120,16 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 
 /** Where each folder was scrolled to, so coming back from a file lands where it was left. */
 const scrolled = new Map<string, number>();
+
+type NotUploaded = { readonly files: ReadonlyArray<File>; readonly reason: string | null };
+/**
+ * Files an upload didn't keep, by connection, company and folder: the notice outlives a reconnect
+ * that remounts the page (an upload still running lands it on the new mount), until the person
+ * retries or dismisses it.
+ */
+const notUploadedAtom = Atom.family((_key: string) =>
+  Atom.make<NotUploaded | null>(null).pipe(Atom.keepAlive),
+);
 
 const ICON: Record<KinFileIcon, typeof FileIcon> = {
   folder: FolderIcon,
@@ -130,6 +154,8 @@ type Wider = {
   // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow.
   // Its Undo toast's text, so Cancel puts the toast back.
   | { readonly kind: "undo"; readonly batchId: string; readonly title: string }
+  // Lifting an item's own "owners only": it widens or it doesn't happen.
+  | { readonly kind: "ownersOnly"; readonly item: KinFileItem }
 );
 
 type Picking = { readonly kind: "move" | "copy"; readonly items: ReadonlyArray<KinFileItem> };
@@ -163,10 +189,16 @@ export function KinFilesPage(
   const listAtom = kinFiles.list({ environmentId, input });
   const result = useAtomValue(listAtom);
   const listed = Option.getOrNull(AsyncResult.value(result));
+  // A folder that's gone reads exactly as one that isn't shared, as a file does.
+  const gone =
+    AsyncResult.isFailure(result) &&
+    listed === null &&
+    !trash &&
+    ["gone", "refused"].includes(kinFailure(result.cause, "").kind);
   const { names } = useKinWorkDirectory(props, true);
   const now = new Date(useNowMinuteMs());
   const changes = useKinFilesChanges(props, m);
-  const { canChange, canEmpty } = changes;
+  const { canChange, canEmpty, canLabel } = changes;
   const found = useKinFilesSearch(props, m);
   const starter = useKinWhatWeSellStart(props);
   const scroller = useRef<HTMLDivElement>(null);
@@ -181,6 +213,15 @@ export function KinFilesPage(
   const [emptying, setEmptying] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const lostAtom = (folderId: string) => notUploadedAtom(`${environmentId}:${orgId}:${folderId}`);
+  const setLost = (folderId: string, next: NotUploaded | null) =>
+    appAtomRegistry.set(lostAtom(folderId), next);
+  // Uploaded rows the list hasn't shown yet: the folder says they're on their way, never empty,
+  // until the next list arrives, whatever it holds.
+  const [arriving, setArriving] = useState<{
+    readonly place: string;
+    readonly listed: typeof listed;
+  } | null>(null);
 
   const folder = listed?.folder ?? null;
   const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
@@ -191,6 +232,9 @@ export function KinFilesPage(
       : kinFilesSorted(listed.items).toSorted(
           (a, b) => Number(b.doc?.whatWeSell === true) - Number(a.doc?.whatWeSell === true),
         );
+  const lost = useAtomValue(lostAtom(trash || folder === null ? "" : folder.id));
+  if (arriving !== null && (arriving.place !== place || arriving.listed !== listed))
+    setArriving(null);
   const companyFolder = !trash && listed?.folder?.role === "company";
   const sellsStarter =
     companyFolder && starter !== null && !items.some((item) => item.doc?.whatWeSell === true)
@@ -247,6 +291,7 @@ export function KinFilesPage(
   /** Null once done, or once the "who would see it" question is up; else the refusal. */
   const undo = async (batchId: string, plan?: KinFilePlanId, title = "") => {
     const outcome = await changes.undo(batchId, plan);
+    if (outcome._tag === "done") setArriving(null);
     if (outcome._tag === "wider") {
       setWider({ kind: "undo", batchId, title, gains: outcome.gains, planId: outcome.planId });
       return;
@@ -268,6 +313,16 @@ export function KinFilesPage(
       return null;
     }
     return settle(outcome);
+  };
+
+  const ownersOnly = async (item: KinFileItem, on: boolean, plan?: KinFilePlanId) => {
+    setProblem(null);
+    const outcome = await changes.ownersOnly(item, on, plan);
+    if (outcome._tag === "wider") {
+      setWider({ kind: "ownersOnly", item, gains: outcome.gains, planId: outcome.planId });
+      return;
+    }
+    shown(settle(outcome));
   };
 
   const act = async (action: KinFileAction, item: KinFileItem) => {
@@ -303,27 +358,29 @@ export function KinFilesPage(
 
   const upload = async (files: ReadonlyArray<File>) => {
     if (folder === null || files.length === 0) return;
+    const at = folder.id;
     setProblem(null);
     const local = kinFilesUploadRefused(files, m);
     if (local !== null) return setProblem(local);
+    setLost(at, null);
     const held = new Set<string>();
-    setBusy(m(KIN_FILES.uploading));
-    try {
-      for (let start = 0; start < files.length; start += PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-        const chunk = files.slice(start, start + PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
-        const attachments = await Promise.all(
-          chunk.map((file) => uploadKinFile(environmentId, file, held, m(KIN_FILES.uploadFailed))),
-        );
-        const said = settle(await changes.upload(folder.id, attachments));
-        if (said !== null) {
-          setProblem(said);
-          break;
-        }
+    setBusy(kinFilesUploading(files, m));
+    for (let start = 0; start < files.length; start += PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+      const chunk = files.slice(start, start + PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
+      // The queue's own failure reads like a status code; the notice names the files instead.
+      const attachments = await Promise.all(
+        chunk.map((file) => uploadKinFile(environmentId, file, held, m(KIN_FILES.uploadFailed))),
+      ).catch(() => null);
+      const outcome = attachments === null ? null : await changes.upload(at, attachments);
+      if (outcome === null || outcome._tag !== "done") {
+        setLost(at, {
+          files: files.slice(start),
+          reason: outcome === null ? null : outcome.text,
+        });
+        break;
       }
-    } catch (cause) {
-      setProblem(
-        cause instanceof Error && cause.message !== "" ? cause.message : m(KIN_FILES.uploadFailed),
-      );
+      setArriving({ place, listed });
+      settle(outcome);
     }
     for (const id of held) releaseAttachmentUpload(id);
     setBusy(null);
@@ -341,7 +398,7 @@ export function KinFilesPage(
     <div className="mx-auto flex min-h-11 w-full max-w-4xl shrink-0 items-center gap-2 px-4 pt-2">
       <WorkspaceBreadcrumb
         ariaLabel={m(KIN_FILES.title)}
-        {...(!trash && crumbs.length <= 1 ? { className: "invisible" } : {})}
+        className={cn("flex-1 overflow-hidden", !trash && crumbs.length <= 1 && "invisible")}
       >
         {trash ? (
           <>
@@ -366,14 +423,39 @@ export function KinFilesPage(
         ) : (
           crumbs.map((crumb, index) => {
             const last = index === crumbs.length - 1;
-            // On a narrow screen only the folder you are in and the one above it show.
+            // The top and the two folders nearest stay; any between fold into "…", which opens
+            // the nearest hidden one. On a narrow screen only the nearest two show.
+            const between = crumbs.length > 4 && index > 0 && index < crumbs.length - 2;
+            if (between && index !== crumbs.length - 3) return null;
+            if (between) {
+              return [
+                <WorkspaceBreadcrumbSeparator
+                  key={`${crumb.id}-sep`}
+                  className="hidden @2xl:flex"
+                />,
+                <WorkspaceBreadcrumbItem key={crumb.id} className="hidden @2xl:flex">
+                  <button
+                    type="button"
+                    aria-label={crumb.name}
+                    className="outline-none hover:text-foreground focus-visible:underline"
+                    onClick={() => openFolder(crumb.id)}
+                  >
+                    …
+                  </button>
+                </WorkspaceBreadcrumbItem>,
+              ];
+            }
             const hidden = index < crumbs.length - 2 ? "hidden @2xl:flex" : "";
             const sepHidden = index - 1 < crumbs.length - 2 ? "hidden @2xl:flex" : "";
             return [
               index === 0 ? null : (
                 <WorkspaceBreadcrumbSeparator key={`${crumb.id}-sep`} className={sepHidden} />
               ),
-              <WorkspaceBreadcrumbItem key={crumb.id} current={last} className={hidden}>
+              <WorkspaceBreadcrumbItem
+                key={crumb.id}
+                current={last}
+                className={cn("min-w-0 shrink", hidden)}
+              >
                 {last ? (
                   <span className="truncate">{crumb.name}</span>
                 ) : (
@@ -390,61 +472,77 @@ export function KinFilesPage(
           })
         )}
       </WorkspaceBreadcrumb>
-      <div className="ms-auto flex shrink-0 items-center gap-1.5">
-        {trash ? (
-          canEmpty && items.length > 0 ? (
-            <Button size="sm" variant="destructive-outline" onClick={() => setEmptying(true)}>
-              <Trash2Icon />
-              {m(KIN_FILES.emptyTrash)}
-            </Button>
-          ) : null
-        ) : (
-          <>
-            {canAdd ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label={m(KIN_FILES.newFolder)}
-                  onClick={() => setMaking(true)}
-                >
-                  <FolderPlusIcon />
-                  <span className="hidden @2xl:inline">{m(KIN_FILES.newFolder)}</span>
-                </Button>
-                <Button
-                  size="sm"
-                  aria-label={m(KIN_FILES.upload)}
-                  disabled={busy !== null}
-                  onClick={() => fileInput.current?.click()}
-                >
-                  <UploadIcon />
-                  <span className="hidden @2xl:inline">{m(KIN_FILES.upload)}</span>
-                </Button>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    const chosen = [...(event.target.files ?? [])];
-                    event.target.value = "";
-                    void upload(chosen);
-                  }}
-                />
-              </>
-            ) : null}
-            <Button size="sm" variant="ghost" aria-label={m(KIN_FILES.trash)} onClick={openTrash}>
-              <Trash2Icon />
-              <span className="hidden @2xl:inline">{m(KIN_FILES.trash)}</span>
-            </Button>
-          </>
-        )}
-      </div>
+      {/* The toolbar comes in whole, once the folder is known, never a button at a time. */}
+      {listed === null || gone ? null : (
+        <div className="ms-auto flex shrink-0 items-center gap-1.5">
+          {trash ? (
+            canEmpty && items.length > 0 ? (
+              <Button size="sm" variant="destructive-outline" onClick={() => setEmptying(true)}>
+                <Trash2Icon />
+                {m(KIN_FILES.emptyTrash)}
+              </Button>
+            ) : null
+          ) : (
+            <>
+              {canAdd ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={m(KIN_FILES.newFolder)}
+                    onClick={() => setMaking(true)}
+                  >
+                    <FolderPlusIcon />
+                    <span className="hidden @2xl:inline">{m(KIN_FILES.newFolder)}</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    aria-label={m(KIN_FILES.upload)}
+                    disabled={busy !== null}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <UploadIcon />
+                    <span className="hidden @2xl:inline">{m(KIN_FILES.upload)}</span>
+                  </Button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(event) => {
+                      const chosen = [...(event.target.files ?? [])];
+                      event.target.value = "";
+                      void upload(chosen);
+                    }}
+                  />
+                </>
+              ) : null}
+              <Button size="sm" variant="ghost" aria-label={m(KIN_FILES.trash)} onClick={openTrash}>
+                <Trash2Icon />
+                <span className="hidden @2xl:inline">{m(KIN_FILES.trash)}</span>
+              </Button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 
   let body: ReactNode;
-  if (AsyncResult.isFailure(result) && listed === null) {
+  if (gone) {
+    body = (
+      <KinWorkNotice
+        title={m(KIN_FILES.folderGone)}
+        detail={m(KIN_FILES.viewerGoneDetail)}
+        action={
+          <Button size="sm" variant="outline" onClick={() => openFolder(null)}>
+            <ArrowLeftIcon />
+            {m(KIN_FILES.toFiles)}
+          </Button>
+        }
+      />
+    );
+  } else if (AsyncResult.isFailure(result) && listed === null) {
     body = (
       <KinLoadFailed
         what={m(trash ? KIN_FILES.trashLoadFailed : KIN_FILES.loadFailed)}
@@ -479,12 +577,21 @@ export function KinFilesPage(
               names={names}
               now={now}
               canChange={canChange}
+              canLabel={canLabel}
+              onOwnersOnly={(on) => void ownersOnly(item, on)}
               selected={props.selected !== null && fileKey(item) === props.selected}
               onAct={(action) => void act(action, item)}
             />
           ))}
         </FileList>
       );
+  } else if (items.length === 0 && sellsStarter === null && (busy !== null || arriving !== null)) {
+    body = (
+      <div className="mx-auto flex w-full max-w-4xl justify-center p-6" role="status">
+        <Spinner />
+        <span className="sr-only">{busy ?? m(KIN_FILES.uploading)}</span>
+      </div>
+    );
   } else if (items.length === 0 && sellsStarter === null) {
     body = trash ? (
       <Empty size="compact">
@@ -545,6 +652,8 @@ export function KinFilesPage(
               names={names}
               now={now}
               canChange={canChange}
+              canLabel={canLabel}
+              onOwnersOnly={(on) => void ownersOnly(item, on)}
               selected={props.selected !== null && fileKey(item) === props.selected}
               onAct={(action) => void act(action, item)}
             />
@@ -579,7 +688,7 @@ export function KinFilesPage(
           void upload([...event.dataTransfer.files]);
         }}
       >
-        {trash ? null : (
+        {trash || gone ? null : (
           <div className="mx-auto w-full max-w-4xl px-4 pt-3">
             <InputGroup>
               <InputGroupAddon>
@@ -604,6 +713,27 @@ export function KinFilesPage(
           <div className="mx-auto w-full max-w-4xl px-4 pt-3">
             <Alert variant="error">
               <AlertDescription role="alert">{problem}</AlertDescription>
+            </Alert>
+          </div>
+        )}
+        {lost === null || folder === null ? null : (
+          <div className="mx-auto w-full max-w-4xl px-4 pt-3">
+            <Alert variant="error">
+              <AlertTitle role="alert">{kinFilesNotUploaded(lost.files, m)}</AlertTitle>
+              {lost.reason === null ? null : <AlertDescription>{lost.reason}</AlertDescription>}
+              <AlertAction>
+                <Button size="sm" variant="ghost" onClick={() => setLost(folder.id, null)}>
+                  {m(KIN_FILES.dismiss)}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => void upload(lost.files)}
+                >
+                  {m(KIN_FILES.retry)}
+                </Button>
+              </AlertAction>
             </Alert>
           </div>
         )}
@@ -675,6 +805,10 @@ export function KinFilesPage(
           if (asked === null) return;
           if (asked.kind === "undo") {
             if (whenWider === "widen") void undo(asked.batchId, asked.planId, asked.title);
+            return;
+          }
+          if (asked.kind === "ownersOnly") {
+            if (whenWider === "widen") void ownersOnly(asked.item, false, asked.planId);
             return;
           }
           void moveOrCopy(
@@ -800,6 +934,9 @@ function FileRow(props: {
   readonly names: Parameters<typeof kinFileRow>[1];
   readonly now: Date;
   readonly canChange: boolean;
+  /** The owner level: the item's "Owners only" switch. */
+  readonly canLabel: boolean;
+  readonly onOwnersOnly: (on: boolean) => void;
   readonly selected?: boolean;
   readonly onAct: (action: KinFileAction) => void;
 }) {
@@ -811,6 +948,7 @@ function FileRow(props: {
   const inTrash = item.trashed !== undefined;
   const label = (action: KinFileAction) => kinFileActionLabel(action, item, "open", m);
   const offReason = actions.find((one) => one.off !== null)?.off ?? undefined;
+  const sight = props.canLabel ? kinFileOwnersOnlySwitch(item, m) : null;
   const meta = [row.kind, row.size].filter((one) => one !== "").join(" · ");
   return (
     <li className="flex min-w-0 items-center gap-1 border-b border-border/60 py-0.5">
@@ -878,8 +1016,27 @@ function FileRow(props: {
                 {label(one.action)}
               </MenuItem>
             ))}
-            {offReason === undefined ? null : (
-              <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">{offReason}</p>
+            {sight === null ? null : (
+              <>
+                <MenuSeparator />
+                <MenuCheckboxItem
+                  variant="switch"
+                  closeOnClick
+                  checked={sight.checked}
+                  disabled={sight.off !== null}
+                  onCheckedChange={(on) => props.onOwnersOnly(on)}
+                >
+                  <span className="flex items-center gap-2">
+                    <LockIcon aria-hidden className="size-4 text-muted-foreground" />
+                    {m(KIN_FILES.ownersOnly)}
+                  </span>
+                </MenuCheckboxItem>
+              </>
+            )}
+            {(offReason ?? sight?.off ?? null) === null ? null : (
+              <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">
+                {offReason ?? sight?.off}
+              </p>
             )}
           </MenuPopup>
         </Menu>
@@ -910,12 +1067,7 @@ function RowName(props: {
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm text-foreground">{row.name}</span>
-          {row.ownersOnly ? (
-            <Badge size="sm" variant="outline">
-              <LockIcon />
-              {m(KIN_FILES.ownersOnly)}
-            </Badge>
-          ) : null}
+          {row.ownersOnly ? <OwnersOnlyBadge /> : null}
           {row.untrusted ? (
             <Badge size="sm" variant="warning">
               {m(KIN_FILES.fromOutside)}
@@ -925,7 +1077,8 @@ function RowName(props: {
         {props.where === null ? null : (
           <span className="truncate text-xs text-muted-foreground">{props.where}</span>
         )}
-        <span className="truncate text-xs text-muted-foreground @xl:hidden">{props.meta}</span>
+        {/* Narrow, it wraps rather than cut the time short. */}
+        <span className="text-xs text-pretty text-muted-foreground @xl:hidden">{props.meta}</span>
         {row.trashed === null ? null : (
           <span className="hidden truncate text-xs text-muted-foreground @xl:block">
             {row.trashed}
@@ -933,6 +1086,16 @@ function RowName(props: {
         )}
       </span>
     </>
+  );
+}
+
+function OwnersOnlyBadge() {
+  const m = useMessages();
+  return (
+    <Badge size="sm" variant="outline">
+      <LockIcon />
+      {m(KIN_FILES.ownersOnly)}
+    </Badge>
   );
 }
 
@@ -1081,6 +1244,7 @@ function FolderPicker(
                     >
                       <FolderIcon aria-hidden className="size-4 shrink-0" />
                       <span className="truncate text-sm">{one.name}</span>
+                      {one.narrower === true ? <OwnersOnlyBadge /> : null}
                     </button>
                   </li>
                 ))
@@ -1137,7 +1301,7 @@ function WiderDialog(props: {
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{m(KIN_FILES.widerTitle)}</AlertDialogTitle>
+          <AlertDialogTitle>{kinFilesWiderTitle(props.wider?.gains ?? [], m)}</AlertDialogTitle>
           <AlertDialogDescription>
             {props.wider === null ? "" : kinFilesWiderText(props.wider.gains, m)}
           </AlertDialogDescription>
@@ -1146,12 +1310,14 @@ function WiderDialog(props: {
           <AlertDialogClose render={<Button variant="outline" />}>
             {m(KIN_FILES.cancel)}
           </AlertDialogClose>
-          {props.wider?.kind === "undo" ? null : (
+          {props.wider?.kind === "undo" || props.wider?.kind === "ownersOnly" ? null : (
             <Button variant="outline" onClick={() => props.onChoose("keepNarrow")}>
               {m(KIN_FILES.keepNarrow)}
             </Button>
           )}
-          <Button onClick={() => props.onChoose("widen")}>{m(KIN_FILES.widen)}</Button>
+          <Button onClick={() => props.onChoose("widen")}>
+            {kinFilesWidenLabel(props.wider?.gains ?? [], m)}
+          </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

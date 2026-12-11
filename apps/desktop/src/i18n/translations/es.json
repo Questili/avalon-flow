@@ -195,5 +195,12 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "867c7cce0a0da6e1": "That doesn't look like a join link. Paste the whole link your team sent you.",
   "68e6cd40ceef9501": "Este enlace empieza por http:// y no es seguro para iniciar sesión. Pide a quien te lo envió un enlace que empiece por https://.",
-  "3ba70ed9c790993c": "Este enlace está incompleto o se ha modificado. Abre el enlace completo que te envió tu equipo o pídeles uno nuevo."
+  "3ba70ed9c790993c": "Este enlace está incompleto o se ha modificado. Abre el enlace completo que te envió tu equipo o pídeles uno nuevo.",
+  "460b1dfdbad016eb": "Has salido de este equipo",
+  "0059538a2eef309c": "Este teléfono ya no tiene una sesión abierta en el Avalon Flow de tu equipo. Para volver, pide un enlace de invitación a quien lo administra. Al abrirlo, recuperarás tus chats y tareas.",
+  "4a9b1e892207d76d": "Este navegador ya no tiene una sesión abierta en el Avalon Flow de tu equipo. Para volver, pide un enlace de invitación a quien lo administra. Al abrirlo, recuperarás tus chats y tareas.",
+  "c66ef01e1ef9b918": "Unirse con un enlace nuevo",
+  "050f49dac20f6987": "Tu acceso a Avalon Flow ha terminado",
+  "c78f941fb7ddf58d": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este teléfono. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
+  "a99a18b3c434a921": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas."
 }

@@ -34,7 +34,9 @@ export function KinFoldText(props: {
       {maxHeight === undefined ? (
         props.children(shown)
       ) : (
-        <View style={whole ? undefined : { maxHeight, overflow: "hidden" }}>
+        // Yoga measures a capped box's text no taller than the cap, so it would never read as over
+        // and Show more never came; a scroll box measures its child whole. It still clips.
+        <View style={whole ? undefined : { maxHeight, overflow: "scroll" }}>
           <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
             {props.children(shown)}
           </View>
