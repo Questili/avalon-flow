@@ -63,10 +63,10 @@ const row = (
 };
 
 describe("the company stop switch", () => {
-  it("says agents are on and offers Stop all agents to an owner", () => {
+  it("says agents are working and offers Stop all agents to an owner", () => {
     expect(row(running)).toEqual({
       _tag: "running",
-      lines: ["Agents are on."],
+      lines: ["Agents are working."],
       reason: null,
       action: { kind: "stop", label: "Stop all agents", busy: false },
       problem: null,

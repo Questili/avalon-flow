@@ -135,6 +135,13 @@ export function makeKinFilesClient<R, ER>(
       label: "kin:files:emptyTrash",
       tag: "kin.files.emptyTrash",
     }),
+    /** A file's own "owners only"; owner level, as its `permissionAtom` says. */
+    label: createKinRpcCommand(runtime, { label: "kin:files:label", tag: "kin.files.label" }),
+    /** A folder's own "owners only"; owner level, as `label`. */
+    setAudience: createKinRpcCommand(runtime, {
+      label: "kin:files:setAudience",
+      tag: "kin.files.setAudience",
+    }),
     undo: createKinRpcCommand(runtime, { label: "kin:files:undo", tag: "kin.files.undo" }),
     bringBack: createKinRpcCommand(runtime, {
       label: "kin:files:bringBack",

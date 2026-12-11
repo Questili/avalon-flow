@@ -7841,7 +7841,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -14751,9 +14750,7 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono do host precisa permitir a volta dele primeiro.",
   "fa82c91cbccc3e44": "Este telefone foi desconectado",
-  "965882cdee204bf0": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, um novo link só vai funcionar depois que o dono permitir a volta deste telefone nesse computador.",
   "47afa9d5b496e9ed": "Isolar gráficos",
   "c9512fd45cb7885a": "Desativado. Os gráficos que seus agentes criam podem carregar mapas, imagens e dados de qualquer site, e esse site pode ver o que o gráfico mostra.",
   "a3b2c4d09d885cda": "Ativado. Os gráficos carregam apenas dos sites que você permitir abaixo.",
@@ -14895,6 +14892,26 @@
       }
     ]
   ],
+  "6762a8f0a8394ec0": "Desconectado de propósito. Ele só pode entrar de novo depois que você permitir a volta dele.",
+  "aa3fd36bf3663173": "Permitir volta",
+  "9f1a3dbf02522a3e": "Ele já pode entrar de novo: pareie como sempre.",
+  "c2faeebc86764708": "Não foi possível permitir a volta desse dispositivo.",
+  "5164e7412788d28e": "Ele poderá ser vinculado de novo com um novo link de dispositivo. Se ainda estiver conectado à sua conta do T3 Connect, também poderá entrar de novo por lá na hora, sem link.",
+  "03c57ccdc5349ded": ["Permitir a volta de ", ["name"], "?"],
+  "7bf658f8048ebff7": "Seus dispositivos",
+  "76d455336ce548ad": "Não foi possível carregar os dispositivos",
+  "460b1dfdbad016eb": "Você saiu desta equipe",
+  "0059538a2eef309c": "Este telefone saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "4a9b1e892207d76d": "Este navegador saiu do Avalon Flow da sua equipe. Para voltar, peça um novo link de convite à pessoa que o administra. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "c66ef01e1ef9b918": "Entrar com um novo link",
+  "050f49dac20f6987": "Seu acesso ao Avalon Flow terminou",
+  "c78f941fb7ddf58d": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou desconectou este telefone. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "a99a18b3c434a921": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
+  "c815e6b732003e88": "Este dispositivo foi desconectado. Um novo link de pareamento o conecta de novo, a menos que alguém o tenha desconectado de propósito: nesse caso, o dono permite a volta dele primeiro em Configurações.",
+  "036093e877d1ec68": "Se ele ainda estiver conectado à sua conta do T3 Connect, permitir a volta deixa que ele entre de novo sem um novo link.",
+  "98bec5786ed903a4": "Desconectado de propósito. Só o dono pode permitir a volta dele.",
+  "ebe693ffebc71f82": "Ele não está bloqueado, então já pode parear como sempre.",
+  "e90a5abff6a1b28c": "Seu Avalon Flow encerrou o login deste telefone. Se ele ficou 30 dias sem uso, entre novamente com um novo link de pareamento do computador onde ele roda. Se alguém o desconectou de propósito, peça ao dono que permita a volta deste telefone em Configurações primeiro; depois, um novo link funciona.",
   "009ee38d93a5b3b0": "Os arquivos ainda não estão disponíveis para você",
   "720bfb9de982ef26": "Por enquanto, só a pessoa que administra este espaço de trabalho pode lê-los.",
   "0918f8fb8164c9f4": "Este documento não está mais aqui",
@@ -14985,6 +15002,42 @@
     "A resposta não foi entregue a ",
     ["name"],
     ": o Avalon Flow não conseguiu entregá-la."
+  ],
+  "58c99cf09f6c2dc6": "A pasta dele é só para proprietários.",
+  "36606f5202398ea9": [["name"], " agora é só para proprietários"],
+  "1f8fc3c4f7b2ada1": [["name"], " não é mais só para proprietários"],
+  "e560fb21f831be9c": "Este arquivo não pode ser exibido aqui.",
+  "19a46ea01ee394da": ["Enviando ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " não foi enviado, então não está nesta pasta."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " e mais ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " arquivo"],
+        "other": [["more"], " arquivos"]
+      }
+    ],
+    " não foram enviados, então não estão nesta pasta."
+  ],
+  "8bec121532fc4933": "Esta pasta não está mais aqui",
+  "683d465eeb9755ec": "Ir para Arquivos",
+  "2ff61e62df6e020d": "Mais pessoas poderão ver isso depois",
+  "584a6bf860e87909": "Continuar",
+  "434548ec647a1aba": "Ninguém novo pode abrir isso lá agora. Quem receber acesso a esse lugar depois poderá.",
+  "d1b2dd8e06478965": [
+    "Enviando ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo"],
+        "other": [["count"], " arquivos"]
+      }
+    ],
+    "…"
   ],
   "56700ba32f524347": "Novo",
   "c2cb29128044e0d2": "Novo grupo",

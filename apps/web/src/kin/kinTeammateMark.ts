@@ -36,7 +36,10 @@ export function leftKinTeam() {
 }
 
 /** Why this browser has no session: they left the team here, or their access ended. */
-const kinAccessEnded = () => kinAccessEndedCopy("browser", leftKinTeam());
+const kinAccessEnded = () => {
+  const copy = kinAccessEndedCopy("browser", leftKinTeam());
+  return { title: m(copy.title), detail: m(copy.detail), action: m(copy.action) };
+};
 
 /** A chat or the chat list that can't open; a teammate whose session ended reads that instead. */
 export function kinDeadEndCopy(tag: keyof typeof KIN_DEAD_END) {

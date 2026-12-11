@@ -7804,7 +7804,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -14607,9 +14606,7 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Den här enheten har loggats ut. En ny parkopplingslänk loggar in den igen, om ingen loggade ut den med avsikt: då måste värdens ägare först släppa in den igen.",
   "fa82c91cbccc3e44": "Den här telefonen har loggats ut",
-  "965882cdee204bf0": "Ditt Avalon Flow avslutade den här telefonens inloggning. Om den inte använts på 30 dagar loggar du in igen med en ny parkopplingslänk från datorn som kör det. Om någon loggade ut den med avsikt fungerar en ny länk inte förrän ägaren släpper in den här telefonen igen på den datorn.",
   "47afa9d5b496e9ed": "Stäng in diagram",
   "c9512fd45cb7885a": "Av. Diagram som dina agenter gör kan läsa in kartor, bilder och data från vilken webbplats som helst, och den webbplatsen kan se vad diagrammet visar.",
   "a3b2c4d09d885cda": "På. Diagram läser bara in från webbplatserna du tillåter nedan.",
@@ -14751,6 +14748,26 @@
       }
     ]
   ],
+  "6762a8f0a8394ec0": "Utloggad med avsikt. Den kan inte logga in igen förrän du släpper in den igen.",
+  "aa3fd36bf3663173": "Släpp in igen",
+  "9f1a3dbf02522a3e": "Den kan logga in igen nu: parkoppla den som vanligt.",
+  "c2faeebc86764708": "Det gick inte att släppa in den enheten igen.",
+  "5164e7412788d28e": "Den kan länkas igen med en ny enhetslänk. Om den fortfarande är inloggad på ditt T3 Connect-konto kan den också logga in igen där direkt, utan länk.",
+  "03c57ccdc5349ded": ["Släppa in ", ["name"], " igen?"],
+  "7bf658f8048ebff7": "Dina enheter",
+  "76d455336ce548ad": "Det gick inte att läsa in enheterna",
+  "460b1dfdbad016eb": "Du har lämnat teamet",
+  "0059538a2eef309c": "Den här telefonen är utloggad från teamets Avalon Flow. Be den som ansvarar för det om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
+  "4a9b1e892207d76d": "Den här webbläsaren är utloggad från teamets Avalon Flow. Be den som ansvarar för det om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
+  "c66ef01e1ef9b918": "Gå med via en ny länk",
+  "050f49dac20f6987": "Din åtkomst till Avalon Flow har upphört",
+  "c78f941fb7ddf58d": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här telefonen. Be personen om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
+  "a99a18b3c434a921": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här webbläsaren. Be personen om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
+  "c815e6b732003e88": "Den här enheten har loggats ut. En ny parkopplingslänk loggar in den igen, om ingen loggade ut den med avsikt: då släpper ägaren först in den igen i Inställningar.",
+  "036093e877d1ec68": "Om den fortfarande är inloggad på ditt T3 Connect-konto kan den logga in igen utan ny länk när du släppt in den.",
+  "98bec5786ed903a4": "Utloggad med avsikt. Bara ägaren kan släppa in den igen.",
+  "ebe693ffebc71f82": "Den är inte utestängd, så den kan redan parkoppla som vanligt.",
+  "e90a5abff6a1b28c": "Ditt Avalon Flow avslutade den här telefonens inloggning. Om den inte använts på 30 dagar loggar du in igen med en ny parkopplingslänk från datorn som kör det. Om någon loggade ut den med avsikt ber du ägaren att först släppa in den här telefonen igen i Inställningar; sedan fungerar en ny länk.",
   "009ee38d93a5b3b0": "Filer är inte tillgängliga för dig än",
   "720bfb9de982ef26": "Just nu kan bara personen som driver den här arbetsytan läsa dem.",
   "0918f8fb8164c9f4": "Det här dokumentet finns inte längre här",
@@ -14835,6 +14852,42 @@
     "Svaret gavs inte till ",
     ["name"],
     ": Avalon Flow kunde inte lämna över det."
+  ],
+  "58c99cf09f6c2dc6": "Mappen är endast för ägare.",
+  "36606f5202398ea9": [["name"], " är nu endast för ägare"],
+  "1f8fc3c4f7b2ada1": [["name"], " är inte längre endast för ägare"],
+  "e560fb21f831be9c": "Den här filen kan inte visas här.",
+  "19a46ea01ee394da": ["Laddar upp ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " laddades inte upp, så den finns inte i den här mappen."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " och ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " fil till"],
+        "other": [["more"], " filer till"]
+      }
+    ],
+    " laddades inte upp, så de finns inte i den här mappen."
+  ],
+  "8bec121532fc4933": "Den här mappen finns inte här längre",
+  "683d465eeb9755ec": "Gå till Filer",
+  "2ff61e62df6e020d": "Fler kan komma att se det här senare",
+  "584a6bf860e87909": "Fortsätt",
+  "434548ec647a1aba": "Ingen ny kan öppna det där nu. De som får tillgång till platsen senare kan.",
+  "d1b2dd8e06478965": [
+    "Laddar upp ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil"],
+        "other": [["count"], " filer"]
+      }
+    ],
+    "…"
   ],
   "56700ba32f524347": "Ny",
   "c2cb29128044e0d2": "Ny grupp",

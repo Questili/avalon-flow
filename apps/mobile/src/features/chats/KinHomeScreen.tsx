@@ -1,4 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_TEAMMATE_WELCOME } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
@@ -168,6 +169,7 @@ function KinHomeTabs(props: {
   readonly workTarget: KinWorkTarget | null;
   readonly hostOlder: boolean;
 }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const gt = useGT();
   const { tabs, workTarget } = props;
@@ -231,9 +233,9 @@ function KinHomeTabs(props: {
       <KinHomeMessage title="Avalon Flow" bottomClearance={bottomClearance} actions={[settings]}>
         <EmptyState
           variant="plain"
-          title={ACCESS_ENDED.title}
-          detail={ACCESS_ENDED.detail}
-          actionLabel={ACCESS_ENDED.action}
+          title={m(ACCESS_ENDED.title)}
+          detail={m(ACCESS_ENDED.detail)}
+          actionLabel={m(ACCESS_ENDED.action)}
           onAction={() => navigation.navigate("KinJoin")}
         />
       </KinHomeMessage>

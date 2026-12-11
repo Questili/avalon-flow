@@ -3230,7 +3230,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -9727,7 +9726,6 @@
   "460b1dfdbad016eb": "Vous avez quitté cette équipe",
   "5291116150ebdb1c": ["Votre accès à ", ["company"], " a pris fin"],
   "4a9b1e892207d76d": "Ce navigateur est déconnecté de l’espace Avalon Flow de votre équipe. Pour revenir, demandez un nouveau lien d’invitation à la personne qui le gère. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
-  "a99a18b3c434a921": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
   "de0b308528c96ecf": "Associer avec un jeton à la place",
   "e56184b482c4f5d6": "Collez le lien d’invitation de votre équipe dans le champ Hôte et laissez le code d’appairage vide.",
   "7ce86e97992f0ffe": "Le logo n’a pas été envoyé. Choisissez-le à nouveau.",
@@ -24014,7 +24012,6 @@
       }
     ]
   ],
-  "0e3501f07c683124": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire de l’hôte doit alors d’abord le réautoriser.",
   "47afa9d5b496e9ed": "Isoler les graphiques",
   "c9512fd45cb7885a": "Désactivé. Les graphiques créés par vos agents peuvent charger des cartes, des images et des données depuis n’importe quel site, et ce site peut voir ce que montre le graphique.",
   "a3b2c4d09d885cda": "Activé. Les graphiques ne chargent que depuis les sites que vous autorisez ci-dessous.",
@@ -24156,6 +24153,23 @@
       }
     ]
   ],
+  "6762a8f0a8394ec0": "Déconnecté volontairement. Il ne peut plus se connecter tant que vous ne l’avez pas réautorisé.",
+  "aa3fd36bf3663173": "Réautoriser",
+  "9f1a3dbf02522a3e": "Il peut de nouveau se connecter : appairez-le comme d’habitude.",
+  "c2faeebc86764708": "Impossible de réautoriser cet appareil.",
+  "5164e7412788d28e": "Il pourra être associé de nouveau avec un nouveau lien d’appareil. S’il est toujours connecté à votre compte T3 Connect, il pourra aussi s’y reconnecter tout de suite, sans lien.",
+  "03c57ccdc5349ded": ["Réautoriser ", ["name"], " ?"],
+  "7bf658f8048ebff7": "Vos appareils",
+  "76d455336ce548ad": "Impossible de charger les appareils",
+  "0059538a2eef309c": "Ce téléphone est déconnecté de l’espace Avalon Flow de votre équipe. Pour revenir, demandez un nouveau lien d’invitation à la personne qui le gère. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
+  "c66ef01e1ef9b918": "Rejoindre avec un nouveau lien",
+  "050f49dac20f6987": "Votre accès à Avalon Flow a pris fin",
+  "c78f941fb7ddf58d": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce téléphone. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
+  "a99a18b3c434a921": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
+  "c815e6b732003e88": "Cet appareil a été déconnecté. Un nouveau lien d’appairage le reconnecte, sauf s’il a été déconnecté volontairement : le propriétaire doit alors d’abord le réautoriser dans les Paramètres.",
+  "036093e877d1ec68": "S’il est toujours connecté à votre compte T3 Connect, le réautoriser lui permet de se reconnecter sans nouveau lien.",
+  "98bec5786ed903a4": "Déconnecté volontairement. Seul le propriétaire peut le réautoriser.",
+  "ebe693ffebc71f82": "Il n’est pas bloqué : il peut déjà s’appairer comme d’habitude.",
   "009ee38d93a5b3b0": "Les fichiers ne vous sont pas encore accessibles",
   "720bfb9de982ef26": "Pour l'instant, seule la personne qui gère cet espace de travail peut les lire.",
   "0918f8fb8164c9f4": "Ce document n'est plus là",
@@ -24200,7 +24214,6 @@
   "f2b2c64b66136b77": "Chats : vos agents, salons et personnes",
   "8b5dd86b016d9f04": "Tâches : ce qui est ouvert et qui s'en charge",
   "1eb15968cb8b476f": "Argent : qui vous doit, ce qui est entré et ce qui est sorti",
-  "a1f6232e7f4516fc": "Clients : ce que vous leur devez et ce qu'ils vous doivent",
   "30a1937feb92099b": "Fichiers : chaque document et fichier, dans son dossier",
   "f3e88408e842ab40": [
     "La réponse se trouve dans la discussion de ",
@@ -24253,5 +24266,45 @@
     "La réponse n'a pas été transmise à ",
     ["name"],
     " : Avalon Flow n'a pas pu la transmettre."
+  ],
+  "567794d19e823f73": "Donnez-lui un nom pour l'ajouter.",
+  "fb8fd9dd7315c43e": "Réglages d'Avalon Flow",
+  "b0948d9f82028b68": "Clients : pour qui vous travaillez, leurs projets et contacts",
+  "23721c72d711cf99": "Afficher ceux de tout le monde",
+  "58c99cf09f6c2dc6": "Son dossier est réservé aux propriétaires.",
+  "36606f5202398ea9": [["name"], " est maintenant réservé aux propriétaires"],
+  "1f8fc3c4f7b2ada1": [["name"], " n’est plus réservé aux propriétaires"],
+  "e560fb21f831be9c": "Ce fichier ne peut pas être affiché ici.",
+  "19a46ea01ee394da": ["Envoi de ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " n’a pas été envoyé, il n’est donc pas dans ce dossier."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " et ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " autre fichier"],
+        "other": [["more"], " autres fichiers"]
+      }
+    ],
+    " n’ont pas été envoyés, ils ne sont donc pas dans ce dossier."
+  ],
+  "8bec121532fc4933": "Ce dossier n’est plus ici",
+  "683d465eeb9755ec": "Aller aux Fichiers",
+  "2ff61e62df6e020d": "D’autres personnes pourraient le voir plus tard",
+  "584a6bf860e87909": "Continuer",
+  "434548ec647a1aba": "Personne de nouveau ne peut l’ouvrir là pour l’instant. Ceux qui auront accès à cet endroit plus tard le pourront.",
+  "d1b2dd8e06478965": [
+    "Envoi de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier"],
+        "other": [["count"], " fichiers"]
+      }
+    ],
+    "…"
   ]
 }

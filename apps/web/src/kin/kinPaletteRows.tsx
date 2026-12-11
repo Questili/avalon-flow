@@ -64,7 +64,7 @@ const PLACE: Record<
     words: ["money", "invoices", "expenses", "owed", "overdue", "received", "spent", "receivables"],
   },
   clients: {
-    title: msg("Clients: what you owe them and what they owe you"),
+    title: msg("Clients: who you work for, their projects and contacts"),
     icon: ContactRoundIcon,
     words: ["clients", "vendors", "crm", "contacts", "owe", "obligations"],
   },

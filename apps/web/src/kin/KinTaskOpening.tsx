@@ -21,6 +21,21 @@ export function KinTaskLoadingHeader(props: { readonly title: ReactNode }) {
   );
 }
 
+/**
+ * The loading title: the pressed row's title, or a still bar when none opened it, so a bare key
+ * never stands in as the page's heading (readers still hear the key).
+ */
+export function KinTaskOpeningTitle(props: { readonly itemKey: string }) {
+  const title = kinOpeningTitle(props.itemKey);
+  if (title !== null) return title;
+  return (
+    <>
+      <span className="sr-only">{props.itemKey}</span>
+      <span aria-hidden className={`${BAR} inline-block h-5 w-3/5 align-middle`} />
+    </>
+  );
+}
+
 /** Says what is loading, over the same still bars wherever a task loads. */
 export function KinTaskLoadingBars(props: { readonly noun: string }) {
   const gt = useGT();
@@ -49,7 +64,11 @@ export function KinTaskOpening(props: { readonly itemKey: string; readonly noun:
     >
       <div className="flex flex-col gap-2 p-6 max-sm:pb-4">
         <KinTaskLoadingHeader
-          title={<h2 className="text-xl leading-snug font-semibold">{title}</h2>}
+          title={
+            <h2 className="text-xl leading-snug font-semibold">
+              <KinTaskOpeningTitle itemKey={props.itemKey} />
+            </h2>
+          }
         />
       </div>
       <KinTaskLoadingBars noun={props.noun} />

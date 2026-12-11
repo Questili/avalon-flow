@@ -276,6 +276,45 @@ it("a send card this build can't read says to update, never an empty card", asyn
   await expect.element(screen.getByText("Update Avalon Flow to see this card.")).toBeVisible();
 });
 
+it("a mail card's Confirm is its one main action, and once sent it stops calling itself new", async () => {
+  setup();
+  await using screen = await render(view());
+  await expect.element(screen.getByText("New email")).toBeVisible();
+  const main = screen.container.querySelectorAll("button.bg-primary");
+  expect([...main].map((button) => button.textContent)).toEqual(["Confirm"]);
+  await screen.rerender(
+    view(
+      mail({
+        revision: 3,
+        send: { outcome: { state: "sent", reason: null, at: "2026-11-19T09:01:00.000Z" } },
+      }),
+    ),
+  );
+  await expect.element(screen.getByText("Email sent").first()).toBeVisible();
+  expect(screen.container.textContent).not.toContain("New email");
+});
+
+it("a due reminder's Done is its one main action", async () => {
+  setup();
+  const due: KinWidget = {
+    ...mail(),
+    widgetId: "reminder:org-1:def-1:1794555000000",
+    type: "reminder",
+    state: {
+      itemId: "def-1",
+      title: "Call Anita at Orbit Dental",
+      dueAt: "2026-11-19T09:00:00.000Z",
+      status: "due",
+    },
+  } as never;
+  await using screen = await render(view(due));
+  await expect
+    .element(screen.getByRole("button", { name: "Mark this reminder done" }))
+    .toBeVisible();
+  const main = screen.container.querySelectorAll("button.bg-primary");
+  expect([...main].map((button) => button.textContent)).toEqual(["Done"]);
+});
+
 /** A connected tool's call card as the host draws it, from its arguments and description. */
 const heldCall = (tool: string, does: string | undefined, args: Record<string, unknown>) => {
   const call = mail({

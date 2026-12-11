@@ -165,7 +165,7 @@ describe("Kin's rows in the command palette", () => {
       "Chats: your agents, rooms and people⌘1",
       "Tasks: what's open and who has it⌘2",
       "Money: who owes you, what came in and what went out⌘3",
-      "Clients: what you owe them and what they owe you⌘4",
+      "Clients: who you work for, their projects and contacts⌘4",
       "Files: every document and file, in its folder⌘5",
       "Projects: how each one is going",
       "Lists: everything your agents keep track of",
@@ -190,7 +190,7 @@ describe("Kin's rows in the command palette", () => {
     expect(names.some((name) => name.startsWith("Money"))).toBe(false);
     expect(names.some((name) => name.startsWith("Dates"))).toBe(false);
     expect(names.some((name) => name.startsWith("Numbers"))).toBe(false);
-    expect(names).toContain("Clients: what you owe them and what they owe you⌘3");
+    expect(names).toContain("Clients: who you work for, their projects and contacts⌘3");
     expect(names).toContain("Projects: how each one is going");
     // Lists sit beside Money: without it, only lists the company shares open, and there are none.
     expect(names).not.toContain("Lists: everything your agents keep track of");

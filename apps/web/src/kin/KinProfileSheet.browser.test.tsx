@@ -98,7 +98,7 @@ vi.mock("./KinPersonTasks", () => ({
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => null, KinInitials: () => null }));
 vi.mock("./KinAway", () => ({ KinAwayRow: () => null }));
 vi.mock("./KinTasksKeys", () => ({ KinTasksKeysSection: () => null }));
-vi.mock("./KinDevices", () => ({ KinMyDevices: () => null }));
+vi.mock("./KinDevices", () => ({ KinMyDevices: () => null, KinMyBlockedDevices: () => null }));
 vi.mock("./useKinOwnerLevel", () => ({
   useKinOwnerLevel: () => state.ownerLevel,
   useKinOwnerLevelKnown: () => state.ownerLevel,
