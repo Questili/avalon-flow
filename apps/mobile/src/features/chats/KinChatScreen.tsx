@@ -3,10 +3,12 @@ import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
 import {
+  KIN_KEEP_READER_PLACE,
   KIN_LAND_MARK_MS,
   kinChatFeedFollow,
   kinChatReads,
   kinChatScreen,
+  kinReadsEarlierAtTop,
   type KinChatRow,
 } from "@t3tools/client-runtime/kin/kinChatScreen";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
@@ -2322,7 +2324,11 @@ function KinChatFeed(props: {
             ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
             : false
         }
-        maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
+        maintainVisibleContentPosition={followsEnd ? false : KIN_KEEP_READER_PLACE}
+        onStartReached={() => {
+          const at = { following: followRef.current.following, hiddenEarlier: feed.hiddenEarlier };
+          if (kinReadsEarlierAtTop({ ...at, pageFailed: paging.error !== null })) loadEarlier();
+        }}
         onScroll={onScroll}
         onScrollToTop={() => {
           leftEndByHand();
