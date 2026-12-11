@@ -60,7 +60,9 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
 import { useKinBottomInset } from "./components/KinScrollView";
-import { KinWorkLoading, KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
+import { KinLoading } from "./components/KinScreenState";
+import { KinWorkRowSkeletons } from "./components/KinSkeletons";
+import { KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
 import { useKinProspectsShown } from "./state/useKinSpaces";
 import { useKinAskAgent } from "./state/useKinMoney";
@@ -322,7 +324,11 @@ function NamedList(props: {
               {shown === "offline" ? (
                 <EmptyState variant="plain" {...named(kinWorkOffline("clients"))} />
               ) : shown === "loading" ? (
-                <KinWorkLoading label={props.loading} />
+                <KinLoading
+                  label={props.loading}
+                  onRetry={list.refresh}
+                  skeleton={<KinWorkRowSkeletons />}
+                />
               ) : shown === "failed" ? (
                 <KinLoadFailed
                   title={props.loadFailed}

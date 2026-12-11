@@ -41,6 +41,7 @@ import { KinMoneyArea } from "./KinWorkMoney";
 import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
+import { KinMoneyHeroSkeleton, KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinMissingLink } from "./components/KinWorkPieces";
 import { kinTabActions, useKinTab, kinTabFoot } from "./components/KinTab";
 import { useKinIsOwnerLevel, useKinViewerScope } from "./state/kinChatOnly";
@@ -362,7 +363,11 @@ function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {
       ) : state._tag === "failed" ? (
         <KinLoadFailed title={KIN_WORK_LOAD_FAILED} cause={null} onRetry={retry} />
       ) : (
-        <KinLoading label={`Loading ${title}`} onRetry={retry} />
+        <KinLoading
+          label={`Loading ${title}`}
+          onRetry={retry}
+          skeleton={place.place === "money" ? <KinMoneyHeroSkeleton /> : <KinWorkRowSkeletons />}
+        />
       )}
     </KinWorkMessage>
   );

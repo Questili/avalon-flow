@@ -29,6 +29,7 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
+import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinPartnersToName } from "./KinMoneyAnswers";
 import { kinOwnerLevelAtom } from "./state/kinChatOnly";
@@ -215,20 +216,23 @@ export function KinMoneyBank(
       {estimate ? <KinStatusChip tone="warning" label={KIN_MONEY_HOME.estimate} /> : null}
     </View>
   );
+  if (state._tag === "loading")
+    return (
+      <View className="gap-2">
+        <View className="px-2">{heading(false)}</View>
+        <KinMoneyHeroSkeleton label={KIN_MONEY_HOME.loading} rows={0} />
+      </View>
+    );
   if (state._tag !== "ready")
     return (
       <View className="gap-2">
         <View className="px-2">{heading(false)}</View>
         <ListSection>
-          {state._tag === "loading" ? (
-            <Plain>{KIN_MONEY_HOME.loading}</Plain>
-          ) : (
-            <KinLoadFailedRow
-              title={KIN_MONEY_HOME.loadFailed}
-              cause={state._tag === "failed" ? state.cause : null}
-              onRetry={refresh}
-            />
-          )}
+          <KinLoadFailedRow
+            title={KIN_MONEY_HOME.loadFailed}
+            cause={state._tag === "failed" ? state.cause : null}
+            onRetry={refresh}
+          />
         </ListSection>
       </View>
     );

@@ -62,6 +62,8 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
+import { KinLoading } from "./components/KinScreenState";
+import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkLoading, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { kinFileMenuActions } from "./state/kinFilesMenu";
@@ -429,7 +431,11 @@ export function KinFilesPage(
         retrying={reconnecting}
       />
     ) : listed === null ? (
-      <KinWorkLoading label={m(KIN_FILES.loading)} />
+      <KinLoading
+        label={m(KIN_FILES.loading)}
+        onRetry={refresh}
+        skeleton={<KinWorkRowSkeletons />}
+      />
     ) : searching ? (
       found.hits === null ? (
         <KinWorkLoading label={m(KIN_FILES.searching)} />

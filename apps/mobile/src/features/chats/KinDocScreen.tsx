@@ -98,7 +98,9 @@ import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { ThreadMarkdownImage } from "../threads/ThreadMarkdownImage";
 import { KinDocReadersRow } from "./components/KinDocReadersRow";
-import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
+import { KinLoading } from "./components/KinScreenState";
+import { KinDetailSkeleton } from "./components/KinSkeletons";
+import { KinWorkFrame } from "./components/KinWorkPieces";
 import { KinDocFileRows } from "./KinInvoice";
 import { KinLinkedSection, useKinOpenLinked } from "./KinWorkItemScreen";
 import { kinClient } from "./state/kinClient";
@@ -234,7 +236,11 @@ function KinDocStates(props: DocTarget) {
   return (
     <KinWorkFrame title="Doc" onBack={() => navigation.goBack()}>
       {state._tag === "loading" ? (
-        <KinWorkLoading label="Loading doc" />
+        <KinLoading
+          label="Loading doc"
+          onRetry={() => retry(refresh)}
+          skeleton={<KinDetailSkeleton />}
+        />
       ) : state._tag === "gone" ? (
         <EmptyState
           variant="plain"

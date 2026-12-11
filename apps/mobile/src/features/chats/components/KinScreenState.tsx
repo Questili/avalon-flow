@@ -194,22 +194,22 @@ export function KinScreenState(props: {
   }
 }
 
-/**
- * Kin's spinner. A load still going after about ten seconds stops spinning, says it's taking long,
- * and offers to try again, which starts the wait over.
- */
-export function KinLoading(props: { readonly label: string; readonly onRetry: () => void }) {
-  const [startedAt, setStartedAt] = useState(kinNowMs);
-  const [phase, setPhase] = useState<"loading" | "slow">("loading");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer from mount (or Retry) to the slow line, cleared on unmount
-  useEffect(() => {
-    const timer = setTimeout(
-      () => setPhase(kinLoadPhase(startedAt, kinNowMs())),
-      Math.max(0, startedAt + KIN_SLOW_LOAD_MS - kinNowMs()),
-    );
-    return () => clearTimeout(timer);
-  }, [startedAt]);
-  if (phase === "loading") {
+export function KinLoadingView(props: {
+  readonly phase: "loading" | "slow";
+  readonly label: string;
+  readonly onRetry: () => void;
+  readonly skeleton?: ReactNode;
+}) {
+  if (props.phase === "loading") {
+    if (props.skeleton !== undefined) {
+      return (
+        <View accessible accessibilityRole="progressbar" accessibilityLabel={props.label}>
+          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            {props.skeleton}
+          </View>
+        </View>
+      );
+    }
     return (
       <View
         className="items-center py-12"
@@ -234,13 +234,42 @@ export function KinLoading(props: { readonly label: string; readonly onRetry: ()
         tone="secondary"
         size="compact"
         label={KIN_SLOW_LOAD_COPY.retry}
-        onPress={() => {
-          setPhase("loading");
-          setStartedAt(kinNowMs());
-          props.onRetry();
-        }}
+        onPress={props.onRetry}
       />
     </View>
+  );
+}
+
+/**
+ * Kin's spinner. A load still going after about ten seconds stops spinning, says it's taking long,
+ * and offers to try again, which starts the wait over.
+ */
+export function KinLoading(props: {
+  readonly label: string;
+  readonly onRetry: () => void;
+  readonly skeleton?: ReactNode;
+}) {
+  const [startedAt, setStartedAt] = useState(kinNowMs);
+  const [phase, setPhase] = useState<"loading" | "slow">("loading");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer from mount (or Retry) to the slow line, cleared on unmount
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setPhase(kinLoadPhase(startedAt, kinNowMs())),
+      Math.max(0, startedAt + KIN_SLOW_LOAD_MS - kinNowMs()),
+    );
+    return () => clearTimeout(timer);
+  }, [startedAt]);
+  return (
+    <KinLoadingView
+      phase={phase}
+      label={props.label}
+      skeleton={props.skeleton}
+      onRetry={() => {
+        setPhase("loading");
+        setStartedAt(kinNowMs());
+        props.onRetry();
+      }}
+    />
   );
 }
 
