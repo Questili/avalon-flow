@@ -4179,16 +4179,18 @@ export function build(
     // Bytes Files couldn't bring back are never saved over: the save lands beside them instead.
     const kept = (one: Row) =>
       copyOf(orgId, one.sha256).pipe(Effect.map((copy) => copy !== undefined));
-    const over = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
-    const beside = "id" in target && !(yield* kept(row));
+    const keptOver = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
+    const uncopied = "id" in target && !(yield* kept(row));
+    const reach = reachOf(shown ?? chain);
+    // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
+    // Elsewhere the save is a new file kept to the owners, beside any file it would replace.
+    const ownersOnly = !reach.owners && (yield* turnSensitive(orgId, actor.wakeupId));
+    const over = ownersOnly ? undefined : keptOver;
+    const beside = "id" in target && (uncopied || ownersOnly);
     const folder = beside ? chain.slice(0, -1) : chain;
     // A save that lands beside a file it would have saved over takes that file's own sight.
     const lender = beside ? chain : over === undefined ? shown : undefined;
     const lent = lender?.at(-1);
-    const reach = reachOf(over ?? lender ?? folder);
-    // Sensitive reads keep no kind, so none is taken for money: only the owners' folders take it.
-    if (!reach.owners && (yield* turnSensitive(orgId, actor.wakeupId)))
-      return yield* refused("This turn saw private information and can't save a file here.");
     const replace = ("id" in target && !beside) || over !== undefined;
     const name =
       "id" in target ? row.name : (over?.at(-1)?.name ?? (yield* nameOrFail(target.name)));
@@ -4196,6 +4198,7 @@ export function build(
     if (mimeType === undefined) return yield* invalid("Choose a .txt, .md or .pdf file.");
     if (replace && (over?.at(-1) ?? row).mimeType !== mimeType)
       return yield* invalid("Choose a .txt, .md or .pdf file.");
+    const lentSight = lent === undefined ? undefined : ownSight(lent);
     return {
       chain: over ?? (replace ? chain : folder),
       row: over?.at(-1) ?? row,
@@ -4203,7 +4206,10 @@ export function build(
       name,
       mimeType,
       replace,
-      sight: lent === undefined ? undefined : ownSight(lent),
+      sight: ownersOnly
+        ? { ownersOnly: false, untrusted: false, ...lentSight, audience: "owners" as const }
+        : lentSight,
+      ownersOnly,
     };
   });
 
@@ -4224,31 +4230,65 @@ export function build(
       message: "That file changed. Read the latest version before saving it again.",
     });
     const requestedName = "name" in target ? yield* nameOrFail(target.name) : null;
-    const saved = (id: string, name: string, revision: string, createdName = name) => ({
+    const saved = (
+      id: string,
+      name: string,
+      revision: string,
+      createdName = name,
+      ownersOnly = false,
+    ): {
+      readonly id: string;
+      readonly name: string;
+      readonly revision: string;
+      readonly message?: string;
+      readonly keptToOwners?: true;
+    } => ({
       id,
       name,
       revision,
-      ...("id" in target && id !== target.id
+      ...(ownersOnly
         ? {
-            message: `Saved as a new file, “${name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
+            keptToOwners: true as const,
+            message:
+              "id" in target ||
+              (requestedName !== null && nameKey(createdName) !== nameKey(requestedName))
+                ? `Saved as a new file, “${name}”, kept to the owners: this turn read private information, so the file already there was left as it is, and only the owner and co-owners see the new one until an owner opens it to more people in Files.`
+                : `Saved, kept to the owners: this turn read private information, so only the owner and co-owners see “${name}” until an owner opens it to more people in Files.`,
           }
-        : requestedName !== null && nameKey(createdName) !== nameKey(requestedName)
+        : "id" in target && id !== target.id
           ? {
-              message: `Saved as “${name}”, beside “${requestedName}” there, which was left as it is.`,
+              message: `Saved as a new file, “${name}”, beside it: Avalon Flow keeps no copy of that file to bring back, so it was left as it is.`,
             }
-          : {}),
+          : requestedName !== null && nameKey(createdName) !== nameKey(requestedName)
+            ? {
+                message: `Saved as “${name}”, beside “${requestedName}” there, which was left as it is.`,
+              }
+            : {}),
     });
     const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
       const [entry] = yield* sql<{
         id: string;
         revision: string;
         createdName: string | null;
-      }>`SELECT file_id AS id, after_sha AS revision, to_name AS "createdName"
+        op: string;
+      }>`SELECT file_id AS id, after_sha AS revision, to_name AS "createdName", op
         FROM kin_file_changes WHERE org_id = ${orgId} AND batch_id = ${batchId} AND after_sha IS NOT NULL
         LIMIT 1`;
       if (entry === undefined) return undefined;
       const visible = yield* seen(orgId, yield* viewerOf(orgId, current), entry.id);
-      return saved(entry.id, visible.at(-1)!.name, entry.revision, entry.createdName ?? undefined);
+      // Only a file this save made, kept to the owners by its own mark where its folder isn't.
+      const ownersOnly =
+        entry.op === "make" &&
+        visible.at(-1)!.audience === "owners" &&
+        !reachOf(visible.slice(0, -1)).owners &&
+        (yield* turnSensitive(orgId, current.wakeupId));
+      return saved(
+        entry.id,
+        visible.at(-1)!.name,
+        entry.revision,
+        entry.createdName ?? undefined,
+        ownersOnly,
+      );
     });
     const already = yield* replay(actor);
     if (already !== undefined) return already;
@@ -4293,6 +4333,7 @@ export function build(
                 landed.row.ownersOnly !== place.row.ownersOnly ||
                 landed.row.untrusted !== place.row.untrusted ||
                 landed.replace !== place.replace ||
+                landed.ownersOnly !== place.ownersOnly ||
                 !sameSight(landed.sight, place.sight) ||
                 landed.name !== place.name ||
                 landed.mimeType !== place.mimeType ||
@@ -4321,7 +4362,7 @@ export function build(
               true,
             );
             yield* runGuarded(draft.steps, recheck);
-            return saved(made.fileId, made.name, contents);
+            return saved(made.fileId, made.name, contents, made.name, place.ownersOnly);
           }),
         ),
       remove,

@@ -111,16 +111,26 @@ export const save = leadTool(
             ? makePdf(input.text)
             : Effect.sync(() => new TextEncoder().encode(input.text)),
       );
+      const { keptToOwners, ...result } = saved;
+      // The task's links show their label to everyone who sees the task: a file kept to the
+      // owners stays out of them, found in the task's folder instead.
+      if (keptToOwners === true) return { ...result, task: task.key };
       const now = yield* Clock.currentTimeMillis;
       yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, chat_id, label, created_at)
         VALUES (${lead.orgId}, ${task.recordId}, 'url', ${`kin://file/${saved.id}`}, 'evidence', NULL, ${saved.name}, ${now})
         ON CONFLICT (org_id, record_id, kind, target) DO UPDATE SET label = excluded.label`;
-      return { ...saved, task: task.key };
+      return { ...result, task: task.key };
     }
-    return yield* files.saveForAgent(lead.orgId, authorize(), input.target, input.text, (mime) =>
-      mime === "application/pdf"
-        ? makePdf(input.text)
-        : Effect.sync(() => new TextEncoder().encode(input.text)),
+    const { keptToOwners: _, ...result } = yield* files.saveForAgent(
+      lead.orgId,
+      authorize(),
+      input.target,
+      input.text,
+      (mime) =>
+        mime === "application/pdf"
+          ? makePdf(input.text)
+          : Effect.sync(() => new TextEncoder().encode(input.text)),
     );
+    return result;
   }),
 );
