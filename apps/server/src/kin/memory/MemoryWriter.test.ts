@@ -701,3 +701,112 @@ it.effect("L0 lead updates an existing item from main into its shadow scope with
     { level: "L0" },
   ),
 );
+
+it.effect(
+  "L0 shadow changedItems resolves main advances and subsequent shadow writes across prepareWakeup heads",
+  () =>
+    withWriterEnv(
+      ({ memory, writer }) =>
+        Effect.gen(function* () {
+          // Seed L0 shadow so its combined head differs from main's head.
+          yield* writer.stage(orgA, "w-l0-seed", {
+            path: "claims/clm-shadow-seed.md",
+            content: claimMd({ id: "clm-shadow-seed", title: "Shadow seed" }),
+            sourceEventId: "ev-1",
+          });
+          yield* writer.appendJournal(orgA, "w-l0-seed", ["Seeded shadow"]);
+          yield* writer.commitWakeup(orgA, "w-l0-seed", "completed");
+
+          const wake1 = yield* memory.prepareWakeup(orgA, "w-l0-1", { lead: leadA });
+
+          // Main advances while L0 lead is active.
+          yield* writer.recordDecision(orgA, {
+            itemId: KinMemoryItemId.make("dec-main-move"),
+            title: "Main moved while L0 active",
+            body: "Recorded on main.",
+            saidBy: ownerA,
+            trust: "owner",
+            source: "kin:chat:c1:message:m1",
+            chat: KinChatId.make("c1"),
+            link: "card:w1",
+          });
+
+          const wake2 = yield* memory.prepareWakeup(orgA, "w-l0-2", { lead: leadA });
+          expect(wake2.head).not.toBe(wake1.head);
+
+          // changedItems between the two real prepareWakeup heads must return the main decision.
+          const afterMain = yield* memory.changedItems!(orgA, wake1.head, wake2.head, {
+            limit: 10,
+            excludeSubjects: new Set(),
+          });
+          expect(afterMain.items.map((item) => item.path)).toEqual(["decisions/dec-main-move.md"]);
+
+          // A subsequent shadow write chains cleanly from wake2.head (not a stale pre-main head).
+          yield* writer.stage(orgA, "w-l0-2", {
+            path: "claims/clm-shadow-next.md",
+            content: claimMd({ id: "clm-shadow-next", title: "Shadow next" }),
+            sourceEventId: "ev-1",
+          });
+          yield* writer.appendJournal(orgA, "w-l0-2", ["Added shadow next"]);
+          yield* writer.commitWakeup(orgA, "w-l0-2", "completed");
+
+          const wake3 = yield* memory.prepareWakeup(orgA, "w-l0-3", { lead: leadA });
+          const afterShadow = yield* memory.changedItems!(orgA, wake2.head, wake3.head, {
+            limit: 10,
+            excludeSubjects: new Set(),
+          });
+          expect(afterShadow.items.map((item) => item.path)).toEqual(["claims/clm-shadow-next.md"]);
+
+          // Spanning both main and shadow commits while excluding the lead's own wakeup returns main's item.
+          const spanned = yield* memory.changedItems!(orgA, wake1.head, wake3.head, {
+            limit: 10,
+            excludeSubjects: new Set([`kin(${leadA}): wake-up w-l0-2`]),
+          });
+          expect(spanned.items.map((item) => item.path)).toEqual(["decisions/dec-main-move.md"]);
+        }),
+      { level: "L0" },
+    ),
+);
+
+it.effect(
+  "L0 shadow changedItems bridges from an empty-shadow main head across main + first shadow commit",
+  () =>
+    withWriterEnv(
+      ({ memory, writer }) =>
+        Effect.gen(function* () {
+          // Initial wakeup with empty shadow: head0 equals main's head.
+          const wake0 = yield* memory.prepareWakeup(orgA, "w-l0-0", { lead: leadA });
+
+          // Main advances before shadow ever writes.
+          yield* writer.recordDecision(orgA, {
+            itemId: KinMemoryItemId.make("dec-before-shadow"),
+            title: "Decision before shadow write",
+            body: "Recorded on main.",
+            saidBy: ownerA,
+            trust: "owner",
+            source: "kin:chat:c1:message:m1",
+            chat: KinChatId.make("c1"),
+            link: "card:w1",
+          });
+
+          // L0 lead now writes its first shadow item.
+          yield* writer.stage(orgA, "w-l0-1", {
+            path: "claims/clm-first-shadow.md",
+            content: claimMd({ id: "clm-first-shadow", title: "First shadow" }),
+            sourceEventId: "ev-1",
+          });
+          yield* writer.appendJournal(orgA, "w-l0-1", ["First shadow write"]);
+          yield* writer.commitWakeup(orgA, "w-l0-1", "completed");
+
+          const wake1 = yield* memory.prepareWakeup(orgA, "w-l0-2", { lead: leadA });
+          const changed = yield* memory.changedItems!(orgA, wake0.head, wake1.head, {
+            limit: 10,
+            excludeSubjects: new Set([`kin(${leadA}): wake-up w-l0-1`]),
+          });
+          expect(changed.items.map((item) => item.path)).toEqual([
+            "decisions/dec-before-shadow.md",
+          ]);
+        }),
+      { level: "L0" },
+    ),
+);

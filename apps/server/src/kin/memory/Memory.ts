@@ -141,12 +141,13 @@ export type LeadView = {
   readonly latest?: true;
 };
 export type MemoryView = LeadView | "triggers";
-export const shadowBranch = (agentId: string) => `kin/shadow/${agentId}`;
+const SHADOW_BRANCH_PREFIX = "kin/shadow/";
+export const shadowBranch = (agentId: string) => `${SHADOW_BRANCH_PREFIX}${agentId}`;
 
 /** Maps a Kin memory branch name (`main`, `kin/shadow/<agent>`, `dream/<date>`) to its `KinScopeId`. */
 export const scopeForBranch = (branch: string, defaultBranch = "main"): KinScopeId => {
   if (branch === defaultBranch || branch === "main") return KIN_SCOPE_COMPANY;
-  if (branch.startsWith("kin/shadow/")) {
+  if (branch.startsWith(SHADOW_BRANCH_PREFIX)) {
     return kinProjectScopeId(KinRecordId.make(`shadow:${branch.slice("kin/shadow/".length)}`));
   }
   if (branch.startsWith("dream/")) {
@@ -1026,6 +1027,44 @@ const make = Effect.gen(function* () {
     return head;
   });
 
+  /**
+   * Every L0 shadow branch's combined head is `main ∪ shadow`. When `main` advances, advance
+   * each tracked shadow branch's stored head and commit log so `prepareWakeup` heads stay valid
+   * for `changedItems` across both `main` and shadow writes.
+   */
+  const propagateMainAdvance = Effect.fn("Memory.propagateMainAdvance")(function* (
+    orgId: KinOrgId,
+    entry: CommitRecord,
+  ) {
+    yield* Effect.gen(function* () {
+      const shadowRows = yield* sql<{ branch: string; head: string }>`SELECT branch, head
+        FROM kin_memory_heads
+        WHERE org_id = ${orgId} AND branch LIKE ${`${SHADOW_BRANCH_PREFIX}%`}`;
+      for (const shadowRow of shadowRows) {
+        const shadowScope = scopeForBranch(shadowRow.branch, mainBranch);
+        const overlayRows = yield* sql<{ path: string }>`SELECT path FROM kin_memory_slots
+          WHERE org_id = ${orgId} AND scope_id = ${shadowScope}`;
+        const overlayPaths = new Set(overlayRows.map((row) => row.path));
+        const nextShadowHead = yield* computeBranchHeadInTx(sql, orgId, shadowScope);
+        if (nextShadowHead !== shadowRow.head) {
+          yield* sql`UPDATE kin_memory_heads SET head = ${nextShadowHead}
+            WHERE org_id = ${orgId} AND branch = ${shadowRow.branch} AND head = ${shadowRow.head}`;
+          recordCommitLog(orgId, shadowRow.branch, {
+            ...entry,
+            previous: shadowRow.head,
+            head: nextShadowHead,
+            paths: entry.paths.filter((file) => !overlayPaths.has(file)),
+          });
+        }
+        snapshots.delete(snapshotKey(orgId, shadowRow.branch));
+      }
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not advance shadow heads after main commit", { orgId, cause }),
+      ),
+    );
+  });
+
   const notifyRecordedUnlocked = Effect.fn("Memory.notifyRecordedUnlocked")(function* (
     orgId: KinOrgId,
     branch: string,
@@ -1040,14 +1079,18 @@ const make = Effect.gen(function* () {
   ) {
     if (head !== previous) {
       const at = meta?.at ?? (yield* Clock.currentTimeMillis);
-      recordCommitLog(orgId, branch, {
+      const entry: CommitRecord = {
         previous,
         head,
         at,
         subject: meta?.subject ?? "",
         coding: meta?.coding ?? false,
         paths: meta?.paths ?? [],
-      });
+      };
+      recordCommitLog(orgId, branch, entry);
+      if (branch === mainBranch) {
+        yield* propagateMainAdvance(orgId, entry);
+      }
     }
     snapshots.delete(snapshotKey(orgId, branch));
     snapshots.delete(snapshotKey(orgId, "triggers"));
@@ -1124,14 +1167,16 @@ const make = Effect.gen(function* () {
         ),
       );
       if (extra.nextHead !== extra.previousHead) {
-        recordCommitLog(orgId, mainBranch, {
+        const entry: CommitRecord = {
           previous: extra.previousHead,
           head: extra.nextHead,
           at: now,
           subject: "kin: rebuild index",
           coding: false,
           paths: ["INDEX.md"],
-        });
+        };
+        recordCommitLog(orgId, mainBranch, entry);
+        yield* propagateMainAdvance(orgId, entry);
         snapshots.delete(snapshotKey(orgId, mainBranch));
         snapshots.delete(snapshotKey(orgId, "triggers"));
       }
@@ -1359,6 +1404,7 @@ const make = Effect.gen(function* () {
             const branch = key.slice(orgPrefix.length);
             if (branch !== mainBranch) candidateBranches.push(branch);
           }
+          const mainLog = commitLogs.get(snapshotKey(orgId, mainBranch));
           let matchedBranch: string | undefined;
           let chain: Array<CommitRecord> | undefined;
           for (const branch of candidateBranches) {
@@ -1371,7 +1417,8 @@ const make = Effect.gen(function* () {
             while (cursor !== from) {
               if (visited.has(cursor)) break;
               visited.add(cursor);
-              const entry = log.get(cursor);
+              const entry =
+                log.get(cursor) ?? (branch !== mainBranch ? mainLog?.get(cursor) : undefined);
               if (entry === undefined) break;
               walk.push(entry);
               cursor = entry.previous;
