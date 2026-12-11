@@ -743,7 +743,7 @@ export function KinSystemRow(props: {
       )}
       {props.onRetry === null ? null : (
         <Button size="sm" variant="outline" disabled={props.retryDisabled} onClick={props.onRetry}>
-          Retry
+          {KIN_RETRY}
         </Button>
       )}
     </div>

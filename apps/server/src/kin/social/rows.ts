@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  KIN_TEXT_LOCALE,
   type KinOrgId,
   type KinSocialAccount,
   type KinSocialMedia,
@@ -93,7 +94,7 @@ export const mediaProblem = (
   const rule = MEDIA_RULES[platform];
   const chars = [...caption].length;
   if (chars > captionMax)
-    return `${label} takes at most ${captionMax.toLocaleString("en")} characters; this caption has ${chars.toLocaleString("en")}.`;
+    return `${label} takes at most ${captionMax.toLocaleString(KIN_TEXT_LOCALE)} characters; this caption has ${chars.toLocaleString(KIN_TEXT_LOCALE)}.`;
   if (media === null) {
     if (rule.needs === "video") return `${label} needs a video.`;
     if (rule.needs === "media") return `${label} needs a picture or a video.`;

@@ -1,5 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
+  KIN_TEXT_LOCALE,
   kinApproveOpeningNote,
   type KinDocKind,
   KinEventId,
@@ -189,7 +190,7 @@ const headingOf = (draft: string) => {
   };
 };
 
-const count = (n: number) => n.toLocaleString("en-US");
+const count = (n: number) => n.toLocaleString(KIN_TEXT_LOCALE);
 /**
  * Why a draft's destination would refuse its whole text: a post's caption on its service.
  * Undefined when it fits.

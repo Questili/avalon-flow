@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_CREDIT_NOTES_LIST,
   KIN_INVOICE_PAGE,
@@ -571,7 +572,7 @@ export function KinMakeDocumentStep(
               <AlertDescription>{KIN_TEMPLATES.loadFailed}</AlertDescription>
             </Alert>
             <Button size="sm" variant="outline" onClick={recipes.refresh}>
-              Retry
+              {KIN_RETRY}
             </Button>
           </div>
         ) : recipe === null ? (

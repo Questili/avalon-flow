@@ -6,6 +6,7 @@ import {
   KIN_IMPORT_MAX_COLUMNS,
   KIN_IMPORT_MAX_FILE_BYTES,
   KIN_IMPORT_MAX_ROWS,
+  KIN_TEXT_LOCALE,
   KinChatError,
   kinCurrency,
   kinEmailOk,
@@ -68,7 +69,7 @@ const OWNERS_ONLY = new KinChatError({
 const MB = 1024 * 1024;
 export const TOO_BIG = `The file is over ${KIN_IMPORT_MAX_FILE_BYTES / MB} MB; Avalon Flow takes up to ${KIN_IMPORT_MAX_FILE_BYTES / MB} MB at a time. Split it into smaller files and import each.`;
 const tooManyRows = (rows: string) =>
-  `The file has ${rows} rows; Avalon Flow takes up to ${KIN_IMPORT_MAX_ROWS.toLocaleString("en-US")} at a time. Split it into smaller files and import each.`;
+  `The file has ${rows} rows; Avalon Flow takes up to ${KIN_IMPORT_MAX_ROWS.toLocaleString(KIN_TEXT_LOCALE)} at a time. Split it into smaller files and import each.`;
 const NOT_TEXT =
   "Avalon Flow reads files saved as CSV in UTF-8 or UTF-16, and this one is neither. Save it again as CSV UTF-8 and choose it again.";
 const MAIL_BASIS =
@@ -167,12 +168,14 @@ export const readCsv = (bytes: Uint8Array): Csv | KinChatError => {
       line += 1;
       startLine = line;
       if (dataRows > KIN_IMPORT_MAX_ROWS)
-        return invalid(tooManyRows(`more than ${KIN_IMPORT_MAX_ROWS.toLocaleString("en-US")}`));
+        return invalid(
+          tooManyRows(`more than ${KIN_IMPORT_MAX_ROWS.toLocaleString(KIN_TEXT_LOCALE)}`),
+        );
     } else cell += char;
   }
   if (cell !== "" || cells.length > 0) endRecord();
   if (dataRows > KIN_IMPORT_MAX_ROWS)
-    return invalid(tooManyRows(`more than ${KIN_IMPORT_MAX_ROWS.toLocaleString("en-US")}`));
+    return invalid(tooManyRows(`more than ${KIN_IMPORT_MAX_ROWS.toLocaleString(KIN_TEXT_LOCALE)}`));
   const [head, ...rows] = records;
   if (head === undefined) return invalid("The file is empty.");
   if (head.cells.length > KIN_IMPORT_MAX_COLUMNS)

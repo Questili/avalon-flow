@@ -1,3 +1,4 @@
+import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_RULES_COPY } from "@t3tools/client-runtime/kin/kinRules";
@@ -253,7 +254,7 @@ export const KIN_SCREENS = {
   KinMyMailbox: createNativeStackScreen({
     screen: KinMyMailboxScreen,
     linking: "kin/:environmentId/:orgId/mailbox",
-    options: pageRoute({ title: "Your mailbox" }),
+    options: pageRoute({ title: KIN_MY_MAILBOX_COPY.title }),
   }),
   KinConnection: createNativeStackScreen({
     screen: KinConnectionScreen,

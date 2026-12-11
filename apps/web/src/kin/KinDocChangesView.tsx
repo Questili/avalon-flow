@@ -1,4 +1,4 @@
-import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_CHECK_CONNECTION, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
@@ -251,7 +251,7 @@ export function KinDocChangesView(
               appAtomRegistry.refresh(toAtom);
             }}
           >
-            Retry
+            {KIN_RETRY}
           </Button>
         }
       />

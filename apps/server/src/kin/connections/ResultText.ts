@@ -1,3 +1,4 @@
+import { KIN_TEXT_LOCALE } from "@t3tools/contracts";
 import { cutText, capText } from "../text.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import type { McpSchema } from "effect/ai";
@@ -15,7 +16,7 @@ const HIDDEN =
 export const clean = (text: string) => text.replace(HIDDEN, "");
 
 const size = (bytes: number) =>
-  bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024).toLocaleString("en-US")} KB`;
+  bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024).toLocaleString(KIN_TEXT_LOCALE)} KB`;
 
 const sameJson = (text: string, value: unknown) => {
   try {
@@ -80,7 +81,7 @@ export const resultText = (input: {
     ? cutText(full, at, {
         boundary: "codeUnit",
         mark: (omitted) =>
-          `\n[cut: ${omitted.toLocaleString("en-US")} more characters; ${continuation(input.tool.inputSchema)}]`,
+          `\n[cut: ${omitted.toLocaleString(KIN_TEXT_LOCALE)} more characters; ${continuation(input.tool.inputSchema)}]`,
       })
     : full;
   return {

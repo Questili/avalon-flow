@@ -1,4 +1,5 @@
 import { msg, useLocale, useMessages } from "gt-react-native";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
@@ -1158,7 +1159,7 @@ function KinChatStateView(props: {
           <View className="gap-3">
             <ErrorBanner message={state.message} />
             <View className="self-start">
-              <Button tone="secondary" size="compact" label="Retry" onPress={props.onRetry} />
+              <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={props.onRetry} />
             </View>
           </View>
         );
@@ -2186,7 +2187,7 @@ function KinChatFeed(props: {
         <View className="gap-3">
           <ErrorBanner message={props.error} />
           <View className="self-start">
-            <Button tone="secondary" size="compact" label="Retry" onPress={props.onRetry} />
+            <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={props.onRetry} />
           </View>
         </View>
       )}
@@ -2201,7 +2202,7 @@ function KinChatFeed(props: {
                 ? KIN_CHAT_COPY.loadingEarlier
                 : paging.error === null
                   ? "Load earlier"
-                  : "Retry"
+                  : KIN_RETRY
             }
             accessibilityLabel={
               paging.error === null ? "Load earlier messages" : "Retry loading earlier messages"

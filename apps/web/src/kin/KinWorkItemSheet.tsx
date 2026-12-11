@@ -1,6 +1,7 @@
 import { weekStartsOn } from "../timestampFormat";
 import { openKinDoc, useKinOpenHere } from "./KinFilePreview";
 import { useKinOpensClients, useKinOwnerLevel } from "./useKinOwnerLevel";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
 import { useAtomValue } from "@effect/atom-react";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
@@ -419,7 +420,7 @@ export function KinWorkItemSheet(
           <div className="flex flex-col items-start gap-3 px-6 pb-6">
             {state._tag === "failed" ? (
               <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(itemAtom)}>
-                Retry
+                {KIN_RETRY}
               </Button>
             ) : (
               <Button size="sm" variant="outline" onClick={close}>

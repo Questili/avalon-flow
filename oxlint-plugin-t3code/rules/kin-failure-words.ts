@@ -2,6 +2,8 @@ import { defineRule, type ESTree } from "@oxlint/plugins";
 
 // "Check your connection", "check the connection", "Try again" and "try again in a moment".
 const WORDS = /\bcheck (?:your|the) connection\b|\btry again\b/i;
+// Standalone "Retry" copy literals; screens should import KIN_RETRY from kinAnswers.ts.
+const STANDALONE_RETRY = /^\s*Retry\s*$/;
 
 const MESSAGE =
   "Avalon Flow screens say what failed through `kinFailure` in client-runtime's kin/kinAnswers.ts: a refusal is said plainly, something gone is the empty or handled state, and only a request that got no answer asks to check the connection or offers Try again. Use `kinFailure(cause, what)` and its `retry`, or `KIN_RETRY` / `KIN_CHECK_CONNECTION` where the failure is known to be the connection.";
@@ -17,7 +19,7 @@ export default defineRule({
   },
   create(context) {
     const check = (node: ESTree.Node, text: string | null | undefined) => {
-      if (text !== null && text !== undefined && WORDS.test(text))
+      if (text !== null && text !== undefined && (WORDS.test(text) || STANDALONE_RETRY.test(text)))
         context.report({ node, message: MESSAGE });
     };
     return {

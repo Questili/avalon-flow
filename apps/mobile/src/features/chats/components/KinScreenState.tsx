@@ -180,7 +180,7 @@ export function KinScreenState(props: {
         <View className="gap-3">
           <ErrorBanner message={state.message} />
           <View className="self-start">
-            <Button tone="secondary" size="compact" label="Retry" onPress={props.onRetry} />
+            <Button tone="secondary" size="compact" label={KIN_RETRY} onPress={props.onRetry} />
           </View>
         </View>
       );

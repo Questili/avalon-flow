@@ -1,5 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
+  KIN_TEXT_LOCALE,
   type KinAgentId,
   KinChatError,
   type KinChatId,
@@ -117,7 +118,7 @@ export const OUTSIDE_REDRAFT_NOTE =
 const hash = sha256Hex;
 /** Draft kinds a teammate files as her own card, which she sends up herself. */
 const CARD_KINDS: ReadonlyArray<StoredDraft["kind"]> = ["mail", "post"];
-const count = (n: number) => n.toLocaleString("en-US");
+const count = (n: number) => n.toLocaleString(KIN_TEXT_LOCALE);
 /**
  * Why a sent-up draft can't go on its card whole, and the way on, or `undefined` when it can: it
  * is never cut. The agent's own detail always goes whole. `owner` is who a draft goes up to.

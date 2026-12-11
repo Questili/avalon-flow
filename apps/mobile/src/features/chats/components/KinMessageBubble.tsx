@@ -879,7 +879,7 @@ export function KinSystemLine(props: {
       )}
       {props.onRetry === null ? null : (
         <Chip
-          label="Retry"
+          label={KIN_RETRY}
           icon="arrow.clockwise"
           disabled={props.retryDisabled}
           onPress={props.onRetry}

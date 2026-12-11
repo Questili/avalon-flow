@@ -621,7 +621,7 @@ describe("KIN_MY_MAILBOX_COPY.notReady", () => {
       "Google isn't set up for this company yet. The owner sets it up once in Connections.",
     );
     expect(KIN_MY_MAILBOX_COPY.notReady("Google", { connectionsInSettings: false })).toBe(
-      "Google isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings → Connections.",
+      "Google isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings › Connections.",
     );
   });
 });

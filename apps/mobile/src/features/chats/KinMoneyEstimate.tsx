@@ -172,6 +172,7 @@ export function KinRatesScreen({ route }: StaticScreenProps<KinRatesParams>) {
         orgId={orgId}
         profile={state.value}
         start={{
+          // oxlint-disable-next-line t3code/kin-one-format -- default foreign currency when adding an exchange rate
           currency: route.params.currency ?? "USD",
           rate: route.params.rate ?? "",
           asOf: route.params.asOf ?? kinWorkDayOf(kinNow()),
