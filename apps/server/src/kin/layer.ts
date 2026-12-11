@@ -110,6 +110,7 @@ import * as FollowUps from "./watches/followUps.ts";
 import * as KinWhy from "./why/KinWhy.ts";
 import * as Operations from "./operations/Operations.ts";
 import { fenceLayer } from "./fence/scope.ts";
+import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
 
 /** The host's blob store, under its state folder, and a turn's read-only copy of Files from it. */
 const storage = Layer.unwrap(
@@ -292,6 +293,7 @@ const enabled = Layer.effect(
       Layer.merge(KinShell.layer),
       Layer.merge(KinOutsideMedia.layer),
       Layer.merge(fenceLayer),
+      Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
       Layer.merge(KinFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(KinScheduled.layer),
