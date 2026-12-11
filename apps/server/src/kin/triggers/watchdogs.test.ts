@@ -411,6 +411,8 @@ describe("chases", () => {
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
+          // The company's zone, so the time reads the same on a host in any zone.
+          yield* sql`INSERT OR REPLACE INTO kin_trigger_settings VALUES (${orgId}, 'Asia/Kolkata', '08:30', '18:30', '03:00', 0, 1, '09:00', '{"from":"21:00","to":"08:00"}')`;
           const service = yield* build;
           yield* service.run("promise_overdue", orgId);
           const steps = yield* sql<{ step: string }>`SELECT
