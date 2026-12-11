@@ -350,7 +350,7 @@ function savedText(
         return action.side === "theirs" ? "Marked as theirs to do." : "Marked as ours to do.";
       return action.party === null ? named("Taken off its client.") : "Taken out of its project.";
     case "private":
-      return action.private ? "Kept private." : "No longer private.";
+      return action.private ? "Now only owners and people on it see this." : "No longer private.";
     case "repeat":
       return action.rule === null
         ? "No longer repeats."

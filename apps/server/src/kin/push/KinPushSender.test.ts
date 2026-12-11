@@ -43,6 +43,7 @@ import * as SessionStore from "../../auth/SessionStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { layerKinAuthTest, repairProofKey } from "../auth/ProofKeySessions.testkit.ts";
+import { deviceBlockState, letBackIn } from "../auth/ProofKeySessions.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
@@ -3326,6 +3327,33 @@ describe("KinPushDevices", () => {
         );
         yield* devices.reconcileSessions();
         assert.deepStrictEqual(yield* holder(sql, relayToken), [{ person_id: owner }]);
+      }).pipe(Effect.provide(buildRelay(apns)));
+    },
+  );
+
+  it.effect(
+    "a phone signed out on purpose and let back in from Settings gets no notification until it pairs again",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { sql, devices } = yield* seed;
+        const sessions = yield* SessionStore.SessionStore;
+        const phone = yield* relay(owner, "relay-a", Duration.hours(1));
+        yield* registerToken(phone, relayToken);
+        // Signed out, and no push goes out before the owner lets it back in.
+        yield* sessions.revoke(phone.session.sessionId);
+        const kept = yield* deviceBlockState(phone.session.sessionId);
+        assert.strictEqual(kept.state, "blocked");
+        assert.strictEqual(
+          yield* sql.withTransaction(
+            letBackIn(phone.session.sessionId, kept.state === "blocked" ? kept.since : null),
+          ),
+          "lifted",
+        );
+        assert.isFalse(
+          (yield* devices.forPeople(orgId, [owner])).some((device) => device.token === relayToken),
+        );
+        assert.deepStrictEqual(yield* holder(sql, relayToken), []);
       }).pipe(Effect.provide(buildRelay(apns)));
     },
   );

@@ -906,7 +906,8 @@ export function KinPlaceView({
           {...props}
           fileId={shown.file}
           directory={directory}
-          onBack={wide ? null : () => open(null)}
+          // The place's own header has the one Back, wide or narrow.
+          onBack={null}
           backLabel={gt`Back to ${{ place: title }}`}
         />
       );

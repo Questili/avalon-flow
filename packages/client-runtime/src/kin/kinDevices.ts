@@ -9,8 +9,8 @@ import { kinFailureText } from "./kinAnswers.ts";
 import { formatKinTime } from "./kinScreenState.ts";
 
 export const KIN_DEVICES_COPY = {
-  loadFailed: "Couldn't load devices",
-  title: "Your devices",
+  loadFailed: msg("Couldn't load devices"),
+  title: msg("Your devices"),
   theirTitle: "Devices",
   theirEmpty: "Not signed in anywhere.",
   rowDetail: "Phones and browsers signed in as you",
@@ -29,6 +29,34 @@ export const KIN_DEVICES_COPY = {
   thisDevice: "This device",
   ownerFooter: "Removing a device signs it out right away.",
 } as const;
+
+/** A device signed out on purpose and kept out, which an owner may let back in. */
+export const KIN_DEVICE_BACK_IN = {
+  detail: msg("Signed out on purpose. It can't sign in again until you let it back in."),
+  // Once let back in, a device still in the owner's T3 Connect account can sign in again there.
+  connect: msg(
+    "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+  ),
+  /** For whoever sees the row but can't let it in: a co-owner, or a session that doesn't manage access. */
+  readOnly: msg("Signed out on purpose. Only the owner can let it back in."),
+  action: msg("Let back in"),
+  done: msg("It can sign in again now: pair it the usual way."),
+  /** Nothing was kept out: never signed out on purpose, or let back in already. */
+  notKeptOut: msg("It isn't kept out, so it can already pair the usual way."),
+  failed: msg("Couldn't let that device back in."),
+  /** The confirm's words: what the press does, and the T3 Connect case it opens. */
+  confirm: msg(
+    "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+  ),
+} as const;
+
+/** The confirm's title before a device is let back in. */
+export const kinLetBackInTitle = (device: KinPersonDevice, resolve: M = mFallback) =>
+  resolve(msg`Let ${{ name: kinDeviceLabel(device) }} back in?`);
+
+/** Signed out on purpose and still kept out: the rows that offer Let back in. */
+export const kinBlockedDevices = (devices: ReadonlyArray<KinPersonDevice>) =>
+  devices.filter((device) => device.blocked === true);
 
 /** Signed in now: not removed and not run out. A device with no session left is gone too. */
 export function kinActiveDevices(

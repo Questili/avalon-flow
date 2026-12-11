@@ -198,6 +198,13 @@ export type KinChatRow =
       readonly continues: boolean;
     };
 
+/**
+ * Whether a row may hold the reader's place while a page lands above it. A day's divider moves up
+ * to the top of an earlier page of the same day, so holding it would push the message being read
+ * down the screen.
+ */
+export const kinRowHoldsPlace = (row: KinChatRow) => row.type !== "day";
+
 /** Where a chat's writing area stands: a retired agent's Restore line, a read-only line, or open. */
 export type KinComposerState = "retired" | "read-only" | "open";
 

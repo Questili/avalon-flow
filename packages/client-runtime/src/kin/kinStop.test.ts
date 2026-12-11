@@ -63,10 +63,10 @@ const row = (
 };
 
 describe("the company stop switch", () => {
-  it("says agents are working and offers Stop all agents to an owner", () => {
+  it("says agents are on and offers Stop all agents to an owner", () => {
     expect(row(running)).toEqual({
       _tag: "running",
-      lines: ["Agents are working."],
+      lines: ["Agents are on."],
       reason: null,
       action: { kind: "stop", label: "Stop all agents", busy: false },
       problem: null,
@@ -116,12 +116,12 @@ describe("the company stop switch", () => {
     const base = { canAct: true, busy: null, problem: null, nameOf: () => null };
     expect(kinStopRow({ ...base, read: { _tag: "loading" } })).toEqual({
       _tag: "loading",
-      detail: "Checking whether agents are working…",
+      detail: "Checking whether agents are on…",
     });
     expect(kinStopRow({ ...base, read: { _tag: "failed", cause: null } })).toEqual({
       _tag: "failed",
       detail:
-        "Couldn't check whether agents are working. Check your connection to the server and try again.",
+        "Couldn't check whether agents are on. Check your connection to the server and try again.",
       retry: "Try again",
     });
   });

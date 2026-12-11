@@ -6,6 +6,8 @@ import {
   kinFilesPickerProblem,
   kinFilesSorted,
   kinFilesStemEnd,
+  kinFilesWidenLabel,
+  kinFilesWiderTitle,
   type KinFilesOutcome,
 } from "@t3tools/client-runtime/kin/kinFiles";
 import {
@@ -305,10 +307,13 @@ function KinFilePicker(
     );
     setBusy(false);
     if (outcome._tag === "wider")
-      return Dialog.alert(m(KIN_FILES.widerTitle), outcome.text, [
+      return Dialog.alert(kinFilesWiderTitle(outcome.gains, m), outcome.text, [
         { text: m(KIN_FILES.cancel), style: "cancel" },
         { text: m(KIN_FILES.keepNarrow), onPress: () => void put(to, "keepNarrow") },
-        { text: m(KIN_FILES.widen), onPress: () => void put(to, "widen", outcome.planId) },
+        {
+          text: kinFilesWidenLabel(outcome.gains, m),
+          onPress: () => void put(to, "widen", outcome.planId),
+        },
       ]);
     setProblem(settleInSheet(target, outcome, close));
   };

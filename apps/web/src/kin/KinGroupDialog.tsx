@@ -252,7 +252,10 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
                             detail={
                               creating && agentIds[0] === lead.agentId
                                 ? KIN_GROUP_FORM.answers
-                                : lead.domain === null
+                                : lead.domain === null ||
+                                    // "Finance" under Finance says nothing twice.
+                                    kinDomainLabel(lead.domain).toLowerCase() ===
+                                      lead.name.toLowerCase()
                                   ? null
                                   : kinDomainLabel(lead.domain)
                             }

@@ -7729,7 +7729,6 @@
   "3998b1cd08043040": ["Restored ", ["name"], " to ", ["folder"], ", as its old folder is gone"],
   "62a3b8c85dfd993b": ["Restored ", ["name"], " to ", ["folder"]],
   "c1e34dbee6fcc5d3": "Undone",
-  "a7962941641437fe": "More people would be able to open it there.",
   "2e51a72a747c0391": [["name"], " would be able to open it there."],
   "25aa04f852cbe078": [["names"], " and ", ["last"], " would be able to open it there."],
   "837543b03a719a51": [["names"], " and ", ["more"], " others would be able to open it there."],
@@ -14538,9 +14537,7 @@
       }
     ]
   ],
-  "0e3501f07c683124": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the host's owner has to let it back in first.",
   "fa82c91cbccc3e44": "This phone was signed out",
-  "965882cdee204bf0": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, a new link won't work until the owner lets this phone back in on that computer.",
   "47afa9d5b496e9ed": "Seal charts",
   "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
   "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
@@ -14682,6 +14679,26 @@
       }
     ]
   ],
+  "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
+  "aa3fd36bf3663173": "Let back in",
+  "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
+  "c2faeebc86764708": "Couldn't let that device back in.",
+  "5164e7412788d28e": "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+  "03c57ccdc5349ded": ["Let ", ["name"], " back in?"],
+  "7bf658f8048ebff7": "Your devices",
+  "76d455336ce548ad": "Couldn't load devices",
+  "460b1dfdbad016eb": "You left this team",
+  "0059538a2eef309c": "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "c66ef01e1ef9b918": "Join with a new link",
+  "050f49dac20f6987": "Your access to Avalon Flow has ended",
+  "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+  "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+  "c815e6b732003e88": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the owner lets it back in from Settings first.",
+  "036093e877d1ec68": "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+  "98bec5786ed903a4": "Signed out on purpose. Only the owner can let it back in.",
+  "ebe693ffebc71f82": "It isn't kept out, so it can already pair the usual way.",
+  "e90a5abff6a1b28c": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, ask the owner to let this phone back in from Settings first; then a new link works.",
   "009ee38d93a5b3b0": "Files aren't available to you yet",
   "720bfb9de982ef26": "For now only the person who runs this workspace can read them.",
   "0918f8fb8164c9f4": "This doc isn't here any more",
@@ -14766,5 +14783,44 @@
     "Its answer wasn't given to ",
     ["name"],
     ": Avalon Flow couldn't hand it over."
-  ]
+  ],
+  "58c99cf09f6c2dc6": "Its folder is owners only.",
+  "36606f5202398ea9": ["Made ", ["name"], " owners only"],
+  "1f8fc3c4f7b2ada1": [["name"], " is no longer owners only"],
+  "e560fb21f831be9c": "This file can't be shown here.",
+  "19a46ea01ee394da": ["Uploading ", ["name"], "…"],
+  "b077e853498813a2": [["name"], " wasn't uploaded, so it isn't in this folder."],
+  "dfe540faf0d7d68f": [
+    ["name"],
+    " and ",
+    [
+      "more",
+      "plural",
+      {
+        "one": [["more"], " more file"],
+        "other": [["more"], " more files"]
+      }
+    ],
+    " weren't uploaded, so they aren't in this folder."
+  ],
+  "8bec121532fc4933": "This folder isn't here any more",
+  "683d465eeb9755ec": "Go to Files",
+  "2ff61e62df6e020d": "More people could see this later",
+  "584a6bf860e87909": "Go ahead",
+  "434548ec647a1aba": "Nobody new can open it there now. People given that place later would.",
+  "d1b2dd8e06478965": [
+    "Uploading ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file"],
+        "other": [["count"], " files"]
+      }
+    ],
+    "…"
+  ],
+  "67e5545ea396d3b0": "Paused",
+  "7283697f21aceba9": [["name"], " is paused. Messages wait until it's resumed."],
+  "dc30ee33a06feb89": "Resume"
 }
