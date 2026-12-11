@@ -72,6 +72,11 @@ import { systemNoticeId } from "./systemNotice.ts";
 import { environment } from "./TaskCard.testkit.ts";
 
 const NOW = Date.parse("2026-11-12T09:00:00.000Z");
+/** A live session row: a push goes only to a device whose session can still sign in. */
+const signedIn = (sql: SqlClient.SqlClient, sessionId: string) =>
+  sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
+    VALUES (${sessionId}, 'mobile', '[]', 'bearer-access-token', '2026-11-12T09:00:00.000Z',
+      '2026-12-12T09:00:00.000Z')`;
 const AT = "2026-11-12T09:00:00.000Z";
 const ownerSession = {
   sessionId: AuthSessionId.make("owner-sess"),
@@ -313,6 +318,7 @@ it.effect(
       const priyaToken = "p".repeat(64) as KinPushToken;
       const priyaSessionId = AuthSessionId.make("priya-mobile");
       yield* pairSession(priyaSessionId);
+      yield* signedIn(sql, priyaSessionId);
       yield* devices.register(
         {
           session: {
@@ -1583,6 +1589,7 @@ it.effect(
         priya,
         startWakeup,
         activeMemberId,
+        sql,
       } = yield* seed;
 
       const group = yield* groups.create([owner], {
@@ -1618,6 +1625,7 @@ it.effect(
       const priyaToken = "q".repeat(64) as KinPushToken;
       const priyaSess = AuthSessionId.make("priya-probe-c");
       yield* pairSession(priyaSess);
+      yield* signedIn(sql, priyaSess);
       yield* devices.register(
         {
           session: {

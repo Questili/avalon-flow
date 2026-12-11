@@ -1389,27 +1389,22 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           {notice}
           <View className="gap-2 pt-1">
             {(status?.behind === true ? [] : stopOptions).map((option) => (
-              <View key={option.id} className="gap-0.5">
-                <Button
-                  label={option.label}
-                  accessibilityHint={option.action ?? "Sends this as your reply"}
-                  tone="outline"
-                  size="compact"
-                  fullWidth
-                  loading={pending === option.id}
-                  disabled={
-                    (pending !== null && pending !== option.id) ||
-                    switching ||
-                    kinSendCheckPending(choice, ticked, option.id)
-                  }
-                  onPress={() => choose(option.id)}
-                />
-                {option.action === null ? null : (
-                  <Text textRole="footnote" className="px-1 text-foreground-muted">
-                    {option.action}
-                  </Text>
-                )}
-              </View>
+              <Button
+                key={option.id}
+                label={option.label}
+                accessibilityHint={option.action ?? "Sends this as your reply"}
+                // The yes of a yes/no pair, a send card's Confirm, is the card's one main action.
+                tone={option.kind === "yes" ? "primary" : "outline"}
+                size="compact"
+                fullWidth
+                loading={pending === option.id}
+                disabled={
+                  (pending !== null && pending !== option.id) ||
+                  switching ||
+                  kinSendCheckPending(choice, ticked, option.id)
+                }
+                onPress={() => choose(option.id)}
+              />
             ))}
             {editable && status?.behind !== true ? (
               <Button
@@ -1436,6 +1431,22 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 onPress={() => void dismiss()}
               />
             ) : null}
+            {/* What each button does, under them all: between them it pushed the last off screen. */}
+            {(status?.behind === true ? [] : stopOptions).flatMap((option) =>
+              option.action === null
+                ? []
+                : [
+                    <Text
+                      key={option.id}
+                      textRole="footnote"
+                      className="px-1 text-foreground-muted"
+                    >
+                      <Text className="font-t3-medium text-foreground">{option.label}</Text>
+                      {" · "}
+                      <Text>{option.action}</Text>
+                    </Text>,
+                  ],
+            )}
           </View>
         </>
       )}
