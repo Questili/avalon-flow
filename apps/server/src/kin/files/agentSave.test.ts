@@ -9,7 +9,7 @@ import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
+import { AuthSessionId, KinChatError, KinFileItem, KinOrgId } from "@t3tools/contracts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import {
@@ -21,10 +21,17 @@ import {
 import { KinFiles } from "./KinFiles.ts";
 import { list, read } from "./agentReads.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
+import * as LeadWork from "../work/leadWork.ts";
+import * as OwnerWork from "../work/ownerWork.ts";
+import { getMine } from "../tasksKey/tasks.ts";
+import * as KinEventQueue from "../lead/KinEventQueue.ts";
+import { KinLevelGate } from "../lead/LevelGate.ts";
+import * as KinRecords from "../work/KinRecords.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 
 import {
   agent,
+  coOwner,
   failure,
   filesTest,
   makeFilesTestLayer,
@@ -151,7 +158,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
     );
   }));
 
-test("saving refuses a sensitive turn's wider destination and stops if its actor loses access before commit", () =>
+test("saving refuses a wider destination, keeps a sensitive turn's file to the owners, and stops if its actor loses access before commit", () =>
   Effect.gen(function* () {
     const { files, sql, roleOf } = yield* setup;
     const company = yield* roleOf("company");
@@ -177,10 +184,9 @@ test("saving refuses a sensitive turn's wider destination and stops if its actor
         key,
         () => render,
       );
-    const privateRefusal = yield* Effect.flip(
-      save(Effect.die("Refuse before rendering"), "sensitive"),
-    );
-    assert.strictEqual(privateRefusal.reason, "not_allowed");
+    const kept = yield* save(Effect.succeed(new TextEncoder().encode("Private")), "sensitive");
+    assert.isTrue(kept.keptToOwners);
+    assert.strictEqual((yield* files.get(orgId, owner, { id: kept.id })).item.audience, "owners");
     yield* sql`DELETE FROM kin_wakeup_sensitive_reads WHERE org_id = ${orgId}`;
     const lost = yield* Effect.flip(
       save(
@@ -195,34 +201,49 @@ test("saving refuses a sensitive turn's wider destination and stops if its actor
     assert.strictEqual(lost.reason, "not_found");
     const records =
       yield* sql`SELECT 1 FROM kin_file_changes WHERE org_id = ${orgId} AND actor_kind = 'agent'`;
-    assert.lengthOf(records, 0);
+    assert.lengthOf(records, 1);
   }));
 
-test("a turn that read anything kept to the owners saves nowhere teammates open, under Money included", () =>
+test("a turn that read anything kept to the owners saves a file kept to the owners, under Money included", () =>
   Effect.gen(function* () {
     const { files, sql, roleOf } = yield* setup;
+    // Meera has Money: she opens a client's folder filed under Money.
+    yield* sql`UPDATE kin_people SET sees_clients = 1, sees_money = 1
+      WHERE org_id = ${orgId} AND person_id = ${meera}`;
     const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
     const parentId = yield* clientFolder(files, sql);
-    // The client's folder filed under Money: teammates with Money on open it.
     yield* files.move(orgId, owner, [parentId], yield* roleOf("money"), "keepNarrow");
     // The turn read something kept to the owners that isn't money (a labelled client, say).
     yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
       VALUES (${orgId}, ${actor.wakeupId}, 1)`;
-    const refusal = yield* Effect.flip(
-      files.saveForAgent(
-        orgId,
-        Effect.succeed(actor),
-        { parentId, name: "Private.txt" },
-        "under-money",
-        () => Effect.die("Refuse before rendering"),
-      ),
+    const saved = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(actor),
+      { parentId, name: "Private.txt" },
+      "under-money",
+      words("What the turn read"),
     );
-    assert.strictEqual(refusal.reason, "not_allowed");
-    // The sensitive-read refusal, not the "a client or project folder" one.
+    assert.strictEqual(saved.name, "Private.txt");
     assert.strictEqual(
-      refusal.message,
-      "This turn saw private information and can't save a file here.",
+      saved.message,
+      "Saved, kept to the owners: this turn read private information, so only the owner and co-owners see “Private.txt” until an owner opens it to more people in Files.",
     );
+    assert.strictEqual((yield* files.get(orgId, owner, { id: saved.id })).item.audience, "owners");
+    assert.strictEqual(
+      (yield* files.get(orgId, coOwner, { id: saved.id })).item.name,
+      "Private.txt",
+    );
+    // Money's people open the folder, and nothing of the file.
+    assert.deepStrictEqual(yield* hiddenFromMeera(files, parentId, saved.id), []);
+    // A retry of the same save says the same.
+    const again = yield* files.saveForAgent(
+      orgId,
+      Effect.succeed(actor),
+      { parentId, name: "Private.txt" },
+      "under-money",
+      () => Effect.die("Retry must not regenerate"),
+    );
+    assert.deepStrictEqual(again, saved);
   }));
 
 test("one real lead-tool turn reads and revises its client file, but cannot write team files after reading Money", () =>
@@ -252,15 +273,31 @@ test("one real lead-tool turn reads and revises its client file, but cannot writ
 
     const privateFile = yield* upload(owner, yield* roleOf("money"), "Totals.txt", "Owner figures");
     assert.isTrue((yield* readFile(privateFile.id)).sensitive);
-    const refused = yield* Effect.flip(
-      saveText({ parentId, name: "Not saved.txt" }, "Owner figures"),
+    const fresh = yield* saveText({ parentId, name: "Figures.txt" }, "Owner figures");
+    assert.strictEqual(fresh.name, "Figures.txt");
+    assert.include(fresh.message, "kept to the owners");
+    assert.notProperty(decodeSave(fresh), "keptToOwners");
+    assert.strictEqual((yield* files.get(orgId, owner, { id: fresh.id })).item.audience, "owners");
+    const before = (yield* files.get(orgId, owner, { id: first.id })).item;
+    const beside = yield* saveText({ id: updated.id, revision: updated.revision }, "Owner figures");
+    assert.notStrictEqual(beside.id, first.id);
+    assert.strictEqual(beside.name, "Brief (agent draft).txt");
+    assert.strictEqual(
+      beside.message,
+      `Saved as a new file, “${beside.name}”, kept to the owners: this turn read private information, so the file already there was left as it is, and only the owner and co-owners see the new one until an owner opens it to more people in Files.`,
     );
-    assert.strictEqual(isKinChatError(refused) && refused.reason, "not_allowed");
-    const replaceRefused = yield* Effect.flip(
-      saveText({ id: updated.id, revision: updated.revision }, "Owner figures"),
-    );
-    assert.strictEqual(isKinChatError(replaceRefused) && replaceRefused.reason, "not_allowed");
+    assert.strictEqual((yield* files.get(orgId, owner, { id: beside.id })).item.audience, "owners");
+    // The file teammates open keeps its bytes and its sight.
     assert.strictEqual((yield* readFile(first.id)).text, "Starts Tuesday");
+    assert.deepStrictEqual((yield* files.get(orgId, owner, { id: first.id })).item, before);
+    // By name too: the save lands beside the team's file, never over it.
+    const byName = yield* saveText({ parentId, name: "Brief.txt" }, "Owner figures");
+    assert.notStrictEqual(byName.id, first.id);
+    // The save by id above already took "Brief (agent draft).txt".
+    assert.strictEqual(byName.name, "Brief (agent draft) (2).txt");
+    assert.include(byName.message, "the file already there was left as it is");
+    assert.strictEqual((yield* readFile(first.id)).text, "Starts Tuesday");
+    assert.deepStrictEqual((yield* files.get(orgId, owner, { id: first.id })).item, before);
   }));
 
 const meeraAgent = {
@@ -746,6 +783,113 @@ test("an agent saves task output directly on the task, linked and visible to eve
       saveText({ task: "W-2", name: "Secret.md" }, "Private notes"),
     );
     assert.strictEqual(isKinChatError(refused) && refused.reason, "not_found");
+  }));
+
+test("a task's file saved after a private read is kept to the owners and leaves no name on the task", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
+      VALUES (${orgId}, 'work', 'Work', 'W', 1)`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+        created_by_kind, origin_key, created_at, updated_at, state, sensitive) VALUES
+      (${orgId}, 'w1', 'work', 'W-1', 'Supplier research', 'person', ${meera},
+        'person', 'seed:w1', 1, 1, 'doing', 0)`;
+    const turn = yield* seedFilesTurn(false);
+    yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, 'files-test-wakeup', 1)`;
+    const saved = yield* save(turn.scope, {
+      target: { task: "W-1", name: "Margins.md" },
+      text: "Our margin on each supplier.",
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          turn.identity,
+          Layer.succeed(KinFiles, files),
+          Layer.mock(KinDocRenderer)({}),
+        ),
+      ),
+    );
+    assert.deepStrictEqual(decodeSave(saved), saved);
+    assert.strictEqual(decodeSave(saved).task, "W-1");
+    assert.include(saved.message, "kept to the owners");
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM kin_record_links WHERE org_id = ${orgId} AND record_id = 'w1'`,
+      0,
+    );
+    assert.strictEqual((yield* files.get(orgId, owner, { id: saved.id })).item.audience, "owners");
+    assert.strictEqual(
+      (yield* failure(files.get(orgId, member, { id: saved.id }))).reason,
+      "not_found",
+    );
+  }));
+
+test("a task never names a file kept from its teammates: a second save, or a save into an owners-only task folder", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
+      VALUES (${orgId}, 'work', 'Work', 'W', 1)`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+        created_by_kind, origin_key, created_at, updated_at, state, sensitive) VALUES
+      (${orgId}, 'w1', 'work', 'W-1', 'Supplier research', 'person', ${meera},
+        'person', 'seed:w1', 1, 1, 'doing', 0),
+      (${orgId}, 'w3', 'work', 'W-3', 'Supplier visits', 'person', ${meera},
+        'person', 'seed:w3', 1, 1, 'doing', 0)`;
+    const turn = yield* seedFilesTurn(false);
+    const layer = Layer.mergeAll(
+      turn.identity,
+      Layer.succeed(KinFiles, files),
+      Layer.mock(KinDocRenderer)({}),
+    );
+    const saveText = (target: (typeof SaveInput.Type)["target"], text: string) =>
+      save(turn.scope, { target, text }).pipe(Effect.provide(layer));
+    yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
+      VALUES (${orgId}, 'files-test-wakeup', 1)`;
+    const first = yield* saveText({ task: "W-1", name: "Margins.md" }, "Our margins.");
+    const second = yield* saveText({ task: "W-1", name: "Margins.md" }, "Our margins, revised.");
+    assert.strictEqual(second.id, first.id);
+    assert.notProperty(second, "ownersReach");
+    // A task folder the owner keeps to the owners, on a task teammates see; nothing private read.
+    yield* sql`DELETE FROM kin_wakeup_sensitive_reads WHERE org_id = ${orgId}`;
+    const folder = yield* files.folderFor(orgId, "task:w3");
+    itemOf(yield* files.setAudience(orgId, owner, folder, "owners"));
+    const inside = yield* saveText({ task: "W-3", name: "Visits.md" }, "Who we visit.");
+
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM kin_record_links WHERE org_id = ${orgId}
+        AND record_id IN ('w1', 'w3')`,
+      0,
+    );
+    const leaks = (shown: unknown) => {
+      const text = JSON.stringify(shown);
+      return ["Margins", "Visits", first.id, inside.id].filter((one) => text.includes(one));
+    };
+    const meeraPeople = [{ _tag: "person" as const, orgId, personId: meera }];
+    const holder = { orgId, personId: meera, sessionId: AuthSessionId.make("meera-key") };
+    // Meera signed in, with a live coding agent key of her own.
+    yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
+      VALUES ('meera-app', 'meera', '[]', 'bearer-access-token', '2026-11-01T00:00:00.000Z',
+          '2099-01-01T00:00:00.000Z'),
+        ('meera-key', 'kin-coding-agent', '[]', 'bearer-access-token', '2026-11-01T00:00:00.000Z',
+          '2099-01-01T00:00:00.000Z')`;
+    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES ('meera-app', ${orgId}, ${meera}, 0)`;
+    yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at,
+        expires_at, made_by_session_id)
+      VALUES ('meera-key', ${orgId}, ${meera}, 'Invented terminal', 0, 4070908800000, 'meera-app')`;
+    const records = Layer.mergeAll(
+      KinRecords.layer,
+      Layer.mock(KinLevelGate)({}),
+      turn.identity,
+      Layer.succeed(KinFiles, files),
+      Layer.mock(KinDocRenderer)({}),
+    ).pipe(Layer.provideMerge(KinEventQueue.layer));
+    yield* Effect.gen(function* () {
+      for (const key of ["W-1", "W-3"]) {
+        assert.deepStrictEqual(leaks(yield* OwnerWork.get(meeraPeople, { orgId, key })), [], key);
+        assert.deepStrictEqual(leaks(yield* LeadWork.get(turn.scope, { key })), [], key);
+        assert.deepStrictEqual(leaks(yield* getMine(holder, key)), [], key);
+      }
+    }).pipe(Effect.provide(records));
   }));
 
 test("saving a file after an outside read succeeds and carries the outside-read mark by reader and via renderLabelledForAgent", () =>

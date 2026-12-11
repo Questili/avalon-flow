@@ -1412,6 +1412,7 @@ const make = Effect.gen(function* () {
           data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
         },
         slot,
+        devices.stillUsable(device),
       );
       yield* reportGateway(result);
       return yield* fcmOutcome(orgId, device, result, recipient.badge);
@@ -1448,6 +1449,7 @@ const make = Effect.gen(function* () {
         payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
       },
       slot,
+      devices.stillUsable(device),
     );
     yield* reportGateway(result);
     if (result.status === 200) {
@@ -1695,11 +1697,11 @@ const make = Effect.gen(function* () {
       if (withdraw.length === 0) return taken;
       for (const list of fitted(orgId, withdraw)) {
         const encoded = yield* encodeJson(withdrawalData(orgId, list));
-        const result = yield* fcm.send({
-          token: device.token,
-          priority: "NORMAL",
-          data: { body: encoded },
-        });
+        const result = yield* fcm.send(
+          { token: device.token, priority: "NORMAL", data: { body: encoded } },
+          undefined,
+          devices.stillUsable(device),
+        );
         yield* fcmOutcome(orgId, device, result, badge);
         if (result.status !== 200 && !FCM_DEAD_REASONS.has(result.reason ?? "")) taken = false;
       }
@@ -1708,15 +1710,19 @@ const make = Effect.gen(function* () {
     if (withdraw.length === 0 && shownBadge.get(device.token) === badge) return taken;
     for (const list of fitted(orgId, withdraw)) {
       // Apple's background push carries no badge of its own: the app sets it when woken.
-      const result = yield* apns.send({
-        token: device.token,
-        environment: device.apsEnvironment,
-        background: true,
-        payload: {
-          aps: { "content-available": 1 },
-          body: { ...withdrawalData(orgId, list), badge },
+      const result = yield* apns.send(
+        {
+          token: device.token,
+          environment: device.apsEnvironment,
+          background: true,
+          payload: {
+            aps: { "content-available": 1 },
+            body: { ...withdrawalData(orgId, list), badge },
+          },
         },
-      });
+        undefined,
+        devices.stillUsable(device),
+      );
       if (result.status === 200) shownBadge.set(device.token, badge);
       else if (result.status !== 410 && !DEAD_TOKEN_REASONS.has(result.reason ?? "")) taken = false;
     }
@@ -1897,19 +1903,23 @@ const make = Effect.gen(function* () {
           // Only to take the chat's banners off: an Android launcher's count follows them.
           if (!cleared)
             return yield* note("skipped", "badge_unsupported").pipe(Effect.as("skipped" as const));
-          const result = yield* fcm.send({
-            token: device.token,
-            priority: "NORMAL",
-            data: { body: encoded },
-          });
+          const result = yield* fcm.send(
+            { token: device.token, priority: "NORMAL", data: { body: encoded } },
+            undefined,
+            devices.stillUsable(device),
+          );
           yield* reportGateway(result);
           return yield* fcmOutcome(orgId, device, result, badge);
         }
-        const result = yield* apns.send({
-          token: device.token,
-          environment: device.apsEnvironment,
-          payload: { aps: { badge, "content-available": 1 }, body: data },
-        });
+        const result = yield* apns.send(
+          {
+            token: device.token,
+            environment: device.apsEnvironment,
+            payload: { aps: { badge, "content-available": 1 }, body: data },
+          },
+          undefined,
+          devices.stillUsable(device),
+        );
         yield* reportGateway(result);
         if (result.status !== 200) return "failed" as const;
         shownBadge.set(device.token, badge);

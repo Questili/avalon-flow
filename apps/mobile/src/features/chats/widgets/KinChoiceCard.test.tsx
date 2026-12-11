@@ -1490,3 +1490,42 @@ it("an owner reading a teammate's email-approval card sees the email details wit
   expect(screen.buttons().map((b) => b.textContent)).toContain("Cancel");
   expect(screen.container.textContent).not.toContain("Only Zoya Iyer can confirm this.");
 });
+
+it("a send card's Confirm is its main button, and the buttons stay together above what each does", () => {
+  using screen = setup();
+  const mail = oneAsk(undefined, {
+    question: "Send this email from Outlook?",
+    options: [
+      {
+        optionId: "confirm",
+        label: "Confirm",
+        kind: "yes",
+        action: { line: "Sends what this card shows, as it shows it." },
+      },
+      {
+        optionId: "cancel",
+        label: "Cancel",
+        kind: "no",
+        action: { line: "Drops it, and nothing is sent." },
+      },
+    ],
+    send: {
+      service: "Outlook",
+      action: "email",
+      account: "hello@invented.example",
+      from: "hello@invented.example",
+      to: ["anita@invented.example"],
+      cc: [],
+      subject: "October retainer",
+      body: "A reminder that the October retainer is due.",
+      attachments: [],
+      outcome: null,
+    },
+  });
+  screen.render(card(mail, "rhea", true));
+  expect(screen.button("Confirm").dataset.tone).toBe("primary");
+  expect(screen.button("Cancel").dataset.tone).toBe("outline");
+  const lastButton = screen.buttons().at(-1)!;
+  const said = screen.text("Sends what this card shows, as it shows it.")!;
+  expect(before(lastButton, said)).toBe(true);
+});
