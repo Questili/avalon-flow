@@ -1311,7 +1311,11 @@ const make = Effect.gen(function* () {
           Effect.mapError(fail(orgId, "forgetBranch")),
           Effect.andThen(
             Effect.sync(() => {
-              snapshots.delete(snapshotKey(orgId, branch));
+              const key = snapshotKey(orgId, branch);
+              snapshots.delete(key);
+              snapshotsByHead.delete(key);
+              slotsByHead.delete(key);
+              commitLogs.delete(key);
               snapshots.delete(snapshotKey(orgId, "triggers"));
             }),
           ),
