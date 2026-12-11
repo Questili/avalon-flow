@@ -34,7 +34,13 @@ const twoVersions = Effect.fn("test.twoVersions")(function* (t: T, parentId: str
   const batchId = own.newBatch();
   yield* own.lockedChange(
     Effect.gen(function* () {
-      yield* own.replaceBytes(orgId, owner, batchId, yield* own.chainOf(orgId, first.id), staged);
+      yield* own.replaceBytes(
+        orgId,
+        owner,
+        batchId,
+        yield* own.chainOf(orgId, first.id),
+        yield* own.keepStoreFile(orgId, staged),
+      );
     }),
   );
   const [write] = yield* sql<{ batchId: string }>`SELECT batch_id AS "batchId"
@@ -202,7 +208,13 @@ describe("a copied file's versions", () => {
     const { own } = files;
     const batchId = own.newBatch();
     yield* own.lockedChange(
-      own.replaceBytes(orgId, owner, batchId, yield* own.chainOf(orgId, copy!.id), staged),
+      own.replaceBytes(
+        orgId,
+        owner,
+        batchId,
+        yield* own.chainOf(orgId, copy!.id),
+        yield* own.keepStoreFile(orgId, staged),
+      ),
     );
     return { fileId: copy!.id, writeBatch: batchId };
   });

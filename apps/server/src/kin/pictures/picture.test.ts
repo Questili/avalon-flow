@@ -30,6 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../config.ts";
 import * as DocItems from "../files/docItems.ts";
 import { KinFiles, make as makeFiles } from "../files/KinFiles.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -1194,7 +1195,9 @@ describe("kin_picture", () => {
         );
         assert.deepStrictEqual(yield* reads, [true, true]);
         const { stateDir, attachmentsDir } = yield* ServerConfig;
-        const files = yield* makeFiles({ stateDir, attachmentsDir });
+        const files = yield* makeFiles({ stateDir, attachmentsDir }).pipe(
+          Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(stateDir))),
+        );
         const [doc] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
           FROM kin_records WHERE org_id = ${orgId} AND key = ${made.doc}`;
         yield* files.syncDoc(orgId, doc!.recordId);

@@ -31,6 +31,7 @@ import {
 import { KinCountryCode, KinMonthNumber } from "./kinFinance.ts";
 import { KinCurrency, KinDay } from "./kinMoney.ts";
 import { TimeOfDay, TimeZone } from "./kinTime.ts";
+import { KinScopeTransferInput, KinScopeTransferResult } from "./kinScopes.ts";
 import { KinRecordRef } from "./kinWork.ts";
 
 export const KinInviteId = kinEntityId("KinInviteId");
@@ -441,6 +442,7 @@ export const KIN_PEOPLE_WS_METHODS = {
   peopleSetGithubLogin: "kin.people.setGithubLogin",
   peopleSetAccess: "kin.people.setAccess",
   peopleSetPlaces: "kin.people.setPlaces",
+  scopeTransfer: "kin.scopes.transfer",
   accessMe: "kin.access.me",
   peopleProfiles: "kin.people.profiles",
   peopleUpdateProfile: "kin.people.updateProfile",
@@ -511,6 +513,11 @@ export const KinPeopleRpcs = [
     success: KinPersonPlaces,
     error: KinPeopleError,
   }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.scopeTransfer, {
+    payload: KinScopeTransferInput,
+    success: KinScopeTransferResult,
+    error: KinPeopleError,
+  }),
   Rpc.make(KIN_PEOPLE_WS_METHODS.accessMe, {
     payload: KinAccessMeInput,
     success: KinAccessMeResult,
@@ -553,6 +560,8 @@ export const KIN_PEOPLE_RPC_SCOPES = {
   [KIN_PEOPLE_WS_METHODS.peopleSetGithubLogin]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleSetAccess]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.peopleSetPlaces]: AuthKinChatScope,
+  // The service lets only who runs the chat's scope move it, and only to a scope they are in.
+  [KIN_PEOPLE_WS_METHODS.scopeTransfer]: AuthKinChatScope,
   [KIN_PEOPLE_WS_METHODS.accessMe]: AuthKinChatScope,
   // Everyone in the org reads profiles; the service checks who may edit whose.
   [KIN_PEOPLE_WS_METHODS.peopleProfiles]: AuthKinChatScope,

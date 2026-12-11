@@ -163,7 +163,8 @@ test("reads bounded text and PDF pages, never bytes of a restricted or trashed f
         system,
         files.own.newBatch(),
         parent,
-        { path: source, name: "Map.pdf", linkable: false },
+        "Map.pdf",
+        yield* files.own.keepStoreFile(orgId, source),
         { mimeType: "application/pdf" },
       ),
     );
