@@ -273,7 +273,9 @@ function KinScheduledList(
           }}
         />
       ) : null}
-      {listed === null || link === "offline" ? null : (
+      {listed === null ||
+      link === "offline" ||
+      kinScheduledAllowance(listed.allowance, now, m) === null ? null : (
         <Text textRole="footnote" className="px-1 text-foreground-muted">
           {kinScheduledAllowance(listed.allowance, now, m)}
         </Text>

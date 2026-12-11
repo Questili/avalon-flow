@@ -14820,6 +14820,9 @@
     ],
     "…"
   ],
+  "67e5545ea396d3b0": "Paused",
+  "7283697f21aceba9": [["name"], " is paused. Messages wait until it's resumed."],
+  "dc30ee33a06feb89": "Resume",
   "56700ba32f524347": "New",
   "c2cb29128044e0d2": "New group",
   "2e119a0603dfdba8": "New agent",

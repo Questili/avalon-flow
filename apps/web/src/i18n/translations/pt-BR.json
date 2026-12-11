@@ -24206,5 +24206,16 @@
       }
     ],
     "…"
-  ]
+  ],
+  "67e5545ea396d3b0": "Pausado",
+  "7283697f21aceba9": [["name"], " está pausado. As mensagens aguardam até que seja retomado."],
+  "dc30ee33a06feb89": "Retomar",
+  "ea9d95a5d289f319": "Novo chat, grupo, agente ou colega",
+  "8a59526867f7a912": "Novo chat ou grupo",
+  "a959d634705a5dc5": "Novo chat",
+  "b414fd09490b8f1c": "Novo chat, grupo ou agente",
+  "f32512db61cb3c09": "Novo chat, grupo ou colega",
+  "1eb78fc5dfc6b951": "Novo chat, agente ou colega",
+  "7d234a93183cefba": "Novo chat ou agente",
+  "2799a6282314bb21": "Novo chat ou colega"
 }
