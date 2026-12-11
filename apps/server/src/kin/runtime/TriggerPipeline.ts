@@ -6,9 +6,9 @@ import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
-import { validZone } from "../triggers/quietHold.ts";
 import {
   evaluateNotificationPolicy,
+  validZone,
   type NotificationPriority,
   type QuietHoursWindow,
 } from "./NotificationPolicy.ts";
@@ -107,20 +107,22 @@ export type TriggerOutcome =
 
 export interface DedupeStore<E = never, R = never> {
   /**
-   * Atomically checks and reserves both `(orgId, dedupeKey)` and `(orgId, deliveryKey)`.
-   * Returns `true` if claimed, or `false` if either key is already present.
+   * Atomically checks and reserves `(orgId, dedupeKey)` and, when `deliveryKey` is provided,
+   * `(orgId, deliveryKey)`. Passing `undefined` for `deliveryKey` (e.g. critical alerts) skips
+   * the daily cap while still deduplicating exact `dedupeKey` retries.
+   * Returns `true` if claimed, or `false` if any checked key is already present.
    */
   readonly claim: (
     orgId: string,
     dedupeKey: string,
-    deliveryKey: string,
+    deliveryKey: string | undefined,
     atMs: number,
   ) => Effect.Effect<boolean, E, R>;
-  /** Releases a previously claimed `(orgId, dedupeKey)` and `(orgId, deliveryKey)` pair. */
+  /** Releases a previously claimed `(orgId, dedupeKey)` and optional `(orgId, deliveryKey)`. */
   readonly release: (
     orgId: string,
     dedupeKey: string,
-    deliveryKey: string,
+    deliveryKey: string | undefined,
   ) => Effect.Effect<void, E, R>;
   /** Optional read-only fast-path check for an already-claimed `(orgId, dedupeKey)`. */
   readonly isClaimed?:
@@ -135,11 +137,19 @@ export interface DeliverySink<Payload = unknown, Body = unknown, E = never, R = 
     deliveredAtMs: number,
     deliveryKey: string,
   ) => Effect.Effect<void, E, R>;
+  /**
+   * Called when a notification is deferred due to quiet hours. Deferred events do not claim the
+   * dedupe store until actual delivery, so sinks/callers must be idempotent on duplicate arrivals.
+   */
   readonly defer?: (
     event: SourceEvent<Payload>,
     notification: EvaluatedNotification<Body>,
     deliverAtMs: number,
   ) => Effect.Effect<void, E, R>;
+  /**
+   * Called when a notification is held while the org is paused. Held events do not claim the
+   * dedupe store until actual delivery, so sinks/callers must be idempotent on duplicate arrivals.
+   */
   readonly holdPaused?: (
     event: SourceEvent<Payload>,
     notification: EvaluatedNotification<Body>,
@@ -207,32 +217,40 @@ export const makeInMemoryDedupeStore = Effect.fn("TriggerPipeline.makeInMemoryDe
       claim: Effect.fn("InMemoryDedupeStore.claim")(function* (
         orgId: string,
         dedupeKey: string,
-        deliveryKey: string,
+        deliveryKey: string | undefined,
         atMs: number,
       ) {
         const dKey = scopedKey(orgId, dedupeKey);
-        const kKey = scopedKey(orgId, deliveryKey);
+        const kKey = deliveryKey === undefined ? undefined : scopedKey(orgId, deliveryKey);
         return yield* Ref.modify(stateRef, (current) => {
-          if (current.delivered.has(dKey) || current.deliveryKeys.has(kKey)) {
+          if (
+            current.delivered.has(dKey) ||
+            (kKey !== undefined && current.deliveryKeys.has(kKey))
+          ) {
             return [false, current] as const;
           }
           const delivered = new Map(current.delivered);
           delivered.set(dKey, atMs);
-          const deliveryKeys = new Map(current.deliveryKeys);
-          deliveryKeys.set(kKey, atMs);
+          const deliveryKeys =
+            kKey === undefined
+              ? current.deliveryKeys
+              : new Map(current.deliveryKeys).set(kKey, atMs);
           return [true, { delivered, deliveryKeys }] as const;
         });
       }),
       release: Effect.fn("InMemoryDedupeStore.release")(function* (
         orgId: string,
         dedupeKey: string,
-        deliveryKey: string,
+        deliveryKey: string | undefined,
       ) {
         const dKey = scopedKey(orgId, dedupeKey);
-        const kKey = scopedKey(orgId, deliveryKey);
+        const kKey = deliveryKey === undefined ? undefined : scopedKey(orgId, deliveryKey);
         yield* Ref.update(stateRef, (current) => {
           const delivered = new Map(current.delivered);
           delivered.delete(dKey);
+          if (kKey === undefined) {
+            return { delivered, deliveryKeys: current.deliveryKeys };
+          }
           const deliveryKeys = new Map(current.deliveryKeys);
           deliveryKeys.delete(kKey);
           return { delivered, deliveryKeys };
@@ -368,15 +386,15 @@ export const makeTriggerPipeline = <
       } satisfies TriggerOutcome;
     }
 
-    // At-most-once semantics: atomically claim (dedupeKey, deliveryKey) before calling sink.deliver,
-    // and run delivery + failure release uninterruptibly so fiber interruption mid-delivery keeps
-    // the claim (preventing duplicate sends). Only a typed sink failure releases the claim for retry.
+    // Claim + deliver + failure-release run uninterruptibly so fiber interruption keeps the claim;
+    // only a typed sink failure releases it. Critical alerts omit deliveryKey to bypass daily caps.
+    const claimDeliveryKey = evaluated.priority === "critical" ? undefined : decision.deliveryKey;
     const claimed = yield* Effect.uninterruptibleMask((_restore) =>
       Effect.gen(function* () {
         const acquired = yield* config.dedupeStore.claim(
           event.orgId,
           event.dedupeKey,
-          decision.deliveryKey,
+          claimDeliveryKey,
           nowMs,
         );
         if (!acquired) {
@@ -388,7 +406,7 @@ export const makeTriggerPipeline = <
         if (Exit.isFailure(exit)) {
           if (Cause.hasFails(exit.cause)) {
             yield* config.dedupeStore
-              .release(event.orgId, event.dedupeKey, decision.deliveryKey)
+              .release(event.orgId, event.dedupeKey, claimDeliveryKey)
               .pipe(Effect.ignore);
           }
           return yield* Effect.failCause(exit.cause);

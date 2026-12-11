@@ -21,6 +21,7 @@ import { aboutOf, noteAbout } from "../push/pushAbout.ts";
 import { factsStand } from "../pulse/factState.ts";
 import { reservedByCheckIn } from "../pulse/leftForCheckIn.ts";
 import { heldGivenBody, isGivenHeld, TASK_NEWS } from "../work/assignNotices.ts";
+import { makeTriggerPipeline } from "../runtime/TriggerPipeline.ts";
 import {
   ANSWERS_WITHIN_MS,
   cancelHeld,
@@ -28,6 +29,7 @@ import {
   relayWakeup,
   sameAsk,
 } from "./quietHold.ts";
+import { makeSqlTriggerDedupeStore } from "./TriggerDedupeStore.ts";
 import { iso } from "../dayText.ts";
 
 /** A delivered held line's message id is this before its first hold's id. */
@@ -83,6 +85,7 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
     const key = `${row.chatId}\0${row.personId}\0${isGivenHeld(row.kind) ? "given" : row.kind}`;
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
+  const dedupeStore = makeSqlTriggerDedupeStore(sql);
   let posted = 0;
   for (const group of groups.values()) {
     const first = group[0]!;
@@ -129,39 +132,65 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
         ? { composedIn: { agentId: first.agentId, wakeupId: first.wakeupId } }
         : {};
     // One that can't post (they left the chat) stays held and doesn't block the others.
-    const sent = yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const [pending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
-            FROM kin_held_posts WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}
-              AND delivered_at IS NULL`;
-          if (pending?.count !== ids.length) return false;
-          yield* chat.notice({
-            orgId,
-            chatId: KinChatId.make(first.chatId),
-            messageId: KinMessageId.make(`${HELD_ID}${first.holdId}`),
-            audience: first.audience,
-            body,
-            ...(first.agentId === null ? {} : { from: first.agentId }),
-            ...(first.waits === 1 ? { waitingFor: first.personId } : {}),
-            ...composer,
-            ...Option.match(decodeRelay(first.relay ?? undefined), {
-              onNone: () => ({}),
-              onSome: (relay) => ({ relay }),
-            }),
-          });
-          yield* sql`UPDATE kin_held_posts SET delivered_at = ${now}
-          WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}`;
-          // Its push is about what the held line was: the same facts.
-          yield* noteAbout(
-            orgId,
-            `${HELD_ID}${first.holdId}`,
-            facts.map((key) => `fact:${key}`),
-          );
-          return true;
+    let deliveredNotice = false;
+    const pipeline = makeTriggerPipeline({
+      evaluate: () =>
+        Effect.succeed({
+          recipientId: first.personId,
+          recipientZone: "UTC",
+          itemKey: `${HELD_ID}${first.holdId}`,
+          // Due held posts bypass quiet-hours re-deferral and daily caps; deduped by exact holdId.
+          priority: "critical" as const,
+          orgPaused: false,
+          body,
         }),
-      )
+      dedupeStore,
+      sink: {
+        deliver: () =>
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const [pending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+                FROM kin_held_posts WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}
+                  AND delivered_at IS NULL`;
+              if (pending?.count !== ids.length) return;
+              yield* chat.notice({
+                orgId,
+                chatId: KinChatId.make(first.chatId),
+                messageId: KinMessageId.make(`${HELD_ID}${first.holdId}`),
+                audience: first.audience,
+                body,
+                ...(first.agentId === null ? {} : { from: first.agentId }),
+                ...(first.waits === 1 ? { waitingFor: first.personId } : {}),
+                ...composer,
+                ...Option.match(decodeRelay(first.relay ?? undefined), {
+                  onNone: () => ({}),
+                  onSome: (relay) => ({ relay }),
+                }),
+              });
+              yield* sql`UPDATE kin_held_posts SET delivered_at = ${now}
+              WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}`;
+              // Its push is about what the held line was: the same facts.
+              yield* noteAbout(
+                orgId,
+                `${HELD_ID}${first.holdId}`,
+                facts.map((key) => `fact:${key}`),
+              );
+              deliveredNotice = true;
+            }),
+          ),
+      },
+    });
+    const sent = yield* pipeline
+      .process({
+        id: first.holdId,
+        orgId,
+        kind: "deferral",
+        dedupeKey: `${HELD_ID}${first.holdId}`,
+        occurredAtMs: first.heldAt,
+        payload: first.holdId,
+      })
       .pipe(
+        Effect.map((outcome) => outcome.status === "delivered" && deliveredNotice),
         Effect.catch((cause) =>
           Effect.logWarning("Kin held line not delivered", {
             orgId,

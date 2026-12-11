@@ -435,4 +435,43 @@ describe("NotificationPolicy", () => {
       RangeError,
     );
   });
+
+  it("deduplicates critical + low for the same item across overnight quiet hours within one batch", () => {
+    // 23:00 Jan 1 UTC is inside 22:00-07:00 quiet hours:
+    // critical delivers on Jan 1, low would defer to Jan 2 -> must NOT emit both!
+    const nowMs = at("2026-01-01T23:00:00Z");
+    const result = coalesceNotificationBatch({
+      nowMs,
+      batchWindowMs: 15 * MINUTE_MS,
+      orgPaused: false,
+      recentDeliveryKeys: [],
+      candidates: [
+        {
+          recipientId: "p-utc",
+          recipientZone: "UTC",
+          itemKey: "incident:42",
+          priority: "low",
+          quietHours: { from: "22:00", to: "07:00" },
+          payload: "Low incident 42",
+        },
+        {
+          recipientId: "p-utc",
+          recipientZone: "UTC",
+          itemKey: "incident:42",
+          priority: "critical",
+          quietHours: { from: "22:00", to: "07:00" },
+          payload: "Critical incident 42",
+        },
+      ],
+    });
+
+    assert.strictEqual(result.deliverableBatches.length, 1);
+    assert.deepStrictEqual(
+      result.deliverableBatches[0]?.items.map((i) => [i.itemKey, i.priority]),
+      [["incident:42", "critical"]],
+    );
+    assert.strictEqual(result.deferredBatches.length, 0);
+    assert.strictEqual(result.rateCapped.length, 1);
+    assert.strictEqual(result.rateCapped[0]?.candidate.priority, "low");
+  });
 });
