@@ -4,6 +4,7 @@ import {
   KIN_INVITE_BROWSER_ACCEPT_ROUTE,
   KinAppScheme,
   KinInviteAcceptRequest,
+  sessionIsChatOnly,
   type KinInviteAppResult,
 } from "@t3tools/contracts";
 import * as Config from "effect/Config";
@@ -81,6 +82,20 @@ export const layer = Layer.effectDiscard(
         const kin = yield* KinServer;
         if (Option.isNone(kin.services)) return HttpServerResponse.empty({ status: 503 });
         const input = yield* request.json.pipe(Effect.flatMap(decodeAccept));
+        const session = yield* auth.getSessionState(request).pipe(
+          Effect.map(Option.some),
+          Effect.orElseSucceed(() => Option.none()),
+        );
+        if (Option.isNone(session)) return HttpServerResponse.empty({ status: 500 });
+        if (
+          session.value.authenticated &&
+          (!sessionIsChatOnly(session.value) || input.replace !== true)
+        ) {
+          return HttpServerResponse.empty({
+            status: 409,
+            headers: { "cache-control": "no-store" },
+          });
+        }
         const secure = Option.exists(requestUrl(request), (url) => url.protocol === "https:");
         return yield* Effect.gen(function* () {
           // A browser says what it is through its user agent, not the request body.

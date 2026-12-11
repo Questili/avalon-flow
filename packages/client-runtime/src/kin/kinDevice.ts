@@ -1,3 +1,5 @@
+import { msg } from "gt-i18n";
+
 /** What a Kin client calls the thing it runs on, in sentences about that device. */
 export type KinDevice = "browser" | "phone";
 
@@ -72,19 +74,58 @@ export const KIN_THIS_PHONE_COPY = {
     "This phone stops trying to reach it and removes the chats it holds from it. To use it again, connect this phone to it again.",
 } as const;
 
-/** The question a join link asks on a phone already signed in to that Kin as a person. */
-export const kinJoinSwitchCopy = (signedIn: string | null) =>
+/** The question a join link asks on a device already signed in to that Kin as a person. */
+export const kinJoinSwitchCopy = (signedIn: string | null, device: KinDevice = "phone") =>
   ({
     title:
-      signedIn === null ? "Switch who uses this phone?" : `Switch this phone from ${signedIn}?`,
-    detail: `This link signs in the person it was made for. ${
-      signedIn ?? "Whoever is signed in now"
-    } is signed out on this phone, and the chats it holds are removed.`,
+      signedIn === null
+        ? device === "phone"
+          ? msg("Switch who uses this phone?")
+          : msg("Switch who uses this browser?")
+        : `Switch this ${device} from ${signedIn}?`,
+    detail:
+      signedIn === null
+        ? device === "phone"
+          ? msg(
+              "This link signs in the person it was made for. Whoever is signed in now is signed out on this phone, and the chats it holds are removed.",
+            )
+          : msg(
+              "This link signs in the person it was made for. Whoever is signed in now is signed out on this browser.",
+            )
+        : `This link signs in the person it was made for. ${signedIn} is signed out on this ${device}${
+            device === "phone" ? ", and the chats it holds are removed" : ""
+          }.`,
     already:
       signedIn === null
-        ? "This phone is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead."
-        : `This phone is signed in to your team's Avalon Flow as ${signedIn}. If this link is for someone else, you can sign in with it instead.`,
-    action: "Switch",
+        ? device === "phone"
+          ? msg(
+              "This phone is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
+            )
+          : msg(
+              "This browser is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
+            )
+        : `This ${device} is signed in to your team's Avalon Flow as ${signedIn}. If this link is for someone else, you can sign in with it instead.`,
+    action: msg("Switch"),
+  }) as const;
+
+/** Shared standing titles, details and actions shown before spending a join link. */
+export const kinJoinStandingCopy = (device: KinDevice) =>
+  ({
+    alreadyInTitle: msg("You're already in"),
+    fullAccessTitle:
+      device === "phone"
+        ? msg("This phone already has full access")
+        : msg("This browser already has full access"),
+    fullAccessDetail: msg(
+      "It's already connected to this Avalon Flow, so it doesn't need a join link.",
+    ),
+    conflictDetail:
+      device === "phone"
+        ? msg("This phone is already signed in to Avalon Flow, so this join link wasn't used.")
+        : msg("This browser is already signed in to Avalon Flow, so this join link wasn't used."),
+    openChats: msg("Open chats"),
+    signInInstead: msg("Sign in with this link instead"),
+    cancel: msg("Cancel"),
   }) as const;
 
 /** One computer this phone holds, as Kin last knew it there. */

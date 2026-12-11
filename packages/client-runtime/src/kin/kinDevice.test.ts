@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
+import { mFallback } from "gt-i18n";
 
 import {
   kinJoinSignedInAs,
+  kinJoinStandingCopy,
+  kinJoinSwitchCopy,
   kinReplacedComputers,
   kinSignOutExits,
   kinSignOutGroup,
@@ -175,5 +178,25 @@ describe("kinLeftEverything", () => {
     expect(kinLeftEverything(["a", "b"], ["a", "b"])).toBe(true);
     expect(kinLeftEverything(["a"], ["a", "b"])).toBe(true);
     expect(kinLeftEverything(["a", "b"], ["a"])).toBe(false);
+  });
+});
+
+describe("kinJoinSwitchCopy and kinJoinStandingCopy", () => {
+  it("tailors switch and standing copy for phone vs browser", () => {
+    const phoneSwitch = kinJoinSwitchCopy(null, "phone");
+    const browserSwitch = kinJoinSwitchCopy(null, "browser");
+    expect(mFallback(phoneSwitch.title)).toContain("this phone");
+    expect(mFallback(phoneSwitch.detail)).toContain("chats it holds are removed");
+    expect(mFallback(browserSwitch.title)).toContain("this browser");
+    expect(mFallback(browserSwitch.detail)).toContain("this browser");
+    expect(mFallback(browserSwitch.detail)).not.toContain("chats it holds are removed");
+    expect(mFallback(browserSwitch.already)).toContain("This browser is signed in");
+
+    const namedBrowser = kinJoinSwitchCopy("Arjun", "browser");
+    expect(namedBrowser.title).toBe("Switch this browser from Arjun?");
+    expect(namedBrowser.detail).not.toContain("chats it holds are removed");
+
+    expect(mFallback(kinJoinStandingCopy("phone").fullAccessTitle)).toContain("This phone");
+    expect(mFallback(kinJoinStandingCopy("browser").fullAccessTitle)).toContain("This browser");
   });
 });

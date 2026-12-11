@@ -174,6 +174,133 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "refuses browser invite acceptance with 409 for active owner cookies and unconfirmed teammate cookies without spending the invite",
+  () =>
+    Effect.gen(function* () {
+      const people = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore;
+      const auth = yield* EnvironmentAuth;
+      yield* pairSession(ownerSession.sessionId);
+
+      const ownerBrowser = yield* sessions.issue({
+        subject: "owner-browser",
+        method: "browser-session-cookie",
+        role: "owner",
+        scopes: AuthStandardClientScopes,
+      });
+
+      const teammateInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Active Teammate",
+      });
+      const activeTeammate = yield* people.accept({
+        secret: teammateInvite.secret,
+        label: "Browser",
+      });
+
+      const revokedInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Revoked Teammate",
+      });
+      const revokedTeammate = yield* people.accept({
+        secret: revokedInvite.secret,
+        label: "Old Browser",
+      });
+      yield* sessions.revoke(revokedTeammate.sessionId);
+
+      const context = yield* Effect.context<
+        | SqlClient.SqlClient
+        | KinIdentity
+        | SessionStore
+        | Repository.KinChatRepository
+        | Hub.KinChatHub
+      >();
+      const routeContext = yield* Layer.build(
+        Layer.mergeAll(
+          Layer.succeed(KinServer)({
+            taskCardUpdater: Layer.empty,
+            services: Option.some(context as unknown as Context.Context<Services>),
+            subscribeForViewer: Option.none(),
+          }),
+          Layer.succeedContext(context),
+        ),
+      );
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        KinPeopleHttp.layer.pipe(
+          Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+          Layer.provide(HttpServer.layerServices),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+      const accept = (body: Record<string, unknown>, cookie?: string) =>
+        Effect.promise(() =>
+          handler(
+            new Request(`http://kin.example${KIN_INVITE_BROWSER_ACCEPT_ROUTE}`, {
+              method: "POST",
+              headers: {
+                host: "kin.example",
+                origin: "http://kin.example",
+                "content-type": "application/json",
+                ...(cookie ? { cookie: `${sessions.cookieName}=${cookie}` } : {}),
+              },
+              body: JSON.stringify(body),
+            }),
+            routeContext,
+          ),
+        );
+
+      const targetInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Incoming Teammate",
+      });
+
+      // Active owner cookie always receives 409, even with replace: true, and never spends the invite.
+      const ownerWithoutReplace = yield* accept(
+        { secret: targetInvite.secret },
+        ownerBrowser.token,
+      );
+      assert.equal(ownerWithoutReplace.status, 409);
+      assert.isNull(ownerWithoutReplace.headers.get("set-cookie"));
+      assert.equal(ownerWithoutReplace.headers.get("cache-control"), "no-store");
+
+      const ownerWithReplace = yield* accept(
+        { secret: targetInvite.secret, replace: true },
+        ownerBrowser.token,
+      );
+      assert.equal(ownerWithReplace.status, 409);
+      assert.isNull(ownerWithReplace.headers.get("set-cookie"));
+
+      // Active teammate cookie receives 409 without replace: true and leaves the invite unspent.
+      const teammateWithoutReplace = yield* accept(
+        { secret: targetInvite.secret },
+        activeTeammate.accessToken,
+      );
+      assert.equal(teammateWithoutReplace.status, 409);
+      assert.isNull(teammateWithoutReplace.headers.get("set-cookie"));
+
+      // Active teammate cookie succeeds once replace: true is confirmed.
+      const teammateWithReplace = yield* accept(
+        { secret: targetInvite.secret, replace: true },
+        activeTeammate.accessToken,
+      );
+      assert.equal(teammateWithReplace.status, 204);
+      assert.match(teammateWithReplace.headers.get("set-cookie") ?? "", /HttpOnly/);
+
+      // A revoked/expired cookie resolves to unauthenticated and can redeem a fresh invite without replace: true.
+      const freshInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Returning Teammate",
+      });
+      const returning = yield* accept({ secret: freshInvite.secret }, revokedTeammate.accessToken);
+      assert.equal(returning.status, 204);
+      assert.match(returning.headers.get("set-cookie") ?? "", /HttpOnly/);
+    }).pipe(Effect.provide(layer)),
+);
+
 class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
 
 it.live(
