@@ -167,13 +167,15 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
   ) {
     const archived = options.archived === true;
     const streamed = useKinMoneyLive(target, "lists");
-    const read = kinReads.chosen(
-      options.money === true && !archived ? streamed : null,
-      kinReads.lists(target, archived),
-      options.enabled,
-    );
-    const state = kinWorkReadState(useAtomValue(read.atom ?? noListsAtom));
-    return { state, refresh: read.refresh };
+    const live = options.money === true && !archived ? streamed : null;
+    const read = kinReads.chosen(live, kinReads.lists(target, archived), options.enabled);
+    const result = useAtomValue(read.atom ?? noListsAtom);
+    // A live stream stays waiting while open, so only a plain read says it is reading again.
+    return {
+      state: kinWorkReadState(result),
+      refresh: read.refresh,
+      waiting: !live && result.waiting,
+    };
   }
 
   /** The Money summary, kept current by Work's changes (`kinWorkRefreshOn`). */
@@ -188,13 +190,14 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
   ) {
     const use = options.use ?? "line";
     const streamed = useKinMoneyLive(target, "summary");
-    const read = kinReads.chosen(
-      use === "rows" || use === "allClients" ? null : streamed,
-      kinReads.money(target, use, options.party),
-      options.enabled,
-    );
-    const state = kinWorkReadState(useAtomValue(read.atom ?? noMoneyAtom));
-    return { state, refresh: read.refresh };
+    const live = use === "rows" || use === "allClients" ? null : streamed;
+    const read = kinReads.chosen(live, kinReads.money(target, use, options.party), options.enabled);
+    const result = useAtomValue(read.atom ?? noMoneyAtom);
+    return {
+      state: kinWorkReadState(result),
+      refresh: read.refresh,
+      waiting: !live && result.waiting,
+    };
   }
 
   const noChoicesAtom: ReturnType<typeof kinWorkChoicesAtom> = Atom.make(AsyncResult.initial());

@@ -275,8 +275,8 @@ function KinAttentionHandled(props: {
 export function useKinMoneyFacts(target: KinWorkTarget, names: KinWorkNames) {
   const read = useKinAttention(target, true, false, { type: "money" });
   const now = new Date(useNowMinuteMs());
-  return kinAttention(read, { scope: { type: "money" }, names: kinAttentionNames(names), now }).open
-    .length;
+  return kinAttention(read, { scope: { type: "money" }, names: kinAttentionNames(names), now })
+    .open;
 }
 
 export function KinAttentionSection(

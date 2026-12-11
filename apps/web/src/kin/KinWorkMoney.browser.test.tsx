@@ -18,6 +18,8 @@ const host = vi.hoisted(() => ({
   opened: [] as Array<unknown>,
   asked: [] as Array<string>,
   cash: { _tag: "loading" } as unknown,
+  /** Whether each `useKinCash` asked the host, render by render. */
+  cashOn: [] as Array<boolean>,
   summaryStale: false,
   summaryRefused: false,
   summaryLoading: false,
@@ -89,7 +91,10 @@ vi.mock(import("./useKinMoney"), async (importOriginal) => {
 });
 vi.mock(import("./useKinMoneyAnswers"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinCash: (() => ({ state: host.cash, refresh: () => {} })) as never,
+  useKinCash: ((_target: unknown, enabled: boolean) => {
+    host.cashOn.push(enabled);
+    return { state: host.cash, refresh: () => {} };
+  }) as never,
   useKinOutlook: (() => ({ state: { _tag: "loading" }, refresh: () => {} })) as never,
 }));
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
@@ -127,7 +132,7 @@ vi.mock(import("./KinMoneyAnswers"), async (importOriginal) => ({
 }));
 vi.mock(import("./KinMoneyHome"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinMoneyFacts: () => 0,
+  useKinMoneyFacts: () => [],
 }));
 vi.mock(import("./KinSubscriptions"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -330,6 +335,7 @@ function setup(over: Partial<typeof host> = {}) {
   host.summaryRefused = false;
   host.summaryLoading = false;
   host.ownerLevel = true;
+  host.cashOn = [];
   host.reach = null;
   host.agent = false;
   host.only = null;
@@ -467,6 +473,8 @@ describe("Money's home", () => {
     expect(bank().elements()).toHaveLength(0);
     expect(screen.container.textContent).not.toContain("In the bank");
     expect(screen.container.textContent).not.toContain("Next 30 days");
+    // The bank's figures are the owner level's: a lead never asks the host for them.
+    expect(host.cashOn).not.toContain(true);
   });
 
   it("tells a teammate without Money at once, before the host has answered", async () => {
@@ -507,7 +515,7 @@ describe("Money's home", () => {
     await back();
     await open(/^Next 30 days/, { money: "outlook" });
     await back();
-    await open(/^More in Money/, { money: "more" });
+    await open(/^Reports\s*The year/, { money: "more" });
     await back();
     await open(/^All: Recent/, { list: "bank" });
     await back();
@@ -516,30 +524,41 @@ describe("Money's home", () => {
     expect(host.opened.at(-1)).toEqual({ key: "BT-8" });
   });
 
-  it.each([
-    ["names the day the bank is known to", ready(cash([balance])), "Bank known to Oct 31"],
-    [
-      "says Kin can't see the bank when only a card's statement is confirmed",
-      ready(
-        cash([balance], {
-          bankKnown: { through: null },
-          accounts: cash([]).accounts.map((one) => ({ ...one, kind: "card" as const })),
-        }),
-      ),
-      KIN_BANK.unseen,
-    ],
-  ])(
-    "under More, Statements %s, and the upload is one click into the chat",
-    async (_name, held, line) => {
-      setup({ agent: true, cash: held });
-      await page.viewport(1280, 900);
-      await using _screen = await mount();
-      await userEvent.click(page.getByRole("button", { name: /^More in Money/ }));
-      await expect.element(page.getByText(line)).toBeVisible();
-      await userEvent.click(page.getByRole("button", { name: new RegExp(`^${KIN_BANK.upload}`) }));
-      expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
-    },
-  );
+  it("keeps each daily ledger a click away, and Reports beside them", async () => {
+    setup();
+    await page.viewport(1280, 900);
+    await using _screen = await mount();
+    const ledgers = page.getByRole("navigation", { name: "Money's ledgers" });
+    await expect
+      .element(ledgers.getByRole("button", { name: "Overview" }))
+      .toHaveAttribute("aria-pressed", "true");
+    const tab = async (name: string, next: unknown) => {
+      host.opened = [];
+      await userEvent.click(ledgers.getByRole("button", { name, exact: true }));
+      expect(host.opened[0]).toEqual({ place: "money", next });
+      await back();
+    };
+    await tab("Invoices", { list: "invoices" });
+    await tab("Expenses", { list: "expenses" });
+    await tab("Bills", { list: "expenses" });
+    await tab("Reports", { money: "more" });
+  });
+
+  it("holds set-up behind the gear beside Money's title: the statement upload is one click into the chat", async () => {
+    setup({ agent: true });
+    await page.viewport(1280, 900);
+    await using _screen = await mount();
+    await userEvent.click(page.getByRole("button", { name: "Money set-up" }));
+    await userEvent.click(page.getByRole("menuitem", { name: KIN_BANK.upload }));
+    expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
+    // Reports keeps to the reports: no set-up rows under it.
+    await userEvent.click(page.getByRole("button", { name: /^Reports\s*The year/ }));
+    await expect.element(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+    expect(page.getByText("Set-up", { exact: true }).elements()).toHaveLength(0);
+    expect(
+      page.getByRole("button", { name: new RegExp(`^${KIN_BANK.upload}`) }).elements(),
+    ).toHaveLength(0);
+  });
 });
 
 describe("a Money page's address", () => {
@@ -585,7 +604,7 @@ describe("Money's Expenses row", () => {
     setup();
     await page.viewport(390, 844);
     await using _screen = await mount();
-    await userEvent.click(page.getByRole("button", { name: /^More in Money/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Reports\s*The year/ }));
     const row = page.getByRole("button", { name: /^Expenses ₹32,590 spent this month/ });
     host.opened = [];
     await userEvent.click(row);

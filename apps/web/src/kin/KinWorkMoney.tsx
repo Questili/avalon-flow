@@ -3,13 +3,16 @@ import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { kinNothingShown, kinScopeNote } from "@t3tools/client-runtime/kin/kinViewerScope";
 import type { KinRecordKey } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { KIN_GOALS } from "@t3tools/client-runtime/kin/kinAttention";
-import { KIN_BUDGETS, KIN_QUOTES } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
+import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
+import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
+import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
+import { KIN_MONEY_HOME_COPY } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { KIN_RECEIPTS } from "@t3tools/client-runtime/kin/kinInvoices";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
-import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions";
-import { MessageSquareIcon, PlusIcon, BotIcon } from "lucide-react";
+import { useRouter } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
+import { MessageSquareIcon, PlusIcon, BotIcon, SettingsIcon } from "lucide-react";
 import { KIN_CHIEF_OF_STAFF } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -20,9 +23,10 @@ import { useKinBillReader } from "./useKinBills";
 import { useKinOpenBillsChat } from "./useKinOpenChat";
 import { KinCountryFirst } from "./KinCountryFirst";
 import { kinClient } from "./kinClient";
-import { KinBudgetDialog } from "./KinMoneyAnswers";
+import { KinRatesDialog } from "./KinMoneyEstimate";
 import {
   KinMoneyBank,
+  KinMoneyLedgerTabs,
   KinMoneyLook,
   KinMoneyMonthAndNext,
   KinMoneyMoreRow,
@@ -34,7 +38,8 @@ import {
 } from "./KinMoneyHome";
 import { KinNewExpenseDialog, KinNewInvoiceDialog } from "./KinMoneyForms";
 import { KinNewReceiptDialog } from "./KinReceipts";
-import { KinGoalSheet, KinGoals } from "./KinGoals";
+import { KinGoals } from "./KinGoals";
+import { openKinSettings } from "./kinSettingsAddress";
 import { openKinLeadForm } from "./KinNewLeadButton";
 import { useKinGoals } from "./useKinAttention";
 import { useKinOwnerLevel, useKinPlaceReach, useKinViewerScope } from "./useKinOwnerLevel";
@@ -44,9 +49,9 @@ import {
   useKinAskAgent,
   useKinCountryNeeded,
   useKinMoneySummary,
-  useKinRates,
   type KinListsHandle,
 } from "./useKinMoney";
+import { useKinCash } from "./useKinMoneyAnswers";
 import type { KinPlaceDialog } from "./kinPlaces";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 import { useKinSectionOn, useKinShell } from "./useKinShell";
@@ -117,14 +122,14 @@ function Columns(props: {
   const slot = "empty:hidden";
   return (
     <div className="@container">
-      <div className="flex flex-col gap-6 @4xl:flex-row @4xl:items-start @4xl:gap-10">
+      <div className="flex flex-col gap-4 @4xl:flex-row @4xl:items-start @4xl:gap-6">
         {/* A viewer the bank is kept from has nothing on the left; the right column then reads alone. */}
-        <div className="flex min-w-0 flex-col gap-6 @4xl:flex-[3] [&:not(:has(>:not(:empty)))]:hidden">
+        <div className="flex min-w-0 flex-col gap-4 @4xl:flex-[3] [&:not(:has(>:not(:empty)))]:hidden">
           <div className={slot}>{props.bank}</div>
           <div className={slot}>{props.look}</div>
           <div className={slot}>{props.recent}</div>
         </div>
-        <div className="flex min-w-0 flex-col gap-6 @4xl:max-w-3xl @4xl:flex-[2]">
+        <div className="flex min-w-0 flex-col gap-4 @4xl:max-w-3xl @4xl:flex-[2]">
           <div className={slot}>{props.owed}</div>
           <div className={slot}>{props.partners}</div>
           <div className={slot}>{props.month}</div>
@@ -198,9 +203,9 @@ function MoneyHome(props: MoneyProps) {
         if (node !== null && top !== null) node.scrollTop = top;
       }}
       data-kin-money-home=""
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both"
+      className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both"
     >
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pt-4 @4xl:gap-6 lg:px-6">
         {props.stale || (state._tag === "ready" && state.stale) ? (
           <KinWorkStaleLine
             environmentId={props.environmentId}
@@ -209,11 +214,25 @@ function MoneyHome(props: MoneyProps) {
           />
         ) : null}
         {scopeNote === null ? null : <p className="text-sm text-muted-foreground">{scopeNote}</p>}
+        {empty ? null : (
+          <KinMoneyLedgerTabs
+            lists={lists}
+            invoicesOn={invoicesOn}
+            onOpenList={onOpenList}
+            onOpenPage={onOpenPage}
+          />
+        )}
         <Columns
           bank={ownerLevel ? <KinMoneyBank {...props} onOpen={() => onOpenPage("bank")} /> : null}
           look={
-            ready === null || empty ? null : (
-              <KinMoneyLook summary={ready} facts={facts} onOpenPage={onOpenPage} />
+            ready === null || view === null || empty ? null : (
+              <KinMoneyLook
+                summary={ready}
+                facts={facts}
+                suggested={view.suggested}
+                onOpenPage={onOpenPage}
+                onOpenKey={props.onOpenKey}
+              />
             )
           }
           recent={
@@ -244,7 +263,7 @@ function MoneyHome(props: MoneyProps) {
               />
             )
           }
-          more={<KinMoneyMoreRow onOpenPage={onOpenPage} />}
+          more={ready === null || empty ? <KinMoneyMoreRow onOpenPage={onOpenPage} /> : null}
         />
         {empty ? (
           <KinWorkNotice
@@ -258,8 +277,10 @@ function MoneyHome(props: MoneyProps) {
 }
 
 /**
- * Money's ways in, beside its title: Ask its agent, and Add. While the country waits, only a goal:
- * nothing that records money. Whoever Money refuses gets none.
+ * Money's ways in, beside its title: Add (the day's four: invoice, expense, scanned bills, receipt),
+ * Ask its agent, and set-up behind a gear. Goals, budgets, subscriptions and quotes are added in
+ * their own sections under Reports. While the country waits, nothing that records money; whoever
+ * Money refuses gets none.
  */
 export function KinMoneyActions(
   props: KinWorkTarget & {
@@ -273,28 +294,31 @@ export function KinMoneyActions(
     readonly onDialog: (next: KinPlaceDialog | null) => void;
   },
 ) {
+  const m = useMessages();
+  const router = useRouter();
   const { state } = useKinMoneySummary(props, { enabled: true, use: "screen" });
   const agent = useKinAskAgent(props);
-  const rates = useKinRates(props);
-  const goals = useKinGoals(props, { enabled: true, money: true });
-  const needed = useKinCountryNeeded(props);
+  const statementAgent = useKinAskAgent(props, "money");
   const ownerLevel = useKinOwnerLevel(props.environmentId);
+  // Bank figures and statements are the owner level's; a teammate never asks for them.
+  const cash = useKinCash(props, ownerLevel).state;
+  const needed = useKinCountryNeeded(props);
   const reach = useKinPlaceReach(props.environmentId);
   const waiting = needed && (ownerLevel || reach?.money === true);
-  const canBudget = useAtomValue(kinClient.workSetBudget.permissionAtom(props.environmentId));
   const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(props.environmentId));
   const invoicesOn = useKinSectionOn(props.environmentId, "invoices");
   const canInvoice =
     useAtomValue(kinClient.workNewInvoice.permissionAtom(props.environmentId)) && invoicesOn;
   const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(props.environmentId));
+  const canRates = useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId));
+  const canAlerts = useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId));
   const reader = useKinBillReader(props);
   const openBills = useKinOpenBillsChat();
   // Bills are added in the chat with the agent that reads them.
   const canBills =
     useAtomValue(kinClient.billsAdd.permissionAtom(props.environmentId)) && reader != null;
-  const [adding, setAdding] = useState<
-    "goal" | "budget" | "receipt" | "invoice" | "expense" | null
-  >(null);
+  const [adding, setAdding] = useState<"receipt" | "invoice" | "expense" | null>(null);
+  const [ratesOpen, setRatesOpen] = useState(false);
   // A saved form opens its record, which takes the form out of the address by itself.
   const saved = useRef(false);
   if (!waiting && state._tag !== "ready") return null;
@@ -321,78 +345,80 @@ export function KinMoneyActions(
     if (asked !== null && !saved.current) props.onDialog(null);
     saved.current = false;
   };
-  const anything =
-    goals.canSave ||
-    (records &&
-      (canBudget || canReceipt || canInvoice || canExpense || canBills || agent !== null));
-  const seq = props.stale ? null : props.live.seq;
+  const anything = records && (canReceipt || canInvoice || canExpense || canBills);
+  const statement =
+    records &&
+    ownerLevel &&
+    statementAgent !== null &&
+    cash._tag !== "refused" &&
+    cash._tag !== "gone"
+      ? statementAgent
+      : null;
+  const setup = records && (canAlerts || statement !== null || canRates);
   return (
     <>
+      {!setup ? null : (
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button size="icon-sm" variant="ghost" aria-label={m(KIN_MONEY_HOME_COPY.setup)} />
+            }
+          >
+            <SettingsIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            {canAlerts ? (
+              <MenuItem
+                onClick={() =>
+                  openKinSettings(router.history, "connections", undefined, "kin-bank-senders")
+                }
+              >
+                {KIN_BANK_SENDERS.title}
+              </MenuItem>
+            ) : null}
+            {statement === null ? null : (
+              <MenuItem onClick={() => statement.ask(KIN_BANK.uploadMessage)}>
+                {KIN_BANK.upload}
+              </MenuItem>
+            )}
+            {canRates ? (
+              <MenuItem onClick={() => setRatesOpen(true)}>{KIN_CURRENCY.rates}</MenuItem>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      )}
       {!records || agent === null ? null : (
-        <Button size="sm" variant="outline" onClick={() => agent.ask("")}>
+        <Button size="sm" variant="ghost" onClick={() => agent.ask("")}>
           <MessageSquareIcon />
           Ask {agent.name}
         </Button>
       )}
       {!anything ? null : (
         <Menu>
-          <MenuTrigger render={<Button size="sm" variant="outline" />}>
+          <MenuTrigger render={<Button size="sm" variant="default" />}>
             <PlusIcon />
             {KIN_MONEY.add}
           </MenuTrigger>
           <MenuPopup align="end">
-            {records && canInvoice ? (
+            {canInvoice ? (
               <MenuItem onClick={() => setAdding("invoice")}>
                 {KIN_MONEY_FORMS.invoice.add}
               </MenuItem>
             ) : null}
-            {records && canExpense ? (
+            {canExpense ? (
               <MenuItem onClick={() => setAdding("expense")}>
                 {KIN_MONEY_FORMS.expense.add}
               </MenuItem>
             ) : null}
-            {records && canBills ? (
-              <MenuItem onClick={() => void addBills()}>{KIN_BILLS.add}</MenuItem>
-            ) : null}
-            {goals.canSave ? (
-              <MenuItem onClick={() => setAdding("goal")}>{KIN_GOALS.add}</MenuItem>
-            ) : null}
-            {records && canBudget ? (
-              <MenuItem onClick={() => setAdding("budget")}>{KIN_BUDGETS.add}</MenuItem>
-            ) : null}
-            {records && canReceipt ? (
+            {canBills ? <MenuItem onClick={() => void addBills()}>{KIN_BILLS.add}</MenuItem> : null}
+            {canReceipt ? (
               <MenuItem onClick={() => setAdding("receipt")}>{KIN_RECEIPTS.newReceipt}</MenuItem>
             ) : null}
-            {!records || agent === null ? null : (
-              <MenuItem onClick={() => agent.ask(KIN_SUBSCRIPTIONS.addMessage)}>
-                {KIN_SUBSCRIPTIONS.add}
-              </MenuItem>
-            )}
-            {!records || agent === null || !invoicesOn ? null : (
-              <MenuItem onClick={() => agent.ask(KIN_QUOTES.askMessage)}>
-                {KIN_MONEY.newQuote}
-              </MenuItem>
-            )}
           </MenuPopup>
         </Menu>
       )}
-      {adding === "goal" ? (
-        <KinGoalSheet
-          environmentId={props.environmentId}
-          goal={null}
-          goals={goals}
-          onClose={() => setAdding(null)}
-        />
-      ) : adding === "budget" ? (
-        <KinBudgetDialog
-          {...props}
-          seq={seq}
-          rates={rates}
-          expenses={kinListsOf(props.lists).find((one) => one.list === "expenses") ?? null}
-          budget={null}
-          onClose={() => setAdding(null)}
-        />
-      ) : adding === "receipt" ? (
+      {ratesOpen ? <KinRatesDialog {...props} onClose={() => setRatesOpen(false)} /> : null}
+      {adding === "receipt" ? (
         <KinNewReceiptDialog {...props} onClose={() => setAdding(null)} />
       ) : form === "invoice" ? (
         <KinNewInvoiceDialog {...props} onOpenKey={openSaved} onClose={closeForm} />

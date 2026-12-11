@@ -1,21 +1,28 @@
 import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import { kinAttention } from "@t3tools/client-runtime/kin/kinAttention";
+import { kinAttention, type KinAttentionRow } from "@t3tools/client-runtime/kin/kinAttention";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
-import { KIN_MONEY, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
+import {
+  KIN_MONEY,
+  type KinListOpen,
+  type KinMoneyView,
+} from "@t3tools/client-runtime/kin/kinMoney";
 import { kinOutlookView } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import {
   KIN_MONEY_HOME,
+  KIN_MONEY_HOME_COPY,
+  KIN_MONEY_TAB_LABELS,
+  kinLookItems,
   kinMoneyLatePart,
+  kinMoneyTabs,
   kinBankHero,
   kinMonthFold,
   kinNextDaysLine,
   kinOwedRows,
   kinPartnerRows,
   kinRecentView,
-  kinToLookLine,
   type KinBankFigureView,
 } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -27,6 +34,7 @@ import type { ReactNode } from "react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { cn } from "../lib/utils";
 import { kinAttentionNames } from "./KinAttention";
 import { kinClient } from "./kinClient";
@@ -38,6 +46,7 @@ import { useNowMinuteMs } from "./useKinClock";
 import { useKinHostAt } from "./useKinHost";
 import { useKinAskAgent, useKinRates } from "./useKinMoney";
 import { useKinCash, useKinOutlook } from "./useKinMoneyAnswers";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 import { SPACE_RAISED, SPACE_ROW_STATES } from "./space/surfaces";
 import { Amount } from "./space/values";
@@ -395,10 +404,12 @@ export function KinMoneyOwed(props: {
 /** Who is owed and who holds company money; absent when everyone is even. */
 export function KinMoneyPartners(props: KinWorkTarget & { readonly onOpenPage: KinOpenMoneyPage }) {
   const now = new Date(useNowMinuteMs());
-  const cash = useKinCash(props, true).state;
-  const outlook = useKinOutlook(props, true).state;
+  // Cash and the outlook are the owner level's, as the host has it: never asked for by anyone else.
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const cash = useKinCash(props, ownerLevel).state;
+  const outlook = useKinOutlook(props, ownerLevel).state;
   const rates = useKinRates(props);
-  const rows = cash._tag === "ready" ? kinPartnerRows(cash.value) : [];
+  const rows = ownerLevel && cash._tag === "ready" ? kinPartnerRows(cash.value) : [];
   const toName = outlook._tag === "ready" ? kinOutlookView(outlook.value, rates, now) : null;
   const unnamed = toName === null ? 0 : toName.partners.length + toName.unsaid.length;
   if (rows.length + unnamed === 0) return null;
@@ -433,34 +444,102 @@ export function KinMoneyPartners(props: KinWorkTarget & { readonly onOpenPage: K
   );
 }
 
-/** Money facts open for this person, counted as the To look at page lists them. */
-export function useKinMoneyFacts(target: KinWorkTarget, names: KinWorkDirectory["names"]) {
+/** Money facts open for this person, as the To look at page lists them. */
+export function useKinMoneyFacts(
+  target: KinWorkTarget,
+  names: KinWorkDirectory["names"],
+): ReadonlyArray<KinAttentionRow> {
   const read = useKinAttention(target, true, false, { type: "money" });
   const now = new Date(useNowMinuteMs());
-  return kinAttention(read, { scope: { type: "money" }, names: kinAttentionNames(names), now }).open
-    .length;
+  return kinAttention(read, { scope: { type: "money" }, names: kinAttentionNames(names), now })
+    .open;
 }
 
-/** To look at: one row, only when there is something; it opens its page. */
+/**
+ * To look at, on the home itself: the first three things, each opening its entry, and See all for
+ * the page when there are more. Absent when there is nothing.
+ */
 export function KinMoneyLook(props: {
   readonly summary: KinMoneySummary;
-  readonly facts: number;
+  readonly facts: ReadonlyArray<KinAttentionRow>;
+  readonly suggested: KinMoneyView["suggested"];
   readonly onOpenPage: KinOpenMoneyPage;
+  readonly onOpenKey: (key: KinRecordKey) => void;
 }) {
-  const look = kinToLookLine(props.summary, props.facts);
-  if (look === null) return null;
+  const m = useMessages();
+  const { rows, more } = kinLookItems({
+    facts: props.facts,
+    summary: props.summary,
+    suggested: props.suggested,
+  });
+  if (rows.length === 0) return null;
   return (
-    <KinMoneyGroup>
-      <KinMoneyRow
-        label={KIN_MONEY_HOME.toLook}
-        line={look}
-        onOpen={() => props.onOpenPage("look")}
-      />
+    <KinMoneyGroup
+      title={KIN_MONEY_HOME.toLook}
+      action={
+        more ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-label={`${m(KIN_MONEY_HOME_COPY.seeAll)}: ${KIN_MONEY_HOME.toLook}`}
+            onClick={() => props.onOpenPage("look")}
+          >
+            {m(KIN_MONEY_HOME_COPY.seeAll)}
+          </Button>
+        ) : undefined
+      }
+    >
+      {rows.map((row) => {
+        const { key } = row;
+        return (
+          <KinMoneyRow
+            key={row.id}
+            label={row.title}
+            line={row.line}
+            look={row.urgent}
+            amounts={row.amount === null ? [] : [row.amount]}
+            onOpen={key === null ? () => props.onOpenPage("look") : () => props.onOpenKey(key)}
+          />
+        );
+      })}
     </KinMoneyGroup>
   );
 }
 
-/** This month and the next 30 days: one row each, each opening its page. */
+/**
+ * Money's daily ledgers, a click from its home: Overview (the home), each list this viewer has,
+ * and Reports.
+ */
+export function KinMoneyLedgerTabs(props: {
+  readonly lists: ReadonlyArray<KinListDefinition>;
+  readonly invoicesOn: boolean;
+  readonly onOpenList: (open: KinListOpen) => void;
+  readonly onOpenPage: KinOpenMoneyPage;
+}) {
+  const m = useMessages();
+  const tabs = kinMoneyTabs(props.lists, props.invoicesOn);
+  return (
+    <nav aria-label={m(KIN_MONEY_HOME_COPY.ledgers)} className="-mx-1 overflow-x-auto px-1">
+      <ToggleGroup
+        value={["overview"]}
+        onValueChange={(value) => {
+          const tab = tabs.find((one) => one.id === value[0]);
+          if (tab === undefined) return;
+          if (tab.id === "reports") props.onOpenPage("more");
+          else if (tab.open !== null) props.onOpenList(tab.open);
+        }}
+      >
+        {tabs.map((tab) => (
+          <Toggle key={tab.id} value={tab.id}>
+            {m(KIN_MONEY_TAB_LABELS[tab.id])}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+    </nav>
+  );
+}
+
+/** This month, the next 30 days and Reports: one row each in one card, each opening its page. */
 export function KinMoneyMonthAndNext(
   props: KinWorkTarget & {
     readonly summary: KinMoneySummary;
@@ -487,11 +566,16 @@ export function KinMoneyMonthAndNext(
           onOpen={() => props.onOpenPage("outlook")}
         />
       )}
+      <KinMoneyRow
+        label={KIN_MONEY_HOME.moreTitle}
+        line={KIN_MONEY_HOME.setup}
+        onOpen={() => props.onOpenPage("more")}
+      />
     </KinMoneyGroup>
   );
 }
 
-/** The one quiet entry to everything set once, and the reports. */
+/** Reports alone, while the month has nothing to show. */
 export function KinMoneyMoreRow(props: { readonly onOpenPage: KinOpenMoneyPage }) {
   return (
     <KinMoneyGroup>

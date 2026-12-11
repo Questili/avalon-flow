@@ -11,6 +11,7 @@ import {
   kinPhoneSettingsRows,
   kinPlaceInPlace,
   kinSettingsGroups,
+  kinSettingsHubOf,
   kinSettingsPageOf,
 } from "./kinNavigation.ts";
 import { kinPlacesFromMe } from "./kinPlaces.ts";
@@ -269,25 +270,26 @@ describe("kinSettingsGroups", () => {
     expect(groups("member").map((group) => group.id)).toEqual(["you", "company"]);
     // A teammate's Company holds What Kin checked, the watches on their own things, and
     // Connections, with only their own mailbox there.
-    expect(groups("member")[1]?.pages).toEqual(["watches", "connections"]);
+    expect(groups("member")[1]?.pages).toEqual(["connections", "watches"]);
     expect(groups("member")[0]?.pages).toEqual(["profile", "appearance"]);
-    expect(groups("member", true)[0]?.pages).toEqual(["profile", "notifications", "appearance"]);
+    expect(groups("member", true)[0]?.pages).toEqual(["profile", "appearance", "notifications"]);
     expect(groups("coOwner")[1]?.pages).toEqual([
       "team",
       "agents",
       "check-ins",
-      "watches",
-      "connections",
-      "sections",
-      "deals",
       "memory",
       "company",
+      "sections",
+      "deals",
+      "connections",
+      "watches",
       "host",
     ]);
     // Kin's computer is the owner level's: a teammate never reaches it, even by its address.
     expect(kinSettingsPageOf("host", groups("member"))).toBe("profile");
     // What Kin suggested is the owner's alone: a co-owner's Company has no Recommendations.
-    expect(groups("owner")[1]?.pages.at(-1)).toBe("recommendations");
+    expect(groups("owner")[1]?.pages).toContain("recommendations");
+    expect(groups("coOwner")[1]?.pages).not.toContain("recommendations");
     // The standing rules are the owner's alone, beside Memory; anyone else's address for them
     // lands on their profile.
     const owner = kinSettingsGroups({
@@ -296,7 +298,7 @@ describe("kinSettingsGroups", () => {
       recommendations: true,
       rules: true,
     });
-    expect(owner[1]?.pages.slice(7, 9)).toEqual(["memory", "rules"]);
+    expect(owner[1]?.pages.slice(3, 5)).toEqual(["rules", "memory"]);
     expect(kinSettingsPageOf("rules", owner)).toBe("rules");
     expect(kinSettingsPageOf("rules", groups("coOwner"))).toBe("profile");
     expect(kinSettingsPageOf("rules", groups("member"))).toBe("profile");
@@ -309,10 +311,55 @@ describe("kinSettingsGroups", () => {
     });
     expect(member.map((group) => [group.id, group.pages])).toEqual([
       ["you", ["profile", "appearance"]],
-      ["company", ["deals", "watches", "connections"]],
+      ["company", ["deals", "connections", "watches"]],
     ]);
     expect(kinSettingsPageOf("deals", member)).toBe("deals");
     expect(kinSettingsPageOf("deals", groups("member"))).toBe("profile");
+  });
+
+  it("lists seven pages at most, each holding the older pages as its tabs", () => {
+    const owner = kinSettingsGroups({
+      ...ROLES.owner,
+      notifications: true,
+      recommendations: true,
+      rules: true,
+    });
+    const hubs = owner.flatMap((group) => group.hubs);
+    expect(hubs.map((hub) => [hub.id, hub.title, hub.pages])).toEqual([
+      ["profile", "Profile", ["profile", "appearance"]],
+      ["notifications", "Notifications", ["notifications"]],
+      ["team", "Team", ["team"]],
+      [
+        "agents",
+        "Agents & automation",
+        ["agents", "check-ins", "rules", "memory", "recommendations"],
+      ],
+      ["workspace", "Workspace", ["company", "sections", "deals"]],
+      ["connections", "Connections", ["connections"]],
+      ["activity", "Activity & host", ["watches", "host"]],
+    ]);
+    // Every page any role reaches sits in exactly one hub, so its old address still opens.
+    expect(owner.flatMap((group) => group.pages).toSorted()).toEqual(
+      hubs.flatMap((hub) => hub.pages).toSorted(),
+    );
+    for (const hub of hubs)
+      for (const page of hub.pages) expect(kinSettingsHubOf(page)).toBe(hub.id);
+    // A hub's own address opens its first tab; a teammate's hub of one page is named for it.
+    expect(kinSettingsPageOf("workspace", owner)).toBe("company");
+    expect(kinSettingsPageOf("activity", owner)).toBe("watches");
+    const member = kinSettingsGroups({
+      ...ROLES.member,
+      notifications: false,
+      recommendations: false,
+      deals: true,
+    });
+    expect(member[1]?.hubs.map((hub) => hub.title)).toEqual([
+      "Deals",
+      "Connections",
+      "What Avalon Flow checked",
+    ]);
+    expect(kinSettingsPageOf("workspace", member)).toBe("deals");
+    expect(kinSettingsPageOf("agents", member)).toBe("profile");
   });
 
   it("keeps the phone's Settings to the day's rows: Company for the owner level, the log for a teammate", () => {

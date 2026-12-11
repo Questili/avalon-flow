@@ -6,8 +6,11 @@ import {
   KIN_SETTINGS_MOVED,
   KIN_SETTINGS_PAGE_TITLES,
   kinSettingsGroups,
+  kinSettingsHubOf,
   kinSettingsPageOf,
   type KinSettingsGroup,
+  type KinSettingsHub,
+  type KinSettingsHubEntry,
   type KinSettingsPage,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -16,19 +19,13 @@ import {
   ArrowLeftIcon,
   BellIcon,
   Building2Icon,
-  CalendarCheckIcon,
   EyeIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CircleUserIcon,
   HardDriveIcon,
-  LayoutListIcon,
-  SlidersHorizontalIcon,
-  PaletteIcon,
   PlugIcon,
   TrendingUpIcon,
-  BrainIcon,
-  ScrollTextIcon,
   BotIcon,
   UsersIcon,
   type LucideIcon,
@@ -42,6 +39,7 @@ import {
   WorkspaceBreadcrumbSeparator,
 } from "../components/WorkspaceBreadcrumb";
 import { Button } from "../components/ui/button";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import {
   SidebarContent,
   SidebarGroup,
@@ -87,22 +85,21 @@ import { KIN_SETTINGS_TITLE, KinSettingsModalFrame } from "./settings/KinSetting
 import { KinSettingsTrail } from "./settings/KinSettingsSubpage";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
 
-const PAGE_ICON: Record<KinSettingsPage, LucideIcon> = {
+const HUB_ICON: Record<KinSettingsHub, LucideIcon> = {
   profile: CircleUserIcon,
   notifications: BellIcon,
-  appearance: PaletteIcon,
   team: UsersIcon,
   agents: BotIcon,
-  "check-ins": CalendarCheckIcon,
-  watches: EyeIcon,
+  workspace: Building2Icon,
   connections: PlugIcon,
-  sections: LayoutListIcon,
+  activity: EyeIcon,
+};
+
+// A hub whose one page is not its namesake (a teammate's Deals) keeps that page's own icon.
+const PAGE_ICON: Partial<Record<KinSettingsPage, LucideIcon>> = {
   deals: TrendingUpIcon,
-  memory: BrainIcon,
-  rules: ScrollTextIcon,
-  company: Building2Icon,
+  watches: EyeIcon,
   host: HardDriveIcon,
-  recommendations: SlidersHorizontalIcon,
 };
 
 /**
@@ -225,6 +222,9 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
   // A section this person can't open shows their own profile, not a refusal.
   const page = kinSettingsPageOf(wanted, groups);
   const waiting = !atIndex && page !== wanted && !known;
+  const hub = groups
+    .flatMap((group) => group.hubs)
+    .find((entry) => entry.id === kinSettingsHubOf(page));
   const show = (section: KinSettingsPage | "") => openKinSettings(router.history, section);
   const landing = useKinSettingLanding();
   const [backSlot, setBackSlot] = useState<HTMLElement | null>(null);
@@ -288,6 +288,7 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
           )}
         >
           <KinSettingsTrail value={{ back: backSlot, trail: trailSlot, scroller }}>
+            {waiting ? null : <KinSettingsTabs hub={hub} page={page} onOpen={show} />}
             {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
             {waiting ? null : <KinSettingsPageBody key={page} page={page} target={target} />}
           </KinSettingsTrail>
@@ -302,6 +303,7 @@ function KinSettingsMenu(props: {
   readonly active: KinSettingsPage | null;
   readonly onOpen: (page: KinSettingsPage) => void;
 }) {
+  const m = useMessages();
   const [computerOpen, setComputerOpen] = useState(false);
   return (
     // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
@@ -337,19 +339,24 @@ function KinSettingsMenu(props: {
               {group.title}
             </h3>
             <SidebarMenu>
-              {group.pages.map((page) => {
-                const Icon = PAGE_ICON[page];
-                const active = props.active === page;
+              {group.hubs.map((hub) => {
+                const [only] = hub.pages;
+                const Icon =
+                  (hub.pages.length === 1 && only !== undefined ? PAGE_ICON[only] : undefined) ??
+                  HUB_ICON[hub.id];
+                const active = props.active !== null && hub.pages.includes(props.active);
                 return (
-                  <SidebarMenuItem key={page}>
+                  <SidebarMenuItem key={hub.id}>
                     <SidebarMenuButton
                       isActive={active}
                       aria-current={active ? "page" : undefined}
-                      data-kin-settings-section={page}
-                      onClick={() => props.onOpen(page)}
+                      data-kin-settings-section={hub.id}
+                      onClick={() => {
+                        if (only !== undefined) props.onOpen(only);
+                      }}
                     >
                       <Icon />
-                      <span className="truncate">{KIN_SETTINGS_PAGE_TITLES[page]}</span>
+                      <span className="truncate">{m(hub.title)}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 );
@@ -358,6 +365,35 @@ function KinSettingsMenu(props: {
           </section>
         ),
       )}
+    </div>
+  );
+}
+
+/** A hub's pages as tabs over the open one; a hub of one page has none. */
+function KinSettingsTabs(props: {
+  readonly hub: KinSettingsHubEntry | undefined;
+  readonly page: KinSettingsPage;
+  readonly onOpen: (page: KinSettingsPage) => void;
+}) {
+  const m = useMessages();
+  const pages = props.hub?.pages ?? [];
+  if (props.hub === undefined || pages.length < 2) return null;
+  return (
+    <div className="mx-auto w-full max-w-3xl overflow-x-auto px-4 pt-4 sm:px-6">
+      <ToggleGroup
+        aria-label={m(props.hub.title)}
+        value={[props.page]}
+        onValueChange={(value) => {
+          const next = pages.find((one) => one === value[0]);
+          if (next !== undefined) props.onOpen(next);
+        }}
+      >
+        {pages.map((one) => (
+          <Toggle key={one} value={one}>
+            {m(KIN_SETTINGS_PAGE_TITLES[one])}
+          </Toggle>
+        ))}
+      </ToggleGroup>
     </div>
   );
 }

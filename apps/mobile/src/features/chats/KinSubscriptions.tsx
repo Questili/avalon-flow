@@ -24,6 +24,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -174,8 +175,18 @@ export function KinSubscriptionsSection(
 ) {
   const def = kinSubscriptionsList(props.lists);
   const navigation = useNavigation();
-  // Absent until there is a list: Money's Add asks an agent to start one.
-  if (def === null) return null;
+  const agent = useKinAskAgent(props);
+  // Before there is a list, only the way to ask an agent to start one.
+  if (def === null)
+    return agent === null ? null : (
+      <ListSection title={KIN_SUBSCRIPTIONS.title}>
+        <ListActionRow
+          icon="plus"
+          label={KIN_SUBSCRIPTIONS.add}
+          onPress={() => agent.ask(KIN_SUBSCRIPTIONS.addMessage)}
+        />
+      </ListSection>
+    );
   return (
     <KinSubscriptionsLine
       {...props}

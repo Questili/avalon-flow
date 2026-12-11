@@ -117,6 +117,8 @@ describe("an agent's page", () => {
     await using _screen = await render(screen());
 
     await userEvent.click(page.getByRole("button", { name: "Memory" }));
+    // What was checked is read-only history, folded with the agent's other details.
+    await userEvent.click(page.getByRole("button", { name: "Details & activity" }));
     await userEvent.click(page.getByRole("button", { name: "What Avalon Flow checked" }));
 
     // Memory opens filtered to this agent, by its name.

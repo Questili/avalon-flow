@@ -18,8 +18,9 @@ import {
   kinOwedRows,
   kinPartnerRows,
   kinRatesLine,
+  kinLookItems,
+  kinMoneyTabs,
   kinRecentView,
-  kinToLookLine,
 } from "./kinMoneyHome.ts";
 
 // 1 Dec 2026, 15:00 in Kolkata.
@@ -633,12 +634,60 @@ describe("folds", () => {
     expect(kinNextDaysLine(outlook([], []))).toBe("Nothing due in, nothing due out");
   });
 
-  it("counts what there is to look at, and is absent with nothing", () => {
-    const suggested = summary({
-      suggestedLists: [{ list: "expenses", listName: "Expenses", count: 2 }],
+  it("brings the first three things to look at onto the home, facts first, and says when there are more", () => {
+    const fact = (id: string) =>
+      ({
+        id,
+        title: `Fact ${id}`,
+        detail: "Overdue.",
+        about: "Orbit Dental",
+        urgent: id === "a",
+        open: { type: "record", key: `INV-${id}` },
+      }) as never;
+    const suggested = [1, 2].map((n) => ({
+      key: `EXP-${n}` as never,
+      rev: 1,
+      title: `Suggested ${n}`,
+      amount: "₹100",
+      line: "Expenses · Suggested",
+    }));
+    const held = summary({
+      suggestedLists: [{ list: "expenses" as never, listName: "Expenses", count: 4 }],
     });
-    expect(kinToLookLine(suggested, 1)).toBe("2 suggested entries to keep · 1 thing to look at");
-    expect(kinToLookLine(summary(), 0)).toBeNull();
+    const { rows, more } = kinLookItems({
+      facts: [fact("a"), fact("b")],
+      summary: held,
+      suggested,
+    });
+    expect(rows.map((row) => [row.id, row.key, row.urgent])).toEqual([
+      ["a", "INV-a", true],
+      ["b", "INV-b", false],
+      ["EXP-1", "EXP-1", false],
+    ]);
+    expect(rows[0]?.line).toBe("Overdue · Orbit Dental");
+    expect(more).toBe(true);
+    expect(kinLookItems({ facts: [fact("a")], summary: summary(), suggested: [] })).toEqual({
+      rows: [expect.objectContaining({ id: "a" })],
+      more: false,
+    });
+    expect(kinLookItems({ facts: [], summary: summary(), suggested: [] }).rows).toEqual([]);
+  });
+
+  it("offers each daily ledger the viewer has, between Overview and Reports", () => {
+    expect(kinMoneyTabs(lists, true).map((tab) => tab.id)).toEqual([
+      "overview",
+      "invoices",
+      "expenses",
+      "bills",
+      "reports",
+    ]);
+    // Bills are the expenses still to pay.
+    expect(kinMoneyTabs(lists, true).find((tab) => tab.id === "bills")?.open?.filter).toMatchObject(
+      { show: "open", kept: true },
+    );
+    // Invoices off, or a viewer the host sends no lists: the home and Reports alone.
+    expect(kinMoneyTabs(lists, false).map((tab) => tab.id)).not.toContain("invoices");
+    expect(kinMoneyTabs([], true).map((tab) => tab.id)).toEqual(["overview", "reports"]);
   });
 });
 

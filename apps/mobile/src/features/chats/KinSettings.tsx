@@ -165,7 +165,7 @@ export function KinSettings(props: {
           contentContainerStyle={{
             padding: 16,
             paddingBottom: kinTabFoot(bottomClearance),
-            gap: 20,
+            gap: 14,
           }}
         >
           <SettingsSection title={gt({ context: "settings section about the viewer" })`You`}>
@@ -234,6 +234,20 @@ export function KinSettings(props: {
               }
             })}
           </SettingsSection>
+          {host._tag !== "host" ||
+          orgId === null ||
+          profiles === null ||
+          myPersonId === null ? null : (
+            <>
+              <KinQuietHoursRows profiles={profiles} personId={myPersonId} />
+              <KinChatsSettleRows
+                environmentId={host.environmentId}
+                orgId={orgId}
+                profiles={profiles}
+                personId={myPersonId}
+              />
+            </>
+          )}
           {here === null || rows.company.length === 0 ? null : (
             <SettingsSection title={gt({ context: "settings section about the company" })`Company`}>
               {rows.company.map((page) => {
@@ -259,20 +273,6 @@ export function KinSettings(props: {
               <Text textRole="footnote" className="px-4 text-foreground-muted">
                 {KIN_SET_UP_ON_COMPUTER.line}
               </Text>
-            </>
-          )}
-          {host._tag !== "host" ||
-          orgId === null ||
-          profiles === null ||
-          myPersonId === null ? null : (
-            <>
-              <KinQuietHoursRows profiles={profiles} personId={myPersonId} />
-              <KinChatsSettleRows
-                environmentId={host.environmentId}
-                orgId={orgId}
-                profiles={profiles}
-                personId={myPersonId}
-              />
             </>
           )}
           {host._tag !== "host" || orgId === null ? null : (

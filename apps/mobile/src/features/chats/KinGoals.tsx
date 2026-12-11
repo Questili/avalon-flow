@@ -64,8 +64,19 @@ export function KinGoals(props: KinWorkTarget & { readonly seq: number | null })
   const now = new Date(useNowMinuteMs());
   if (goals.state._tag !== "ready") return null;
   const list = goals.state.value.goals;
-  if (list.length === 0) return null;
+  if (list.length === 0 && !goals.canSave) return null;
   const base = { environmentId: String(props.environmentId), orgId: String(props.orgId) };
+  // With none yet, only the way to set the first one.
+  if (list.length === 0)
+    return (
+      <ListSection title={KIN_GOALS.title}>
+        <ListActionRow
+          icon="plus"
+          label={KIN_GOALS.add}
+          onPress={() => navigation.navigate("KinGoalForm", base)}
+        />
+      </ListSection>
+    );
   const add = goals.canSave ? (
     <ListActionRow
       icon="plus"

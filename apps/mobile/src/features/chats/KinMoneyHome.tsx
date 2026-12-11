@@ -2,27 +2,34 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
-import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
+import type { KinAttentionRow } from "@t3tools/client-runtime/kin/kinAttention";
+import type { KinListOpen, KinMoneyView } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinOutlookView } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
 import {
   KIN_MONEY_HOME,
+  KIN_MONEY_HOME_COPY,
+  KIN_MONEY_TAB_LABELS,
+  kinLookItems,
   kinMoneyLatePart,
+  kinMoneyTabs,
   kinBankHero,
   kinMonthFold,
   kinNextDaysLine,
   kinOwedRows,
   kinPartnerRows,
   kinRecentView,
-  kinToLookLine,
   type KinBankFigureView,
 } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinListDefinition, KinMoneySummary, KinRecordKey } from "@t3tools/contracts";
-import { Pressable, View } from "react-native";
+import { useMessages } from "gt-react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Chip } from "../../components/ui/Chip";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { KinStatusChip } from "./components/KinStatusChip";
 import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
@@ -453,20 +460,13 @@ function OpenRow(props: {
   );
 }
 
-/** This month, the next 30 days and what to look at: one row each, each opening its page. */
-export function KinMoneyFolds(
-  props: KinWorkTarget & {
-    readonly summary: KinMoneySummary;
-    /** Money facts open for this person, counted as the To look at page lists them. */
-    readonly facts: number;
-  },
-) {
+/** This month, the next 30 days and Reports: one row each in one card, each opening its page. */
+export function KinMoneyFolds(props: KinWorkTarget & { readonly summary: KinMoneySummary }) {
   const openPage = useKinOpenMoneyPage(props);
   // The next 30 days is the owner level's (`kin.work.outlook`): no "Loading…" for anyone else.
   const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
   const outlook = useKinOutlook(props, ownerLevel).state;
   const month = kinMonthFold(props.summary);
-  const look = kinToLookLine(props.summary, props.facts);
   return (
     <ListSection>
       <OpenRow title={month.title} line={month.line} onPress={() => openPage("month")} />
@@ -483,19 +483,109 @@ export function KinMoneyFolds(
           onPress={() => openPage("outlook")}
         />
       )}
-      {look === null ? null : (
-        <OpenRow title={KIN_MONEY_HOME.toLook} line={look} onPress={() => openPage("look")} />
-      )}
+      <OpenRow
+        title={KIN_MONEY_HOME.moreTitle}
+        line={KIN_MONEY_HOME.setup}
+        onPress={() => openPage("setup")}
+      />
     </ListSection>
   );
 }
 
-/** The one quiet entry to everything set once, and the reports. */
+/** Reports alone, while the month has nothing to show. */
 export function KinMoneySetupRow(props: KinWorkTarget) {
   const openPage = useKinOpenMoneyPage(props);
   return (
     <ListSection>
-      <OpenRow title={KIN_MONEY_HOME.setup} line={null} onPress={() => openPage("setup")} />
+      <OpenRow
+        title={KIN_MONEY_HOME.moreTitle}
+        line={KIN_MONEY_HOME.setup}
+        onPress={() => openPage("setup")}
+      />
     </ListSection>
+  );
+}
+
+/**
+ * To look at, on the home itself: the first three things, each opening its entry, and See all for
+ * the page when there are more. Absent when there is nothing.
+ */
+export function KinMoneyLook(
+  props: KinWorkTarget & {
+    readonly summary: KinMoneySummary;
+    readonly facts: ReadonlyArray<KinAttentionRow>;
+    readonly suggested: KinMoneyView["suggested"];
+    readonly onOpenEntry: (key: KinRecordKey) => void;
+  },
+) {
+  const m = useMessages();
+  const openPage = useKinOpenMoneyPage(props);
+  const { rows, more } = kinLookItems({
+    facts: props.facts,
+    summary: props.summary,
+    suggested: props.suggested,
+  });
+  if (rows.length === 0) return null;
+  return (
+    <ListSection title={KIN_MONEY_HOME.toLook}>
+      {rows.map((row) => {
+        const { key } = row;
+        return (
+          <KinMoneyRow
+            key={row.id}
+            label={row.title}
+            line={row.line}
+            look={row.urgent}
+            amounts={row.amount === null ? [] : [row.amount]}
+            onPress={key === null ? () => openPage("look") : () => props.onOpenEntry(key)}
+          />
+        );
+      })}
+      {more ? (
+        <ListActionRow label={m(KIN_MONEY_HOME_COPY.seeAll)} onPress={() => openPage("look")} />
+      ) : null}
+    </ListSection>
+  );
+}
+
+/** Money's daily ledgers, a tap from its home: Overview (here), each list this viewer has, Reports. */
+export function KinMoneyLedgers(
+  props: KinWorkTarget & {
+    readonly lists: ReadonlyArray<KinListDefinition>;
+    readonly invoicesOn: boolean;
+    readonly onOpenList: (open: KinListOpen) => void;
+  },
+) {
+  const m = useMessages();
+  const openPage = useKinOpenMoneyPage(props);
+  const tabs = kinMoneyTabs(props.lists, props.invoicesOn);
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      accessibilityLabel={m(KIN_MONEY_HOME_COPY.ledgers)}
+      contentContainerStyle={{ gap: 8 }}
+    >
+      {tabs.map((tab) => {
+        const { open } = tab;
+        return (
+          <Chip
+            key={tab.id}
+            label={m(KIN_MONEY_TAB_LABELS[tab.id])}
+            selected={tab.id === "overview"}
+            {...(tab.id === "overview"
+              ? {}
+              : {
+                  onPress:
+                    tab.id === "reports"
+                      ? () => openPage("setup")
+                      : () => {
+                          if (open !== null) props.onOpenList(open);
+                        },
+                })}
+          />
+        );
+      })}
+    </ScrollView>
   );
 }

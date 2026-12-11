@@ -16,16 +16,17 @@ import {
   type KinListOpen,
   type KinMoneyBlock,
 } from "@t3tools/client-runtime/kin/kinMoney";
-import { KIN_MONEY_HOME } from "@t3tools/client-runtime/kin/kinMoneyHome";
-import { KIN_GOALS } from "@t3tools/client-runtime/kin/kinAttention";
-import { KIN_BUDGETS, KIN_QUOTES } from "@t3tools/client-runtime/kin/kinMoneyAnswers";
+import { KIN_MONEY_HOME, KIN_MONEY_HOME_COPY } from "@t3tools/client-runtime/kin/kinMoneyHome";
+import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
+import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
+import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
-import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions";
 import { KIN_WORK_HOME, kinWorkAskDraft } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useAtomValue } from "@effect/atom-react";
 import { Fragment } from "react";
 import type { KinMoneySummary } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -35,11 +36,14 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useKinMoneyFacts } from "./KinAttention";
 import { KinGoals } from "./KinGoals";
 import {
   KinMoneyBank,
   KinMoneyFolds,
+  KinMoneyLedgers,
+  KinMoneyLook,
   KinMoneyOwed,
   KinMoneyPartners,
   KinMoneyRecent,
@@ -92,6 +96,7 @@ function AreaFrame(props: {
   readonly target: KinWorkTarget;
   readonly stale: boolean;
   readonly onRefresh: () => void;
+  readonly refreshing: boolean;
   /** While the company's country is not chosen, only a goal is offered: nothing that records money. */
   readonly waiting?: boolean;
   /** When the figures shown were read, said while Kin isn't answering. */
@@ -100,12 +105,9 @@ function AreaFrame(props: {
 }) {
   const navigation = useNavigation();
   const tab = useKinTab();
+  const m = useMessages();
   const agent = useKinAskAgent(props.target, "money");
   const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(props.target.environmentId));
-  const canGoal = useAtomValue(kinClient.goalSave.permissionAtom(props.target.environmentId));
-  const canBudget = useAtomValue(
-    kinClient.workSetBudget.permissionAtom(props.target.environmentId),
-  );
   // Invoices and quotes off: no way to make one.
   const invoicesOn = useKinSectionOn(props.target.environmentId, "invoices");
   const canInvoice =
@@ -114,13 +116,16 @@ function AreaFrame(props: {
     kinClient.workNewExpense.permissionAtom(props.target.environmentId),
   );
   const canBills = useAtomValue(kinClient.billsAdd.permissionAtom(props.target.environmentId));
+  const canRates = useAtomValue(kinClient.companyRead.permissionAtom(props.target.environmentId));
+  const ownerLevel = useKinIsOwnerLevel(props.target.environmentId);
   const reader = useKinBillReader(props.target);
   const openBills = useKinOpenBillsChat();
   const base = {
     environmentId: String(props.target.environmentId),
     orgId: String(props.target.orgId),
   };
-  const offered: ReadonlyArray<AppBarMenuItem> = [
+  // The day's four; goals, budgets, subscriptions and quotes are added in their own sections.
+  const daily: ReadonlyArray<AppBarMenuItem> = [
     ...(canInvoice
       ? [
           {
@@ -182,52 +187,45 @@ function AreaFrame(props: {
           },
         ]
       : []),
-    ...(canBudget
-      ? [
-          {
-            id: "budget",
-            title: KIN_BUDGETS.add,
-            subtitle: "Avalon Flow says when it's near",
-            icon: "gauge" as const,
-            onPress: () => navigation.navigate("KinBudget", base),
-          },
-        ]
-      : []),
-    ...(canGoal
-      ? [
-          {
-            id: "goal",
-            title: KIN_GOALS.add,
-            subtitle: "Avalon Flow follows its progress",
-            icon: "flag" as const,
-            onPress: () => navigation.navigate("KinGoalForm", base),
-          },
-        ]
-      : []),
-    ...(agent === null
+  ];
+  // While the country waits, nothing that records money; a goal is set in its own section.
+  const addItems = props.waiting === true ? [] : daily;
+  // Set once, so behind its own quiet menu: bank alerts and statements (the owner level's), rates.
+  const setupItems: ReadonlyArray<AppBarMenuItem> =
+    props.waiting === true
       ? []
       : [
-          {
-            id: "subscription",
-            title: KIN_SUBSCRIPTIONS.add,
-            subtitle: `${agent.name} keeps it`,
-            icon: "arrow.clockwise" as const,
-            onPress: () => agent.ask(KIN_SUBSCRIPTIONS.addMessage),
-          },
-          ...(invoicesOn
+          ...(ownerLevel
             ? [
                 {
-                  id: "quote",
-                  title: KIN_MONEY.newQuote,
-                  subtitle: `${agent.name} drafts it`,
-                  icon: "doc.plaintext" as const,
-                  onPress: () => agent.ask(KIN_QUOTES.askMessage),
+                  id: "bank-alerts",
+                  title: KIN_BANK_SENDERS.title,
+                  icon: "envelope" as const,
+                  onPress: () => navigation.navigate("KinCompany", base),
+                },
+                ...(agent === null
+                  ? []
+                  : [
+                      {
+                        id: "statement",
+                        title: KIN_BANK.upload,
+                        icon: "arrow.up.doc" as const,
+                        onPress: () => agent.ask(KIN_BANK.uploadMessage),
+                      },
+                    ]),
+              ]
+            : []),
+          ...(canRates
+            ? [
+                {
+                  id: "rates",
+                  title: KIN_CURRENCY.rates,
+                  icon: "arrow.left.arrow.right" as const,
+                  onPress: () => navigation.navigate("KinRates", base),
                 },
               ]
             : []),
-        ]),
-  ];
-  const addItems = props.waiting === true ? offered.filter((item) => item.id === "goal") : offered;
+        ];
   // The counts may be what failed, so they are read again with the area's own figures.
   const refresh = () => {
     refreshKinWorkLive(props.target);
@@ -237,7 +235,6 @@ function AreaFrame(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={KIN_WORK_HOME.places.money}
-        refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
         {...(tab === null ? { onBack: () => navigation.goBack() } : {})}
         actions={kinTabActions(tab, [
           // Money has no list to filter, so its search finds anything, like the web's.
@@ -256,20 +253,33 @@ function AreaFrame(props: {
                 },
               ]),
         ])}
-        {...(addItems.length === 0
-          ? {}
-          : {
-              menus: [{ title: KIN_WORK_HOME.add, icon: "plus", primary: true, items: addItems }],
-            })}
+        menus={[
+          ...(addItems.length === 0
+            ? []
+            : [
+                { title: KIN_WORK_HOME.add, icon: "plus" as const, primary: true, items: addItems },
+              ]),
+          ...(setupItems.length === 0
+            ? []
+            : [
+                {
+                  title: m(KIN_MONEY_HOME_COPY.setup),
+                  icon: "slider.horizontal.3" as const,
+                  items: setupItems,
+                },
+              ]),
+        ]}
       />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
+          // Pull to read the figures again; the bar keeps no Refresh button.
+          refreshControl={<RefreshControl refreshing={props.refreshing} onRefresh={refresh} />}
           contentContainerStyle={{
             paddingTop: 8,
             paddingBottom: kinTabFoot(tab?.bottomClearance ?? 0),
-            gap: 20,
+            gap: 16,
           }}
         >
           {props.stale ? (
@@ -281,7 +291,7 @@ function AreaFrame(props: {
               />
             </View>
           ) : null}
-          <View className="gap-6 px-4">{props.children}</View>
+          <View className="gap-4 px-4">{props.children}</View>
         </KinScrollView>
       </ScreenContent>
     </View>
@@ -385,6 +395,7 @@ export function KinMoneyArea(props: Shared) {
       money.refresh();
       lists.refresh();
     },
+    refreshing: state._tag === "ready" && (money.waiting || lists.waiting),
   };
   const upcoming = (summary: KinMoneySummary) =>
     summary.upcomingTotal === 0 ? null : datesAllowed ? (
@@ -485,8 +496,28 @@ export function KinMoneyArea(props: Shared) {
       />
     ),
     partners: <KinMoneyPartners {...target} />,
-    folds: view.empty ? null : <KinMoneyFolds {...target} summary={summary} facts={facts} />,
-    setup: <KinMoneySetupRow {...target} />,
+    folds: view.empty ? (
+      <KinMoneySetupRow {...target} />
+    ) : (
+      <KinMoneyFolds {...target} summary={summary} />
+    ),
+    ledgers: view.empty ? null : (
+      <KinMoneyLedgers
+        {...target}
+        lists={kinListsOf(lists)}
+        invoicesOn={invoicesOn}
+        onOpenList={openList}
+      />
+    ),
+    look: view.empty ? null : (
+      <KinMoneyLook
+        {...target}
+        summary={summary}
+        facts={facts}
+        suggested={view.suggested}
+        onOpenEntry={(task) => navigation.navigate("KinWorkItem", { ...target, task })}
+      />
+    ),
   };
   // Before anything is tracked, one sentence says what Money will show; the bank leads the way in.
   const first =
