@@ -1,0 +1,40 @@
+name: Setup Playwright Chromium
+description: Restore cached Playwright Chromium headless shell and install missing system dependencies.
+inputs:
+  playwright-package:
+    description: Path to the Playwright package directory (e.g. apps/web/node_modules/playwright or apps/server/node_modules/playwright-core)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Resolve Playwright version
+      id: playwright_version
+      shell: bash
+      env:
+        PLAYWRIGHT_PACKAGE: ${{ inputs.playwright-package }}
+      run: echo "version=$(node -p "require('./' + process.env.PLAYWRIGHT_PACKAGE + '/package.json').version")" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Chromium
+      id: chromium_cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}
+
+    - name: Install Chromium
+      if: steps.chromium_cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PLAYWRIGHT_PACKAGE: ${{ inputs.playwright-package }}
+      run: node "$PLAYWRIGHT_PACKAGE/cli.js" install --only-shell chromium
+
+    - name: Install missing Chromium system dependencies
+      shell: bash
+      env:
+        PLAYWRIGHT_PACKAGE: ${{ inputs.playwright-package }}
+      run: |
+        browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+        test -n "$browser"
+        if ldd "$browser" | grep '=> not found'; then
+          node "$PLAYWRIGHT_PACKAGE/cli.js" install-deps chromium
+        fi

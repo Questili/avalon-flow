@@ -305,6 +305,14 @@ jobs:
 
       # Off Windows, scripts/lib/windows-jsign.ts signs through jsign instead of
       # the TrustedSigning PowerShell module.
+      - name: Cache jsign
+        id: jsign_cache
+        if: inputs.platform == 'win'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jsign
+          key: jsign-7.6-${{ runner.os }}-${{ runner.arch }}
+
       - name: Install jsign
         if: inputs.platform == 'win'
         shell: bash
@@ -312,7 +320,9 @@ jobs:
           set -euo pipefail
           dir="$RUNNER_TEMP/jsign"
           mkdir -p "$dir"
-          curl -fsSL --retry 3 --retry-all-errors -o "$dir/jsign.jar" https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar
+          if [[ "${{ steps.jsign_cache.outputs.cache-hit }}" != "true" || ! -f "$dir/jsign.jar" ]]; then
+            curl -fsSL --retry 3 --retry-all-errors -o "$dir/jsign.jar" https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar
+          fi
           echo "6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5  $dir/jsign.jar" | sha256sum -c -
           printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$dir/jsign.jar" > "$dir/jsign"
           chmod +x "$dir/jsign"
@@ -442,14 +452,14 @@ jobs:
           mkdir -p "$target_dir"
           cp "native/resource-monitor/target/${{ inputs.rust_target }}/release/${binary_name}" "$target_dir/$binary_name"
 
-      - uses: ./.github/actions/setup-apt-mirrors
+      # Install all Linux packaging, desktop, and optional CLI/launch-check system
+      # packages in one cached pass.
+      - name: Install Linux build dependencies
         if: inputs.platform == 'linux'
-
-      # The Linux archive ships libatomic.so.1 and points t3's RUNPATH at it.
-      - name: Install patchelf
-        if: inputs.cli_archive && inputs.platform == 'linux'
-        shell: bash
-        run: command -v patchelf || { sudo apt-get update && sudo apt-get install -y patchelf; }
+        uses: ./.github/actions/install-apt-cached
+        with:
+          packages: libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick${{ inputs.cli_archive && ' patchelf' || '' }}${{ inputs.launch_check && ' xvfb' || '' }}
+          setup-mirrors: "true"
 
       - name: Build CLI archive
         id: build_cli
@@ -509,22 +519,6 @@ jobs:
           if-no-files-found: error
           # The archive is already gzip or zip; deflating it again saves under 2%.
           compression-level: 0
-
-      - name: Install Linux desktop build libraries
-        if: inputs.platform == 'linux'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1
-          if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
-              sudo apt-get install -y imagemagick
-          fi
-
-          if command -v magick >/dev/null 2>&1; then
-              magick -version
-          else
-              convert -version
-          fi
 
       # The WSL backend runs the Linux CLI archive inside the distro, so the
       # Windows desktop embeds the same-arch archive the release attaches.
@@ -750,7 +744,6 @@ jobs:
             executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
             "${check[@]}" --executable "$app/Contents/MacOS/$executable"
           else
-            sudo apt-get install -y xvfb
             appimage=$(ls "$GITHUB_WORKSPACE"/release/*.AppImage)
             chmod +x "$appimage"
             (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract >/dev/null)

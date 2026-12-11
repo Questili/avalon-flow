@@ -1,0 +1,34 @@
+name: Setup Electron
+description: Restore the Electron binary download cache and ensure the Electron runtime is installed.
+runs:
+  using: composite
+  steps:
+    - name: Resolve Electron cache path (Unix)
+      id: cache_path_unix
+      if: runner.os != 'Windows'
+      shell: bash
+      run: echo "path=$HOME/.cache/electron" >> "$GITHUB_OUTPUT"
+
+    - name: Resolve Electron cache path (Windows)
+      id: cache_path_win
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: Add-Content -Path $env:GITHUB_OUTPUT -Value "path=$(Join-Path $env:LOCALAPPDATA 'electron\Cache')"
+
+    # electron's install.js (run by ensure:electron) reads this cache before it
+    # downloads from GitHub. The key changes only with the Electron version.
+    - name: Cache Electron download
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache_path_win.outputs.path || steps.cache_path_unix.outputs.path }}
+        key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
+
+    - name: Ensure Electron runtime is installed
+      if: runner.os != 'Windows'
+      shell: bash
+      run: vp run --filter @t3tools/desktop ensure:electron
+
+    - name: Ensure Electron runtime is installed
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: vp run --filter "@t3tools/desktop" ensure:electron

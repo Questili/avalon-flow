@@ -32,13 +32,15 @@ download() {
 
 if ! download 100 50 "$@"; then
   echo "::warning::apt could not download in time; trying once more with other Ubuntu mirrors."
-  # GitHub's images read their mirrors from this list; a missing list leaves the sources alone.
-  if [ -f /etc/apt/apt-mirrors.txt ]; then
-    printf '%s\tpriority:%s\n' \
-      https://archive.ubuntu.com/ubuntu/ 1 \
-      https://mirrors.edge.kernel.org/ubuntu/ 2 |
-      sudo tee /etc/apt/apt-mirrors.txt > /dev/null
-  fi
+  # GitHub and Blacksmith images read mirrors from these lists; missing lists leave sources alone.
+  for mirror_list in /etc/apt/apt-mirrors.txt /etc/apt/blacksmith-ubuntu-mirrors.txt; do
+    if [ -f "$mirror_list" ]; then
+      printf '%s\tpriority:%s\n' \
+        https://archive.ubuntu.com/ubuntu/ 1 \
+        https://mirrors.edge.kernel.org/ubuntu/ 2 |
+        sudo tee "$mirror_list" > /dev/null
+    fi
+  done
   download 100 50 "$@" || exit 1
 fi
 

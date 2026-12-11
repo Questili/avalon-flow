@@ -1,0 +1,61 @@
+name: Install APT packages with cache
+description: Restore cached Debian packages for the runner image, install them offline when possible, and save newly downloaded archives.
+inputs:
+  packages:
+    description: Space-separated list of Debian packages to install
+    required: true
+  cache-dir:
+    description: Directory used to cache downloaded .deb archives
+    required: false
+    default: ~/.cache/apt-debs
+  setup-mirrors:
+    description: Set to "true" on Blacksmith runners to configure Ubuntu mirror failover before downloading
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Resolve APT cache key
+      id: apt_key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        CACHE_DIR: ${{ inputs.cache-dir }}
+      run: |
+        set -euo pipefail
+        if [[ -n "${ImageOS:-}" && -n "${ImageVersion:-}" ]]; then
+          image_key="${ImageOS}-${ImageVersion}"
+        else
+          image_key="$(. /etc/os-release && printf '%s-%s' "${ID:-linux}" "${VERSION_ID:-unknown}")"
+        fi
+        pkg_slug="$(printf '%s' "$PACKAGES" | tr -s '[:space:]' '-' | sed 's/^-//; s/-$//')"
+        cache_dir="${CACHE_DIR:-$HOME/.cache/apt-debs}"
+        cache_dir="${cache_dir/#\~/$HOME}"
+        echo "key=apt-${image_key}-$(uname -m)-${pkg_slug}" >> "$GITHUB_OUTPUT"
+        echo "cache_dir=$cache_dir" >> "$GITHUB_OUTPUT"
+
+    - name: Restore cached APT packages
+      id: apt_cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.apt_key.outputs.cache_dir }}
+        key: ${{ steps.apt_key.outputs.key }}
+
+    - name: Setup APT mirrors
+      if: inputs.setup-mirrors == 'true' && steps.apt_cache.outputs.cache-hit != 'true'
+      uses: ./.github/actions/setup-apt-mirrors
+
+    - name: Install APT packages
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        CACHE_DIR: ${{ steps.apt_key.outputs.cache_dir }}
+      # Unquoted PACKAGES so each package name is passed as its own argument.
+      run: scripts/kin-install-apt-packages.sh "$CACHE_DIR" $PACKAGES
+
+    - name: Save cached APT packages
+      if: steps.apt_cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.apt_key.outputs.cache_dir }}
+        key: ${{ steps.apt_key.outputs.key }}
