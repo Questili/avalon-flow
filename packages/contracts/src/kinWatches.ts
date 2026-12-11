@@ -172,7 +172,9 @@ export const KinFollowUp = Schema.Struct({
       sectionName: KinText,
     }),
   ),
-  /** This reader may start it again: its setter, or owner level and still in its chat. */
+  /** This reader may stop it: its setter, or owner level and still in its chat. */
+  mayStop: Schema.optional(Schema.Boolean),
+  /** This reader may start it again: who may stop it, or whoever stopped it, for their own stop. */
   startAgain: Schema.optional(Schema.Boolean),
 });
 export type KinFollowUp = typeof KinFollowUp.Type;

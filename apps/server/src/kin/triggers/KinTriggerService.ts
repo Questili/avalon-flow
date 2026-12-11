@@ -542,10 +542,21 @@ export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, itemId, now, restartedBy } = input;
-  const rearmed = yield* sql<{ dueAt: number | null }>`UPDATE kin_deferral_runs SET state = 'armed',
+  // Someone else's snooze still to come stays: it comes back snoozed until then.
+  const [snooze] = yield* sql<{ until: number | null; by: string | null }>`SELECT
+      json_extract(snapshot_json, '$.snoozedUntil') AS until,
+      json_extract(snapshot_json, '$.snoozedBy') AS by
+    FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${itemId} AND json_valid(snapshot_json)`;
+  const keptSnooze =
+    snooze?.until != null && snooze.until > now && snooze.by != null && snooze.by !== restartedBy
+      ? snooze.until
+      : null;
+  const rearmed = yield* sql<{ dueAt: number | null }>`UPDATE kin_deferral_runs
+      SET state = ${keptSnooze === null ? "armed" : "snoozed"},
       snapshot_json = CASE WHEN json_valid(snapshot_json)
         THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt', '$.hiddenFor',
-            '$.snoozedUntil'),
+            ${keptSnooze === null ? "$.snoozedUntil" : "$.stoppedAt"},
+            ${keptSnooze === null ? "$.snoozedBy" : "$.stoppedAt"}),
           '$.restartedBy', ${restartedBy})
         ELSE json_object('restartedBy', ${restartedBy}) END,
       updated_at = ${now}
@@ -586,6 +597,14 @@ export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(
   }
   // Started again after its due time: a new firing now, moved as Monday moves one (`movedFrom`
   // keeps the item's own due), so its fire, event and card are new and not the earlier firing's.
+  if (keptSnooze !== null) {
+    // As the snooze tap left it: the due fire waits for the snooze, the run keeps its due.
+    yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${keptSnooze},
+        updated_at = max(updated_at, ${now})
+      WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
+    yield* scheduledMoved(orgId);
+    return true;
+  }
   const fireAt = dueAt > now ? dueAt : Math.max(now, dueAt + 1);
   if (fireAt !== dueAt)
     yield* sql`UPDATE kin_deferral_runs SET due_at = ${fireAt},

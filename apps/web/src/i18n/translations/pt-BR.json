@@ -24169,7 +24169,9 @@
     ["name"],
     ": o Avalon Flow não conseguiu entregá-la."
   ],
-  "3c5a2ef37374b95e": "Só quem criou, ou o dono ou um codono nesse chat, pode iniciar de novo.",
   "4822d1ef02ba87f3": ["Cancelado, ", ["day"], ", ", ["time"], "."],
-  "6980633f28ff68ea": ["Interrompido, ", ["day"], ", ", ["time"], "."]
+  "6980633f28ff68ea": ["Interrompido, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Só quem criou ou parou, ou o dono ou um codono nesse chat, pode iniciar de novo.",
+  "f34b6aa4b1e1d2fc": "A pessoa que criou isto saiu, então ninguém pode iniciar de novo.",
+  "021282afe0cd0363": "Você não pode iniciar isto de novo: ele roda com um agente com quem você não trabalha."
 }

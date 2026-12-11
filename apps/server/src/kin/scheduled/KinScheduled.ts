@@ -418,7 +418,6 @@ const make = Effect.gen(function* () {
             now,
             closed: "cancelled",
             restartable: true,
-            stoppedBy: KinPersonId.make(actor.personId),
           });
           yield* followUpsMoved(orgId);
         }

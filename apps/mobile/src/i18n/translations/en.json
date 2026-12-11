@@ -14785,7 +14785,9 @@
     ["name"],
     ": Avalon Flow couldn't hand it over."
   ],
-  "3c5a2ef37374b95e": "Only the person who set it, or the owner or a co-owner in its chat, can start it again.",
   "4822d1ef02ba87f3": ["Cancelled, ", ["day"], ", ", ["time"], "."],
-  "6980633f28ff68ea": ["Stopped, ", ["day"], ", ", ["time"], "."]
+  "6980633f28ff68ea": ["Stopped, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
+  "f34b6aa4b1e1d2fc": "The person who set this has left, so no one can start it again.",
+  "021282afe0cd0363": "You can't start this again: it runs with an agent you don't work with."
 }

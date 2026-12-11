@@ -24231,7 +24231,9 @@
     ["name"],
     " hat die Antwort nicht erhalten: Avalon Flow konnte sie nicht übergeben."
   ],
-  "3c5a2ef37374b95e": "Nur wer ihn angelegt hat oder der Besitzer oder ein Mitbesitzer in diesem Chat kann ihn neu starten.",
   "4822d1ef02ba87f3": ["Abgebrochen, ", ["day"], ", ", ["time"], "."],
-  "6980633f28ff68ea": ["Gestoppt, ", ["day"], ", ", ["time"], "."]
+  "6980633f28ff68ea": ["Gestoppt, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Nur wer ihn angelegt oder gestoppt hat oder der Besitzer oder ein Mitbesitzer in diesem Chat kann ihn neu starten.",
+  "f34b6aa4b1e1d2fc": "Die Person, die das angelegt hat, ist nicht mehr dabei, daher kann es niemand neu starten.",
+  "021282afe0cd0363": "Du kannst das nicht neu starten: Es läuft mit einem Agenten, mit dem du nicht arbeitest."
 }

@@ -91,6 +91,8 @@ export const DeferralSnapshot = Schema.Struct({
   graceEndsAt: Schema.optional(Schema.Number),
   /** The re-armed due fire's instant while a reminder is `snoozed`. */
   snoozedUntil: Schema.optional(Schema.Number),
+  /** Who snoozed it: Start again by anyone else keeps their snooze. */
+  snoozedBy: Schema.optional(KinPersonId),
   reminderAgent: Schema.optionalKey(KinAgentId),
   /** The item's chat and source event, kept when its decision card is posted, for [Start now]. */
   source: Schema.optional(
@@ -434,8 +436,6 @@ export const makeDeferralCards = Effect.gen(function* () {
     readonly fired?: true;
     /** Its run is stopped, not ended: the card offers Start again (`START_AGAIN_ACTIONS`). */
     readonly restartable?: true;
-    /** The person who stopped it, who may start their own stop again. */
-    readonly stoppedBy?: KinPersonId;
   }) {
     const { orgId, itemId } = input;
     const widgetId = KinWidgetId.make(deferralWidgetId(orgId, itemId));
@@ -468,7 +468,6 @@ export const makeDeferralCards = Effect.gen(function* () {
         : {
             ...card,
             closed: input.closed ?? ("closed" in card ? card.closed : undefined),
-            ...(input.stoppedBy === undefined ? {} : { stoppedBy: input.stoppedBy }),
             actions: input.restartable
               ? START_AGAIN_ACTIONS
               : input.fired

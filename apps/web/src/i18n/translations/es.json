@@ -24159,7 +24159,9 @@
     ["name"],
     ": Avalon Flow no pudo entregarla."
   ],
-  "3c5a2ef37374b95e": "Solo quien lo creó, o el propietario o un copropietario en su chat, puede volver a iniciarlo.",
   "4822d1ef02ba87f3": ["Cancelado, ", ["day"], ", ", ["time"], "."],
-  "6980633f28ff68ea": ["Detenido, ", ["day"], ", ", ["time"], "."]
+  "6980633f28ff68ea": ["Detenido, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Solo quien lo creó o lo detuvo, o el propietario o un copropietario en su chat, puede volver a iniciarlo.",
+  "f34b6aa4b1e1d2fc": "La persona que lo creó ya no está, así que nadie puede volver a iniciarlo.",
+  "021282afe0cd0363": "No puedes volver a iniciarlo: funciona con un agente con el que no trabajas."
 }

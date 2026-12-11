@@ -3,6 +3,8 @@ import { kinFailureText } from "./kinAnswers.ts";
 import {
   KIN_AGENT_PAUSED_REFUSAL_END,
   KIN_ASKER_ONLY_REFUSAL,
+  KIN_SETTER_LEFT_REFUSAL,
+  KIN_START_AGAIN_REACH_REFUSAL,
   KIN_START_AGAIN_REFUSAL,
   KIN_DEFERRAL_CARD_ACTIONS,
   type KinCardAsker,
@@ -425,8 +427,7 @@ export function kinDeferralCardView(
           actions:
             card.actions?.includes("start_again") === true &&
             card.askedBy?.left !== true &&
-            (ownerLevel !== false ||
-              (viewer !== null && (card.askedBy?.personId === viewer || card.stoppedBy === viewer)))
+            (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer))
               ? [KIN_DEFERRAL_ACTIONS.start_again]
               : [],
         };
@@ -516,8 +517,20 @@ export function kinActionFailureNotice(
           kind: "error",
           text: mFallback(
             msg(
-              "Only the person who set it, or the owner or a co-owner in its chat, can start it again.",
+              "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
             ),
+          ),
+        };
+      if (cause.message === KIN_SETTER_LEFT_REFUSAL)
+        return {
+          kind: "error",
+          text: mFallback(msg("The person who set this has left, so no one can start it again.")),
+        };
+      if (cause.message === KIN_START_AGAIN_REACH_REFUSAL)
+        return {
+          kind: "error",
+          text: mFallback(
+            msg("You can't start this again: it runs with an agent you don't work with."),
           ),
         };
       return {

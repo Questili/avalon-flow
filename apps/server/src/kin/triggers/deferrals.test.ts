@@ -3763,3 +3763,73 @@ it.effect(
     }).pipe(Effect.provide(withScheduled([reminder])));
   },
 );
+
+it.effect("an ask started again past its due asks with how late it is", () => {
+  const asked = makeDeferral("def-1", { on_due: "ask" });
+  return Effect.gen(function* () {
+    yield* setup();
+    yield* (yield* TriggerService.KinTriggerService).syncItem(asked);
+    yield* tick(dueAt);
+    assert.equal(outcome(yield* tap("cancel")), "ok");
+    yield* TestClock.setTime(dueAt + 3_600_000);
+    assert.equal(outcome(yield* tap("start_again")), "ok");
+    yield* tick(dueAt + 3_660_000);
+    const card = yield* cardOf("def-1");
+    assert.equal(card.phase, "asked");
+    assert.equal(card.lateSince, iso(dueAt));
+  }).pipe(Effect.provide(layerFor([asked])));
+});
+
+it.effect("starting again keeps someone else's snooze, and drops your own", () => {
+  const remind = makeDeferral("def-r", { on_due: "remind" });
+  return Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* (yield* TriggerService.KinTriggerService).syncItem(remind);
+    yield* tick(dueAt);
+    yield* leadWakeup({
+      orgId,
+      eventId: yield* reminderEvent(),
+      chatId: "chat-a",
+      body: "Invented reminder for def-r.",
+    });
+    yield* (yield* LeadDelivery.KinLeadDelivery).settle(orgId);
+    const card = yield* reminderCard("def-r", dueAt);
+    yield* (yield* Chat.KinChatService).act(owner, {
+      widgetId: card.widgetId,
+      revision: card.revision,
+      actionId: "snooze_1h",
+      value: "def-r",
+      clientActionId: "snooze-def-r-keep",
+    });
+    const itemId = KinMemoryItemId.make("def-r");
+    const restart = (by: string) =>
+      TriggerService.cancelDeferralRun({ orgId, itemId, now: dueAt + 60_000 }).pipe(
+        Effect.andThen(
+          TriggerService.rearmDeferralRun({
+            orgId,
+            itemId,
+            now: dueAt + 60_000,
+            restartedBy: KinPersonId.make(by),
+          }),
+        ),
+      );
+    const state = () =>
+      sql<{ state: string; until: number | null; next: number | null }>`SELECT d.state,
+          json_extract(d.snapshot_json, '$.snoozedUntil') AS until, t.next_run_at AS next
+        FROM kin_deferral_runs d JOIN kin_triggers t ON t.org_id = d.org_id
+          AND t.trigger_id = 'deferral:def-r:due'
+        WHERE d.org_id = ${orgId} AND d.item_id = 'def-r'`.pipe(Effect.map(([row]) => row));
+    // The owner snoozed it; someone else starting it again keeps that snooze.
+    yield* restart("arjun");
+    const kept = yield* state();
+    assert.equal(kept?.state, "snoozed");
+    assert.isNotNull(kept?.until ?? null);
+    assert.equal(kept?.next, kept?.until);
+    // The owner's own restart drops it: it comes now.
+    yield* restart(`owner-${orgId}`);
+    const dropped = yield* state();
+    assert.equal(dropped?.state, "armed");
+    assert.isNull(dropped?.until ?? null);
+  }).pipe(Effect.provide(layerFor([remind])));
+});

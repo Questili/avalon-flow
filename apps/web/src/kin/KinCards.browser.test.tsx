@@ -1946,11 +1946,13 @@ describe("a closed follow-up card", () => {
     }
     // Rhea set it here; the host refuses anyway (say, she left the chat): its words show.
     state.actRefusal =
-      "Only the person who set it, or the owner or a co-owner in its chat, can start it again.";
+      "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
     await using screen = await render(view(shared("rhea")));
     await userEvent.click(screen.getByRole("button", { name: "Start this follow-up again" }));
     await expect
-      .element(screen.getByText(/Only the person who set it, or the owner or a co-owner/))
+      .element(
+        screen.getByText(/Only the person who set it or stopped it, or the owner or a co-owner/),
+      )
       .toBeVisible();
   });
 });

@@ -15067,7 +15067,9 @@
     ["name"],
     " : Avalon Flow n'a pas pu la transmettre."
   ],
-  "3c5a2ef37374b95e": "Seule la personne qui l’a créé, ou le propriétaire ou un copropriétaire dans sa discussion, peut le relancer.",
   "4822d1ef02ba87f3": ["Annulé, ", ["day"], ", ", ["time"], "."],
-  "6980633f28ff68ea": ["Arrêté, ", ["day"], ", ", ["time"], "."]
+  "6980633f28ff68ea": ["Arrêté, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Seule la personne qui l’a créé ou arrêté, ou le propriétaire ou un copropriétaire dans sa discussion, peut le relancer.",
+  "f34b6aa4b1e1d2fc": "La personne qui l’a créé est partie, donc personne ne peut le relancer.",
+  "021282afe0cd0363": "Vous ne pouvez pas le relancer : il fonctionne avec un agent avec lequel vous ne travaillez pas."
 }

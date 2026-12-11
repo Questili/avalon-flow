@@ -352,13 +352,14 @@ describe("a follow-up", () => {
       onDue: "start",
       agent: { agentId: "lead-a", name: "Chief of staff" },
       askedBy: { personId: "zoya", name: "Zoya" },
+      mayStop: true,
       ...patch,
     }) as KinFollowUp;
   const rhea = { ownerLevel: true, personId: "rhea" };
   const zoya = { ownerLevel: false, personId: "zoya" };
   const arjun = { ownerLevel: false, personId: "arjun" };
 
-  it("reads what, when, who does it and who asked; a held one waits; anyone who sees it can stop it, and a stopped one shows who stopped it, with Start again where the host allows it", () => {
+  it("reads what, when, who does it and who asked; a held one waits; Stop where the host allows it, and a stopped one shows who stopped it, with Start again where the host allows it", () => {
     expect(kinFollowUpView(followUp(), rhea, words)).toEqual({
       itemId: "def-1",
       title: "Check the Tidewater Freight draft",
@@ -381,6 +382,12 @@ describe("a follow-up", () => {
     });
     expect(kinFollowUpView(followUp(), arjun, words)).toMatchObject({
       stop: true,
+      start: false,
+      remove: false,
+    });
+    // The host says Arjun may not stop it (not his, and no owner in its chat): no Stop.
+    expect(kinFollowUpView(followUp({ mayStop: undefined }), arjun, words)).toMatchObject({
+      stop: false,
       start: false,
       remove: false,
     });

@@ -413,7 +413,7 @@ export function kinFollowUpView(
       `${when} ${followUp.agent?.name ?? "Avalon Flow"} ${KIN_FOLLOW_UP_ON_DUE[followUp.onDue]}.`,
       ...(asked === null ? [] : [asked]),
     ],
-    stop: true,
+    stop: followUp.mayStop === true,
     start: false,
     remove: false,
   };

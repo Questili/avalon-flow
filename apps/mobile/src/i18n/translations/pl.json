@@ -16110,7 +16110,9 @@
     ["name"],
     ": Avalon Flow nie mógł jej przekazać."
   ],
-  "3c5a2ef37374b95e": "Ponownie uruchomić może tylko osoba, która to ustawiła, albo właściciel lub współwłaściciel w tym czacie.",
   "4822d1ef02ba87f3": ["Anulowane, ", ["day"], ", ", ["time"], "."],
-  "6980633f28ff68ea": ["Zatrzymane, ", ["day"], ", ", ["time"], "."]
+  "6980633f28ff68ea": ["Zatrzymane, ", ["day"], ", ", ["time"], "."],
+  "bc3922648940a472": "Ponownie uruchomić może tylko osoba, która to ustawiła lub zatrzymała, albo właściciel lub współwłaściciel w tym czacie.",
+  "f34b6aa4b1e1d2fc": "Osoba, która to ustawiła, odeszła, więc nikt nie może tego ponownie uruchomić.",
+  "021282afe0cd0363": "Nie możesz tego ponownie uruchomić: działa z agentem, z którym nie pracujesz."
 }

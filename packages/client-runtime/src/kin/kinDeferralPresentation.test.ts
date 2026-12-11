@@ -1,6 +1,7 @@
 import { KIN_CHECK_CONNECTION } from "./kinAnswers.ts";
 import {
   KIN_ASKER_ONLY_REFUSAL,
+  KIN_SETTER_LEFT_REFUSAL,
   KinChatError,
   KinDeferralCard,
   kinAgentPausedRefusal,
@@ -255,22 +256,6 @@ describe("kinDeferralCardView", () => {
     expect(offered(false, "zoya")).toEqual(["start_again"]);
     expect(offered(true, "rhea")).toEqual(["start_again"]);
     expect(offered(false, "arjun")).toEqual([]);
-    // Arjun stopped it himself: his own stop is his to undo.
-    const stoppedByArjun = deferral(
-      {
-        onDue: "remind",
-        closed: "cancelled",
-        actions: ["start_again"],
-        askedBy: { personId: "zoya", name: "Zoya" },
-        stoppedBy: "arjun",
-      },
-      { closedAt: DUE },
-    );
-    expect(
-      kinDeferralCardView(stoppedByArjun, "UTC", false, KinPersonId.make("arjun"))!.actions.map(
-        (action) => action.id,
-      ),
-    ).toEqual(["start_again"]);
     // Set by someone who has left: no one is offered it.
     const leftBy = deferral(
       {
@@ -282,6 +267,16 @@ describe("kinDeferralCardView", () => {
       { closedAt: DUE },
     );
     expect(kinDeferralCardView(leftBy, "UTC", true, KinPersonId.make("rhea"))!.actions).toEqual([]);
+    // A refusal for a setter who has left says so, in its catalogued words.
+    expect(
+      kinActionFailureNotice(
+        new KinChatError({ reason: "not_allowed", message: KIN_SETTER_LEFT_REFUSAL }),
+        "start_again",
+      ),
+    ).toEqual({
+      kind: "error",
+      text: "The person who set this has left, so no one can start it again.",
+    });
     // Closed with a reason and nothing to tap, it still says how it ended.
     const ended = deferral({ closed: "cancelled", actions: [] }, { closedAt: DUE });
     expect(kinDeferralIsBookkeeping(ended)).toBe(false);

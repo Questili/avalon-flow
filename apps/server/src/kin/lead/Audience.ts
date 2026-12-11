@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { typedSql } from "../chat/keySent.ts";
 import { ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
-import { ownerInChatSql, ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { outsideTriage } from "./outsideTriage.ts";
 import { outsideReview } from "./outsideReview.ts";
 
@@ -406,22 +406,24 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
           : yield* memorySetter(turn.orgId, one.type, one.itemId);
       if (found.setter === null) return found;
       // An owner-level setter's run carries no person in its origin; anyone else's names them.
-      // One rule either way: an owner-level setter counts as the owner level's own ask only while
-      // owner level now and still in the chat the turn answers (`ownerInChatSql`).
+      // Any setter counts only while still in the chat the turn answers, an owner-level one also
+      // owner level now: the same test as `ownerInChatSql`.
       const named = one.origin === null || one.origin === found.setter;
       const [level] = yield* sql<{ owner: number; inChat: number }>`SELECT ${sql.literal(
         ownerLevelSql("p.org_id", "p.person_id"),
       )} AS owner, ${
         one.chat === null
           ? sql`0`
-          : ownerInChatSql(sql, turn.orgId, sql`${one.chat}`, sql`p.person_id`)
+          : sql`EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.org_id = p.org_id
+              AND cm.chat_id = ${one.chat} AND cm.principal_kind = 'person'
+              AND cm.person_id = p.person_id AND cm.left_at IS NULL)`
       } AS "inChat" FROM kin_people p WHERE p.org_id = ${turn.orgId}
         AND p.person_id = ${found.setter} AND p.removed_at IS NULL`;
       const agrees =
         named &&
         level !== undefined &&
         (one.origin === null ? level.owner === 1 : true) &&
-        (level.owner === 0 || level.inChat === 1);
+        level.inChat === 1;
       return agrees ? found : { setter: null, also: [...found.also, found.setter] };
     }),
   );

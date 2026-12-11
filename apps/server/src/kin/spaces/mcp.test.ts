@@ -488,6 +488,9 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           status, event_ids, audience)
         VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
@@ -642,6 +645,9 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           status, event_ids, audience)
         VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'shared')`;
@@ -821,6 +827,48 @@ it.effect(
 );
 
 it.effect(
+  "a setter who has left the chat is not its asker any more, a teammate or a demoted co-owner alike",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at}),
+          ('own-chat-meera', ${orgId}, 'own-chat', 'person', ${meera}, 'member', ${at})`;
+      const setBy = (itemId: string, setter: KinPersonId) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids, audience)
+            VALUES (${`set-wake-${itemId}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0,
+              'completed', '[]', 'shared')`;
+          yield* typedIn(`set-wake-${itemId}`, `set-${itemId}`, setter);
+          yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+              snapshot_json, updated_at)
+            VALUES (${orgId}, ${itemId}, 'reminded', 0, 'remind',
+              ${JSON.stringify({ source: { sourceEvent: `set-${itemId}-event` } })}, 0)`;
+          yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+            VALUES (${orgId}, ${`set-wake-${itemId}`}, ${`personal-deferral:${itemId}:set-${itemId}-event`}, ${setter})`;
+        });
+      const asker = (itemId: string, origin: KinPersonId) =>
+        dueNow({ type: "reminder", itemId }, origin).pipe(Effect.andThen(chatAsker(turn)));
+      // Zoya's reminder: hers while she is in the chat, nobody's once she has left it.
+      yield* setBy("rem-z", zoya);
+      assert.strictEqual(yield* asker("rem-z", zoya), zoya);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-zoya'`;
+      assert.isNull(yield* asker("rem-z", zoya));
+      // Meera's, named in its origin, Meera then made a member and gone from the chat: nobody's.
+      yield* setBy("rem-m", meera);
+      assert.strictEqual(yield* asker("rem-m", meera), meera);
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'own-chat-meera'`;
+      assert.isNull(yield* asker("rem-m", meera));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "a teammate's own reminder kept in memory passes the live tool gate, which has no Memory service",
   () =>
     Effect.gen(function* () {
@@ -842,6 +890,9 @@ it.effect(
         Effect.catch((refusal) => Effect.succeed(`refused: ${refusal.message}`)),
       );
       yield* seed;
+      // Zoya set it in this chat, and is in it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
       yield* sql`UPDATE kin_wakeups SET thread_id = 'lead-thread' WHERE wakeup_id = 'wake'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           status, event_ids, audience)

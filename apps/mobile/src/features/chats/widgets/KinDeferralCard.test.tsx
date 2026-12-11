@@ -219,13 +219,13 @@ it("a teammate who didn't set a shared reminder isn't offered Start again; a ref
     expect(screen.container.querySelectorAll("button")).toHaveLength(0);
   }
   phone.refusal =
-    "Only the person who set it, or the owner or a co-owner in its chat, can start it again.";
+    "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
   using screen = draw("zoya");
   const startAgain = screen.container.querySelector("button");
   expect(startAgain?.textContent).toBe("Start again");
   await act(async () => startAgain?.click());
   expect(screen.container.textContent).toContain(
-    "Only the person who set it, or the owner or a co-owner in its chat, can start it again.",
+    "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
   );
   phone.refusal = null;
 });

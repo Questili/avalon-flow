@@ -1,4 +1,7 @@
 import {
+  KIN_ASKER_ONLY_REFUSAL,
+  KIN_SETTER_LEFT_REFUSAL,
+  KIN_START_AGAIN_REACH_REFUSAL,
   KIN_START_AGAIN_REFUSAL,
   KinChatError,
   KinChatId,
@@ -22,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Repository from "../chat/KinChatRepository.ts";
+import * as Reach from "../lead/Reach.ts";
 import { personReads } from "../chat/sharing.ts";
 import { MemorySyncHooks, type MemorySyncSnapshot } from "../memory/Memory.ts";
 import { CHAT_SOURCE, readableSources } from "../memory/quoteAccess.ts";
@@ -220,9 +224,8 @@ const followUpAccess = Effect.fn("KinFollowUps.access")(function* (
       (yield* titleMayName(orgId, reader, refs)) &&
       (yield* unreadableBy(orgId, reader.personId, head.title)) === undefined);
   const visible = owner || askedBy?.personId === reader.personId || canShowTitle;
-  // Start again, on the card and in the list: its setter, someone owner level now and still in
-  // its chat (`ownerInChatSql`), or whoever stopped it, for their own stop. Owning the agent or a
-  // chat role never counts.
+  // Who may stop it, on the card and in the list: its setter, or someone owner level now and
+  // still in its chat (`ownerInChatSql`). Owning the agent or a chat role never counts.
   const chat = run.cardChatId ?? head.chat ?? chatFromSource(head.source);
   const [inChat] =
     askedBy?.personId === reader.personId
@@ -233,12 +236,23 @@ const followUpAccess = Effect.fn("KinFollowUps.access")(function* (
             : ownerInChatSql(sql, orgId, sql`${chat}`, sql`p.person_id`)
         } AS ok FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${reader.personId}
           AND p.removed_at IS NULL`;
-  // Set by someone who has left: it can't run for them, so no one starts it again (as Resume).
+  const mayStop = visible && inChat?.ok === 1;
+  // Start again: who may stop it, or whoever stopped it, for their own stop; never once its setter
+  // has left (it can't run for them, as Resume), and only on an agent the restarter reaches.
+  const lead = yield* promiserLead(sql, orgId, head);
+  const reaches =
+    lead === undefined ||
+    (yield* Reach.reaches(
+      orgId,
+      Reach.person(KinPersonId.make(reader.personId)),
+      Reach.agent(lead.agentId),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql)));
   const startAgain =
     visible &&
     askedBy?.left !== true &&
-    (inChat?.ok === 1 || (run.stoppedBy !== null && run.stoppedBy === reader.personId));
-  return { visible, canShowTitle, askedBy, refs, card, startAgain };
+    reaches &&
+    (mayStop || (run.stoppedBy !== null && run.stoppedBy === reader.personId));
+  return { visible, canShowTitle, askedBy, refs, card, mayStop, startAgain, reaches };
 });
 
 const chatFromSource = (source: string): KinChatId | undefined => {
@@ -331,6 +345,7 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
       agent: lead === undefined ? null : { agentId: lead.agentId, name: lead.name },
       ...(access.askedBy === undefined ? {} : { askedBy: access.askedBy }),
       ...(stopped === undefined ? {} : { stopped }),
+      ...(stopped === undefined && access.mayStop ? { mayStop: true } : {}),
       ...(stopped !== undefined && access.startAgain ? { startAgain: true } : {}),
       ...(held === undefined ? {} : { held }),
     });
@@ -340,7 +355,7 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
 
 /** Who may start a stopped follow-up again (`followUpAccess`'s `startAgain`), in their words. */
 export const START_AGAIN_REFUSAL = KIN_START_AGAIN_REFUSAL;
-export const SETTER_LEFT_REFUSAL = "No one can start again an item set by someone who has left.";
+export const SETTER_LEFT_REFUSAL = KIN_SETTER_LEFT_REFUSAL;
 
 const notFound = () =>
   new KinChatError({ reason: "not_found", message: "No such follow-up here." });
@@ -403,6 +418,9 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
       if (!oneTimeFollowUp(head)) return yield* notFound();
       const access = yield* followUpAccess(sql, orgId, effective, head, run);
       if (!access.visible) return yield* notFound();
+      // As its card: a teammate stops only what they set.
+      if (!access.mayStop)
+        return yield* new KinChatError({ reason: "not_allowed", message: KIN_ASKER_ONLY_REFUSAL });
       if (!deferralOpen(head) || !LIVE_RUN_STATES.includes(run.state) || !matchesDue(head, run))
         return;
       // The undone run is the memory reader's cancelled overlay, just as for a card tap.
@@ -423,12 +441,7 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
         const closed = yield* repo.updateWidget({
           ...widget.value,
           audience: "chat",
-          state: {
-            ...card,
-            actions: START_AGAIN_ACTIONS,
-            closed: "cancelled",
-            stoppedBy: effective.personId,
-          },
+          state: { ...card, actions: START_AGAIN_ACTIONS, closed: "cancelled" },
           expectedRevision: widget.value.revision,
           closedAt: at,
           updatedAt: at,
@@ -503,7 +516,12 @@ export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
   if (!access.startAgain)
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: access.askedBy?.left === true ? SETTER_LEFT_REFUSAL : START_AGAIN_REFUSAL,
+      message:
+        access.askedBy?.left === true
+          ? SETTER_LEFT_REFUSAL
+          : !access.reaches
+            ? KIN_START_AGAIN_REACH_REFUSAL
+            : START_AGAIN_REFUSAL,
     });
   if (
     !deferralOpen(head) ||
@@ -529,7 +547,6 @@ export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
       graceEndsAt: _grace,
       note: _note,
       lateSince: _late,
-      stoppedBy: _stoppedBy,
       ...openCard
     } = access.card;
     // Started again past its due, the run now fires at a new time: the card says that time, and

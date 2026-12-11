@@ -254,12 +254,7 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
         ...widget,
         // Closing writes no words.
         audience: "chat",
-        state: {
-          ...card,
-          actions: START_AGAIN_ACTIONS,
-          closed: "cancelled",
-          stoppedBy: who.personId,
-        },
+        state: { ...card, actions: START_AGAIN_ACTIONS, closed: "cancelled" },
         expectedRevision: widget.revision,
         closedAt: at,
         updatedAt: at,

@@ -2148,12 +2148,7 @@ const make = Effect.gen(function* () {
         ...widget,
         // A tap's results are the card's own words, shown to whoever may tap it.
         audience: "chat",
-        state: {
-          ...card,
-          closed: "undone",
-          actions: START_AGAIN_ACTIONS,
-          stoppedBy: identity.personId,
-        },
+        state: { ...card, closed: "undone", actions: START_AGAIN_ACTIONS },
         expectedRevision: widget.revision,
         closedAt: at,
         updatedAt: at,
@@ -2223,7 +2218,12 @@ const make = Effect.gen(function* () {
           Effect.mapError(cardTapError),
         );
       if (reminder !== null) {
-        const state = yield* ReminderCard.applyReminderTap(widget, reminder, nowMs).pipe(
+        const state = yield* ReminderCard.applyReminderTap(
+          widget,
+          reminder,
+          nowMs,
+          identity.personId,
+        ).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(Repository.KinChatRepository, repo),
           Effect.provideService(Hub.KinChatHub, hub),

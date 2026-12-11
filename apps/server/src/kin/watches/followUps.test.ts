@@ -26,6 +26,8 @@ import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testk
 import * as KinShell from "../shell/KinShell.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import * as FollowUps from "./followUps.ts";
+import { leaverChatOwn } from "../people/leaver.ts";
+import { KIN_ASKER_ONLY_REFUSAL } from "@t3tools/contracts";
 
 const reader = (name: string, ownerLevel = false) => {
   const personId = KinPersonId.make(name);
@@ -218,14 +220,19 @@ it.effect(
       yield* sql`DELETE FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${driftWidgetId}`;
       yield* sql`DELETE FROM kin_messages WHERE org_id = ${orgId} AND message_id = 'drift-msg'`;
 
-      // Arjun CAN stop shared (in chat-group, no card yet): recorded, plain system line posted to chat-group, and can be started again.
-      yield* FollowUps.stop(orgId, arjun, shared.id);
+      // Arjun sees shared but didn't set it: as on its card, he can't stop it.
+      assert.deepInclude(yield* FollowUps.stop(orgId, arjun, shared.id).pipe(Effect.flip), {
+        reason: "not_allowed",
+        message: KIN_ASKER_ONLY_REFUSAL,
+      });
+      // Rhea, the owner, in chat-group, can (no card yet): recorded, plain system line posted to chat-group, and can be started again.
+      yield* FollowUps.stop(orgId, rhea, shared.id);
       const stoppedShared = (yield* FollowUps.list(orgId, zoya)).followUps.find(
         (one) => one.itemId === shared.id,
       );
       assert.deepInclude(stoppedShared?.stopped, {
         at: dueAt,
-        by: { personId: arjun.personId, name: "Arjun", you: false },
+        by: { personId: rhea.personId, name: "Rhea", you: false },
       });
       // No card says "Cancelled", so the list says stopped.
       assert.isUndefined(stoppedShared?.stopped?.cancelled);
@@ -250,7 +257,7 @@ it.effect(
         WHERE org_id = ${orgId} AND chat_id = 'chat-group' AND kind = 'system' ORDER BY seq`;
       assert.lengthOf(notices, 1);
       assert.strictEqual(notices[0]?.authorKind, "system");
-      assert.include(notices[0]!.body, "Arjun");
+      assert.include(notices[0]!.body, "Rhea");
       assert.include(notices[0]!.body, "stopped");
       // Hidden member cannot start a hidden follow-up; Zoya (setter) can start shared again.
       assert.deepInclude(yield* FollowUps.start(orgId, arjun, own.id).pipe(Effect.flip), {
@@ -293,8 +300,11 @@ it.effect(
         yield* FollowUps.stop(otherOrg, reader("owner-b", true), other.id).pipe(Effect.flip),
         { reason: "not_found" },
       );
-      // Co-owner (meera) and owner (rhea) can stop any org follow-up.
-      yield* FollowUps.stop(orgId, meera, other.id);
+      // Owner level stops what is in a chat they are in; Meera, a co-owner outside chat-a, can't.
+      assert.deepInclude(yield* FollowUps.stop(orgId, meera, other.id).pipe(Effect.flip), {
+        reason: "not_allowed",
+      });
+      yield* FollowUps.stop(orgId, rhea, other.id);
       yield* FollowUps.stop(orgId, rhea, sharedHidden.id);
       assert.deepStrictEqual(
         (yield* FollowUps.list(orgId, rhea)).followUps
@@ -359,12 +369,12 @@ it.effect(
       assert.notInclude(groupNotices[0]!.body, "Secret Harbor Ltd");
 
       // Direct chat stop notice keeps the title.
-      yield* FollowUps.stop(orgId, meera, other.id);
+      yield* FollowUps.stop(orgId, rhea, other.id);
       const directNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
         WHERE org_id = ${orgId} AND chat_id = 'chat-a' AND kind = 'system'
           AND message_id LIKE 'kin-followup-stopped:%' ORDER BY seq`;
       assert.deepStrictEqual(directNotices, [
-        { body: `Meera stopped the follow-up: ${other.title}` },
+        { body: `Rhea stopped the follow-up: ${other.title}` },
       ]);
 
       // 3. Past-due restart: Stop own, seed a stale heads_up row, advance past dueAt, restart,
@@ -410,7 +420,7 @@ it.effect(
       const now = Date.parse(dueAt);
 
       // 1. Stop a shared follow-up and advance 60 days: still listed (no 30-day drop).
-      yield* FollowUps.stop(orgId, arjun, shared.id);
+      yield* FollowUps.stop(orgId, rhea, shared.id);
       yield* TestClock.setTime(now + 60 * 86_400_000);
       const after60 = (yield* FollowUps.list(orgId, arjun)).followUps.find(
         (one) => one.itemId === shared.id,
@@ -424,7 +434,7 @@ it.effect(
         (yield* FollowUps.list(orgId, arjun)).followUps.find((one) => one.itemId === shared.id)
           ?.stopped,
       );
-      yield* FollowUps.stop(orgId, arjun, shared.id);
+      yield* FollowUps.stop(orgId, rhea, shared.id);
       yield* FollowUps.remove(orgId, arjun, shared.id);
       assert.isUndefined(
         (yield* FollowUps.list(orgId, arjun)).followUps.find((one) => one.itemId === shared.id),
@@ -520,7 +530,7 @@ it.effect(
         FollowUps.list(orgId, who).pipe(
           Effect.map(({ followUps }) => followUps.find((one) => one.itemId === shared.id)),
         );
-      yield* FollowUps.stop(orgId, arjun, shared.id);
+      yield* FollowUps.stop(orgId, rhea, shared.id);
       yield* FollowUps.remove(orgId, arjun, shared.id);
       yield* FollowUps.remove(orgId, arjun, shared.id);
       assert.isUndefined(yield* listed(arjun));
@@ -595,7 +605,7 @@ it.effect(
 );
 
 it.effect(
-  "whoever stopped it may start their own stop again; past its due the reopened card says the new time and its Undo works while an owner's pause holds it",
+  "a teammate restarts what they set under an owner's pause, its card says the new time and Undo works; whoever stopped it may start their own stop again",
   () =>
     Effect.gen(function* () {
       yield* setup();
@@ -625,12 +635,13 @@ it.effect(
               followUps.find((one) => one.itemId === shared.id)?.startAgain === true,
           ),
         );
-      // Arjun stops it: neither its setter nor owner level, but the stop is his to undo.
-      yield* FollowUps.stop(orgId, arjun, shared.id);
-      assert.isTrue(yield* startAgainFor(arjun));
+      // Zoya set it: she stops it and starts it again herself, as a teammate.
+      yield* FollowUps.stop(orgId, zoya, shared.id);
+      assert.isTrue(yield* startAgainFor(zoya));
+      assert.isFalse(yield* startAgainFor(arjun), "Arjun neither set nor stopped it");
       const later = Date.parse(shared.due ?? "") + 3_600_000;
       yield* TestClock.setTime(later);
-      yield* FollowUps.start(orgId, arjun, shared.id);
+      yield* FollowUps.start(orgId, zoya, shared.id);
       const [control] = yield* sql<{ paused: number }>`SELECT paused_at IS NOT NULL AS paused
         FROM kin_scheduled_control WHERE org_id = ${orgId} AND id = ${`deferral:${shared.id}:due`}`;
       assert.equal(control?.paused, 1, "the owner's pause holds it");
@@ -651,9 +662,15 @@ it.effect(
       const [run] = yield* sql<{ state: string }>`SELECT state FROM kin_deferral_runs
         WHERE org_id = ${orgId} AND item_id = ${shared.id}`;
       assert.equal(run?.state, "undone");
-      // Someone else's stop is not Arjun's to undo.
+      // Rhea stops it, then leaves the group: still owner level, no longer in its chat, but the
+      // stop is hers to undo. Meera, a co-owner outside the group, can't.
       yield* TestClock.setTime(later + 60_000);
-      assert.isFalse(yield* startAgainFor(arjun));
+      yield* FollowUps.start(orgId, zoya, shared.id);
+      yield* FollowUps.stop(orgId, rhea, shared.id);
+      yield* sql`UPDATE kin_chat_members SET left_at = '2026-11-25T12:00:00.000Z'
+        WHERE org_id = ${orgId} AND member_id = 'cg-rhea'`;
+      assert.isTrue(yield* startAgainFor(rhea));
+      assert.isFalse(yield* startAgainFor(meera));
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
@@ -675,5 +692,98 @@ it.effect(
         reason: "not_allowed",
         message: FollowUps.SETTER_LEFT_REFUSAL,
       });
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "a teammate in a shared chat can't stop the owner's reminder or ask, so can't restart them; their own item they can",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const ownersReminder = deferral("def-o1", {
+        title: "Invented group reminder from the owner",
+        said_by: "owner-a",
+        source: "kin:chat:chat-group:message:msg-group-1",
+        on_due: "remind",
+        for_chat: true,
+        chat: KinChatId.make("chat-group"),
+        due: "2026-11-25T15:40:00.000Z",
+      });
+      const ownersAsk = deferral("def-o2", {
+        title: "Invented question from the owner",
+        said_by: "owner-a",
+        source: "kin:chat:chat-group:message:msg-group-1",
+        on_due: "ask",
+        chat: KinChatId.make("chat-group"),
+        due: "2026-11-25T16:40:00.000Z",
+      });
+      const arjunsOwn = deferral("def-a1", {
+        title: "Invented note Arjun set",
+        said_by: "arjun",
+        source: "kin:chat:chat-group:message:msg-group-1",
+        on_due: "remind",
+        for_chat: true,
+        chat: KinChatId.make("chat-group"),
+        due: "2026-11-25T17:40:00.000Z",
+      });
+      yield* (yield* MemorySyncHooks).syncItems(orgId, {
+        head: "invented-r4",
+        items: [...heads, ownersReminder, ownersAsk, arjunsOwn].map((head) => ({ head, body: "" })),
+        duplicateIds: new Set(),
+      });
+      const listedFor = (who: typeof rhea, id: string) =>
+        FollowUps.list(orgId, who).pipe(
+          Effect.map(({ followUps }) => followUps.find((one) => one.itemId === id)),
+        );
+      for (const id of [ownersReminder.id, ownersAsk.id]) {
+        const seen = yield* listedFor(arjun, id);
+        assert.isDefined(seen, "Arjun sees it in the group");
+        assert.isUndefined(seen?.mayStop, "and isn't offered Stop");
+        assert.deepInclude(yield* FollowUps.stop(orgId, arjun, id).pipe(Effect.flip), {
+          reason: "not_allowed",
+          message: KIN_ASKER_ONLY_REFUSAL,
+        });
+      }
+      // His own: he stops it and starts it again.
+      assert.isTrue((yield* listedFor(arjun, arjunsOwn.id))?.mayStop);
+      yield* FollowUps.stop(orgId, arjun, arjunsOwn.id);
+      assert.isTrue((yield* listedFor(arjun, arjunsOwn.id))?.startAgain);
+      yield* FollowUps.start(orgId, arjun, arjunsOwn.id);
+      assert.isUndefined((yield* listedFor(arjun, arjunsOwn.id))?.stopped);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "stopped, then its setter leaves: the closed card stops offering Start again and says they left",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const widgetId = KinWidgetId.make(`deferral:${orgId}:${shared.id}`);
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('card-msg', ${orgId}, 'chat-group', 2, 'system', 'member', 'system', 'Reminder',
+          '[]', 'posted', '2026-11-24T12:01:00.000Z')`;
+      yield* sql`UPDATE kin_chats SET last_seq = 2 WHERE org_id = ${orgId} AND chat_id = 'chat-group'`;
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+          type, state_json, awaiting_json, revision, updated_at)
+        VALUES (${widgetId}, ${orgId}, 'chat-group', 'card-msg', 'native', 'deferral',
+          ${JSON.stringify({ itemId: shared.id, title: shared.title, text: "Set.", dueAt: shared.due, onDue: "remind", askedBy: { personId: zoya.personId, name: "Zoya" }, actions: ["undo"] })},
+          '[]', 1, '2026-11-24T12:01:00.000Z')`;
+      yield* FollowUps.stop(orgId, rhea, shared.id);
+      const stopped = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
+      assert.deepInclude(stopped.state, { actions: ["start_again"] });
+      yield* sql`UPDATE kin_people SET removed_at = '2026-11-25T09:00:00.000Z'
+        WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
+      yield* leaverChatOwn({
+        orgId,
+        gone: { personId: zoya.personId, displayName: "Zoya" },
+        removedAt: Date.parse("2026-11-25T09:00:00.000Z"),
+      });
+      const after = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
+      assert.strictEqual(after.closedAt, stopped.closedAt);
+      assert.deepInclude(after.state, { actions: [] });
+      assert.deepInclude((after.state as { askedBy: object }).askedBy, { left: true });
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

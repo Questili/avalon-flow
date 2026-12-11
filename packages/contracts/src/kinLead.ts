@@ -552,9 +552,15 @@ export const kinAgentPausedRefusal = (agent: string) => `${agent}${KIN_AGENT_PAU
 /** What a tap on a shared chat's reminder or routine by anyone else is refused with. */
 export const KIN_ASKER_ONLY_REFUSAL =
   "Only the person who asked for it, the owner or a co-owner can change this.";
-/** The host's refusal of Start again to anyone but its setter or the owner level in its chat. */
+/** The host's refusal of Start again to anyone but its setter, its stopper, or the owner level in its chat. */
 export const KIN_START_AGAIN_REFUSAL =
-  "Only the person who set it, or the owner or a co-owner in its chat, can start it again.";
+  "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
+/** Start again refused because its setter has left the company: it can't run for them. */
+export const KIN_SETTER_LEFT_REFUSAL =
+  "The person who set this has left, so no one can start it again.";
+/** Start again refused to someone who doesn't work with the agent it runs with. */
+export const KIN_START_AGAIN_REACH_REFUSAL =
+  "You can't start this again: it runs with an agent you don't work with.";
 
 export const KinDeferralCard = Schema.Struct({
   itemId: KinMemoryItemId,
@@ -576,8 +582,6 @@ export const KinDeferralCard = Schema.Struct({
   actions: Schema.optional(Schema.Array(Schema.String)),
   /** The agent a decision card's [Start now] asks to start it, by name. */
   agent: Schema.optional(Schema.String),
-  /** Who stopped it, when a person did: they may start their own stop again. */
-  stoppedBy: Schema.optional(KinPersonId),
 });
 export type KinDeferralCard = typeof KinDeferralCard.Type;
 
