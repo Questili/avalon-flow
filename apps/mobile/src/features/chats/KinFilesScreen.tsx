@@ -61,7 +61,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
+import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
 import { KinWorkLoading, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { kinFileMenuActions } from "./state/kinFilesMenu";
@@ -234,6 +234,15 @@ export function KinFilesPage(
     focused && done !== null && done.environmentId === environmentId && done.orgId === orgId
       ? done
       : null;
+  const shownAt = toast?.at ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Undo belongs to the folder it showed in: leaving it (Back, another folder, a sheet over it) ends it, so it never follows into another
+  useEffect(() => {
+    if (shownAt === null) return;
+    return () => {
+      if (appAtomRegistry.get(kinFilesDoneAtom)?.at === shownAt)
+        appAtomRegistry.set(kinFilesDoneAtom, null);
+    };
+  }, [shownAt]);
 
   const { retry, reconnecting } = useKinRetry(environmentId);
   const refresh = () => retry(() => appAtomRegistry.refresh(listAtom));
@@ -608,10 +617,10 @@ export function KinFilesPage(
         />
       </ScreenContent>
       {toast === null ? null : (
-        <KinTasksUndoToast
+        <KinFilesUndoToast
           key={toast.at}
           text={toast.text}
-          bottom={insets.bottom + 16}
+          bottom={atTop && tab !== null ? tab.bottomClearance : insets.bottom + 8}
           onUndo={toast.batchId === null ? null : () => void undo(toast)}
           onDismiss={() => appAtomRegistry.set(kinFilesDoneAtom, null)}
         />

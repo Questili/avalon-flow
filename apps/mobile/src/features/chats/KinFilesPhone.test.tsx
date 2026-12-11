@@ -196,6 +196,7 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () 
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
     refresh: () => {},
+    get: (atom: { readonly read?: string }) => (atom.read === "done" ? state.done : null),
     set: (atom: { readonly read?: string }, value: unknown) => {
       if (atom.read === "done") state.doneSet.push(value);
     },
@@ -357,13 +358,20 @@ vi.mock("./components/KinListBanner", () => ({
 vi.mock("./components/KinLoadFailed", () => ({
   KinLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
 }));
-vi.mock("./components/KinTasksUndoToast", () => ({
-  KinTasksUndoToast: (props: Props) =>
-    props.onUndo === null ? null : (
-      <button type="button" onClick={props.onUndo as () => void}>
-        Undo
-      </button>
-    ),
+vi.mock("../../components/ui/Toast", () => ({
+  Toast: (props: Props) => {
+    const action = props.action as { readonly label: string; readonly onPress: () => void };
+    return (
+      <div data-toast="" data-single-line={String(props.singleLine === true)}>
+        {String(props.message)}
+        {action === undefined ? null : (
+          <button type="button" onClick={action.onPress}>
+            {action.label}
+          </button>
+        )}
+      </div>
+    );
+  },
 }));
 vi.mock("expo-file-system", () => ({
   File: class {
@@ -670,6 +678,52 @@ describe("Undo on the phone's Files", () => {
     expect(state.undoPlans).toEqual([undefined, "plan-1"]);
     expect(state.undone).toEqual(["b-move"]);
     expect(state.doneSet).toEqual([null]);
+  });
+
+  // The iPhone critique: "Moved Launch checklist.md to Tr…", over a row, followed the person into
+  // another folder and stayed about 48 seconds across sheets.
+  it("names where it went in full, under the list rather than over a row", async () => {
+    state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+    state.done = {
+      ...target,
+      text: "Moved Launch checklist.md to Lumen Grove Clinics",
+      batchId: "b-move",
+      at: 1,
+    };
+    const screen = await render(
+      <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    const toast = screen.querySelector<HTMLElement>("[data-toast]");
+    expect(toast?.textContent).toContain("to Lumen Grove Clinics");
+    expect(toast?.dataset.singleLine).toBe("false");
+    // After the list in the page, so it takes room of its own.
+    const list = screen.querySelector("[data-menu], button[aria-label]")!;
+    expect(list.compareDocumentPosition(toast!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("goes when the person leaves the folder it showed in", async () => {
+    state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+    state.done = { ...target, text: "Moved Brief.txt to Trash", batchId: "b-move", at: 1 };
+    await render(<KinFilesPage {...target} folderId={"F-1" as never} trash={false} />);
+    expect(state.doneSet).toEqual([]);
+    await unmount?.();
+    unmount = null;
+    expect(state.doneSet).toEqual([null]);
+  });
+
+  it("goes after the usual eight seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+      state.done = { ...target, text: "Moved Brief.txt to Trash", batchId: "b-move", at: 1 };
+      await render(<KinFilesPage {...target} folderId={"F-1" as never} trash={false} />);
+      await act(async () => vi.advanceTimersByTime(7_999));
+      expect(state.doneSet).toEqual([]);
+      await act(async () => vi.advanceTimersByTime(1));
+      expect(state.doneSet).toEqual([null]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
