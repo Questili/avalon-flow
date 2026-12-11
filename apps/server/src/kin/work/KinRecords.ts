@@ -1,4 +1,5 @@
 import { capText, cutText } from "../text.ts";
+import { MONEY_REGISTERS, syncMoneyRecord, syncMoneyRecords } from "../money/sync.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import {
   KIN_RECORDS_PAGE_CAP,
@@ -1209,6 +1210,8 @@ const make = Effect.gen(function* () {
     // Every write to an entry passes here: it, and what follows its label, is in the scope it
     // has by what it is now before anything after this reads who sees it.
     yield* scopes.followRecordFacts(orgId, team?.scope ?? [row.recordId]);
+    // Money's ledger copy of a money entry moves with it, in this same transaction.
+    yield* syncMoneyRecord(orgId, row.recordId).pipe(provideSql);
     // What the agent's turn had read from outside when it wrote this, for the entry's sheet.
     const turnOutside =
       writer.actor._tag !== "agent"
@@ -2677,6 +2680,8 @@ const make = Effect.gen(function* () {
         INSERT INTO kin_record_changes ${sql.insert(history)} RETURNING record_id AS "recordId", seq`;
           const sequenceById = new Map(changes.map((one) => [one.recordId, one.seq]));
           yield* indexRecords(orgId, ids).pipe(provideSql);
+          if (MONEY_REGISTERS[list] !== undefined)
+            yield* syncMoneyRecords(orgId, ids).pipe(provideSql);
           let previous = 0;
           for (const one of records) {
             const seq = sequenceById.get(one.record_id);

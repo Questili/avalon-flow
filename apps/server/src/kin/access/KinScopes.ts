@@ -471,10 +471,17 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
     const byScope = new Map<KinScopeId, Array<string>>();
     for (const [id, scope] of decided) byScope.set(scope, [...(byScope.get(scope) ?? []), id]);
     for (const [scope, ids] of byScope)
-      for (const chunk of chunksOf(ids))
+      for (const chunk of chunksOf(ids)) {
         yield* sql`UPDATE ${sql.literal(table)} SET scope_id = ${scope}
           WHERE org_id = ${orgId} AND ${rows === "unnamed" ? sql`scope_id IS NULL` : sql`scope_id IS NOT NULL`}
             AND ${sql.literal(ENTITY_KEYS[table])} IN ${sql.in(chunk)}`;
+        // Money's ledger copy of an entry moves with it. One named for the first time has none
+        // copied yet, or one held to the owners, the narrowest, until its next write.
+        if (table === "kin_records" && rows === "narrowed")
+          yield* sql`UPDATE kin_money_entries SET scope_id = ${scope}
+            WHERE org_id = ${orgId} AND source_record_id IN ${sql.in(chunk)}
+              AND scope_id <> ${scope}`;
+      }
   });
 
   /** One page of entries past `after`, each with the scope it has by what it is now. */
