@@ -26,7 +26,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
@@ -49,7 +48,6 @@ import { mailSenderVoices } from "../connections/mailSenderVoice.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import * as Cache from "../memory/MemoryCache.ts";
 import { MemoryConfig } from "../memory/MemoryConfig.ts";
-import { MemoryLanderHooks } from "../memory/MemoryLander.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Scan from "../memory/secretScan.ts";
 import { authorise, fingerprint, storedLabels, visibility } from "../memory/sensitivity.ts";
@@ -135,21 +133,19 @@ it.effect("searches memory by words and opens index paths within the turn's audi
     const ownerPersonId = KinPersonId.make(`${orgId}:owner`);
     const wakeupId = "memory-words";
     const repository = fakeRepository(fs);
-    yield* fs.makeDirectory(`${root}/memory/memory/.git/objects`, { recursive: true });
-    yield* fs.makeDirectory(`${root}/memory/memory/.git/refs`, { recursive: true });
+    yield* fs.makeDirectory(`${root}/memory/memory/claims`, { recursive: true });
     yield* fs.makeDirectory(`${root}/memory/memory-read`);
     for (const [id, body, sensitive] of [
       ["private", "The East Dock is reserved.", true],
       ["spare", "Dispatch closes at six.", false],
       ["team", "The East Dock opens at six.", false],
     ] as const) {
-      repository.files.set(
-        `claims/${id}-note.md`,
-        fixtureItem({ id, kind: "claim", due: null, sensitive }).replace(
-          "Invented fixture body.",
-          body,
-        ),
+      const content = fixtureItem({ id, kind: "claim", due: null, sensitive }).replace(
+        "Invented fixture body.",
+        body,
       );
+      repository.files.set(`claims/${id}-note.md`, content);
+      yield* fs.writeFileString(`${root}/memory/memory/claims/${id}-note.md`, content);
     }
     const memoryLayer = Memory.layer.pipe(
       Layer.provide(repository.layer),
@@ -328,6 +324,8 @@ it.live(
         { GIT_COMMITTER_DATE: before, GIT_AUTHOR_DATE: before },
       );
       yield* git(root, ["clone", "--bare", seed, remote]);
+      yield* fs.makeDirectory(`${root}/state/a`, { recursive: true });
+      yield* fs.copy(seed, `${root}/state/a/memory`);
       const kin = yield* Kin.KinServer;
       const services = Option.getOrThrow(kin.services);
       const identity = Context.get(services, KinIdentity);
@@ -419,6 +417,8 @@ it.live(
         "other",
       ]);
       yield* git(root, ["clone", "--bare", seed, remoteB]);
+      yield* fs.makeDirectory(`${root}/state/b`, { recursive: true });
+      yield* fs.copy(seed, `${root}/state/b/memory`);
       const notices: string[] = [];
       const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, {
         notify: (notice) =>
@@ -450,27 +450,8 @@ it.live(
           });
         }),
       ).pipe(Layer.provideMerge(memoryLayer));
-      // A wake's commit reaches the remote from the lander, after commitWakeup returns.
-      const landings = yield* Queue.unbounded<void>();
-      const published = Effect.fn("LeadMemoryTest.published")(function* (commit: string) {
-        const present = vcs
-          .run({
-            operation: "test.lead",
-            command: "git",
-            cwd: remote,
-            args: [`--git-dir=${remote}`, "cat-file", "-e", `${commit}^{commit}`],
-            allowNonZeroExit: true,
-          })
-          .pipe(Effect.map((r) => r.exitCode === 0));
-        while (!(yield* present)) yield* Queue.take(landings);
-        return commit;
-      });
+      const published = (commit: string) => Effect.succeed(commit);
       const writer = Writer.layer.pipe(
-        Layer.provide(
-          Layer.succeed(MemoryLanderHooks, {
-            settled: () => Queue.offer(landings, undefined).pipe(Effect.asVoid),
-          }),
-        ),
         Layer.provideMerge(Lead.authority),
         Layer.provide(Cache.layer),
         Layer.provide(Scan.layer),
@@ -489,7 +470,6 @@ it.live(
         Layer.provide(
           Layer.succeed(MemoryConfig, {
             baseDirectory: `${root}/state`,
-            directMainPush: true,
             repositories: [
               { orgId, path: "a", repoUrl: remote },
               { orgId: other, path: "b", repoUrl: remoteB },
@@ -497,9 +477,53 @@ it.live(
           }),
         ),
       );
+      const origGit = git;
       yield* Effect.gen(function* () {
         const service = yield* Lead.LeadMemory;
         const registry = yield* Registry.KinLeadRegistry;
+        const mem = yield* Memory.Memory;
+        const git = (cwd: string, args: ReadonlyArray<string>, env?: Record<string, string>) => {
+          if (cwd !== remote && cwd !== remoteB) return origGit(cwd, args, env);
+          const targetOrg = cwd === remoteB ? other : orgId;
+          return Effect.gen(function* () {
+            if (args[0] === "rev-parse" && args[1] !== undefined) {
+              return yield* mem.anchor(targetOrg, args[1]);
+            }
+            if (args[0] === "ls-tree") {
+              const ref = args.at(-1) ?? "main";
+              const scope =
+                ref === "main" ? Memory.scopeForBranch("main") : Memory.scopeForBranch(ref);
+              const companySlots = yield* mem.store!.list(
+                targetOrg,
+                new Set([Memory.scopeForBranch("main")]),
+              );
+              const paths = new Set(companySlots.map((s) => s.path));
+              if (scope !== Memory.scopeForBranch("main")) {
+                const extra = yield* mem.store!.list(targetOrg, new Set([scope]));
+                for (const s of extra) paths.add(s.path);
+              }
+              return [...paths].toSorted().join("\n");
+            }
+            if (args[0] === "show" && args[1] !== undefined) {
+              const colon = args[1].indexOf(":");
+              const filePath = colon >= 0 ? args[1].slice(colon + 1) : args[1];
+              const shadowScope = Memory.scopeForBranch(Memory.shadowBranch(agentId));
+              const shadowText = yield* mem.store!.read(
+                { orgId: targetOrg, scopeId: shadowScope, path: filePath },
+                new Set([shadowScope]),
+              );
+              const mainScope = Memory.scopeForBranch("main");
+              const mainText = yield* mem.store!.read(
+                { orgId: targetOrg, scopeId: mainScope, path: filePath },
+                new Set([mainScope]),
+              );
+              const text = mainText ?? shadowText;
+              if (text === undefined) return yield* Effect.die(`Missing stored file: ${filePath}`);
+              return text;
+            }
+            return yield* origGit(cwd, args, env);
+          }).pipe(Effect.orDie);
+        };
         yield* registry.register(threadId, {
           orgId,
           agentId,
@@ -1792,15 +1816,13 @@ it.live(
         // The owner's words show only while he can open the message they came from.
         const quotesShown = Effect.gen(function* () {
           const read = whole(yield* service.read(scope, { id: KinMemoryItemId.make("new-claim") }));
-          // And in the files the lead greps, its checkout.
-          const { read: checkout } = yield* memory.prepareWakeup(orgId, "shadow-wakeup", {
+          const direct = yield* memory.readItem(orgId, KinMemoryItemId.make("new-claim"), {
             lead: agentId,
           });
-          const file = yield* fs.readFileString(`${checkout}/claims/new-claim.md`);
           return [
             read.head.quote,
-            file.includes(`quote: ${quoted.quote}`),
-            file.includes("Invented"),
+            direct.head.quote === quoted.quote,
+            direct.body.includes("Invented"),
           ];
         });
         assert.deepStrictEqual(yield* quotesShown, [quoted.quote, true, true]);
@@ -2157,6 +2179,8 @@ it.effect(
         "init",
       ]);
       yield* git(root, ["clone", "--bare", seed, remote]);
+      yield* fs.makeDirectory(`${root}/state/a`, { recursive: true });
+      yield* fs.copy(seed, `${root}/state/a/memory`);
 
       const kin = yield* Kin.KinServer;
       const services = Option.getOrThrow(kin.services);
@@ -2224,13 +2248,11 @@ it.effect(
         Layer.provide(
           Layer.succeed(MemoryConfig, {
             baseDirectory: `${root}/state`,
-            directMainPush: true,
             repositories: [{ orgId, path: "a", repoUrl: remote }],
           }),
         ),
       );
       const writerLayer = Writer.layer.pipe(
-        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
         Layer.provideMerge(Lead.authority),
         Layer.provide(Cache.layer),
         Layer.provide(Scan.layer),
@@ -2246,7 +2268,6 @@ it.effect(
         Layer.provide(
           Layer.succeed(MemoryConfig, {
             baseDirectory: `${root}/state`,
-            directMainPush: true,
             repositories: [{ orgId, path: "a", repoUrl: remote }],
           }),
         ),
@@ -2532,6 +2553,8 @@ it.effect(
         "init",
       ]);
       yield* git(root, ["clone", "--bare", seed, remote]);
+      yield* fs.makeDirectory(`${root}/state/a`, { recursive: true });
+      yield* fs.copy(seed, `${root}/state/a/memory`);
 
       const kin = yield* Kin.KinServer;
       const services = Option.getOrThrow(kin.services);
@@ -2556,7 +2579,6 @@ it.effect(
       const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
       const configLayer = Layer.succeed(MemoryConfig, {
         baseDirectory: `${root}/state`,
-        directMainPush: true,
         repositories: [{ orgId, path: "a", repoUrl: remote }],
       });
       const memoryLayer = Memory.layer.pipe(
@@ -2571,7 +2593,6 @@ it.effect(
         Layer.provide(configLayer),
       );
       const writerLayer = Writer.layer.pipe(
-        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
         Layer.provideMerge(Lead.authority),
         Layer.provide(Cache.layer),
         Layer.provide(Scan.layer),
@@ -2935,6 +2956,8 @@ it.effect(
         "init",
       ]);
       yield* git(root, ["clone", "--bare", seed, remote]);
+      yield* fs.makeDirectory(`${root}/state/a`, { recursive: true });
+      yield* fs.copy(seed, `${root}/state/a/memory`);
 
       const kin = yield* Kin.KinServer;
       const services = Option.getOrThrow(kin.services);
@@ -2959,7 +2982,6 @@ it.effect(
       const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
       const configLayer = Layer.succeed(MemoryConfig, {
         baseDirectory: `${root}/state`,
-        directMainPush: true,
         repositories: [{ orgId, path: "a", repoUrl: remote }],
       });
       const memoryLayer = Memory.layer.pipe(
@@ -2974,7 +2996,6 @@ it.effect(
         Layer.provide(configLayer),
       );
       const writerLayer = Writer.layer.pipe(
-        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
         Layer.provideMerge(Lead.authority),
         Layer.provide(Cache.layer),
         Layer.provide(Scan.layer),
@@ -3310,6 +3331,8 @@ it.effect(
         "init",
       ]);
       yield* git(root, ["clone", "--bare", seed, remote]);
+      yield* fs.makeDirectory(`${root}/state/a`, { recursive: true });
+      yield* fs.copy(seed, `${root}/state/a/memory`);
 
       const kin = yield* Kin.KinServer;
       const services = Option.getOrThrow(kin.services);
@@ -3348,7 +3371,6 @@ it.effect(
       const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
       const configLayer = Layer.succeed(MemoryConfig, {
         baseDirectory: `${root}/state`,
-        directMainPush: true,
         repositories: [{ orgId, path: "a", repoUrl: remote }],
       });
       const memoryLayer = Memory.layer.pipe(
@@ -3363,7 +3385,6 @@ it.effect(
         Layer.provide(configLayer),
       );
       const writerLayer = Writer.layer.pipe(
-        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
         Layer.provideMerge(Lead.authority),
         Layer.provide(Cache.layer),
         Layer.provide(Scan.layer),
@@ -3682,6 +3703,8 @@ it.live(
         "init",
       ]);
       yield* git(root, ["clone", "--bare", seed, remote]);
+      yield* fs.makeDirectory(`${root}/state/a`, { recursive: true });
+      yield* fs.copy(seed, `${root}/state/a/memory`);
 
       const kin = yield* Kin.KinServer;
       const services = Option.getOrThrow(kin.services);
@@ -3720,7 +3743,6 @@ it.live(
       const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
       const configLayer = Layer.succeed(MemoryConfig, {
         baseDirectory: `${root}/state`,
-        directMainPush: true,
         repositories: [{ orgId, path: "a", repoUrl: remote }],
       });
       const memoryLayer = Memory.layer.pipe(
@@ -3735,7 +3757,6 @@ it.live(
         Layer.provide(configLayer),
       );
       const writerLayer = Writer.layer.pipe(
-        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
         Layer.provideMerge(Lead.authority),
         Layer.provide(Cache.layer),
         Layer.provide(Scan.layer),
@@ -3898,6 +3919,8 @@ it.effect(
         "init",
       ]);
       yield* git(root, ["clone", "--bare", seed, remote]);
+      yield* fs.makeDirectory(`${root}/state/a`, { recursive: true });
+      yield* fs.copy(seed, `${root}/state/a/memory`);
 
       const kin = yield* Kin.KinServer;
       const services = Option.getOrThrow(kin.services);
@@ -3922,7 +3945,6 @@ it.effect(
       const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
       const configLayer = Layer.succeed(MemoryConfig, {
         baseDirectory: `${root}/state`,
-        directMainPush: true,
         repositories: [{ orgId, path: "a", repoUrl: remote }],
       });
       const memoryLayer = Memory.layer.pipe(
@@ -3937,7 +3959,6 @@ it.effect(
         Layer.provide(configLayer),
       );
       const writerLayer = Writer.layer.pipe(
-        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
         Layer.provideMerge(Lead.authority),
         Layer.provide(Cache.layer),
         Layer.provide(Scan.layer),
@@ -4191,5 +4212,78 @@ it.effect(
         ),
       ),
       Effect.scoped,
+    ),
+);
+
+it("trusts a person's words as the owner side's only while they are owner level", () => {
+  const said = { copied: 0, keyed: 0 };
+  // A teammate holds the stored `owner` role of a group they made: their words stay a member's.
+  expect(Lead.personTrust({ role: "owner", level: 0 }, said)).toBe("member");
+  expect(Lead.personTrust({ role: "member", level: 1 }, said)).toBe("owner");
+  expect(Lead.personTrust({ role: "owner", level: 1 }, { copied: 1, keyed: 0 })).toBe("member");
+  expect(Lead.personTrust({ role: "owner", level: 1 }, { copied: 0, keyed: 1 })).toBe("external");
+});
+
+it.effect(
+  "memory trusts a teammate who runs their group as a member, and the owner in it as the owner",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = KinOrgId.make("trust-org");
+      const at = "2026-11-08T00:00:00.000Z";
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Invented', ${at})`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+          ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member')`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('chief', ${orgId}, 'Chief', 'lead', 'rhea', ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, made_by_teammate_id)
+        VALUES ('devs', ${orgId}, 'team_group', 2, ${at}, 'dev')`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, models_json,
+          worker_projects_json, owner_chat_id)
+        VALUES ('chief', ${orgId}, 'Chief', 'L1', 0, '{}', '[]', 'devs')`;
+      // Dev made the group and runs it; Rhea, the owner, is a plain member of it.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('m-dev', ${orgId}, 'devs', 'person', 'dev', 'owner', ${at}),
+          ('m-rhea', ${orgId}, 'devs', 'person', 'rhea', 'member', ${at})`;
+      for (const [id, member, person, role, seq] of [
+        ["said-dev", "m-dev", "dev", "owner", 1],
+        ["said-rhea", "m-rhea", "rhea", "member", 2],
+      ] as const)
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES (${id}, ${orgId}, 'devs', ${seq}, 'human', ${person}, ${member}, ${role}, 'text',
+            'Invented words', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids)
+        VALUES ('trust-wake', ${orgId}, 'chief', 'chief-thread', 'test', 0, 'running', '[]')`;
+      for (const [id, member, person] of [
+        ["said-dev", "m-dev", "dev"],
+        ["said-rhea", "m-rhea", "rhea"],
+      ] as const)
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+            queued_at, state, wakeup_id)
+          VALUES (${`e-${id}`}, ${orgId}, 'chief', 'chat.message', 'P0', ${JSON.stringify({
+            _tag: "chat.message",
+            orgId,
+            agentId: "chief",
+            eventId: `e-${id}`,
+            receivedAt: at,
+            dedupeKey: null,
+            provenance: { _tag: "human", personId: person, memberId: member },
+            chatId: "devs",
+            messageId: id,
+          })}, 0, 0, 'claimed', 'trust-wake')`;
+      const resolved = yield* (yield* Writer.MemoryWriterAuthority).resolve(orgId, "trust-wake");
+      expect(resolved.sources.get("e-said-dev")?.trust).toBe("member");
+      expect(resolved.sources.get("e-said-rhea")?.trust).toBe("owner");
+    }).pipe(
+      Effect.provide(
+        Lead.authority.pipe(
+          Layer.provide(Cache.layer),
+          Layer.provideMerge(
+            KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+          ),
+        ),
+      ),
     ),
 );

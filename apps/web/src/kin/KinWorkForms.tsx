@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
@@ -450,15 +450,8 @@ export function KinClientDialog(
     contactEmail: useId(),
     contactPhone: useId(),
   };
-  const kinds = kinClientKindsShown(
-    !member
-      ? ["prospect", "client", "vendor"]
-      : editing !== null && draft.kind !== "vendor"
-        ? ["prospect", "client"]
-        : [],
-    prospects,
-    draft.kind,
-  );
+  // A teammate's own entry is any of the three; its terms and tax stay the owner level's.
+  const kinds = kinClientKindsShown(["prospect", "client", "vendor"], prospects, draft.kind);
   const kindLabel: Record<KinClientDraftKind, string> = {
     prospect: COPY.party.kindProspect,
     client: COPY.party.kindClient,
@@ -592,7 +585,9 @@ export function KinClientDialog(
           <Button type="button" size="xs" variant="ghost" onClick={() => setMore(true)}>
             <PlusIcon />
             {COPY.party.moreDetails}
-            <span className="text-muted-foreground">{COPY.party.moreDetailsSummary}</span>
+            <span className="text-muted-foreground">
+              {member ? COPY.party.moreDetailsTeammate : COPY.party.moreDetailsSummary}
+            </span>
           </Button>
         </div>
       )}
@@ -994,7 +989,10 @@ export function KinProjectDialog(
   },
 ) {
   const { environmentId, orgId, editing, directory } = props;
-  const detailsOnly = props.detailsOnly === true;
+  // A teammate's project is theirs to lead: its money and Keep private are the owner level's, so
+  // their form leaves those out. A new one takes who is on it and a client they see.
+  const ownerLevel = useKinOwnerLevel(environmentId);
+  const detailsOnly = props.detailsOnly === true || !ownerLevel;
   const named = useKinSectionNamed(environmentId);
   const [members, setMembers] = useState<ReadonlyArray<KinWorkPrincipal>>([]);
   // The form keeps the `send` it was made with, so it reads who is picked at save time.
@@ -1085,7 +1083,7 @@ export function KinProjectDialog(
         />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        {detailsOnly ? null : (
+        {detailsOnly && editing !== null ? null : (
           <div className="flex flex-col gap-1.5">
             <KinPlaceCombobox
               target={{ environmentId, orgId }}
@@ -1197,7 +1195,8 @@ export function KinProjectDialog(
           </Field>
         )}
       </div>
-      {editing === null && directory !== undefined ? (
+      {/* Who is on a new project is its maker's to say, a teammate's too. */}
+      {editing === null && directory !== undefined && props.detailsOnly !== true ? (
         <div className="flex flex-col gap-1.5">
           <Label>{KIN_PROJECTS.people}</Label>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1327,6 +1326,8 @@ export function KinMilestoneDialog(
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const ids = { name: useId(), due: useId() };
+  const gt = useGT();
+  const nameHint = name.trim() === "" ? gt`Give it a name to add it.` : undefined;
   const save = async () => {
     if (saving || name.trim() === "") return;
     setSaving(true);
@@ -1360,12 +1361,13 @@ export function KinMilestoneDialog(
       saving={saving}
       canSave={name.trim() !== ""}
       problem={problem}
+      waitsOn={nameHint === undefined ? undefined : ids.name}
       onOpenExisting={props.onOpenExisting}
       onSave={() => void save()}
       onClose={props.onClose}
       typed={name.trim() !== "" || due !== ""}
     >
-      <Field id={ids.name} label={COPY.project.name}>
+      <Field id={ids.name} label={COPY.project.name} hint={nameHint}>
         <Input
           id={ids.name}
           value={name}

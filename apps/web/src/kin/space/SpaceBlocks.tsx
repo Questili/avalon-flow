@@ -14,6 +14,7 @@ import type { Kit } from "./kit";
 import { ListBlock } from "./ListBlock";
 import { RecordBlock } from "./RecordBlock";
 import { SpaceClosedDeals, SpaceDeal } from "./SpaceDeal";
+import { SpaceDealConcerns, SpaceDealFigures, SpaceDealFilters } from "./SpaceDealFigures";
 import { SpaceNote } from "./surfaces";
 
 /** One block, by its kind; a kind this client doesn't draw says to update. */
@@ -38,6 +39,9 @@ function SpaceBlock(props: { readonly block: KinSpaceBlock; readonly kit: Kit })
           <SpaceDeal kit={kit} dealKey={KinRecordKey.make(kit.param)} />
         );
       if (block.slot === "closedDeals") return <SpaceClosedDeals block={block} kit={kit} />;
+      if (block.slot === "dealFilters") return <SpaceDealFilters block={block} kit={kit} />;
+      if (block.slot === "dealFigures") return <SpaceDealFigures block={block} kit={kit} />;
+      if (block.slot === "dealConcerns") return <SpaceDealConcerns block={block} kit={kit} />;
       return <NotDrawn block={block} kit={kit} />;
     case "chart":
       return <NotDrawn block={block} kit={kit} />;

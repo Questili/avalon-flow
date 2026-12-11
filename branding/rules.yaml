@@ -1162,6 +1162,15 @@ text:
   - files: [apps/server/src/provider/CodexAuthCallbackPage.ts]
     from: <strong>T3</strong> Code
     to: <strong>Avalon</strong> Flow
+  # Avalon Flow's palette finds commands, places and chats; it has no coding projects or threads.
+  - files: [apps/web/src/components/CommandPalette.logic.ts]
+    from: Search commands, projects, and threads...
+    to: Search commands, places and chats...
+    exact: true
+  - files: [apps/web/src/components/CommandPaletteResults.tsx]
+    from: No matching commands, projects, or threads.
+    to: No matching commands, places or chats.
+    exact: true
   - files: [apps/web/src/components/CommandPalette.tsx]
     from: Use T3 Code in another app (MCP)
     to: Use Avalon Flow in another app (MCP)
@@ -1565,9 +1574,11 @@ leaks:
         - ops/kin/host/backup.sh
         - ops/kin/host/kin
         - ops/kin/host/kin-server.service
+        - ops/kin/host/litestream.yml.example
         - ops/kin/host/retire-workers.sh
         - ops/kin/host/setup.sh
         - ops/kin/host/update.sh
+        - apps/server/src/kin/lead/hostSpace.ts
     - reason: >-
         kin-verify drives the unbranded dev client from a source checkout (T3's dev scheme and
         bundle id); nobody runs it from the branded copy.

@@ -49,9 +49,7 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
     Effect.provideService(
       storedWebFileFinder,
       existingFileFinder ??
-        (Option.isSome(files) && files.value.on
-          ? { findWebAddress: files.value.findWebAddress }
-          : undefined),
+        (Option.isSome(files) ? { findWebAddress: files.value.findWebAddress } : undefined),
     ),
     Effect.provideService(
       storedWebMemoryReader,

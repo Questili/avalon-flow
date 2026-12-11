@@ -31,8 +31,8 @@ const folders = [
   "mail",
 ] as const;
 const everyone = folders.map(() => true);
-const projectLead = [true, true, true, true, true, false, false, false, false, false, false, false];
-const team = [true, true, true, false, false, false, false, false, false, false, false, false];
+// Every client and project but the one labelled private (Granite, and its project with it).
+const team = [true, true, true, true, true, false, false, false, false, false, false, false];
 const nobody = folders.map(() => false);
 const agent = (...people: ReadonlyArray<KinPersonId>): Extract<FilesActor, { _tag: "agent" }> => ({
   _tag: "agent",
@@ -53,11 +53,11 @@ test("agent list, search and read honor each role and every folder gate", () =>
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
       VALUES (${orgId}, 'clients', 'Clients', 'C', 1), (${orgId}, 'projects', 'Projects', 'P', 1)`;
     yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-        created_by_kind, origin_key, created_at, updated_at, state, team_shared, party_id)
-      VALUES (${orgId}, 'c1', 'clients', 'C-1', 'Copper', 'person', ${lead}, 'person', 'seed:c1', 1, 1, 'open', 1, NULL),
-        (${orgId}, 'p1', 'projects', 'P-1', 'North', 'person', ${lead}, 'person', 'seed:p1', 1, 1, 'open', 1, 'c1'),
-        (${orgId}, 'c2', 'clients', 'C-2', 'Granite', 'person', ${rhea}, 'person', 'seed:c2', 1, 1, 'open', 0, NULL),
-        (${orgId}, 'p2', 'projects', 'P-2', 'South', 'person', ${rhea}, 'person', 'seed:p2', 1, 1, 'open', 0, 'c2')`;
+        created_by_kind, origin_key, created_at, updated_at, state, team_shared, party_id, sensitive)
+      VALUES (${orgId}, 'c1', 'clients', 'C-1', 'Copper', 'person', ${lead}, 'person', 'seed:c1', 1, 1, 'open', 1, NULL, 0),
+        (${orgId}, 'p1', 'projects', 'P-1', 'North', 'person', ${lead}, 'person', 'seed:p1', 1, 1, 'open', 1, 'c1', 0),
+        (${orgId}, 'c2', 'clients', 'C-2', 'Granite', 'person', ${rhea}, 'person', 'seed:c2', 1, 1, 'open', 0, NULL, 1),
+        (${orgId}, 'p2', 'projects', 'P-2', 'South', 'person', ${rhea}, 'person', 'seed:p2', 1, 1, 'open', 0, 'c2', 0)`;
     const entries = yield* Effect.forEach(folders, (role) =>
       Effect.gen(function* () {
         const folderId = yield* files.folderFor(orgId, role);
@@ -69,9 +69,9 @@ test("agent list, search and read honor each role and every folder gate", () =>
     for (const [who, actor, grants] of [
       ["owner", agent(rhea), everyone],
       ["co-owner", agent(ravi), everyone],
-      ["project lead", agent(lead), projectLead],
+      ["project lead", agent(lead), team],
       ["member", agent(meera), team],
-      ["member without Files", agent(noFiles), nobody],
+      ["member who left", agent(noFiles), nobody],
       ["owner and member", agent(rhea, meera), team],
       ["removed", agent(removed), nobody],
       ["unknown with owner", agent(rhea, KinPersonId.make("unknown")), nobody],
@@ -163,7 +163,8 @@ test("reads bounded text and PDF pages, never bytes of a restricted or trashed f
         system,
         files.own.newBatch(),
         parent,
-        { path: source, name: "Map.pdf", linkable: false },
+        "Map.pdf",
+        yield* files.own.keepStoreFile(orgId, source),
         { mimeType: "application/pdf" },
       ),
     );

@@ -384,3 +384,12 @@ describe("what the owner's leads remember", () => {
     );
   });
 });
+
+describe("the team memory switch", () => {
+  it("names the action, never a section that shows only once something is in it", () => {
+    for (const line of [KIN_MEMORY_TEAM_SWITCH.on, KIN_MEMORY_TEAM_SWITCH.off]) {
+      expect(line).not.toContain("The team can know");
+      expect(line).toContain("let the team know");
+    }
+  });
+});

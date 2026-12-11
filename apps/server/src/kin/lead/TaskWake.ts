@@ -24,6 +24,9 @@ import { forkParked } from "../../serverActivation.ts";
 import { SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { hashedEventId } from "./eventIds.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
+import { wakeupOfRun } from "../chat/wakeupRuns.ts";
+import { markOutside, stampEvent } from "./OutsideContent.ts";
+import { finishedTasksStamp } from "./outsideWork.ts";
 import { OWNER_CHAT_THREAD_PREFIX } from "./sessionAudience.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 
@@ -121,6 +124,26 @@ export const make = Effect.gen(function* () {
     const lead = yield* taskChat(message.threadId);
     if (lead === undefined) return;
     const eventId = hashedEventId("task", message.id);
+    // The woken turn is shown each task's summary, so it starts as marked as the tasks' own runs.
+    const stamp = yield* finishedTasksStamp(lead.orgId, message.threadId, completion.taskIds);
+    yield* stampEvent(lead.orgId, eventId, stamp);
+    // The wake-up that owns the run T3 put the notice in (`wakeupOfRun`: steered into a turn's
+    // run, running or since finished) has the task's text, so it carries the task's mark. A notice
+    // queued as a run of its own marks the wake-up that claims that run, at the claim.
+    if (stamp !== undefined && message.runId !== null) {
+      const into = yield* wakeupOfRun(
+        sql,
+        { threadId: message.threadId, runId: message.runId },
+        sql`w.org_id = ${lead.orgId} AND w.agent_id = ${lead.agentId}`,
+      );
+      for (const turn of into)
+        yield* markOutside(
+          { orgId: lead.orgId, wakeupId: turn.wakeupId },
+          stamp,
+          undefined,
+          "wakeup",
+        );
+    }
     // The turn whose run handed the work out: its result answers whoever asked there.
     const asked = yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
       FROM kin_wakeups WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}
@@ -151,6 +174,10 @@ export const make = Effect.gen(function* () {
       );
   });
 
+  // Notices whose tries all failed: the next pass tries them again even after T3's run for
+  // them has ended, which a pass looking only for live runs would skip.
+  const unqueued = new Map<MessageId, OrchestrationV2ConversationMessage>();
+
   /**
    * One notice, tried again twice: it is keyed on T3's message, so a repeat queues nothing more.
    * One that still fails is logged and left, so it never holds back the notices after it.
@@ -159,12 +186,13 @@ export const make = Effect.gen(function* () {
     enqueue(message).pipe(
       Effect.sandbox,
       Effect.retry({ schedule: Schedule.exponential("1 second"), times: 2 }),
+      Effect.tap(() => Effect.sync(() => unqueued.delete(message.id))),
       Effect.catch((cause) =>
         Effect.logWarning("Kin couldn't queue a finished-task notice", {
           threadId: message.threadId,
           messageId: message.id,
           cause,
-        }),
+        }).pipe(Effect.andThen(Effect.sync(() => unqueued.set(message.id, message)))),
       ),
     );
 
@@ -195,6 +223,8 @@ export const make = Effect.gen(function* () {
         )
           waiting.push(message);
     }
+    for (const message of unqueued.values())
+      if (!waiting.some((one) => one.id === message.id)) waiting.push(message);
     if (waiting.length === 0) return;
     const queued = new Set(
       (yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
@@ -202,6 +232,8 @@ export const make = Effect.gen(function* () {
         (row) => row.eventId,
       ),
     );
+    for (const id of unqueued.keys())
+      if (queued.has(hashedEventId("task", id))) unqueued.delete(id);
     const oldest = waiting
       .filter((message) => !queued.has(hashedEventId("task", message.id)))
       .toSorted(

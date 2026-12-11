@@ -387,15 +387,8 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
   const { draft } = state;
   const moved = kinWorkFormMoved(state);
   const leave = useKinAskBeforeDiscard(kinFormTyped(state.from, draft) || amount.trim() !== "");
-  const kinds = kinClientKindsShown(
-    !member
-      ? ["prospect", "client", "vendor"]
-      : editing !== null && draft.kind !== "vendor"
-        ? ["prospect", "client"]
-        : [],
-    prospects,
-    draft.kind,
-  );
+  // A teammate's own entry is any of the three; its terms and tax stay the owner level's.
+  const kinds = kinClientKindsShown(["prospect", "client", "vendor"], prospects, draft.kind);
   const kindLabel: Record<KinClientDraftKind, string> = {
     prospect: COPY.party.kindProspect,
     client: COPY.party.kindClient,
@@ -1184,7 +1177,9 @@ function ProjectFormGate(
         <EmptyState variant="plain" {...kinWorkOnlyOwner("clients")} />
       </FormMessage>
     );
-  return <ProjectForm {...props} detailsOnly={props.editing !== null && !ownerLevel} />;
+  // A teammate's project is theirs to lead: its money and Keep private are the owner level's, so
+  // their form leaves those out. A new one takes who is on it and a client they see.
+  return <ProjectForm {...props} detailsOnly={!ownerLevel} />;
 }
 
 function ProjectForm(
@@ -1287,7 +1282,7 @@ function ProjectForm(
         />
       </ListSection>
       <ListSection>
-        {detailsOnly ? null : (
+        {detailsOnly && editing !== null ? null : (
           <KinWorkPlacePicker
             target={{ environmentId, orgId }}
             noun="client"
@@ -1311,6 +1306,7 @@ function ProjectForm(
           onPick={(target) => form.edit({ target })}
         />
       </ListSection>
+      {/* Who is on a new project is its maker's to say, a teammate's too. */}
       {editing === null ? (
         <KinFoldSection
           title={KIN_PROJECTS.people}

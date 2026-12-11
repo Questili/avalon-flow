@@ -7,7 +7,7 @@ import { takenPrivateSql } from "../chat/keySent.ts";
 import { linkAccessStamp } from "../chat/messageLinks.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { shellFor } from "../shell/listSections.ts";
+import { shellsFor } from "../shell/listSections.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 
 const sessionDigest = (data: unknown) => sha256Hex(JSON.stringify(data));
@@ -25,7 +25,7 @@ export const sessionAudience = Effect.fn("KinSessionAudience.read")(
         const members = yield* sql<{ person: string | null; access: string | null }>`
     SELECT m.member_id, m.person_id AS person, m.role, m.joined_at,
       m.joined_seq, CASE WHEN p.person_id IS NULL THEN NULL ELSE ${sql.literal(accessSql("p"))} END AS access,
-      p.removed_at, p.sees_clients, p.sees_docs, p.sees_money
+      p.removed_at, p.sees_clients, p.sees_money
     FROM kin_chat_members m LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
     WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.left_at IS NULL
       AND m.principal_kind = 'person'
@@ -34,17 +34,20 @@ export const sessionAudience = Effect.fn("KinSessionAudience.read")(
           person === null ? [] : [{ person, access }],
         );
         if (people.length === 0 || people.some(({ access }) => access === null)) return null;
-        const policy = yield* Effect.forEach(people, ({ person, access }) => {
-          const id = KinPersonId.make(person);
-          const viewer =
-            access === "owner" || access === "co_owner" ? KIN_OWNER_LEVEL : viewerOfPeople([id]);
-          return Effect.all([
-            linkAccessStamp(orgId, id),
-            shellFor(orgId, viewer).pipe(
-              Effect.map(({ sections }) => sections.map(({ id, on }) => [id, on])),
-            ),
-          ]);
-        });
+        // Every member's list sections in one read, not one round of reads per member.
+        const shells = yield* shellsFor(
+          orgId,
+          people.map(({ person, access }) =>
+            access === "owner" || access === "co_owner"
+              ? KIN_OWNER_LEVEL
+              : viewerOfPeople([KinPersonId.make(person)]),
+          ),
+        );
+        const policy = yield* Effect.forEach(people, ({ person }, index) =>
+          linkAccessStamp(orgId, KinPersonId.make(person)).pipe(
+            Effect.map((stamp) => [stamp, shells[index]!.sections.map(({ id, on }) => [id, on])]),
+          ),
+        );
         return sessionDigest([chat, members, policy]);
       }),
     );

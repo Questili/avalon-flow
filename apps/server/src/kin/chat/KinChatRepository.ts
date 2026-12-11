@@ -1,13 +1,12 @@
 import { cutText } from "../text.ts";
 import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
-import { filesSwitch } from "../files/switch.ts";
-import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
-import { wakeupOfRuns } from "./wakeupRuns.ts";
+import { wakeupOfActiveRun } from "./wakeupRuns.ts";
 import {
   KIN_MONEY_SECTION,
   KIN_TEAM_ROOM_TEAM_ID,
   KIN_MESSAGE_FIGURES_MAX,
+  KIN_MESSAGE_PAGES_MAX,
   KIN_FIGURE_SCHEME,
   KinEmbed,
   KinWakeupId,
@@ -51,6 +50,7 @@ import {
   TrimmedNonEmptyString,
   kinPageWithLines,
 } from "@t3tools/contracts";
+import { liveScopes } from "../access/liveScopes.ts";
 import { kinDocBlocks } from "@t3tools/shared/kinDocBlocks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
@@ -75,6 +75,9 @@ import {
 } from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
+import { syncAskOperations } from "../operations/Operations.ts";
+import { CARD_POINTERS, CLEARED_ASK_REASON, MESSAGE_POINTERS } from "./clearedRefs.ts";
+import { heldFiles, keepFileAccess } from "./keptFiles.ts";
 import {
   chatShared,
   readableBy,
@@ -83,7 +86,7 @@ import {
   taskViewerFloor,
   visibleToPeople,
 } from "./sharing.ts";
-import { accessSql } from "../people/KinAccess.ts";
+import { accessSql, isOwnerLevelSql, ownerLevelSql } from "../people/KinAccess.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -589,6 +592,8 @@ const WaitingAskRow = Schema.Struct({
   ),
   waitsForName: Schema.optional(Schema.NullOr(Schema.String)),
 });
+/** The most options a waiting ask carries that apps from before this release decode. */
+const OLD_APP_ASK_OPTIONS = 8;
 const EXCERPT_LINES = 3;
 const EXCERPT_CHARS = 300;
 /** A card's first lines of what it asks about, past the asker's and while-open lines. */
@@ -624,7 +629,9 @@ const withoutNoQuestion = ({
   return {
     ...item,
     ...(question == null ? {} : { question }),
-    ...(ask == null ? {} : { ask }),
+    // Apps from before options were unbounded read at most 8 here, and a list event that fails
+    // to decode costs them the whole chat list: past 8 the summary is left out, the card has them.
+    ...(ask == null || ask.options.length > OLD_APP_ASK_OPTIONS ? {} : { ask }),
     ...(ordinaryTurnAsk === null ? {} : { ordinaryTurnAsk }),
     ...(card == null ? {} : { card }),
     ...(excerpt === undefined ? {} : { excerpt }),
@@ -922,7 +929,6 @@ export class KinChatRepository extends Context.Service<
           readonly viewerMemberId?: KinMemberId;
           readonly viewerPerson?: {
             readonly personId: KinPersonId;
-            readonly role: KinChatMember["role"];
             readonly memberId?: KinMemberId | undefined;
           };
           readonly receipts?: false;
@@ -993,14 +999,14 @@ export class KinChatRepository extends Context.Service<
     readonly endAgentThread: (
       input: Scope & { readonly threadId: ThreadId; readonly endedAt: IsoDateTime },
     ) => Effect.Effect<boolean, RepositoryError>;
-    /**
-     * Deletes everything said in a chat and every row keyed by one of its messages; the chat, its
-     * members, read positions and `last_seq` stay. Turns answering those messages are marked
-     * aborted and what was queued about them never runs. Returns what the caller finishes after
-     * the commit.
-     */
     /** How many of the chat's files a doc of its org uses: a clear leaves these. */
     readonly docKeptFiles: (input: ChatScope) => Effect.Effect<number, RepositoryError>;
+    /**
+     * Deletes everything said in a chat; the chat, members, read positions and `last_seq` stay.
+     * Turns answering it abort, sends and proposals waiting on its cards are cancelled, and rows
+     * elsewhere stop naming its messages and cards. Returns its files for the caller to delete
+     * after the commit, each unless a row that stays names it (`keptFiles.ts`).
+     */
     readonly clearChat: (
       input: ChatScope & { readonly clearedAt: IsoDateTime; readonly clearedAtMs: number },
     ) => Effect.Effect<
@@ -1019,6 +1025,8 @@ export class KinChatRepository extends Context.Service<
         /** A suggestion of Kin's waiting here ended unanswered (`kin_recommendations`). */
         readonly endedSuggestion: boolean;
         readonly removedPins: boolean;
+        /** Sends waiting on a Confirm here went stale. */
+        readonly staleSends: boolean;
       },
       RepositoryError
     >;
@@ -1048,15 +1056,18 @@ const sameRefs = (
 const refRefused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
 const make = Effect.gen(function* () {
-  // Files dark: a mention stored while it was on reads as none, for everyone, and stays stored.
-  const columns = (yield* filesSwitch)
-    ? messageColumns
-    : messageColumns.replace('file_refs_json AS "storedFileRefs"', 'NULL AS "storedFileRefs"');
+  const columns = messageColumns;
   const sql = yield* SqlClient.SqlClient;
+  const scopes = liveScopes(sql);
   const idsIn = (ids: ReadonlyArray<string>) =>
     sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
   const historyStatus = (owner: Statement.Fragment, memberId: string | Statement.Fragment | null) =>
     sql`(${owner} OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${memberId})`;
+  // Others' suggested and dismissed lines are for someone owner level now, whatever their role.
+  const memberOwnerLevel = (orgId: string, chatId: string, memberId: string | null) =>
+    sql`EXISTS (SELECT 1 FROM kin_chat_members os WHERE os.org_id = ${orgId}
+      AND os.chat_id = ${chatId} AND os.member_id = ${memberId} AND os.principal_kind = 'person'
+      AND ${sql.literal(ownerLevelSql("os.org_id", "os.person_id"))})`;
   const linked = (...args: Parameters<typeof withLinks>) =>
     withLinks(...args).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   // People read an agent's helper threads and entries by their names, never a link or a key.
@@ -1407,13 +1418,10 @@ const make = Effect.gen(function* () {
     ) {
       if (input.caller.subagent === true || input.caller.threadId !== input.threadId)
         return Option.none<KinWakeupId>();
-      const rows = yield* wakeupOfRuns(
+      const rows = yield* wakeupOfActiveRun(
         sql,
-        sql`SELECT run_id, thread_id, ordinal, payload_json
-          FROM orchestration_v2_projection_runs INDEXED BY orchestration_v2_projection_runs_thread_status_idx
-          WHERE thread_id = ${input.threadId} AND status IN ${sql.in(ACTIVE_RUN_STATUSES)}`,
-        sql`w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
-          AND w.thread_id = ${input.threadId} AND w.status = 'running'`,
+        input.threadId,
+        sql`w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}`,
       );
       const row = rows[0];
       return row === undefined
@@ -1535,9 +1543,17 @@ const make = Effect.gen(function* () {
     const candidates = new Map(figures.map((figure) => [figure.id, figure]));
     let body = prior + tail.replace(figureToken, (_token, title: string) => title);
     const placed = new Map<string, typeof StoredFigure.Type>();
+    // What one message holds; the rest stay staged and follow the reply in messages of their own.
     const room = KIN_MESSAGE_FIGURES_MAX - existing.length;
+    const pagesRoom =
+      KIN_MESSAGE_PAGES_MAX - existing.filter((embed) => embed._tag === "visual").length;
+    const pages = () => [...placed.values()].filter((one) => one.embed._tag === "visual").length;
     const accept = (next: string, figure: typeof StoredFigure.Type) => {
-      if (placed.size >= room || !kinDocBlocks(next).some((block) => block.content === figure.id))
+      if (
+        placed.size >= room ||
+        (figure.embed._tag === "visual" && pages() >= pagesRoom) ||
+        !kinDocBlocks(next).some((block) => block.content === figure.id)
+      )
         return false;
       body = next;
       placed.set(figure.id, figure);
@@ -1922,6 +1938,7 @@ const make = Effect.gen(function* () {
           yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at, access)
  VALUES (${personId}, ${orgId}, ${input.ownerHandle}, ${input.ownerDisplayName}, NULL, ${input.createdAt}, 'owner')
  ON CONFLICT (person_id) DO NOTHING RETURNING person_id`;
+          yield* scopes.syncMemberships(orgId);
           if (input.companyProfileJson !== undefined)
             yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
    updated_by_kind, updated_by_id)
@@ -2089,7 +2106,7 @@ const make = Effect.gen(function* () {
                   SELECT json_group_array(message_id) FROM (
                     SELECT message_id FROM kin_messages
                     WHERE org_id = reader.org_id AND chat_id = reader.chat_id AND seq <= c.last_seq
-                      AND ${historyStatus(sql`reader.role = 'owner'`, sql`reader.member_id`)}
+                      AND ${historyStatus(sql.literal(`(reader.principal_kind = 'person' AND ${ownerLevelSql("reader.org_id", "reader.person_id")})`), sql`reader.member_id`)}
                       AND ${readableFrom(sql, input.orgId, sql`COALESCE(reader.joined_seq, 0)`)}
                       AND NOT ${dismissedSystemLineSql(sql)}
                     ORDER BY seq DESC LIMIT ${input.limit}
@@ -2223,7 +2240,10 @@ const make = Effect.gen(function* () {
           };
         // Without a change cursor, replay only new messages; change_seq runs ahead of seq.
         const afterChangeSeq = input.afterChangeSeq ?? lastChangeSeq;
-        const visible = sql`(${member.role === "owner" ? 1 : 0} = 1 OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${member.memberId})`;
+        const visible = historyStatus(
+          memberOwnerLevel(member.orgId, member.chatId, member.memberId),
+          member.memberId,
+        );
         const tombstone = member.principal._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`;
         const readable = readableBy(sql, input.orgId, member.memberId);
         const messages = yield* SqlSchema.findAll({
@@ -2354,7 +2374,13 @@ const make = Effect.gen(function* () {
     ),
     insertPerson: Effect.fn("KinChatRepository.insertPerson")(
       function* (input) {
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at) VALUES (${input.personId}, ${input.orgId}, ${input.handle}, ${input.displayName}, ${input.githubLogin}, ${input.createdAt})`;
+        // Their scopes with them: nobody is on the team for a moment with no scope to read by.
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, github_login, created_at) VALUES (${input.personId}, ${input.orgId}, ${input.handle}, ${input.displayName}, ${input.githubLogin}, ${input.createdAt})`;
+            yield* scopes.syncMemberships(input.orgId);
+          }),
+        );
       },
       Effect.mapError(toRepositoryError("KinChatRepository.insertPerson")),
     ),
@@ -2449,7 +2475,14 @@ const make = Effect.gen(function* () {
               yield* recordJoin(sql, input);
               return yield* requireRecord(memberOne(input));
             }
+            // One person's chat with an agent is theirs alone, and no longer once a second joins.
+            const scopeBefore =
+              input.principal._tag === "person"
+                ? yield* scopes.chatFactScope(input.orgId, input.chatId)
+                : undefined;
             yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, role, joined_at, left_at, muted_until, principal_kind, person_id, agent_id) VALUES (${input.orgId}, ${input.chatId}, ${input.memberId}, ${input.role}, ${input.joinedAt}, ${input.leftAt}, ${input.mutedUntil}, ${input.principal._tag}, ${input.principal._tag === "person" ? input.principal.personId : null}, ${input.principal._tag === "agent" ? input.principal.agentId : null}) ON CONFLICT DO NOTHING RETURNING member_id`;
+            if (input.principal._tag === "person")
+              yield* scopes.followChatFacts(input.orgId, input.chatId, scopeBefore);
             yield* recordJoin(sql, input);
             return yield* requireRecord(memberOne(input));
           }),
@@ -2587,6 +2620,8 @@ const make = Effect.gen(function* () {
  }`,
               })(input),
             );
+            // Named as it is made: one nobody is in yet is the owners' until its people say more.
+            yield* scopes.followChatFacts(input.orgId, found.chatId);
             const [hydrated] = yield* hydrateTasks(input.orgId, [found]);
             return hydrated!;
           }),
@@ -3048,7 +3083,7 @@ const make = Effect.gen(function* () {
                 viewer !== null
                   ? {
                       principal: viewer.principal,
-                      isOwner: viewer.role === "owner",
+                      isOwner: memberOwnerLevel(input.orgId, input.chatId, viewer.memberId),
                       memberId: viewer.memberId,
                       readability: readableBy(
                         sql,
@@ -3063,7 +3098,10 @@ const make = Effect.gen(function* () {
                           _tag: "person" as const,
                           personId: input.viewerPerson.personId,
                         },
-                        isOwner: input.viewerPerson.role === "owner",
+                        isOwner: sql`EXISTS (SELECT 1 FROM kin_people ol
+                          WHERE ol.org_id = ${input.orgId}
+                            AND ol.person_id = ${input.viewerPerson.personId}
+                            AND ${sql.literal(isOwnerLevelSql("ol"))})`,
                         memberId: input.viewerPerson.memberId ?? null,
                         readability:
                           input.viewerPerson.memberId !== undefined
@@ -3082,7 +3120,7 @@ const make = Effect.gen(function* () {
                       }
                     : {
                         principal: undefined,
-                        isOwner: true,
+                        isOwner: sql`1`,
                         memberId: null,
                         readability: sql`1 = 1`,
                       };
@@ -3093,7 +3131,7 @@ const make = Effect.gen(function* () {
                   () => sql`SELECT ${sql.literal(columns)} FROM kin_messages WHERE org_id = ${input.orgId}
  AND chat_id = ${input.chatId} AND seq < ${request.beforeSeq}
  ${input.messageIds === undefined ? sql`` : sql`AND message_id IN ${sql.in(input.messageIds)}`}
- AND ${historyStatus(resolvedViewer.isOwner ? sql`1` : sql`0`, resolvedViewer.memberId)}
+ AND ${historyStatus(resolvedViewer.isOwner, resolvedViewer.memberId)}
  AND ${resolvedViewer.readability}
  AND NOT ${resolvedViewer.principal?._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`}
  ORDER BY seq DESC LIMIT ${request.limit + 1}`,
@@ -3137,7 +3175,7 @@ const make = Effect.gen(function* () {
           execute:
             () => sql`SELECT ${sql.literal(columns)} FROM kin_messages WHERE org_id = ${input.orgId}
  AND chat_id = ${input.chatId} AND seq > ${request.afterSeq}${input.beforeSeq === undefined ? sql`` : sql` AND seq < ${input.beforeSeq}`}
- AND (${input.viewerMemberId ?? null} IS NULL OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${input.viewerMemberId ?? null} OR EXISTS (SELECT 1 FROM kin_chat_members WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND member_id = ${input.viewerMemberId ?? null} AND role = 'owner'))
+ AND (${input.viewerMemberId ?? null} IS NULL OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${input.viewerMemberId ?? null} OR ${memberOwnerLevel(input.orgId, input.chatId, input.viewerMemberId ?? null)})
  AND ${readableBy(sql, input.orgId, input.viewerMemberId, input.fromHistoryFloor === true ? input.chatId : undefined)} ORDER BY seq ${input.latest === true ? sql`DESC` : sql`ASC`} LIMIT ${request.limit}`,
         })(input).pipe(
           NodeSqliteClient.readOnly,
@@ -3334,14 +3372,20 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         const about = sql`tag IN ('chat.message', 'widget.action', 'chat.reaction')
           AND json_extract(json, '$.messageId') IN (${said})`;
-        const attachments = yield* sql<{ id: string; kept: number }>`
-          SELECT DISTINCT attachment_id AS id, ${docUses(input.orgId)} AS kept
+        const attachments = yield* sql<{ id: string; doc: number }>`
+          SELECT DISTINCT attachment_id AS id, ${docUses(input.orgId)} AS doc
           FROM kin_message_attachments
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
           ORDER BY attachment_id`;
         const unplaced = yield* sql<{ id: string }>`SELECT attachment_id AS id FROM kin_turn_figures
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
             AND message_id IS NULL AND attachment_id IS NOT NULL`;
+        // A file a business row holds stays, with its name and who could open it.
+        const held = yield* heldFiles(input.orgId, [
+          ...attachments.map((row) => row.id),
+          ...unplaced.map((row) => row.id),
+        ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        const keeps = (id: string, doc = 0) => doc === 1 || held.has(id);
         const taskCards = yield* SqlSchema.findAll({
           Request: Schema.Unknown,
           Result: WidgetRow,
@@ -3386,6 +3430,12 @@ const make = Effect.gen(function* () {
         yield* sql`DELETE FROM kin_ping_deliveries WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_handoffs WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_reactions WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
+        yield* keepFileAccess({
+          orgId: input.orgId,
+          chatId: input.chatId,
+          ids: attachments.flatMap((row) => (keeps(row.id, row.doc) ? [row.id] : [])),
+          keptAtMs: input.clearedAtMs,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         yield* sql`DELETE FROM kin_message_attachments WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         // A removed card runs nothing: its sealed plans go, and the questions it asks close.
         const cards = sql`SELECT widget_id FROM kin_widgets
@@ -3398,6 +3448,44 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND state = 'open' AND ended_at IS NULL
             AND widget_id IN (${cards})
           RETURNING rec_id`;
+        // A send waiting on its Confirm here can no longer be confirmed: it goes stale, as an
+        // ask replaced by a newer card does, and its held operation is refused with it.
+        const stale = yield* sql<{ askId: string }>`UPDATE kin_connection_asks
+          SET state = 'stale', reason = ${CLEARED_ASK_REASON}, decided_at = ${input.clearedAtMs}
+          WHERE org_id = ${input.orgId} AND state = 'open'
+            AND (chat_id = ${input.chatId} OR widget_id IN (${cards}))
+          RETURNING ask_id AS "askId"`;
+        yield* syncAskOperations(
+          sql,
+          input.orgId,
+          stale.map((row) => row.askId),
+          "refused",
+          CLEARED_ASK_REASON,
+          input.clearedAtMs,
+        );
+        // A proposal still waiting on a card here was never decided: it goes with its card.
+        // Decided ones stay as the record of what was decided, without the card.
+        yield* sql`DELETE FROM kin_receipt_proposals
+          WHERE org_id = ${input.orgId} AND state = 'open' AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_profile_changes WHERE org_id = ${input.orgId}
+          AND applied_at IS NULL AND declined_at IS NULL AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_list_proposals
+          WHERE org_id = ${input.orgId} AND defined_at IS NULL AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_pr_review_posts
+          WHERE org_id = ${input.orgId} AND state = 'open' AND widget_id IN (${cards})`;
+        yield* sql`DELETE FROM kin_lead_deliveries
+          WHERE org_id = ${input.orgId} AND widget_id IN (${cards})`;
+        for (const { table, column } of CARD_POINTERS)
+          yield* sql`UPDATE ${sql(table)} SET ${sql(column)} = NULL
+            WHERE org_id = ${input.orgId} AND ${sql(column)} IN (${cards})`;
+        for (const { table, column } of MESSAGE_POINTERS)
+          yield* sql`UPDATE ${sql(table)} SET ${sql(column)} = NULL
+            WHERE org_id = ${input.orgId} AND ${sql(column)} IN (${said})`;
+        yield* sql`DELETE FROM kin_message_names WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
+        yield* sql`DELETE FROM kin_message_outside_media
+          WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
+        yield* sql`DELETE FROM kin_amount_notices WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
+        yield* sql`DELETE FROM kin_reaction_wakes WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_card_plans WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_widgets WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_turn_figures WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
@@ -3414,16 +3502,17 @@ const make = Effect.gen(function* () {
           lastSeq: counters!.lastSeq,
           lastChangeSeq: counters!.lastChangeSeq,
           attachmentIds: [
-            ...attachments.flatMap((row) => (row.kept === 1 ? [] : [row.id])),
-            ...unplaced.map((row) => row.id),
+            ...attachments.flatMap((row) => (keeps(row.id, row.doc) ? [] : [row.id])),
+            ...unplaced.flatMap((row) => (keeps(row.id) ? [] : [row.id])),
           ],
-          keptFiles: attachments.filter((row) => row.kept === 1).length,
+          keptFiles: attachments.filter((row) => row.doc === 1).length,
           waiting,
           taskCards,
           abortedWakeupIds: aborted.map((row) => KinWakeupId.make(row.wakeupId)),
           agentIds: [...new Set(dropped.map((row) => KinAgentId.make(row.agentId)))],
           endedSuggestion: ended.length > 0,
           removedPins: pins.length > 0,
+          staleSends: stale.length > 0,
         };
       },
       (effect) => sql.withTransaction(effect),

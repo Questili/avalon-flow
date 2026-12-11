@@ -379,7 +379,7 @@ describe("kinWorkOnlyOwner", () => {
     ["tasks", "Tasks are"],
     ["money", "Money is"],
     ["clients", "Clients come"],
-    ["docs", "Docs are"],
+    ["files", "Files are"],
   ] as const)("names %s, the page it is on", (place, starts) => {
     if (place !== "clients") expect(kinWorkOnlyOwner(place).detail.startsWith(starts)).toBe(true);
     expect(kinWorkOffline(place).detail.startsWith(starts.split(" ")[0]!)).toBe(true);
@@ -816,28 +816,28 @@ describe("kinWorkItemView", () => {
     );
     // She may make it private; un-marking and sharing stay the owner's.
     expect(hers.choices.map((one) => one.id)).toEqual(["people", "me"]);
-    // Picking it reads "Private" to her as to the owner.
-    expect(hers.choices.find((one) => one.id === "me")?.label).toBe("Private");
+    // Picking it names who still sees it, to her as to the owner: owner level always does.
+    expect(hers.choices.find((one) => one.id === "me")?.label).toBe("Owners and people on it");
     const marked = kinWorkAudience(at(true, false), lead, priyas);
-    expect(marked.answer).toBe("Only Invented Owner, co-owners and whoever has it or is with it");
+    expect(marked.answer).toBe("Only Invented Owner, the owners and whoever has it or is with it");
     expect(marked.choices).toEqual([]);
     // Her own mark is hers to take off, and reads as hers; to anyone else, as kept to her.
     const own = { ...lead, unmark: true };
     const herMark = { ...at(true, false), markedBy: priya.personId };
     expect(kinWorkAudience(herMark, own, priyas)).toMatchObject({
-      answer: "Only you, co-owners and whoever has it or is with it",
+      answer: "Only you, the owners and whoever has it or is with it",
       choices: [
         { id: "people", label: "People on it" },
-        { id: "me", label: "Private" },
+        { id: "me", label: "Owners and people on it" },
       ],
     });
     expect(
       kinWorkAudience(herMark, owner, { ...names, owner: me.personId }).choices.find(
         (one) => one.id === "me",
       )?.label,
-    ).toBe("Private");
+    ).toBe("Owners and people on it");
     expect(kinWorkAudience(at(true, false), owner, { ...names, owner: me.personId }).answer).toBe(
-      "Only you, co-owners and whoever has it or is with it",
+      "Only you, the owners and whoever has it or is with it",
     );
   });
 });
@@ -1536,7 +1536,7 @@ describe("missing entry wording by link key", () => {
       title: "Bank transaction",
       noun: "Bank transaction",
       goneTitle: "This Bank transaction doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
+      goneDetail: "Open Lists to see what there is now.",
       failedTitle: "Couldn't load this Bank transaction",
     },
     {
@@ -1544,7 +1544,7 @@ describe("missing entry wording by link key", () => {
       title: "Bank transaction",
       noun: "Bank transaction",
       goneTitle: "This Bank transaction doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
+      goneDetail: "Open Lists to see what there is now.",
       failedTitle: "Couldn't load this Bank transaction",
     },
     {
@@ -1560,7 +1560,7 @@ describe("missing entry wording by link key", () => {
       title: "Credit note",
       noun: "credit note",
       goneTitle: "This credit note doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
+      goneDetail: "Open Lists to see what there is now.",
       failedTitle: "Couldn't load this credit note",
     },
     {
@@ -1616,7 +1616,7 @@ describe("missing entry wording by link key", () => {
       title: "Entry",
       noun: "entry",
       goneTitle: "This entry doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
+      goneDetail: "Open Lists to see what there is now.",
       failedTitle: "Couldn't load this entry",
     },
     {
@@ -1624,7 +1624,7 @@ describe("missing entry wording by link key", () => {
       title: "Entry",
       noun: "entry",
       goneTitle: "This entry doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
+      goneDetail: "Open Lists to see what there is now.",
       failedTitle: "Couldn't load this entry",
     },
   ])("names $noun for $key and agrees with web unavailable copy", (row) => {
@@ -1642,11 +1642,11 @@ describe("missing entry wording by link key", () => {
     expect(kinUnavailableEntryLine("EQ-1")).toBe(KIN_UNAVAILABLE_LINK.entry);
   });
 
-  const ownerPlaces = ["chats", "tasks", "money", "clients", "docs"] as const;
-  const clientsOffPlaces = ["chats", "tasks", "money", "docs"] as const;
-  const moneyOffPlaces = ["chats", "tasks", "clients", "docs"] as const;
-  const memberClientsPlaces = ["chats", "tasks", "clients"] as const;
-  const memberTasksPlaces = ["chats", "tasks"] as const;
+  const ownerPlaces = ["chats", "tasks", "money", "clients", "files"] as const;
+  const clientsOffPlaces = ["chats", "tasks", "money", "files"] as const;
+  const moneyOffPlaces = ["chats", "tasks", "clients", "files"] as const;
+  const memberClientsPlaces = ["chats", "tasks", "clients", "files"] as const;
+  const memberTasksPlaces = ["chats", "tasks", "files"] as const;
   const chatOnlyPlaces = ["chats"] as const;
 
   it.each([
@@ -1655,23 +1655,23 @@ describe("missing entry wording by link key", () => {
     { kind: "contact", open: ownerPlaces, detail: "Open Clients to see who there is now." },
     { kind: "project", open: ownerPlaces, detail: "Open Clients to see what there is now." },
     { kind: "milestone", open: ownerPlaces, detail: "Open Clients to see what there is now." },
-    { kind: "doc", open: ownerPlaces, detail: "Open Docs to see what there is now." },
+    { kind: "doc", open: ownerPlaces, detail: "Open Files to see what there is now." },
     { kind: "date", open: ownerPlaces, detail: "Open Money to see what there is now." },
-    { kind: "entry", open: ownerPlaces, detail: "Open Docs to see what there is now." },
-    { kind: null, open: ownerPlaces, detail: "Open Docs to see what there is now." },
-    { kind: "project", open: clientsOffPlaces, detail: "Open Docs to see what there is now." },
-    { kind: "client", open: clientsOffPlaces, detail: "Open Docs to see what there is now." },
-    { kind: "date", open: moneyOffPlaces, detail: "Open Docs to see what there is now." },
+    { kind: "entry", open: ownerPlaces, detail: "Open Lists to see what there is now." },
+    { kind: null, open: ownerPlaces, detail: "Open Lists to see what there is now." },
+    { kind: "project", open: clientsOffPlaces, detail: "Open Lists to see what there is now." },
+    { kind: "client", open: clientsOffPlaces, detail: "Open Lists to see what there is now." },
+    { kind: "date", open: moneyOffPlaces, detail: "Open Lists to see what there is now." },
     { kind: "client", open: memberClientsPlaces, detail: "Open Clients to see who there is now." },
-    { kind: "doc", open: memberClientsPlaces, detail: "Open Chats to see what there is now." },
+    { kind: "doc", open: memberClientsPlaces, detail: "Open Files to see what there is now." },
     { kind: "task", open: memberTasksPlaces, detail: "Open Tasks to see what there is now." },
-    { kind: "project", open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "client", open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "doc", open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "date", open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: null, open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
+    { kind: "project", open: memberTasksPlaces, detail: "Open Lists to see what there is now." },
+    { kind: "client", open: memberTasksPlaces, detail: "Open Lists to see what there is now." },
+    { kind: "doc", open: memberTasksPlaces, detail: "Open Files to see what there is now." },
+    { kind: "date", open: memberTasksPlaces, detail: "Open Lists to see what there is now." },
+    { kind: null, open: memberTasksPlaces, detail: "Open Lists to see what there is now." },
     { kind: "task", open: chatOnlyPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "project", open: null, detail: "Open Docs to see what there is now." },
+    { kind: "project", open: null, detail: "Open Lists to see what there is now." },
   ] as const)(
     "points malformed $kind link to an open place ($open) -> $detail",
     ({ kind, open, detail }) => {
@@ -1680,11 +1680,15 @@ describe("missing entry wording by link key", () => {
   );
 
   it("falls back in kinWorkGone when the entry's place is off for this viewer", () => {
-    expect(kinWorkGone("P-5", clientsOffPlaces).detail).toBe("Open Docs to see what there is now.");
-    expect(kinWorkGone("P-5", memberTasksPlaces).detail).toBe(
-      "Open Chats to see what there is now.",
+    expect(kinWorkGone("P-5", clientsOffPlaces).detail).toBe(
+      "Open Lists to see what there is now.",
     );
-    expect(kinWorkGone("INV-3", moneyOffPlaces).detail).toBe("Open Docs to see what there is now.");
+    expect(kinWorkGone("P-5", memberTasksPlaces).detail).toBe(
+      "Open Lists to see what there is now.",
+    );
+    expect(kinWorkGone("INV-3", moneyOffPlaces).detail).toBe(
+      "Open Lists to see what there is now.",
+    );
     expect(kinWorkGone("W-12", chatOnlyPlaces).detail).toBe("Open Chats to see what there is now.");
   });
 });

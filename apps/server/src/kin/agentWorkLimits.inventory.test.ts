@@ -14,18 +14,15 @@ const exceptions: Readonly<Record<string, string>> = {
   "arrivals/ArrivalStore.ts": "PARKED_PER_READ",
   "arrivals/mailGapCatchUp.ts": "SENDER_FAILURE_LIMIT",
   "blocks/KinBlocks.ts": "ATTEMPTS",
-  "chat/KinChatService.ts": "KIN_REPLY_PICTURES_MAX",
   "chat/attachmentTile.ts": "MAX_BYTES",
   // Ephemeral typing fan-out per chat: a wire throttle, not agent work.
   "chat/typing.ts": "TYPING_CHAT_MAX_PER_SEC",
   "chat/inboxResume.ts": "MAX_CHECKPOINTS MAX_ROWS MAX_CHANGES",
-  "connections/ConnectionsService.ts": "SENT_LOOK_MAX CALENDAR_READ_LIMIT",
+  "connections/ConnectionsService.ts": "CALENDAR_READ_LIMIT",
   "connections/GitHubLogin.ts": "SIGN_IN_LIMIT MAX_OUTPUT",
+  "connections/Google.ts": "UPLOAD_MAX",
   // SERIES_INSTANCE_MAX_PAGES bounds vendor /instances pagination on infinite series (fails closed to Confirm).
-  "connections/MailProvider.ts": "AGENDA_LIMIT SERIES_INSTANCE_MAX_PAGES",
-  "connections/MailTools.ts": "MAX_RECIPIENTS",
-  "connections/Sending.ts":
-    "MAX_RECIPIENTS MAX_INVITEES MAX_BODY MAX_ATTACHMENTS MAX_ATTACHMENT_BYTES MAX_CARD_ARGS",
+  "connections/MailProvider.ts": "SERIES_INSTANCE_MAX_PAGES",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
   "connections/limits.ts": "CONNECTION_LIMITS",
   // How often Kin itself tries a failed read again; the agent may always call again.
@@ -34,9 +31,12 @@ const exceptions: Readonly<Record<string, string>> = {
   "dreaming/retryWindow.ts": "DREAM_DRAIN_LIMIT",
   // The server's own bookkeeping of fenced launches it answers for, not agent work.
   "fence/AgentFence.ts": "MAX_TRACKED_LAUNCHES",
+  "fence/safeGit.ts": "MAX_CACHED_REPOSITORIES SETTLED_MS MAX_INCLUDED_FILES",
   "files/agentReads.ts": "LIMIT",
-  "files/core.ts": "COPY_MAX_BYTES",
+  "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
+  // How much one turn's sandbox copies out: a host disk and memory bound, not agent work.
+  "files/sandboxEntries.ts": "SANDBOX_MAX_FILES SANDBOX_MAX_BYTES",
   "files/zipParts.ts": "ZIP_CAPS",
   "gendocs/brand.ts": "LOGO_CAPS",
   "gendocs/compute.ts": "COMPUTE_BUDGET",
@@ -89,10 +89,15 @@ const exceptions: Readonly<Record<string, string>> = {
   // refusal) and the disk budget; not agent work.
   "media/KinOutsideMedia.ts":
     "OUTSIDE_MEDIA_MAX_REDIRECTS OUTSIDE_MEDIA_CACHE_MAX_BYTES OUTSIDE_MEDIA_STREAM_MAX_BYTES SNIFF_CACHE_MAX OUTSIDE_MEDIA_FETCHES_PER_VIEWER OUTSIDE_MEDIA_CACHE_BUDGET",
+  // In-memory LRU bounds for commit history, head snapshots, and undo records; not agent work.
+  "memory/Memory.ts": "COMMIT_LOG_CAP SNAPSHOT_HEAD_CAP",
+  "memory/MemoryWriter.ts": "UNDO_RECORDS_CAP",
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
-  "memory/MemoryLander.ts": "MAX_BATCHES_PER_RUN",
-  "memory/MemoryPullRequests.ts": "MAX_OPEN_PAGES MAX_RUNS CHECK_DEADLINE",
   "memory/decisions.ts": "TITLE_MAX",
+  // Read sizes for one ledger call, how far a number series steps over hand-given numbers, and
+  // the longest digit suffix a series reads as an exact number.
+  "money/MoneyLedger.ts":
+    "MONEY_LIST_LIMIT MONEY_PAYMENTS_LIMIT MONEY_SUMMARY_LIMIT NUMBER_ATTEMPTS MAX_SUFFIX_DIGITS",
   "numbers/words.ts": "SHARED_LIMIT",
   "open/KinOpen.ts": "ROW_CAP FACT_CAP",
   "people/leaver.ts": "LABEL_MAX",
@@ -121,6 +126,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "recommend/rules.ts": "DAILY_LIMIT LIMIT_DAYS LIMIT_WINDOW_DAYS",
   "reply/KinReplyBridge.ts": "LINE_MAX",
   "reply/classify.ts": "NOTE_MAX_CHARS LABEL_MAX_CHARS",
+  // Per-call batch size safety bounds; not discretionary agent work caps.
+  "runtime/NotificationPolicy.ts": "MAX_COALESCE_ITEMS",
+  "runtime/TriggerPipeline.ts": "MAX_BATCH_SIZE",
   // Streaming HTML parser guard for unclosed tags; safety bound, not agent work.
   "sales/pageText.ts": "MAX_TAG_BUFFER",
   "sales/read.ts": "PLAIN_ADDRESS_MAX",
@@ -133,7 +141,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "watches/kinds/taskOut.ts": "FIND_CAP",
   "watches/kinds/turnFailed.ts": "FIND_CAP",
   "widgets/cardActions.ts": "LABEL_MAX",
-  "widgets/choiceCard.ts": "DETAIL_MAX",
   "work/KinImport.ts": "MAX_ROWS MAX_LINE_CHARS MAX_FILE_BYTES MAX_LISTED",
   "work/KinRecords.ts": "MOVE_ROWS_CAP",
   "work/billCutterProtocol.ts": "MAX_BILL_BOXES TILE_MAX_PIXELS",
@@ -161,7 +168,11 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/statements/statementTable.ts": "LINE_CAPS",
   "work/unconfirmedFacts.ts": "SHOWN_MAX",
   "work/workPrompt.ts": "CHANGED_CAP",
+  "shell/listSections.ts": "PEOPLE_PER_STATEMENT",
   "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
+  // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
+  "storage/ScopedMemoryStore.ts":
+    "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",
   "work/workStream.ts": "REPLAY_LIMIT",
   "work/zipStream.ts": "LIMIT",
 };
@@ -181,8 +192,6 @@ const wired = [
   ["pulse/factCards.ts", "NOTICE_CARDS_PER_PASS", "pulse/factCards.ts"],
   ["pulse/prepareSenses.ts", "HEAD_STARTS_PER_DAY", "pulse/KinPulse.ts"],
   ["pulse/prepareSenses.ts", "PREPARES_PER_TURN", "lead/KinEventQueue.ts"],
-  ["questions/askPerson.ts", "ASKED_FOR_PER_PERSON", "questions/askPerson.ts"],
-  ["scheduled/personal.ts", "MEMBER_SCHEDULE_LIMIT", "scheduled/personal.ts"],
   ["team/turns.ts", "TEAM_UNITS_CAP", "team/KinTeam.ts"],
   ["team/turns.ts", "TEAM_DAILY_SHARE", "team/KinTeam.ts"],
   ["work/billMail/billSenderCards.ts", "DAILY_CARDS", "work/billMail/billSenderCards.ts"],

@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import {
   gateFor,
+  KIN_REQUIRED_PHONE_LEVEL,
   gateKinFile,
   loadAppRequirement,
   recordClientBuild,
@@ -144,7 +145,7 @@ it.effect("a gated phone is refused everything but finding its host and the requ
   }).pipe(Effect.provide(kin)),
 );
 
-it.effect("an invalid minimum gates nothing and logs once", () =>
+it.effect("an invalid minimum falls back to the level this host needs, and logs once", () =>
   Effect.gen(function* () {
     const logs: Array<unknown> = [];
     const requirement = yield* loadAppRequirement().pipe(
@@ -160,10 +161,23 @@ it.effect("an invalid minimum gates nothing and logs once", () =>
         ),
       ),
     );
-    assert.deepStrictEqual(requirement, { minimumLevel: null, ios: links.ios, android: null });
+    assert.deepStrictEqual(requirement, {
+      minimumLevel: KIN_REQUIRED_PHONE_LEVEL,
+      ios: links.ios,
+      android: null,
+    });
     assert.lengthOf(logs, 1);
     assert.include(JSON.stringify(logs), "KIN_MIN_PHONE_LEVEL");
-    assert.strictEqual(gateFor({ client: { surface: "mobile" }, requirement }), "open");
+    // A level-2 phone can't read a send card past its old bounds: it is told to update.
+    assert.strictEqual(
+      gateFor({ client: { surface: "mobile", kinLevel: 2 }, requirement }),
+      "tooOld",
+    );
+    assert.strictEqual(
+      gateFor({ client: { surface: "mobile", kinLevel: 3 }, requirement }),
+      "open",
+    );
+    assert.strictEqual(gateFor({ client: { surface: "web" }, requirement }), "open");
   }),
 );
 

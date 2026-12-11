@@ -51,6 +51,7 @@ import {
 } from "../lead/approvedDraft.ts";
 import { TURN_EVENT_TOOLS, TURN_ONLY_EVENT_TOOLS } from "../lead/eventIds.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
+import { wakeupOfActiveRun } from "../chat/wakeupRuns.ts";
 import {
   confinedPlace,
   companyWorkWithTask,
@@ -230,13 +231,20 @@ const recordTool = (rule: KinBlockRuleId) =>
       const sql = Context.get(services.value, SqlClient.SqlClient);
       const agent = Option.getOrUndefined(yield* identity.resolveAgent(caller).pipe(Effect.option));
       const orgId = agent?.orgId ?? identity.owner.orgId;
-      const [turn] =
+      const [owner] =
         agent === undefined
+          ? []
+          : yield* wakeupOfActiveRun(
+              sql,
+              agent.threadId,
+              sql`w.org_id = ${orgId} AND w.agent_id = ${agent.agentId}`,
+            );
+      const [turn] =
+        owner === undefined
           ? []
           : yield* sql<{ wakeupId: string; audience: string }>`
       SELECT wakeup_id AS "wakeupId", audience FROM kin_wakeups WHERE org_id = ${orgId}
-        AND agent_id = ${agent.agentId} AND thread_id = ${agent.threadId} AND status = 'running'
-      ORDER BY started_at, wakeup_id LIMIT 1`;
+        AND wakeup_id = ${owner.wakeupId}`;
       const place =
         confinedPlace(agent?.threadId) ??
         (turn === undefined ? "unknown" : turn.audience === "owner_only" ? "owner" : "shared");

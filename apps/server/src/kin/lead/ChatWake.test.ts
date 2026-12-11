@@ -291,6 +291,26 @@ describe("ChatWake", () => {
   );
 
   it.effect(
+    "a message to a paused agent reads as waiting for Resume, with no wake-up to stop",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seed("a");
+        yield* sql`UPDATE kin_agents SET paused_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+        const { settle } = yield* start();
+        yield* post("a", "m1");
+        yield* settle;
+        const presence = yield* Presence.KinPresence;
+        assert.deepStrictEqual(
+          presence
+            .lines(KinOrgId.make("a"), KinChatId.make("chat-a"))
+            .map((line) => [line.agentId, line.state, line.label, line.wakeupId]),
+          [["lead-a", "paused", "Waiting until it's resumed", null]],
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
     "a restricted member's direct chat wakes the lead while they are a co-owner, and stops once demoted",
     () =>
       Effect.gen(function* () {

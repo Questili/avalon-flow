@@ -23,7 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { effectiveAudience, SHARED_REFUSAL } from "../lead/Audience.ts";
+import { effectiveAudience, SHARED_REFUSAL, turnPeople } from "../lead/Audience.ts";
 import { outsideToolAllowed, OUTSIDE_REFUSAL } from "../lead/OutsideContent.ts";
 import { accessOf } from "../people/KinAccess.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
@@ -36,7 +36,13 @@ import { addUp, dayIn, monthOf } from "../work/money.ts";
 import { ownerLevelInvoicedInMonth } from "../work/moneyViews.ts";
 import { countedEntry, owedInvoices, ownerZone, startOfDay } from "../work/recordRows.ts";
 import { countListStates } from "../work/registers.ts";
-import { personSees } from "../work/teamView.ts";
+import {
+  KIN_OWNER_LEVEL,
+  personSees,
+  viewerOfPeople,
+  viewSees,
+  type KinViewer,
+} from "../work/teamView.ts";
 import { latestValue, liveFeeds, numberFields, targetless, type NumberSpec } from "./numberRows.ts";
 
 type Agent = {
@@ -46,7 +52,15 @@ type Agent = {
   readonly wakeupId: string;
 };
 type Viewer = PersonIdentity | Agent;
-type Reader = { readonly orgId: KinOrgId; readonly member?: KinPersonId };
+/**
+ * Whose sight a read follows: the owner level's (none named), a person's (`member`), or in an
+ * agent's turn others read, every person behind it (`team`).
+ */
+type Reader = {
+  readonly orgId: KinOrgId;
+  readonly sight: KinViewer;
+  readonly member?: KinPersonId;
+};
 const missing = new KinChatError({
   reason: "not_found",
   message: "Avalon Flow couldn't find that number.",
@@ -73,17 +87,26 @@ const reader = Effect.fn("KinNumbers.reader")(function* (
 > {
   const { orgId } = viewer;
   if (viewer._tag === "agent") {
-    if ((yield* effectiveAudience(viewer)) !== "owner_only") return yield* denied(SHARED_REFUSAL);
     if (!(yield* outsideToolAllowed(viewer, tool, input))) return yield* denied(OUTSIDE_REFUSAL);
-    return { orgId };
+    if ((yield* effectiveAudience(viewer)) === "owner_only")
+      return { orgId, sight: KIN_OWNER_LEVEL };
+    const behind = yield* turnPeople(viewer).pipe(Effect.orElseSucceed(() => undefined));
+    if (behind === undefined || behind.people.length === 0) return yield* denied(SHARED_REFUSAL);
+    return { orgId, sight: viewerOfPeople(behind.people) };
   }
   const role = yield* accessOf(orgId, viewer.personId);
   if (role === undefined) return yield* missing;
-  return kinOwnerLevel(role) ? { orgId } : { orgId, member: viewer.personId };
+  return kinOwnerLevel(role)
+    ? { orgId, sight: KIN_OWNER_LEVEL }
+    : { orgId, sight: viewerOfPeople([viewer.personId]), member: viewer.personId };
 });
 
 const seen = (sql: SqlClient.SqlClient, viewer: Reader) =>
-  viewer.member === undefined ? sql`1` : personSees(sql, viewer.member);
+  viewer.member !== undefined
+    ? personSees(sql, viewer.member)
+    : viewer.sight._tag === "ownerLevel"
+      ? sql`1`
+      : viewSees(sql, viewer.sight.people);
 
 type Definition = {
   readonly recordId: string;
@@ -285,7 +308,7 @@ export const ownerLevelNumbers = Effect.fn("KinNumbers.ownerLevelNumbers")(funct
   const zone = yield* ownerZone(orgId);
   const today = dayIn(now, zone);
   const out = [];
-  for (const row of yield* definitions({ orgId }, undefined)) {
+  for (const row of yield* definitions({ orgId, sight: KIN_OWNER_LEVEL }, undefined)) {
     const fields = numberFields(parseFields(row.fields));
     if (fields === undefined || (options?.recordedOnly === true && fields.kind !== "recorded"))
       continue;
@@ -419,7 +442,7 @@ const sourcesOf = Effect.fn("KinNumbers.sources")(function* (
   orgId: KinOrgId,
   keys: ReadonlyArray<string>,
 ) {
-  const rows = yield* definitions({ orgId }, keys);
+  const rows = yield* definitions({ orgId, sight: KIN_OWNER_LEVEL }, keys);
   return new Map(
     rows.flatMap((row) => {
       const source = numberFields(parseFields(row.fields))?.source;

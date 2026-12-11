@@ -258,6 +258,16 @@ export const KIN_VISUAL_HOSTS = {
   removeFailed: "Couldn't remove that website.",
 } as const;
 
+/** The owner's one switch: charts load from any website, or only from the ones on the list. */
+export const KIN_VISUAL_SEAL = {
+  title: msg("Seal charts"),
+  open: msg(
+    "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
+  ),
+  sealed: msg("On. Charts load only from the websites you allow below."),
+  failed: msg("Couldn't change that."),
+};
+
 const PROVIDER_NAMES: Record<NonNullable<KinConnection["preset"]>, string> = {
   github: "GitHub",
   posthog: "PostHog",
@@ -1213,7 +1223,7 @@ export const kinMyMailboxLine = (view: KinMyMailbox) => {
   if (mailbox === undefined) return { _tag: "none" as const, text: KIN_MY_MAILBOX_COPY.none };
   if (all.length > 1) return { _tag: "several" as const, text: KIN_MY_MAILBOX_COPY.several };
   const address = mailbox.account ?? mailbox.preset ?? KIN_MY_MAILBOX_COPY.title;
-  return mailbox.state === "needs_sign_in"
+  return mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true
     ? { _tag: "signIn" as const, text: KIN_MY_MAILBOX_COPY.needsSignIn(address) }
     : { _tag: "connected" as const, text: KIN_MY_MAILBOX_COPY.connected(address) };
 };
@@ -1221,9 +1231,9 @@ export const kinMyMailboxLine = (view: KinMyMailbox) => {
 /** Settings → Connections, top to bottom: what needs a sign-in, whose mail, what agents do with it. */
 export const KIN_CONNECTIONS_LIST = {
   attention: "Needs attention",
-  stopped: (address: string) => `${address} stopped signing in`,
+  stopped: (address: string) => `${address} needs signing in again`,
   stoppedDetail: "Agents can't use this company mail until you sign in again.",
-  stoppedSeveral: (count: number) => `${count} company mail accounts stopped signing in`,
+  stoppedSeveral: (count: number) => `${count} company mail accounts need signing in again`,
   stoppedSeveralDetail: "Agents can't use them until you sign in again. Open each one below.",
   ownMail: "Your own mail",
   companyMail: "Company mail",
@@ -1328,7 +1338,7 @@ export const kinHeldSince = (result: AsyncResult.AsyncResult<unknown, unknown>):
 export const KIN_ACCOUNT_PAGE = {
   nameTitle: "Name in Avalon Flow",
   addName: "Add a name",
-  stoppedTitle: "Sign-in stopped working",
+  stoppedTitle: "Needs sign-in",
   stoppedDetail:
     "Agents can't read or send from this account until you sign in again. Its settings and rules stay as they are.",
   pausedUntil: "Paused until you sign in again.",

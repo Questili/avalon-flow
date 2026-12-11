@@ -1,36 +1,57 @@
 import { KinRecordKey, KinOrgId, type EnvironmentId } from "@t3tools/contracts";
-import { createFileRoute, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  redirect,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
-import { validatedSearch } from "../kin/kinPlaces";
+import { kinSpaceOwnerOf, kinSpaceOwnerParam, validatedSearch } from "../kin/kinPlaces";
 import { KinSpacePage } from "../kin/KinSpacePage";
 
 const isKey = Schema.is(KinRecordKey);
 
 export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/space/$space")({
-  // The open record rides in the address, so it can be linked to and Back closes it.
+  // The open record and whose deals it is narrowed to ride in the address, so either can be
+  // linked to and Back closes the record.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { readonly page?: string; readonly open?: KinRecordKey } =>
-    validatedSearch(
-      search,
-      ["page", "open"],
-      isKey(search.open) &&
-        typeof search.page === "string" &&
-        /^[a-z][a-z0-9-]{0,39}$/.test(search.page)
+  ): { readonly page?: string; readonly open?: KinRecordKey; readonly who?: string } =>
+    validatedSearch(search, ["page", "open", "who"], {
+      ...(isKey(search.open) &&
+      typeof search.page === "string" &&
+      /^[a-z][a-z0-9-]{0,39}$/.test(search.page)
         ? { page: search.page, open: search.open }
-        : {},
-    ),
+        : {}),
+      ...(kinSpaceOwnerOf(search.who) === null ? {} : { who: search.who as string }),
+    }),
+  // A `who` that names no one, malformed or cut short, is no choice: the address drops it.
+  beforeLoad: ({ location, params, search }) => {
+    if (search.who !== undefined || !/[?&]who=/.test(location.searchStr)) return;
+    throw redirect({
+      to: "/kin/$environmentId/$orgId/space/$space",
+      params,
+      search:
+        search.page === undefined || search.open === undefined
+          ? {}
+          : { page: search.page, open: search.open },
+      replace: true,
+      state: location.state,
+    });
+  },
   component: KinSpaceRoute,
 });
 
 function KinSpaceRoute() {
   const { environmentId, orgId, space } = Route.useParams();
-  const { page, open } = Route.useSearch();
+  const { page, open, who } = Route.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
   const pushed = useLocation({ select: (location) => location.state.kinDialogPushed === true });
   const params = { environmentId, orgId };
+  const kept = who === undefined ? {} : { who };
   return (
     <KinSpacePage
       key={`${environmentId}:${orgId}:${space}`}
@@ -39,6 +60,19 @@ function KinSpaceRoute() {
       space={space}
       openPage={page ?? null}
       openKey={open ?? null}
+      owner={kinSpaceOwnerOf(who)}
+      onOwner={(owner) =>
+        void navigate({
+          to: "/kin/$environmentId/$orgId/space/$space",
+          params: { ...params, space },
+          search: {
+            ...(page === undefined || open === undefined ? {} : { page, open }),
+            ...(owner === null ? {} : { who: kinSpaceOwnerParam(owner) }),
+          },
+          replace: true,
+          state: (state) => state,
+        })
+      }
       onOpen={(to) => {
         // Closing a record this page opened is the browser's Back, so Back never reopens it.
         if (to === null && pushed) {
@@ -48,7 +82,7 @@ function KinSpaceRoute() {
         void navigate({
           to: "/kin/$environmentId/$orgId/space/$space",
           params: { ...params, space },
-          search: to === null ? {} : { page: to.page, open: to.key },
+          search: to === null ? kept : { ...kept, page: to.page, open: to.key },
           replace: to === null || open !== undefined,
           state: { kinDialogPushed: to !== null && (open === undefined || pushed) },
         });

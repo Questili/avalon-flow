@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { View } from "react-native";
 
@@ -39,6 +39,7 @@ import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items"
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinScheduledEntry } from "./KinScheduledScreen";
+import { KinListsEntry } from "./KinListsScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
 import { KinOutOfDockEntries, KinWorkEntry } from "./KinWorkScreen";
 import { kinPlacesOutOfDock } from "@t3tools/client-runtime/kin/kinShell";
@@ -248,10 +249,13 @@ function KinChatsForHost({
                 )
               }
               {newLeadAt === null ? null : (
-                <KinScheduledEntry
-                  environmentId={newLeadAt.environmentId}
-                  orgId={newLeadAt.orgId}
-                />
+                <>
+                  <KinScheduledEntry
+                    environmentId={newLeadAt.environmentId}
+                    orgId={newLeadAt.orgId}
+                  />
+                  <KinListsEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
+                </>
               )}
             </>
           }
@@ -349,6 +353,7 @@ function KinChatsBar(props: {
   readonly bar: Pick<AppBarProps, "onBack" | "actions">;
 }) {
   const navigation = useNavigation();
+  const gt = useGT();
   const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId));
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(props.environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
@@ -367,7 +372,7 @@ function KinChatsBar(props: {
       actions={[...(canSearch ? [search] : []), ...(props.bar.actions ?? [])]}
       menus={[
         {
-          title: "New",
+          title: gt({ context: "menu: create something new" })`New`,
           icon: "plus",
           primary: true,
           items: [
@@ -381,7 +386,7 @@ function KinChatsBar(props: {
               ? [
                   {
                     id: "group",
-                    title: "New group",
+                    title: gt`New group`,
                     icon: "person.2",
                     onPress: () => navigation.navigate("KinGroupForm", target),
                   },
@@ -391,7 +396,7 @@ function KinChatsBar(props: {
               ? [
                   {
                     id: "lead",
-                    title: "New agent",
+                    title: gt`New agent`,
                     icon: "robot",
                     onPress: () => navigation.navigate("KinLeadForm", target),
                   },
@@ -401,7 +406,7 @@ function KinChatsBar(props: {
               ? [
                   {
                     id: "teammate",
-                    title: "Add teammate",
+                    title: gt`Add teammate`,
                     icon: "person.badge.plus",
                     onPress: () => navigation.navigate("KinInvite", target),
                   },
@@ -681,6 +686,7 @@ function KinAgentsToMessage(props: {
   readonly agents: ReadonlyArray<KinNewChatAgent>;
   readonly onOpen: (agentId: KinAgentId) => void;
 }) {
+  const gt = useGT();
   return (
     <View className="px-4 pt-4">
       <ListSection title={KIN_CHATS_AGENTS_TITLE}>
@@ -689,7 +695,7 @@ function KinAgentsToMessage(props: {
             key={agent.agentId}
             label={agent.name}
             {...(agent.intro === null ? {} : { description: agent.intro })}
-            accessibilityLabel={`Message ${agent.name}`}
+            accessibilityLabel={gt`Message ${{ name: agent.name }}`}
             leading={<KinAvatar avatar={kinAgentAvatar(agent.agentId)} size="small" />}
             onPress={() => props.onOpen(agent.agentId)}
           />

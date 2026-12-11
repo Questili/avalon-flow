@@ -2,6 +2,7 @@ import "../chat/KinChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -55,6 +56,7 @@ const seed = (zone: string, at = now) =>
     yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented', '2026-11-01T00:00:00Z')`;
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, sees_money)
       VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', '', 1)`;
+    yield* scopesNamed(orgId);
     yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, ${zone}, '08:00', '18:00', '02:00',
       0, 1, '09:00', '{}') ON CONFLICT (org_id) DO UPDATE SET time_zone = ${zone}`;
     return sql;
@@ -117,6 +119,7 @@ describe("Money's lists", () => {
           'system','issued',0,0,1,'waiting',10000,'INR',1000),
         (${orgId},'draft','invoices','INV-2','Invented draft invoice','person',${ownerId},'system',
           'draft',0,0,1,'open',10000,'INR',1000)`;
+      yield* scopesNamed(orgId);
       const page = yield* OwnerWork.list([owner], {
         orgId,
         list: "invoices",
@@ -148,12 +151,14 @@ describe("Money's lists", () => {
         created_by_kind,origin_key,created_at,updated_at,confirmed,fields_json)
         VALUES (${orgId}, 'client-a', 'clients', 'C-1', 'Invented client', 'person', ${ownerId},
           'system', 'client-a', 0, 0, 1, '{"terms":"Net 15"}')`;
+      yield* scopesNamed(orgId);
       const issued = now - 20 * DAY;
       yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
         created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,
         party_id,date_at)
         VALUES (${orgId},'terms','invoices','INV-1','Invented invoice','person',${ownerId},'system',
           'terms',${issued},${issued},1,'waiting',10000,'INR','client-a',${issued})`;
+      yield* scopesNamed(orgId);
       const canon = (yield* owedInvoices({ orgId, now })).find((row) => row.key === "INV-1");
       const page = yield* OwnerWork.list([owner], {
         orgId,
@@ -181,6 +186,7 @@ describe("Money's lists", () => {
         created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency)
         VALUES (${orgId},'paid','invoices','INV-1','Invented billed work','person',${ownerId},'system',
           'paid',${now},${now},1,'waiting',10000,'INR')`;
+      yield* scopesNamed(orgId);
       const records = yield* KinRecords.KinRecords;
       yield* records.pay(
         orgId,
@@ -210,6 +216,7 @@ describe("Money's lists", () => {
         created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,date_at)
         VALUES (${orgId},'early','expenses','EXP-1','Invented midnight expense','person',${ownerId},
           'system','early',${early},${early},1,'done',10000,'INR',${early})`;
+      yield* scopesNamed(orgId);
       const page = yield* OwnerWork.list([owner], {
         orgId,
         list: "expenses",
@@ -266,12 +273,14 @@ describe("Money's lists, second review", () => {
         created_by_kind,origin_key,created_at,updated_at,confirmed,fields_json)
         VALUES (${orgId},'client','clients','C-1','Invented client','person',${ownerId},
           'system','client',0,0,1,'{"terms":"Net 15"}')`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
          created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,party_id,date_at,due_at)
         VALUES (${orgId},'issued','invoices','INV-1','Invented issued','person',${ownerId},
           'system','issued',0,0,1,'waiting',10000,'INR','client',${issued},NULL),
           (${orgId},'draft','invoices','INV-2','Invented draft','person',${ownerId},
           'system','draft',0,0,1,'open',10000,'INR','client',NULL,1000)`;
+      yield* scopesNamed(orgId);
       const records = yield* KinRecords.KinRecords;
       const query = (late: boolean) =>
         records.query(orgId, { list: "invoices", late, at: now, invoiceDue: "terms" });
@@ -292,15 +301,18 @@ describe("Money's lists, second review", () => {
       const member = { _tag: "person" as const, orgId, personId: KinPersonId.make("member") };
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, sees_money, sees_clients)
         VALUES (${member.personId}, ${orgId}, 'member', 'Member', '', 1, 1)`;
+      yield* scopesNamed(orgId);
       const issued = now - 20 * DAY;
       yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
         created_by_kind,origin_key,created_at,updated_at,confirmed,fields_json)
         VALUES (${orgId},'client','clients','C-1','Invented client','person',${ownerId},
           'system','client',0,0,1,'{"terms":"Net 15"}')`;
+      yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,owner_kind,owner_id,
          created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,party_id,date_at,team_shared)
         VALUES (${orgId},'issued','invoices','INV-1','Invented issued','person',${ownerId},
           'system','issued',${issued},${issued},1,'waiting',10000,'INR','client',${issued},1)`;
+      yield* scopesNamed(orgId);
       const client = yield* OwnerClients.party([member], { orgId, key: "C-1" });
       const page = yield* OwnerWork.list([member], { orgId, list: "invoices", invoiceDays: true });
       assert.deepStrictEqual(
@@ -328,6 +340,7 @@ describe("Money's lists, second review", () => {
         created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency)
         VALUES (${orgId},'invoice','invoices','INV-1','Invented invoice','person',${ownerId},'system',
         'invoice',${now},${now},1,'waiting',10000,'INR')`;
+      yield* scopesNamed(orgId);
       const records = yield* KinRecords.KinRecords;
       yield* records.pay(
         orgId,
@@ -363,6 +376,7 @@ describe("Money's lists, second review", () => {
           created_by_kind,origin_key,created_at,updated_at,confirmed,state,amount_minor,currency,fields_json)
           VALUES (${orgId},${name},${bank.id},${"BNK-" + name},${name},'person',${ownerId},'system',
           ${name},${now},${now},1,'done',${amount},'INR',${JSON.stringify({ direction })})`;
+      yield* scopesNamed(orgId);
       const recent = yield* recentMoney(orgId, bank, now);
       assert.deepStrictEqual(
         fixtures.map(([name]) => {

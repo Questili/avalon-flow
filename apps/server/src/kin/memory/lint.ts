@@ -24,7 +24,7 @@ const codeowners = ".github/CODEOWNERS";
  * The CODEOWNERS patterns Kin writes alone: every item folder, the journal and the index. Everything
  * else in the memory repo (`rules.md`, `.github/`, any file an agent harness would load) is the owner's.
  */
-export const kinOnlyPaths = [...folders.map((folder) => `/${folder}/`), "/journal/", "/INDEX.md"];
+const kinOnlyPaths = [...folders.map((folder) => `/${folder}/`), "/journal/", "/INDEX.md"];
 const kinOnlyRoots = kinOnlyPaths.map((pattern) => pattern.slice(1).replace(/\/$/, ""));
 const regularModes = ["100644", "100755"];
 

@@ -38,7 +38,7 @@ export type KinListNewParams = {
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 
-/** Docs' New list: a name, typed fields and categories; opens the list it made. */
+/** New list, from Lists: a name, typed fields and categories; opens the list it made. */
 export function KinListNewScreen({ route }: StaticScreenProps<KinListNewParams>) {
   const m = useMessages();
   const navigation = useNavigation();

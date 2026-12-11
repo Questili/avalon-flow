@@ -341,6 +341,9 @@ describe("AgentFence", () => {
           expect(stat.mode & 0o777).toBe(0o600);
           const body = JSON.parse(NodeFS.readFileSync(reqPath, "utf8")) as Record<string, unknown>;
           expect(body.argv).toEqual(["/var/lib/kin-agent/tools/claude/versions/2.1.0", "--flag"]);
+          // Default-deny: with no internet named, a run reaches only its provider's hosts.
+          expect(body.internet).toEqual({ mode: "none", trusted: [] });
+          expect(body.credentials).toBeUndefined();
           // Arguments the provider's launcher appends after this land in the agent's argv.
           expect(wrapped.args.at(-1)).toBe("--");
           // The fence picks the thread's own folder; a caller's folder elsewhere is not used.
@@ -380,10 +383,13 @@ describe("AgentFence", () => {
               CLAUDE_CODE_OAUTH_TOKEN: "setup-token-value",
               CLAUDE_CONFIG_DIR: "/home/kin/.claude",
               CODEX_HOME: "/home/kin/.codex",
+              ANTHROPIC_CUSTOM_HEADERS: "X-Gateway-Key: secret-gateway-token",
             },
             "claude",
           );
           expect(signIns).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "setup-token-value" });
+          expect(signIns.ANTHROPIC_CUSTOM_HEADERS).toBeUndefined();
+          expect(FENCED_ENV_ALLOWLIST.claude).not.toContain("ANTHROPIC_CUSTOM_HEADERS");
           expect(
             selectFencedEnv({ CODEX_HOME: "/home/kin/.codex", OPENAI_API_KEY: "k" }, "codex"),
           ).toEqual({ OPENAI_API_KEY: "k" });
@@ -392,6 +398,32 @@ describe("AgentFence", () => {
           expect(codexEnv.OPENAI_API_KEY).toBe("openai-provider-key");
           expect(codexEnv.ANTHROPIC_API_KEY).toBeUndefined();
           expect(codexEnv.T3CODE_SECRET).toBeUndefined();
+
+          // A GitHub token goes to the runner only when the fence request asks for it.
+          const withGh = { ...serverEnv, GH_TOKEN: "gh-token", GITHUB_TOKEN: "github-token" };
+          expect(selectFencedEnv(withGh, "claude").GH_TOKEN).toBeUndefined();
+          expect(selectFencedEnv(withGh, "claude").GITHUB_TOKEN).toBeUndefined();
+          expect(selectFencedEnv(withGh, "claude", { github: true })).toMatchObject({
+            GH_TOKEN: "gh-token",
+            GITHUB_TOKEN: "github-token",
+          });
+          const ghLaunch = yield* fence.wrap({
+            command: "/usr/bin/true",
+            args: [],
+            cwd: "/var/lib/kin-agent/work/thread-1",
+            env: withGh,
+            fence: {
+              thread: "thread-1",
+              run: "run-gh",
+              provider: "claude",
+              internet: { mode: "trusted", trusted: ["registry.npmjs.org"] },
+              credentials: { github: true },
+            },
+          });
+          const ghBody = readRequest(ghLaunch.args);
+          expect(ghBody.credentials).toEqual({ github: true });
+          expect(ghBody.internet).toEqual({ mode: "trusted", trusted: ["registry.npmjs.org"] });
+          expect((ghBody.env as Record<string, string>).GH_TOKEN).toBe("gh-token");
 
           const noneEnv = selectFencedEnv(serverEnv, "none");
           expect(noneEnv.TZ).toBe("UTC");
@@ -404,6 +436,7 @@ describe("AgentFence", () => {
             ...FENCED_ENV_ALLOWLIST.claude,
             ...FENCED_ENV_ALLOWLIST.codex,
             ...FENCED_ENV_ALLOWLIST.none,
+            ...FENCED_ENV_ALLOWLIST.github,
           ];
           expect(allAllowlisted).not.toContain("T3CODE_SECRET");
           expect(allAllowlisted).not.toContain("HOME");
@@ -454,6 +487,12 @@ describe("AgentFence", () => {
           expect(wrongVerStatus.backend).toBe("none");
           expect(wrongVerStatus.reason).toContain("version 99");
           expect(wrongVerStatus.reason).toContain(`version ${EXPECTED_FENCE_VERSION}`);
+          // A version 4 runner would hand fenced runs plaintext sign-ins instead of decoys.
+          expect(EXPECTED_FENCE_VERSION).toBe(5);
+          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=4\n");
+          const v4Status = yield* missingFence.status;
+          expect(v4Status.backend).toBe("none");
+          expect(v4Status.reason).toContain("version 4, but Avalon Flow needs version 5");
 
           // 3. Mismatched MCP port (ServerConfig.layerTest uses port 3773).
           NodeFS.writeFileSync(

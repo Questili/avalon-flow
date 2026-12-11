@@ -13,6 +13,7 @@ import {
   kinCoveredLine,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { KIN_SET_UP_ON_COMPUTER } from "@t3tools/client-runtime/kin/kinNavigation";
+import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinClockText } from "@t3tools/client-runtime/kin/kinTimeZone";
 import type {
   KinCheckIn,
@@ -23,6 +24,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -63,6 +65,7 @@ export function useCheckIns(target: Target) {
 export function KinCheckInRows(props: Target & { readonly beyond: ReadonlyArray<KinCheckIn> }) {
   const navigation = useNavigation();
   const act = useAtomCommand(kinClient.checkInAct, { reportFailure: false });
+  const m = useMessages();
   const nameAgents = kinCheckInsNameAgents(props.beyond);
   const open = (checkIn: KinCheckIn) =>
     navigation.navigate("KinCheckInForm", {
@@ -112,7 +115,7 @@ export function KinCheckInRows(props: Target & { readonly beyond: ReadonlyArray<
             value={[
               checkIn.on
                 ? kinCheckInLine(checkIn, nameAgents)
-                : `${KIN_CHECK_INS.off} · ${kinCheckInLine(checkIn, nameAgents)}`,
+                : `${m(KIN_SCHEDULED.paused)} · ${kinCheckInLine(checkIn, nameAgents)}`,
               kinCoveredLine(checkIn),
             ]
               .filter((line) => line !== null)

@@ -16,8 +16,11 @@ import { AsyncResult } from "effect/reactivity";
 
 import {
   createKinConnectionActions,
+  KIN_ACCOUNT_PAGE,
+  KIN_CONNECTIONS_LIST,
   kinAcceptAll,
   KIN_MY_MAILBOX_COPY,
+  kinMyMailboxLine,
   kinConnectionAddCheck,
   kinConnectionDraft,
   kinCompanyMail,
@@ -241,6 +244,27 @@ describe("kinToolRows", () => {
     expect(kinConnectionStatus(connection({ needsSignInToSend: true })).label).toBe(
       "Sign in to send",
     );
+  });
+
+  it("asks an own mailbox signed in without what sending needs to sign in again", () => {
+    const mailbox = {
+      connectionId: "conn-own" as never,
+      preset: "microsoft" as const,
+      account: "meera@ambermill.example",
+      state: "active" as const,
+    };
+    const view = (one: typeof mailbox & { needsSignInToSend?: boolean }) => ({
+      orgId: "org-1" as never,
+      mailbox: one,
+      mailboxes: [one],
+      services: [],
+      signInAddress: "https://kin.invented/oauth/return",
+    });
+    expect(kinMyMailboxLine(view(mailbox))._tag).toBe("connected");
+    expect(kinMyMailboxLine(view({ ...mailbox, needsSignInToSend: true }))).toEqual({
+      _tag: "signIn",
+      text: KIN_MY_MAILBOX_COPY.needsSignIn("meera@ambermill.example"),
+    });
   });
 
   it("says paused or broken before anything else", () => {
@@ -727,5 +751,17 @@ describe("the teammate switch's words", () => {
     expect(detail).not.toContain("teammates' agents");
     expect(detail).toContain("through the company's agents");
     expect(detail).toContain("waits for an owner or co-owner to confirm");
+  });
+});
+
+describe("a company mailbox whose sign-in stopped", () => {
+  it("says it the same way on the list, its page and its badge", () => {
+    expect(KIN_CONNECTIONS_LIST.stopped("hello@invented.example")).toBe(
+      "hello@invented.example needs signing in again",
+    );
+    expect(KIN_CONNECTIONS_LIST.stoppedSeveral(2)).toBe(
+      "2 company mail accounts need signing in again",
+    );
+    expect(KIN_ACCOUNT_PAGE.stoppedTitle).toBe("Needs sign-in");
   });
 });

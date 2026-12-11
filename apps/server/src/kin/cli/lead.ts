@@ -31,6 +31,7 @@ import { characterCommand } from "./characterCommand.ts";
 import { importCommand } from "./importCommand.ts";
 import { statementCommand } from "./statementCommand.ts";
 import { blocksCommand } from "./blocksCommand.ts";
+import { chatsCommand } from "./chatsCommand.ts";
 import { pulseCommand } from "./pulseCommand.ts";
 
 export class KinLeadCliError extends Schema.TaggedError<KinLeadCliError>()("KinLeadCliError", {
@@ -323,5 +324,6 @@ export const kinCommand = Command.make("kin").pipe(
     pulseCommand,
     blocksCommand,
     statementCommand,
+    chatsCommand,
   ]),
 );

@@ -9,6 +9,7 @@ import {
   type KinOrgId,
   KinPersonId,
   KinWidgetId,
+  kinPrivateScopeId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -29,6 +30,7 @@ import type { LeaverPlan } from "../widgets/cardPlans.ts";
 import { handOverLeaver, LEAVER_OWNERS_ONLY, type LeaverHeld, leaverHeld } from "../work/deals.ts";
 import { isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
+import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 
 /*
  * When someone who looked after clients leaves: one card for the owner level, in the owner's chat
@@ -347,10 +349,23 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
+  const privateScope = kinPrivateScopeId(gone.personId);
+  const memoryStore = yield* Effect.serviceOption(ScopedMemoryStore);
+  if (Option.isSome(memoryStore)) {
+    yield* memoryStore.value.deleteScope(orgId, privateScope);
+  } else {
+    yield* sql`DELETE FROM kin_memory_chunks WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
+    yield* sql`DELETE FROM kin_memory_slot_versions WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
+    yield* sql`DELETE FROM kin_memory_slots WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
+  }
   const at = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
+  // Open cards, and a stopped deferral's closed card still offering Start again, which can't
+  // run for someone who has left.
   const cards = yield* sql<{ widgetId: string }>`SELECT widget_id AS "widgetId" FROM kin_widgets
-    WHERE org_id = ${orgId} AND closed_at IS NULL
-      AND type IN ('reminder', 'scheduled_task', 'deferral')
+    WHERE org_id = ${orgId}
+      AND ((closed_at IS NULL AND type IN ('reminder', 'scheduled_task', 'deferral'))
+        OR (type = 'deferral' AND json_valid(state_json) AND EXISTS (SELECT 1
+          FROM json_each(state_json, '$.actions') a WHERE a.value = 'start_again')))
       AND json_extract(state_json, '$.askedBy.personId') = ${gone.personId}
     ORDER BY widget_id`;
   for (const { widgetId } of cards) {
@@ -362,7 +377,13 @@ export const leaverChatOwn = Effect.fn("KinLeaver.chatOwn")(function* (input: {
     const updated = yield* repo.updateWidget({
       ...found.value,
       audience: "chat",
-      state: { ...state, askedBy: { ...asked.value.askedBy, left: true } },
+      state: {
+        ...state,
+        askedBy: { ...asked.value.askedBy, left: true },
+        ...("actions" in state && Array.isArray(state.actions)
+          ? { actions: state.actions.filter((action: unknown) => action !== "start_again") }
+          : {}),
+      },
       expectedRevision: found.value.revision,
       updatedAt: at,
     });

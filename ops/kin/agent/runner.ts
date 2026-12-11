@@ -31,6 +31,12 @@ import {
   type RunRequest,
   type RunnerFrame,
 } from "./protocol.ts";
+import {
+  credentialProxyPort,
+  foreignSecretKeys,
+  planCredentials,
+  startCredentialProxy,
+} from "./credentialProxy.ts";
 import { isAgentProviderId, providerHosts } from "./providers.ts";
 
 const AGENT_DIR = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -73,6 +79,8 @@ const RESERVED_CHILD_ENV_KEYS = new Set<string>([
   "CLAUDE_TMPDIR",
   "KIN_MCP_PORT",
   "KIN_MCP_SOCK",
+  "KIN_CRED_PORT",
+  "KIN_CRED_SOCK",
   "KIN_CHILD_ENV_FILE",
   "KIN_ARGV_DIR",
   "KIN_WORK_DIR",
@@ -603,6 +611,19 @@ export function validateRunRequest(
     };
   }
 
+  let credentials: RunRequest["credentials"];
+  if (obj.credentials !== undefined) {
+    const raw = obj.credentials;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      throw new Error("credentials must be an object");
+    }
+    const github = (raw as Record<string, unknown>).github;
+    if (github !== undefined && typeof github !== "boolean") {
+      throw new Error("credentials.github must be true or false");
+    }
+    credentials = { github: github === true };
+  }
+
   return {
     type: "request",
     kind,
@@ -613,6 +634,7 @@ export function validateRunRequest(
     env,
     internet: { mode, trusted },
     provider: obj.provider,
+    credentials,
     selftest,
   };
 }
@@ -1226,6 +1248,33 @@ export async function executeRequest(
         if (bridge.exitCode === null) bridge.kill("SIGTERM");
       });
     }
+
+    // Linux only: the run's own loopback is private, so only this run reaches the proxy. Elsewhere
+    // the run's own provider's sign-ins pass in as they are. Other providers' sign-ins never do,
+    // and a GitHub token only when the request names it.
+    const credentialPort = isLinux ? credentialProxyPort(options.mcpPort) : 0;
+    const credentialPlan = isLinux
+      ? planCredentials({
+          env: req.env,
+          provider: req.provider,
+          github: req.credentials?.github === true,
+          proxyPort: credentialPort,
+        })
+      : undefined;
+    const withheldKeys =
+      credentialPlan?.withheldKeys ??
+      foreignSecretKeys(req.provider, req.credentials?.github === true);
+    let credentialSockPath: string | undefined;
+    if (credentialPlan !== undefined && credentialPlan.bindings.length > 0) {
+      const proxy = await startCredentialProxy({
+        socketDir: runTmpDir,
+        bindings: credentialPlan.bindings,
+        onRefused: (reason) =>
+          process.stderr.write(`[kin-agent] run=${req.run} credential proxy refused: ${reason}\n`),
+      });
+      atCleanUp("stop the credential proxy", () => proxy.close());
+      credentialSockPath = proxy.socketPath;
+    }
     await stopIfAborted();
 
     const hostNames = hostNamesForMachine(NodeOS.hostname());
@@ -1306,7 +1355,13 @@ export async function executeRequest(
         if (req.selftest.skipOnline) enforcedEnv.SELFTEST_SKIP_ONLINE = "1";
       }
     }
-    const childEnvFile = writeChildEnvFile(home, req.env, enforcedEnv);
+    const childRequestEnv = Object.fromEntries(
+      Object.entries(req.env).filter(([key]) => !withheldKeys.has(key)),
+    );
+    const childEnvFile = writeChildEnvFile(home, childRequestEnv, {
+      ...credentialPlan?.childEnv,
+      ...enforcedEnv,
+    });
     const argvDir = writeArgvDir(home, req.argv);
 
     const innerAssignments = [
@@ -1318,6 +1373,12 @@ export async function executeRequest(
         ? [
             `KIN_MCP_PORT=${shellQuote(String(options.mcpPort))}`,
             `KIN_MCP_SOCK=${shellQuote(mcpSockPath)}`,
+          ]
+        : []),
+      ...(credentialSockPath !== undefined
+        ? [
+            `KIN_CRED_PORT=${shellQuote(String(credentialPort))}`,
+            `KIN_CRED_SOCK=${shellQuote(credentialSockPath)}`,
           ]
         : []),
       ...(!isLinux ? ["KIN_CLEAR_NO_PROXY=1"] : []),

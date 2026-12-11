@@ -117,9 +117,20 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
     const hadLead = lead !== undefined;
     const admitted = yield* budgetAllows(budget, orgId, lead, "P2");
     const paused = yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    const checkIn =
+    // Only a check-in that will run reads outside sources: one whose setup is gone is skipped below.
+    const lane =
       schedule.checkIn === 1 && confirmed && admitted && !paused && lead !== undefined
-        ? yield* prepareCheckIn(orgId, lead.agentId, schedule.scheduleId, manual)
+        ? yield* nativeLane(sql, schedule)
+        : undefined;
+    const checkIn =
+      lead !== undefined && (lane === "personal" || lane === "owner")
+        ? yield* prepareCheckIn(
+            orgId,
+            lead.agentId,
+            schedule.scheduleId,
+            manual,
+            lane === "personal",
+          )
         : undefined;
     return Effect.gen(function* () {
       const row = yield* KinSchedules.readSchedule(sql, orgId, schedule.scheduleId);
@@ -250,6 +261,9 @@ export const makeNativeTask = Effect.fn("KinHandler.makeNativeTask")(function* (
             manualId: manual ? fire.fireId : undefined,
             zone: KinSchedules.hostTimeZone(),
             at: now,
+            forPerson: personal
+              ? { personId: KinPersonId.make(row.saidBy), chatId: KinChatId.make(row.chatId) }
+              : undefined,
           },
           at,
           settleCard,

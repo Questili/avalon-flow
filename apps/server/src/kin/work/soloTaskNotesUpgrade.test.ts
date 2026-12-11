@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthSessionId, KinAgentId, KinOrgId, KinPersonId, KinRecordKey } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
@@ -519,6 +520,7 @@ it.effect(
           yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_clients)
             VALUES (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${ISO}, 'member', 1),
                    (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${ISO}, 'member', 1)`;
+          yield* scopesNamed(orgId);
           yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
             VALUES ('phone-zoya', ${orgId}, ${zoyaId}, ${ISO}),
                    ('phone-arjun', ${orgId}, ${arjunId}, ${ISO})`;
@@ -805,7 +807,7 @@ it.effect("H1: K275 does not resurrect notes or files an owner cleared from a K2
 );
 
 it.effect(
-  "N2: owner key not in a task chat matches web chat-owner role, and co-owner key matches member role when owner exists",
+  "N2: an owner-level key not in a task chat reads it as on web: others' suggested lines by owner level, whatever its role",
   () =>
     Effect.andThen(
       TestClock.setTime(NOW),
@@ -898,12 +900,13 @@ it.effect(
           assert.isFalse(rheaNotAdded);
 
           // Once Rhea actually joins on web as chat owner, co-owner Mira (not in chat) would join as
-          // "member" on web, so Mira's key does NOT see the suggested draft.
+          // "member" on web; others' suggested lines follow owner level, not that role, so her key
+          // sees the draft as her web view does.
           yield* discuss([rhea], { orgId, key: task.key });
           const miraKeyBeforeJoin = yield* TasksKeyChat.chatHistory(miraKey, { task: task.key });
           assert.deepStrictEqual(
             miraKeyBeforeJoin.messages.map((m) => m.text),
-            ["Invented: holder note before Mira joined."],
+            ["Invented: teammate suggested draft", "Invented: holder note before Mira joined."],
           );
         }).pipe(Effect.provideContext(services));
       }).pipe(

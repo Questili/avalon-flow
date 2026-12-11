@@ -6,11 +6,17 @@ import type {
   KinPresence,
   KinWidget,
 } from "@t3tools/contracts";
-import { KinChatError, KinMemberId, KinWakeupId, KinWidgetId } from "@t3tools/contracts";
+import {
+  KinChatError,
+  KinMemberId,
+  KinWakeupId,
+  KinWidgetId,
+  kinCodeSpan,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   KIN_FIXTURE_AGENT,
@@ -34,9 +40,9 @@ import {
   kinImageText,
   kinLinkToOpen,
   kinEarlierPage,
+  kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
-  kinNoteMarkdown,
   kinNoteParts,
   kinFoldDecision,
   kinFoldTalk,
@@ -52,7 +58,9 @@ import {
   mergeKinFeed,
   type KinFeedRow,
   type KinFeedViewer,
+  kinBlocksOnOwnLines,
 } from "./kinChatFeed.ts";
+import { kinMessageCopyText } from "./kinMessagePage.ts";
 import { kinChatFeedRows } from "./kinChatScreen.ts";
 import type { KinHost } from "./kinHost.ts";
 import { KIN_SLOW_START_AFTER_MS, kinPresenceLine, kinPresenceNeedsClock } from "./kinLive.ts";
@@ -411,6 +419,13 @@ describe("rows", () => {
       ).map((row) => row.type === "message" && row.authorLabel);
     expect(label()).toEqual(["Member"]);
     expect(label(new Map([["m-ravi", "Ravi"]]))).toEqual(["Ravi"]);
+    // Whoever runs a group holds its `owner` role, a teammate too: never shown as the owner.
+    const runner = messageRows(
+      [{ ...teammate, authorRole: "owner" } as KinMessage],
+      viewer,
+      new Set(),
+    );
+    expect(runner.map((row) => row.type === "message" && row.authorLabel)).toEqual(["Member"]);
   });
 
   it("draws no bubble for a card tap: the card shows what was chosen", () => {
@@ -664,6 +679,15 @@ describe("rows", () => {
             afterReading: "the web page brightwell.example",
           },
         }),
+        // Asked by two people at once: the host names both and no one person.
+        agentMessage(5, {
+          body: "The install crew needs booking today.",
+          relay: {
+            kind: "sent_by",
+            agentId: KIN_FIXTURE_AGENT,
+            personName: "Arjun Rao and Zoya Sheikh",
+          },
+        }),
       ],
       viewer,
       new Set(),
@@ -682,6 +706,7 @@ describe("rows", () => {
         text: "Rhea says yes.",
         afterReading: "Sent after reading: the web page brightwell.example",
       },
+      { type: "relay", personLabel: "Arjun Rao and Zoya Sheikh" },
     ]);
     expect("afterReading" in passed[0]!).toBe(false);
     // In the Team room a discussion is open under its line until the viewer closes it.
@@ -810,6 +835,19 @@ describe("rows", () => {
     ).toMatchObject([{ key: failure.messageId, retry }]);
   });
 
+  it("shows words Kin quoted as written, never as a link, beside Kin's own address", () => {
+    const hostile = "![x](https://example.invalid/p) <img src=x> [a](https://example.invalid)";
+    const line = `Reminder: “${kinCodeSpan(hostile)}” See https://t3.codes.`;
+    expect(kinNoteParts(line)).toEqual([
+      { text: `Reminder: “${hostile}” See `, href: null },
+      { text: "https://t3.codes", href: "https://t3.codes/" },
+      { text: ".", href: null },
+    ]);
+    expect(kinNoteParts(`Reminder: “${kinCodeSpan(hostile)}”`)).toEqual([
+      { text: `Reminder: “${hostile}”`, href: null },
+    ]);
+  });
+
   it("finds the web addresses in one of Kin's own notes, to open as links", () => {
     expect(
       kinNoteParts(
@@ -825,10 +863,6 @@ describe("rows", () => {
     expect(kinNoteParts("Tech lead couldn't start. Trying again in a moment.")).toEqual([
       { text: "Tech lead couldn't start. Trying again in a moment.", href: null },
     ]);
-    expect(kinNoteMarkdown("Open https://t3.codes/a_b (2 * 3).")).toBe(
-      "Open [https://t3\\.codes/a\\_b](https://t3.codes/a_b) \\(2 \\* 3\\)\\.",
-    );
-    expect(kinNoteMarkdown("Tech lead couldn't start.")).toBeNull();
     // Only web addresses open; a plain-http or other scheme stays words.
     expect(kinNoteParts("See tel:+15550100 or http://intranet.example")).toEqual([
       { text: "See tel:+15550100 or http://intranet.example", href: null },
@@ -1906,5 +1940,82 @@ describe("withheld ask system notices", () => {
     expect(kinSystemLineText(systemRows[1]!)).toBe(
       "Finance asked the owners a question. · Answered",
     );
+  });
+});
+
+describe("kinFoldedWords", () => {
+  it("reads a long message aloud as its folded start and Show more, short ones whole", () => {
+    const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+    const read = kinFoldedWords(body);
+    expect(read).toContain("Invented site note 40.");
+    expect(read).not.toContain("Invented site note 60.");
+    expect(read.endsWith("… Show more")).toBe(true);
+    expect(kinFoldedWords("Ship it today.")).toBe("Ship it today.");
+  });
+});
+
+describe("a code block or table that starts mid-line", () => {
+  it("opens a fence written after words on its own line, so the code fills its block", () => {
+    expect(kinBodyMarkdown("Message 1045: ```ts\nconst a = 1;\n```")).toBe(
+      "Message 1045:\n```ts\nconst a = 1;\n```",
+    );
+  });
+
+  it("starts a table written after words on its own line, so each header sits over its column", () => {
+    const body = "Message 169: | Piece | Owner | Due |\n|---|---|---|\n| Logo | Zoya | Fri |";
+    expect(kinBodyMarkdown(body)).toBe(
+      "Message 169:\n\n| Piece | Owner | Due |\n|---|---|---|\n| Logo | Zoya | Fri |",
+    );
+  });
+
+  it("leaves ordinary messages exactly as written", () => {
+    const code = "```ts\nconst a = 1;\n```";
+    for (const body of [
+      "Run ```npm test``` first.",
+      // Inline triple backticks, or a line ending in them, before a real code block.
+      `Run \`\`\`npm test\`\`\`\nThen:\n${code}`,
+      `A block starts with \`\`\`\nLike this:\n${code}`,
+      `A block starts with \`\`\`\n\n${code}`,
+      "Use a | b when you can.\nThen go on.",
+      // A pipe in prose above a rule or a heading underline is not a table.
+      "Option A | Option B\n---\nMore.",
+      "Option A | Option B\n===",
+      "Title\n---",
+      "Before\n\n---\n\nAfter",
+      // A table already on its own line.
+      "| Piece | Owner |\n|---|---|\n| Logo | Zoya |",
+      "Piece | Owner\n--- | ---\nLogo | Zoya",
+      // Text inside an existing code block, whatever it holds.
+      "```\nsee: ```ts\nnote: | a | b |\n|---|---|\n```",
+      "~~~\nExample: ```ts\nconst a = 1;\n```\n~~~\nAfter the block.",
+      "````md\nWrite: ```ts\nx\n```\n````\nAfter.",
+    ])
+      expect(kinBodyMarkdown(body)).toBe(body);
+  });
+
+  it("closes a block only with a fence of its own kind, at least as long", () => {
+    const body = "~~~\n```\nNote: ```ts\n~~~\nNote: ```ts\nx\n```";
+    expect(kinBlocksOnOwnLines(body)).toBe("~~~\n```\nNote: ```ts\n~~~\nNote:\n```ts\nx\n```");
+  });
+
+  it("reads a long message in one pass", () => {
+    const body = "Note: ```ts\n".repeat(1600) + "x".repeat(20_000 - 1600 * 12);
+    expect(body.length).toBe(20_000);
+    const tests = vi.spyOn(RegExp.prototype, "test");
+    const execs = vi.spyOn(RegExp.prototype, "exec");
+    try {
+      kinBlocksOnOwnLines(body);
+      // A constant number of checks per line; reading ahead from every line was 1.4 million.
+      expect(tests.mock.calls.length + execs.mock.calls.length).toBeLessThan(10 * 1601);
+    } finally {
+      tests.mockRestore();
+      execs.mockRestore();
+    }
+  });
+
+  it("changes only what is drawn: Copy gives the message as it was written", () => {
+    const body = "Message 169: | Piece | Owner |\n|---|---|\n| Logo | Zoya |\nSee: ```ts\nx\n```";
+    expect(kinBodyMarkdown(body)).not.toBe(body);
+    expect(kinMessageCopyText({ body, embeds: [] } as never)).toBe(body);
   });
 });

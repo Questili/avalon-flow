@@ -38,6 +38,7 @@ import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { liveScopes } from "../access/liveScopes.ts";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -152,6 +153,7 @@ import {
   unavailable,
   wordsOf,
 } from "./recordRows.ts";
+import { projectMembersRefusal } from "./projectMembers.ts";
 import {
   checkFields,
   isBuiltIn,
@@ -1121,6 +1123,7 @@ const make = Effect.gen(function* () {
     }
   });
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const scopes = liveScopes(sql);
   const gstCompany = (orgId: KinOrgId) =>
     companyMoney(orgId).pipe(
       provideSql,
@@ -1203,6 +1206,9 @@ const make = Effect.gen(function* () {
     const [change] = yield* sql<{ seq: number }>`INSERT INTO kin_record_changes
       ${sql.insert(values)} RETURNING seq`;
     const seq = change?.seq ?? 0;
+    // Every write to an entry passes here: it, and what follows its label, is in the scope it
+    // has by what it is now before anything after this reads who sees it.
+    yield* scopes.followRecordFacts(orgId, team?.scope ?? [row.recordId]);
     // What the agent's turn had read from outside when it wrote this, for the entry's sheet.
     const turnOutside =
       writer.actor._tag !== "agent"
@@ -2350,6 +2356,37 @@ const make = Effect.gen(function* () {
    * One new entry, in the caller's transaction. `wake` is false for the next occurrence of a
    * repeating entry, which is owed later and is nobody's new instruction.
    */
+  /**
+   * A project's `members`, as written by any route: never someone gone, and by a teammate's hand
+   * (their own app, or a turn they read) only whom they may message (`projectMembers.ts`).
+   */
+  const membersGuard = Effect.fn("KinRecords.membersGuard")(function* (
+    orgId: KinOrgId,
+    writer: Writer,
+    before: ReadonlyArray<string>,
+    fields: Readonly<Record<string, FieldValue | null>> | undefined,
+  ) {
+    const asked = fields?.["members"];
+    if (asked === undefined || asked === null) return;
+    // One text value would read as one member (`json_each`) and skip every check below.
+    if (!Array.isArray(asked))
+      return yield* invalid("Who is on a project is a list of person:<id> and agent:<id>.");
+    // The writing person's own level, not how their route set the writer up.
+    const askers = new Set(writer.view?.people ?? []);
+    if (
+      writer.actor._tag === "person" &&
+      !(yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql))
+    )
+      askers.add(writer.actor.personId);
+    const refused = yield* projectMembersRefusal(
+      orgId,
+      [...askers],
+      before,
+      fieldList({ members: asked }, "members"),
+    ).pipe(provideSql);
+    if (refused !== undefined) return yield* refused;
+  });
+
   const insert = Effect.fn("KinRecords.insert")(function* (
     orgId: KinOrgId,
     writer: Writer,
@@ -2384,6 +2421,13 @@ const make = Effect.gen(function* () {
                 }
               : undefined,
           ).pipe(provideSql);
+    if (input.list === "projects")
+      yield* membersGuard(
+        orgId,
+        writer,
+        existing === undefined ? [] : fieldList(parseFields(existing.fieldsJson), "members"),
+        input.fields,
+      );
     if (existing !== undefined) {
       const [stored] = yield* sql<{ hash: string | null }>`SELECT request_hash AS hash
         FROM kin_records WHERE org_id = ${orgId} AND record_id = ${recordId}`;
@@ -2402,12 +2446,15 @@ const make = Effect.gen(function* () {
       yield* prepareNew(orgId, writer, input, recordId, guarded, options);
     const { key, register_id: list } = values;
     yield* sql`INSERT INTO kin_records ${sql.insert(values)}`;
+    // A project is a scope of its own: its lead and the people on it are in it as it is made.
+    // The entry itself is named with its first change (`logChange`), just below.
+    if (list === "projects") yield* scopes.syncMemberships(orgId);
     if (approved?.keeps === true)
       yield* recordMade(orgId, approved.questionId, { kind: "entry", recordId, key, list }).pipe(
         provideSql,
       );
-    const seq = yield* logChange(orgId, writer, { recordId, key, rev: 1 }, "created", changes, now);
-    yield* recordReadsMoved(orgId, list, recordId);
+    // Its links go in first: one to a labelled deal keeps it to the owners, and `logChange`
+    // names its scope from what is stored.
     if (input.source !== undefined)
       yield* insertLink(
         orgId,
@@ -2421,6 +2468,8 @@ const make = Effect.gen(function* () {
         now,
       );
     for (const link of input.links ?? []) yield* insertLink(orgId, recordId, link, now);
+    const seq = yield* logChange(orgId, writer, { recordId, key, rev: 1 }, "created", changes, now);
+    yield* recordReadsMoved(orgId, list, recordId);
     yield* indexRecord(orgId, recordId).pipe(provideSql);
     // A suggestion is nobody's instruction until a person keeps it (`update`, `keeping`).
     if (givenAway && options.wake && kept)
@@ -2621,6 +2670,7 @@ const make = Effect.gen(function* () {
             return yield* unavailable;
           yield* sql`INSERT INTO kin_records ${sql.insert(records)}`;
           const ids = records.map((one) => one.record_id);
+          yield* scopes.followRecordFacts(orgId, ids);
           // Replay one by one if these writes move a teammate's per-entry sequence.
           if ((yield* teamPairs(orgId, ids).pipe(provideSql)).length > 0) return yield* unavailable;
           const changes = yield* sql<{ recordId: string; seq: number }>`
@@ -2734,6 +2784,13 @@ const make = Effect.gen(function* () {
         if (writer.teammate === true && writer.actor._tag === "person")
           yield* teamGuard(orgId, writer.actor.personId, write).pipe(provideSql);
         if (writer.view !== undefined) yield* viewGuard(orgId, writer.view, write).pipe(provideSql);
+        if (row.registerId === "projects")
+          yield* membersGuard(
+            orgId,
+            writer,
+            fieldList(parseFields(row.fieldsJson), "members"),
+            patch.fields,
+          );
         const before = toRecord(row, now);
         const def = yield* resolveList(orgId, row.registerId);
         const list = def.id;
@@ -2803,7 +2860,7 @@ const make = Effect.gen(function* () {
             );
         }
         if (def.builtIn === null && patch.fields !== undefined)
-          yield* verifyRefs(orgId, def, patch.fields).pipe(provideSql);
+          yield* verifyRefs(orgId, def, patch.fields, parseFields(row.fieldsJson)).pipe(provideSql);
         const changes: Array<FieldChange> = [];
         const sets: Array<Statement.Fragment> = [];
         const set = (column: string, value: string | number | null) =>
@@ -3614,6 +3671,9 @@ const make = Effect.gen(function* () {
         // Each update rewrites only the fields it changed, so two changes to one entry both land.
         yield* sql`UPDATE kin_records SET ${sql.csv(sets)}
           WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+        // Who leads a project and who is on it are who is in its scope, in this same write.
+        if (list === "projects" && (patch.owner !== undefined || joined.length > 0))
+          yield* scopes.syncMemberships(orgId);
         yield* indexRecord(orgId, row.recordId).pipe(provideSql);
         yield* recordReadsMoved(orgId, row.registerId, row.recordId);
         const seq = yield* logChange(

@@ -28,7 +28,6 @@ import {
   outsideReason,
 } from "./outsideFailure.ts";
 import {
-  AGENDA_LIMIT,
   firstLines,
   MAIL_TOOL,
   type MailAgendaEvent,
@@ -102,6 +101,8 @@ const vendorAnswer = Effect.fn("KinMail.answer")(function* (
       "unreachable",
       `${name} answered with an error (HTTP ${response.status}).`,
     );
+  // An answer with no body, such as the last piece of an Outlook upload, says nothing more.
+  if (response.headers["content-length"] === "0") return undefined;
   if (limit !== undefined) {
     const tooLarge = failure("protocol", limit.message);
     const chunks = yield* Stream.runFoldEffect(
@@ -157,34 +158,53 @@ const PIECE_BYTES = 64 * 1024;
  * fails only once the line went quiet: a slow upload of a large mail is never cut off while
  * it is still going out, since a cut-off send may have gone all the same.
  */
-const untilQuiet = Effect.fnUntraced(function* (
+const untilQuiet = Effect.fnUntraced(function* <A>(
   vendor: Pick<MailVendor, "name">,
   request: HttpClientRequest.HttpClientRequest,
-  answer: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<unknown, KinGatewayError>,
+  answer: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<A, KinGatewayError>,
 ) {
   const body =
     request.body._tag === "Uint8Array" && request.body.body.byteLength > 0
       ? request.body
       : undefined;
   let moved = yield* Clock.currentTimeMillis;
-  const pieces = body === undefined ? 0 : Math.ceil(body.body.byteLength / PIECE_BYTES);
+  const given = request.body._tag === "Stream" ? request.body : undefined;
+  const pieces =
+    given !== undefined
+      ? (given.contentLength ?? 0) + 1
+      : body === undefined
+        ? 0
+        : Math.ceil(body.body.byteLength / PIECE_BYTES);
+  const marked = Effect.map(Clock.currentTimeMillis, (now) => {
+    moved = now;
+  });
   // One piece goes as it is: a plain body every client sends as before, and can send again on
-  // a redirect. Only a larger one is handed out piece by piece.
+  // a redirect. Only a larger one is handed out piece by piece; a body already a stream is
+  // watched as it goes.
   const streamed =
-    body === undefined || pieces <= 1
-      ? request
-      : HttpClientRequest.bodyStream(
+    given !== undefined
+      ? HttpClientRequest.bodyStream(
           request,
-          Stream.range(0, pieces - 1).pipe(
-            Stream.mapEffect((piece) =>
-              Effect.map(Clock.currentTimeMillis, (now) => {
-                moved = now;
-                return body.body.subarray(piece * PIECE_BYTES, (piece + 1) * PIECE_BYTES);
-              }),
+          Stream.tap(given.stream, () => marked),
+          {
+            contentType: given.contentType,
+            ...(given.contentLength === undefined ? {} : { contentLength: given.contentLength }),
+          },
+        )
+      : body === undefined || pieces <= 1
+        ? request
+        : HttpClientRequest.bodyStream(
+            request,
+            Stream.range(0, pieces - 1).pipe(
+              Stream.mapEffect((piece) =>
+                Effect.map(Clock.currentTimeMillis, (now) => {
+                  moved = now;
+                  return body.body.subarray(piece * PIECE_BYTES, (piece + 1) * PIECE_BYTES);
+                }),
+              ),
             ),
-          ),
-          { contentType: body.contentType, contentLength: body.body.byteLength },
-        );
+            { contentType: body.contentType, contentLength: body.body.byteLength },
+          );
   // Each look that doesn't end it follows a piece that moved, so there are at most this many.
   const quiet = Effect.gen(function* () {
     for (let look = 0; look <= pieces + 1; look++) {
@@ -220,6 +240,41 @@ export const vendorRequest = (
     ? answer(request).pipe(
         Effect.timeoutOrElse({
           duration: vendorTimeout(request, limit),
+          orElse: () => Effect.fail(failure("timeout", `${vendor.name} didn't answer in time.`)),
+        }),
+      )
+    : untilQuiet(vendor, request, answer);
+};
+
+/**
+ * One request whose every success matters, such as a piece of an upload: its status and its
+ * body as JSON (undefined when empty or not JSON). A refusal fails as `vendorRequest`'s does.
+ */
+export const vendorExchange = (
+  vendor: Pick<MailVendor, "name" | "refused">,
+  http: HttpClient.HttpClient,
+  request: HttpClientRequest.HttpClientRequest,
+  token: string,
+) => {
+  const answer = (sent: HttpClientRequest.HttpClientRequest) =>
+    http.execute(sent).pipe(
+      Effect.mapError((cause) => unreached(vendor, cause)),
+      Effect.flatMap((response) =>
+        response.status >= 200 && response.status < 300
+          ? firstBytes(response.stream, ERROR_BODY_BYTES).pipe(
+              // An empty answer has no body to read: it says nothing more.
+              Effect.map((body) => ({ status: response.status, body: jsonOf(body) })),
+              Effect.orElseSucceed(() => ({ status: response.status, body: undefined as unknown })),
+            )
+          : vendorAnswer(vendor, response, undefined, [token]).pipe(
+              Effect.as({ status: response.status, body: undefined as unknown }),
+            ),
+      ),
+    );
+  return request.method === "GET"
+    ? answer(request).pipe(
+        Effect.timeoutOrElse({
+          duration: CONNECTION_LIMITS.timeout,
           orElse: () => Effect.fail(failure("timeout", `${vendor.name} didn't answer in time.`)),
         }),
       )
@@ -312,22 +367,25 @@ type MailAgendaPage = {
   readonly next: string | null;
 };
 
+/** Every event in the window, read one page at a time, soonest first. */
 export const agendaPages = Effect.fn("KinMail.agendaPages")(function* (
   read: (next: string | null) => Effect.Effect<MailAgendaPage, KinGatewayError>,
-  order?: "start",
 ) {
-  let earliest: ReadonlyArray<MailAgendaEvent> = [];
+  const events: Array<MailAgendaEvent> = [];
+  const seen = new Set<string>();
   let next: string | null = null;
   do {
     const page: MailAgendaPage = yield* read(next);
-    earliest = [...earliest, ...page.events].sort(agendaStartOrder).slice(0, AGENDA_LIMIT + 1);
-    if (order === "start" && earliest.length > AGENDA_LIMIT) break;
+    events.push(...page.events);
     next = page.next;
+    // A calendar that hands back a page it already gave would never end.
+    if (next !== null && seen.has(next))
+      return yield* failure("protocol", "The calendar kept giving the same page.");
+    if (next !== null) seen.add(next);
   } while (next !== null);
-  return earliest;
+  return events.sort(agendaStartOrder);
 });
 
-const MAX_RECIPIENTS = 10;
 const MESSAGE_CHARS = 12_000;
 const PREVIEW_CHARS = 300;
 const LINE_BREAK = /[\r\n]/;
@@ -341,16 +399,14 @@ const max = (limit: number) => ({
   description: `At most ${limit}.`,
 });
 const pageToken = { type: "string", description: "The nextPage value of the previous answer." };
-const addresses = (limit: number, description: string) => ({
+const addresses = (description: string) => ({
   type: "array",
   items: { type: "string", description: "A plain address, such as ana@example.com." },
-  maxItems: limit,
   description,
 });
 const attachments = {
   type: "array",
   items: { type: "string" },
-  maxItems: 5,
   description:
     "Avalon Flow's own files to attach, by key: an invoice, quote, receipt or credit note entry (its latest PDF) or a doc key.",
 };
@@ -367,9 +423,9 @@ const listed = (
 const attachmentTools = listed(write, [
   {
     name: MAIL_TOOL.saveAttachment,
-    title: "Save a mail attachment to Docs",
+    title: "Save a mail attachment to Files",
     description:
-      "Copy one attachment from this mailbox into Docs, only when someone asks to save or keep the file. Avalon Flow never reads the file's text, so saving won't show what it says. Use messageId and attachmentId from mail_read_thread on this mailbox; returns the Doc's key and title, also when it was already saved.",
+      "Copy one attachment from this mailbox into Files, only when someone asks to save or keep the file. Avalon Flow never reads the file's text, so saving won't show what it says. Use messageId and attachmentId from mail_read_thread on this mailbox; returns the Doc's key and title, also when it was already saved.",
     inputSchema: {
       type: "object",
       properties: { messageId: { type: "string" }, attachmentId: { type: "string" } },
@@ -406,10 +462,18 @@ const readTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.read,
       title: "Read a mail thread",
-      description: `Read one ${words.thread} in this account: each message's sender, recipients, date, subject and text, and which of the account's addresses received it.`,
+      description: `Read one ${words.thread} in this account: each message's sender, recipients, date, subject and text, and which of the account's addresses received it. A long text ends with where to read on.`,
       inputSchema: {
         type: "object",
-        properties: { threadId: { type: "string" } },
+        properties: {
+          threadId: { type: "string" },
+          messageId: { type: "string", description: "Read on in this one message only." },
+          offset: {
+            type: "integer",
+            minimum: 0,
+            description: "Where to read on in messageId's text, as its cut says.",
+          },
+        },
         required: ["threadId"],
       },
     },
@@ -464,12 +528,11 @@ const sendTools = (vendor: MailVendor) => {
               "One of this account's addresses (kin_connection_tools lists them); its main address when left out.",
           },
           to: addresses(
-            MAX_RECIPIENTS,
             "Who it goes to. Leave it out with an invoice or receipt attached: it goes to whoever it bills.",
           ),
-          cc: addresses(MAX_RECIPIENTS, "Who gets a copy."),
-          subject: { type: "string", maxLength: 300 },
-          body: { type: "string", maxLength: 20_000, description: "Plain text, in full." },
+          cc: addresses("Who gets a copy."),
+          subject: { type: "string" },
+          body: { type: "string", description: "Plain text, in full." },
           attachments,
         },
         required: ["subject", "body"],
@@ -483,8 +546,8 @@ const sendTools = (vendor: MailVendor) => {
         type: "object",
         properties: {
           threadId: { type: "string" },
-          body: { type: "string", maxLength: 20_000, description: "Plain text, in full." },
-          cc: addresses(MAX_RECIPIENTS, "Who else gets a copy."),
+          body: { type: "string", description: "Plain text, in full." },
+          cc: addresses("Who else gets a copy."),
           attachments,
         },
         required: ["threadId", "body"],
@@ -499,13 +562,13 @@ const sendTools = (vendor: MailVendor) => {
         properties: {
           eventId: { type: "string", description: "The event to change; leave out to add one." },
           calendarId,
-          title: { type: "string", maxLength: 300 },
+          title: { type: "string" },
           start: { type: "string", format: "date-time" },
           end: { type: "string", format: "date-time" },
           timeZone: { type: "string", description: "An IANA zone such as Asia/Kolkata." },
-          location: { type: "string", maxLength: 500 },
-          notes: { type: "string", maxLength: 8_000 },
-          invitees: addresses(50, `Who is invited; ${words.inviter} emails each one.`),
+          location: { type: "string" },
+          notes: { type: "string" },
+          invitees: addresses(`Who is invited; ${words.inviter} emails each one.`),
         },
         required: ["title", "start", "end"],
       },
@@ -558,14 +621,21 @@ const sentBy = (mailbox: Mailbox, message: MailMessage) =>
   message.fromAddress !== null && ownAddress(mailbox, message.fromAddress);
 const receivedBy = (mailbox: Mailbox, message: MailMessage) =>
   receivedAmong(mailbox, message.deliveredTo);
-/** What a message's text shows an agent: sign-in mail withheld, a long one cut with a marker. */
-const shownText = (subject: string, text: string) =>
-  looksLikeSignInMail(subject, text)
-    ? WITHHELD
-    : cutText(text, MESSAGE_CHARS, {
-        boundary: "codeUnit",
-        mark: (omitted) => `\n[cut: ${omitted} more characters]`,
-      });
+/**
+ * What a message's text shows an agent from `offset` on: sign-in mail withheld, a long one cut
+ * with a marker saying where to read on.
+ */
+const shownText = (subject: string, text: string, messageId: string | null, offset = 0) => {
+  if (looksLikeSignInMail(subject, text)) return WITHHELD;
+  const rest = text.slice(offset);
+  return cutText(rest, MESSAGE_CHARS, {
+    boundary: "codeUnit",
+    mark: (omitted) =>
+      messageId === null
+        ? `\n[cut: ${omitted} more characters]`
+        : `\n[cut: ${omitted} more characters; read on with messageId ${messageId} and offset ${offset + rest.length - omitted}]`,
+  });
+};
 
 /** A thread in one line: its first subject, its latest sender and preview. */
 const threadSummary = (mailbox: Mailbox) => (messages: ReadonlyArray<MailMessage>) => {
@@ -665,11 +735,18 @@ const call = Effect.fn("KinMail.call")(function* (
       const threadId = yield* need("threadId");
       const all = yield* threadOf(vendor, context, threadId, true);
       const incoming = all.findLast((message) => !sentBy(mailbox, message)) ?? all.at(-1)!;
+      const readOn = arg(args, "messageId");
+      const offset = Number(args.offset);
+      const from = Number.isInteger(offset) && offset > 0 ? offset : 0;
+      const shown =
+        readOn === undefined ? all : all.filter((one) => one.providerMessageId === readOn);
+      if (shown.length === 0)
+        return yield* failure("protocol", `No message ${readOn} in that ${vendor.words.thread}.`);
       return json({
         threadId,
         account: mailbox.account,
         receivedBy: receivedBy(mailbox, incoming),
-        messages: all.map((message) => ({
+        messages: shown.map((message) => ({
           ...(!message.providerMessageId ? {} : { messageId: message.providerMessageId }),
           from: message.from,
           webLink: message.webLink,
@@ -678,7 +755,12 @@ const call = Effect.fn("KinMail.call")(function* (
           date: message.date,
           subject: message.subject,
           senderCheck: senderVerdictForAddress(message.authResults, message.fromAddress),
-          text: shownText(message.subject, message.body?.text ?? ""),
+          text: shownText(
+            message.subject,
+            message.body?.text ?? "",
+            message.providerMessageId || null,
+            readOn === undefined ? 0 : from,
+          ),
           attachments: message.body?.attachments ?? [],
         })),
       });
@@ -735,7 +817,7 @@ const replyTarget = Effect.fn("KinMail.replyTarget")(function* (
   const body = last.body?.text ?? "";
   const withheld = looksLikeSignInMail(last.subject, body);
   return {
-    to: to.slice(0, MAX_RECIPIENTS),
+    to,
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     inReplyTo: last.messageId,
     references: references.length === 0 ? null : references.join(" "),
@@ -807,6 +889,7 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     preset: vendor.preset,
     name: vendor.name,
     mailService: vendor.mailService,
+    sendsThroughDrafts: vendor.sendsThroughDrafts,
     calendarService: vendor.calendarService,
     signIn: {
       ...vendor.signIn,
@@ -817,6 +900,9 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     canSend: vendor.canSend,
     readsCalendar: vendor.readsCalendar,
     suppressesCalendarNotices: vendor.suppressesCalendarNotices,
+    attachmentBytes: vendor.attachmentBytes,
+    messageBytes: vendor.messageBytes,
+    postedBytes: vendor.postedBytes,
     agenda: (http, token, window) => vendor.agenda({ http, token }, window),
     tools: readTools(vendor),
     attachment: vendor.attachment,

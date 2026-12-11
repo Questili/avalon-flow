@@ -42,6 +42,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
@@ -515,14 +516,14 @@ const identity = Layer.mock(KinIdentity)({
 });
 
 type Card = Parameters<KinLevelGate["Service"]["ask"]>[1] & { readonly widgetId: string };
-/** What a test runs once: as the gate is asked for a card, before it is bound; before the next key is stored; before the next sign-in is read. */
+/** What a test runs once: as the gate is asked for a card, before it is bound; before the next key or sign-in is read. */
 type Hooks = {
   readonly memorySignIns?: boolean;
   beforeCard?: Effect.Effect<void> | undefined;
-  beforeKey?: Effect.Effect<void> | undefined;
+  beforeKeyRead?: Effect.Effect<void> | undefined;
   beforeSignInRead?: Effect.Effect<void> | undefined;
 };
-const once = (hooks: Hooks, name: "beforeKey" | "beforeSignInRead") =>
+const once = (hooks: Hooks, name: "beforeKeyRead" | "beforeSignInRead") =>
   Effect.suspend(() => {
     const run = hooks[name];
     hooks[name] = undefined;
@@ -544,8 +545,8 @@ const secretsFor = (hooks: Hooks) =>
         : real.setSignIn;
       return ConnectionSecrets.KinConnectionSecrets.of({
         ...real,
-        set: (connectionId, key) =>
-          once(hooks, "beforeKey").pipe(Effect.andThen(real.set(connectionId, key))),
+        get: (connectionId) =>
+          once(hooks, "beforeKeyRead").pipe(Effect.andThen(real.get(connectionId))),
         getSignIn: (connectionId) =>
           once(hooks, "beforeSignInRead").pipe(Effect.andThen(getSignIn(connectionId))),
         setSignIn,
@@ -1312,10 +1313,15 @@ describe("KinConnections", () => {
             connectionId: id,
             teammatesAllowed: false,
           });
+          // Named in a chat teammates read, it answers as a name that matches nothing.
           const closed = yield* connections
             .call(scope, { connection: id, tool: "query" })
             .pipe(Effect.flip);
-          assert.strictEqual(closed.message, Connections.CLOSED_TO_TEAMMATES("PostHog"));
+          const none = yield* connections
+            .call(scope, { connection: "conn_invented_none", tool: "query" })
+            .pipe(Effect.flip);
+          assert.strictEqual(closed.message, none.message);
+          assert.notInclude(closed.message, "PostHog");
         }),
       ),
   );
@@ -1647,20 +1653,25 @@ describe("KinConnections", () => {
               "PostHog is signed in as another account since this card was made, so nothing was sent.",
           } as const;
           assert.deepStrictEqual(yield* connections.sendAsk(orgId, twelve), moved);
-          // A card drawn and confirmed while the next key is being stored was made for the old one.
-          const context = yield* Effect.context<KinConnections | SqlClient.SqlClient>();
-          let thirteen = "";
-          hooks.beforeKey = drawn("thirteen").pipe(
-            Effect.map((askId) => void (thirteen = askId)),
-            Effect.orDie,
-            Effect.provide(context),
+          // A card's send that passed its first check and is reading the key as the next key
+          // lands: it reads the new key, and the check after the read refuses it.
+          const thirteen = yield* drawn("thirteen");
+          const reading = yield* Deferred.make<void>();
+          const resume = yield* Deferred.make<void>();
+          hooks.beforeKeyRead = Deferred.succeed(reading, undefined).pipe(
+            Effect.andThen(Deferred.await(resume)),
           );
+          const sending = yield* connections.sendAsk(orgId, thirteen).pipe(Effect.forkChild);
+          yield* Deferred.await(reading);
           yield* connections.setKey(owner, {
             orgId,
             connectionId: posthog,
             key: Redacted.make("phx_INVENTED_third_key_5a7f"),
           });
-          assert.deepStrictEqual(yield* connections.sendAsk(orgId, thirteen), moved);
+          const calledBefore = fake.requests.length;
+          yield* Deferred.succeed(resume, undefined);
+          assert.deepStrictEqual(yield* Fiber.join(sending), moved);
+          assert.strictEqual(fake.requests.length, calledBefore, "nothing went with the new key");
           // A bare 404 once the request left: it may have run, so it is not sent again.
           const fourteen = yield* drawn("fourteen");
           yield* fake.set({ ...BASE, callError: { status: 404 } });
@@ -2572,7 +2583,9 @@ const makeVendor = (fake: Fake, options: { readonly s256?: boolean } = {}) => {
           return json({ error: { code: 404 } }, 404);
         }
         if (request.method !== "GET") {
-          const body: unknown = await request.json();
+          const body: unknown = path.startsWith("/upload/")
+            ? await uploadedMail(request)
+            : await request.json();
           vendor.sent.push({ method: request.method, url, json: body, account });
           if (/\/events\/e1$/.test(path) && Predicate.isObject(body))
             vendor.e1 = { ...vendor.e1, ...body };
@@ -2862,8 +2875,9 @@ describe("KinConnections sign-in", () => {
         assert.strictEqual(restored.connection.state, "active");
         assert.include((yield* call(id, "query")).quoted ?? "", "pageviews: 42");
 
-        // A refresh that began before a sign-in again answers after it: the new sign-in's
-        // tokens stay, the refresh's answer is dropped, and the call goes with the new ones.
+        // A sign-in again waits for a refresh already out: its tokens are stored after the
+        // refresh's answer, never under it. The racing call may go with either; what stays is
+        // the sign-in's, as the next call shows.
         yield* TestClock.adjust("2 hours");
         const arrived = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
@@ -2876,12 +2890,12 @@ describe("KinConnections sign-in", () => {
           connectionId: id,
           returnTo: "web",
         });
-        yield* connections.signInFinish(owner, {
-          orgId,
-          response: vendor.approve(anew.authorizationUrl),
-        });
+        const signingIn = yield* connections
+          .signInFinish(owner, { orgId, response: vendor.approve(anew.authorizationUrl) })
+          .pipe(Effect.forkChild);
         release.resolve();
-        assert.include((yield* Fiber.join(racing)).quoted ?? "", "pageviews: 42");
+        yield* Fiber.join(signingIn);
+        yield* Fiber.await(racing);
         assert.include((yield* call(id, "query")).quoted ?? "", "pageviews: 42");
         const after = yield* connections.get(owner, { orgId, connectionId: id });
         assert.strictEqual(after.connection.state, "active");
@@ -2939,8 +2953,7 @@ describe("KinConnections sign-in", () => {
         vendor.vendor.revoked = true;
         assert.deepStrictEqual(yield* connections.sendAsk(orgId, asked!.askId), {
           state: "failed",
-          reason:
-            "Sentry's sign-in expired. The owner can sign in again in Settings. Nothing was sent.",
+          reason: "Sentry needs signing in again in Settings › Connections, so nothing was sent.",
         });
       }),
     ),
@@ -3169,6 +3182,15 @@ const sendCall = (tool: string, args: Record<string, unknown>) =>
       arguments: args,
     });
   });
+/** A send through Gmail's upload route, as the JSON route took it: its thread and its message. */
+const uploadedMail = async (request: Request) => {
+  const boundary = /boundary=([^;]+)/.exec(request.headers.get("content-type") ?? "")?.[1] ?? "";
+  const [meta = "", mail = ""] = (await request.text())
+    .split(`--${boundary}`)
+    .slice(1, -1)
+    .map((part) => part.slice(part.indexOf("\r\n\r\n") + 4).replace(/\r\n$/, ""));
+  return { ...(JSON.parse(meta) as object), raw: Buffer.from(mail).toString("base64url") };
+};
 /** The text part of a sent message, as the recipient reads it. */
 const sentBody = (json: unknown) => {
   const raw = Predicate.hasProperty(json, "raw") && typeof json.raw === "string" ? json.raw : "";
@@ -4512,7 +4534,8 @@ describe("KinConnections accounts", () => {
           service: "microsoft",
           client: { clientId: MICROSOFT_APP },
         });
-        vendor.vendor.scope = "openid offline_access User.Read Mail.Read Mail.Send";
+        vendor.vendor.scope =
+          "openid offline_access User.Read Mail.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite";
         const outlook = yield* connections.signInStart(owner, {
           orgId,
           service: "microsoft",
@@ -4523,6 +4546,31 @@ describe("KinConnections accounts", () => {
           response: vendor.approve(outlook.authorizationUrl, null),
         });
         yield* markRead(ms.connection.connectionId, ["mail_search"]);
+        // Moved to a provider that weighs mail by another rule, a mail past it stays where it is.
+        yield* connections.call(scope, {
+          connection: WORK_MAIL,
+          tool: "mail_send",
+          arguments: {
+            from: WORK_MAIL,
+            to: ["raj@client2.example"],
+            subject: "Archive",
+            body: "The figures.\n".repeat(250_000),
+          },
+        });
+        const heavy = cards.at(-1)!;
+        const outlookFrom = heavy.send?.fromChoices?.find(
+          (one) => one.account !== WORK_MAIL && one.account !== OWNER_MAIL,
+        );
+        if (outlookFrom === undefined) return assert.fail("no Outlook address to switch to");
+        const tooBig = yield* connections
+          .setSendFrom(
+            owner,
+            { orgId, widgetId: heavy.widgetId, revision: 1, choice: outlookFrom.id },
+            rewrite,
+          )
+          .pipe(Effect.flip);
+        assert.include(tooBig.message, "Outlook takes a mail of up to 4 MB as it is sent");
+        assert.strictEqual(heavy.send?.account, WORK_MAIL);
         const search = (connection: string) =>
           connections
             .call(scope, { connection, tool: "mail_search", arguments: { query: "invoice" } })
@@ -4894,14 +4942,13 @@ describe("KinConnections Dates calendar", () => {
     ),
   );
 
-  it.effect("refuses invalid windows and keeps the earliest 300 events across both vendors", () =>
+  it.effect("refuses invalid windows and reads every event of any range across both vendors", () =>
     withCalendars(({ connect, fake, reads }) =>
       Effect.gen(function* () {
         const connections = yield* KinConnections;
         for (const window of [
           { ...calendarWindow, to: calendarWindow.from },
           { ...calendarWindow, to: "2026-10-31T00:00:00.000Z" },
-          { ...calendarWindow, to: "2027-03-07T00:00:00.000Z" },
           { ...calendarWindow, from: "2026-11-01" },
         ])
           assert.strictEqual(
@@ -4909,10 +4956,11 @@ describe("KinConnections Dates calendar", () => {
             "invalid_state",
           );
         assert.lengthOf(reads, 0);
+        // A year and more is a range like any other.
         assert.deepStrictEqual(
           yield* connections.mineCalendar(rhea, {
             ...calendarWindow,
-            to: "2027-03-06T00:00:00.000Z",
+            to: "2028-03-07T00:00:00.000Z",
           }),
           { sources: [], events: [], more: false },
         );
@@ -4921,7 +4969,7 @@ describe("KinConnections Dates calendar", () => {
         const outlook = "office@tidewater.example";
         yield* connect(google, "google");
         yield* connect(outlook, "microsoft");
-        for (let index = 305; index >= 0; index--) {
+        for (let index = 605; index >= 0; index--) {
           const start = calendarDay + index * 60_000;
           fake.putEvent({
             account: index % 100 === 0 ? google : outlook,
@@ -4933,11 +4981,12 @@ describe("KinConnections Dates calendar", () => {
           });
         }
         const result = yield* connections.mineCalendar(rhea, calendarWindow);
-        assert.isTrue(result.more);
-        assert.lengthOf(reads, 3);
+        assert.isFalse(result.more);
+        // Outlook's 599 events come a page of 250 at a time; Google's 7 in one page.
+        assert.lengthOf(reads, 4);
         assert.deepStrictEqual(
           result.events.map((event) => event.id),
-          Array.from({ length: 300 }, (_, index) => `event_tidewater_${index}`),
+          Array.from({ length: 606 }, (_, index) => `event_tidewater_${index}`),
         );
       }),
     ),
@@ -5224,7 +5273,7 @@ describe("KinConnections Microsoft", () => {
           client: { clientId: MICROSOFT_APP },
         });
         vendor.vendor.scope =
-          "openid offline_access User.Read Mail.Read Mail.Send Calendars.ReadWrite";
+          "openid offline_access User.Read Mail.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite";
         const started = yield* connections.signInStart(owner, {
           orgId,
           service: "microsoft",
@@ -5712,26 +5761,66 @@ describe("a person's own key connection", () => {
   );
 
   it.effect("a key replaced as its connection is removed brings nothing back", () =>
-    withAsks(BASE, (fake, _cards, hooks) =>
+    withFake({ ...BASE, tools: [...BASE.tools, PAY] }, (fake) =>
       Effect.gen(function* () {
         const connections = yield* KinConnections;
+        const sql = yield* SqlClient.SqlClient;
         yield* team;
         const id = yield* addMine;
         const ref = { orgId, connectionId: id };
-        const context = yield* Effect.context<KinConnections>();
-        hooks.beforeKey = connections
-          .remove(owner, ref)
-          .pipe(Effect.asVoid, Effect.orDie, Effect.provide(context));
-        const asked = fake.requests.length;
-        const refused = yield* connections
+        yield* turnIn(`${mateId}-chat`, mateId);
+        yield* call(LABEL, "pay_invoice");
+        const [card] = yield* sql<{ widget: string }>`SELECT widget_id AS widget
+          FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
+        const askId = (yield* answer(card!.widget, mateId, true))!.askId;
+        // A confirmed call out holds the connection's fence, outside SQLite.
+        const arrived = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        yield* fake.set({
+          ...BASE,
+          tools: [...BASE.tools, PAY],
+          held: {
+            method: "tools/call",
+            until: () => {
+              arrived.resolve();
+              return release.promise;
+            },
+          },
+        });
+        const sending = yield* connections.sendAsk(orgId, askId).pipe(Effect.forkChild);
+        yield* Effect.promise(() => arrived.promise);
+        // The replacement has read the live row once `replaceKey` starts; it then waits on the fence.
+        const keyFile = Effect.gen(function* () {
+          const config = yield* ServerConfig;
+          return yield* (yield* FileSystem.FileSystem).readFile(
+            `${config.secretsDir}/kin-connection-${id}.bin`,
+          );
+        });
+        const before = yield* keyFile;
+        const replacingKey = Promise.withResolvers<void>();
+        const tracer = Tracer.make({
+          span: (options) => {
+            if (options.name === "KinConnections.replaceKey") replacingKey.resolve();
+            return new Tracer.NativeSpan(options);
+          },
+        });
+        const replacing = yield* connections
           .mineSetKey(mate, { ...ref, key: Redacted.make(TYPED) })
-          .pipe(Effect.flip);
+          .pipe(Effect.flip, Effect.withTracer(tracer), Effect.forkChild);
+        yield* Effect.promise(() => replacingKey.promise);
+        // A removal commits while it waits, as one that held the fence first would.
+        yield* sql`UPDATE kin_connections SET removed_at = 1 WHERE connection_id = ${id}`;
+        const asked = fake.requests.length;
+        release.resolve();
+        yield* Fiber.join(sending);
+        const refused = yield* Fiber.join(replacing);
         assert.strictEqual(refused.reason, "not_found");
-        assert.isFalse(yield* keyStored(id));
+        // The replacement found it gone and stored nothing: the old key is as it was.
+        assert.deepStrictEqual(yield* keyFile, before);
         assert.strictEqual(fake.requests.length, asked, "nothing is listed with it");
         assert.deepStrictEqual(
           (yield* operations).map(({ operation }) => operation),
-          ["connections.ownAdded", "connections.ownRemoved"],
+          ["connections.ownAdded"],
         );
       }),
     ),
@@ -5971,6 +6060,66 @@ describe("a person's own key connection", () => {
           assert.strictEqual(backToAsk.note, withButtons(Connections.DRAFTED));
           assert.lengthOf(cards, 4);
           assert.lengthOf(vendor.vendor.sent, 3);
+        }),
+      ),
+  );
+
+  it.effect(
+    "a solo calendar edit refused as changed since read (412) is never sent again, and the agent is told to read it again",
+    () =>
+      withGoogle((vendor, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const { connectionId } = yield* connectGoogle(vendor);
+          const before = yield* connections.get(owner, { orgId, connectionId });
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId,
+            modes: [
+              {
+                tool: "calendar_save_event",
+                mode: "read",
+                digest: toolOf(before, "calendar_save_event")!.pinDigest,
+              },
+            ],
+          });
+          vendor.vendor.e1 = {
+            ...vendor.vendor.e1,
+            id: "e1",
+            etag: '"e1-rev-1"',
+            organizer: { email: OWNER_MAIL, self: true },
+          };
+          // A person moved the event between Avalon Flow's read and its write.
+          const writes: Array<string> = [];
+          vendor.vendor.gmail = (request) => {
+            if (request.method === "GET" || !/\/events\/e1$/.test(new URL(request.url).pathname))
+              return undefined;
+            writes.push(request.method);
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({ error: { code: 412, message: "Precondition Failed" } }),
+                {
+                  status: 412,
+                  headers: { "content-type": "application/json" },
+                },
+              ),
+            );
+          };
+          const refused = yield* connections
+            .call(scope, {
+              connection: connectionId,
+              tool: "calendar_save_event",
+              arguments: {
+                eventId: "e1",
+                title: "Board prep (moved)",
+                start: "2026-11-20T11:00:00+05:30",
+                end: "2026-11-20T11:30:00+05:30",
+              },
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused.message, Connections.EVENT_CHANGED);
+          assert.deepStrictEqual(writes, ["PATCH"]);
+          assert.lengthOf(cards, 0);
         }),
       ),
   );
@@ -6782,7 +6931,10 @@ describe("KinConnections outside failures", () => {
         yield* connectGoogle(vendor);
         let posted = 0;
         vendor.vendor.gmail = (request) => {
-          if (request.method !== "POST" || !request.url.endsWith("/users/me/messages/send"))
+          if (
+            request.method !== "POST" ||
+            !new URL(request.url).pathname.endsWith("/users/me/messages/send")
+          )
             return undefined;
           posted++;
           return Promise.resolve(new Response(null, { status: 503 }));
@@ -6809,7 +6961,10 @@ describe("KinConnections outside failures", () => {
         let posted = 0;
         const arrived = Promise.withResolvers<void>();
         vendor.vendor.gmail = (request) => {
-          if (request.method !== "POST" || !request.url.endsWith("/users/me/messages/send"))
+          if (
+            request.method !== "POST" ||
+            !new URL(request.url).pathname.endsWith("/users/me/messages/send")
+          )
             return undefined;
           posted++;
           arrived.resolve();

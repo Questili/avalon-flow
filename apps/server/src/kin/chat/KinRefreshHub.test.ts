@@ -112,7 +112,7 @@ describe("KinRefreshHub", () => {
   );
 
   it.effect(
-    "tells a teammate only about their own lead list, people, the time zone, the lists she sees, the stop switch and what needs attention, never the owner's reads",
+    "tells a teammate only about their own lead list, people, the time zone, the lists she sees, the stop switch, the chart rule moving and what needs attention, never the owner's reads",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -149,6 +149,7 @@ describe("KinRefreshHub", () => {
           pulse: 0,
           workLists: 0,
           stop: 0,
+          visualHosts: 0,
           watches: 0,
           pins: 0,
           shell: 0,
@@ -204,6 +205,7 @@ describe("KinRefreshHub", () => {
           pulse: 0,
           workLists: 0,
           stop: 0,
+          visualHosts: 0,
           watches: 0,
           pins: 0,
           shell: 0,
@@ -252,6 +254,20 @@ describe("KinRefreshHub", () => {
           stop: 1,
           shell: 1,
           pulse: 1,
+        });
+        // The owner seals charts: she hears only that the rule moved, so her open charts load
+        // again under it; the list of websites stays the owner level's read.
+        yield* sql.withTransaction(
+          (yield* RefreshHub.KinRefreshObserver).touch(me.orgId, "visualHosts"),
+        );
+        yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
+        assert.deepStrictEqual(yield* Queue.take(priyaSees), {
+          ...moved,
+          company: 1,
+          stop: 1,
+          shell: 1,
+          pulse: 1,
+          visualHosts: 1,
         });
       }).pipe(Effect.scoped, Effect.provide(paired)),
   );
@@ -730,14 +746,22 @@ describe("KinRefreshHub", () => {
       // and returns the companies it changed: the session store tells the hub after commit.
       kin_people_invites: ["people/KinPeople.ts", "auth/linkedDevices.ts"],
       kin_session_bindings: ["people/KinPeople.ts", "auth/linkedDevices.ts"],
-      // The runner's thread and the hidden level are never part of a lead's list.
-      kin_leads: ["lead/KinLeadProvision.ts", "lead/WakeupRunner.ts", "lead/KinLevels.ts"],
+      // The runner's thread and the hidden level are never part of a lead's list; the host's
+      // clear of every chat forgets that thread with the server stopped.
+      kin_leads: [
+        "lead/KinLeadProvision.ts",
+        "lead/WakeupRunner.ts",
+        "lead/KinLevels.ts",
+        "chat/clearAllChats.ts",
+      ],
       kin_lead_access: ["lead/KinLeadProvision.ts", "people/KinPeople.ts"],
       kin_team_agents: ["lead/KinLeadProvision.ts"],
       kin_trigger_settings: ["triggers/routines.ts"],
       kin_visual_hosts: ["chat/KinVisualHosts.ts"],
+      kin_visual_seal: ["chat/KinVisualHosts.ts"],
       kin_money_budgets: ["work/budgets.ts"],
-      kin_bill_reads: ["work/bills.ts"],
+      // The host's clear of every chat marks reads in flight unreadable with the server stopped.
+      kin_bill_reads: ["work/bills.ts", "chat/clearAllChats.ts"],
       kin_github_watch: ["github/GitHubWatch.ts"],
       kin_github_branch_guards: ["github/branchGuard.ts"],
       kin_github_owner_uses: [
@@ -790,8 +814,10 @@ describe("KinRefreshHub", () => {
       // A key's last use, written as the key is admitted, shows at the next read.
       kin_tasks_keys: ["tasksKey/TasksKeys.ts", "people/KinPeople.ts", "auth/linkedDevices.ts"],
       // A clear stamps open suggestions in the repository; `KinChatService.clear` tells the hub.
+      // The host's clear of every chat ends them with the server stopped.
       kin_recommendations: [
         "chat/KinChatRepository.ts",
+        "chat/clearAllChats.ts",
         "recommend/KinRecommend.ts",
         "recommend/card.ts",
       ],

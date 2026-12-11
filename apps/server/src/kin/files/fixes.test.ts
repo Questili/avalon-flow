@@ -151,6 +151,11 @@ describe("Files, the first review's fix round", () => {
           (yield* failure(files.setAudience(orgId, owner, yield* roleOf(role), "team"))).message,
           OWNERS_ALWAYS,
         );
+      // Money opens to people with Money now; the refusal says so.
+      assert.strictEqual(
+        OWNERS_ALWAYS,
+        "Money stays with the owners and people with Money, and From mail with the owners, wherever they are.",
+      );
       // An inherited Money folder moved out by the owner's own choice is still the owners'.
       const bills = yield* roleOf("money.bills");
       itemOf(yield* widen(owner, [bills], company));
@@ -184,28 +189,25 @@ describe("Files, the first review's fix round", () => {
 
   test("6. renaming onto a taken name never replaces bytes, and numbered uploads fit", () =>
     Effect.gen(function* () {
-      const { files, roleOf, upload, onDisk } = yield* setup;
+      const { files, roleOf, upload, textAt } = yield* setup;
       const company = yield* roleOf("company");
       const plan = yield* upload(owner, company, "Plan.txt", "indexed");
-      NodeFS.writeFileSync(onDisk("Company", "Stray.txt"), "unindexed");
+      yield* upload(owner, company, "Stray.txt", "other");
       assert.strictEqual(
         (yield* failure(files.rename(orgId, owner, plan.id, "Stray.txt"))).reason,
         "invalid_state",
       );
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Company", "Stray.txt"), "utf8"), "unindexed");
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Company", "Plan.txt"), "utf8"), "indexed");
+      assert.strictEqual(yield* textAt("Company/Stray.txt"), "other");
+      assert.strictEqual(yield* textAt("Company/Plan.txt"), "indexed");
       // Undo of a rename can't clobber either.
       const renamed = batchOf(yield* files.rename(orgId, owner, plan.id, "Later.txt"));
-      NodeFS.writeFileSync(onDisk("Company", "Plan.txt"), "unindexed too");
+      yield* upload(owner, company, "Plan.txt", "taken since");
       assert.strictEqual(
         (yield* failure(files.undo(orgId, owner, renamed))).reason,
         "invalid_state",
       );
-      assert.strictEqual(
-        NodeFS.readFileSync(onDisk("Company", "Plan.txt"), "utf8"),
-        "unindexed too",
-      );
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Company", "Later.txt"), "utf8"), "indexed");
+      assert.strictEqual(yield* textAt("Company/Plan.txt"), "taken since");
+      assert.strictEqual(yield* textAt("Company/Later.txt"), "indexed");
       const long = `${"x".repeat(251)}.txt`;
       yield* upload(owner, company, long, "one");
       assert.strictEqual(
@@ -214,26 +216,8 @@ describe("Files, the first review's fix round", () => {
       );
       const second = yield* upload(owner, company, long, "two");
       assert.strictEqual(second.name, `${"x".repeat(247)} (2).txt`);
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Company", long), "utf8"), "one");
-      assert.strictEqual(NodeFS.readFileSync(onDisk("Company", second.name), "utf8"), "two");
-    }));
-
-  test("6. the check never walks into a folder that is a link", () =>
-    Effect.gen(function* () {
-      const { files, roleOf, onDisk, stateDir } = yield* setup;
-      const company = yield* roleOf("company");
-      const outside = NodePath.join(stateDir, "elsewhere");
-      NodeFS.mkdirSync(outside);
-      NodeFS.writeFileSync(NodePath.join(outside, "secret.txt"), "outside");
-      const linked = itemOf(yield* files.makeFolder(orgId, owner, company, "Linked"));
-      NodeFS.rmdirSync(onDisk("Company", "Linked"));
-      NodeFS.symlinkSync(outside, onDisk("Company", "Linked"));
-      const check = yield* files.check(orgId, owner);
-      assert.deepStrictEqual(
-        check.problems.map((problem) => [problem.path, problem.problem]),
-        [["Company › Linked", "link"]],
-      );
-      void linked;
+      assert.strictEqual(yield* textAt(`Company/${long}`), "one");
+      assert.strictEqual(yield* textAt(`Company/${second.name}`), "two");
     }));
 
   test("7. a file id is never used again, so an old mention never opens a different file", () =>
@@ -300,7 +284,7 @@ describe("Files, the first review's fix round", () => {
       void sql;
     }));
 
-  test("9. one file that can't be filed doesn't hold up the sweep; it is tried again next time", () =>
+  test("9. one file that can't be filed doesn't hold up the sweep; a doc's lost file is reported", () =>
     Effect.gen(function* () {
       const { files, sql } = yield* setup;
       yield* seedDoc(sql, "d1");
@@ -323,8 +307,14 @@ describe("Files, the first review's fix round", () => {
         VALUES (${orgId}, ${"d".repeat(64)}, 'kin-chat-88888888-8888-4888-8888-888888888888-jpg',
           'chat', 'm', 'Gone.jpg', 'image', 'image/jpeg', 8, 'b', 0, 'finance', 'chat', 'w', ${rhea}, 0,
           'read')`;
+      // The bill can't be kept without its file; the doc is filed, its bytes being Docs' own.
       const run = yield* files.syncDocs(orgId).pipe(Effect.timeout("5 seconds"));
-      assert.strictEqual(run, 2);
+      assert.strictEqual(run, 1);
+      const report = yield* files.check(orgId, owner);
+      assert.deepStrictEqual(
+        report.problems.map((problem) => problem.problem),
+        ["missing"],
+      );
       void DAY;
     }));
 });

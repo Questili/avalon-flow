@@ -424,15 +424,41 @@ describe("kinTasksByMove", () => {
     ).toEqual([
       "Waiting on you 1",
       "L",
-      "No date 4",
-      "N",
       "Waiting on others 1",
       "D",
       "Coming up 2",
       "F",
+      "No date 4",
+      "N",
       "Rest of the team 1",
       "E",
     ]);
+  });
+
+  it("puts dated tasks before undated ones, and heads no group the page holds none of", () => {
+    // The host's first page ran out inside No date: Waiting on others and Coming up are counted
+    // but none of theirs came yet, so they draw nothing until Show more brings them.
+    const records = [row("L", late("2026-11-15T00:00:00.000Z")), row("N"), row("M")];
+    const moves = new Map<string, KinWorkRowMove>([
+      ["L", { key: "L", group: "needsYou" }],
+      ["N", { key: "N", group: "needsYou", under: "noDate" }],
+      ["M", { key: "M", group: "needsYou", under: "noDate" }],
+    ]);
+    const counts = { needsYou: 1, waiting: 5, rest: 0, doneRecently: 0, noDate: 310, comingUp: 1 };
+    expect(
+      groups(
+        kinTasksByMove({
+          records,
+          moves,
+          counts,
+          needsYou: 1,
+          ownerLevel: true,
+          names,
+          read: true,
+          mine: true,
+        }),
+      ),
+    ).toEqual(["Waiting on you 1", "L", "No date 310", "N", "M"]);
   });
 
   it("gives a teammate their projects and the line on what they see", () => {

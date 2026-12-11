@@ -482,3 +482,60 @@ describe("a chat's Send keeps the box until the outbox has the message on disk",
     expect(storage.remove.mock.calls.flat()).toContain(quote.fileUri);
   });
 });
+
+describe("a chat's Send of words alone, whose box emptied at the tap", () => {
+  const outbox = () =>
+    createKinOutbox({
+      registry: AtomRegistry.make(),
+      storage: {
+        load: async () => JSON.stringify({ version: 1, entries: [] }),
+        save: async () => {},
+      },
+      send: async () => ({ _tag: "offline" }),
+      identity: () => "person-rhea",
+      makeId: () => "client-1",
+      maxEntries: 200,
+      warn: () => undefined,
+    });
+  const tapped = async (words: string) => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, words);
+    const sent = getComposerDraftSnapshot(key);
+    clearComposerDraftContent(key);
+    return sent;
+  };
+
+  // The review: "ok" sent, "ok s" typed before the outbox write lands; the old trim left " s".
+  it("leaves what was typed since, even when it starts like the sent words", async () => {
+    const sent = await tapped("ok");
+    const box = outbox();
+    const outcome = await sendKinDraft(
+      key,
+      sent,
+      () => {
+        setComposerDraftText(key, "ok s");
+        return box.enqueue({ environmentId: host, chatId: KinChatId.make("chat-1"), body: "ok" });
+      },
+      box.discard,
+      true,
+    );
+    expect(outcome).toBe("sent");
+    expect(getComposerDraftSnapshot(key).text).toBe("ok s");
+  });
+
+  // An outbox file that can't be read rejected the send, and its words were in neither place.
+  it("refuses when the outbox can't be read, so the words can go back in the box", async () => {
+    const sent = await tapped("Rent for March");
+    const outcome = await sendKinDraft(
+      key,
+      sent,
+      async () => {
+        throw new Error("outbox unreadable");
+      },
+      async () => null,
+      true,
+    );
+    expect(outcome).toBe("refused");
+  });
+});

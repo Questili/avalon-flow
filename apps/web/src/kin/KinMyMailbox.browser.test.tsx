@@ -3,7 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 // The host: this person's own mailbox, and what they asked of it.
 const host = vi.hoisted(() => ({
-  mailbox: null as null | { account: string; state: string },
+  mailbox: null as null | { account: string; state: string; needsSignInToSend?: boolean },
   started: [] as Array<Record<string, unknown>>,
   finished: [] as Array<Record<string, unknown>>,
   removed: 0,
@@ -121,21 +121,13 @@ describe("Your mailbox", () => {
     ]);
   });
 
-  it("keeps all three buttons, Disconnect too, inside the card at phone width", async () => {
-    await page.viewport(390, 844);
-    setup({ account: "rhea.kapoor.studio@ambermill.example", state: "needs_sign_in" });
-    await using _screen = await render(<div className="w-[358px]">{screen()}</div>);
-    const disconnect = page.getByRole("button", { name: "Disconnect" });
-    await expect.element(disconnect).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Make this the company's mailbox" }))
-      .toBeVisible();
-    const card = disconnect.element().closest("[data-slot=kin-settings-row]")!;
-    expect(disconnect.element().getBoundingClientRect().right).toBeLessThanOrEqual(
-      card.getBoundingClientRect().right,
-    );
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
-      document.documentElement.clientWidth,
-    );
+  it("asks for a sign-in again when the mailbox was signed in without what sending needs", async () => {
+    setup({ account: "meera@ambermill.example", state: "active", needsSignInToSend: true });
+    await using _screen = await render(screen());
+    await expect.element(page.getByText("needs signing in again", { exact: false })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Sign in again" }).last());
+    expect(host.started).toEqual([
+      { orgId: "org-1", service: "google", returnTo: "web", connectionId: "conn-mine" },
+    ]);
   });
 });

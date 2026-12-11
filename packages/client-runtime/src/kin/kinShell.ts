@@ -1,4 +1,5 @@
 import type { KinShell } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 /** The company's built-in sections, in the host's fixed order. */
 export type KinSectionId = "clients" | "deals" | "money" | "invoices" | "docs";
@@ -21,7 +22,7 @@ const KIN_NAMES: Readonly<Record<KinSectionId, string>> = {
   deals: "Deals",
   money: "Money",
   invoices: "Invoices and quotes",
-  docs: "Docs",
+  docs: "Files",
 };
 
 const held = (shell: KinShell | null | undefined, id: KinSectionId) =>
@@ -281,18 +282,17 @@ export function kinShellChanged(shell: KinShell, change: KinSectionChange) {
     const name = change.name.trim();
     return name === "" ? rest : { ...rest, name, noun: change.noun.trim() };
   };
-  const named = shell.sections.some((section) => section.id === change.id);
+  const id = change.id === "files" ? kinDockSection(change.id) : change.id;
+  const named = shell.sections.some((section) => section.id === id);
   return {
     rev: shell.rev,
     shell: {
       sections:
         "remove" in change
-          ? shell.sections.filter((section) => section.id !== change.id)
+          ? shell.sections.filter((section) => section.id !== id)
           : named
-            ? shell.sections.map((section) =>
-                section.id === change.id ? changed(section) : section,
-              )
-            : [...shell.sections, changed({ id: change.id, on: true })],
+            ? shell.sections.map((section) => (section.id === id ? changed(section) : section))
+            : [...shell.sections, changed({ id, on: true })],
     },
   };
 }
@@ -340,12 +340,18 @@ export function kinListSections(shell: KinShell | null | undefined): ReadonlyArr
 const KIN_DOCK_PLACES = 5;
 
 /** Kin's own places an owner can take out of the phone's dock; Chats and Tasks never leave. */
-export type KinDockPlace = "money" | "clients" | "docs";
-const KIN_DOCK_PLACE_IDS: ReadonlySet<string> = new Set<KinDockPlace>(["money", "clients", "docs"]);
+export type KinDockPlace = "money" | "clients" | "files";
+const KIN_DOCK_PLACE_IDS: ReadonlySet<string> = new Set<KinDockPlace>([
+  "money",
+  "clients",
+  "files",
+]);
+/** Files keeps the section id Docs was stored under, so a company's dock choice carries over. */
+const kinDockSection = (id: KinDockPlace): KinSectionId => (id === "files" ? "docs" : id);
 
 /** Whether one of Kin's places keeps its place in the phone's dock: unless the company said no. */
 export function kinPlaceInDock(shell: KinShell | null | undefined, id: KinDockPlace): boolean {
-  return held(shell, id)?.dock !== false;
+  return held(shell, kinDockSection(id))?.dock !== false;
 }
 
 const outOfDock = (shell: KinShell | null | undefined, tab: string) =>
@@ -390,7 +396,7 @@ export function kinDockWithLists<Tab extends string>(
 
 /**
  * Room for list sections in the company's dock, as the host counts it: Chats and Tasks always have
- * a place, Docs while in the dock, Money and Clients while on and in it.
+ * a place, Files while in the dock, Money and Clients while on and in it.
  */
 export function kinDockRoom(shell: KinShell | null | undefined): {
   readonly room: number;
@@ -399,7 +405,7 @@ export function kinDockRoom(shell: KinShell | null | undefined): {
 } {
   const kins =
     2 +
-    Number(kinPlaceInDock(shell, "docs")) +
+    Number(kinPlaceInDock(shell, "files")) +
     Number(kinSectionOn(shell, "money") && kinPlaceInDock(shell, "money")) +
     Number(kinSectionOn(shell, "clients") && kinPlaceInDock(shell, "clients"));
   const room = Math.max(0, KIN_DOCK_PLACES - kins);
@@ -423,7 +429,7 @@ export function kinListSectionDocked(
 }
 
 /**
- * The dock switch of Money, Clients or Docs in Settings › Sections: off while the section is off,
+ * The dock switch of Money, Clients or Files in Settings › Sections: off while the section is off,
  * and while the place is out and putting it back would pass five (`full`).
  */
 export function kinPlaceDockSwitch(
@@ -431,7 +437,7 @@ export function kinPlaceDockSwitch(
   id: KinDockPlace,
 ): { readonly docked: boolean; readonly disabled: boolean; readonly full: boolean } {
   const docked = kinPlaceInDock(shell, id);
-  const on = id === "docs" || kinSectionOn(shell, id);
+  const on = id === "files" || kinSectionOn(shell, id);
   const full = on && !docked && kinDockRoom(shell).full;
   return { docked, disabled: !on || full, full };
 }
@@ -474,18 +480,18 @@ export const KIN_LIST_SECTIONS = {
   addSave: "Show",
 } as const;
 
-/** The dock switch on Money, Clients and Docs in Settings › Sections, for the web and the phone. */
+/** The dock switch on Money, Clients and Files in Settings › Sections, for the web and the phone. */
 export const KIN_PLACE_DOCK = {
   full: KIN_LIST_SECTIONS.dockFull,
 } as const;
 
 /** The dock switch's name, in the company's name for the place: "Show Clients in the phone's tab bar". */
 export const kinPlaceDockLabel = (shell: KinShell | null | undefined, id: KinDockPlace) =>
-  `Show ${kinSectionName(shell, id)} in the phone's tab bar`;
+  `Show ${kinSectionName(shell, kinDockSection(id))} in the phone's tab bar`;
 
 /** What the dock switch says: where the place is found while it is out, in the company's name. */
 export const kinPlaceDockDetail = (shell: KinShell | null | undefined, id: KinDockPlace) =>
-  `Off: open ${kinSectionName(shell, id)} from Chats.`;
+  `Off: open ${kinSectionName(shell, kinDockSection(id))} from Chats.`;
 
 /** What `kin.shell.set` takes to switch one section: every section as held, that one changed. */
 export const kinShellSwitched = (shell: KinShell, id: KinSectionId, on: boolean) =>
@@ -530,7 +536,7 @@ export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSect
   deals: {
     title: "Deals",
     detail:
-      "Shows the Deals tab, deals on client and project pages and in search, and Avalon Flow's deal nudges.",
+      "Shows deals: the pipeline, deals on client and project pages and in search, and Avalon Flow's deal nudges.",
     kept: KEPT,
     inactive: "Deals is off, so these settings aren't used until you turn it back on.",
     off: "Deals is turned off for this company.",
@@ -550,8 +556,9 @@ export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSect
 /** Settings › Sections, written once for the web and the phone. */
 export const KIN_SECTIONS_PAGE = {
   title: "Sections",
-  intro:
-    "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Docs are always on.",
+  intro: msg(
+    "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Files are always on.",
+  ),
   olderHost: "This computer's Avalon Flow is too old for sections. Update it to choose them.",
   onlyOwner: {
     title: "Sections aren't open to you",

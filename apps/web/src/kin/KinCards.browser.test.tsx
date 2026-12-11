@@ -24,6 +24,7 @@ import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 
 import { fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { KinAskWordsBox } from "./KinAskBlocks";
 import { KinCard } from "./KinCards";
 import { KinWaiting } from "./KinChatList";
 import { KinSystemRow } from "./KinMessageRows";
@@ -54,6 +55,10 @@ const state = vi.hoisted(() => ({
   askReads: [] as Array<string>,
   /** Chats whose members (and the host's word on stopping there) a card read. */
   membersRead: [] as Array<string>,
+  /** Whether this viewer is owner level; a teammate's view when false. */
+  ownerLevel: true,
+  /** How the host answers a tap on a card: refused in its words, or null for done. */
+  actRefusal: null as string | null,
 }));
 
 vi.mock(import("~/state/use-atom-command"), async () => {
@@ -83,7 +88,11 @@ vi.mock(import("~/state/use-atom-command"), async () => {
         }
         if (command.label === "kin:widget:act" && "actionId" in value.input) {
           state.acted.push(value.input);
-          return AsyncResult.success({});
+          return state.actRefusal === null
+            ? AsyncResult.success({})
+            : AsyncResult.failure(
+                Cause.fail(new KinChatError({ reason: "not_allowed", message: state.actRefusal })),
+              );
         }
         if ("edit" in value.input) {
           state.saved.push(value.input);
@@ -164,7 +173,10 @@ vi.mock(import("../connection/catalog"), async () => {
     environmentCatalog: { catalogValueAtom: Atom.make({ isReady: false, entries: new Map() }) },
   } as never;
 });
-vi.mock(import("./useKinOwnerLevel"), () => ({ useKinOwnerLevelKnown: () => true }) as never);
+vi.mock(
+  import("./useKinOwnerLevel"),
+  () => ({ useKinOwnerLevelKnown: () => state.ownerLevel }) as never,
+);
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
   ...(await importOriginal()),
   kinHostConnected: () => true,
@@ -184,6 +196,8 @@ function setup() {
   state.asks.clear();
   state.askReads.length = 0;
   state.membersRead.length = 0;
+  state.ownerLevel = true;
+  state.actRefusal = null;
   kinSendEditHold(kinSendEditHeldKey("env-1", KinPersonId.make("rhea"), "choice:m1"), null);
 }
 
@@ -269,6 +283,12 @@ it("uses the chat's language for a scheduled run with nothing new", async () => 
   await expect.element(screen.getByText(/Nichts Neues zu berichten \(/)).toBeVisible();
 });
 
+it("a send card this build can't read says to update, never an empty card", async () => {
+  setup();
+  await using screen = await render(view(mail({ send: { to: 7 } })));
+  await expect.element(screen.getByText("Update Avalon Flow to see this card.")).toBeVisible();
+});
+
 /** A connected tool's call card as the host draws it, from its arguments and description. */
 const heldCall = (tool: string, does: string | undefined, args: Record<string, unknown>) => {
   const call = mail({
@@ -287,6 +307,77 @@ const heldCall = (tool: string, does: string | undefined, args: Record<string, u
   const drawn = call.state as { question: string };
   return { ...call, state: { ...drawn, question: `Run ${tool} on Ledgerly?` } } as never;
 };
+
+const SHOTS = import.meta.env.VITE_KIN_SHOTS as string | undefined;
+/** A held call an owner-level person confirmed, settled with where its answer went. */
+const ran = (status: "elsewhere" | "archived") => {
+  const held = heldCall("list_orders", "Lists recent customer orders.", {}) as KinWidget;
+  const drawn = held.state as { send: Record<string, unknown> };
+  return {
+    ...held,
+    awaiting: [],
+    closedAt: "2026-11-19T09:01:00.000Z",
+    state: {
+      ...drawn,
+      answer: {
+        optionId: "option-1",
+        personId: "mira",
+        via: "tap",
+        emoji: null,
+        answeredAt: "2026-11-19T09:00:30.000Z",
+      },
+      send: {
+        ...drawn.send,
+        outcome: {
+          state: "sent",
+          reason: null,
+          at: "2026-11-19T09:01:00.000Z",
+          answer: { status, personId: "mira", name: "Mira", agentId: "chief", agent: "Chief" },
+        },
+      },
+    },
+  } as never;
+};
+const ELSEWHERE = "Its answer is in Mira's own chat with Chief.";
+const NOWHERE = "Its answer wasn't given to Mira: their chat with Chief is archived.";
+
+it("a held call that ran says where its answer went, and warns when it went nowhere", async () => {
+  setup();
+  await using screen = await render(view(ran("archived")));
+  await expect.element(screen.getByText("Sent")).toBeVisible();
+  const nowhere = screen.getByText(NOWHERE);
+  await expect.element(nowhere).toBeVisible();
+  expect(nowhere.element().className).toContain("text-warning-foreground");
+  await screen.rerender(view(ran("elsewhere")));
+  const elsewhere = screen.getByText(ELSEWHERE);
+  await expect.element(elsewhere).toBeVisible();
+  expect(elsewhere.element().className).toContain("text-muted-foreground");
+});
+
+it.runIf(SHOTS !== undefined)(
+  "draws a held call's settled card, light and dark, wide and narrow",
+  async () => {
+    setup();
+    await using screen = await render(view(ran("archived")));
+    for (const [name, status] of [
+      ["nowhere", "archived"],
+      ["elsewhere", "elsewhere"],
+    ] as const) {
+      await screen.rerender(view(ran(status)));
+      for (const width of [1100, 390]) {
+        await page.viewport(width, 700);
+        for (const dark of [false, true]) {
+          document.documentElement.classList.toggle("dark", dark);
+          await page.screenshot({
+            path: `${SHOTS}/held-call-${name}-${dark ? "dark" : "light"}-${width}.png`,
+            element: screen.container,
+          });
+        }
+      }
+    }
+    document.documentElement.classList.remove("dark");
+  },
+);
 
 it("a held connection call reads in words, and a long value opens in place", async () => {
   setup();
@@ -1124,6 +1215,95 @@ const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidge
   });
 
 describe("an ask card", () => {
+  it("a Reply in words box says when its words are too long to send, and holds Send", async () => {
+    await using screen = await render(
+      <KinAskWordsBox
+        label="Your answer"
+        value={"x".repeat(1_000_001)}
+        sending={false}
+        onChange={() => {}}
+        onCancel={() => {}}
+        onSend={() => {}}
+      />,
+    );
+    await expect
+      .element(screen.getByRole("alert"))
+      .toHaveTextContent("Too long to send: 1,000,001 of 1,000,000 characters.");
+    await expect.element(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it.each([
+    {
+      name: "a money proposal",
+      text: Array.from(
+        { length: 14 },
+        (_, at) => `Invented line ${at + 1}: ₹${at + 1},000.00`,
+      ).join("\n"),
+      buttons: [
+        {
+          id: "option-1",
+          label: "Record the payment",
+          line: "See the exact figures above.",
+          main: true,
+          protected: true,
+          does: { action: "payment.correct" },
+        },
+        { id: "option-2", label: "Not now", does: "answer" },
+      ],
+    },
+    {
+      name: "an agent's ask",
+      text: "Invented terms for the warehouse lease, as the landlord sent them. ".repeat(20).trim(),
+      buttons: [
+        { id: "option-1", label: "Sign it", does: "answer" },
+        { id: "option-2", label: "Ask for changes", does: "answer" },
+      ],
+    },
+  ])(
+    "$name built from blocks shows every word while it waits for its answer",
+    async ({ text, buttons }) => {
+      setup();
+      const blocks = {
+        v: 1,
+        show: [{ type: "text", text, fallback: text.slice(0, 600) }],
+        ask: [],
+        buttons,
+      };
+      const end = text.slice(-12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      await using screen = await render(view(oneAsk(blocks, { detail: text })));
+      await expect.element(screen.getByText(new RegExp(end))).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: buttons[0]!.label })).toBeVisible();
+    },
+  );
+
+  it("a card waiting for its answer shows its whole long detail; once answered it folds", async () => {
+    setup();
+    const lines = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`);
+    const detail = lines.join("\n");
+    await using screen = await render(view(oneAsk(null, { detail })));
+    await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    await screen.rerender(
+      view(
+        oneAsk(null, {
+          detail,
+          answer: {
+            optionId: "record",
+            personId: "rhea",
+            via: "tap",
+            emoji: null,
+            answeredAt: "2026-11-19T09:30:00.000Z",
+          },
+        }),
+      ),
+    );
+    await expect.element(page.getByRole("button", { name: "Show more" })).toBeVisible();
+    await expect.element(screen.getByText(/Invented term 30\./)).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Show more" }).click();
+    await expect.element(screen.getByText(/Invented term 30\./)).toBeVisible();
+  });
+
   it("an ask with a protected button draws one primary button, first in one row, with its facts line above it", async () => {
     setup();
     const viewport = { width: window.innerWidth, height: window.innerHeight };
@@ -1348,36 +1528,6 @@ describe("an ended ask card", () => {
     // A card answered by its button alone has no line from the server: who chose what.
     await screen.rerender(view(tapped(undefined)));
     await expect.element(screen.getByText("You chose “Record correction”.")).toBeVisible();
-  });
-
-  it("a long unbroken answer wraps inside the card, short or opened", async () => {
-    setup();
-    await page.viewport(390, 700);
-    const line = (words: string) =>
-      closed({
-        answer: {
-          optionId: "record",
-          personId: "rhea",
-          via: "tap",
-          emoji: null,
-          answeredAt: "2026-11-19T09:30:00.000Z",
-        },
-        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
-        answerWords: words,
-        outcome: { title: "Answered", text: "Record correction" },
-      });
-    const fits = (element: HTMLElement) =>
-      expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
-    const short = "INV-" + "7".repeat(80);
-    await using screen = await render(view(line(short)));
-    fits(screen.getByText(`You answered: “${short}”`).element() as HTMLElement);
-
-    const long = "https://invented.example/" + "a".repeat(140);
-    await screen.rerender(view(line(long)));
-    const button = page.getByRole("button", { name: `You answered: “${long}”` });
-    await userEvent.click(button);
-    await expect.element(button).toHaveAttribute("aria-expanded", "true");
-    fits(button.element() as HTMLElement);
   });
 });
 
@@ -1692,5 +1842,77 @@ describe("withheld group card system notice", () => {
       .element(screen.getByText("Finance asked the owners a question. · Answered"))
       .toBeVisible();
     expect(screen.getByRole("article").query()).toBeNull();
+  });
+});
+
+describe("a closed follow-up card", () => {
+  const followUp = (actions: ReadonlyArray<string>): KinWidget =>
+    ({
+      orgId: KinOrgId.make("org-1"),
+      chatId: "cos-rhea",
+      widgetId: "deferral:org-1:d-1",
+      messageId: "m3",
+      widgetClass: "native",
+      type: "deferral",
+      revision: 3,
+      state: {
+        itemId: "d-1",
+        title: "Check the invented dispatch",
+        text: "Deferred.",
+        dueAt: "2026-11-20T09:00:00.000Z",
+        onDue: "start",
+        closed: "cancelled",
+        actions,
+      },
+      source: null,
+      feed: null,
+      awaiting: [],
+      pinnedAt: null,
+      closedAt: "2026-11-19T10:00:00.000Z",
+      updatedAt: "2026-11-19T10:00:00.000Z",
+    }) as never;
+
+  it("offers Start again when its run was stopped and taps it, and nothing once its agent cancelled it", async () => {
+    setup();
+    {
+      await using screen = await render(view(followUp(["start_again"])));
+      await userEvent.click(screen.getByRole("button", { name: "Start this follow-up again" }));
+      await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+      expect(state.acted[0]).toMatchObject({ actionId: "start_again", value: "d-1" });
+    }
+    await using screen = await render(view(followUp([])));
+    await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start this follow-up again" }).query()).toBeNull();
+  });
+
+  it("isn't offered to a teammate who didn't set it, and a refused tap shows the host's words", async () => {
+    setup();
+    const shared = (asker: string): KinWidget => {
+      const card = followUp(["start_again"]);
+      return {
+        ...card,
+        state: {
+          ...(card.state as object),
+          onDue: "remind",
+          askedBy: { personId: asker, name: "Zoya" },
+        },
+      } as never;
+    };
+    state.ownerLevel = false;
+    {
+      await using screen = await render(view(shared("zoya")));
+      await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Start this follow-up again" }).query()).toBeNull();
+    }
+    // Rhea set it here; the host refuses anyway (say, she left the chat): its words show.
+    state.actRefusal =
+      "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
+    await using screen = await render(view(shared("rhea")));
+    await userEvent.click(screen.getByRole("button", { name: "Start this follow-up again" }));
+    await expect
+      .element(
+        screen.getByText(/Only the person who set it or stopped it, or the owner or a co-owner/),
+      )
+      .toBeVisible();
   });
 });

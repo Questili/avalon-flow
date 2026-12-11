@@ -66,7 +66,7 @@ describe("kin_place", () => {
     [
       "change who can see a list",
       "list-settings",
-      "Docs › a list › List settings › The team works on this list",
+      "Lists › a list › List settings › The team works on this list",
     ],
     [
       "turn a check-in off",

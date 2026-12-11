@@ -11,6 +11,17 @@ export const KIN_VISUAL_MAX_HOSTS = 50;
 export const KIN_VISUAL_LIBRARY_ROUTE = "/api/kin/visual-lib";
 /** The outer document frames the same URL with this query; only that request gets the page. */
 export const KIN_VISUAL_PAGE_QUERY = "frame";
+/** A viewer's own tap on a page that waits, carried from the outer document to the page. */
+export const KIN_VISUAL_TAP_QUERY = "tap";
+
+/** The viewer's page address with their own tap on it; the server checks it on every serve. */
+export function kinVisualTapUrl(url: string, tap: string | null): string {
+  if (tap === null) return url;
+  const at = url.indexOf("#");
+  const base = at === -1 ? url : url.slice(0, at);
+  const hash = at === -1 ? "" : url.slice(at);
+  return `${base}${base.includes("?") ? "&" : "?"}${KIN_VISUAL_TAP_QUERY}=${encodeURIComponent(tap)}${hash}`;
+}
 /** `kin-file:<attachment id>` in a page becomes that chat file's URL when the page is served. */
 export const KIN_VISUAL_FILE_SCHEME = "kin-file:";
 const KIN_VISUAL_FILE_REFERENCE = /kin-file:([A-Za-z0-9_-]{1,200})/g;
@@ -175,13 +186,26 @@ export function resolveKinVisualFileReferences(
 const SANDBOX = "sandbox allow-scripts";
 
 /**
+ * What a page may load from outside besides Kin: any https address (the default), or, once the
+ * owner seals visuals, only the hosts they allowed.
+ */
+export const KIN_VISUAL_OPEN = "open";
+export type KinVisualOutside = ReadonlyArray<string> | typeof KIN_VISUAL_OPEN;
+
+const outsideSources = (outside: KinVisualOutside): ReadonlyArray<string> =>
+  outside === KIN_VISUAL_OPEN
+    ? ["https:"]
+    : outside.flatMap((host) => (kinVisualHost(host) === host ? [`https://${host}`] : []));
+
+/**
  * Two documents share one URL. The outer one holds no agent content and frames the page, so the
  * page's own navigation is checked against the outer `frame-src`: a page cannot send itself to
- * another host. 'self' is this Kin server. `hosts` are the ones the owner allowed, over https.
+ * another host. 'self' is this Kin server. Only the outside sources differ between open and
+ * sealed: scripts, frames, workers, forms and the sandbox are the same either way.
  */
 export function kinVisualContentSecurityPolicy(
   part: "outer" | "page",
-  hosts: ReadonlyArray<string> = [],
+  outside: KinVisualOutside = [],
 ): string {
   if (part === "outer") {
     return [
@@ -195,9 +219,7 @@ export function kinVisualContentSecurityPolicy(
       SANDBOX,
     ].join("; ");
   }
-  const allowed = hosts.flatMap((host) =>
-    kinVisualHost(host) === host ? [`https://${host}`] : [],
-  );
+  const allowed = outsideSources(outside);
   const sources = (...fixed: ReadonlyArray<string>) => [...fixed, ...allowed].join(" ");
   return [
     "default-src 'none'",
@@ -236,15 +258,22 @@ const MAX_SAVE_BASE64 = Math.ceil(KIN_VISUAL_MAX_SAVE_BYTES / 3) * 4;
 const MESSAGE_KEY = "kinVisual";
 
 // Relays four reports up (height, a tapped link, a blocked host, a file to save) and the theme
-// down. Nothing else crosses, whatever the page posts.
-const OUTER_SCRIPT = `(function(){var f=document.createElement("iframe"),up=window.parent!==window?window.parent:null,rn=window.ReactNativeWebView;f.setAttribute("sandbox","allow-scripts");f.setAttribute("title","Visual");f.src=location.pathname+"?${KIN_VISUAL_PAGE_QUERY}=1"+location.hash;document.body.appendChild(f);function send(m){m.${MESSAGE_KEY}=true;if(rn)rn.postMessage(JSON.stringify(m));else if(up)up.postMessage(m,"*");}window.addEventListener("message",function(e){var d=e.data,p;if(!d||d.jsonrpc!=="2.0")return;p=d.params;if(e.source===f.contentWindow){if(!p)return;if(d.method===${JSON.stringify(SIZE_CHANGED_METHOD)}&&typeof p.height==="number")send({type:"height",height:p.height});else if(d.method===${JSON.stringify(OPEN_LINK_METHOD)}&&typeof p.url==="string")send({type:"link",url:p.url});else if(d.method===${JSON.stringify(BLOCKED_METHOD)}&&typeof p.host==="string")send({type:"blocked",host:p.host});else if(d.method===${JSON.stringify(SAVE_METHOD)}&&typeof p.name==="string"&&typeof p.mimeType==="string"&&typeof p.data==="string")send({type:"save",name:p.name,mimeType:p.mimeType,data:p.data});}else if(d.method===${JSON.stringify(HOST_CONTEXT_CHANGED_METHOD)}&&f.contentWindow){f.contentWindow.postMessage(d,"*");}});})();`;
+// down. Served waiting for a tap, it frames nothing, so none of the page's script runs, and says
+// once that it waits. Nothing else crosses, whatever the page posts.
+const outerScript = (waits: boolean) =>
+  `(function(){var t,f=document.createElement("iframe"),up=window.parent!==window?window.parent:null,rn=window.ReactNativeWebView;f.setAttribute("sandbox","allow-scripts");f.setAttribute("title","Visual");t=new URLSearchParams(location.search).get(${JSON.stringify(KIN_VISUAL_TAP_QUERY)});f.src=location.pathname+"?${KIN_VISUAL_PAGE_QUERY}=1"+(t?"&${KIN_VISUAL_TAP_QUERY}="+encodeURIComponent(t):"")+location.hash;${waits ? "" : "document.body.appendChild(f);"}function send(m){m.${MESSAGE_KEY}=true;if(rn)rn.postMessage(JSON.stringify(m));else if(up)up.postMessage(m,"*");}window.addEventListener("message",function(e){var d=e.data,p;if(!d||d.jsonrpc!=="2.0")return;p=d.params;if(e.source===f.contentWindow){if(!p)return;if(d.method===${JSON.stringify(SIZE_CHANGED_METHOD)}&&typeof p.height==="number")send({type:"height",height:p.height});else if(d.method===${JSON.stringify(OPEN_LINK_METHOD)}&&typeof p.url==="string")send({type:"link",url:p.url});else if(d.method===${JSON.stringify(BLOCKED_METHOD)}&&typeof p.host==="string")send({type:"blocked",host:p.host});else if(d.method===${JSON.stringify(SAVE_METHOD)}&&typeof p.name==="string"&&typeof p.mimeType==="string"&&typeof p.data==="string")send({type:"save",name:p.name,mimeType:p.mimeType,data:p.data});}else if(d.method===${JSON.stringify(HOST_CONTEXT_CHANGED_METHOD)}&&f.contentWindow){f.contentWindow.postMessage(d,"*");}});${waits ? 'send({type:"waits"});' : ""}})();`;
 
-export const KIN_VISUAL_OUTER_DOCUMENT = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><script>${OUTER_SCRIPT}</script></body></html>`;
+/** The document that frames a page; `waits` when the page loads nothing from outside until a tap. */
+export const kinVisualOuterDocument = (waits: boolean) =>
+  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><script>${outerScript(waits)}</script></body></html>`;
+export const KIN_VISUAL_OUTER_DOCUMENT = kinVisualOuterDocument(false);
 
 export type KinVisualMessage =
   | { readonly type: "height"; readonly height: number }
   | { readonly type: "link"; readonly url: string }
   | { readonly type: "blocked"; readonly host: string }
+  /** The page waits for a tap. A page can forge it too: it only offers the tap the server checks. */
+  | { readonly type: "waits" }
   | {
       readonly type: "save";
       readonly name: string;
@@ -282,6 +311,7 @@ export function readKinVisualMessage(data: unknown): KinVisualMessage | undefine
       ? { type: "save", name, mimeType, data }
       : undefined;
   }
+  if (message.type === "waits") return { type: "waits" };
   if (message.type === "blocked" && typeof message.host === "string") {
     const host = kinVisualHost(message.host);
     return host === null ? undefined : { type: "blocked", host };
@@ -360,6 +390,11 @@ export interface KinVisualLook {
   readonly brand?: KinVisualBrand | undefined;
   /** A picture fills its frame edge to edge on the theme's background, rather than a card's. */
   readonly picture?: boolean | undefined;
+  /**
+   * Served to readers: the page writes its markup only inside a frame, so opened on its own
+   * (where nothing holds its navigation) it is empty. The picture renderer loads it top-level.
+   */
+  readonly framed?: boolean | undefined;
 }
 const BLANK_LOGO =
   "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz4=";
@@ -485,7 +520,7 @@ function revive(f){var l=call(queryAll,f,["script"]),i,old,n,m,j,a;for(i=call(li
 function place(doc,s){var t=call(mkEl,D,["template"]),f,cur=doc===D?call(gCurrent,D):null,at,parent,end;call(IH.set,t,[trusted(scrub(s,false))]);f=revive(clean(call(gContent,t)));end=call(gLastChild,f);
 if(cur&&call(gConnected,cur)){at=call(markGet,marks,[cur]);if(!at||!call(gParent,at))at=cur;parent=call(gParent,at);if(parent){call(ins,parent,[f,call(gNext,at)]);if(end)call(markSet,marks,[cur,end]);return;}}
 parent=call(gBody,doc)||call(gRoot,doc);if(parent)call(ins,parent,[f,null]);}
-function policy(extra){var self=proto+"//"+host,files=self+${JSON.stringify(KIN_VISUAL_FILE_ROUTE)}+"/",more=call(test,/^(?:https:\\/\\/[a-z0-9.-]+ ?)*$/,[extra])?" "+extra:"";
+function policy(extra){var self=proto+"//"+host,files=self+${JSON.stringify(KIN_VISUAL_FILE_ROUTE)}+"/",more=call(test,/^(?:https:(?:\\/\\/[a-z0-9.-]+)? ?)*$/,[extra])?" "+extra:"";
 return "script-src 'unsafe-inline' 'unsafe-eval' "+self+${JSON.stringify(KIN_VISUAL_LIBRARY_ROUTE)}+"/; img-src data: blob: "+files+more+"; font-src data: "+files+more+"; media-src data: blob: "+files+more;}
 var own=true;
 [DcP,W.HTMLDocument&&HTMLDocument.prototype].forEach(function(p){["write","writeln"].forEach(function(n){wrap(p,n,function(f){return function(){var a=[],i,m;for(i=0;i<arguments.length;i++)a[a.length]=S(arguments[i]);
@@ -519,6 +554,9 @@ wrap(EP,"toggleAttribute",function(f){return function(q,force){var s=S(q);if(att
 call(watch,new MO(function(m){var i,j,l,n,p;for(i=0;i<m.length;i++){l=call(gAdded,m[i]);for(j=call(listLen,l)-1;j>=0;j--){n=call(item,l,[j]);if(sealed(n)){p=call(gParent,n);if(p)call(rm,p,[n]);}else if(call(gType,n)===1)clean(n);}}}),[D,{childList:true,subtree:true}]);
 })();`;
 
+/** What a reader's page checks before writing its markup: that it sits in a frame. */
+export const KIN_VISUAL_FRAMED_GUARD = "if(window.parent!==window)";
+
 const LEADING_DOCTYPE = /^\uFEFF?\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i;
 const THEME_SHEET = '<style id="t3-theme">';
 
@@ -526,11 +564,11 @@ const THEME_SHEET = '<style id="t3-theme">';
  * T3's theme bootstrap, then Kin's tokens and helper, ahead of anything the agent wrote. The
  * agent's markup reaches the parser only through the prelude's `document.write`, which takes out
  * what must not exist with the browser's own parser, so no string reading of ours can disagree.
- * `hosts` are the ones the response's policy allows; the page's own policy repeats them.
+ * `outside` is what the response's policy allows; the page's own policy repeats it.
  */
 export function kinVisualPageDocument(
   html: string,
-  hosts: ReadonlyArray<string> = [],
+  outside: KinVisualOutside = [],
   look: KinVisualLook = {},
 ): string {
   const page = injectHtmlRenderBootstrap(withLogo(html, look.brand));
@@ -546,10 +584,11 @@ export function kinVisualPageDocument(
   const doctype = LEADING_DOCTYPE.exec(themed);
   const at = doctype === null ? 0 : doctype[0].length;
   const markup = JSON.stringify(themed.slice(at)).replace(/</g, "\\u003c");
-  const allowed = hosts.flatMap((host) =>
-    kinVisualHost(host) === host ? [`https://${host}`] : [],
-  );
-  return `${themed.slice(0, at)}<script>${KIN_VISUAL_PRELUDE}</script><script>document.write(${markup},${JSON.stringify(allowed.join(" "))})</script>`;
+  const allowed = outsideSources(outside);
+  const guard = look.framed === true ? KIN_VISUAL_FRAMED_GUARD : "";
+  // Nothing the agent wrote lands outside the write: a comment a browser closes early (`<!-->`)
+  // ahead of its doctype would run a script before the prelude and the guard.
+  return `${doctype === null ? "" : "<!doctype html>"}<script>${KIN_VISUAL_PRELUDE}</script><script>${guard}document.write(${markup},${JSON.stringify(allowed.join(" "))})</script>`;
 }
 
 /** What a page or a picture may hold: sealed, Kin's libraries, the theme and the brand. */
