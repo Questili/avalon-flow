@@ -52,7 +52,6 @@ import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
 
 import { useAtomCommand } from "../state/use-atom-command";
-import { KinConfirm } from "./KinConfirm";
 
 import { kinClient } from "./kinClient";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
@@ -201,7 +200,6 @@ function LogoRow(
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<"uploading" | "removing" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [removing, setRemoving] = useState(false);
   const send = async (input: Parameters<typeof set>[0]["input"]) => {
     const outcome = await kinListSend({
       online: () => kinHostConnected(environmentId),
@@ -226,7 +224,6 @@ function LogoRow(
     setBusy(null);
   };
   const remove = async () => {
-    setRemoving(false);
     setProblem(null);
     setBusy("removing");
     await send(kinLogoRemoveInput(orgId, profile));
@@ -274,7 +271,7 @@ function LogoRow(
                   variant="ghost"
                   disabled={busy !== null}
                   aria-busy={busy === "removing"}
-                  onClick={() => setRemoving(true)}
+                  onClick={() => void remove()}
                 >
                   {gt({ context: "verb, takes the company logo away" })`Remove`}
                 </Button>
@@ -293,20 +290,6 @@ function LogoRow(
             </div>
           ) : null
         }
-      />
-      <KinConfirm
-        ask={
-          removing
-            ? {
-                title: KIN_BRAND.removeTitle,
-                detail: KIN_BRAND.removeDetail,
-                action: KIN_BRAND.removeLogo,
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() => void remove()}
-        onClose={() => setRemoving(false)}
       />
     </>
   );
@@ -375,7 +358,6 @@ function BrandDialog(
   const [problems, setProblems] = useState<Partial<Record<KinBrandField, string>>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const send = async (input: Parameters<typeof set>[0]["input"]) => {
     setSaving(true);
     setProblem(null);
@@ -409,7 +391,7 @@ function BrandDialog(
               type="button"
               variant="ghost-destructive"
               disabled={saving}
-              onClick={() => setRemoving(true)}
+              onClick={() => void send(kinLogoRemoveInput(orgId, profile))}
             >
               {KIN_BRAND.removeLogo}
             </Button>
@@ -472,20 +454,6 @@ function BrandDialog(
         </KinSettingsField>
         <SampleHeader profile={profile} draft={draft} logoUrl={props.logoUrl} />
       </KinSettingsFormDialog>
-      <KinConfirm
-        ask={
-          removing
-            ? {
-                title: KIN_BRAND.removeTitle,
-                detail: KIN_BRAND.removeDetail,
-                action: KIN_BRAND.removeLogo,
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() => void send(kinLogoRemoveInput(orgId, profile))}
-        onClose={() => setRemoving(false)}
-      />
     </>
   );
 }

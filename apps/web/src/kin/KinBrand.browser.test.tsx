@@ -216,12 +216,10 @@ describe("Settings → Company details → Brand logo", () => {
     expect(screen.container.querySelector("input[type=file]")).toBeNull();
   });
 
-  it("removes the logo after asking", async () => {
+  it("removes the logo directly", async () => {
     setup(kept);
     await using _screen = await mount(host.profile as KinCompanyProfile);
     await userEvent.click(page.getByRole("button", { name: "Remove" }));
-    const ask = page.getByRole("alertdialog", { name: "Remove the logo?" });
-    await userEvent.click(ask.getByRole("button", { name: "Remove logo" }));
     await vi.waitFor(() => expect(host.saved).toEqual([{ orgId, rev: 3, logo: null }]));
   });
 });

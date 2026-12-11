@@ -309,17 +309,12 @@ export function useKinDocRestore(
     problem,
     dismiss: () => setProblem(null),
     run,
-    /** Asks first. A restore loses nothing, so the question says so. */
-    confirm: (version: number, latest: number, then: (doc: KinDocDetail) => void) =>
-      Dialog.confirm({
-        title: `Restore version ${version}?`,
-        message: KIN_DOCS.restoreDetail(version),
-        confirmText: "Restore",
-        onConfirm: () =>
-          void run(version, latest).then((doc) => {
-            if (doc !== null) then(doc);
-          }),
-      }),
+    /** Restores directly; version history is append-only so nothing is lost. */
+    confirm: (version: number, latest: number, then: (doc: KinDocDetail) => void) => {
+      void run(version, latest).then((doc) => {
+        if (doc !== null) then(doc);
+      });
+    },
   };
 }
 

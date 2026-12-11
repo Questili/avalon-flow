@@ -28,7 +28,6 @@ import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
-import { confirm } from "../../components/ui/Dialog";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
@@ -130,16 +129,7 @@ export function KinProjectPeopleSection(
                     icon="xmark"
                     accessibilityLabel={KIN_PROJECT_PEOPLE.remove(row.name)}
                     disabled={busy}
-                    onPress={() =>
-                      confirm({
-                        title: KIN_PROJECT_PEOPLE.removeAsk(row.name),
-                        message: KIN_PROJECT_PEOPLE.removeDetail,
-                        confirmText: KIN_PROJECT_PEOPLE.remove(row.name),
-                        cancelText: KIN_PROJECT_PEOPLE.cancel,
-                        destructive: true,
-                        onConfirm: () => void remove(row.who),
-                      })
-                    }
+                    onPress={() => void remove(row.who)}
                   />
                 ) : null
               }

@@ -4,7 +4,6 @@ import { useMessages } from "gt-react";
 import {
   KIN_DAILY_LIMIT,
   type KinDailyLimitChoice,
-  kinDailyLimitAsks,
   kinDailyLimitChoices,
   kinDailyLimitUsed,
   kinDailyLimitWaiting,
@@ -16,7 +15,6 @@ import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { useAtomCommand } from "../state/use-atom-command";
-import { KinConfirm } from "./KinConfirm";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { kinClient } from "./kinClient";
 import { KinSettingsChoice } from "./settings/KinSettingsControls";
@@ -44,7 +42,6 @@ function DailyLimit(props: KinWorkTarget & { readonly searchId: string }) {
   const canSet = useAtomValue(kinClient.budgetSet.permissionAtom(props.environmentId));
   const set = useAtomCommand(kinClient.budgetSet, { reportFailure: false });
   const [failed, setFailed] = useState(false);
-  const [asking, setAsking] = useState<KinDailyLimitChoice | null>(null);
   const offLines = useKinLimitsOffLines(props.environmentId, useMessages());
   const budget = Option.getOrNull(AsyncResult.value(result));
   // Only the owner reads the limit; a teammate's read is refused, so there is nothing to show.
@@ -105,30 +102,11 @@ function DailyLimit(props: KinWorkTarget & { readonly searchId: string }) {
               options={choices.map(({ value, label }) => ({ value, label }))}
               onChange={(value) => {
                 const picked = choices.find((choice) => choice.value === value);
-                if (picked === undefined) return;
-                if (kinDailyLimitAsks(picked)) setAsking(picked);
-                else choose(picked);
+                if (picked !== undefined) choose(picked);
               }}
             />
           )
         }
-      />
-      <KinConfirm
-        ask={
-          asking === null
-            ? null
-            : {
-                title: KIN_DAILY_LIMIT.noneAsk.title,
-                detail: KIN_DAILY_LIMIT.noneAsk.detail,
-                action: KIN_DAILY_LIMIT.noneAsk.confirm,
-              }
-        }
-        onConfirm={() => {
-          const picked = asking;
-          setAsking(null);
-          if (picked !== null) choose(picked);
-        }}
-        onClose={() => setAsking(null)}
       />
     </>
   );

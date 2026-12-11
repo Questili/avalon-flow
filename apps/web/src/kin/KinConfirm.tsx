@@ -3,7 +3,7 @@ import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import type { KinDocDetail, KinRecordDetail } from "@t3tools/contracts";
 import { RotateCcwIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -69,22 +69,17 @@ export function KinConfirm(props: {
   );
 }
 
-/** Raising or lowering a doc's private label from its menu: the item, its question, and any refusal. */
+/** Raising or lowering a doc's private label from its menu directly, and any refusal. */
 export function useKinDocLabel(target: KinWorkTarget, doc: KinDocDetail) {
   const { action, problem, dismiss, apply } = useKinDocLabelAction(target, doc);
-  const [asking, setAsking] = useState(false);
   return {
     action,
     problem,
     dismiss,
-    ask: () => setAsking(true),
-    dialog: (
-      <KinConfirm
-        ask={asking && action !== null ? { ...action, action: action.label } : null}
-        onConfirm={() => void apply()}
-        onClose={() => setAsking(false)}
-      />
-    ),
+    ask: () => {
+      if (action !== null) void apply();
+    },
+    dialog: null as ReactNode,
   };
 }
 
@@ -98,7 +93,6 @@ export function KinNotesVersions(props: {
   readonly onRestore: ((notes: string) => void) | null;
 }) {
   const versions = kinNotesVersions(props.item, props.names, props.now);
-  const [restoring, setRestoring] = useState<string | null>(null);
   if (versions.length === 0) return null;
   return (
     <details className="group text-sm">
@@ -116,7 +110,7 @@ export function KinNotesVersions(props: {
                 variant="outline"
                 className="self-start"
                 disabled={props.busy}
-                onClick={() => setRestoring(version.text)}
+                onClick={() => props.onRestore?.(version.text)}
               >
                 <RotateCcwIcon />
                 {KIN_NOTES.restore}
@@ -125,21 +119,6 @@ export function KinNotesVersions(props: {
           </li>
         ))}
       </ol>
-      <KinConfirm
-        ask={
-          restoring === null
-            ? null
-            : {
-                title: KIN_NOTES.restoreTitle,
-                detail: KIN_NOTES.restoreDetail,
-                action: KIN_NOTES.restore,
-              }
-        }
-        onConfirm={() => {
-          if (restoring !== null) props.onRestore?.(restoring);
-        }}
-        onClose={() => setRestoring(null)}
-      />
     </details>
   );
 }

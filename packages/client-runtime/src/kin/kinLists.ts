@@ -230,6 +230,9 @@ export const KIN_LISTS = {
     payments: "Payments",
     noPayments: "No payments yet.",
     recordPayment: "Record a payment",
+    markPaid: "Mark paid",
+    markedPaid: (title: string) => `Marked paid: ${title}`,
+    paymentUndone: (title: string) => `Payment taken back: ${title}`,
     payAmount: "Amount received",
     payDay: "Received on",
     payNote: "Note",
@@ -1238,6 +1241,8 @@ export interface KinListRowView {
   readonly amount: string | null;
   /** "₹60,000.00 still owed" on a part-paid entry. */
   readonly owed: string | null;
+  /** Remaining unpaid balance on an open payable entry for 1-click Mark Paid; null otherwise. */
+  readonly payable: KinMoney | null;
   /** "EXP-3 · Travel · 4 Nov · Acme". */
   readonly line: string;
   readonly accessibilityLabel: string;
@@ -1290,6 +1295,41 @@ export function kinListColumns(
       ? [{ id: "owed", label: KIN_LISTS.entry.left, numeric: true }]
       : []),
   ];
+}
+
+/**
+ * Remaining unpaid balance on an open payable entry that can be marked paid in one tap, or null
+ * for closed, suggested, draft invoice, quote, credit note, bank register, or zero-balance rows.
+ */
+export function kinRowPayable(
+  record: Pick<KinRecord, "state" | "confirmed" | "list" | "fields" | "balance">,
+  def: Pick<KinListDefinition, "list" | "states" | "numbering"> | null,
+): KinMoney | null {
+  if (kinWorkClosed(record.state) || kinSuggestion(record)) return null;
+  if (def !== null && (!def.states.includes("done") || kinIsBankRegister(def))) return null;
+  if (record.list === "quotes" || record.list === "credit_notes") return null;
+  if (record.list === "invoices") {
+    const number = typeof record.fields?.number === "string" ? record.fields.number.trim() : "";
+    if (record.state === "open" && number === "" && def?.numbering !== undefined) return null;
+  }
+  if (record.balance === undefined || record.balance.minor <= 0) return null;
+  return record.balance;
+}
+
+/** Finds the newly recorded payment id on a detail returned by `workPaymentRecord`. */
+export function kinRecordedPaymentId(
+  detail: Pick<KinRecordDetail, "payments">,
+  paidOn: string,
+  amount: KinMoney,
+): string | null {
+  const match = (detail.payments ?? []).find(
+    (payment) =>
+      payment.voidedAt === null &&
+      payment.paidOn === paidOn &&
+      payment.amount.minor === amount.minor &&
+      payment.amount.currency === amount.currency,
+  );
+  return match?.paymentId ?? null;
 }
 
 /** A day phrase, "Due Sun, Nov 8", that wraps as one piece on a narrow row. */
@@ -1367,6 +1407,7 @@ export function kinListRow(
     suggested: kinSuggestion(record),
     amount,
     owed,
+    payable: kinRowPayable(record, def),
     line: parts
       .map((part) => (part === date || part === dueLine ? keepTogether(part) : part))
       .join(" · "),

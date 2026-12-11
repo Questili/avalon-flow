@@ -67,7 +67,6 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/Work
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
-import { KinConfirm } from "./KinConfirm";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
@@ -373,7 +372,7 @@ function ScheduledItemSheet(
         onResume={() => void act(run.resume, m(KIN_SCHEDULED.resumed), false, false)}
         onRunNow={() => void act(run.runNow, m(KIN_SCHEDULED.running))}
         onEdit={() => setAsking("edit")}
-        onDelete={() => setAsking("delete")}
+        onDelete={() => void act(run.delete, m(KIN_SCHEDULED.deleted), true)}
       />
     );
   }
@@ -395,20 +394,6 @@ function ScheduledItemSheet(
           {content}
         </div>
       </SheetPopup>
-      <KinConfirm
-        ask={
-          asking === "delete"
-            ? {
-                title: m(KIN_SCHEDULED.deleteTitle),
-                detail: m(KIN_SCHEDULED.deleteDetail),
-                action: m(KIN_SCHEDULED.delete),
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() => void act(run.delete, m(KIN_SCHEDULED.deleted), true)}
-        onClose={() => setAsking(null)}
-      />
       {asking === "edit" && draft !== null && item !== null ? (
         <EditDialog
           draft={draft}

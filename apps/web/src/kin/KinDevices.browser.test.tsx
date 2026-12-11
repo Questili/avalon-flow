@@ -196,12 +196,9 @@ describe("the owner's own device signed out on purpose", () => {
       keptOutSince: 1_765_011_600_000,
     }),
   ];
-  /** Let back in on the row, then the confirm's own Let back in. */
+  /** Let back in directly on the row. */
   const letBackIn = async () => {
     await userEvent.click(page.getByRole("button", { name: "Let back in Rhea's invented phone" }));
-    await userEvent.click(
-      page.getByRole("alertdialog").getByRole("button", { name: "Let back in" }),
-    );
   };
   const owned = () => (
     <AppAtomRegistryProvider>
@@ -221,20 +218,6 @@ describe("the owner's own device signed out on purpose", () => {
         ),
       )
       .toBeVisible();
-    // It asks first, saying what the press does and that T3 Connect can sign it straight in.
-    await userEvent.click(page.getByRole("button", { name: "Let back in Rhea's invented phone" }));
-    const confirm = page.getByRole("alertdialog");
-    await expect.element(confirm.getByText("Let Rhea's invented phone back in?")).toBeVisible();
-    await expect
-      .element(
-        confirm.getByText(
-          "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
-        ),
-      )
-      .toBeVisible();
-    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
-    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-    expect(host.letIn).toEqual([]);
     await letBackIn();
     await expect.poll(() => host.letIn).toEqual(["s-phone"]);
     // The press names the sign-out its row was shown for, so a newer one is never lifted.

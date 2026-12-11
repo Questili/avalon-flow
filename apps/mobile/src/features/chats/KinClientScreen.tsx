@@ -6,11 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_PROMISES, type KinPromiseView } from "@t3tools/client-runtime/kin/kinPromises";
 import { kinWorkHostEdits } from "@t3tools/client-runtime/kin/kinWork";
-import {
-  KIN_WORK_COPY,
-  kinWorkApplied,
-  type KinWorkAction,
-} from "@t3tools/client-runtime/kin/kinWorkChanges";
+import { kinWorkApplied, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   KIN_CLIENTS as KIN_CLIENTS_WORDS,
   KIN_CLIENT_FAILED,
@@ -19,7 +15,6 @@ import {
   KIN_PROJECTS,
   KIN_CLIENT_PAGE,
   KIN_CLIENT_PROJECTS_SHOWN,
-  kinClientCloseDetail,
   kinClientMainContact,
   kinClientNextList,
   kinClientOwes,
@@ -51,7 +46,6 @@ import { View } from "react-native";
 import { Chip } from "../../components/ui/Chip";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
@@ -243,28 +237,16 @@ function KinClientBody(
   const [refused, setRefused] = useState<string | null>(null);
   const [allContacts, setAllContacts] = useState(false);
   const grows = useKinTextGrows();
-  // A logged contact taken back, after a plain confirm; what Kin read from its records stays.
+  // A logged contact taken back directly; what Kin read from its records stays.
   const askRemoveTouch = (touch: KinTouchView) =>
-    Dialog.confirm({
-      title: KIN_CLIENTS.touchRemoveTitle,
-      message: `${touch.title}, ${touch.when}`,
-      confirmText: KIN_CLIENTS.touchRemove,
-      destructive: true,
-      // A teammate removes only what they logged; the host says so for anyone else's.
-      onConfirm: () =>
-        void removeTouch({ environmentId, input: { orgId, touchId: touch.id } }).then((result) => {
-          setRefused(
-            result._tag === "Success"
-              ? null
-              : kinFailureText(
-                  squashAtomCommandFailure(result),
-                  KIN_CLIENTS.touchFailed,
-                  undefined,
-                  m,
-                ),
-          );
-          props.onRefresh();
-        }),
+    // A teammate removes only what they logged; the host says so for anyone else's.
+    void removeTouch({ environmentId, input: { orgId, touchId: touch.id } }).then((result) => {
+      setRefused(
+        result._tag === "Success"
+          ? null
+          : kinFailureText(squashAtomCommandFailure(result), KIN_CLIENTS.touchFailed, undefined, m),
+      );
+      props.onRefresh();
     });
 
   const applied = (records: ReadonlyArray<KinRecord>) =>
@@ -399,21 +381,7 @@ function KinClientBody(
             id: "close",
             title: view.closed ? KIN_CLIENTS.reopen : KIN_CLIENTS.close,
             disabled: busy,
-            onPress: () =>
-              view.closed
-                ? void change({ active: true })
-                : Dialog.confirm({
-                    title: KIN_CLIENTS.closeAsk(view.name),
-                    message: kinClientCloseDetail(
-                      owes,
-                      page.party,
-                      page.weOwe.total + page.theyOwe.total,
-                    ),
-                    cancelText: KIN_WORK_COPY.cancel,
-                    confirmText: KIN_CLIENTS.close,
-                    destructive: true,
-                    onConfirm: () => void change({ active: false }),
-                  }),
+            onPress: () => void change({ active: view.closed }),
           },
         ]
       : []),

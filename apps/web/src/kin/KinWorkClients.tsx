@@ -17,7 +17,11 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
-import { kinWorkApplied, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
+import {
+  KIN_WORK_COPY,
+  kinWorkApplied,
+  type KinWorkAction,
+} from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   KIN_CLIENTS as KIN_CLIENTS_WORDS,
   KIN_CLIENT_FAILED,
@@ -46,7 +50,6 @@ import {
   kinWorkTimeline,
   KIN_CLIENT_PAGE,
   KIN_CLIENT_PROJECTS_SHOWN,
-  kinClientCloseDetail,
   kinClientsSearchLabel,
   kinClientMainContact,
   kinClientNextList,
@@ -141,7 +144,7 @@ import { kinClient } from "./kinClient";
 import { KinClientDeals } from "./KinDeals";
 import { kinSectionNamedWords, kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
 import { useKinSectionNamed, useKinSectionWords, useKinShell } from "./useKinShell";
-import { KinConfirm } from "./KinConfirm";
+import { toastManager } from "../components/ui/toast";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinCompanyCountry } from "./useKinMoney";
 import { kinHostConnected, useKinHostAt } from "./useKinHost";
@@ -878,7 +881,6 @@ function ClientPage(
   const seesMoney = ownerLevel || reach?.money === true;
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const [busy, setBusy] = useState(false);
-  const [askClose, setAskClose] = useState(false);
   const history = useKinWorkHistory(props, props.clientKey, page.seq);
   const privateId = useId();
 
@@ -934,8 +936,26 @@ function ClientPage(
       own: view.key,
     });
     setBusy(false);
-    if (outcome.ok) props.onRefresh();
-    else {
+    if (outcome.ok) {
+      props.onRefresh();
+      if (input.active === false) {
+        const nextRev = outcome.value.rev;
+        const toast = toastManager.add({
+          type: "success",
+          title: `${KIN_CLIENTS.close}: ${view.name}`,
+          actionProps: {
+            children: KIN_WORK_COPY.undo,
+            onClick: () => {
+              toastManager.close(toast);
+              void update({
+                environmentId,
+                input: { orgId, key: view.key, rev: nextRev, active: true },
+              }).then(() => props.onRefresh());
+            },
+          },
+        });
+      }
+    } else {
       setProblem(outcome.problem);
       if (outcome.problem.kind === "conflict") props.onRefresh();
     }
@@ -1049,11 +1069,7 @@ function ClientPage(
                       </MenuItem>
                     ) : null}
                     {can.owner ? (
-                      <MenuItem
-                        onClick={() =>
-                          view.closed ? void change({ active: true }) : setAskClose(true)
-                        }
-                      >
+                      <MenuItem onClick={() => void change({ active: view.closed })}>
                         {view.closed ? KIN_CLIENTS.reopen : KIN_CLIENTS.close}
                       </MenuItem>
                     ) : null}
@@ -1424,24 +1440,6 @@ function ClientPage(
           </KinWorkSection>
         ) : null}
       </div>
-      <KinConfirm
-        ask={
-          askClose
-            ? {
-                title: KIN_CLIENTS.closeAsk(view.name),
-                detail: kinClientCloseDetail(
-                  owes,
-                  page.party,
-                  page.weOwe.total + page.theyOwe.total,
-                ),
-                action: KIN_CLIENTS.close,
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() => void change({ active: false })}
-        onClose={() => setAskClose(false)}
-      />
       <Sheet open={contactsOpen} onOpenChange={setContactsOpen}>
         <SheetPopup side="right">
           <SheetHeader>

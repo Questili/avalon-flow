@@ -37,7 +37,6 @@ import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
-import { KinConfirm } from "./KinConfirm";
 import { kinClient, refreshKinBriefs } from "./kinClient";
 import {
   KinSettingsField,
@@ -68,7 +67,6 @@ export function KinCheckInsPage(props: KinWorkTarget) {
   const [editing, setEditing] = useState<KinCheckIn | "new" | null>(null);
   // The row whose ⋯ menu is open, by its button or a right-click on the row.
   const [menuFor, setMenuFor] = useState<KinCheckIn["scheduleId"] | null>(null);
-  const [removing, setRemoving] = useState<KinCheckIn | null>(null);
   // Run now from the press until the host answers, then what the check-in read says.
   const [starting, setStarting] = useState<KinCheckIn["scheduleId"] | null>(null);
   const [refused, setRefused] = useState<{
@@ -201,7 +199,10 @@ export function KinCheckInsPage(props: KinWorkTarget) {
                         {KIN_CHECK_INS.editMenu}
                       </MenuItem>
                       <MenuSeparator />
-                      <MenuItem variant="destructive" onClick={() => setRemoving(checkIn)}>
+                      <MenuItem
+                        variant="destructive"
+                        onClick={() => void run(checkIn.scheduleId, "remove")}
+                      >
                         {KIN_CHECK_INS.removeMenu}
                       </MenuItem>
                     </MenuPopup>
@@ -246,22 +247,6 @@ export function KinCheckInsPage(props: KinWorkTarget) {
           onClose={() => setEditing(null)}
         />
       )}
-      <KinConfirm
-        ask={
-          removing === null
-            ? null
-            : {
-                title: KIN_CHECK_INS.removeTitle(removing.title),
-                detail: KIN_CHECK_INS.removeDetail,
-                action: KIN_CHECK_INS.remove,
-                destructive: true,
-              }
-        }
-        onConfirm={() => {
-          if (removing !== null) void run(removing.scheduleId, "remove");
-        }}
-        onClose={() => setRemoving(null)}
-      />
     </KinSettingsPage>
   );
 }
@@ -283,7 +268,6 @@ export function CheckInDialog(props: {
   const [opened] = useState(() => kinCheckInDraft(checkIn, result.agents[0]?.agentId ?? null));
   const [draft, setDraft] = useState(opened);
   const [busy, setBusy] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const [failed, setFailed] = useState(false);
   const shownPipeline = kinCheckInPipeline(checkIn);
   const [pipeline, setPipeline] = useState(shownPipeline);
@@ -325,7 +309,9 @@ export function CheckInDialog(props: {
               type="button"
               variant="ghost-destructive"
               disabled={busy}
-              onClick={() => setConfirmRemove(true)}
+              onClick={() => {
+                if (checkIn !== null) void finish(() => props.onRemove(checkIn.scheduleId));
+              }}
             >
               {KIN_CHECK_INS.remove}
             </Button>
@@ -430,22 +416,6 @@ export function CheckInDialog(props: {
           )}
         </KinSettingsField>
       </KinSettingsFormDialog>
-      <KinConfirm
-        ask={
-          confirmRemove && checkIn !== null
-            ? {
-                title: KIN_CHECK_INS.removeTitle(checkIn.title),
-                detail: KIN_CHECK_INS.removeDetail,
-                action: KIN_CHECK_INS.remove,
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() => {
-          if (checkIn !== null) void finish(() => props.onRemove(checkIn.scheduleId));
-        }}
-        onClose={() => setConfirmRemove(false)}
-      />
     </>
   );
 }

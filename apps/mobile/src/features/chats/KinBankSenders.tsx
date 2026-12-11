@@ -143,16 +143,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
     if (!outcome.ok) setProblem(outcome.problem || KIN_BANK_SENDERS.removeFailed);
   };
 
-  const askRemove = (address: string) =>
-    Dialog.confirm({
-      title: KIN_BANK_SENDERS.removeTitle(address),
-      message: KIN_BANK_SENDERS.removeDetail,
-      confirmText: KIN_BANK_SENDERS.removeConfirm,
-      destructive: true,
-      onConfirm: () => {
-        void remove(address);
-      },
-    });
+  const askRemove = (address: string) => void remove(address);
 
   const decide = async (decision: KinBankSenderDecision, row: KinBankSenderRowView) => {
     const [first, ...rest] = row.accounts;

@@ -2,6 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
+  KinChatTaskRef,
   KinOrgId,
   KinOwnerTimeZone,
   KinPartyPage,
@@ -12,6 +13,7 @@ import type {
   KinProjectPage,
   KinProjectRow,
   KinRecordDetail,
+  KinRecordState,
   KinWorkHistoryItem,
   KinRecordKey,
 } from "@t3tools/contracts";
@@ -19,8 +21,11 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
+import { kinFailure } from "../kinAnswers.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
+import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
+import type { KinClient } from "../kinClient.ts";
 import { kinSectionNamed, kinSectionOn } from "../kinShell.ts";
 import { kinHostLink, type KinRouteHost } from "../kinHost.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
@@ -36,6 +41,7 @@ import {
   type KinWorkScreenState,
 } from "../kinWork.ts";
 import {
+  KIN_WORK_COPY,
   createKinWorkChanges,
   createKinWorkItemWatch,
   kinWorkChangesStart,
@@ -685,6 +691,75 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     return { state, form };
   }
 
+  const noItemAtom: ReturnType<KinClient["workItem"]> = Atom.make(AsyncResult.initial());
+  let taskPinNoticeSeq = 0;
+
+  /**
+   * Inline done/reopen tick for a task chat's pinned task strip: reads the task's `can.states` and
+   * `rev` from `workItem`, toggles `state: "done" | "open"`, and exposes an Undo toast notice.
+   */
+  function useKinTaskPinToggle(
+    { environmentId, orgId }: KinScreenTarget,
+    task: Pick<KinChatTaskRef, "key" | "title" | "state">,
+  ) {
+    const mayUpdate = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
+    const itemResult = useAtomValue(
+      mayUpdate
+        ? kinClient.workItem({ environmentId, input: { orgId, key: task.key as KinRecordKey } })
+        : noItemAtom,
+    );
+    const update = app.useAtomCommand(kinClient.workUpdate, { reportFailure: false });
+    const [busy, setBusy] = useState(false);
+    const [notice, setNotice] = useState<{
+      readonly id: number;
+      readonly text: string;
+      readonly undo: (() => void) | null;
+    } | null>(null);
+    const item = AsyncResult.isSuccess(itemResult) ? itemResult.value : null;
+    const nextState: "done" | "open" = task.state === "done" ? "open" : "done";
+    const allowed = mayUpdate && item !== null && (item.can?.states.includes(nextState) ?? true);
+    const label = nextState === "done" ? KIN_WORK_COPY.done : KIN_WORK_COPY.reopen;
+    const run = async (rev: number, targetState: KinRecordState, undoTo: KinRecordState | null) => {
+      setBusy(true);
+      const outcome = await update({
+        environmentId,
+        input: { orgId, key: task.key as KinRecordKey, rev, state: targetState },
+      });
+      setBusy(false);
+      registry.refresh(
+        kinClient.workItem({ environmentId, input: { orgId, key: task.key as KinRecordKey } }),
+      );
+      if (!AsyncResult.isSuccess(outcome)) {
+        setNotice({
+          id: ++taskPinNoticeSeq,
+          text: kinFailure(squashAtomCommandFailure(outcome), "Couldn't save that change.").text,
+          undo: null,
+        });
+        return;
+      }
+      const nextRev = outcome.value.rev;
+      setNotice({
+        id: ++taskPinNoticeSeq,
+        text:
+          targetState === "done"
+            ? `${KIN_WORK_COPY.done}: ${task.title}`
+            : `${KIN_WORK_COPY.reopen}: ${task.title}`,
+        undo: undoTo === null ? null : () => void run(nextRev, undoTo, null),
+      });
+    };
+    return {
+      allowed,
+      busy,
+      label,
+      notice,
+      toggle: () => {
+        if (!allowed || busy || item === null) return;
+        void run(item.rev, nextState, task.state as KinRecordState);
+      },
+      dismiss: () => setNotice(null),
+    };
+  }
+
   return {
     kinWorkLiveAtom,
     useKinWork,
@@ -710,6 +785,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     kinWorkAnswersOf,
     useKinWorkAnswer,
     useKinWorkChanges,
+    useKinTaskPinToggle,
   };
 }
 

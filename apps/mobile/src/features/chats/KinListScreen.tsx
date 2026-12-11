@@ -120,6 +120,7 @@ import {
   KinWorkToggleRow,
 } from "./components/KinWorkPieces";
 import { KinWorkStateSymbol } from "./components/KinWorkStateSymbol";
+import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinDateRowLine } from "./KinWorkMoney";
 import { kinCalendarHiddenAtom, setKinCalendarShownAtom } from "./state/kinCalendarShown";
@@ -128,6 +129,7 @@ import { useKinBillBatches, useKinCanScanBills } from "./state/useKinBills";
 import {
   useKinCalendar,
   useKinDates,
+  useKinInlinePay,
   useKinListChanges,
   useKinListContext,
   useKinListEntries,
@@ -505,6 +507,8 @@ function KinListEntries(
         }
       : {},
   );
+  const now = useNowMinuteMs();
+  const inlinePay = useKinInlinePay(props, { onChanged: entries.refresh });
   const rates = useKinRates(props, worded);
   const [flat, setFlat] = useState(false);
   const listRef = useRef<LegendListRef>(null);
@@ -879,7 +883,18 @@ function KinListEntries(
                   />
                 );
               case "row":
-                return <KinMoneyListLine row={item.row} onPress={() => open(item.row.opens)} />;
+                return (
+                  <KinMoneyListLine
+                    row={item.row}
+                    saving={inlinePay.busyKey === item.row.key}
+                    onMarkPaid={
+                      inlinePay.canPay && item.row.payable !== null
+                        ? () => void inlinePay.markPaid(item.row, now)
+                        : undefined
+                    }
+                    onPress={() => open(item.row.opens)}
+                  />
+                );
               case "day":
                 return (
                   <Text
@@ -927,6 +942,15 @@ function KinListEntries(
           }}
         />
       </ScreenContent>
+      {inlinePay.notice === null ? null : (
+        <KinTasksUndoToast
+          key={inlinePay.notice.id}
+          text={inlinePay.notice.text}
+          bottom={bottomInset + 12}
+          onUndo={inlinePay.notice.undo}
+          onDismiss={inlinePay.dismiss}
+        />
+      )}
     </View>
   );
 }
@@ -962,63 +986,92 @@ function KinListTabStrip(props: {
 /** A Money list's row: what it is, where it stands (orange to look at, red when late), its amount. */
 function KinMoneyListLine(props: {
   readonly row: KinMoneyListRowView;
+  readonly saving?: boolean | undefined;
+  readonly onMarkPaid?: (() => void) | undefined;
   readonly onPress: () => void;
 }) {
-  const { row } = props;
+  const { row, onMarkPaid } = props;
+  const body = (
+    <>
+      <View className="min-w-0 flex-1 gap-0.5 py-3">
+        <Text
+          textRole="body"
+          numberOfLines={2}
+          className={row.closed ? "text-foreground-muted" : "text-foreground"}
+        >
+          {row.title}
+        </Text>
+        {row.line === "" && row.late === null ? null : (
+          <Text
+            textRole="footnote"
+            numberOfLines={2}
+            className={
+              row.look ? "font-t3-medium text-warning-foreground" : "text-foreground-muted"
+            }
+          >
+            {row.late === null ? null : (
+              <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
+                {keepWhole(row.late)}
+              </Text>
+            )}
+            {row.late === null || row.line === "" ? row.line : ` · ${row.line}`}
+          </Text>
+        )}
+      </View>
+      <View className="items-end gap-0.5 py-3 pl-3">
+        {row.amount === null ? null : (
+          <Text textRole="body" className="tabular-nums text-foreground">
+            {row.amount}
+          </Text>
+        )}
+        {row.about === null ? null : (
+          <Text textRole="footnote" className="tabular-nums text-foreground-muted">
+            {row.about}
+          </Text>
+        )}
+        {row.owed === null ? null : (
+          <Text textRole="footnote" className="tabular-nums text-foreground-muted">
+            {row.owed}
+          </Text>
+        )}
+      </View>
+    </>
+  );
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={row.accessibilityLabel}
-        onPress={props.onPress}
-        className="min-h-16 flex-row items-start pr-5 active:opacity-60"
-      >
-        <View className="h-12 w-12 items-center justify-center pl-2">
-          <KinWorkStateSymbol state={row.state} />
-        </View>
-        <View className="min-w-0 flex-1 gap-0.5 py-3">
-          <Text
-            textRole="body"
-            numberOfLines={2}
-            className={row.closed ? "text-foreground-muted" : "text-foreground"}
+      {onMarkPaid === undefined ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={row.accessibilityLabel}
+          onPress={props.onPress}
+          className="min-h-16 flex-row items-start pr-5 active:opacity-60"
+        >
+          <View className="h-12 w-12 items-center justify-center pl-2">
+            <KinWorkStateSymbol state={row.state} />
+          </View>
+          {body}
+        </Pressable>
+      ) : (
+        <View className="min-h-16 flex-row items-start pr-5">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${KIN_LISTS.entry.markPaid}: ${row.title}`}
+            disabled={props.saving}
+            onPress={onMarkPaid}
+            className="h-12 w-12 items-center justify-center pl-2 active:opacity-60"
           >
-            {row.title}
-          </Text>
-          {row.line === "" && row.late === null ? null : (
-            <Text
-              textRole="footnote"
-              numberOfLines={2}
-              className={
-                row.look ? "font-t3-medium text-warning-foreground" : "text-foreground-muted"
-              }
-            >
-              {row.late === null ? null : (
-                <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
-                  {keepWhole(row.late)}
-                </Text>
-              )}
-              {row.late === null || row.line === "" ? row.line : ` · ${row.line}`}
-            </Text>
-          )}
+            <KinWorkStateSymbol state={row.state} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={row.accessibilityLabel}
+            onPress={props.onPress}
+            className="min-w-0 flex-1 flex-row items-start active:opacity-60"
+          >
+            {body}
+          </Pressable>
         </View>
-        <View className="items-end gap-0.5 py-3 pl-3">
-          {row.amount === null ? null : (
-            <Text textRole="body" className="tabular-nums text-foreground">
-              {row.amount}
-            </Text>
-          )}
-          {row.about === null ? null : (
-            <Text textRole="footnote" className="tabular-nums text-foreground-muted">
-              {row.about}
-            </Text>
-          )}
-          {row.owed === null ? null : (
-            <Text textRole="footnote" className="tabular-nums text-foreground-muted">
-              {row.owed}
-            </Text>
-          )}
-        </View>
-      </Pressable>
+      )}
       <View className="ml-12 h-px bg-border-subtle" />
     </>
   );

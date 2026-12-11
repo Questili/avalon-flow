@@ -5,7 +5,6 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 
@@ -43,14 +42,7 @@ export function KinNotesVersions(props: {
                   icon="arrow.uturn.backward"
                   label={KIN_NOTES.restore}
                   disabled={props.busy}
-                  onPress={() =>
-                    Dialog.confirm({
-                      title: KIN_NOTES.restoreTitle,
-                      message: KIN_NOTES.restoreDetail,
-                      confirmText: KIN_NOTES.restore,
-                      onConfirm: () => props.onRestore?.(version.text),
-                    })
-                  }
+                  onPress={() => props.onRestore?.(version.text)}
                 />
               )}
             </View>

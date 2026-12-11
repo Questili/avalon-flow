@@ -30,14 +30,17 @@ import { kinReadDates, type KinDatesRead, type KinDatesWindow } from "../kinDate
 import { KIN_INVOICES, kinIssueNotice, kinReceiptNotice } from "../kinInvoices.ts";
 import {
   KIN_LIST_DEFAULT_FILTER,
+  KIN_LISTS,
   kinAmountConfirmed,
   kinListQuery,
   kinListSameFilter,
   kinListSend,
+  kinRecordedPaymentId,
   type KinAmountAsk,
   type KinListContext,
   type KinListFilter,
 } from "../kinLists.ts";
+import { kinWorkDayOf } from "../kinWork.ts";
 import { KIN_LIST_NEW } from "../kinListNew.ts";
 import { kinListBeside, kinListBesideFor, type KinListBeside } from "../kinMoneyLists.ts";
 import type { KinMoneyUse, KinScreenTarget } from "../kinScreenReads.ts";
@@ -53,6 +56,7 @@ import type { KinHookApp, KinUseMoneyLive, KinUseOpenChat } from "./kinHookApp.t
 import { runKinCommand } from "../kinRunCommand.ts";
 
 const ALL_ENTRIES = { ...KIN_LIST_DEFAULT_FILTER, show: "all" as const };
+let inlinePaySeq = 0;
 
 /** The app's own hooks and atoms Money's hooks read through. */
 export interface KinMoneyUses {
@@ -454,6 +458,84 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     };
   }
 
+  /**
+   * 1-click "Mark paid" on an open payable Money list row, with an Undo toast that voids the
+   * recorded payment id. Enforces `workPaymentRecord` permission and non-null remaining balance.
+   */
+  function useKinInlinePay(
+    { environmentId, orgId }: KinScreenTarget,
+    options?: { readonly onChanged?: () => void },
+  ) {
+    const canPay = useAtomValue(kinClient.workPaymentRecord.permissionAtom(environmentId));
+    const pay = useAtomCommand(kinClient.workPaymentRecord, { reportFailure: false });
+    const takeBack = useAtomCommand(kinClient.workPaymentVoid, { reportFailure: false });
+    const [busyKey, setBusyKey] = useState<KinRecordKey | null>(null);
+    const [notice, setNotice] = useState<{
+      readonly id: number;
+      readonly text: string;
+      readonly undo: (() => void) | null;
+    } | null>(null);
+    const undo = async (key: KinRecordKey, title: string, paymentId: string) => {
+      setBusyKey(key);
+      const outcome = await kinReads.sendEntryChange(
+        { environmentId, orgId },
+        key,
+        () => kinHostConnected(environmentId),
+        () => takeBack({ environmentId, input: { orgId, key, paymentId } }),
+      );
+      setBusyKey(null);
+      options?.onChanged?.();
+      setNotice({
+        id: Date.now(),
+        text: outcome.ok ? KIN_LISTS.entry.paymentUndone(title) : outcome.problem,
+        undo: null,
+      });
+    };
+    const markPaid = async (
+      row: {
+        readonly key: KinRecordKey;
+        readonly title: string;
+        readonly payable: KinMoney | null;
+      },
+      now: number,
+    ) => {
+      if (!canPay || row.payable === null || busyKey !== null) return;
+      const amount = row.payable;
+      const paidOn = kinWorkDayOf(new Date(now));
+      const clientRequestId = `inline-pay:${row.key}:${Date.now()}:${++inlinePaySeq}`;
+      setBusyKey(row.key);
+      const outcome = await kinReads.sendEntryChange(
+        { environmentId, orgId },
+        row.key,
+        () => kinHostConnected(environmentId),
+        () =>
+          pay({
+            environmentId,
+            input: { orgId, key: row.key, amount, paidOn, clientRequestId },
+          }),
+      );
+      setBusyKey(null);
+      options?.onChanged?.();
+      if (!outcome.ok) {
+        setNotice({ id: Date.now(), text: outcome.problem, undo: null });
+        return;
+      }
+      const paymentId = kinRecordedPaymentId(outcome.value, paidOn, amount);
+      setNotice({
+        id: Date.now(),
+        text: KIN_LISTS.entry.markedPaid(row.title),
+        undo: paymentId === null ? null : () => void undo(row.key, row.title, paymentId),
+      });
+    };
+    return {
+      canPay,
+      busyKey,
+      notice,
+      markPaid,
+      dismiss: () => setNotice(null),
+    };
+  }
+
   /** The newest files in the owner's chats whose names match `text`, read as it is typed. */
   function useKinWorkFiles({ environmentId, orgId }: KinScreenTarget, text: string) {
     const [held, setHeld] = useState<{
@@ -836,6 +918,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     useKinDates,
     useKinCalendar,
     useKinEntryChanges,
+    useKinInlinePay,
     useKinWorkFiles,
     useKinListChanges,
     useKinListNew,

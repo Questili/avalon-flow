@@ -47,42 +47,23 @@ export function KinPicturesConnect(props: {
   return useKinOwnerLevel(props.environmentId) ? <PicturesSection {...props} /> : null;
 }
 
-/** The limit as one choice; No limit asks first, as the daily limit does. */
+/** The limit as one choice. */
 function LimitChoice(props: {
   readonly value: number | null;
   readonly disabled: boolean;
   readonly onChange: (limit: number | null) => void;
 }) {
-  const [asking, setAsking] = useState(false);
   return (
-    <>
-      <KinSettingsChoice
-        label={COPY.limitLabel}
-        value={toValue(props.value)}
-        disabled={props.disabled}
-        options={kinPicturesChoices(props.value).map((choice) => ({
-          value: toValue(choice.value),
-          label: choice.label,
-        }))}
-        onChange={(value) => {
-          const limit = fromValue(value);
-          if (limit === null) setAsking(true);
-          else props.onChange(limit);
-        }}
-      />
-      <KinConfirm
-        ask={
-          asking
-            ? { title: COPY.noLimitTitle, detail: COPY.noLimitDetail, action: COPY.noLimitConfirm }
-            : null
-        }
-        onConfirm={() => {
-          setAsking(false);
-          props.onChange(null);
-        }}
-        onClose={() => setAsking(false)}
-      />
-    </>
+    <KinSettingsChoice
+      label={COPY.limitLabel}
+      value={toValue(props.value)}
+      disabled={props.disabled}
+      options={kinPicturesChoices(props.value).map((choice) => ({
+        value: toValue(choice.value),
+        label: choice.label,
+      }))}
+      onChange={(value) => props.onChange(fromValue(value))}
+    />
   );
 }
 

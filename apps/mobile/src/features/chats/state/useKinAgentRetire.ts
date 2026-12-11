@@ -1,5 +1,4 @@
 import {
-  kinRestoreCopy,
   kinRestoreProblem,
   kinRetireCopy,
   kinRetireProblem,
@@ -79,13 +78,7 @@ export function useKinAgentRetire(environmentId: EnvironmentId) {
       });
     },
     restore: (agent: KinAgentTarget, onDone?: () => void) => {
-      const copy = kinRestoreCopy(agent.name);
-      Dialog.confirm({
-        title: copy.title,
-        message: copy.detail,
-        confirmText: copy.confirm,
-        onConfirm: () => void change(agent, false, onDone),
-      });
+      void change(agent, false, onDone);
     },
   };
 }

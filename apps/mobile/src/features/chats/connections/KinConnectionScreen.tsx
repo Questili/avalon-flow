@@ -7,7 +7,6 @@ import {
   KIN_CONNECTIONS_COPY as COPY,
   KIN_MY_MAILBOX_COPY as MINE,
   KIN_TOOL_AUDIENCES,
-  kinConnectionProvider,
   kinTakesMailbox,
   kinAcceptAll,
   kinCallRow,
@@ -24,7 +23,6 @@ import {
   kinToolMark,
   type KinToolRow,
 } from "@t3tools/client-runtime/kin/kinConnections";
-import { KIN_MAIL_RULES_IDLE } from "@t3tools/client-runtime/kin/kinMailRules";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
@@ -129,18 +127,6 @@ function ConnectionRecord(props: {
     setProblem(failed);
   };
 
-  const rulesListed =
-    useAtomValue(kinClient.mailRulesList.permissionStateAtom(environmentId)) === "granted";
-  const rules = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(
-        rulesListed && detail !== null && kinIsMailConnection(detail.connection)
-          ? kinClient.mailRules({ environmentId, input: ref })
-          : KIN_MAIL_RULES_IDLE,
-      ),
-    ),
-  );
-
   if (detail === null)
     return (
       <View collapsable={false} className="flex-1 bg-screen">
@@ -186,16 +172,7 @@ function ConnectionRecord(props: {
     );
   };
   const askSignInAgain = () => {
-    const provider = kinConnectionProvider(connection);
-    Dialog.confirm({
-      title: ACCOUNT.againTitle(connection.accountLabel ?? connection.label, m),
-      message: ACCOUNT.againDetail(
-        kinIsMailConnection(connection) ? (rules?.rules.length ?? null) : null,
-        m,
-      ),
-      confirmText: ACCOUNT.againAction(provider ?? m(COPY.signIn), m),
-      onConfirm: () => void signInAgain(),
-    });
+    void signInAgain();
   };
   const signInAgain = async () => {
     if (busy !== null) return;

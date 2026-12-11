@@ -86,11 +86,13 @@ import { kinClient } from "./kinClient";
 import { KinPinnedTable } from "./KinPinnedTable";
 import { KinPlaceCombobox } from "./KinPlaceCombobox";
 import {
+  useKinInlinePay,
   useKinListChanges,
   useKinListContext,
   useKinListEntries,
   useKinLists,
 } from "./useKinMoney";
+import { KinTasksUndoToast } from "./KinWorkTasks";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinWorkChoices, type KinWorkDirectory, type KinWorkTarget } from "./useKinWork";
 import { useKinAttention } from "./useKinAttention";
@@ -180,6 +182,7 @@ function KinListEntries(
     props.initial,
     props.stale ? null : props.live.seq,
   );
+  const inlinePay = useKinInlinePay(props, { onChanged: entries.refresh });
   const [layout, setLayout] = useState<Layout>("rows");
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -215,7 +218,8 @@ function KinListEntries(
   // Late, due today or off its check, in the host's own words: the pulse read Tasks shares.
   const facts = kinEntryFacts(useKinAttention(props));
   // Money's own lists open on its few tabs; every other list keeps a chip per status.
-  const month = kinWorkDayOf(new Date(useNowMinuteMs())).slice(0, 7);
+  const now = useNowMinuteMs();
+  const month = kinWorkDayOf(new Date(now)).slice(0, 7);
   const chips = kinMoneyListChips(def, filter, month) ?? kinListChips(def, filter);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
@@ -550,6 +554,12 @@ function KinListEntries(
                   <KinListRow
                     row={row}
                     facts={facts.get(row.key)}
+                    saving={inlinePay.busyKey === row.key}
+                    onMarkPaid={
+                      inlinePay.canPay && row.payable !== null
+                        ? () => void inlinePay.markPaid(row, now)
+                        : undefined
+                    }
                     onOpen={() => props.onOpenKey(row.key)}
                   />
                 </li>
@@ -599,6 +609,14 @@ function KinListEntries(
           onClose={() => setAdding(false)}
         />
       )}
+      {inlinePay.notice === null ? null : (
+        <KinTasksUndoToast
+          key={inlinePay.notice.id}
+          text={inlinePay.notice.text}
+          onUndo={inlinePay.notice.undo}
+          onDismiss={inlinePay.dismiss}
+        />
+      )}
     </div>
   );
 }
@@ -608,19 +626,13 @@ export function KinListRow(props: {
   readonly row: KinListRowView;
   /** What the host says of it being late, due today or off its check. */
   readonly facts?: ReadonlyArray<string> | undefined;
+  readonly saving?: boolean | undefined;
+  readonly onMarkPaid?: (() => void) | undefined;
   readonly onOpen: () => void;
 }) {
-  const { row } = props;
-  return (
-    <button
-      type="button"
-      aria-label={row.accessibilityLabel}
-      onClick={props.onOpen}
-      className="flex w-full items-start gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
-    >
-      <span className="pt-0.5">
-        <KinWorkStateIcon state={row.state} />
-      </span>
+  const { row, onMarkPaid } = props;
+  const content = (
+    <>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span
           className={cn(
@@ -648,7 +660,50 @@ export function KinListRow(props: {
           )}
         </span>
       )}
-    </button>
+    </>
+  );
+  if (onMarkPaid === undefined) {
+    return (
+      <button
+        type="button"
+        aria-label={row.accessibilityLabel}
+        onClick={props.onOpen}
+        className="flex w-full items-start gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+      >
+        <span className="pt-0.5">
+          <KinWorkStateIcon state={row.state} />
+        </span>
+        {content}
+      </button>
+    );
+  }
+  return (
+    <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
+      <span className="pt-1.5">
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          disabled={props.saving}
+          aria-label={`${KIN_LISTS.entry.markPaid}: ${row.title}`}
+          title={KIN_LISTS.entry.markPaid}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (event.detail > 1) return;
+            onMarkPaid();
+          }}
+        >
+          <KinWorkStateIcon state={row.state} />
+        </Button>
+      </span>
+      <button
+        type="button"
+        aria-label={row.accessibilityLabel}
+        onClick={props.onOpen}
+        className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+      >
+        {content}
+      </button>
+    </div>
   );
 }
 

@@ -3786,8 +3786,6 @@
   "9f1a3dbf02522a3e": "Il peut de nouveau se connecter : appairez-le comme d’habitude.",
   "ebe693ffebc71f82": "Il n’est pas bloqué : il peut déjà s’appairer comme d’habitude.",
   "c2faeebc86764708": "Impossible de réautoriser cet appareil.",
-  "5164e7412788d28e": "Il pourra être associé de nouveau avec un nouveau lien d’appareil. S’il est toujours connecté à votre compte T3 Connect, il pourra aussi s’y reconnecter tout de suite, sans lien.",
-  "03c57ccdc5349ded": ["Réautoriser ", ["name"], " ?"],
   "a4518f47f78ddd8f": ["Déconnexion le ", ["date"], " en cas d’inactivité"],
   "e80ac53c256085a3": "Fichiers",
   "009ee38d93a5b3b0": "Les fichiers ne vous sont pas encore accessibles",

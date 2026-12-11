@@ -49,6 +49,7 @@ vi.mock(import("./kinChatCovered"), async (importOriginal) => {
 const WORKING: Readonly<Record<string, ReadonlyArray<string>>> = vi.hoisted(() => ({
   "chat-one": ["agent-ada"],
   "chat-two": ["agent-ada", "agent-finn"],
+  "group-one": ["agent-ada"],
   "chat-fail": ["agent-ada"],
   "chat-hold": ["agent-ada"],
   "chat-late": ["agent-ada"],
@@ -222,7 +223,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     mutedUntil: null,
   });
   const summary = (chatId: string) =>
-    chatId.startsWith("direct-") || WORKING[chatId]?.length === 1
+    chatId.startsWith("direct-") || (WORKING[chatId]?.length === 1 && !chatId.startsWith("group-"))
       ? {
           ...group(chatId),
           kind: "direct",
@@ -645,6 +646,14 @@ describe("Stop sits where Send is", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Stop all" }));
     await expect.element(dialog.getByText("Stopping…").first()).toBeVisible();
     expect(host.stopped).toEqual(["w-agent-ada", "w-agent-finn"]);
+  });
+
+  it("in a group with only one running agent stops immediately in one click with no dialog", async () => {
+    setup(null);
+    await using _screen = await screen("group-one");
+    await userEvent.click(page.getByRole("button", { name: "Stop Ada" }));
+    expect(page.getByRole("alertdialog").query()).toBeNull();
+    expect(host.stopped).toEqual(["w-agent-ada"]);
   });
 
   it("offers to try again when the host refuses the Stop", async () => {

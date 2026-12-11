@@ -7,6 +7,7 @@ import {
   type KinListDefinition,
   type KinListPartyTotals,
   type KinListStateCounts,
+  type KinMoney,
   type KinPersonId,
   type KinRecord,
   type KinRecordKey,
@@ -24,6 +25,7 @@ import {
   kinListSameFilter,
   kinMoneyText,
   kinRecordName,
+  kinRowPayable,
   kinTotalsLines,
   type KinListChip,
   type KinListContext,
@@ -161,6 +163,8 @@ export interface KinMoneyListRowView {
   readonly about: string | null;
   readonly state: KinRecordState;
   readonly closed: boolean;
+  /** Remaining unpaid balance on an open payable entry for 1-click Mark Paid; null otherwise. */
+  readonly payable: KinMoney | null;
   readonly accessibilityLabel: string;
 }
 
@@ -358,6 +362,7 @@ export function kinMoneyListRow(
     // An explained bank line or a paid expense is the usual state, not a finished one: only void dims.
     closed:
       record.state === "dropped" || (record.state === "done" && !bank && def.list !== "expenses"),
+    payable: kinRowPayable(record, def),
     accessibilityLabel: [forWhat(record), amount, about, owed, late, line]
       .filter((one) => one !== null && one !== "")
       .join(". "),

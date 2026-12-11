@@ -2435,7 +2435,7 @@ function KinComposer(props: {
                     action={action}
                     stop={props.stop}
                     onAsk={
-                      props.stop.ask
+                      props.stop.ask && action.several
                         ? () =>
                             setAsking({
                               wakeupIds: action.targets.map((target) => target.wakeupId),

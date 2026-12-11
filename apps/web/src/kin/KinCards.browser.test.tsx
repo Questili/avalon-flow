@@ -902,15 +902,10 @@ describe("an agent's open question", () => {
     await expect.element(page.getByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();
   });
 
-  it("asks before a mail's Cancel, holds it for Undo, and sends it once when the wait ends or the card leaves", async () => {
+  it("holds a mail's Cancel for Undo directly, and sends it once when the wait ends or the card leaves", async () => {
     setup();
     const dontSend = async () => {
       await userEvent.click(page.getByRole("button", { name: "Cancel" }));
-      await expect
-        .element(page.getByRole("alertdialog").getByText("Don't send this mail?"))
-        .toBeVisible();
-      await expect.element(page.getByRole("button", { name: "Keep it" })).toBeVisible();
-      await userEvent.click(page.getByRole("button", { name: "Don't send" }));
       await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
       await expect.element(page.getByRole("status")).toHaveTextContent("This mail won't be sent.");
       await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();

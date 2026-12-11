@@ -42,6 +42,7 @@ export const {
   useKinPickerSearch,
   useKinWorkForm,
   useKinWorkChanges,
+  useKinTaskPinToggle,
   useKinWorkZone,
 } = makeKinWorkHooks(kinHookApp, {
   useKinHostAt,

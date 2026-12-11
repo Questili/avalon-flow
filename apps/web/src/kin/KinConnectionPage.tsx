@@ -7,7 +7,6 @@ import {
   kinTakesMailbox,
   KIN_MAIL_PERMISSIONS,
   kinAcceptAll,
-  kinConnectionProvider,
   kinConnectionStatus,
   kinIsMailConnection,
   kinMailAccountValue,
@@ -28,7 +27,6 @@ import {
   KIN_ACCOUNT_PAGE as ACCOUNT,
   kinAccountName,
 } from "@t3tools/client-runtime/kin/kinConnections";
-import { KIN_MAIL_RULES_IDLE } from "@t3tools/client-runtime/kin/kinMailRules";
 import { kinAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SETTINGS_COPY } from "@t3tools/client-runtime/kin/kinSettingsSpread";
@@ -133,7 +131,6 @@ export function KinConnectionPage(props: {
   // Sign-in and Remove answer in their own words rather than through a command's result.
   const [aside, setAside] = useState<string | null>(null);
   const [earlierCalls, setEarlierCalls] = useState(0);
-  const [askingSignIn, setAskingSignIn] = useState(props.askSignIn === true);
 
   const connection = detail?.connection ?? props.connection;
   const mail = kinIsMailConnection(connection);
@@ -197,17 +194,6 @@ export function KinConnectionPage(props: {
   const notFine = status.tone === "error" || status.tone === "attention";
   // A stopped sign-in has its own notice; everything agents do here waits for it.
   const stopped = mail && connection.state === "needs_sign_in" && !connection.paused;
-  const rulesListed =
-    useAtomValue(kinClient.mailRulesList.permissionStateAtom(environmentId)) === "granted";
-  const rules = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(
-        mail && rulesListed
-          ? kinClient.mailRules({ environmentId, input: ref })
-          : KIN_MAIL_RULES_IDLE,
-      ),
-    ),
-  );
 
   const toolRows = rows.map((row) => {
     const rawCopy = mail ? kinToolCopy(row) : { title: row.title, line: null };
@@ -320,7 +306,7 @@ export function KinConnectionPage(props: {
           <AlertDescription>{m(ACCOUNT.stoppedDetail)}</AlertDescription>
           {waiting === null ? (
             <AlertAction>
-              <Button size="sm" disabled={save.busy !== null} onClick={() => setAskingSignIn(true)}>
+              <Button size="sm" disabled={save.busy !== null} onClick={() => void signInAgain()}>
                 {m(COPY.signInAgain)}
               </Button>
             </AlertAction>
@@ -339,7 +325,7 @@ export function KinConnectionPage(props: {
                   <Button
                     size="sm"
                     disabled={save.busy !== null}
-                    onClick={() => setAskingSignIn(true)}
+                    onClick={() => void signInAgain()}
                   >
                     {m(COPY.signInAgain)}
                   </Button>
@@ -467,7 +453,7 @@ export function KinConnectionPage(props: {
                 size="sm"
                 variant="outline"
                 disabled={save.busy !== null || waiting !== null}
-                onClick={() => setAskingSignIn(true)}
+                onClick={() => void signInAgain()}
               >
                 {m(COPY.signInAgain)}
               </Button>
@@ -759,19 +745,6 @@ export function KinConnectionPage(props: {
           });
         }}
         onClose={() => setTaking(false)}
-      />
-      <KinConfirm
-        ask={
-          askingSignIn && waiting === null
-            ? {
-                title: ACCOUNT.againTitle(address, m),
-                detail: ACCOUNT.againDetail(mail ? (rules?.rules.length ?? null) : null, m),
-                action: ACCOUNT.againAction(kinConnectionProvider(connection), m),
-              }
-            : null
-        }
-        onConfirm={() => void signInAgain()}
-        onClose={() => setAskingSignIn(false)}
       />
     </KinSettingsPage>
   );

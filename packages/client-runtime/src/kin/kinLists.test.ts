@@ -33,6 +33,8 @@ import {
   kinAmountSlipLine,
   kinFieldCheck,
   kinListEntryView,
+  kinRecordedPaymentId,
+  kinRowPayable,
   kinEntryPrivateLine,
   kinListFilterParam,
   kinListHeader,
@@ -1118,5 +1120,129 @@ describe("payment receipt entry fields", () => {
     expect(row.cells["field:payment"]).toBeUndefined();
     expect(row.cells["field:invoice"]).toBeUndefined();
     expect(row.cells["field:reference"]).toBe("UTR987654321");
+  });
+
+  it("kinRowPayable returns remaining balance only for open payable non-draft entries", () => {
+    const invoiceDef = {
+      list: KinListId.make("invoices"),
+      states: ["open", "waiting", "done", "dropped"] as const,
+      numbering: { prefix: "INV-" },
+    } as unknown as KinListDefinition;
+    const expenseDef = {
+      list: KinListId.make("expenses"),
+      states: ["open", "done", "dropped"] as const,
+    } as unknown as KinListDefinition;
+    const balance = { minor: 50_000, currency: "INR" };
+
+    // Issued invoice with unpaid balance is payable
+    expect(
+      kinRowPayable(
+        {
+          list: KinListId.make("invoices"),
+          state: "waiting",
+          confirmed: true,
+          fields: { number: "INV-001" },
+          balance,
+        },
+        invoiceDef,
+      ),
+    ).toEqual(balance);
+
+    // Unissued draft invoice (open + no number + numbering configured) is NOT payable
+    expect(
+      kinRowPayable(
+        {
+          list: KinListId.make("invoices"),
+          state: "open",
+          confirmed: true,
+          fields: {},
+          balance,
+        },
+        invoiceDef,
+      ),
+    ).toBeNull();
+
+    // Open confirmed expense with balance is payable
+    expect(
+      kinRowPayable(
+        {
+          list: KinListId.make("expenses"),
+          state: "open",
+          confirmed: true,
+          balance,
+        },
+        expenseDef,
+      ),
+    ).toEqual(balance);
+
+    // Suggested, closed, void, quote, credit note, and zero-balance entries are NOT payable
+    expect(
+      kinRowPayable(
+        { list: KinListId.make("expenses"), state: "open", confirmed: false, balance },
+        expenseDef,
+      ),
+    ).toBeNull();
+    expect(
+      kinRowPayable(
+        { list: KinListId.make("expenses"), state: "done", confirmed: true, balance },
+        expenseDef,
+      ),
+    ).toBeNull();
+    expect(
+      kinRowPayable(
+        { list: KinListId.make("expenses"), state: "dropped", confirmed: true, balance },
+        expenseDef,
+      ),
+    ).toBeNull();
+    expect(
+      kinRowPayable(
+        {
+          list: KinListId.make("expenses"),
+          state: "open",
+          confirmed: true,
+          balance: { minor: 0, currency: "INR" },
+        },
+        expenseDef,
+      ),
+    ).toBeNull();
+    expect(
+      kinRowPayable(
+        { list: KinListId.make("quotes"), state: "open", confirmed: true, balance },
+        null,
+      ),
+    ).toBeNull();
+    expect(
+      kinRowPayable(
+        { list: KinListId.make("credit_notes"), state: "open", confirmed: true, balance },
+        null,
+      ),
+    ).toBeNull();
+  });
+
+  it("kinRecordedPaymentId finds the newly recorded non-voided payment id for Undo", () => {
+    const amount = { minor: 50_000, currency: "INR" };
+    const id = kinRecordedPaymentId(
+      {
+        payments: [
+          {
+            paymentId: "pay-voided",
+            amount,
+            paidOn: "2026-12-11",
+            note: "",
+            voidedAt: "2026-12-11T10:00:00Z",
+          },
+          {
+            paymentId: "pay-new",
+            amount,
+            paidOn: "2026-12-11",
+            note: "",
+            voidedAt: null,
+          },
+        ] as unknown as KinRecordDetail["payments"],
+      },
+      "2026-12-11",
+      amount,
+    );
+    expect(id).toBe("pay-new");
   });
 });

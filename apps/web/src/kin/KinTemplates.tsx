@@ -25,7 +25,7 @@ import { Spinner } from "../components/ui/spinner";
 import { Switch } from "../components/ui/switch";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
-import { KinConfirm } from "./KinConfirm";
+import { toastManager } from "../components/ui/toast";
 import { KinSettingsDialog } from "./settings/KinSettingsControls";
 import { kinPreviewUrl } from "./KinInvoice";
 import { kinClient } from "./kinClient";
@@ -65,7 +65,6 @@ export function KinTemplatesSection(props: KinWorkTarget) {
   const label = useAtomCommand(kinClient.labelRecipe, { reportFailure: false });
   const setDefault = useAtomCommand(kinClient.setDefaultRecipe, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
-  const [asking, setAsking] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [shown, setShown] = useState<{
@@ -114,7 +113,16 @@ export function KinTemplatesSection(props: KinWorkTarget) {
     });
     setBusy(false);
     recipes.refresh();
-    if (!outcome.ok) setProblem(outcome.problem);
+    if (!outcome.ok) return setProblem(outcome.problem);
+    toastManager.add({
+      type: "success",
+      title:
+        ask.kind === "undo"
+          ? KIN_TEMPLATES.undo
+          : ask.kind === "set"
+            ? KIN_TEMPLATES.setPrivate
+            : KIN_TEMPLATES.clearPrivate,
+    });
   };
   const makeDefault = async (template: KinTemplateView) => {
     setBusy(true);
@@ -200,7 +208,7 @@ export function KinTemplatesSection(props: KinWorkTarget) {
               <Button
                 variant="ghost"
                 disabled={busy}
-                onClick={() => setAsking({ kind: "undo", template: open.template })}
+                onClick={() => void confirm({ kind: "undo", template: open.template })}
               >
                 <RotateCcwIcon />
                 {KIN_TEMPLATES.undo}
@@ -260,7 +268,7 @@ export function KinTemplatesSection(props: KinWorkTarget) {
               checked={open.template.alwaysPrivate || open.template.labelled}
               disabled={busy || !canLabel || open.template.alwaysPrivate}
               onCheckedChange={() =>
-                setAsking({
+                void confirm({
                   kind: open.template.labelled ? "clear" : "set",
                   template: open.template,
                 })
@@ -269,33 +277,6 @@ export function KinTemplatesSection(props: KinWorkTarget) {
           </div>
         </KinSettingsDialog>
       )}
-      <KinConfirm
-        ask={
-          asking === null
-            ? null
-            : asking.kind === "undo"
-              ? {
-                  title: KIN_TEMPLATES.undoTitle,
-                  detail: KIN_TEMPLATES.undoDetail,
-                  action: KIN_TEMPLATES.undo,
-                }
-              : asking.kind === "set"
-                ? {
-                    title: KIN_TEMPLATES.setTitle,
-                    detail: KIN_TEMPLATES.setDetail,
-                    action: KIN_TEMPLATES.setPrivate,
-                  }
-                : {
-                    title: KIN_TEMPLATES.clearTitle,
-                    detail: KIN_TEMPLATES.clearDetail,
-                    action: KIN_TEMPLATES.clearPrivate,
-                  }
-        }
-        onConfirm={() => {
-          if (asking !== null) void confirm(asking);
-        }}
-        onClose={() => setAsking(null)}
-      />
       <Dialog
         open={shown !== null}
         onOpenChange={(next) => {

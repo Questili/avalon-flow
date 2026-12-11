@@ -319,7 +319,7 @@ describe("Scheduled on the phone", () => {
     expect(state.refreshed).toEqual(expect.arrayContaining(["list:mine", "list:everyone"]));
   });
 
-  it("pauses on one tap and asks before deleting", async () => {
+  it("pauses and deletes on one tap without blocking confirms", async () => {
     state.sent = [];
     state.asked = [];
     const screen = await itemScreen(row("a"));
@@ -329,8 +329,11 @@ describe("Scheduled on the phone", () => {
     expect(state.asked).toEqual([]);
     expect(state.sent).toEqual([{ command: "pause", input: { orgId: "org-1", id: "a" } }]);
     await act(async () => tap("Delete"));
-    expect(state.asked).toEqual(["confirm"]);
-    expect(state.sent).toHaveLength(1);
+    expect(state.asked).toEqual([]);
+    expect(state.sent).toEqual([
+      { command: "pause", input: { orgId: "org-1", id: "a" } },
+      { command: "delete", input: { orgId: "org-1", id: "a" } },
+    ]);
   });
 
   it("shows the failed run's reason once, in its history", async () => {

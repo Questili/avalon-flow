@@ -11,7 +11,6 @@ import {
   kinDeviceLinkLeft,
   kinDeviceLinkProblem,
   kinDeviceRemovable,
-  kinLetBackInTitle,
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
@@ -307,13 +306,7 @@ export function KinBlockedDevices(props: {
       refresh();
     });
   };
-  const ask = (device: KinPersonDevice) =>
-    Dialog.confirm({
-      title: kinLetBackInTitle(device, m),
-      message: m(KIN_DEVICE_BACK_IN.confirm),
-      confirmText: m(KIN_DEVICE_BACK_IN.action),
-      onConfirm: () => letBackIn(device),
-    });
+  const ask = (device: KinPersonDevice) => letBackIn(device);
   if (held === null && AsyncResult.isFailure(result) && props.title !== undefined)
     return (
       <ListSection title={props.title}>

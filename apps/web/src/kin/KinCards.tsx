@@ -179,7 +179,6 @@ import {
   KinAskWordsBox,
   useKinAskViewer,
 } from "./KinAskBlocks";
-import { KinConfirm } from "./KinConfirm";
 import { ApproveOnPhone } from "./ApproveOnPhone";
 import { useKinOwnerLevelKnown } from "./useKinOwnerLevel";
 import { useKinBillCardKeep } from "./useKinBills";
@@ -891,7 +890,6 @@ function KinChoiceCard(props: {
   const edited = kinSendEditedLine(choice, props.viewerPersonId);
   const decided = kinChoiceDecidedLine(choice, props.viewerPersonId);
   // A mail's Cancel is asked first, then waits a few seconds for Undo before it is sent.
-  const [asking, setAsking] = useState<string | null>(null);
   const [held, setHeld] = useState<string | null>(null);
   const sendHeld = useEffectEvent(() => {
     const optionId = held;
@@ -907,8 +905,11 @@ function KinChoiceCard(props: {
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a held Cancel is sent when its card leaves the screen.
   useEffect(() => () => heldPress.flush(), [heldPress]);
-  const choose = (optionId: string) =>
-    kinMailCancels(choice, optionId) ? setAsking(optionId) : void press(optionId);
+  const choose = (optionId: string) => {
+    if (!kinMailCancels(choice, optionId)) return void press(optionId);
+    setHeld(optionId);
+    heldPress.hold();
+  };
   /** An ask's submit sends what its fields hold; its other buttons are the card's options. */
   const tapAsk = async (
     view: Extract<KinAskView, { kind: "blocks" }>,
@@ -1061,24 +1062,6 @@ function KinChoiceCard(props: {
 
   return (
     <CardFrame label={kinChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}>
-      <KinConfirm
-        ask={
-          asking === null
-            ? null
-            : {
-                title: KIN_MAIL_CANCEL_COPY.ask,
-                detail: KIN_MAIL_CANCEL_COPY.detail,
-                action: KIN_MAIL_CANCEL_COPY.yes,
-                cancel: KIN_MAIL_CANCEL_COPY.no,
-                destructive: true,
-              }
-        }
-        onConfirm={() => {
-          setHeld(asking);
-          heldPress.hold();
-        }}
-        onClose={() => setAsking(null)}
-      />
       {blocks === null ||
       !kinAskForShown(blocks.addressedTo, props.viewerPersonId, props.direct === true) ? null : (
         <KinAskFor

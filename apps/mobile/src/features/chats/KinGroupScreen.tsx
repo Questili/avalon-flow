@@ -274,19 +274,9 @@ function KinGroupDetails(props: {
     });
 
   const askRemove = (member: KinGroupMemberView) =>
-    Dialog.confirm({
-      title: `Remove ${member.name}?`,
-      message:
-        member.kind === "lead"
-          ? `${member.name} stops answering here. You can add it back any time.`
-          : `${member.name} stops seeing this group and its files. You can add them back any time.`,
-      confirmText: "Remove",
-      destructive: true,
-      onConfirm: () =>
-        void change(member.memberId, `remove ${member.name}`, () =>
-          removeMember({ environmentId, input: { chatId, memberId: member.memberId } }),
-        ),
-    });
+    void change(member.memberId, `remove ${member.name}`, () =>
+      removeMember({ environmentId, input: { chatId, memberId: member.memberId } }),
+    );
 
   // The confirm says what a doc keeps, so it opens once the host has said. While it asks, the
   // rows are busy, so Delete can't open first and be replaced by this answer.

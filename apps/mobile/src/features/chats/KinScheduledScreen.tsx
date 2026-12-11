@@ -43,7 +43,6 @@ import { View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
@@ -447,16 +446,7 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
             true,
           )
         }
-        onDelete={() =>
-          Dialog.confirm({
-            title: m(KIN_SCHEDULED.deleteTitle),
-            message: m(KIN_SCHEDULED.deleteDetail),
-            cancelText: m(KIN_SCHEDULED.cancel),
-            confirmText: m(KIN_SCHEDULED.delete),
-            destructive: true,
-            onConfirm: () => void act(() => run.delete(key), m(KIN_SCHEDULED.deleted), null, true),
-          })
-        }
+        onDelete={() => void act(() => run.delete(key), m(KIN_SCHEDULED.deleted), null, true)}
       />
     );
   }

@@ -174,10 +174,9 @@ async function render(view: ReactNode = <KinDeviceList target={target} self={fal
 const button = (container: HTMLElement, name: string) =>
   container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
 
-/** Let back in on the row, then yes on the confirm it asks. */
+/** Let back in directly on the row. */
 async function letBackIn(container: HTMLElement) {
   await act(async () => button(container, "Let back in Rhea's invented phone")?.click());
-  await act(async () => host.asked.at(-1)?.onConfirm());
 }
 
 it("on a teammate's devices, shows a phone signed out on purpose with one action that lets it back in", async () => {
@@ -187,20 +186,8 @@ it("on a teammate's devices, shows a phone signed out on purpose with one action
     "Signed out on purpose. It can't sign in again until you let it back in. If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
   );
   expect(row?.disabled).toBe(false);
-  // The press only asks, saying what it does and that T3 Connect can sign it straight in.
   await act(async () => row?.click());
-  expect(host.letIn).toEqual([]);
-  expect(
-    host.asked.map(({ title, message, confirmText }) => ({ title, message, confirmText })),
-  ).toEqual([
-    {
-      title: "Let Rhea's invented phone back in?",
-      message:
-        "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
-      confirmText: "Let back in",
-    },
-  ]);
-  await act(async () => host.asked[0]?.onConfirm());
+  expect(host.asked).toEqual([]);
   // It names the sign-out its row was shown for, so a newer one is never lifted.
   expect(host.letIn).toEqual([
     {

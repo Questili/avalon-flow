@@ -665,11 +665,12 @@ export function KinWorkTaskList(
 /** The way back from marking a task done or re-dating it, for eight seconds, in the toast. */
 export function KinTasksUndoToast(props: {
   readonly text: string;
-  readonly onUndo: () => void;
+  readonly onUndo: (() => void) | null;
   readonly onDismiss: () => void;
 }) {
   const { text, onDismiss } = props;
-  const onUndo = useStableCallback(props.onUndo);
+  const hasUndo = props.onUndo !== null;
+  const onUndo = useStableCallback(() => props.onUndo?.());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows the change in the app's toast with its Undo, and takes it away when the list's notice goes
   useEffect(() => {
     const toast = toastManager.add({
@@ -677,20 +678,24 @@ export function KinTasksUndoToast(props: {
       title: text,
       timeout: KIN_UNDO_MS,
       data: { onClose: onDismiss },
-      actionProps: {
-        children: KIN_WORK_COPY.undo,
-        onClick: () => {
-          toastManager.close(toast);
-          onUndo();
-        },
-      },
+      ...(hasUndo
+        ? {
+            actionProps: {
+              children: KIN_WORK_COPY.undo,
+              onClick: () => {
+                toastManager.close(toast);
+                onUndo();
+              },
+            },
+          }
+        : {}),
     });
     const timer = setTimeout(onDismiss, KIN_UNDO_MS);
     return () => {
       clearTimeout(timer);
       toastManager.close(toast);
     };
-  }, [text, onUndo, onDismiss]);
+  }, [text, hasUndo, onUndo, onDismiss]);
   return null;
 }
 
