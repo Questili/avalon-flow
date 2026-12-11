@@ -98,6 +98,7 @@ import * as McpGateway from "./connections/McpGateway.ts";
 import * as DevFakeSocial from "./social/DevFakeSocial.ts";
 import * as DevFakeImages from "./pictures/DevFakeImages.ts";
 
+import { nameOrgScopes } from "./access/KinScopes.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
@@ -109,6 +110,7 @@ import * as FollowUps from "./watches/followUps.ts";
 import * as KinWhy from "./why/KinWhy.ts";
 import * as Operations from "./operations/Operations.ts";
 import { fenceLayer } from "./fence/scope.ts";
+import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
 
 /** The host's blob store, under its state folder, and a turn's read-only copy of Files from it. */
 const storage = Layer.unwrap(
@@ -138,6 +140,14 @@ const enabled = Layer.effect(
     const { owner } = yield* KinIdentity;
     yield* HostPolicy.check();
     yield* checkPublicUrl();
+    // Work reads by scope: a start that could not name them leaves teammates reading only
+    // their own part of things until the next one, never more than they may.
+    yield* nameOrgScopes(owner.orgId).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin could not name access scopes", Cause.pretty(cause)),
+      ),
+    );
     const sealed = yield* isSealed;
     if (!sealed) {
       yield* indexStoredSteps(owner.orgId).pipe(
@@ -283,6 +293,7 @@ const enabled = Layer.effect(
       Layer.merge(KinShell.layer),
       Layer.merge(KinOutsideMedia.layer),
       Layer.merge(fenceLayer),
+      Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
       Layer.merge(KinFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(KinScheduled.layer),

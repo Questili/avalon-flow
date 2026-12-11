@@ -12,6 +12,7 @@ import {
   KinPersonId,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -85,7 +86,9 @@ const seed = Effect.gen(function* () {
     VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
       ('meera', ${orgId}, 'meera', 'Meera', ${at}, 'co_owner'),
       ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+  yield* scopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+  yield* scopesNamed(orgId);
   const party = (name: string) =>
     Clients.createParty([rhea], { orgId, name, clientRequestId: name });
   const kestrel = yield* party("Invented Kestrel Freight");
