@@ -536,7 +536,9 @@ function kinSendView(
       ? `Event in ${send.service}${legacy}`
       : send.action === "call"
         ? `${send.service}${legacy}`
-        : `${send.action === "reply" ? "Reply in this thread" : "New email"}${legacy}`;
+        : send.outcome?.state === "sent"
+          ? `${send.action === "reply" ? "Reply sent" : "Email sent"}${legacy}`
+          : `${send.action === "reply" ? "Reply in this thread" : "New email"}${legacy}`;
   const fromLines =
     send.account === undefined || send.from === null
       ? []

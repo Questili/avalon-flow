@@ -89,10 +89,10 @@ describe("kinAgentReadyCharacterLine", () => {
 describe("kinAgentUsageLine", () => {
   it.each([
     [{ turns: 0, tokens: 0 }, "No replies yet this month."],
-    [{ turns: 1, tokens: 900 }, "1 reply this month, about 900 tokens."],
+    [{ turns: 1, tokens: 900 }, "1 reply this month."],
     [{ turns: 3, tokens: 0 }, "3 replies this month."],
-    [{ turns: 12, tokens: 1_240_000 }, "12 replies this month, about 1.2M tokens."],
-    [{ turns: 40, tokens: 1_000_000 }, "40 replies this month, about 1M tokens."],
+    [{ turns: 12, tokens: 1_240_000 }, "12 replies this month."],
+    [{ turns: 40, tokens: 1_000_000 }, "40 replies this month."],
   ])("%j", (used, line) => {
     expect(kinAgentUsageLine(used as never)).toBe(line);
   });
