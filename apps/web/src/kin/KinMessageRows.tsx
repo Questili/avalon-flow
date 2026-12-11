@@ -5,7 +5,7 @@ import {
   kinFoldDecision,
   kinFoldTalk,
   kinMessageLabel,
-  kinNoteMarkdown,
+  kinNoteParts,
   kinWithdrawnLine,
   kinPlainText,
   type KinFeedRow,
@@ -52,7 +52,6 @@ import { kinOutbox } from "./kinOutbox";
 import { openKinProfile } from "./KinProfileSheet";
 import {
   kinPageShape,
-  kinShownText,
   KIN_REACTION_EMOJI,
   KinOrgId,
   type EnvironmentId,
@@ -666,7 +665,6 @@ export function KinSystemRow(props: {
 }) {
   const open = props.open ?? null;
   const discussion = props.discussion ?? null;
-  const linked = kinNoteMarkdown(props.body);
   const title = props.title ?? null;
   const onOpenAgents = props.onOpenAgents ?? null;
   if (title !== null)
@@ -687,16 +685,24 @@ export function KinSystemRow(props: {
     );
   return (
     <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 px-8 py-1">
-      {linked === null ? (
-        <p className="text-center text-xs text-muted-foreground">{kinShownText(props.body)}</p>
-      ) : (
-        <KinMarkdown
-          text={linked}
-          cwd={undefined}
-          parseRawHtml={false}
-          className="w-auto text-center text-xs text-muted-foreground"
-        />
-      )}
+      <p className="text-center text-xs text-muted-foreground">
+        {kinNoteParts(props.body).map((part, index) =>
+          part.href === null ? (
+            part.text
+          ) : (
+            <a
+              // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
+              key={index}
+              href={part.href}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              {part.text}
+            </a>
+          ),
+        )}
+      </p>
       {open === null ? null : (
         <Button
           size="sm"

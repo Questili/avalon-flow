@@ -43,7 +43,6 @@ import {
   kinFoldedWords,
   kinMessageLabel,
   kinMessageLinks,
-  kinNoteMarkdown,
   kinNoteParts,
   kinFoldDecision,
   kinFoldTalk,
@@ -847,8 +846,6 @@ describe("rows", () => {
     expect(kinNoteParts(`Reminder: “${kinCodeSpan(hostile)}”`)).toEqual([
       { text: `Reminder: “${hostile}”`, href: null },
     ]);
-    // Web draws a line with an address as Markdown: the quoted words stay text there too.
-    expect(kinNoteMarkdown(line)).not.toMatch(/\]\(https:\/\/example/);
   });
 
   it("finds the web addresses in one of Kin's own notes, to open as links", () => {
@@ -866,10 +863,6 @@ describe("rows", () => {
     expect(kinNoteParts("Tech lead couldn't start. Trying again in a moment.")).toEqual([
       { text: "Tech lead couldn't start. Trying again in a moment.", href: null },
     ]);
-    expect(kinNoteMarkdown("Open https://t3.codes/a_b (2 * 3).")).toBe(
-      "Open [https://t3\\.codes/a\\_b](https://t3.codes/a_b) \\(2 \\* 3\\)\\.",
-    );
-    expect(kinNoteMarkdown("Tech lead couldn't start.")).toBeNull();
     // Only web addresses open; a plain-http or other scheme stays words.
     expect(kinNoteParts("See tel:+15550100 or http://intranet.example")).toEqual([
       { text: "See tel:+15550100 or http://intranet.example", href: null },

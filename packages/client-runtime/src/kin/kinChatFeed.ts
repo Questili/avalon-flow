@@ -1161,24 +1161,6 @@ export function kinNoteParts(
   return parts.length === 0 ? [{ text: "", href: null }] : parts;
 }
 
-const escapeNoteText = (text: string) => text.replace(/[\\`*_[\]{}()#+.!|~<>&-]/g, "\\$&");
-
-/**
- * A note with a web address as Markdown whose only markup is its links, so the chat opens them as
- * it opens an agent's; null for a note with none, which stays plain words.
- */
-export function kinNoteMarkdown(text: string): string | null {
-  const parts = kinNoteParts(text);
-  if (parts.every((part) => part.href === null)) return null;
-  return parts
-    .map((part) =>
-      part.href === null
-        ? escapeNoteText(part.text)
-        : `[${escapeNoteText(part.text)}](${part.href})`,
-    )
-    .join("");
-}
-
 /**
  * An image a message body names that isn't from outside (those load through our own server
  * upstream of this) resolves to an empty source: the renderer keeps its placeholder.
