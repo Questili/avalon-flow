@@ -41,7 +41,7 @@ import {
   type KinRecordKey,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -123,10 +123,13 @@ const scrolled = new Map<string, number>();
 
 type NotUploaded = { readonly files: ReadonlyArray<File>; readonly reason: string | null };
 /**
- * Files an upload didn't keep, by connection and folder: the notice outlives a reconnect that
- * remounts the page, until the person retries or dismisses it.
+ * Files an upload didn't keep, by connection, company and folder: the notice outlives a reconnect
+ * that remounts the page (an upload still running lands it on the new mount), until the person
+ * retries or dismisses it.
  */
-const notUploaded = new Map<string, NotUploaded>();
+const notUploadedAtom = Atom.family((_key: string) =>
+  Atom.make<NotUploaded | null>(null).pipe(Atom.keepAlive),
+);
 
 const ICON: Record<KinFileIcon, typeof FileIcon> = {
   folder: FolderIcon,
@@ -210,15 +213,15 @@ export function KinFilesPage(
   const [emptying, setEmptying] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [, setLostSeen] = useState(0);
-  const lostKey = (folderId: string) => `${environmentId}:${folderId}`;
-  const setLost = (folderId: string, next: NotUploaded | null) => {
-    if (next === null) notUploaded.delete(lostKey(folderId));
-    else notUploaded.set(lostKey(folderId), next);
-    setLostSeen((n) => n + 1);
-  };
-  // Uploaded rows the list hasn't shown yet: the folder says they're on their way, never empty.
-  const [arriving, setArriving] = useState<{ readonly place: string } | null>(null);
+  const lostAtom = (folderId: string) => notUploadedAtom(`${environmentId}:${orgId}:${folderId}`);
+  const setLost = (folderId: string, next: NotUploaded | null) =>
+    appAtomRegistry.set(lostAtom(folderId), next);
+  // Uploaded rows the list hasn't shown yet: the folder says they're on their way, never empty,
+  // until the next list arrives, whatever it holds.
+  const [arriving, setArriving] = useState<{
+    readonly place: string;
+    readonly listed: typeof listed;
+  } | null>(null);
 
   const folder = listed?.folder ?? null;
   const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
@@ -229,8 +232,9 @@ export function KinFilesPage(
       : kinFilesSorted(listed.items).toSorted(
           (a, b) => Number(b.doc?.whatWeSell === true) - Number(a.doc?.whatWeSell === true),
         );
-  const lost = trash || folder === null ? null : (notUploaded.get(lostKey(folder.id)) ?? null);
-  if (arriving !== null && (arriving.place !== place || items.length > 0)) setArriving(null);
+  const lost = useAtomValue(lostAtom(trash || folder === null ? "" : folder.id));
+  if (arriving !== null && (arriving.place !== place || arriving.listed !== listed))
+    setArriving(null);
   const companyFolder = !trash && listed?.folder?.role === "company";
   const sellsStarter =
     companyFolder && starter !== null && !items.some((item) => item.doc?.whatWeSell === true)
@@ -287,6 +291,7 @@ export function KinFilesPage(
   /** Null once done, or once the "who would see it" question is up; else the refusal. */
   const undo = async (batchId: string, plan?: KinFilePlanId, title = "") => {
     const outcome = await changes.undo(batchId, plan);
+    if (outcome._tag === "done") setArriving(null);
     if (outcome._tag === "wider") {
       setWider({ kind: "undo", batchId, title, gains: outcome.gains, planId: outcome.planId });
       return;
@@ -374,7 +379,7 @@ export function KinFilesPage(
         });
         break;
       }
-      setArriving({ place });
+      setArriving({ place, listed });
       settle(outcome);
     }
     for (const id of held) releaseAttachmentUpload(id);

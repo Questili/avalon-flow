@@ -100,7 +100,8 @@ vi.mock(import("./useKinWork"), async (importOriginal) => ({
 import "~/index.css";
 import { render } from "../../test/render";
 import { ToastProvider } from "../components/ui/toast";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { kinFiles } from "./useKinFiles";
 import { KinFilesPage } from "./KinFilesPage";
 import { KinFileViewer } from "./KinFileViewer";
 
@@ -149,6 +150,38 @@ describe("uploading in Files", () => {
     // Done, but the list hasn't shown the new rows yet: still not "empty".
     await expect.element(screen.getByText("Uploaded 2 files")).toBeVisible();
     await expect.element(screen.getByText("This folder is empty")).not.toBeInTheDocument();
+  });
+
+  it("once the list comes back it shows what is there, even if that is nothing", async () => {
+    state.items = [];
+    state.pending = [];
+    await using screen = await page();
+    await choose(screen, ["gone.txt"]);
+    await vi.waitFor(() => expect(state.pending).toHaveLength(1));
+    state.pending[0]!.resolve();
+    await expect.element(screen.getByText("Uploaded gone.txt")).toBeVisible();
+    await expect.element(screen.getByText("This folder is empty")).not.toBeInTheDocument();
+    // Someone moved it out before the list caught up: the list settles empty, and says so.
+    appAtomRegistry.refresh(kinFiles.list({} as never));
+    await expect.element(screen.getByText("This folder is empty")).toBeVisible();
+  });
+
+  it("an upload that fails after the page remounted still leaves its notice on the new page", async () => {
+    state.items = [];
+    state.pending = [];
+    state.sent = [];
+    {
+      await using screen = await page();
+      await choose(screen, ["late.txt"]);
+      await vi.waitFor(() => expect(state.pending).toHaveLength(1));
+    }
+    // A reconnect remounted the page while the upload was still going; then it failed.
+    await using screen = await page();
+    state.pending[0]!.reject(new Error("Upload rejected (503)"));
+    await expect
+      .element(screen.getByText("late.txt wasn't uploaded, so it isn't in this folder."))
+      .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   });
 
   it("a dropped upload names the file in plain words, keeps the notice, and Retry sends it again", async () => {
