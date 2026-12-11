@@ -7413,6 +7413,7 @@
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
   "b621c5f18bf15dbe": ["Update T3 Code on ", ["host"], " manually; it cannot update itself."],
   "eb5348123c451d7e": [["host"], " did not come back on a compatible T3 Code version."],
+  "c815e6b732003e88": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the owner lets it back in from Settings first.",
   "967e098b5f1cd486": "Available",
   "e5178e2feb17b236": "Connecting...",
   "fc6c336587b4276a": "Waiting for approval on the host",
@@ -7468,17 +7469,29 @@
   "65dacd78e64ee408": "This browser cannot decode this device's stream (WebCodecs unavailable).",
   "d3136d981487784d": "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
+  "7452cab8ee5f4df3": "Couldn't load more.",
+  "dd19c634b54c2fcb": "Avalon Flow is offline",
+  "d8574232ed136fcb": "Check your connection to the server and try again.",
+  "be53a4f00ccc2fca": "Avalon Flow isn't answering right now. Try again in a moment.",
+  "6499dffb4f547c06": "This changed while you were looking at it. Here is the latest, so check it and try again.",
+  "daa982a812973109": "You're offline",
+  "18d1e93c74541b79": "This comes back when the connection does.",
+  "636fd5b04eeabc60": "You're offline. Try again when you're back.",
+  "42a10bc32acffe11": "You can't do that here.",
+  "fb5b1d68b3564144": "This device isn't allowed to do that.",
+  "f3260d1d1cf0bc2b": [["what"], " Check your connection to the server and try again."],
+  "af78ba27caa9e0eb": "That isn't there any more.",
+  "c8fdb6fa7e83e157": [["what"], " Avalon Flow isn't answering right now. Try again in a moment."],
+  "a3ff4bea74f39730": [["what"], " Check the details."],
+  "aef271626ccfc58b": [["what"], " Try again."],
+  "518c7dad7bc459a4": "Check the address, or try again in a minute.",
+  "fac3c771e8ac8cd9": "Try again in a minute.",
   "198044d135be304f": "Try again",
   "5f3f041b5aa73893": "This is taking longer than usual.",
-  "f3260d1d1cf0bc2b": [["what"], " Check your connection to the server and try again."],
-  "c8fdb6fa7e83e157": [["what"], " Avalon Flow isn't answering right now. Try again in a moment."],
-  "aef271626ccfc58b": [["what"], " Try again."],
   "4919bd896676bb77": "You don't have access to this.",
   "e46b7e0220d226eb": "The owner or a co-owner can change what you see.",
   "7ddd91ea76a03738": "This device isn't allowed to see this.",
   "affd2eb00ece338d": "This isn't here any more.",
-  "daa982a812973109": "You're offline",
-  "18d1e93c74541b79": "This comes back when the connection does.",
   "5e94729e75c7aba9": [["agent"], " asked the owners to confirm a payment."],
   "a5cf49593aef4d8c": [["agent"], " asked the owners to approve an email."],
   "0519a7dad127b739": [["agent"], " asked the owners to confirm a calendar change."],
@@ -7536,6 +7549,7 @@
   "7fe4471856cfe9aa": "Coding helpers",
   "5aea5cde51fae956": "Nightly memory pass",
   "aa73349157e5ca67": "Other work",
+  "61afec83d0cc1f92": "Update Avalon Flow to see this card.",
   "8824f67a27e92e6e": ["Nothing new to report at ", ["at"], "."],
   "cf96c16d2ed21fcc": "Member",
   "924b3f7a279da83f": ["Changed after reading: ", ["source"]],
@@ -7568,6 +7582,179 @@
       }
     ]
   ],
+  "f3541a4ed60d9073": "If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.",
+  "75b52e7f68bb0432": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "This mail went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "This mail went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "12fc5a5e45b8a917": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "8e4790361b73c0f5": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " went on ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " went at ",
+          ["time"],
+          " and is in the account's sent mail; ticking and confirming sends a second copy."
+        ]
+      }
+    ]
+  ],
+  "d2d223cfb7a75b2d": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "An earlier try at this mail on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "An earlier try at this mail at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "042511628310f0be": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "5fb930be6c310506": [
+    [
+      "day",
+      "select",
+      {
+        "other": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " on ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ],
+        "today": [
+          "A mail “",
+          ["subject"],
+          "” to ",
+          ["to"],
+          " at ",
+          ["time"],
+          " may already have gone. Check the account's sent mail before you confirm."
+        ]
+      }
+    ]
+  ],
+  "f3e88408e842ab40": ["Its answer is in ", ["name"], "'s own chat with ", ["agent"], "."],
+  "4cd852c2326c20d6": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": they are no longer an owner or co-owner."
+  ],
+  "030e1e1fd50ca173": ["Its answer wasn't given to ", ["name"], ": ", ["agent"], " is retired."],
+  "e5ec062181bbba1d": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": their chat with ",
+    ["agent"],
+    " is archived."
+  ],
+  "15c84e3a37655ec0": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": they left their chat with ",
+    ["agent"],
+    "."
+  ],
+  "da4f52a5a37f30c0": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": ",
+    ["agent"],
+    " left their chat."
+  ],
+  "51ca55c5ceef8d83": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": someone else now reads their chat with ",
+    ["agent"],
+    "."
+  ],
+  "c37e740b206315b7": [
+    "Its answer wasn't given to ",
+    ["name"],
+    ": Avalon Flow couldn't hand it over."
+  ],
   "206ff8e10efce204": [["name"], " asked for this."],
   "f5738fd6d5921355": "It may send money, so it waits for an owner or co-owner.",
   "c6db0419a460e4c7": "It may send mail, so it waits for an owner or co-owner.",
@@ -7589,8 +7776,60 @@
   "216536fd25102307": ["Do this in ", ["service"], "?"],
   "e53924ade13b56ba": ["Only ", ["name"], " can confirm this."],
   "b48519aabd817ae3": "Only the person this was asked of can confirm this.",
+  "ae8ae3c3a60920c0": "Avalon Flow stores it and never shows it again.",
+  "89a33fac4ec9bfcc": "What the service says it does changed too.",
+  "738eee6f17445401": "What it takes changed too.",
+  "304cd72d2ea235f0": "What your agents can look things up in, and what they may do there.",
+  "9d8d141d728d0482": "Connect to your Avalon Flow to manage its connections.",
+  "caaff08841dad2c0": "Outside services your agents can read from.",
+  "4d6d9d98e72a2702": "Services your agents can use, in chats only you can see. You choose each tool they may use, and nothing is sent without your Confirm.",
+  "a2af3e48f485ad78": "Add connection",
+  "39fc977dd8f827cd": "Nothing connected yet",
+  "3d00b96530f7b818": "Connect a service and your agents can look things up in it for you.",
+  "d9b351c426655183": "Couldn't load your connections",
+  "d59da69f3bbd0191": "Only the owner manages connections.",
+  "503277326e7c995c": "Add a connection",
+  "cb36fd455e309749": "Service",
+  "e0308a104e4739d2": "Choose a service",
+  "7f879e9053679146": "Name (optional)",
+  "229988fd010f40aa": "Shown to you and your agents",
+  "9194e6ca4c3c9766": "Server address",
+  "ffe1523dbf752d92": "Key",
+  "bb17337ea2e3faf6": "Paste the key",
+  "a156678037c648a6": "Leave empty if the server needs no key.",
+  "bfd9b2fd6e9f0654": "Can't be added yet",
+  "efe494823426a7f9": "Sign in again",
+  "861e05d883ae2d04": ["Sign in to ", ["label"]],
+  "d3f8835e7ea2102b": ["Opens ", ["host"], " to sign in. Avalon Flow never sees your password."],
+  "938679653fa46cd7": "Waiting for you to sign in…",
+  "1c0d9a0bdd8c6b15": ["Finish signing in at ", ["host"], ". This page updates when you're back."],
+  "40a1a6dd0917f15f": "Didn't come back?",
+  "971b9f3ee8789afc": "After signing in, copy the address of the page you land on and paste it here.",
+  "f7fb3d2fbe739eec": "Finish",
+  "d882534a4bae8f80": "Needs setup",
+  "479399190a553894": "Organization",
+  "b326f331bcc25fc5": "Optional, for example my-company",
+  "df46a1b45132c4d4": "This address works like a password. Avalon Flow stores it and never shows it again.",
+  "2d807adf52bbab00": "Return address",
+  "62ed9af1f3e53073": "Save and continue",
+  "2d09cefd5030c648": "This account signs in with its own client",
+  "9703d2fa2cad42d7": "If this account's organization keeps its sign-in client to itself, paste that client here. Only this account uses it.",
+  "b566987043055b46": "Use the usual client",
+  "fc4d22d805be5987": "Account",
+  "1c5b90aac181293f": "What it's for",
+  "bdf95d4d91421b66": "For example: client work, or personal, never send from here",
+  "68f8241a783967d4": "Your agents read this when they choose which account to send from.",
+  "da3e6ee980989b50": "No note yet. Your agents pick by what you've told them.",
+  "b506ac441d03826c": "Add a note",
+  "cce49a6819116ac9": "Edit note",
+  "31799998a209f34a": "What is this account for?",
+  "3ec6437e99a5679f": "Sends from",
+  "8c6b6554b00ce27d": "default",
+  "6d094f19f872ffda": "Tools",
   "4fe5d3811db58af3": "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   "f9b2b1de6e5fba04": "Allowed",
+  "5fe784fb6801ba4f": "Read",
+  "a471f547dc7e37c5": "Ask me",
   "5932fbb44557c363": "Ask me first",
   "f00478933da55caf": "Waits for your tap",
   "66b1e11fdac14b2e": "When asked",
@@ -7602,6 +7841,7 @@
   "817925558e958631": "Teammates can use this connection",
   "9040b2799b9bff68": "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner or co-owner to confirm. Off: only the owner and co-owners can use it.",
   "5ad9f5add8506f4d": "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+  "993fd13378a432a6": "Sends from your account: always asks you",
   "e414a44451c54eea": "Not looked at yet.",
   "5d6ab3406802c51c": "Could not tell what this does.",
   "516399662674d8de": "Sends money. Choosing Allowed runs it without your tap.",
@@ -7609,7 +7849,157 @@
   "843b64bbd73c0b0d": "Changed since you allowed it.",
   "677be0e3ca6860e2": "Changed since you allowed it, and sends money. Choosing Allowed runs it without your tap.",
   "e8fe244ac0b83be1": "Changed since you allowed it, and sends mail. Choosing Allowed runs it without your tap.",
+  "2b000bf850a35ab8": "Sign in to send",
+  "4a122efcddfea657": "Sign in again to allow sending. Reading keeps working.",
+  "bb5f2abe247daacb": "This service lists no tools.",
+  "441fb4aa9e0a9682": "Turn on suggested",
+  "86440f9457935266": "Tools the service says only read, and sending set to ask you first.",
+  "6ec2f20b36c8c44e": "Check for changes",
+  "79c1a06469bc6ac4": "Changed since you last looked",
+  "f19e9319e14f738a": "Changed",
+  "1f00b3ee1ece4617": "Look at the change",
+  "197a96acd56b56ed": "The service updated this tool. Agents can still use it under its current safety mark; look at what changed when you have a moment.",
+  "cbc7d7e36f43bb48": "Allow the new version",
+  "4a3619346cfb1544": "Allow all changes",
+  "0395636b1031217f": "The service changed its notes to agents.",
+  "27ecfd7598765c55": "Recent use",
+  "39642f61eedf845d": "No agent has used this yet.",
+  "6df1ea6bc820ea5f": "Earlier",
+  "2c7ba62a387aab80": "Can reach the open web",
+  "debca9b39bbf0b2b": "Reaches only this service",
+  "7bdb799504e05c70": "Only reads this service",
+  "cf8a025f673d2ce1": "Turn off if it can also read other websites.",
+  "af705fd1a1371ed6": "Turn this off if the service can fetch pages or data from elsewhere. Agents then stop using it in a chat once they have read anything from outside.",
+  "21012bfc1fa30ca8": "Paused. Agents can't use it until you resume it.",
+  "c8f1a564df775b96": "Rename",
+  "138bbeafe238bfc4": "Name in Avalon Flow",
+  "5114505693fec58e": "Rename service",
+  "69f038129103cd1a": "Shown in Avalon Flow instead of the address. The address doesn't change.",
+  "aeb26bf6fcbadb8b": "Replace key",
+  "89511dd4c25a4431": "Replace the key",
+  "fcb15b7a5d7a6775": "Avalon Flow checks the new key right away. The old one is forgotten.",
+  "4941155566a0ed44": "Remove connection",
+  "3dcf57e3fcd00594": ["Remove ", ["label"], "?"],
+  "c7b8ab6ee8c7c7b6": "Agents stop using it at once and Avalon Flow deletes its key. To use it again, add it again.",
+  "529a50415876e483": "The service didn't accept the key. Make a new key there and use Replace key.",
+  "b6ac24e5bf711cbd": "The key is missing. Use Replace key to add it.",
+  "d8119523dd222910": [["message"], " Use the service's public https address."],
+  "e461741a3e213644": [["message"], " Use the address the redirect points to."],
+  "fbf3abc173ca6788": [["message"], " Check the server address the service gave you."],
+  "17c421e4cfeb784a": "Avalon Flow is turned off on this server.",
+  "b666dc25d6228c8f": ["Couldn't ", ["doing"], "."],
+  "cbedee4cc89c8bf0": "That connection is no longer here.",
+  "ab9465e465c3865f": ["This device isn't allowed to ", ["doing"], "."],
+  "89edaf5e86efada2": "Couldn't allow it.",
+  "fd2ef720cd3c566a": "Open this link?",
+  "caba0d2991f8a230": "Advanced",
+  "0ce55251cb9bb8e8": "Charts",
+  "0b54e4eded9b098c": "Websites charts can load from",
+  "ba30007427030d21": "None",
+  "2b5a5e5d0eb469f5": "None. Charts stay offline.",
+  "ce0dbc8ae0ada461": [["host"], " and ", ["count"], " more"],
+  "3f9997eb91e3f2c2": "Charts and pictures your agents make can't reach the internet. Add a website only if one needs maps, images or data from it. That website can see what the chart shows.",
+  "732b6645e7d6e7a7": "None added.",
+  "9d62b9bab625ee46": "Website to add",
+  "dd448088264817c1": "Couldn't add that website.",
+  "cbea101824d73045": "Couldn't remove that website.",
+  "47afa9d5b496e9ed": "Seal charts",
+  "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
+  "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
+  "2ff3b8863ef46ac7": "Couldn't change that.",
+  "93efe2d31392f93f": "Paused",
+  "1a72bbbe42a2aaa1": "Needs sign-in",
+  "c322ec68b0c9f918": "Sign in again to keep using it.",
+  "49fbb69dc6e9af91": "Can't connect",
+  "1c48e92bdf8bf5e6": "Avalon Flow couldn't reach it.",
+  "0c9a652698e900e5": "Needs a look",
+  "a11798bae3ebefb1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tool changed since you last looked."],
+        "other": [["count"], " tools changed since you last looked."]
+      }
+    ]
+  ],
+  "acbfa72dc37cb324": "No tools on",
+  "b447d6cc43e835b5": "On",
+  "ad9b9902cf155ef8": "Turn on the tools agents may use.",
+  "034224fd8b7b4143": "Avalon Flow reads it, and sends only after you confirm.",
+  "5ea268fce5a0f6cd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Agents can use ", ["count"], " tool."],
+        "other": ["Agents can use ", ["count"], " tools."]
+      }
+    ]
+  ],
+  "a2f7c2d86bd1757b": "Set up Google once",
+  "abafa2d55c89ac55": "Google needs a sign-in client from your company's Google Cloud. It takes about ten minutes, on a computer, and you do it once. If your company already has a Google sign-in client for a mail app, you can use it instead: add the address below to its Authorized redirect URIs and paste its client ID and secret.",
+  "8df4fff1fefc0d17": "In Google Cloud console (console.cloud.google.com), signed in to the company account, create a project named Avalon Flow.",
+  "606529d49e1c5d08": "In APIs & Services → Library, turn on the Gmail API and the Google Calendar API.",
+  "dbcb19a94c57486f": "In Google Auth Platform → Branding, fill in the app name, and under Audience choose Internal.",
+  "eb7926e617f0a506": "In Clients → Create client, choose Web application, and under Authorized redirect URIs add exactly this address:",
+  "e86e449c6669cdd5": "Copy the client ID and client secret Google shows, and paste them below.",
+  "355420556bea2dd8": "Client ID",
+  "22a123d0e23cf2d1": "…apps.googleusercontent.com",
+  "2751d02415c11c11": "Client secret",
+  "65bc84799f5dbd0c": "Use a different Google client",
+  "59fb89351cfd6c21": "This account is in another Google Workspace",
+  "8243c4d25e7cad63": "Set up Microsoft once",
+  "2e1329e0f15e4458": "Microsoft needs Avalon Flow registered as an app. It takes about ten minutes, on a computer, and you do it once; every work, school or outlook.com account then signs in with it. If your organization asks an admin to approve new apps, the admin approves Avalon Flow the first time. An app your company already has with a Web redirect and a client secret works too: add the address below to its Web redirect URIs and paste its application ID and secret.",
+  "57dd8e962c32637f": "On a computer, open entra.microsoft.com, sign in with your work account, and go to App registrations → New registration.",
+  "a31dc0a5b2788c30": "Name it Avalon Flow. Under Supported account types, choose Accounts in any organizational directory and personal Microsoft accounts.",
+  "b8e3ef2c0ba2a258": "Under Redirect URI, choose Public client/native (mobile & desktop) and paste exactly this address, then Register:",
+  "2ba8f5a115629e8f": "Open Authentication, turn on Allow public client flows, and save.",
+  "601312f41c72dcf3": "On Overview, copy the Application (client) ID and paste it below. No secret is needed.",
+  "48e8a48af4199369": "Application (client) ID",
+  "c9c2f9d41f63edde": "Client secret, only if you made one",
+  "f624e2ff0d41319f": "Use a different Microsoft app",
+  "c87e08841cd2d047": ["Paste the ", ["label"], "."],
+  "74c95701be2c586a": "Paste both the client ID and the client secret.",
+  "a658c6715cd35b86": "That's too long to be a sign-in client.",
+  "153fd3d214be2ed3": "That service connects with a key.",
+  "aec17aa77ba9f075": "Paste the client secret too.",
+  "b66555b4b7f7f324": ["Set up ", ["label"], " first."],
+  "886a8ed7111780b5": "Keep the name under 80 characters.",
+  "85578d4236b7c1f5": "Use the organization's short name, as in its address.",
+  "a04fc479e5acac36": ["Paste the server address ", ["label"], " gave you."],
+  "e7019d03c5cc4a23": "The address should start with https://.",
+  "d63b8732388de911": "That service can't be added yet.",
+  "38df164413f972ad": [["label"], " can't be added yet."],
+  "43a61a6da2b944f2": [["label"], " connects by signing in."],
+  "4b43fec10b72c08c": "That key is too long to be a key.",
+  "2f1820aecbabfce7": ["Paste your ", ["label"], " key to connect."],
+  "7175eb16ceb9afab": "Enter the server's address.",
+  "6d9a0e775daedb22": "An agent",
+  "384439797ff18794": "Asked you to connect it",
+  "94fc5a8d163cb055": "Waiting for your Confirm",
+  "fd22687cbd3524a3": "Not allowed",
+  "c9eca96b4140366a": ["Not allowed: ", ["reason"]],
+  "7648cd8201317d85": "Failed",
+  "601586102a103675": ["Failed: ", ["reason"]],
+  "b569215e9db40de3": [["who"], " used ", ["tool"]],
+  "031a6e2e8b23f4dc": "Paste the whole address of the page you landed on.",
   "7a94d3e20ed28d55": "An event with no other guest can run without a tap on your main calendar (without checking its sharing) and on another calendar you own when its sharing can be read and shows no one else. A repeating series may still ask; anything with another guest, on a shared calendar, or when sharing can't be read asks you first.",
+  "3bd601f9252275af": "See recent mail",
+  "3e82c9af87efe5fa": "The latest conversations in this inbox.",
+  "c9e4181d74b40733": "Search mail",
+  "713840c1acbe83a9": "Find messages by who sent them, words or dates.",
+  "61916160fea09af9": "Read a conversation",
+  "c8f3f296871c7dcc": "One conversation, start to finish.",
+  "f43b3e1677b67e28": "See the calendar",
+  "d52b3d77674c1e55": "Events over the coming days.",
+  "9ef0cade4c687e09": "Read an event",
+  "554f93474b81a6f3": "One event, with who's invited.",
+  "7cc094cdcae37574": "Send an email",
+  "008c36e92fe57de7": "A new email from this account.",
+  "3481e0b47c53c10c": "Reply to a conversation",
+  "2b49ddfdf19d0f01": "An answer in a conversation.",
+  "74e4e61adf0876e7": "Add or change an event",
   "7ccf96c0cc4cca88": "Delete an event",
   "6643608ded5cc876": "Decline an invitation",
   "c4ed44c663a8cb72": "Decline an event someone else invited you to. Always asks you.",
@@ -7632,12 +8022,185 @@
   "e296fe045eed8b78": "It sends out of the company.",
   "588e1c7205d8e6be": "Its description changed in a riskier way.",
   "a6b5a72a230811ea": "You can review it in Settings › Connections.",
+  "a0fa427021ae23dd": "Company mail and calendar",
+  "3c15f08183b04675": "Google accounts",
+  "87684a9ba0e3d4b6": "Microsoft accounts",
+  "7b0aa21dde485b57": "Open",
+  "9f0de2058b2b4178": "For every company account. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
+  "fbee2c8eb298d3ba": "Set differently for each tool below. Pick one to set them all.",
+  "8c545ddbb128c846": "Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
+  "35f1e1a319f98385": "Add company account",
+  "46af2b5f4b17f6c0": ["Add a ", ["provider"], " account"],
+  "354b15b1965ef545": "Add a Google or Microsoft account and your agents can read mail and your calendar.",
+  "8472ba68e1f57806": "Couldn't load your accounts.",
+  "b6f20d725b6c5d43": "Couldn't change that. Nothing else was changed.",
+  "f5e9621a47bd1329": "What agents may do",
+  "e016cd64347893ec": "Each tool",
+  "a20977eef39be225": [["on"], " of ", ["all"], " on. Set them one by one here."],
+  "4619575855a81632": "Agents can't use it until you resume.",
+  "baae238d32303934": "Not set",
+  "d0e591f300bfefff": "Sign-in",
+  "3c7185c3bc9cff4b": "Renew it if the service asks you to.",
+  "1c98a13c82177783": "Kept out of sight. Replace it when the service gives you a new one.",
+  "76f56f6d35c9ccfc": "Avalon Flow checks it right away. Avalon Flow stores it and never shows it again.",
+  "9e5129e1636d8e10": ["Turn on (", ["count"], ")"],
+  "37f0559e62dd8e57": "Ask the service for its current list.",
+  "901353009dc6d345": "Check",
+  "4ae9031d0f63ecc0": "Couldn't load recent use.",
+  "ad9bb0cb7fd62481": "This account's sign-in stopped working, so agents can't use it.",
+  "65bdfb87ab03edd6": "Remove this account",
+  "917274e1d9123a0c": "Remove this service",
+  "3daec6aee37493f1": "Give it a name.",
+  "7752024b4782d7f5": "Paste the new key.",
+  "1b62c96799015838": "That's too long.",
+  "76849f77dcd74b79": "Before",
+  "22f257d19888e1d5": "Now",
+  "20d49aa2edfbeecd": "No description.",
+  "ef23dbda3f51963e": "Couldn't change every account. Some may already have the new choice.",
+  "d1b8a9126e6f393d": "Agents stop using it until you resume. Nothing else changes.",
+  "0026919d2ad49b52": "Agents stop using it at once.",
+  "70e90f8ce78d68de": "Pause or remove",
+  "2c7022c167a08e42": "Other services",
+  "d7d7fe442a802439": "Connect another service and your agents can look things up in it.",
+  "85d4164e85b04ce8": "Add service",
+  "e87136cd539dacbb": "Add a service",
+  "5e8973ba36744c79": ["Remove ", ["address"], "?"],
+  "7681e225fe9ee19a": "Agents stop using it at once and Avalon Flow forgets its sign-in. To use it again, add it again.",
+  "2921cae37667d442": "Read mail and calendar",
+  "f0212baa345bb54b": "Send mail and replies",
+  "c8b0157aabc21196": "Add, change or delete calendar events",
+  "a069b8e067b76254": "Waiting for you",
+  "8bb8ab9b512aa5d8": "Not allowed by your settings",
+  "b9332f715822ddc9": "Didn't go through: the sign-in had expired",
+  "ced1b73b91cb4619": "Didn't go through",
+  "3441351364bd08fb": "Your mailboxes",
+  "fe96f08d92657183": "Connect your own Google or Microsoft mail, and Avalon Flow drafts your follow-ups from it. Nothing is sent until you tap Confirm, and only you see what is in it.",
+  "48037b46f2911806": [
+    "Connected as ",
+    ["address"],
+    ". Avalon Flow drafts your follow-ups from it; only you confirm what goes."
+  ],
+  "c455eafdb017f44b": [
+    ["address"],
+    " needs signing in again before Avalon Flow can draft or send from it."
+  ],
+  "d3994e10f7590ea0": "Avalon Flow drafts your follow-ups from these; only you confirm what goes from each.",
+  "6dfcad6a750b23e2": ["Connect ", ["label"]],
+  "bc98859177d83bbe": "Connect another mailbox",
+  "32c121f244a8b37d": [
+    ["label"],
+    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings → Connections."
+  ],
+  "6e34d11a72c95483": [
+    ["label"],
+    " isn't set up for this company yet. The owner sets it up once in Connections."
+  ],
+  "fabaa0a66077b04b": "Couldn't load your mailbox",
+  "9303f08011695217": "Teammates' mailboxes",
+  "6fc7aaa5922f378a": "Which address each person connected. Avalon Flow never shows you what is in it or sends from it for you.",
+  "713bbe25e57906a4": "Needs signing in again",
+  "aa58450cbe795d6e": "Company account",
+  "8cccdd816828c82c": "Yours",
+  "0242e39cacd83e6d": "Make this my own mailbox",
+  "5db2d0548b512417": "Only the owner can make a company mailbox their own. If this is your personal account, remove it here and connect it again under Your mailboxes.",
+  "9cab3f7090ca746b": "Avalon Flow stops watching it for the company. Your sign-in stays.",
+  "e6d419ad4672bd94": ["Make ", ["address"], " your own mailbox?"],
+  "1935e6b1eeb6ecc6": "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or in a shared or group chat. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
+  "415c9675cae25366": "Make it mine",
+  "fd1ade6736b95823": "Make this the company's mailbox",
+  "0f48c8f8a26146d2": ["Make ", ["address"], " the company's mailbox?"],
+  "6b3873f958ab3811": "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's or co-owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
+  "2a6f6534ae148d78": "Make it the company's",
+  "3478cdab6a59ef06": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
+        "other": "Your agents read these only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company."
+      }
+    ]
+  ],
+  "4d385825287b9935": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Agents read it only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
+        "other": "Agents read these only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company."
+      }
+    ]
+  ],
+  "969c6dfdfacd5f51": "Needs attention",
+  "ca518b6e905ce82e": [["address"], " needs signing in again"],
+  "8123d0f54fcb08ee": "Agents can't use this company mail until you sign in again.",
+  "cf7b3fa8bfdcd601": [["count"], " company mail accounts need signing in again"],
+  "8829509b0dec9dce": "Agents can't use them until you sign in again. Open each one below.",
+  "de210b1858bdae12": "Your own mail",
+  "b6f98261ae15f501": "Company mail",
+  "f8718a1bb15cd1fe": "Every agent can use these. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
+  "c29ab9305b7d347d": "Add company mail",
+  "4484ef932455fa2e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Show ", ["count"], " more mailbox"],
+        "other": ["Show ", ["count"], " more mailboxes"]
+      }
+    ]
+  ],
+  "c40dd083ef2241c1": "Show fewer",
+  "380962136a333acd": "needs sign-in",
+  "62820ae2b3e8f4cf": "What agents do with company mail",
+  "1114b900f21fcffc": "What agents do when certain mail arrives",
+  "01c3f1f489acaa89": "Alerts become bank transactions",
+  "556eab3379239e4a": "Bills become suggested expenses",
+  "eea200a1bede92b3": [["count"], " waiting"],
+  "346ff194715fb51e": "Other connections",
+  "923433741e1c10a2": "Connected",
+  "3de0ed95d62daef2": "Code and pull requests",
+  "ec90f9023352c7b5": "Posts agents draft for you",
+  "8898bb886154cf4c": "Pictures agents make for you",
+  "160f9f894a2bd4ca": ["Avalon Flow's computer hasn't answered since ", ["time"]],
+  "ed1f0d5199d71369": "This is the last list it sent. Nothing here is lost; changes wait until it answers.",
+  "99b193af5f1ca265": "Add a name",
+  "8212d39fa60c7c7c": "Agents can't read or send from this account until you sign in again. Its settings and rules stay as they are.",
+  "6551bffd7c50ea15": "Paused until you sign in again.",
+  "8cef668255bb6211": ["Sign in to ", ["address"], " again?"],
+  "95ad0cd3f797f35c": "Its settings stay as they are.",
+  "21e1568ae3b3fb35": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Its settings and 1 rule stay as they are.",
+        "other": ["Its settings and ", ["count"], " rules stay as they are."]
+      }
+    ]
+  ],
+  "fc990a5d18b02afa": ["Continue to ", ["provider"]],
   "aadab1f6c517e860": "Start again",
   "3590667b393218ce": "Start this follow-up again",
   "bba3969e8f075977": "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
   "74754782915b7d1c": "This card can't take that answer any more.",
   "3c8b8a0ab4e7e7b0": "Started again.",
+  "76d455336ce548ad": "Couldn't load devices",
+  "7bf658f8048ebff7": "Your devices",
+  "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
+  "036093e877d1ec68": "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+  "98bec5786ed903a4": "Signed out on purpose. Only the owner can let it back in.",
+  "aa3fd36bf3663173": "Let back in",
+  "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
+  "ebe693ffebc71f82": "It isn't kept out, so it can already pair the usual way.",
+  "c2faeebc86764708": "Couldn't let that device back in.",
+  "5164e7412788d28e": "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+  "03c57ccdc5349ded": ["Let ", ["name"], " back in?"],
   "a4518f47f78ddd8f": ["Signs out ", ["date"], " if unused"],
+  "009ee38d93a5b3b0": "Files aren't available to you yet",
+  "720bfb9de982ef26": "For now only the person who runs this workspace can read them.",
+  "0918f8fb8164c9f4": "This doc isn't here any more",
+  "1e9f4ccf76391950": "Open Files to see what there is now.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -7648,7 +8211,6 @@
   "fb86dd02107edfd9": "Make folder",
   "5fedf2355602d8a6": "Open",
   "a2574f8f3909bcee": "Download",
-  "c8f1a564df775b96": "Rename",
   "03f87597b7c94633": "Move to…",
   "f538dfadd4fc839b": "Move here",
   "1c74aa49e350a71c": "Make a copy",
@@ -7675,9 +8237,9 @@
   "cf980ee0edaa713d": "PDF",
   "191d679d77d4fa30": "File",
   "7c4bc288cfb8e392": "Size",
-  "f19e9319e14f738a": "Changed",
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
+  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
   "0b7212069279a896": ["Saved after reading: ", ["source"]],
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
@@ -7698,12 +8260,37 @@
   "abdb854fbc4f7e17": "Share or save",
   "e544353b2d8a5979": "Opening…",
   "31253057c232a6f6": "Add a file or a photo, or make a folder.",
+  "43fcfd1dcb02d09d": "Versions",
+  "c0c2cdd1e2d3babd": "Who saved each version. Bring back any earlier one for 30 days.",
+  "1923d4240015f5a3": "No earlier versions.",
+  "2b157b7263a048a4": "Couldn't read this file's versions.",
+  "f1ad5ccb4f51da4b": "First version",
+  "06b1ec0ddfeb7536": "Saved a new version",
+  "d0f9634936fe833c": "Current",
+  "1f798e3dae64548b": "Bring this back",
+  "14f21198c2763cd1": "Brought the earlier version back",
+  "dae2b550842cfb94": "Its copy is gone, so it can't come back",
+  "46e41d41b4371a88": "Back",
+  "f798e6bd2d9d6740": "This file isn't here any more",
+  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "317efee891654e75": "This file is too large to show here.",
+  "3ac13e45944c154c": "No files here yet.",
+  "a9573da51b8d8e66": "Couldn't read these files.",
+  "b8253e1a83519ece": "What we sell",
+  "b5372ce0e57c434d": "See all in Files",
+  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
+  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
   "9f06f839d33cb550": ["More actions for ", ["name"]],
   "e9417cf1171d6dac": [["bytes"], " B"],
   "f0949382a60ecd4a": [["size"], " ", ["unit"]],
+  "cce9417c7bbdc7fa": [["agent"], ", for you"],
+  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
+  "6e1ff0725859ad39": "Your coding agent",
+  "652ae6202385fa9b": [["person"], "'s coding agent"],
   "0603cea023e843a2": ["today ", ["time"]],
   "8ad42fc51cb401ec": ["yesterday ", ["time"]],
   "e03e45edc8d3d881": [["who"], " · ", ["when"]],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
   "3f0e5e36cc8fc8d9": [
     [
       "days",
@@ -7796,7 +8383,6 @@
   "11acf9fa3be8194f": "Last restart",
   "469c41bd65b84b2f": "AI account plans",
   "ffdc4f0ecad32848": "Fine",
-  "969c6dfdfacd5f51": "Needs attention",
   "824e89445defc8f5": "Failing",
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
@@ -7806,6 +8392,13 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "That link starts with http://, so it isn't safe to sign in with. Ask whoever sent it for a link that starts with https://.",
   "3ba70ed9c790993c": "This link is cut short or has been changed. Open the whole link your team sent you, or ask them for a new one.",
+  "460b1dfdbad016eb": "You left this team",
+  "0059538a2eef309c": "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "c66ef01e1ef9b918": "Join with a new link",
+  "050f49dac20f6987": "Your access to Avalon Flow has ended",
+  "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+  "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
   "71ee2239a2ea8eb0": "Turn them on in that computer's settings file.",
   "67d60b5a28d6623a": "New list",
@@ -7845,6 +8438,11 @@
   "53d3e2132fc8251f": "Up to 30 choices.",
   "1948fce58199e6e2": "Up to 20 fields.",
   "80674677d369e8d0": "Up to 30 categories.",
+  "969142aad3170675": "Loading lists",
+  "e86c2e6a159a3f21": "Lists aren't open to you",
+  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
+  "20fd5199e9e8a769": "Search lists",
+  "1f86eb66534159bf": "No list is called that.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -7914,19 +8512,17 @@
   "71b1951ffc6117ec": "Load picture",
   "6d5cdc308bd183bd": "Load video",
   "521b2dd933d7da72": "Load audio",
+  "2574a5c2b53cb19e": "An agent made this after reading outside content, so it loads nothing from outside until you allow it.",
+  "13c0a1457e929e24": "Load outside content",
+  "2e35fff2f6b1b1e6": "Couldn't load it.",
   "15ede662e5570f7f": "Your own connections",
   "eb39d46ff8c3cedc": "Connect a service of your own, such as your own analytics or a courier portal. Only your agents use it, and only in your own chat with them.",
   "6859517f2eba4c49": "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. The owner and co-owners can see each one and remove it, never its key.",
-  "503277326e7c995c": "Add a connection",
   "e0498140ff39d528": "Add a connection of your own",
-  "8cccdd816828c82c": "Yours",
-  "aeb26bf6fcbadb8b": "Replace key",
   "a80e22391714d239": "Its key is deleted and your agents stop using it. Anything waiting on your Confirm from it closes unsent.",
-  "d9b351c426655183": "Couldn't load your connections",
   "7010347c455c99b7": "Teammates' connections",
   "16bb87764e3bcbe9": "Services each person connected as their own. Only their agents use one, in their own chat. You can remove one; you never see or use its key.",
   "0159f65f025234ec": "Its key is deleted and their agents stop using it. Anything waiting on their Confirm from it closes unsent.",
-  "3dcf57e3fcd00594": ["Remove ", ["label"], "?"],
   "69d31ed7f42e5249": [["name"], "'s own, on ", ["host"]],
   "44420173540ad3f0": ["Yours, on ", ["host"]],
   "ca31a524af20ad2e": "Scheduled",
@@ -7945,7 +8541,6 @@
   "ddeef0c04500cfb2": "When",
   "5eb8c8980296dbfb": "Next",
   "79b5475ce977474c": "Last runs",
-  "93efe2d31392f93f": "Paused",
   "1933e426a651d270": "Resumed",
   "a46c734cc3d6eb39": "It runs in a moment",
   "ca61934875e62c42": "Starting",
@@ -8004,6 +8599,7 @@
       }
     ]
   ],
+  "c11f5a659907638c": "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Files are always on.",
   "86e3c959bc93a789": "Couldn't load this space",
   "3a4ab046cab77055": "Your layout couldn't be drawn",
   "a81ada50a1754156": "Go back to the starter layout. Undo brings this one back.",
@@ -8011,7 +8607,6 @@
   "836000c7f1f89123": "Open another from the sidebar.",
   "956adcc722552806": "Removed",
   "9ce2ee375ccbe40c": "Brought back",
-  "ba30007427030d21": "None",
   "414e3f6e0e5b0df9": "Empty",
   "4e4e43e162b49612": "Nothing here",
   "d51ed9d6d48600ea": "Show as",
@@ -8051,6 +8646,39 @@
   "401c73a6f27db756": "Couldn't load how deals are going",
   "27b90497293caf28": "Couldn't load what we hear",
   "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
+  "c3f3e8be67d68cf9": "Try again",
+  "3f26df4c4183171b": "Trying again…",
+  "c2ad0a7fa1f605a6": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "another agent",
+        "other": [["count"], " other agents"]
+      }
+    ]
+  ],
+  "52b9404fbbfe3839": "background work",
+  "677d0f330b4d8ca1": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], "."],
+        "other": ["Paused, but these are still running: ", ["names"], "."]
+      }
+    ]
+  ],
+  "036266c44af1f770": [
+    [
+      "total",
+      "plural",
+      {
+        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
+        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
+      }
+    ]
+  ],
   "f53c9ccd93f89ca4": "Stop agents in this chat?",
   "55557f4866d7f245": ["Stop ", ["name"], "?"],
   "faa5aaa4d6ba348c": "This only stops agents that are working in this chat. It doesn't affect people here or their messages.",
@@ -8128,6 +8756,8 @@
   "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
   "380d48f3e9be747f": ["Next: ", ["step"]],
   "c406c37af4f11a8f": "This link will be refused because it starts with http://. Open Avalon Flow at an https:// address, then make the link there.",
+  "300d6a7353edadc6": "Runs the company with you: Tasks, Money, Clients, Files, agents and Settings.",
+  "6e8822374c17e17d": "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
   "adf9ae9de29db0b2": "Couldn't remove this follow-up.",
   "181cb35495fb973f": ["Cancelled by you, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Cancelled by ", ["name"], ", ", ["day"], ", ", ["time"], "."],
@@ -8765,7 +9395,6 @@
   ],
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
-  "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",
   "914c456caa0095e0": ["Loading ", ["provider"], " plugins"],
   "51922e4821d3a5fd": ["Starting ", ["provider"], " MCP servers"],
@@ -11140,7 +11769,6 @@
   "816a5b426cba009e": "Archive",
   "16da8b4d8924a6a2": "Chat",
   "e16a5f04ad34bea6": "Edit scheduled task",
-  "fc4d22d805be5987": "Account",
   "62a91d7d9601d676": "UI components",
   "2fbd421139ce3c29": "Go back",
   "515074fe681f38bb": "Return home",
@@ -11820,6 +12448,9 @@
       "t": "s"
     }
   },
+  "a5ab05f3e3964a8f": "Doc",
+  "9484fa7744376f67": "This link doesn't name a doc",
+  "50f1a6d898cfdb6d": "Open Files to find it.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -11840,6 +12471,11 @@
   "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
   "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
   "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
+  "002022e21ae99ecb": "Everything your agents keep track of",
+  "3ed513c928cf3138": "This link doesn't open anything",
+  "ee4fdad612310e0e": "Open Lists from Chats.",
+  "fa82c91cbccc3e44": "This phone was signed out",
+  "e90a5abff6a1b28c": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, ask the owner to let this phone back in from Settings first; then a new link works.",
   "bb42e5259b4a0da4": "Helps the T3 Code team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About T3 Code > Diagnostics.",
   "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
   "ed5a32eddd489a9d": "Waiting for the machine to connect",
@@ -12726,8 +13362,6 @@
   "e395a22746810e5d": "This OpenRouter sign-in expired. Sign in again.",
   "f4abbd30baa9742f": "OpenRouter didn’t accept this code. Sign in again.",
   "3b93e2367d454a12": "Code from OpenRouter",
-  "f7fb3d2fbe739eec": "Finish",
-  "efe494823426a7f9": "Sign in again",
   "fa06965dfd9ea0d0": "Sign in with OpenRouter",
   "afbadb4e8f9cf280": "Finish signing in on OpenRouter, then come back here.",
   "394673f8222519ae": "or paste an API key",
@@ -14282,6 +14916,7 @@
   "d312a2d1aaac5920": "Open this address?",
   "73ac8fe8e9a3bb23": "Open",
   "5b767324ead83f73": ["Image: ", ["alt"]],
+  "8ce187f7e3241f74": "Searching",
   "84e42e176a756607": "Discuss",
   "fce238faa7bef902": "Discuss with",
   "ed43484613789db4": "Your agent",
@@ -14487,7 +15122,6 @@
   "dc702d4d869058ac": ["Could not add ", ["name"]],
   "649cf2b56d20bc6c": "Repositories appear here once this thread changes them.",
   "712008dc3d24f18f": "This thread has no repository worktrees yet.",
-  "c40dd083ef2241c1": "Show fewer",
   "97979066245a093e": ["Show ", ["count"], " more"],
   "969c326dfa29e816": "Other repositories…",
   "81b1680c7d256484": ["Adding a worktree of ", ["name"], "…"],
@@ -14504,640 +15138,5 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "c3f3e8be67d68cf9": "Try again",
-  "3f26df4c4183171b": "Trying again…",
-  "c2ad0a7fa1f605a6": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "another agent",
-        "other": [["count"], " other agents"]
-      }
-    ]
-  ],
-  "52b9404fbbfe3839": "background work",
-  "036266c44af1f770": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], ". Try again."],
-        "other": ["Paused, but these are still running: ", ["names"], ". Try again."]
-      }
-    ]
-  ],
-  "677d0f330b4d8ca1": [
-    [
-      "total",
-      "plural",
-      {
-        "=1": ["Paused, but this is still running: ", ["names"], "."],
-        "other": ["Paused, but these are still running: ", ["names"], "."]
-      }
-    ]
-  ],
-  "fa82c91cbccc3e44": "This phone was signed out",
-  "47afa9d5b496e9ed": "Seal charts",
-  "c9512fd45cb7885a": "Off. Charts your agents make can load maps, pictures and data from any website, and that website can see what the chart shows.",
-  "a3b2c4d09d885cda": "On. Charts load only from the websites you allow below.",
-  "2ff3b8863ef46ac7": "Couldn't change that.",
-  "2574a5c2b53cb19e": "An agent made this after reading outside content, so it loads nothing from outside until you allow it.",
-  "13c0a1457e929e24": "Load outside content",
-  "2e35fff2f6b1b1e6": "Couldn't load it.",
-  "61afec83d0cc1f92": "Update Avalon Flow to see this card.",
-  "f3541a4ed60d9073": "If it didn't go, an unsent copy may still be in the mailbox's Drafts; delete it there so it doesn't go by mistake.",
-  "75b52e7f68bb0432": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "This mail went on ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ],
-        "today": [
-          "This mail went at ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ]
-      }
-    ]
-  ],
-  "12fc5a5e45b8a917": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "A mail “",
-          ["subject"],
-          "” went on ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ],
-        "today": [
-          "A mail “",
-          ["subject"],
-          "” went at ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ]
-      }
-    ]
-  ],
-  "8e4790361b73c0f5": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "A mail “",
-          ["subject"],
-          "” to ",
-          ["to"],
-          " went on ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ],
-        "today": [
-          "A mail “",
-          ["subject"],
-          "” to ",
-          ["to"],
-          " went at ",
-          ["time"],
-          " and is in the account's sent mail; ticking and confirming sends a second copy."
-        ]
-      }
-    ]
-  ],
-  "d2d223cfb7a75b2d": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "An earlier try at this mail on ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ],
-        "today": [
-          "An earlier try at this mail at ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ]
-      }
-    ]
-  ],
-  "042511628310f0be": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "A mail “",
-          ["subject"],
-          "” on ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ],
-        "today": [
-          "A mail “",
-          ["subject"],
-          "” at ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ]
-      }
-    ]
-  ],
-  "5fb930be6c310506": [
-    [
-      "day",
-      "select",
-      {
-        "other": [
-          "A mail “",
-          ["subject"],
-          "” to ",
-          ["to"],
-          " on ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ],
-        "today": [
-          "A mail “",
-          ["subject"],
-          "” to ",
-          ["to"],
-          " at ",
-          ["time"],
-          " may already have gone. Check the account's sent mail before you confirm."
-        ]
-      }
-    ]
-  ],
-  "6762a8f0a8394ec0": "Signed out on purpose. It can't sign in again until you let it back in.",
-  "aa3fd36bf3663173": "Let back in",
-  "9f1a3dbf02522a3e": "It can sign in again now: pair it the usual way.",
-  "c2faeebc86764708": "Couldn't let that device back in.",
-  "5164e7412788d28e": "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
-  "03c57ccdc5349ded": ["Let ", ["name"], " back in?"],
-  "7bf658f8048ebff7": "Your devices",
-  "76d455336ce548ad": "Couldn't load devices",
-  "460b1dfdbad016eb": "You left this team",
-  "0059538a2eef309c": "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
-  "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
-  "c66ef01e1ef9b918": "Join with a new link",
-  "050f49dac20f6987": "Your access to Avalon Flow has ended",
-  "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
-  "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
-  "c815e6b732003e88": "This device was signed out. A new pairing link signs it in again, unless it was signed out on purpose: then the owner lets it back in from Settings first.",
-  "036093e877d1ec68": "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
-  "98bec5786ed903a4": "Signed out on purpose. Only the owner can let it back in.",
-  "ebe693ffebc71f82": "It isn't kept out, so it can already pair the usual way.",
-  "e90a5abff6a1b28c": "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, ask the owner to let this phone back in from Settings first; then a new link works.",
-  "009ee38d93a5b3b0": "Files aren't available to you yet",
-  "720bfb9de982ef26": "For now only the person who runs this workspace can read them.",
-  "0918f8fb8164c9f4": "This doc isn't here any more",
-  "1e9f4ccf76391950": "Open Files to see what there is now.",
-  "92f6168e0579a1f1": "From outside the company. Open it only if you expected it.",
-  "43fcfd1dcb02d09d": "Versions",
-  "c0c2cdd1e2d3babd": "Who saved each version. Bring back any earlier one for 30 days.",
-  "1923d4240015f5a3": "No earlier versions.",
-  "2b157b7263a048a4": "Couldn't read this file's versions.",
-  "f1ad5ccb4f51da4b": "First version",
-  "06b1ec0ddfeb7536": "Saved a new version",
-  "d0f9634936fe833c": "Current",
-  "1f798e3dae64548b": "Bring this back",
-  "14f21198c2763cd1": "Brought the earlier version back",
-  "dae2b550842cfb94": "Its copy is gone, so it can't come back",
-  "46e41d41b4371a88": "Back",
-  "f798e6bd2d9d6740": "This file isn't here any more",
-  "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
-  "317efee891654e75": "This file is too large to show here.",
-  "3ac13e45944c154c": "No files here yet.",
-  "a9573da51b8d8e66": "Couldn't read these files.",
-  "b8253e1a83519ece": "What we sell",
-  "b5372ce0e57c434d": "See all in Files",
-  "a86c846e6874c0de": "This doc is in Trash. Restore it from Files › Trash.",
-  "6b7fda1d2729e510": [["deleted"], ". This doc is in Trash. Restore it from Files › Trash."],
-  "cce9417c7bbdc7fa": [["agent"], ", for you"],
-  "51e9146bd8e6b5d4": [["agent"], ", for ", ["person"]],
-  "6e1ff0725859ad39": "Your coding agent",
-  "652ae6202385fa9b": [["person"], "'s coding agent"],
-  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
-  "969142aad3170675": "Loading lists",
-  "e86c2e6a159a3f21": "Lists aren't open to you",
-  "93b92cb221e5fb7a": "The owner or a co-owner decides who sees the company's lists.",
-  "20fd5199e9e8a769": "Search lists",
-  "1f86eb66534159bf": "No list is called that.",
-  "c11f5a659907638c": "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Files are always on.",
-  "300d6a7353edadc6": "Runs the company with you: Tasks, Money, Clients, Files, agents and Settings.",
-  "6e8822374c17e17d": "Chats with anyone in the company unless you restrict it, and Tasks shared with them.",
-  "a5ab05f3e3964a8f": "Doc",
-  "9484fa7744376f67": "This link doesn't name a doc",
-  "50f1a6d898cfdb6d": "Open Files to find it.",
-  "002022e21ae99ecb": "Everything your agents keep track of",
-  "3ed513c928cf3138": "This link doesn't open anything",
-  "ee4fdad612310e0e": "Open Lists from Chats.",
-  "8ce187f7e3241f74": "Searching",
-  "f3e88408e842ab40": ["Its answer is in ", ["name"], "'s own chat with ", ["agent"], "."],
-  "4cd852c2326c20d6": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": they are no longer an owner or co-owner."
-  ],
-  "030e1e1fd50ca173": ["Its answer wasn't given to ", ["name"], ": ", ["agent"], " is retired."],
-  "e5ec062181bbba1d": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": their chat with ",
-    ["agent"],
-    " is archived."
-  ],
-  "15c84e3a37655ec0": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": they left their chat with ",
-    ["agent"],
-    "."
-  ],
-  "da4f52a5a37f30c0": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": ",
-    ["agent"],
-    " left their chat."
-  ],
-  "51ca55c5ceef8d83": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": someone else now reads their chat with ",
-    ["agent"],
-    "."
-  ],
-  "c37e740b206315b7": [
-    "Its answer wasn't given to ",
-    ["name"],
-    ": Avalon Flow couldn't hand it over."
-  ],
-  "0026919d2ad49b52": "Agents stop using it at once.",
-  "008c36e92fe57de7": "A new email from this account.",
-  "01c3f1f489acaa89": "Alerts become bank transactions",
-  "0242e39cacd83e6d": "Make this my own mailbox",
-  "031a6e2e8b23f4dc": "Paste the whole address of the page you landed on.",
-  "034224fd8b7b4143": "Avalon Flow reads it, and sends only after you confirm.",
-  "0395636b1031217f": "The service changed its notes to agents.",
-  "0b54e4eded9b098c": "Websites charts can load from",
-  "0c9a652698e900e5": "Needs a look",
-  "0ce55251cb9bb8e8": "Charts",
-  "0f48c8f8a26146d2": ["Make ", ["address"], " the company's mailbox?"],
-  "1114b900f21fcffc": "What agents do when certain mail arrives",
-  "138bbeafe238bfc4": "Name in Avalon Flow",
-  "153fd3d214be2ed3": "That service connects with a key.",
-  "160f9f894a2bd4ca": ["Avalon Flow's computer hasn't answered since ", ["time"]],
-  "17c421e4cfeb784a": "Avalon Flow is turned off on this server.",
-  "1935e6b1eeb6ecc6": "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or in a shared or group chat. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
-  "197a96acd56b56ed": "The service updated this tool. Agents can still use it under its current safety mark; look at what changed when you have a moment.",
-  "1a72bbbe42a2aaa1": "Needs sign-in",
-  "1b62c96799015838": "That's too long.",
-  "1c0d9a0bdd8c6b15": ["Finish signing in at ", ["host"], ". This page updates when you're back."],
-  "1c48e92bdf8bf5e6": "Avalon Flow couldn't reach it.",
-  "1c5b90aac181293f": "What it's for",
-  "1c98a13c82177783": "Kept out of sight. Replace it when the service gives you a new one.",
-  "1f00b3ee1ece4617": "Look at the change",
-  "20d49aa2edfbeecd": "No description.",
-  "21012bfc1fa30ca8": "Paused. Agents can't use it until you resume it.",
-  "21e1568ae3b3fb35": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "Its settings and 1 rule stay as they are.",
-        "other": ["Its settings and ", ["count"], " rules stay as they are."]
-      }
-    ]
-  ],
-  "229988fd010f40aa": "Shown to you and your agents",
-  "22a123d0e23cf2d1": "…apps.googleusercontent.com",
-  "22f257d19888e1d5": "Now",
-  "2751d02415c11c11": "Client secret",
-  "27ecfd7598765c55": "Recent use",
-  "2921cae37667d442": "Read mail and calendar",
-  "2a6f6534ae148d78": "Make it the company's",
-  "2b000bf850a35ab8": "Sign in to send",
-  "2b49ddfdf19d0f01": "An answer in a conversation.",
-  "2b5a5e5d0eb469f5": "None. Charts stay offline.",
-  "2ba8f5a115629e8f": "Open Authentication, turn on Allow public client flows, and save.",
-  "2c7022c167a08e42": "Other services",
-  "2c7ba62a387aab80": "Can reach the open web",
-  "2d09cefd5030c648": "This account signs in with its own client",
-  "2d807adf52bbab00": "Return address",
-  "2e1329e0f15e4458": "Microsoft needs Avalon Flow registered as an app. It takes about ten minutes, on a computer, and you do it once; every work, school or outlook.com account then signs in with it. If your organization asks an admin to approve new apps, the admin approves Avalon Flow the first time. An app your company already has with a Web redirect and a client secret works too: add the address below to its Web redirect URIs and paste its application ID and secret.",
-  "2f1820aecbabfce7": ["Paste your ", ["label"], " key to connect."],
-  "304cd72d2ea235f0": "What your agents can look things up in, and what they may do there.",
-  "31799998a209f34a": "What is this account for?",
-  "32c121f244a8b37d": [
-    ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Avalon Flow on a computer, under Settings → Connections."
-  ],
-  "3441351364bd08fb": "Your mailboxes",
-  "346ff194715fb51e": "Other connections",
-  "3478cdab6a59ef06": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
-        "other": "Your agents read these only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company."
-      }
-    ]
-  ],
-  "3481e0b47c53c10c": "Reply to a conversation",
-  "354b15b1965ef545": "Add a Google or Microsoft account and your agents can read mail and your calendar.",
-  "355420556bea2dd8": "Client ID",
-  "35f1e1a319f98385": "Add company account",
-  "37f0559e62dd8e57": "Ask the service for its current list.",
-  "380962136a333acd": "needs sign-in",
-  "384439797ff18794": "Asked you to connect it",
-  "38df164413f972ad": [["label"], " can't be added yet."],
-  "39642f61eedf845d": "No agent has used this yet.",
-  "39fc977dd8f827cd": "Nothing connected yet",
-  "3bd601f9252275af": "See recent mail",
-  "3c15f08183b04675": "Google accounts",
-  "3c7185c3bc9cff4b": "Renew it if the service asks you to.",
-  "3d00b96530f7b818": "Connect a service and your agents can look things up in it for you.",
-  "3daec6aee37493f1": "Give it a name.",
-  "3de0ed95d62daef2": "Code and pull requests",
-  "3e82c9af87efe5fa": "The latest conversations in this inbox.",
-  "3ec6437e99a5679f": "Sends from",
-  "3f9997eb91e3f2c2": "Charts and pictures your agents make can't reach the internet. Add a website only if one needs maps, images or data from it. That website can see what the chart shows.",
-  "40a1a6dd0917f15f": "Didn't come back?",
-  "415c9675cae25366": "Make it mine",
-  "42a10bc32acffe11": "You can't do that here.",
-  "43a61a6da2b944f2": [["label"], " connects by signing in."],
-  "441fb4aa9e0a9682": "Turn on suggested",
-  "4484ef932455fa2e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Show ", ["count"], " more mailbox"],
-        "other": ["Show ", ["count"], " more mailboxes"]
-      }
-    ]
-  ],
-  "4619575855a81632": "Agents can't use it until you resume.",
-  "46af2b5f4b17f6c0": ["Add a ", ["provider"], " account"],
-  "479399190a553894": "Organization",
-  "48037b46f2911806": [
-    "Connected as ",
-    ["address"],
-    ". Avalon Flow drafts your follow-ups from it; only you confirm what goes."
-  ],
-  "48e8a48af4199369": "Application (client) ID",
-  "4941155566a0ed44": "Remove connection",
-  "49fbb69dc6e9af91": "Can't connect",
-  "4a122efcddfea657": "Sign in again to allow sending. Reading keeps working.",
-  "4a3619346cfb1544": "Allow all changes",
-  "4ae9031d0f63ecc0": "Couldn't load recent use.",
-  "4b43fec10b72c08c": "That key is too long to be a key.",
-  "4d385825287b9935": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Agents read it only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
-        "other": "Agents read these only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company."
-      }
-    ]
-  ],
-  "4d6d9d98e72a2702": "Services your agents can use, in chats only you can see. You choose each tool they may use, and nothing is sent without your Confirm.",
-  "5114505693fec58e": "Rename service",
-  "518c7dad7bc459a4": "Check the address, or try again in a minute.",
-  "529a50415876e483": "The service didn't accept the key. Make a new key there and use Replace key.",
-  "554f93474b81a6f3": "One event, with who's invited.",
-  "556eab3379239e4a": "Bills become suggested expenses",
-  "57dd8e962c32637f": "On a computer, open entra.microsoft.com, sign in with your work account, and go to App registrations → New registration.",
-  "59fb89351cfd6c21": "This account is in another Google Workspace",
-  "5db2d0548b512417": "Only the owner can make a company mailbox their own. If this is your personal account, remove it here and connect it again under Your mailboxes.",
-  "5e8973ba36744c79": ["Remove ", ["address"], "?"],
-  "5ea268fce5a0f6cd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Agents can use ", ["count"], " tool."],
-        "other": ["Agents can use ", ["count"], " tools."]
-      }
-    ]
-  ],
-  "5fe784fb6801ba4f": "Read",
-  "601312f41c72dcf3": "On Overview, copy the Application (client) ID and paste it below. No secret is needed.",
-  "601586102a103675": ["Failed: ", ["reason"]],
-  "606529d49e1c5d08": "In APIs & Services → Library, turn on the Gmail API and the Google Calendar API.",
-  "61916160fea09af9": "Read a conversation",
-  "62820ae2b3e8f4cf": "What agents do with company mail",
-  "62ed9af1f3e53073": "Save and continue",
-  "636fd5b04eeabc60": "You're offline. Try again when you're back.",
-  "6499dffb4f547c06": "This changed while you were looking at it. Here is the latest, so check it and try again.",
-  "6551bffd7c50ea15": "Paused until you sign in again.",
-  "65bc84799f5dbd0c": "Use a different Google client",
-  "65bdfb87ab03edd6": "Remove this account",
-  "6756af280095696c": "Sign-in stopped working",
-  "68f8241a783967d4": "Your agents read this when they choose which account to send from.",
-  "69f038129103cd1a": "Shown in Avalon Flow instead of the address. The address doesn't change.",
-  "6b3873f958ab3811": "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's or co-owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
-  "6d094f19f872ffda": "Tools",
-  "6d9a0e775daedb22": "An agent",
-  "6df1ea6bc820ea5f": "Earlier",
-  "6dfcad6a750b23e2": ["Connect ", ["label"]],
-  "6e34d11a72c95483": [
-    ["label"],
-    " isn't set up for this company yet. The owner sets it up once in Connections."
-  ],
-  "6ec2f20b36c8c44e": "Check for changes",
-  "6fc7aaa5922f378a": "Which address each person connected. Avalon Flow never shows you what is in it or sends from it for you.",
-  "70e90f8ce78d68de": "Pause or remove",
-  "713840c1acbe83a9": "Find messages by who sent them, words or dates.",
-  "713bbe25e57906a4": "Needs signing in again",
-  "7175eb16ceb9afab": "Enter the server's address.",
-  "732b6645e7d6e7a7": "None added.",
-  "738eee6f17445401": "What it takes changed too.",
-  "7452cab8ee5f4df3": "Couldn't load more.",
-  "74c95701be2c586a": "Paste both the client ID and the client secret.",
-  "74e4e61adf0876e7": "Add or change an event",
-  "7681e225fe9ee19a": "Agents stop using it at once and Avalon Flow forgets its sign-in. To use it again, add it again.",
-  "76849f77dcd74b79": "Before",
-  "76f56f6d35c9ccfc": "Avalon Flow checks it right away. Avalon Flow stores it and never shows it again.",
-  "7752024b4782d7f5": "Paste the new key.",
-  "79c1a06469bc6ac4": "Changed since you last looked",
-  "7b0aa21dde485b57": "Open",
-  "7bdb799504e05c70": "Only reads this service",
-  "7cc094cdcae37574": "Send an email",
-  "7f879e9053679146": "Name (optional)",
-  "8123d0f54fcb08ee": "Agents can't use this company mail until you sign in again.",
-  "8212d39fa60c7c7c": "Agents can't read or send from this account until you sign in again. Its settings and rules stay as they are.",
-  "8243c4d25e7cad63": "Set up Microsoft once",
-  "8472ba68e1f57806": "Couldn't load your accounts.",
-  "85578d4236b7c1f5": "Use the organization's short name, as in its address.",
-  "85d4164e85b04ce8": "Add service",
-  "861e05d883ae2d04": ["Sign in to ", ["label"]],
-  "86440f9457935266": "Tools the service says only read, and sending set to ask you first.",
-  "87684a9ba0e3d4b6": "Microsoft accounts",
-  "8829509b0dec9dce": "Agents can't use them until you sign in again. Open each one below.",
-  "886a8ed7111780b5": "Keep the name under 80 characters.",
-  "8898bb886154cf4c": "Pictures agents make for you",
-  "89511dd4c25a4431": "Replace the key",
-  "89a33fac4ec9bfcc": "What the service says it does changed too.",
-  "89edaf5e86efada2": "Couldn't allow it.",
-  "8bb8ab9b512aa5d8": "Not allowed by your settings",
-  "8c545ddbb128c846": "Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
-  "8c6b6554b00ce27d": "default",
-  "8cef668255bb6211": ["Sign in to ", ["address"], " again?"],
-  "8df4fff1fefc0d17": "In Google Cloud console (console.cloud.google.com), signed in to the company account, create a project named Avalon Flow.",
-  "901353009dc6d345": "Check",
-  "917274e1d9123a0c": "Remove this service",
-  "9194e6ca4c3c9766": "Server address",
-  "923433741e1c10a2": "Connected",
-  "9303f08011695217": "Teammates' mailboxes",
-  "9326396ea45f31c9": [["count"], " company mail accounts stopped signing in"],
-  "938679653fa46cd7": "Waiting for you to sign in…",
-  "94fc5a8d163cb055": "Waiting for your Confirm",
-  "95ad0cd3f797f35c": "Its settings stay as they are.",
-  "9703d2fa2cad42d7": "If this account's organization keeps its sign-in client to itself, paste that client here. Only this account uses it.",
-  "971b9f3ee8789afc": "After signing in, copy the address of the page you land on and paste it here.",
-  "993fd13378a432a6": "Sends from your account: always asks you",
-  "99b193af5f1ca265": "Add a name",
-  "9cab3f7090ca746b": "Avalon Flow stops watching it for the company. Your sign-in stays.",
-  "9d62b9bab625ee46": "Website to add",
-  "9d8d141d728d0482": "Connect to your Avalon Flow to manage its connections.",
-  "9e5129e1636d8e10": ["Turn on (", ["count"], ")"],
-  "9ef0cade4c687e09": "Read an event",
-  "9f0de2058b2b4178": "For every company account. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
-  "a04fc479e5acac36": ["Paste the server address ", ["label"], " gave you."],
-  "a069b8e067b76254": "Waiting for you",
-  "a0fa427021ae23dd": "Company mail and calendar",
-  "a11798bae3ebefb1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tool changed since you last looked."],
-        "other": [["count"], " tools changed since you last looked."]
-      }
-    ]
-  ],
-  "a156678037c648a6": "Leave empty if the server needs no key.",
-  "a20977eef39be225": [["on"], " of ", ["all"], " on. Set them one by one here."],
-  "a2af3e48f485ad78": "Add connection",
-  "a2f7c2d86bd1757b": "Set up Google once",
-  "a31dc0a5b2788c30": "Name it Avalon Flow. Under Supported account types, choose Accounts in any organizational directory and personal Microsoft accounts.",
-  "a3ff4bea74f39730": [["what"], " Check the details."],
-  "a471f547dc7e37c5": "Ask me",
-  "a658c6715cd35b86": "That's too long to be a sign-in client.",
-  "aa58450cbe795d6e": "Company account",
-  "ab9465e465c3865f": ["This device isn't allowed to ", ["doing"], "."],
-  "abafa2d55c89ac55": "Google needs a sign-in client from your company's Google Cloud. It takes about ten minutes, on a computer, and you do it once. If your company already has a Google sign-in client for a mail app, you can use it instead: add the address below to its Authorized redirect URIs and paste its client ID and secret.",
-  "acbfa72dc37cb324": "No tools on",
-  "ad9b9902cf155ef8": "Turn on the tools agents may use.",
-  "ad9bb0cb7fd62481": "This account's sign-in stopped working, so agents can't use it.",
-  "ae8ae3c3a60920c0": "Avalon Flow stores it and never shows it again.",
-  "aec17aa77ba9f075": "Paste the client secret too.",
-  "af705fd1a1371ed6": "Turn this off if the service can fetch pages or data from elsewhere. Agents then stop using it in a chat once they have read anything from outside.",
-  "af78ba27caa9e0eb": "That isn't there any more.",
-  "b326f331bcc25fc5": "Optional, for example my-company",
-  "b447d6cc43e835b5": "On",
-  "b506ac441d03826c": "Add a note",
-  "b566987043055b46": "Use the usual client",
-  "b569215e9db40de3": [["who"], " used ", ["tool"]],
-  "b66555b4b7f7f324": ["Set up ", ["label"], " first."],
-  "b666dc25d6228c8f": ["Couldn't ", ["doing"], "."],
-  "b6ac24e5bf711cbd": "The key is missing. Use Replace key to add it.",
-  "b6f20d725b6c5d43": "Couldn't change that. Nothing else was changed.",
-  "b6f98261ae15f501": "Company mail",
-  "b8e3ef2c0ba2a258": "Under Redirect URI, choose Public client/native (mobile & desktop) and paste exactly this address, then Register:",
-  "b9332f715822ddc9": "Didn't go through: the sign-in had expired",
-  "baae238d32303934": "Not set",
-  "bb17337ea2e3faf6": "Paste the key",
-  "bb5f2abe247daacb": "This service lists no tools.",
-  "bc98859177d83bbe": "Connect another mailbox",
-  "bdf95d4d91421b66": "For example: client work, or personal, never send from here",
-  "be53a4f00ccc2fca": "Avalon Flow isn't answering right now. Try again in a moment.",
-  "bfd9b2fd6e9f0654": "Can't be added yet",
-  "c29ab9305b7d347d": "Add company mail",
-  "c322ec68b0c9f918": "Sign in again to keep using it.",
-  "c455eafdb017f44b": [
-    ["address"],
-    " needs signing in again before Avalon Flow can draft or send from it."
-  ],
-  "c7b8ab6ee8c7c7b6": "Agents stop using it at once and Avalon Flow deletes its key. To use it again, add it again.",
-  "c87e08841cd2d047": ["Paste the ", ["label"], "."],
-  "c8b0157aabc21196": "Add, change or delete calendar events",
-  "c8f3f296871c7dcc": "One conversation, start to finish.",
-  "c9c2f9d41f63edde": "Client secret, only if you made one",
-  "c9e4181d74b40733": "Search mail",
-  "c9eca96b4140366a": ["Not allowed: ", ["reason"]],
-  "caaff08841dad2c0": "Outside services your agents can read from.",
-  "caba0d2991f8a230": "Advanced",
-  "cb36fd455e309749": "Service",
-  "cbc7d7e36f43bb48": "Allow the new version",
-  "cbea101824d73045": "Couldn't remove that website.",
-  "cbedee4cc89c8bf0": "That connection is no longer here.",
-  "cce49a6819116ac9": "Edit note",
-  "ce0dbc8ae0ada461": [["host"], " and ", ["count"], " more"],
-  "ced1b73b91cb4619": "Didn't go through",
-  "cf8a025f673d2ce1": "Turn off if it can also read other websites.",
-  "d0e591f300bfefff": "Sign-in",
-  "d1b8a9126e6f393d": "Agents stop using it until you resume. Nothing else changes.",
-  "d3994e10f7590ea0": "Avalon Flow drafts your follow-ups from these; only you confirm what goes from each.",
-  "d3f8835e7ea2102b": ["Opens ", ["host"], " to sign in. Avalon Flow never sees your password."],
-  "d52b3d77674c1e55": "Events over the coming days.",
-  "d59da69f3bbd0191": "Only the owner manages connections.",
-  "d63b8732388de911": "That service can't be added yet.",
-  "d7d7fe442a802439": "Connect another service and your agents can look things up in it.",
-  "d8119523dd222910": [["message"], " Use the service's public https address."],
-  "d8574232ed136fcb": "Check your connection to the server and try again.",
-  "d882534a4bae8f80": "Needs setup",
-  "da3e6ee980989b50": "No note yet. Your agents pick by what you've told them.",
-  "dbcb19a94c57486f": "In Google Auth Platform → Branding, fill in the app name, and under Audience choose Internal.",
-  "dd19c634b54c2fcb": "Avalon Flow is offline",
-  "dd448088264817c1": "Couldn't add that website.",
-  "de210b1858bdae12": "Your own mail",
-  "debca9b39bbf0b2b": "Reaches only this service",
-  "df46a1b45132c4d4": "This address works like a password. Avalon Flow stores it and never shows it again.",
-  "e016cd64347893ec": "Each tool",
-  "e0308a104e4739d2": "Choose a service",
-  "e461741a3e213644": [["message"], " Use the address the redirect points to."],
-  "e6d419ad4672bd94": ["Make ", ["address"], " your own mailbox?"],
-  "e7019d03c5cc4a23": "The address should start with https://.",
-  "e86e449c6669cdd5": "Copy the client ID and client secret Google shows, and paste them below.",
-  "e87136cd539dacbb": "Add a service",
-  "eb7926e617f0a506": "In Clients → Create client, choose Web application, and under Authorized redirect URIs add exactly this address:",
-  "ec90f9023352c7b5": "Posts agents draft for you",
-  "ed1f0d5199d71369": "This is the last list it sent. Nothing here is lost; changes wait until it answers.",
-  "eea200a1bede92b3": [["count"], " waiting"],
-  "ef23dbda3f51963e": "Couldn't change every account. Some may already have the new choice.",
-  "f0212baa345bb54b": "Send mail and replies",
-  "f43b3e1677b67e28": "See the calendar",
-  "f5e9621a47bd1329": "What agents may do",
-  "f624e2ff0d41319f": "Use a different Microsoft app",
-  "f8718a1bb15cd1fe": "Every agent can use these. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
-  "fabaa0a66077b04b": "Couldn't load your mailbox",
-  "fac3c771e8ac8cd9": "Try again in a minute.",
-  "fb5b1d68b3564144": "This device isn't allowed to do that.",
-  "fbee2c8eb298d3ba": "Set differently for each tool below. Pick one to set them all.",
-  "fbf3abc173ca6788": [["message"], " Check the server address the service gave you."],
-  "fc00d6d3783c4476": [["address"], " stopped signing in"],
-  "fc990a5d18b02afa": ["Continue to ", ["provider"]],
-  "fcb15b7a5d7a6775": "Avalon Flow checks the new key right away. The old one is forgotten.",
-  "fd1ade6736b95823": "Make this the company's mailbox",
-  "fd22687cbd3524a3": "Not allowed",
-  "fd2ef720cd3c566a": "Open this link?",
-  "fe96f08d92657183": "Connect your own Google or Microsoft mail, and Avalon Flow drafts your follow-ups from it. Nothing is sent until you tap Confirm, and only you see what is in it.",
-  "ffe1523dbf752d92": "Key"
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

@@ -1431,10 +1431,10 @@ export const kinMyMailboxLine = (view: KinMyMailbox, resolve: M = mFallback) => 
 export const KIN_CONNECTIONS_LIST = {
   attention: msg("Needs attention"),
   stopped: (address: string, resolve: M = mFallback) =>
-    resolve(msg`${{ address }} stopped signing in`),
+    resolve(msg`${{ address }} needs signing in again`),
   stoppedDetail: msg("Agents can't use this company mail until you sign in again."),
   stoppedSeveral: (count: number, resolve: M = mFallback) =>
-    resolve(msg`${{ count }} company mail accounts stopped signing in`),
+    resolve(msg`${{ count }} company mail accounts need signing in again`),
   stoppedSeveralDetail: msg("Agents can't use them until you sign in again. Open each one below."),
   ownMail: msg("Your own mail"),
   companyMail: msg("Company mail"),
@@ -1554,7 +1554,7 @@ export const kinHeldSince = (result: AsyncResult.AsyncResult<unknown, unknown>):
 export const KIN_ACCOUNT_PAGE = {
   nameTitle: msg("Name in Avalon Flow"),
   addName: msg("Add a name"),
-  stoppedTitle: msg("Sign-in stopped working"),
+  stoppedTitle: msg("Needs sign-in"),
   stoppedDetail: msg(
     "Agents can't read or send from this account until you sign in again. Its settings and rules stay as they are.",
   ),
