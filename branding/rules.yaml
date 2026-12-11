@@ -1574,6 +1574,7 @@ leaks:
         - ops/kin/host/backup.sh
         - ops/kin/host/kin
         - ops/kin/host/kin-server.service
+        - ops/kin/host/litestream.yml.example
         - ops/kin/host/retire-workers.sh
         - ops/kin/host/setup.sh
         - ops/kin/host/update.sh
