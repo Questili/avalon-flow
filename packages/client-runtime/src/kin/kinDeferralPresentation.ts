@@ -306,6 +306,15 @@ const clamp = (text: string, max: number) => {
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : chars.join("");
 };
 
+/**
+ * A card's title under an eyebrow that already names its kind: "Reminder: call Sam" reads "call
+ * Sam" under "Reminder", so the card doesn't say Reminder twice. Empty when it named nothing else.
+ */
+export function kinTitleAfterKind(title: string, kind: string): string {
+  const prefix = new RegExp(`^${kind}\\s*[:\\u2013\\u2014-]\\s*`, "i");
+  return title.toLowerCase() === kind.toLowerCase() ? "" : title.replace(prefix, "");
+}
+
 const decodeDeferral = Schema.decodeUnknownOption(KinDeferralCard);
 const isKinChatError = Schema.is(KinChatError);
 
@@ -412,7 +421,11 @@ export function kinDeferralCardView(
   const decoded = decodeDeferral(widget.state);
   if (Option.isNone(decoded)) return null;
   const card = decoded.value;
-  const title = clamp(card.title, 200) || (card.onDue === "remind" ? "Reminder" : "Scheduled work");
+  // "Deferral" is Kin's word, not the owner's: they asked for a reminder or for work to wait.
+  const kind = card.onDue === "remind" ? "Reminder" : "Scheduled";
+  const title =
+    kinTitleAfterKind(clamp(card.title, 200), kind) ||
+    (card.onDue === "remind" ? "This reminder" : "Scheduled work");
   // A started card that closed later without a reason was still started, as an older host's is.
   const closed = card.closed ?? (card.phase === "started" ? "started" : undefined);
   const shown: CardBody =
@@ -443,8 +456,6 @@ export function kinDeferralCardView(
     closed === "started" ? `${CLOSED_WORD.started} · ${title} · ${how}` : `${how} · ${title}`;
   const asked = kinAskedByLine(card.askedBy, viewer);
   const body = asked === null ? shown : { ...shown, lines: [...shown.lines, asked] };
-  // "Deferral" is Kin's word, not the owner's: they asked for a reminder or for work to wait.
-  const kind = card.onDue === "remind" ? "Reminder" : "Scheduled";
   const eyebrow = body.phase === "asked" ? "Needs your decision" : kind;
   return {
     widgetId: widget.widgetId,

@@ -5221,3 +5221,27 @@ it.effect(
     }).pipe(Effect.provide(build(apns)));
   },
 );
+
+describe("a banner's body under a title that names its kind", () => {
+  it("says Reminder once in a direct chat, and leaves a group's body as written", () => {
+    const direct = { direct: true };
+    assert.strictEqual(
+      Sender.kinBodyAfterKind(direct, "Reminder: call Sam.", "Reminder"),
+      "call Sam.",
+    );
+    assert.strictEqual(
+      Sender.kinBodyAfterKind(direct, "reminder:call Sam.", "Reminder"),
+      "call Sam.",
+    );
+    assert.strictEqual(Sender.kinBodyAfterKind(direct, "Reminder:", "Reminder"), "Reminder:");
+    assert.strictEqual(Sender.kinBodyAfterKind(direct, "Call Sam.", "Reminder"), "Call Sam.");
+    assert.strictEqual(
+      Sender.kinBodyAfterKind(direct, "Reminder: call Sam.", undefined),
+      "Reminder: call Sam.",
+    );
+    assert.strictEqual(
+      Sender.kinBodyAfterKind({ direct: false }, "Reminder: call Sam.", "Reminder"),
+      "Reminder: call Sam.",
+    );
+  });
+});

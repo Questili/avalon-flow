@@ -295,6 +295,21 @@ const kinBannerTitle = (
       : `${chat.name} · ${author}`;
 
 /**
+ * A direct chat's banner names its kind in the title ("Chief of staff · Reminder"), so the body
+ * doesn't open with it again ("Reminder: call Sam." reads "call Sam.").
+ */
+export const kinBodyAfterKind = (
+  chat: { readonly direct: boolean },
+  body: string,
+  kind: string | undefined,
+) => {
+  if (!chat.direct || kind === undefined) return body;
+  const prefix = `${kind}:`;
+  const rest = body.slice(prefix.length).trimStart();
+  return body.toLowerCase().startsWith(prefix.toLowerCase()) && rest !== "" ? rest : body;
+};
+
+/**
  * The check-in of the turn that wrote message `m`, by the turn it records, so a banner sent after
  * that turn ended still names it and Kin's own card beside it never does.
  */
@@ -993,7 +1008,7 @@ const make = Effect.gen(function* () {
       category: "kin.message",
       channel: brief ? "kin.briefs" : "kin.messages",
       title: kinBannerTitle(chat, author, kind(answersAnyone)),
-      body: body || "New message",
+      body: kinBodyAfterKind(chat, body, kind(answersAnyone)) || "New message",
       chatId: row.chat_id,
       source: messageId,
       collapseId: kinPushCollapseId(orgId, row.chat_id, messageId),
@@ -1182,6 +1197,7 @@ const make = Effect.gen(function* () {
       ...kind,
       channel: greeting !== undefined ? "kin.briefs" : kinCardChannel(cardKind),
       title: kinBannerTitle(chat, row.author_name, cardKind),
+      body: kinBodyAfterKind(chat, kind.body, cardKind),
       chatId: row.chat_id,
       source: row.message_id,
       // A notice with buttons keeps its own banner.

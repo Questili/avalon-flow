@@ -329,10 +329,16 @@ function KinFilePicker(
         isPreferred: true,
         onPress: () => void put(to, "keepNarrow"),
       };
-      return Dialog.alert(kinFilesWiderTitle(outcome.gains, m), outcome.text, [
-        { text: m(KIN_FILES.cancel), style: "cancel" },
-        ...(Platform.OS === "ios" ? [keep, widen] : [widen, keep]),
-      ]);
+      return Dialog.alert(
+        kinFilesWiderTitle(outcome.gains, m),
+        outcome.text,
+        [
+          { text: m(KIN_FILES.cancel), style: "cancel" },
+          ...(Platform.OS === "ios" ? [keep, widen] : [widen, keep]),
+          // Android's Back is Cancel here, which moves nothing; without this it does nothing at all.
+        ],
+        { cancelable: true },
+      );
     }
     const refused = settleInSheet(target, outcome, close);
     setProblem(refused === null ? null : kinFilesClashText(refused, hereName, moving.name, m));

@@ -139,8 +139,8 @@ export function resolveKinHost(input: {
   readonly probe: (environmentId: EnvironmentId) => KinProbe;
   /** `undefined` while the saved id is still loading. */
   readonly savedHostId: EnvironmentId | null | undefined;
-  /** The directory saved at a host's last answer, read only while it is offline. */
-  readonly cachedOrgs?: (environmentId: EnvironmentId) => KinOrgsListResult | null;
+  /** The directory saved at a host's last answer, read only while it is offline (`undefined` while loading). */
+  readonly cachedOrgs?: (environmentId: EnvironmentId) => KinOrgsListResult | null | undefined;
   /** The last answer. A stand-in stays until the saved host is back, not just retrying. */
   readonly previous?: KinHost;
 }): KinHost {
@@ -229,20 +229,36 @@ export function resolveKinHostAt(input: {
   readonly candidates: ReadonlyArray<KinHostCandidate>;
   readonly probe: (environmentId: EnvironmentId) => KinProbe;
   readonly environmentId: EnvironmentId;
-  readonly cachedOrgs?: (environmentId: EnvironmentId) => KinOrgsListResult | null;
+  readonly cachedOrgs?: (environmentId: EnvironmentId) => KinOrgsListResult | null | undefined;
+  /** The last answer for this route, whose directory holds through a reconnect. */
+  readonly previous?: KinRouteHost;
 }): KinRouteHost {
   const candidate = input.candidates.find((c) => c.environmentId === input.environmentId);
   if (candidate === undefined) return { _tag: "unpaired" };
+  // A dropped or restarting host is asked again; until it answers, who is who stays as it last
+  // said, so the viewer's own messages and a chat's name don't fall back to a stranger's.
+  const { previous } = input;
+  const held = (probe: KinProbe): KinProbe =>
+    (probe._tag === "pending" || isTransient(probe)) &&
+    previous?._tag === "host" &&
+    previous.environmentId === candidate.environmentId &&
+    previous.probe._tag === "ready"
+      ? previous.probe
+      : probe;
   if (!candidate.connected) {
+    // Undefined means the saved directory is still loading (or no cache was wired), so the last
+    // ready answer holds until it settles. Null means it was forgotten (sign-out, removal):
+    // nothing of who was here holds.
+    const cached = input.cachedOrgs?.(candidate.environmentId);
     return {
       _tag: "host",
       environmentId: candidate.environmentId,
       connected: false,
       ...connectingOf(candidate),
-      probe: kinOfflineProbe(input.cachedOrgs?.(candidate.environmentId) ?? null),
+      probe: cached === null ? kinOfflineProbe(null) : held(kinOfflineProbe(cached ?? null)),
     };
   }
-  const probe = input.probe(candidate.environmentId);
+  const probe = held(input.probe(candidate.environmentId));
   if (probe._tag === "notKin") return { _tag: "none" };
   return { _tag: "host", environmentId: candidate.environmentId, connected: true, probe };
 }
@@ -340,7 +356,7 @@ export function makeKinHostAtoms(source: {
   readonly rememberOrgs?: (environmentId: EnvironmentId, orgs: KinOrgsListResult) => void;
   readonly cachedOrgs: (
     get: Atom.AtomContext,
-  ) => (environmentId: EnvironmentId) => KinOrgsListResult | null;
+  ) => (environmentId: EnvironmentId) => KinOrgsListResult | null | undefined;
   readonly savedHostId: (get: Atom.AtomContext) => EnvironmentId | null | undefined;
   /** Called before the saved host's first probe, so an outage there keeps it, not hides Kin. */
   readonly markKnown: (environmentId: EnvironmentId) => void;
@@ -378,6 +394,10 @@ export function makeKinHostAtoms(source: {
         environmentId,
         probe: probe(get),
         cachedOrgs: source.cachedOrgs(get),
+        ...Option.match(get.self<KinRouteHost>(), {
+          onNone: () => ({}),
+          onSome: (previous) => ({ previous }),
+        }),
       });
     }).pipe(Atom.withLabel(`kin:host:${environmentId}`)),
   );

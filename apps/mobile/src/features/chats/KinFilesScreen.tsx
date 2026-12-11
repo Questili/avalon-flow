@@ -379,13 +379,19 @@ export function KinFilesPage(
     // toast stays while the question is up, so Cancel leaves Undo where it was.
     if (outcome._tag !== "wider") appAtomRegistry.set(kinFilesDoneAtom, null);
     if (outcome._tag === "wider")
-      return Dialog.alert(kinFilesWiderTitle(outcome.gains, m), outcome.text, [
-        { text: m(KIN_FILES.cancel), style: "cancel" },
-        {
-          text: kinFilesWidenLabel(outcome.gains, m),
-          onPress: () => void undo(change, outcome.planId),
-        },
-      ]);
+      return Dialog.alert(
+        kinFilesWiderTitle(outcome.gains, m),
+        outcome.text,
+        [
+          { text: m(KIN_FILES.cancel), style: "cancel" },
+          {
+            text: kinFilesWidenLabel(outcome.gains, m),
+            onPress: () => void undo(change, outcome.planId),
+          },
+          // Android's Back is Cancel here; without this it does nothing at all.
+        ],
+        { cancelable: true },
+      );
     report(outcome);
   };
 

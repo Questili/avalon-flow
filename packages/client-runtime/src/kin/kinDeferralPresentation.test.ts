@@ -81,6 +81,13 @@ describe("kinDeferralCardView", () => {
     ]);
     expect(confirmed.eyebrow).toBe("Scheduled");
     expect(view(deferral({ onDue: "remind" })).eyebrow).toBe("Reminder");
+    // Under the Reminder eyebrow, a title says Reminder no second time.
+    expect(view(deferral({ onDue: "remind", title: "" })).title).toBe("This reminder");
+    expect(view(deferral({ onDue: "remind", title: "Reminder" })).title).toBe("This reminder");
+    expect(view(deferral({ onDue: "remind", title: "Reminder: call Sam" })).title).toBe("call Sam");
+    expect(view(deferral({ onDue: "remind", title: "Reminders cleanup" })).title).toBe(
+      "Reminders cleanup",
+    );
     expect(confirmed.countdown).toEqual({ to: Date.parse(DUE), kind: "due" });
     expect(view(deferral({ onDue: "remind", text: "" })).lines).toEqual([
       "Set for Fri, Nov 13, 9:00 AM. I'll remind you then.",

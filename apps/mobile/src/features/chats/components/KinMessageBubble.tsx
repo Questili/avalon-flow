@@ -90,8 +90,9 @@ import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useViewabilityAmount } from "@legendapp/list/react-native";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { kinFramesInView } from "./kinFramesInView";
 import { KinOutsideMediaPlaceContext } from "./kinOutsidePlace";
 import { kinOutbox } from "../state/kinOutboxDelivery";
 import { KinVisualInView } from "../widgets/KinVisual";
@@ -727,10 +728,13 @@ export function KinReplyFooter(props: {
   );
 }
 
-/** Tells a page's frames whether its row is on screen, so only those load a WebView. */
+/** Tells a page's frames whether its row is on screen, so only those keep a WebView. */
 function KinFramesInView(props: { readonly children: ReactNode }) {
   const [inView, setInView] = useState(false);
-  useViewabilityAmount(useCallback((token) => setInView(token.sizeVisible > 0), []));
+  const [frames] = useState(() => kinFramesInView(setInView));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the pending unload timer on unmount
+  useEffect(() => frames.dispose, [frames]);
+  useViewabilityAmount(frames.onToken);
   return <KinVisualInView value={inView}>{props.children}</KinVisualInView>;
 }
 
