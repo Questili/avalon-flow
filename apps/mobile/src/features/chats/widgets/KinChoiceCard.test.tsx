@@ -528,7 +528,7 @@ it("a protected ask draws its facts line above one primary button", async () => 
   const record = screen.button("Record correction");
   const leave = screen.button("Leave it as recorded");
   expect(screen.buttons().filter((one) => one.dataset.tone === "primary")).toEqual([record]);
-  expect(leave.dataset.tone).toBe("outline");
+  expect(leave.dataset.tone).toBe("text");
   const line = screen.text(PAYMENT_LINE);
   expect(line).not.toBeNull();
   // Main first; its facts line right above it, so the button is the last thing read.

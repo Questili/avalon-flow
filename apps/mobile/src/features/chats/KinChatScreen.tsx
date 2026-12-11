@@ -13,10 +13,20 @@ import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
-import { useKinAppShell, useKinOwnerLevel } from "./state/kinChatOnly";
+import {
+  useKinAccessEnded,
+  useKinAppShell,
+  useKinOwnerLevel,
+  useKinRevoked,
+} from "./state/kinChatOnly";
 import { environmentSession } from "../../state/session";
 import { KIN_ONLY } from "../../lib/kinOnly";
-import { KIN_ONLY_NO_HOST, KIN_ONLY_UNAUTHORIZED, KIN_ONLY_UNPAIRED } from "./kinOnlyCopy";
+import {
+  KIN_ONLY_NO_HOST,
+  KIN_ONLY_UNAUTHORIZED,
+  KIN_ONLY_UNPAIRED,
+  KIN_SIGNED_OUT,
+} from "./kinOnlyCopy";
 import { kinListRoute } from "./state/kinHome";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -62,6 +72,7 @@ import {
   useState,
   type ComponentPropsWithRef,
   type ComponentRef,
+  type ReactNode,
 } from "react";
 import {
   AppState,
@@ -231,7 +242,10 @@ import { useKinHostAt } from "./state/useKinHost";
 import { useKinReconnect } from "./state/useKinReconnect";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
-import { useKinStopLine } from "./state/useKinStop";
+import { useKinPauseNow, useKinStopLine } from "./state/useKinStop";
+import { kinChatStateWhilePaused, kinPausedLineAgent } from "./state/kinPausedPresence";
+import { kinChatFeedShown } from "./state/kinChatEnded";
+import { KinPausedLine } from "./components/KinPausedLine";
 import { kinMemberNames, type KinMentionCandidate } from "@t3tools/client-runtime/kin/kinGroups";
 import {
   kinReactionChips,
@@ -359,7 +373,7 @@ function KinLiveChat(props: {
   // A task-only change keeps the rest of the chat as it was; the task goes its own way.
   const chatResult = useKinChatTaskApart(streamed);
   const inbox = useAtomValue(inboxAtom);
-  const state: KinChatScreenState =
+  const streamedState: KinChatScreenState =
     chatId === null ? { _tag: "gone", reason: "not_found" } : kinChatScreenState(host, chatResult);
   const viewer = kinFeedViewer(
     host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
@@ -397,6 +411,25 @@ function KinLiveChat(props: {
     group: groupRead,
   });
   const { summary, teamRoomId, ownedAgentId, contact, pairWith, muted } = screen;
+  // While agents are stopped, a message waiting for one is not work under way.
+  const pauseNow = useKinPauseNow(
+    environmentId === null || summary === undefined
+      ? null
+      : { environmentId, orgId: summary.orgId },
+  );
+  const state = kinChatStateWhilePaused(streamedState, pauseNow);
+  // A chat with one paused agent says its messages wait, with Resume where allowed; a company
+  // stop has its own line.
+  const pausedAgent = kinPausedLineAgent({ summary, pause: pauseNow, name: screen.agentName });
+  const pausedLine =
+    environmentId === null || summary === undefined || pausedAgent === null ? null : (
+      <KinPausedLine
+        environmentId={environmentId}
+        orgId={summary.orgId}
+        agentId={pausedAgent.agentId}
+        name={pausedAgent.name}
+      />
+    );
   const group = screen.isGroup;
   const groupMembers = groupRead?.members ?? null;
   const pairProfiles = useKinProfiles(
@@ -543,6 +576,7 @@ function KinLiveChat(props: {
                 restore: restorable === null ? null : () => retire.restore(restorable),
               }
         }
+        pausedLine={pausedLine}
         groupNotice={kinStopNotice(
           stopLine,
           screen.silentAnswerer === null
@@ -868,6 +902,8 @@ function KinChatPage(props: {
   readonly readOnly?: string | null;
   readonly retired?: KinRetiredChat | null;
   readonly groupNotice?: string | null;
+  /** A paused agent's line over the composer (`KinPausedLine`). */
+  readonly pausedLine?: ReactNode;
   /** Opens a group's details; null for any other chat. */
   readonly group?: (() => void) | null;
   /** A chat between two people: who may read it, and the other one's profile. */
@@ -901,6 +937,9 @@ function KinChatPage(props: {
   const topInset = useContentTopInset();
   const pageFocused = useIsFocused();
   const { state } = props;
+  // A chat already on screen gives way to the ended message once its company's session ends.
+  const revoked = useKinRevoked();
+  const endedHere = props.environmentId !== undefined && revoked.includes(props.environmentId);
   const tasks = state._tag === "ready" ? kinChatStatusLine(state.chat.value.widgets) : null;
   const avatar = props.avatar ?? { kind: "agent", seed: `chat:${props.chatId}` };
   const messages = state._tag === "ready" ? state.chat.value.messages : null;
@@ -935,7 +974,7 @@ function KinChatPage(props: {
         muted={mute?.muted === true}
       />
       <ScreenContent surface="screen">
-        {state._tag === "ready" ? (
+        {state._tag === "ready" && kinChatFeedShown(state, endedHere) ? (
           <KinChatFeed
             // Paging, folds and follow belong to one chat.
             key={`${state.environmentId}:${props.chatId}`}
@@ -971,6 +1010,7 @@ function KinChatPage(props: {
             readOnly={props.readOnly ?? null}
             retired={props.retired ?? null}
             groupNotice={props.groupNotice ?? null}
+            pausedLine={props.pausedLine ?? null}
             mentionable={props.mentionable}
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
@@ -978,7 +1018,7 @@ function KinChatPage(props: {
           />
         ) : (
           <KinChatStateView
-            state={state}
+            state={state._tag === "ready" ? ENDED_CHAT : state}
             orgId={props.orgId}
             chatId={props.chatId}
             environmentId={props.environmentId ?? null}
@@ -996,6 +1036,8 @@ function KinChatPage(props: {
 }
 
 const ACCESS_ENDED = kinAccessEndedCopy("phone");
+// A loaded chat whose session ended: the state view says so before it reads this.
+const ENDED_CHAT = { _tag: "loading" } as const;
 const NO_CHATS: ReadonlyArray<string> = [];
 const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 
@@ -1013,6 +1055,9 @@ function KinChatStateView(props: {
   const lost = state._tag === "gone" && state.reason === "not_found";
   const environmentId = props.environmentId;
   const lostDraft = useKinTaskDiscussWords().lostDraft;
+  const ended = useKinRevoked();
+  const teammateEnded = useKinAccessEnded();
+  const endedWords = useMessages();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there, and copy out what they were writing
   useEffect(() => {
     if (!lost) return;
@@ -1022,6 +1067,21 @@ function KinChatStateView(props: {
     if (rescued) Dialog.alert(lostDraft);
   }, [lost, navigation, environmentId, props.orgId, props.chatId, lostDraft]);
   const body = (() => {
+    // The host ended this phone's session: say so, not "offline" with a Reconnect that can't help.
+    if (environmentId !== null && ended.includes(environmentId)) {
+      const copy = teammateEnded.includes(environmentId) ? ACCESS_ENDED : KIN_SIGNED_OUT;
+      return (
+        <EmptyState
+          variant="plain"
+          title={endedWords(copy.title)}
+          detail={endedWords(copy.detail)}
+          actionLabel={endedWords(copy.action)}
+          onAction={() =>
+            navigation.navigate(copy === ACCESS_ENDED ? "KinJoin" : "SettingsEnvironmentNew")
+          }
+        />
+      );
+    }
     switch (state._tag) {
       case "loading":
         return null;
@@ -1166,6 +1226,7 @@ function KinChatFeed(props: {
   readonly retired: KinRetiredChat | null;
   /** Said over the composer of a group whose answering agent is retired. */
   readonly groupNotice: string | null;
+  readonly pausedLine: ReactNode;
   readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
   readonly canInterrupt: boolean;
   readonly workingChats: ReadonlyArray<string>;
@@ -2338,6 +2399,7 @@ function KinChatFeed(props: {
               </AppText>
             </View>
           )}
+          {props.pausedLine}
           {composer}
         </View>
       </KeyboardStickyView>

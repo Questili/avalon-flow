@@ -32,6 +32,7 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentSession } from "../../../state/session";
+import { kinNewlyEnded } from "../kinHomeTabs";
 import { kinClient, refreshKinAccessMe } from "./kinClient";
 
 const KIN_CHAT_ONLY_STORAGE_KEY = "kin.chatOnlyEnvironmentIds";
@@ -139,6 +140,25 @@ const signedOutAtom = Atom.make((get) => {
   );
 }).pipe(Atom.withLabel("kin:signed-out"));
 
+/**
+ * Every saved environment whose host rejected this phone's session itself: a teammate's ended
+ * access and an owner's signed-out phone alike. The one signal (`kinAccessEnded`) is a blocked
+ * connection whose failure says `sessionCredentialRejected`; a network loss, a host restart or a
+ * token that refreshes never sets it.
+ */
+const revokedAtom = Atom.make((get) =>
+  [...get(environmentCatalog.catalogValueAtom).entries.keys()].filter((environmentId) =>
+    kinAccessEnded(
+      AsyncResult.getOrElse(get(environmentCatalog.stateAtom(environmentId)), () => null),
+    ),
+  ),
+).pipe(Atom.withLabel("kin:revoked"));
+
+/** The environments whose host ended this phone's session, teammate or owner. */
+export function useKinRevoked(): ReadonlyArray<EnvironmentId> {
+  return useAtomValue(revokedAtom);
+}
+
 /** Each needs a new pairing link: retrying the ended sign-in can't bring it back. */
 export function useKinSignedOut(): ReadonlyArray<EnvironmentId> {
   return useAtomValue(signedOutAtom);
@@ -149,12 +169,18 @@ export function useKinAccessEnded(): ReadonlyArray<EnvironmentId> {
   return useAtomValue(accessEndedAtom);
 }
 
-/** Runs `onEnded` when a teammate's access ends under a running app, so no open chat is left retrying. */
-export function installKinAccessEnded(onEnded: () => void): () => void {
-  let last = appAtomRegistry.get(accessEndedAtom).length;
-  return appAtomRegistry.subscribe(accessEndedAtom, (ended) => {
-    if (ended.length > last) onEnded();
-    last = ended.length;
+/**
+ * Runs `onEnded` with the sessions, teammate or owner, whose host just ended them, so no open
+ * chat is left retrying and what the phone held of that company can be dropped.
+ */
+export function installKinAccessEnded(
+  onEnded: (ended: ReadonlyArray<EnvironmentId>) => void,
+): () => void {
+  let last = appAtomRegistry.get(revokedAtom);
+  return appAtomRegistry.subscribe(revokedAtom, (ended) => {
+    const newly = kinNewlyEnded(last, ended);
+    last = ended;
+    if (newly.length > 0) onEnded(newly);
   });
 }
 
@@ -205,18 +231,21 @@ export function useKinOwnerLevel(
   return kinViewerOwnerLevel(access, session);
 }
 
+/** Whether this session is the owner or a co-owner here, from what the phone already holds. */
+export const kinOwnerLevelAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    kinViewerOwnerLevel(
+      get(kinAccessAtom(connectionAtomRuntime, environmentId)),
+      get(environmentSession.sessionStateValueAtom(environmentId)),
+    ),
+  ),
+);
+
 /** The destinations this session has here: the dock's, with the owner level as `useKinOwnerLevel`. */
 export const kinPlacesAtom = makeKinPlaces({
   kinClient,
   runtime: connectionAtomRuntime,
-  ownerLevel: Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) =>
-      kinViewerOwnerLevel(
-        get(kinAccessAtom(connectionAtomRuntime, environmentId)),
-        get(environmentSession.sessionStateValueAtom(environmentId)),
-      ),
-    ),
-  ),
+  ownerLevel: kinOwnerLevelAtom,
 });
 
 /** The places a member reaches (switched on, or a project they lead); null until the host says. */

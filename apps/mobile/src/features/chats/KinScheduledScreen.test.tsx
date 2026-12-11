@@ -25,6 +25,8 @@ const { state } = vi.hoisted(() => ({
     pushed: [] as Array<unknown>,
     sent: [] as Array<{ readonly command: string; readonly input: unknown }>,
     asked: [] as Array<string>,
+    checkIns: null as unknown,
+    refreshed: [] as Array<string>,
   },
 }));
 
@@ -46,18 +48,32 @@ vi.mock("@effect/atom-react", async () => {
           : Result.success(state.list)
         : atom.read === "get"
           ? Result.success(state.detail)
-          : true,
+          : atom.read === "checkIns"
+            ? state.checkIns === null
+              ? Result.initial()
+              : Result.success(state.checkIns)
+            : true,
   };
 });
 vi.mock("./state/kinScheduled", () => ({
   kinScheduled: {
-    list: () => ({ read: "list" }),
+    list: (key: { readonly input: { readonly scope: string } }) => ({
+      read: "list",
+      scope: key.input.scope,
+    }),
     get: () => ({ read: "get" }),
     listRead: { permissionAtom: () => ({ read: "allowed" }) },
     pause: "pause",
     resume: "resume",
     delete: "delete",
   },
+}));
+vi.mock("./state/kinClient", () => ({
+  kinClient: {
+    checkIns: () => ({ read: "checkIns" }),
+    checkInAct: Object.assign("checkInAct", { permissionAtom: () => ({ read: "allowed" }) }),
+  },
+  refreshKinBriefs: () => {},
 }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: string) =>
@@ -70,7 +86,14 @@ vi.mock("../../state/use-atom-command", () => ({
         },
 }));
 vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
-vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
+vi.mock("../../state/atom-registry", () => ({
+  appAtomRegistry: {
+    refresh: (atom: { readonly read?: string; readonly scope?: string }) =>
+      void state.refreshed.push(
+        atom.scope === undefined ? String(atom.read) : `list:${atom.scope}`,
+      ),
+  },
+}));
 vi.mock("../../lib/clock", () => ({
   useNowMinuteMs: () => Date.parse("2026-12-07T07:00:00.000Z"),
 }));
@@ -173,6 +196,7 @@ afterEach(async () => {
   await unmount?.();
   unmount = null;
   state.host = { _tag: "host", connected: true };
+  state.checkIns = null;
 });
 
 async function render(node: ReactNode) {
@@ -270,6 +294,29 @@ describe("Scheduled on the phone", () => {
       await unmount?.();
       unmount = null;
     }
+  });
+
+  it("offers a paused check-in its own Resume, the switch Settings offers", async () => {
+    state.checkIns = {
+      zone: "Europe/London",
+      agents: [],
+      checkIns: [{ scheduleId: "checkin-afternoon", on: false }],
+    };
+    state.sent = [];
+    state.refreshed = [];
+    const screen = await itemScreen(
+      row("native:checkin-afternoon", { pause: paused, nextAt: null, can: none }),
+    );
+    expect(buttons(screen)).toEqual(["Resume"]);
+    await act(async () => screen.querySelector("button")?.click());
+    expect(state.sent.map((one) => ({ ...one, command: String(one.command) }))).toEqual([
+      {
+        command: "checkInAct",
+        input: { orgId: "org-1", scheduleId: "checkin-afternoon", action: "turn_on" },
+      },
+    ]);
+    // The list behind it reads again at once, both scopes.
+    expect(state.refreshed).toEqual(expect.arrayContaining(["list:mine", "list:everyone"]));
   });
 
   it("pauses on one tap and asks before deleting", async () => {
