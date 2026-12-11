@@ -89,7 +89,10 @@ export interface OperationRunOptions<A, E, R, H = never> {
   readonly statusOf?: (result: A) => "ok" | "error";
   readonly errorOf?: (result: A) => string | null;
   readonly errorTextOf?: (error: E) => string;
-  /** Runs `execute` outside any SQLite transaction, even for a transactional entry: its work leaves Avalon Flow. */
+  /**
+   * Runs `execute` outside any SQLite transaction, even for a transactional entry: its work leaves
+   * Avalon Flow. With an existing `caller.opId`, pass `writeRow: false` and seal it with `settleHeld`.
+   */
   readonly outside?: boolean | undefined;
   /** When false, skip writing a row on execute (used when a nested tap updates the held row). */
   readonly writeRow?: boolean | undefined;

@@ -932,7 +932,7 @@ const ranOut = (label: string) =>
     message: `${label} didn't finish within a minute, so Avalon Flow stopped waiting; nothing was changed there. You can call it again.`,
   });
 const nothingSent = (why: string) =>
-  /nothing was (?:sent|deleted)/i.test(why) ? why : `${why} Nothing was sent.`;
+  /nothing (?:was (?:sent|deleted)|ran)/i.test(why) ? why : `${why} Nothing was sent.`;
 /** What an identical call is told about its ask, or undefined while its card still waits. */
 const askClosed = (ask: {
   readonly state: string;
@@ -1037,7 +1037,7 @@ const signedInAsShown = (
   connection: Pick<ConnectionRow, "accountLabel" | "signInGen">,
 ) =>
   ask.signInGen === connection.signInGen &&
-  (ask.account ?? "").toLowerCase() === (connection.accountLabel ?? "").toLowerCase();
+  canonicalAddress(ask.account ?? "") === canonicalAddress(connection.accountLabel ?? "");
 const accountMoved = (connection: Pick<ConnectionRow, "accountLabel" | "label">, mail: boolean) =>
   `${connection.label} is signed in as ${connection.accountLabel ?? "another account"} since this card was made, so nothing was sent.${mail ? ` ${FRESH_BELOW}` : ""}`;
 /** A confirmed mail whose file changed since its card: what a fresh card is made from. */
@@ -1676,7 +1676,7 @@ const make = Effect.gen(function* () {
     return yield* withRefreshPermit(
       row.connectionId,
       Effect.gen(function* () {
-        // A sign-in moves the generation and stores its tokens in one transaction: read both so.
+        // A sign-in again stores its tokens under this permit, so the two are read as one.
         const [gen, again] = yield* sql.withTransaction(
           Effect.all([stamp(orgId, row.connectionId), secrets.getSignIn(row.connectionId)]),
         );
@@ -2897,27 +2897,24 @@ const make = Effect.gen(function* () {
         FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${caller.personId}`;
     if (row.auth !== "key")
       return yield* fail("invalid_state", "This connection doesn't use a key.");
-    // A new key may be another account's: cards drawn before it no longer send. The generation
-    // moves before the key is stored, in one transaction, so no read can pair the new key with
-    // the old generation (`OAuthVault.readForShownAccount`). Under the fence a removal takes: one
-    // that landed first gets no key back, and nothing listed.
+    // A new key may be another account's: cards drawn before it no longer send. The generation's
+    // move commits before the key is stored, so no rollback leaves the new key under the old one
+    // (`OAuthVault.readForShownAccount`). Under the fence a removal takes: one that landed first
+    // gets no key back, and nothing listed.
     const lapsed = yield* fenced(
       [row.connectionId],
-      sql.withTransaction(
-        lapseAllowed(input.orgId, row).pipe(
-          Effect.tap((moved) =>
-            moved === undefined
-              ? Effect.void
-              : secrets.set(
-                  row.connectionId,
-                  Redacted.make<ConnectionKey>({
-                    header: row.authHeader ?? DEFAULT_KEY_HEADER,
-                    key: Redacted.value(input.key),
-                  }),
-                ),
-          ),
-        ),
-      ),
+      Effect.gen(function* () {
+        const moved = yield* sql.withTransaction(lapseAllowed(input.orgId, row));
+        if (moved !== undefined)
+          yield* secrets.set(
+            row.connectionId,
+            Redacted.make<ConnectionKey>({
+              header: row.authHeader ?? DEFAULT_KEY_HEADER,
+              key: Redacted.value(input.key),
+            }),
+          );
+        return moved;
+      }).pipe(Effect.uninterruptible),
     );
     if (lapsed === undefined) return yield* notFound;
     // One record of who replaced the key, with each Allowed it lapsed.
@@ -3362,22 +3359,26 @@ const make = Effect.gen(function* () {
       else {
         const now = yield* Clock.currentTimeMillis;
         // Agents stop at once; the key goes after, and a failure there leaves nothing callable.
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`UPDATE kin_connections SET removed_at = ${now}, updated_at = ${now}
-            WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
-              AND removed_at IS NULL`;
-            yield* pauseMailRulesFor(
-              input.orgId,
-              { kind: "mailbox", id: input.connectionId },
-              now,
-            ).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.provideService(KinRefreshObserver, refresh),
-            );
-            yield* sql`DELETE FROM kin_connection_cursors
-            WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}`;
-          }),
+        // Under the fence a key replacement takes, so none stores a key after this lands.
+        yield* fenced(
+          [input.connectionId],
+          sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE kin_connections SET removed_at = ${now}, updated_at = ${now}
+              WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
+                AND removed_at IS NULL`;
+              yield* pauseMailRulesFor(
+                input.orgId,
+                { kind: "mailbox", id: input.connectionId },
+                now,
+              ).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.provideService(KinRefreshObserver, refresh),
+              );
+              yield* sql`DELETE FROM kin_connection_cursors
+              WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}`;
+            }),
+          ),
         );
         yield* invalidateCalendar(input.connectionId);
         yield* touched(input.orgId);
@@ -4124,42 +4125,62 @@ const make = Effect.gen(function* () {
       if (row === undefined) return yield* notFound;
       const provider = mailProviderOf(row);
       const account = yield* accountOf(provider, tokens.accessToken);
+      const named = canonicalAddress(account ?? "") === "" ? null : account;
       // Saving tokens of an account Kin can't name would let a card made for this one send as it.
-      if (provider !== undefined && account === null)
+      if (provider !== undefined && named === null)
         return yield* fail(
           "invalid_state",
           "Couldn't confirm which account that was. Nothing changed; try again.",
         );
-      // Its threads and events belong to one account: another account is another connection.
-      if (
-        account !== null &&
-        row.accountLabel !== null &&
-        account.toLowerCase() !== row.accountLabel.toLowerCase()
-      )
+      // Under the mailbox's fence and refresh permit: no move, send or refresh sees half of it.
+      // The generation and account commit before the tokens are stored, so no rollback leaves
+      // them under the old generation (`OAuthVault.readForShownAccount`).
+      const kept = yield* fenced(
+        [row.connectionId],
+        withRefreshPermit(
+          row.connectionId,
+          Effect.gen(function* () {
+            const settled = yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const [current] = yield* sql<{ accountLabel: string | null }>`SELECT
+                    account_label AS "accountLabel" FROM kin_connections
+                  WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
+                    AND removed_at IS NULL`;
+                if (current === undefined) return { _tag: "gone" as const };
+                const was = canonicalAddress(current.accountLabel ?? "");
+                // Its threads and events belong to one account: another is another connection.
+                if (named !== null && was !== "" && canonicalAddress(named) !== was)
+                  return { _tag: "other" as const, label: current.accountLabel! };
+                // An account no one confirmed may be another, and so may one first named now:
+                // cards made before it no longer send.
+                const sameAccount = named !== null && was !== "";
+                yield* sql`UPDATE kin_connections SET state = 'active', last_error = NULL,
+                    sign_in_gen = sign_in_gen + ${sameAccount ? 0 : 1},
+                    account_label = COALESCE(${named}, account_label), issuer = ${issuer},
+                    resource = ${entry.plan.resource ?? null}, updated_at = ${now}
+                  WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}`;
+                return { _tag: "moved" as const };
+              }),
+            );
+            if (settled._tag !== "moved") return settled;
+            // Stored tokens that failed to save are another account's for all Kin knows.
+            yield* secrets
+              .setSignIn(row.connectionId, Redacted.make(secret))
+              .pipe(
+                Effect.tapError(() =>
+                  markSignInExpired(input.orgId, row, "default").pipe(Effect.ignore),
+                ),
+              );
+            return settled;
+          }).pipe(Effect.uninterruptible),
+        ),
+      );
+      if (kept._tag === "gone") return yield* notFound;
+      if (kept._tag === "other")
         return yield* fail(
           "invalid_state",
-          `That signed in as ${account}, but this connection is ${row.accountLabel}. Nothing changed. To connect ${account}, add it as another account.`,
+          `That signed in as ${account}, but this connection is ${kept.label}. Nothing changed. To connect ${account}, add it as another account.`,
         );
-      // An account no one confirmed may be another, and so may one first named now: cards made
-      // before it no longer send. The generation and account move before the new tokens are
-      // stored, in one transaction, so no read pairs them with the old generation
-      // (`OAuthVault.readForShownAccount`).
-      const sameAccount = account !== null && row.accountLabel !== null;
-      const kept = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const moved = yield* sql`UPDATE kin_connections SET state = 'active', last_error = NULL,
-                sign_in_gen = sign_in_gen + ${sameAccount ? 0 : 1},
-                account_label = COALESCE(${account}, account_label), issuer = ${issuer},
-                resource = ${entry.plan.resource ?? null}, updated_at = ${now}
-              WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
-                AND removed_at IS NULL
-              RETURNING 1`;
-          if (moved.length === 0) return false;
-          yield* secrets.setSignIn(row.connectionId, Redacted.make(secret));
-          return true;
-        }),
-      );
-      if (!kept) return yield* notFound;
       if (provider !== undefined) yield* invalidateCalendar(row.connectionId);
       yield* gateway.invalidate(row.connectionId);
       yield* touched(input.orgId);
@@ -7935,7 +7956,8 @@ const make = Effect.gen(function* () {
         fenced(
           [row.connectionId],
           Effect.gen(function* () {
-            if (prepared._tag === "eventDelete" || prepared._tag === "eventDecline") yield* asShown;
+            // Checked again here: a mail's files were read since its credential.
+            yield* asShown;
             const now = yield* Clock.currentTimeMillis;
             const left = yield* sql`UPDATE kin_connection_asks SET left_at = ${now}
               WHERE org_id = ${orgId} AND ask_id = ${askId} AND state = 'sending'
@@ -8030,15 +8052,25 @@ const make = Effect.gen(function* () {
         );
         return email ? again(failed, row, drafted, after) : failed;
       }
-      if (ended === "not_sent" && after?.state === "needs_sign_in" && prepared._tag === "email") {
+      // Paused since the claim: only the owner resumes it, so no fresh card waits on it.
+      if (ended === "not_sent" && after?.pausedAt != null)
+        return yield* finish(
+          true,
+          "failed",
+          `${paused(after.label)} Nothing was sent.${strayDraft(message)}`,
+          null,
+        );
+      // Refused too: a 401 the forced retry couldn't fix is what marked it.
+      if (after?.state === "needs_sign_in") {
+        const email = prepared._tag === "email";
         const failed = yield* finish(
           true,
           "failed",
-          `${after.accountLabel ?? after.label} needs signing in again in ${signInWhere(after)}, so nothing was sent.${strayDraft(message)} The same mail is below to Confirm once it's back.`,
+          `${after.accountLabel ?? after.label} needs signing in again in ${signInWhere(after)}, so nothing was sent.${strayDraft(message)}${email ? " The same mail is below to Confirm once it's back." : ""}`,
           null,
-          true,
+          email,
         );
-        return again(failed, row, drafted, after);
+        return email ? again(failed, row, drafted, after) : failed;
       }
       const why = ended === "not_sent" || said !== failure ? nothingSent(message) : message;
       if (prepared._tag !== "email") return yield* finish(true, "failed", why, null);
@@ -8236,7 +8268,12 @@ const make = Effect.gen(function* () {
             return yield* unavailable;
           const provider = mailProviderOf(connection);
           if (provider === undefined) return yield* unavailable;
-          const token = yield* tokenOf(orgId, connection, false);
+          const token = yield* vault.readForShownAccount(
+            orgId,
+            connection.connectionId,
+            { signInGen: tried.signInGen, accountLabel: tried.account },
+            tokenOf(orgId, connection, false),
+          );
           const since = tried.leftAt - MINUTE_MS;
           // Every page is sent since the try left: read on, one page at a time, to the end. A
           // listing that hands back a page it already gave never ends: that look is unreadable.

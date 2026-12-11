@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { sha256Hex } from "../shortHash.ts";
+import { canonicalAddress } from "./ConnectionRows.ts";
 import { KinConnectionSecrets } from "./ConnectionSecrets.ts";
 
 // The store's own errors name only the secret, never its value; callers see none of them.
@@ -50,9 +51,8 @@ export interface ShownAccount {
 
 /**
  * One door to credentials and their sign-in generation. `readForShownAccount` checks the shown
- * account before and after a read; that holds while every writer moves the generation no later
- * than its credential: committed first (`revoke`), or bumped first in the write's transaction,
- * which a read's checks wait on.
+ * account before and after a read; that holds while every writer commits the generation's move
+ * before its credential is written or removed, so no rollback leaves a credential under an old one.
  */
 export class OAuthVault extends Context.Service<
   OAuthVault,
@@ -112,6 +112,7 @@ export const makeGenerationGate = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const connectionSecrets = yield* KinConnectionSecrets;
 
+  // On the writer, never `readOnly`: a reader's snapshot could predate a committed move.
   const connectionOf = Effect.fnUntraced(function* (orgId: KinOrgId, connectionId: string) {
     const [row] = yield* sql<{
       gen: number;
@@ -137,11 +138,10 @@ export const makeGenerationGate = Effect.gen(function* () {
     if (row.pausedAt !== null) return yield* paused;
     if (row.state === "needs_sign_in") return yield* needsSignIn;
     if (row.gen !== expectedSignInGen) return yield* signedInElsewhere;
-    // Addresses compare without case, as a card's account always has.
+    // Omitted skips the account; an unnamed card (`null`) matches only a still-unnamed account.
     if (
       expectedAccountLabel !== undefined &&
-      expectedAccountLabel !== null &&
-      row.accountLabel?.toLowerCase() !== expectedAccountLabel.toLowerCase()
+      canonicalAddress(row.accountLabel ?? "") !== canonicalAddress(expectedAccountLabel ?? "")
     )
       return yield* signedInElsewhere;
   });
