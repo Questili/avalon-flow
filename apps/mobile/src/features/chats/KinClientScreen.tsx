@@ -42,6 +42,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chip } from "../../components/ui/Chip";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -443,8 +444,8 @@ function KinClientBody(
     }
   };
   const undoClose = async (rev: number) => {
-    setClosedNotice(null);
     if (busy) return;
+    setClosedNotice(null);
     setBusy(true);
     setProblem(null);
     const outcome = await kinWorkSend({
@@ -540,6 +541,25 @@ function KinClientBody(
   ]
     .filter((line) => line !== null)
     .join(" ");
+  const insets = useSafeAreaInsets();
+  const closeFooter =
+    closedNotice === null
+      ? undefined
+      : {
+          node: (
+            <View>
+              <KinTasksUndoToast
+                key={closedNotice.id}
+                text={closedNotice.text}
+                bottom={null}
+                onUndo={busy ? null : () => void undoClose(closedNotice.rev)}
+                onDismiss={() => setClosedNotice(null)}
+              />
+              <View style={{ height: Math.max(insets.bottom, 12) }} />
+            </View>
+          ),
+          bottomInset: Math.max(insets.bottom, 12),
+        };
   return (
     <KinWorkFrame
       title={
@@ -551,6 +571,7 @@ function KinClientBody(
       }
       onBack={() => navigation.goBack()}
       refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
+      footer={closeFooter}
       menus={[
         ...(addItems.length === 0
           ? []
@@ -1033,15 +1054,6 @@ function KinClientBody(
           </KinFoldSection>
         )}
       </View>
-      {closedNotice === null ? null : (
-        <KinTasksUndoToast
-          key={closedNotice.id}
-          text={closedNotice.text}
-          bottom={null}
-          onUndo={() => void undoClose(closedNotice.rev)}
-          onDismiss={() => setClosedNotice(null)}
-        />
-      )}
     </KinWorkFrame>
   );
 }

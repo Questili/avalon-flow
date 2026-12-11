@@ -188,6 +188,7 @@ export function KinChatTaskPinLive(props: {
   if (task === null) return null;
   return (
     <KinChatTaskPinLiveRow
+      key={task.key}
       environmentId={environmentId}
       orgId={orgId}
       task={task}

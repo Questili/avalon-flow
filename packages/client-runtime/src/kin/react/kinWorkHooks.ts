@@ -695,32 +695,48 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
 
   /**
    * Inline done/reopen tick for a task chat's pinned task strip: reads the task's `can.states` and
-   * `rev` from `workItem`, toggles `state: "done" | "open"`, and exposes an Undo toast notice.
+   * `rev` from `workItem`, keeps it fresh via `useKinWorkItemWatch`, toggles `state: "done" | "open"`,
+   * and exposes an Undo toast notice.
    */
   function useKinTaskPinToggle(
     { environmentId, orgId }: KinScreenTarget,
     task: Pick<KinChatTaskRef, "key" | "title" | "state">,
   ) {
+    const taskKey = task.key as KinRecordKey;
     const mayUpdate = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
     const itemResult = useAtomValue(
       mayUpdate
-        ? kinClient.workItem({ environmentId, input: { orgId, key: task.key as KinRecordKey } })
+        ? kinClient.workItem({ environmentId, input: { orgId, key: taskKey } })
         : noItemAtom,
     );
+    const item = AsyncResult.isSuccess(itemResult) ? itemResult.value : null;
+    // Keep rev, state and permissions in step when an agent or teammate edits the task mid-chat.
+    useKinWorkItemWatch({ environmentId, orgId }, taskKey, item === null ? null : item.seq);
     const update = app.useAtomCommand(kinClient.workUpdate, { reportFailure: false });
     const [busy, setBusy] = useState(false);
     const busyRef = useRef(false);
     const seqRef = useRef(0);
+    // Bridge the brief window between our own save settling and the refreshed workItem arriving.
+    const [latest, setLatest] = useState<{
+      readonly key: string;
+      readonly rev: number;
+      readonly state: KinRecordState;
+    } | null>(null);
     const [notice, setNotice] = useState<{
       readonly id: number;
       readonly kind: "saved" | "failed";
       readonly text: string;
       readonly undo: (() => void) | null;
     } | null>(null);
-    const item = AsyncResult.isSuccess(itemResult) ? itemResult.value : null;
-    // Derive nextState from the same workItem that supplies rev, matching kinWorkStatusOffer
+    const fresh =
+      latest !== null && latest.key === task.key && item !== null && latest.rev > item.rev
+        ? latest
+        : null;
+    const effectiveRev = fresh?.rev ?? item?.rev ?? 0;
+    const effectiveState = fresh?.state ?? item?.state;
+    // Derive nextState from the same workItem/save that supplies rev, matching kinWorkStatusOffer
     // (closed tasks — both done and dropped — offer Reopen, never Mark done).
-    const closed = item !== null && kinWorkClosed(item.state);
+    const closed = effectiveState !== undefined && kinWorkClosed(effectiveState);
     const nextState: "done" | "open" = closed ? "open" : "done";
     const allowed =
       mayUpdate && item !== null && item.can !== undefined && item.can.states.includes(nextState);
@@ -732,14 +748,12 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       const settled = kinWorkSettled(
         await update({
           environmentId,
-          input: { orgId, key: task.key as KinRecordKey, rev, state: targetState },
+          input: { orgId, key: taskKey, rev, state: targetState },
         }),
       );
       busyRef.current = false;
       setBusy(false);
-      registry.refresh(
-        kinClient.workItem({ environmentId, input: { orgId, key: task.key as KinRecordKey } }),
-      );
+      registry.refresh(kinClient.workItem({ environmentId, input: { orgId, key: taskKey } }));
       if (!settled.ok) {
         setNotice({
           id: ++seqRef.current,
@@ -750,6 +764,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
         return;
       }
       const nextRev = settled.item.rev;
+      setLatest({ key: task.key, rev: nextRev, state: settled.item.state });
       setNotice({
         id: ++seqRef.current,
         kind: "saved",
@@ -764,10 +779,10 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       allowed,
       busy,
       label,
-      notice,
+      notice: notice === null ? null : { ...notice, undo: busy ? null : notice.undo },
       toggle: () => {
-        if (!allowed || busyRef.current || item === null) return;
-        void run(item.rev, nextState, item.state);
+        if (!allowed || busyRef.current || item === null || effectiveState === undefined) return;
+        void run(effectiveRev, nextState, effectiveState);
       },
       dismiss: () => setNotice(null),
     };

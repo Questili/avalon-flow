@@ -37,7 +37,7 @@ export function KinChatTaskPin(
 ) {
   const { taskAtom, held, ...line } = props;
   const task = useAtomValue(taskAtom) ?? held;
-  return task === undefined ? null : <KinChatTaskLine {...line} task={task} />;
+  return task === undefined ? null : <KinChatTaskLine key={task.key} {...line} task={task} />;
 }
 
 /** The header's mark for a task's chat: the task's state, current. */

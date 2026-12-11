@@ -599,7 +599,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
       canPay,
       canMark,
       busyKey,
-      notice,
+      notice: notice === null ? null : { ...notice, undo: busyKey === null ? notice.undo : null },
       markPaid,
       dismiss: () => setNotice(null),
     };
