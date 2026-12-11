@@ -213,7 +213,11 @@ import {
   kinSystemLineText,
   type KinMentionTarget,
 } from "@t3tools/client-runtime/kin/kinGroups";
-import { kinChatQuiet, type KinChatPeers } from "@t3tools/client-runtime/kin/kinChatQuiet";
+import {
+  kinChatInbox,
+  kinChatQuiet,
+  type KinChatPeers,
+} from "@t3tools/client-runtime/kin/kinChatQuiet";
 import { kinMentionNames, type KinMentionName } from "@t3tools/client-runtime/kin/kinMentions";
 import { kinAskInPlace } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinLatestOwnMessage, kinSeenByMembers } from "@t3tools/client-runtime/kin/kinSeenBy";
@@ -222,7 +226,8 @@ import { deliverKinOutbox, kinLocalPreviews, kinOutbox, startKinOutbox } from ".
 import {
   KIN_LAND_MARK_MS,
   KIN_SCROLL_TO_END_LABEL,
-  kinChatFeedView,
+  kinChatFeedFollow,
+  kinChatFeedRows,
   kinRecentCut,
   type KinRecentCut,
   kinChatReads,
@@ -327,7 +332,7 @@ export function KinChatView(props: {
   const quiet = kinChatQuiet(chatAtom);
   const chatResult = useAtomValue(kinChatWithoutTask(quiet.feed));
   const streamDropped = useAtomValue(kinChatTaskDropped(chatAtom));
-  const inbox = useAtomValue(inboxAtom);
+  const inboxSlice = useAtomValue(kinChatInbox(inboxAtom, chatId, props.orgId));
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
   const canStopAll = useAtomValue(kinClient.chatStopAll.permissionAtom(props.environmentId));
   const ownerLevel = useKinOwnerLevel(props.environmentId);
@@ -339,7 +344,11 @@ export function KinChatView(props: {
   );
   const canRestore = useAtomValue(kinClient.leadRestore.permissionAtom(props.environmentId));
   const nowMs = useNowMinuteMs();
-  const chats = inbox?._tag === "Success" ? inbox.value.value.chats : null;
+  const chats = !inboxSlice.loaded
+    ? null
+    : inboxSlice.summary === undefined
+      ? []
+      : [inboxSlice.summary];
   const reads = kinChatReads({ chatId, chats, canRestore });
   const leadsAtom: Atom.Atom<LeadsResult> =
     environmentId === null || reads.orgId === null || reads.leads === null
@@ -361,6 +370,7 @@ export function KinChatView(props: {
     orgId: props.orgId,
     viewer,
     chats,
+    teamRoomId: inboxSlice.teamRoomId,
     canRestore,
     namesKnown:
       host._tag === "host" && (host.probe._tag === "ready" || host.probe._tag === "noIdentity"),
@@ -600,6 +610,7 @@ export function KinChatView(props: {
           mentionNames={mentionNames}
           handles={handles}
           peers={quiet.peers}
+          draftText={quiet.draftText}
           groupMembers={isGroup ? (group?.members ?? null) : null}
           onlyWhenNamed={group?.chat.defaultAnswerer === false && screen.mentionable.length > 0}
           stopAll={
@@ -648,7 +659,7 @@ export function KinChatView(props: {
           members={group?.members ?? summary?.members ?? []}
           direct={kinChatDirect(summary)}
           waitingChat={kinWaitingChat(summary)}
-          waiting={inbox?._tag === "Success" ? inbox.value.value.waiting : null}
+          waiting={inboxSlice.waiting}
           teamRoomId={teamRoomId}
           ownsLead={ownedAgentId !== null}
           about={screen.about}
@@ -891,6 +902,8 @@ function KinChatFeed(props: {
   readonly handles: ReadonlyMap<string, string>;
   /** Who is typing and who has read, apart from the feed so they never redraw it. */
   readonly peers: Atom.Atom<KinChatPeers | null>;
+  /** Live streaming text for one active draft, subscribed to only by its own row. */
+  readonly draftText: (draftId: string) => Atom.Atom<string | null>;
   /** A group's members with their names; null outside a group. */
   readonly groupMembers: KinChatMembersResult["members"] | null;
   /** The group's agents answer only when named. */
@@ -956,8 +969,12 @@ function KinChatFeed(props: {
   const live = props.chat.value;
   const paging = kinActivePaging(heldPaging, live);
   const outbox = useAtomValue(kinOutbox.chatAtom(props.environmentId, props.chatId));
-  const dayStart = new Date(nowMs);
-  dayStart.setHours(0, 0, 0, 0);
+  const dayStartMs = (() => {
+    const day = new Date(nowMs);
+    day.setHours(0, 0, 0, 0);
+    return day.getTime();
+  })();
+  const dayStart = new Date(dayStartMs);
   const viewerMemberId = kinViewerMemberId(props.members, props.viewer.personId);
   const [heldLine, setHeldLine] = useState<KinNewLineHold | null>(null);
   const covered = useKinChatCovered();
@@ -978,7 +995,7 @@ function KinChatFeed(props: {
   const [heldCut, setHeldCut] = useState<KinRecentCut | null>(null);
   const recentCut = kinRecentCut(heldCut, dayStart, live.messages);
   if (recentCut !== heldCut) setHeldCut(recentCut);
-  const feed = kinChatFeedView({
+  const feed = kinChatFeedRows({
     chatId: props.chatId,
     live,
     earlier: paging.earlier,
@@ -990,7 +1007,6 @@ function KinChatFeed(props: {
     teamRoomId: props.teamRoomId,
     direct: props.direct === true,
     formatTime: formatKinMessageTime,
-    follow,
     landOn: props.landOn,
     caughtUp: props.chat.live,
     ownsLead: props.ownsLead,
@@ -1002,7 +1018,12 @@ function KinChatFeed(props: {
     recentSince: allHeld ? null : (recentCut?.since ?? null),
     recentUpTo: recentCut?.upTo ?? null,
   });
-  const { streamed, widgets, rows, display, landIndex, openRow, followsEnd, unseen } = feed;
+  const { followsEnd, unseen } = kinChatFeedFollow(
+    feed.visibleMessages,
+    follow,
+    props.viewer.personId,
+  );
+  const { streamed, widgets, rows, display, landIndex, openRow } = feed;
   const echoedKey = feed.echoed.join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees outbox entries once the stream carries their message
   useEffect(() => {
@@ -1565,6 +1586,7 @@ function KinChatFeed(props: {
             environmentId={props.environmentId}
             orgId={props.orgId}
             direct={props.direct === true}
+            draftTextAtom={props.draftText(item.draft.draftId)}
           />
         );
     }

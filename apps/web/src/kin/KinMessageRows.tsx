@@ -66,7 +66,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -567,6 +567,8 @@ function KinReactMenu(props: {
   );
 }
 
+const noDraftTextAtom: Atom.Atom<string | null> = Atom.make<string | null>(null);
+
 /** A reply still streaming, laid out as its message will be so nothing moves when it lands. */
 export function KinDraftRow(props: {
   readonly row: DraftRow;
@@ -574,9 +576,13 @@ export function KinDraftRow(props: {
   readonly orgId: string;
   /** A direct chat has one lead, so its reply needs no name. */
   readonly direct: boolean;
+  /** Live streaming text for this draft; falls back to `row.draft.text` when omitted. */
+  readonly draftTextAtom?: Atom.Atom<string | null>;
 }) {
   const { row } = props;
-  const text = kinDraftMarkdown(row.draft.text);
+  const liveText = useAtomValue(props.draftTextAtom ?? noDraftTextAtom);
+  const rawText = liveText ?? row.draft.text;
+  const text = kinDraftMarkdown(rawText);
   const label = kinSentences([`${row.authorLabel}, agent`, kinPlainText(text), "Still writing"]);
   return (
     <KinOutsideMediaPlaceContext
@@ -586,7 +592,7 @@ export function KinDraftRow(props: {
         {row.showAuthor && !props.direct ? (
           <HeadLine label={row.authorLabel} avatar={kinAgentAvatar(row.draft.agentId)} />
         ) : null}
-        {kinPageShape(text) === "page" || text !== row.draft.text ? (
+        {kinPageShape(text) === "page" || text !== rawText ? (
           <KinMessagePage
             environmentId={props.environmentId}
             orgId={props.orgId}
