@@ -18,6 +18,7 @@ export const {
   useKinDates,
   useKinCalendar,
   useKinEntryChanges,
+  useKinInlinePay,
   useKinWorkFiles,
   useKinListChanges,
   useKinListNew,

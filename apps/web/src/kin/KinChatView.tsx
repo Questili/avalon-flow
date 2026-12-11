@@ -2143,9 +2143,9 @@ function KinComposer(props: {
           now,
         });
   const stopRefusal =
-    props.stop === null || asking === null
+    props.stop === null
       ? null
-      : props.stop.refused || props.stop.refusedByRule
+      : props.stop.refused || (asking !== null && props.stop.refusedByRule)
         ? kinStopDialogCopy(m).cannotStopHere
         : null;
   const hint = tooLong
@@ -2286,7 +2286,7 @@ function KinComposer(props: {
     ) {
       event.preventDefault();
       const wakeupIds = action.targets.map((target) => target.wakeupId);
-      if (props.stop.ask) setAsking({ wakeupIds, sent: false });
+      if (props.stop.ask && action.several) setAsking({ wakeupIds, sent: false });
       else if (wakeupIds.length > 1 && props.stop.onStopAll !== null)
         props.stop.onStopAll(wakeupIds);
       else for (const wakeupId of wakeupIds) props.stop.onStop(wakeupId);
@@ -2435,7 +2435,7 @@ function KinComposer(props: {
                     action={action}
                     stop={props.stop}
                     onAsk={
-                      props.stop.ask
+                      props.stop.ask && action.several
                         ? () =>
                             setAsking({
                               wakeupIds: action.targets.map((target) => target.wakeupId),
@@ -2491,23 +2491,25 @@ function KinComposer(props: {
           </div>
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
-      {props.stop === null || asking === null ? null : (
+      {props.stop === null || (asking === null && stopRefusal === null) ? null : (
         <KinStopDialog
-          open={stopRefusal !== null || !(asking.sent && stopView.kind === "none")}
+          open={
+            stopRefusal !== null || (asking !== null && !(asking.sent && stopView.kind === "none"))
+          }
           view={stopView}
           refused={stopRefusal}
           agentNames={props.stop.agentNames}
-          sent={asking.sent}
+          sent={asking?.sent ?? false}
           onStop={(wakeupId) => {
             props.stop?.onStop(wakeupId);
-            setAsking({ ...asking, sent: true });
+            if (asking !== null) setAsking({ ...asking, sent: true });
           }}
           onStopAll={(wakeupIds) => {
             const stop = props.stop;
             if (stop === null) return;
             if (stop.onStopAll === null) for (const wakeupId of wakeupIds) stop.onStop(wakeupId);
             else stop.onStopAll(wakeupIds);
-            setAsking({ ...asking, sent: true });
+            if (asking !== null) setAsking({ ...asking, sent: true });
           }}
           onClose={() => {
             props.stop?.forgetRefused();

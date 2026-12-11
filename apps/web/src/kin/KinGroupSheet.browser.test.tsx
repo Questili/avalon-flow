@@ -332,7 +332,6 @@ describe("a group's controls", () => {
     } as unknown as KinChatMembersResult;
     await using _screen = await render(sheet(taskGroup, "ana"), { router: "/kin" });
     await page.getByRole("button", { name: "Remove Tess Lin" }).click();
-    await page.getByRole("button", { name: "Remove", exact: true }).click();
     await expect
       .element(
         page.getByText("They hold this task, so they stay in its chat. Hand the task over first."),

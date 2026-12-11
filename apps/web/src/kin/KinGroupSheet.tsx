@@ -74,10 +74,7 @@ function Section(props: { readonly title: string; readonly children: React.React
 
 const ONLY_WHEN_NAMED = "only-when-named";
 
-type Confirm =
-  | { readonly kind: "remove"; readonly member: KinGroupMemberView }
-  | { readonly kind: "clear" }
-  | { readonly kind: "delete" };
+type Confirm = { readonly kind: "clear" } | { readonly kind: "delete" };
 
 /** A group beside its chat: who is in it and which lead answers. The owner level changes both. */
 export function KinGroupSheet(props: {
@@ -169,16 +166,15 @@ export function KinGroupSheet(props: {
     if (done) setName(null);
   };
 
+  const removeNow = (member: KinGroupMemberView) =>
+    void change(`remove ${member.name}`, () =>
+      removeMember({ environmentId, input: { chatId, memberId: member.memberId } }),
+    );
+
   const confirmed = async () => {
     const pending = confirm;
     setConfirm(null);
     if (pending === null) return;
-    if (pending.kind === "remove") {
-      await change(`remove ${pending.member.name}`, () =>
-        removeMember({ environmentId, input: { chatId, memberId: pending.member.memberId } }),
-      );
-      return;
-    }
     if (pending.kind === "clear") {
       let kept: number | undefined;
       const done = await change("clear this chat", () =>
@@ -251,7 +247,7 @@ export function KinGroupSheet(props: {
                       variant="ghost"
                       disabled={busy}
                       aria-label={`Remove ${member.name}`}
-                      onClick={() => setConfirm({ kind: "remove", member })}
+                      onClick={() => removeNow(member)}
                     >
                       Remove
                     </Button>
@@ -446,28 +442,18 @@ export function KinGroupSheet(props: {
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirm?.kind === "remove"
-                ? `Remove ${confirm.member.name}?`
-                : confirm?.kind === "clear"
-                  ? KIN_CLEAR_CHAT_TITLE
-                  : `Delete ${title}?`}
+              {confirm?.kind === "clear" ? KIN_CLEAR_CHAT_TITLE : `Delete ${title}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {confirm?.kind === "remove"
-                ? KIN_GROUP_FORM.removeDetail(confirm.member.name, confirm.member.kind === "lead")
-                : confirm?.kind === "clear"
-                  ? kinClearChatBody("group", clearPreview.kept, props.hasPins ? "some" : "none")
-                  : KIN_GROUP_FORM.closeDetail}
+              {confirm?.kind === "clear"
+                ? kinClearChatBody("group", clearPreview.kept, props.hasPins ? "some" : "none")
+                : KIN_GROUP_FORM.closeDetail}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
             <Button variant="destructive" onClick={() => void confirmed()}>
-              {confirm?.kind === "remove"
-                ? "Remove"
-                : confirm?.kind === "clear"
-                  ? KIN_CLEAR_CHAT_ACTION
-                  : "Delete group"}
+              {confirm?.kind === "clear" ? KIN_CLEAR_CHAT_ACTION : "Delete group"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

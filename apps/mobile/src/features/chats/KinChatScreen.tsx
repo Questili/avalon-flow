@@ -1882,7 +1882,7 @@ function KinChatFeed(props: {
                       : KIN_WORKING_COPY.stopping,
                   accessibilityLabel: `${KIN_WORKING_COPY.stop} ${pillStop.name}`,
                   disabled: workingStop.stopping !== null,
-                  onPress: () => workingStop.confirmStop(pillStop, "alert"),
+                  onPress: () => workingStop.stop(pillStop, "alert"),
                 },
         };
   // One way down at a time: the "New messages" pill does what the round button does, and says why.

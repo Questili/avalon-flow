@@ -51,15 +51,6 @@ import {
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { DIFF_VIEW_UNSAFE_CSS } from "../components/diffs/StyledDiffCodeView";
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "../components/ui/alert-dialog";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
@@ -187,7 +178,6 @@ export function KinDocPage(
   const navigate = useNavigate();
   const ask = useKinDocAsk(props, doc, names.me, ownerLevel);
   const [actions, setActions] = useState<HTMLElement | null>(null);
-  const [restoring, setRestoring] = useState<Restoring>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** The version that was latest before a restore, which restoring again undoes. */
@@ -219,7 +209,6 @@ export function KinDocPage(
   const run = async (target: NonNullable<Restoring>, undoing: boolean) => {
     if (!kinHostConnected(environmentId)) {
       setProblem(KIN_DOCS.restoreOffline);
-      setRestoring(null);
       return;
     }
     setBusy(true);
@@ -228,7 +217,6 @@ export function KinDocPage(
       await restore({ environmentId, input: { orgId, key, ...target } }),
     );
     setBusy(false);
-    setRestoring(null);
     if (outcome._tag === "refused") {
       setProblem(outcome.text);
       if (outcome.moved) refresh();
@@ -436,7 +424,9 @@ export function KinDocPage(
           doc={doc}
           comparing={comparing}
           onRestore={
-            canRestore ? (version) => setRestoring({ version, latest: doc.latest.version }) : null
+            canRestore
+              ? (version) => void run({ version, latest: doc.latest.version }, false)
+              : null
           }
         />
       ) : (
@@ -466,7 +456,9 @@ export function KinDocPage(
           onHistory={() => onGo({ ...where, history: true })}
           onExportPdf={canPdf ? () => void exportPdf() : null}
           onRestore={
-            canRestore ? (version) => setRestoring({ version, latest: doc.latest.version }) : null
+            canRestore
+              ? (version) => void run({ version, latest: doc.latest.version }, false)
+              : null
           }
           onDelete={null}
           linked={
@@ -490,37 +482,12 @@ export function KinDocPage(
           }
           onCompare={(changes) => onGo({ doc: key, changes })}
           onRestore={
-            canRestore ? (version) => setRestoring({ version, latest: doc.latest.version }) : null
+            canRestore
+              ? (version) => void run({ version, latest: doc.latest.version }, false)
+              : null
           }
         />
       ) : null}
-      <AlertDialog
-        open={restoring !== null}
-        onOpenChange={(open) => {
-          if (!open && !busy) setRestoring(null);
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Restore version {restoring?.version}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {KIN_DOCS.restoreDetail(restoring?.version)}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
-            <Button
-              disabled={busy}
-              aria-busy={busy}
-              onClick={() => {
-                if (restoring !== null) void run(restoring, false);
-              }}
-            >
-              {busy ? KIN_DOCS.restoring : "Restore"}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
     </>
   );
 }

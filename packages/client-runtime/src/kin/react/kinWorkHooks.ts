@@ -2,6 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
+  KinChatTaskRef,
   KinOrgId,
   KinOwnerTimeZone,
   KinPartyPage,
@@ -12,22 +13,26 @@ import type {
   KinProjectPage,
   KinProjectRow,
   KinRecordDetail,
+  KinRecordState,
   KinWorkHistoryItem,
   KinRecordKey,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
+import type { KinClient } from "../kinClient.ts";
 import { kinSectionNamed, kinSectionOn } from "../kinShell.ts";
 import { kinHostLink, type KinRouteHost } from "../kinHost.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinInvitedPeople, kinOpenCountsFollower } from "../kinTeam.ts";
 import {
+  kinWorkClosed,
   kinWorkNames,
   kinWorkScreenState,
+  kinWorkSettled,
   kinWorkAnswerKept,
   kinWorkAnswerOf,
   type KinWorkAnswers,
@@ -36,6 +41,7 @@ import {
   type KinWorkScreenState,
 } from "../kinWork.ts";
 import {
+  KIN_WORK_COPY,
   createKinWorkChanges,
   createKinWorkItemWatch,
   kinWorkChangesStart,
@@ -301,9 +307,12 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     heldSeq: number | undefined | null,
     /** A milestone's tasks: a change to one reads the milestone again. */
     alsoKeys: ReadonlyArray<KinRecordKey> = [],
+    enabled = true,
   ) {
     const live = Option.getOrNull(
-      AsyncResult.value(useAtomValue(kinWorkLiveAtom({ environmentId, orgId }))),
+      AsyncResult.value(
+        useAtomValue(enabled ? kinWorkLiveAtom({ environmentId, orgId }) : noLiveAtom),
+      ),
     );
     const [watch] = useState(() =>
       createKinWorkItemWatch({
@@ -685,6 +694,118 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     return { state, form };
   }
 
+  const noItemAtom: ReturnType<KinClient["workItem"]> = Atom.make(AsyncResult.initial());
+
+  /**
+   * Inline done/reopen tick for a task chat's pinned task strip: reads the task's `can.states` and
+   * `rev` from `workItem`, keeps it fresh via `useKinWorkItemWatch`, toggles `state: "done" | "open"`,
+   * and exposes an Undo toast notice.
+   */
+  function useKinTaskPinToggle(
+    { environmentId, orgId }: KinScreenTarget,
+    task: Pick<KinChatTaskRef, "key" | "title" | "state">,
+  ) {
+    const taskKey = task.key as KinRecordKey;
+    const mayUpdate = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
+    const itemResult = useAtomValue(
+      mayUpdate
+        ? kinClient.workItem({ environmentId, input: { orgId, key: taskKey } })
+        : noItemAtom,
+    );
+    const item = AsyncResult.isSuccess(itemResult) ? itemResult.value : null;
+    // Keep rev, state and permissions in step when an agent or teammate edits the task mid-chat.
+    useKinWorkItemWatch(
+      { environmentId, orgId },
+      taskKey,
+      item === null ? null : item.seq,
+      [],
+      mayUpdate,
+    );
+    const update = app.useAtomCommand(kinClient.workUpdate, { reportFailure: false });
+    const [busy, setBusy] = useState(false);
+    const busyRef = useRef(false);
+    const seqRef = useRef(0);
+    // Bridge the brief window between our own save settling and the refreshed workItem arriving.
+    const [latest, setLatest] = useState<{
+      readonly key: string;
+      readonly rev: number;
+      readonly state: KinRecordState;
+    } | null>(null);
+    const [notice, setNotice] = useState<{
+      readonly id: number;
+      readonly kind: "saved" | "failed";
+      readonly text: string;
+      readonly undo: (() => void) | null;
+    } | null>(null);
+    const fresh =
+      latest !== null && latest.key === task.key && item !== null && latest.rev > item.rev
+        ? latest
+        : null;
+    const effectiveRev = fresh?.rev ?? item?.rev ?? 0;
+    const effectiveState = fresh?.state ?? item?.state;
+    // Derive nextState from the same workItem/save that supplies rev, matching kinWorkStatusOffer
+    // (closed tasks — both done and dropped — offer Reopen, never Mark done).
+    const closed = effectiveState !== undefined && kinWorkClosed(effectiveState);
+    const nextState: "done" | "open" = closed ? "open" : "done";
+    const allowed =
+      mayUpdate && item !== null && item.can !== undefined && item.can.states.includes(nextState);
+    const label = nextState === "done" ? KIN_WORK_COPY.done : KIN_WORK_COPY.reopen;
+    const run = async (rev: number, targetState: KinRecordState, undoTo: KinRecordState | null) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      const settled = kinWorkSettled(
+        await update({
+          environmentId,
+          input: { orgId, key: taskKey, rev, state: targetState },
+        }),
+      );
+      busyRef.current = false;
+      setBusy(false);
+      registry.refresh(kinClient.workItem({ environmentId, input: { orgId, key: taskKey } }));
+      if (!settled.ok) {
+        setNotice({
+          id: ++seqRef.current,
+          kind: "failed",
+          text: settled.problem,
+          undo: null,
+        });
+        return;
+      }
+      const nextRev = settled.item.rev;
+      setLatest({ key: task.key, rev: nextRev, state: settled.item.state });
+      setNotice({
+        id: ++seqRef.current,
+        kind: "saved",
+        text:
+          targetState === "done"
+            ? `${KIN_WORK_COPY.done}: ${task.title}`
+            : `${KIN_WORK_COPY.reopen}: ${task.title}`,
+        undo: undoTo === null ? null : () => void run(nextRev, undoTo, null),
+      });
+    };
+    return {
+      // Keep the tick control mounted and disabled while waiting on the post-save refetch, so
+      // swapping state doesn't blink the button out or drop keyboard focus.
+      allowed: allowed || fresh !== null,
+      busy: busy || fresh !== null,
+      label,
+      notice: notice === null ? null : { ...notice, undo: busy ? null : notice.undo },
+      toggle: () => {
+        if (
+          !allowed ||
+          busyRef.current ||
+          fresh !== null ||
+          item === null ||
+          effectiveState === undefined
+        )
+          return;
+        void run(effectiveRev, nextState, effectiveState);
+      },
+      dismiss: () => setNotice(null),
+    };
+  }
+
   return {
     kinWorkLiveAtom,
     useKinWork,
@@ -710,6 +831,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     kinWorkAnswersOf,
     useKinWorkAnswer,
     useKinWorkChanges,
+    useKinTaskPinToggle,
   };
 }
 

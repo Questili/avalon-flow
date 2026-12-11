@@ -72,7 +72,7 @@ it("counts a row's time by the host's clock when this phone's is two minutes fas
         environmentId={environmentId}
         items={[item]}
         canInterrupt={false}
-        stop={{ stopping: null, failed: null, confirmStop: () => {} }}
+        stop={{ stopping: null, failed: null, stop: () => {} }}
         onOpen={() => {}}
         onClose={() => {}}
       />,
@@ -101,7 +101,7 @@ it("lets the name, state and what it's doing wrap whole at the largest sizes, St
             },
           ]}
           canInterrupt
-          stop={{ stopping: null, failed: null, confirmStop: () => {} }}
+          stop={{ stopping: null, failed: null, stop: () => {} }}
           onOpen={() => {}}
           onClose={() => {}}
         />,

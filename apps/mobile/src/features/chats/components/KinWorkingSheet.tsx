@@ -33,10 +33,10 @@ export interface KinWorkingStop {
   /** Why the last stop didn't happen, by item key. */
   readonly failed: { readonly key: string; readonly text: string } | null;
   /**
-   * Asks first, as T3's agents sheet does, then interrupts the item's wake-up. A refusal shows
-   * under the sheet's row, or as an alert from the pill.
+   * Interrupts the item's wake-up directly. A refusal shows under the sheet's row, or as an alert
+   * from the pill.
    */
-  readonly confirmStop: (item: KinWorkingItem, failure?: "row" | "alert") => void;
+  readonly stop: (item: KinWorkingItem, failure?: "row" | "alert") => void;
 }
 
 /** One stop path for the pill and the sheet: `kin.lead.interrupt`, which the host allows or refuses. */
@@ -70,19 +70,11 @@ export function useKinWorkingStop(
   return {
     stopping,
     failed,
-    confirmStop: (item, failure = "row") => {
+    stop: (item, failure = "row") => {
       const { wakeupId } = item;
       if (wakeupId === null || stopping !== null) return;
-      Dialog.confirm({
-        title: KIN_WORKING_COPY.stopTitle(item.name),
-        message: KIN_WORKING_COPY.stopMessage,
-        confirmText: KIN_WORKING_COPY.stop,
-        destructive: true,
-        onConfirm: () => {
-          onStopping?.(wakeupId);
-          void stop(item, wakeupId, failure);
-        },
-      });
+      onStopping?.(wakeupId);
+      void stop(item, wakeupId, failure);
     },
   };
 }
@@ -211,7 +203,7 @@ function KinWorkingRow(props: {
           variant="danger"
           accessibilityLabel={stopping ? `Stopping ${item.name}` : `Stop ${item.name}`}
           disabled={stopping || stop.stopping !== null}
-          onPress={() => stop.confirmStop(item)}
+          onPress={() => stop.stop(item)}
         />
       ) : null}
     </View>

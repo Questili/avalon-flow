@@ -24,10 +24,12 @@ import {
   kinListSameFilter,
   kinMoneyText,
   kinRecordName,
+  kinRowPayable,
   kinTotalsLines,
   type KinListChip,
   type KinListContext,
   type KinListFilter,
+  type KinRowPayable,
 } from "./kinLists.ts";
 import { kinIsBankRegister } from "./kinShell.ts";
 import { kinMoneyListChips } from "./kinMoney.ts";
@@ -161,6 +163,8 @@ export interface KinMoneyListRowView {
   readonly about: string | null;
   readonly state: KinRecordState;
   readonly closed: boolean;
+  /** How an open payable entry can be marked paid in one tap, or null when not 1-tap payable. */
+  readonly payable: KinRowPayable | null;
   readonly accessibilityLabel: string;
 }
 
@@ -358,6 +362,7 @@ export function kinMoneyListRow(
     // An explained bank line or a paid expense is the usual state, not a finished one: only void dims.
     closed:
       record.state === "dropped" || (record.state === "done" && !bank && def.list !== "expenses"),
+    payable: kinRowPayable(record, def),
     accessibilityLabel: [forWhat(record), amount, about, owed, late, line]
       .filter((one) => one !== null && one !== "")
       .join(". "),

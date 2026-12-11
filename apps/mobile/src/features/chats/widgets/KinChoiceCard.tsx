@@ -39,7 +39,6 @@ import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicato
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import * as Dialog from "../../../components/ui/Dialog";
 import { cn } from "../../../lib/cn";
 import { KinOutsideMediaPlaceContext } from "../components/kinOutsidePlace";
 import { kinLines, useKinTextGrows } from "../components/kinTextGrows";
@@ -928,17 +927,8 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   useEffect(() => () => heldPress.flush(), [heldPress]);
   const choose = (optionId: string) => {
     if (!kinMailCancels(choice, optionId)) return void press(optionId);
-    Dialog.confirm({
-      title: KIN_MAIL_CANCEL_COPY.ask,
-      message: KIN_MAIL_CANCEL_COPY.detail,
-      cancelText: KIN_MAIL_CANCEL_COPY.no,
-      confirmText: KIN_MAIL_CANCEL_COPY.yes,
-      destructive: true,
-      onConfirm: () => {
-        setHeld(optionId);
-        heldPress.hold();
-      },
-    });
+    setHeld(optionId);
+    heldPress.hold();
   };
 
   /** An ask's submit sends what its fields hold, files uploaded first; its other buttons are options. */

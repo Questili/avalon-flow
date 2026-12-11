@@ -537,14 +537,25 @@ describe("Stop in a group", () => {
     expect(host.stopAll).toEqual([]);
   });
 
-  it("with one agent working names it and offers its one Stop", async () => {
+  it("with one agent working stops it in one click without opening the dialog", async () => {
     setup();
     await using _screen = await screen("chat-one-agent");
-    await openStop();
-    await expect.element(dialog.getByRole("heading", { name: "Stop Finance?" })).toBeVisible();
-    expect(dialog.getByRole("button", { name: "Stop all" }).query()).toBeNull();
-    await userEvent.click(dialog.getByRole("button", { name: "Stop Finance" }));
+    await userEvent.click(page.getByRole("button", { name: "Stop Finance", exact: true }));
+    expect(dialog.query()).toBeNull();
     expect(host.stopped).toEqual(["w-agent-finance"]);
+    await expect.element(page.getByRole("button", { name: "Stopping…" })).toBeVisible();
+  });
+
+  it("shows the refusal when a one-click group Stop is refused by the host", async () => {
+    setup();
+    host.refuse = true;
+    await using _screen = await screen("chat-one-agent");
+    await userEvent.click(page.getByRole("button", { name: "Stop Finance", exact: true }));
+    await expect.element(dialog.getByText(cannotStopSentence)).toBeVisible();
+    expect(host.stopped).toEqual(["w-agent-finance"]);
+    expect(dialog.getByRole("button", { name: /^Stop/ }).query()).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await expect.element(dialog).not.toBeInTheDocument();
   });
 
   it("drops an agent that finishes while it is open, and says when none is left", async () => {
@@ -617,11 +628,24 @@ describe("Stop in a group", () => {
     expect(host.stopAll).toEqual([]);
   });
 
-  it("says Stopping… once for one agent: on its Stop, not again on its row", async () => {
+  it("says Stopping… once when the dialog drops to one agent", async () => {
     setup();
-    await using _screen = await screen("chat-one-agent");
+    await using _screen = await screen("chat-finish");
     await openStop();
-    await userEvent.click(dialog.getByRole("button", { name: "Stop Finance" }));
+    host.set!("chat-finish", {
+      presence: [
+        {
+          agentId: "agent-growth",
+          wakeupId: "w-agent-growth",
+          startedByPersonId: "p-meera",
+          state: "working",
+          label: "Reading records",
+          startedAt: "2026-12-08T09:00:01.000Z",
+          since: "2026-12-08T09:00:00.000Z",
+        },
+      ],
+    });
+    await userEvent.click(dialog.getByRole("button", { name: "Stop Growth" }));
     await expect.element(dialog.getByRole("button", { name: "Stopping…" })).toBeVisible();
     expect(dialog.getByText("Stopping…").elements()).toHaveLength(1);
   });

@@ -25,6 +25,7 @@ import { Spinner } from "../components/ui/spinner";
 import { Switch } from "../components/ui/switch";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
+import { toastManager } from "../components/ui/toast";
 import { KinConfirm } from "./KinConfirm";
 import { KinSettingsDialog } from "./settings/KinSettingsControls";
 import { kinPreviewUrl } from "./KinInvoice";
@@ -65,7 +66,7 @@ export function KinTemplatesSection(props: KinWorkTarget) {
   const label = useAtomCommand(kinClient.labelRecipe, { reportFailure: false });
   const setDefault = useAtomCommand(kinClient.setDefaultRecipe, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
-  const [asking, setAsking] = useState<Ask | null>(null);
+  const [askingClear, setAskingClear] = useState<KinTemplateView | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [shown, setShown] = useState<{
@@ -114,7 +115,16 @@ export function KinTemplatesSection(props: KinWorkTarget) {
     });
     setBusy(false);
     recipes.refresh();
-    if (!outcome.ok) setProblem(outcome.problem);
+    if (!outcome.ok) return setProblem(outcome.problem);
+    toastManager.add({
+      type: "success",
+      title:
+        ask.kind === "undo"
+          ? KIN_TEMPLATES.undo
+          : ask.kind === "set"
+            ? KIN_TEMPLATES.setPrivate
+            : KIN_TEMPLATES.clearPrivate,
+    });
   };
   const makeDefault = async (template: KinTemplateView) => {
     setBusy(true);
@@ -200,7 +210,7 @@ export function KinTemplatesSection(props: KinWorkTarget) {
               <Button
                 variant="ghost"
                 disabled={busy}
-                onClick={() => setAsking({ kind: "undo", template: open.template })}
+                onClick={() => void confirm({ kind: "undo", template: open.template })}
               >
                 <RotateCcwIcon />
                 {KIN_TEMPLATES.undo}
@@ -259,42 +269,28 @@ export function KinTemplatesSection(props: KinWorkTarget) {
               id={privateId}
               checked={open.template.alwaysPrivate || open.template.labelled}
               disabled={busy || !canLabel || open.template.alwaysPrivate}
-              onCheckedChange={() =>
-                setAsking({
-                  kind: open.template.labelled ? "clear" : "set",
-                  template: open.template,
-                })
-              }
+              onCheckedChange={() => {
+                if (open.template.labelled) setAskingClear(open.template);
+                else void confirm({ kind: "set", template: open.template });
+              }}
             />
           </div>
         </KinSettingsDialog>
       )}
       <KinConfirm
         ask={
-          asking === null
+          askingClear === null
             ? null
-            : asking.kind === "undo"
-              ? {
-                  title: KIN_TEMPLATES.undoTitle,
-                  detail: KIN_TEMPLATES.undoDetail,
-                  action: KIN_TEMPLATES.undo,
-                }
-              : asking.kind === "set"
-                ? {
-                    title: KIN_TEMPLATES.setTitle,
-                    detail: KIN_TEMPLATES.setDetail,
-                    action: KIN_TEMPLATES.setPrivate,
-                  }
-                : {
-                    title: KIN_TEMPLATES.clearTitle,
-                    detail: KIN_TEMPLATES.clearDetail,
-                    action: KIN_TEMPLATES.clearPrivate,
-                  }
+            : {
+                title: KIN_TEMPLATES.clearTitle,
+                detail: KIN_TEMPLATES.clearDetail,
+                action: KIN_TEMPLATES.clearPrivate,
+              }
         }
         onConfirm={() => {
-          if (asking !== null) void confirm(asking);
+          if (askingClear !== null) void confirm({ kind: "clear", template: askingClear });
         }}
-        onClose={() => setAsking(null)}
+        onClose={() => setAskingClear(null)}
       />
       <Dialog
         open={shown !== null}

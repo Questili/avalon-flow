@@ -6,11 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_PROMISES, type KinPromiseView } from "@t3tools/client-runtime/kin/kinPromises";
 import { kinWorkHostEdits } from "@t3tools/client-runtime/kin/kinWork";
-import {
-  KIN_WORK_COPY,
-  kinWorkApplied,
-  type KinWorkAction,
-} from "@t3tools/client-runtime/kin/kinWorkChanges";
+import { kinWorkApplied, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   KIN_CLIENTS as KIN_CLIENTS_WORDS,
   KIN_CLIENT_FAILED,
@@ -19,7 +15,6 @@ import {
   KIN_PROJECTS,
   KIN_CLIENT_PAGE,
   KIN_CLIENT_PROJECTS_SHOWN,
-  kinClientCloseDetail,
   kinClientMainContact,
   kinClientNextList,
   kinClientOwes,
@@ -47,6 +42,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chip } from "../../components/ui/Chip";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -64,6 +60,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoading } from "./components/KinScreenState";
 import { KinDetailSkeleton } from "./components/KinSkeletons";
+import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import {
   KinFoldSection,
   KinMissingLink,
@@ -237,6 +234,11 @@ function KinClientBody(
   const now = new Date(useNowMinuteMs());
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [closedNotice, setClosedNotice] = useState<{
+    readonly id: number;
+    readonly rev: number;
+    readonly text: string;
+  } | null>(null);
   const [unopened, setUnopened] = useState<string | null>(null);
   const history = useKinWorkHistory(target, props.clientKey, page.seq);
   const removeTouch = useAtomCommand(kinClient.workTouchRemove, { reportFailure: false });
@@ -399,21 +401,7 @@ function KinClientBody(
             id: "close",
             title: view.closed ? KIN_CLIENTS.reopen : KIN_CLIENTS.close,
             disabled: busy,
-            onPress: () =>
-              view.closed
-                ? void change({ active: true })
-                : Dialog.confirm({
-                    title: KIN_CLIENTS.closeAsk(view.name),
-                    message: kinClientCloseDetail(
-                      owes,
-                      page.party,
-                      page.weOwe.total + page.theyOwe.total,
-                    ),
-                    cancelText: KIN_WORK_COPY.cancel,
-                    confirmText: KIN_CLIENTS.close,
-                    destructive: true,
-                    onConfirm: () => void change({ active: false }),
-                  }),
+            onPress: () => void change({ active: view.closed }),
           },
         ]
       : []),
@@ -436,6 +424,33 @@ function KinClientBody(
       online: () => kinHostConnected(environmentId),
       send: () =>
         update({ environmentId, input: { orgId, key: view.key, rev: view.rev, ...input } }),
+      noun: "client",
+      name: view.name,
+      own: view.key,
+    });
+    setBusy(false);
+    if (outcome.ok) {
+      props.onRefresh();
+      if (input.active === false) {
+        setClosedNotice({
+          id: outcome.value.rev,
+          rev: outcome.value.rev,
+          text: `${KIN_CLIENTS.close}: ${view.name}`,
+        });
+      }
+    } else {
+      setProblem(outcome.problem);
+      if (outcome.problem.kind === "conflict") props.onRefresh();
+    }
+  };
+  const undoClose = async (rev: number) => {
+    if (busy) return;
+    setClosedNotice(null);
+    setBusy(true);
+    setProblem(null);
+    const outcome = await kinWorkSend({
+      online: () => kinHostConnected(environmentId),
+      send: () => update({ environmentId, input: { orgId, key: view.key, rev, active: true } }),
       noun: "client",
       name: view.name,
       own: view.key,
@@ -526,6 +541,25 @@ function KinClientBody(
   ]
     .filter((line) => line !== null)
     .join(" ");
+  const insets = useSafeAreaInsets();
+  const closeFooter =
+    closedNotice === null
+      ? undefined
+      : {
+          node: (
+            <View>
+              <KinTasksUndoToast
+                key={closedNotice.id}
+                text={closedNotice.text}
+                bottom={null}
+                onUndo={busy ? null : () => void undoClose(closedNotice.rev)}
+                onDismiss={() => setClosedNotice(null)}
+              />
+              <View style={{ height: Math.max(insets.bottom, 12) }} />
+            </View>
+          ),
+          bottomInset: Math.max(insets.bottom, 12),
+        };
   return (
     <KinWorkFrame
       title={
@@ -537,6 +571,7 @@ function KinClientBody(
       }
       onBack={() => navigation.goBack()}
       refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
+      footer={closeFooter}
       menus={[
         ...(addItems.length === 0
           ? []

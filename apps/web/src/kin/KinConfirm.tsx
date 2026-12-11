@@ -69,7 +69,7 @@ export function KinConfirm(props: {
   );
 }
 
-/** Raising or lowering a doc's private label from its menu: the item, its question, and any refusal. */
+/** Raising a doc's private label runs directly; lowering it asks first via KinConfirm. */
 export function useKinDocLabel(target: KinWorkTarget, doc: KinDocDetail) {
   const { action, problem, dismiss, apply } = useKinDocLabelAction(target, doc);
   const [asking, setAsking] = useState(false);
@@ -77,10 +77,18 @@ export function useKinDocLabel(target: KinWorkTarget, doc: KinDocDetail) {
     action,
     problem,
     dismiss,
-    ask: () => setAsking(true),
+    ask: () => {
+      if (action === null) return;
+      if (action.sensitive) void apply();
+      else setAsking(true);
+    },
     dialog: (
       <KinConfirm
-        ask={asking && action !== null ? { ...action, action: action.label } : null}
+        ask={
+          asking && action !== null && !action.sensitive
+            ? { ...action, action: action.label }
+            : null
+        }
         onConfirm={() => void apply()}
         onClose={() => setAsking(false)}
       />
@@ -98,7 +106,6 @@ export function KinNotesVersions(props: {
   readonly onRestore: ((notes: string) => void) | null;
 }) {
   const versions = kinNotesVersions(props.item, props.names, props.now);
-  const [restoring, setRestoring] = useState<string | null>(null);
   if (versions.length === 0) return null;
   return (
     <details className="group text-sm">
@@ -116,7 +123,7 @@ export function KinNotesVersions(props: {
                 variant="outline"
                 className="self-start"
                 disabled={props.busy}
-                onClick={() => setRestoring(version.text)}
+                onClick={() => props.onRestore?.(version.text)}
               >
                 <RotateCcwIcon />
                 {KIN_NOTES.restore}
@@ -125,21 +132,6 @@ export function KinNotesVersions(props: {
           </li>
         ))}
       </ol>
-      <KinConfirm
-        ask={
-          restoring === null
-            ? null
-            : {
-                title: KIN_NOTES.restoreTitle,
-                detail: KIN_NOTES.restoreDetail,
-                action: KIN_NOTES.restore,
-              }
-        }
-        onConfirm={() => {
-          if (restoring !== null) props.onRestore?.(restoring);
-        }}
-        onClose={() => setRestoring(null)}
-      />
     </details>
   );
 }

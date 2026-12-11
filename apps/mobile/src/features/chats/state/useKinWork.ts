@@ -41,6 +41,7 @@ export const {
   kinWorkAnswersOf,
   useKinWorkAnswer,
   useKinWorkChanges,
+  useKinTaskPinToggle,
 } = makeKinWorkHooks(kinHookApp, {
   useKinHostAt,
   catalogValueAtom: environmentCatalog.catalogValueAtom,
