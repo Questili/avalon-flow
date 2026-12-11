@@ -8528,6 +8528,44 @@
   "0c4f08fb95aaedb8": [["done"], " av ", ["total"], " steg"],
   "380d48f3e9be747f": ["Nästa: ", ["step"]],
   "c406c37af4f11a8f": "Länken avvisas eftersom den börjar med http://. Öppna Avalon Flow på en adress som börjar med https:// och skapa länken där.",
+  "f4cf6fbfb67edd31": "Skanna den här koden med deras telefon, eller skicka länken nedan.",
+  "475fb6dfd8082433": "Väntar på att de ska gå med…",
+  "d8570b8fbd48f80f": ["Anslutningskod för ", ["name"]],
+  "d4e8c45bad5c2150": [["name"], " har gått med"],
+  "41d33ebdf68c9282": [
+    ["name"],
+    " är nu inloggad i Avalon Flow. Den här inbjudningslänken kan inte användas igen."
+  ],
+  "47cffd17fa542f40": "Den här inbjudningslänken fungerar inte längre",
+  "e3bd8c736de0114d": "Den har gått ut eller avbrutits. Skapa en ny länk från Team för att bjuda in dem.",
+  "04e2882c3a522e8f": ["Gå med i ", ["workspace"], " på Avalon Flow"],
+  "b3eb2857d7ed800b": "Gå med i Avalon Flow",
+  "dede042a64b580e9": [
+    ["inviter"],
+    " har bjudit in dig att gå med i ",
+    ["workspace"],
+    " som ",
+    ["name"],
+    ". Den här engångslänken fungerar bara en gång."
+  ],
+  "e9ce92eace16e1c1": [
+    "Du är inbjuden att gå med i ",
+    ["workspace"],
+    " som ",
+    ["name"],
+    ". Den här engångslänken fungerar bara en gång."
+  ],
+  "f0e4830938b80b6c": [
+    ["inviter"],
+    " har bjudit in dig att gå med i Avalon Flow som ",
+    ["name"],
+    ". Den här engångslänken fungerar bara en gång."
+  ],
+  "27ae1c02ff971a89": [
+    "Du är inbjuden att gå med i Avalon Flow som ",
+    ["name"],
+    ". Den här engångslänken fungerar bara en gång."
+  ],
   "300d6a7353edadc6": "Driver företaget med dig: Uppgifter, Pengar, Kunder, Filer, agenter och Inställningar.",
   "6e8822374c17e17d": "Chattar med alla i företaget om du inte begränsar det, och ser Uppgifter som delats med personen.",
   "adf9ae9de29db0b2": "Det gick inte att ta bort den här uppföljningen.",

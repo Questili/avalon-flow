@@ -3991,6 +3991,44 @@
   "0c4f08fb95aaedb8": [["done"], " étapes sur ", ["total"]],
   "380d48f3e9be747f": ["Ensuite : ", ["step"]],
   "c406c37af4f11a8f": "Ce lien sera refusé parce qu’il commence par http://. Ouvrez Avalon Flow à une adresse qui commence par https://, puis créez le lien à cette adresse.",
+  "f4cf6fbfb67edd31": "Scannez ce code avec leur téléphone ou envoyez-leur le lien ci-dessous.",
+  "475fb6dfd8082433": "En attente de leur connexion…",
+  "d8570b8fbd48f80f": ["Code d’accès pour ", ["name"]],
+  "d4e8c45bad5c2150": [["name"], " a rejoint l’espace"],
+  "41d33ebdf68c9282": [
+    ["name"],
+    " est maintenant connecté à Avalon Flow. Ce lien d’invitation ne peut plus être utilisé."
+  ],
+  "47cffd17fa542f40": "Ce lien d’invitation ne fonctionne plus",
+  "e3bd8c736de0114d": "Il a expiré ou a été annulé. Créez un nouveau lien depuis Équipe pour les inviter.",
+  "04e2882c3a522e8f": ["Rejoindre ", ["workspace"], " sur Avalon Flow"],
+  "b3eb2857d7ed800b": "Rejoindre Avalon Flow",
+  "dede042a64b580e9": [
+    ["inviter"],
+    " vous a invité à rejoindre ",
+    ["workspace"],
+    " en tant que ",
+    ["name"],
+    ". Ce lien d’invitation à usage unique ne fonctionne qu’une seule fois."
+  ],
+  "e9ce92eace16e1c1": [
+    "Vous êtes invité à rejoindre ",
+    ["workspace"],
+    " en tant que ",
+    ["name"],
+    ". Ce lien d’invitation à usage unique ne fonctionne qu’une seule fois."
+  ],
+  "f0e4830938b80b6c": [
+    ["inviter"],
+    " vous a invité à rejoindre Avalon Flow en tant que ",
+    ["name"],
+    ". Ce lien d’invitation à usage unique ne fonctionne qu’une seule fois."
+  ],
+  "27ae1c02ff971a89": [
+    "Vous êtes invité à rejoindre Avalon Flow en tant que ",
+    ["name"],
+    ". Ce lien d’invitation à usage unique ne fonctionne qu’une seule fois."
+  ],
   "300d6a7353edadc6": "Dirige l'entreprise avec vous : Tâches, Argent, Clients, Fichiers, agents et Paramètres.",
   "6e8822374c17e17d": "Discute avec tout le monde dans l'entreprise sauf si vous le limitez, et voit les Tâches partagées avec elle.",
   "adf9ae9de29db0b2": "Impossible de retirer ce suivi.",
