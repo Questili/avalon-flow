@@ -41,6 +41,7 @@ import {
   kinChatMuted,
   kinChatPinned,
 } from "@t3tools/client-runtime/kin/kinScreenState";
+import { useKinPendingGuard } from "@t3tools/client-runtime/kin/react/kinPendingGuard";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
@@ -373,6 +374,7 @@ function KinLeadClearChat(props: {
   const canClear = useAtomValue(kinClient.clear.permissionAtom(environmentId));
   const runClear = useAtomCommand(kinClient.clear, "Clearing this chat");
   const preview = useAtomCommand(kinClient.clearPreview, { reportFailure: false });
+  const pending = useKinPendingGuard();
   const { personId } = kinFeedViewer(
     host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
     props.orgId,
@@ -390,31 +392,37 @@ function KinLeadClearChat(props: {
         label={KIN_CLEAR_CHAT_ACTION}
         icon="bubble.left"
         tone="danger"
+        loading={pending.busy}
         onPress={() =>
-          // The confirm says what a doc keeps, so it opens once the host has said.
-          void preview({ environmentId, input: { chatId: chat.chatId, preview: true } }).then(
-            (asked) =>
-              Dialog.confirm({
-                title: KIN_CLEAR_CHAT_TITLE,
-                message: kinClearChatBody(
-                  props.remembers,
-                  AsyncResult.isSuccess(asked) ? asked.value.keptFiles : undefined,
-                  "unknown",
-                ),
-                confirmText: KIN_CLEAR_CHAT_ACTION,
-                destructive: true,
-                onConfirm: () =>
-                  void runClear({ environmentId, input: { chatId: chat.chatId } }).then(
-                    (result) => {
-                      if (!AsyncResult.isSuccess(result)) return;
-                      void kinWaiting.clearChat(environmentId, chat.chatId);
-                      const kept = kinClearChatKept(result.value.keptFiles);
-                      if (kept !== null) Dialog.alert(KIN_CLEAR_CHAT_DONE, kept);
-                      navigation.goBack();
-                    },
-                  ),
-              }),
-          )
+          void pending.run(async () => {
+            // The confirm says what a doc keeps, so it opens once the host has said.
+            const asked = await preview({
+              environmentId,
+              input: { chatId: chat.chatId, preview: true },
+            });
+            Dialog.confirm({
+              title: KIN_CLEAR_CHAT_TITLE,
+              message: kinClearChatBody(
+                props.remembers,
+                AsyncResult.isSuccess(asked) ? asked.value.keptFiles : undefined,
+                "unknown",
+              ),
+              confirmText: KIN_CLEAR_CHAT_ACTION,
+              destructive: true,
+              onConfirm: () =>
+                void pending.run(async () => {
+                  const result = await runClear({
+                    environmentId,
+                    input: { chatId: chat.chatId },
+                  });
+                  if (!AsyncResult.isSuccess(result)) return;
+                  void kinWaiting.clearChat(environmentId, chat.chatId);
+                  const kept = kinClearChatKept(result.value.keptFiles);
+                  if (kept !== null) Dialog.alert(KIN_CLEAR_CHAT_DONE, kept);
+                  navigation.goBack();
+                }),
+            });
+          })
         }
       />
     </ListSection>
