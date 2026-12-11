@@ -194,6 +194,22 @@ describe("kinFileRow", () => {
     );
   });
 
+  // The iPhone critique: "1007 B" and "1015 B" sat right above "1 KB".
+  it("counts every size in KB or larger, by one rule", () => {
+    const size = (bytes: number) => kinFileRow(item({ bytes }), names, now).size;
+    expect([0, 1, 1007, 1015, 1024, 1100, 1536, 10_240, 3_500_000].map(size)).toEqual([
+      "0 KB",
+      "1 KB",
+      "1 KB",
+      "1 KB",
+      "1 KB",
+      "1.1 KB",
+      "1.5 KB",
+      "10 KB",
+      "3.3 MB",
+    ]);
+  });
+
   it("says who put it in Trash and how long it stays", () => {
     const trashed = (daysLeft: number) =>
       kinFileRow(

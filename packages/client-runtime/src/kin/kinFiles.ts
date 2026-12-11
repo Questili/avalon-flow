@@ -255,12 +255,14 @@ const KIND_WORDS = {
   file: KIN_FILES.file,
 } as const;
 
-/** "12 KB", "3.4 MB": what a person reads, base 1024 as file managers show it. */
+/**
+ * "12 KB", "3.4 MB": what a person reads, base 1024 as file managers show it. Nothing is counted
+ * in bytes, so "1007 B" never sits above "1 KB": a file under 1 KB is "1 KB", an empty one "0 KB".
+ */
 function kinFileSize(bytes: number | undefined, resolve: M = mFallback): string {
   if (bytes === undefined) return "";
-  if (bytes < 1024) return resolve(msg`${{ bytes }} B`);
   const units = ["KB", "MB", "GB", "TB"] as const;
-  let value = bytes / 1024;
+  let value = bytes === 0 ? 0 : Math.max(bytes, 1024) / 1024;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024;
