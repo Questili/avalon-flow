@@ -60,4 +60,10 @@ describe("kinMovedSettingsSearch", () => {
       expect(kinMovedSettingsSearch(host, "company", "kin-stop")).toEqual(expected);
     },
   );
+
+  it("opens a page found by its own name with no row to wait for", () => {
+    expect(
+      kinMovedSettingsSearch({ ...answeredHost, connected: true }, "company", "kin-memory"),
+    ).toEqual({ settings: "memory" });
+  });
 });

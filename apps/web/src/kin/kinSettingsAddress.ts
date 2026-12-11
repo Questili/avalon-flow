@@ -3,13 +3,14 @@ import type { KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation"
 import { type RouterHistory, useLocation, useRouter } from "@tanstack/react-router";
 
 import { kinListAt, kinReturnHref } from "./kinListSwitch";
-import { kinSettingsPageHolding } from "./kinSettingsSearch";
+import { kinSettingsPageHolding, kinSettingsRowHolding } from "./kinSettingsSearch";
 import { kinHostKeptTarget } from "./useKinHost";
 
 export function kinMovedSettingsSearch(host: KinHost, page: KinSettingsPage, at: string) {
   if (kinHostKeptTarget(host) === null) return null;
   const settings = kinSettingsPageHolding(page, at);
-  return at === "" ? { settings } : { settings, at };
+  const row = kinSettingsRowHolding(at);
+  return row === undefined ? { settings } : { settings, at: row };
 }
 
 declare module "@tanstack/react-router" {

@@ -95,7 +95,8 @@ const ICON: Record<KinNeedsYouRow["kind"], LucideIcon> = {
 export interface KinNeedsYouGo {
   readonly onOpenTask: (key: KinRecordKey) => void;
   readonly onOpenList: (open: KinListOpen) => void;
-  readonly onOpenMoney: () => void;
+  /** `look` for the row that counts what Money wants looked at; a goal or what's owed opens Money. */
+  readonly onOpenMoney: (look: boolean) => void;
 }
 
 /**
@@ -371,12 +372,12 @@ function KinNeedsBlock(
   const attentionRows: ReadonlyArray<KinAttentionRow> = props.attention;
   const openAttention = (to: KinAttentionOpen) => {
     if (to.type === "record") props.onOpenTask(to.key);
-    else if (to.type === "money") props.onOpenMoney();
+    else if (to.type === "money") props.onOpenMoney(false);
   };
-  const open = (to: KinNeedsYouOpen) => {
+  const open = (to: KinNeedsYouOpen, look: boolean) => {
     if (to.type === "task") props.onOpenTask(to.key);
     else if (to.type === "list") props.onOpenList(to.open);
-    else if (to.type === "money") props.onOpenMoney();
+    else if (to.type === "money") props.onOpenMoney(look);
     else if (to.type === "ask") setAsk(to.askId);
     else
       void navigate({
@@ -400,7 +401,7 @@ function KinNeedsBlock(
           }}
           onClick={() => {
             if (row.open.type === "task") pressKinTask(row.open.key, row.title);
-            open(row.open);
+            open(row.open, row.id === "attention:money");
           }}
           className={cn(
             "flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start",

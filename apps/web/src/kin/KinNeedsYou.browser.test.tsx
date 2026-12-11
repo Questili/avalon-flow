@@ -83,6 +83,8 @@ const fixture = vi.hoisted(() => {
     fullRetries: 0,
     /** The host's count past the first page; See all shows once there is more. */
     outline: undefined as unknown,
+    /** What the first page of attention holds. */
+    facts: [] as Array<unknown>,
   };
 });
 // Where Work's own read stands for KinToday, which Try again moves on.
@@ -252,8 +254,8 @@ vi.mock(import("./useKinAttention"), async (importOriginal) => ({
       ? {
           value: {
             asOf: "2026-11-20T06:00:00.000Z",
-            total: 0,
-            facts: [],
+            total: fixture.facts.length,
+            facts: fixture.facts,
             ...(fixture.outline === undefined ? {} : { outline: fixture.outline }),
           },
           state: { _tag: "ready" },
@@ -301,6 +303,7 @@ const setup = (change: Partial<typeof fixture> = {}) => {
     fullRetries: 0,
     accessRetries: 0,
     outline: undefined,
+    facts: [],
     ownerLevel: true,
     ...change,
   });
@@ -668,6 +671,40 @@ describe("The opening screen's Money row", () => {
     );
     screen.router!.history.back();
     await vi.waitFor(() => expect(screen.router!.state.location.href).toBe("/kin"));
+  });
+
+  it("opens Money itself from a goal behind, which what Money wants looked at doesn't list", async () => {
+    setup({
+      facts: [
+        {
+          sense: "goal_behind",
+          family: "goals",
+          key: "goal_behind:g-1",
+          subject: { kind: "record", key: "GOAL-1", title: "Revenue this quarter" },
+          scope: {},
+          since: "2026-11-18T06:00:00.000Z",
+          consequence: "Behind its line by 12%",
+          actor: { _tag: "owner" },
+          sensitive: true,
+          wake: "sweep",
+          handled: null,
+        },
+      ],
+    });
+    fixture.dueAnswers = [AsyncResult.success({ records: [], total: 0 })];
+    work.set({ _tag: "ready", stale: false, live: { seq: 1, lists: {}, unlisted: 0, unnamed: 0 } });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinToday environmentId={env} orgId={org} fallback={<p>No chat open</p>} />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+
+    await userEvent.click(page.getByRole("button", { name: /^Revenue this quarter/ }));
+
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.href).toBe(`/kin/${env}/${org}/money`),
+    );
   });
 });
 

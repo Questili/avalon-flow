@@ -250,6 +250,16 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
+// A whole page found by name: it opens with no row to land on.
+const KIN_SETTING_PAGES: Readonly<Record<string, KinSettingsPage>> = {
+  "kin-sections": "sections",
+  "kin-watch-log": "watches",
+  "kin-memory": "memory",
+  "kin-rules": "rules",
+  "kin-host": "host",
+  "kin-recommendations": "recommendations",
+};
+
 // A found Kin setting that Kin's Settings keeps on another page than its app address names.
 const KIN_SETTING_ELSEWHERE: Readonly<Record<string, KinSettingsPage>> = {
   "kin-agents": "agents",
@@ -259,16 +269,16 @@ const KIN_SETTING_ELSEWHERE: Readonly<Record<string, KinSettingsPage>> = {
   "thread-notifications": "notifications",
   "kin-settle-read-chats": "notifications",
   "kin-chat-opens-in": "appearance",
-  "kin-watch-log": "watches",
-  "kin-memory": "memory",
-  "kin-rules": "rules",
-  "kin-host": "host",
-  "kin-recommendations": "recommendations",
+  ...KIN_SETTING_PAGES,
 };
 
 /** The page of Kin's Settings that holds the setting `target`, reached from an address for `page`. */
 export const kinSettingsPageHolding = (page: KinSettingsPage, target: string): KinSettingsPage =>
   KIN_SETTING_ELSEWHERE[target] ?? page;
+
+/** The row Settings lands on for the setting `target`: none for a page found by its own name. */
+export const kinSettingsRowHolding = (target: string): string | undefined =>
+  target === "" || Object.hasOwn(KIN_SETTING_PAGES, target) ? undefined : target;
 
 const KIN_SETTINGS_PATH_PAGES: Readonly<Record<KinSettingsPath, KinSettingsPage>> = {
   "/settings/company": "company",
@@ -281,19 +291,22 @@ const KIN_SETTINGS_PATH_PAGES: Readonly<Record<KinSettingsPath, KinSettingsPage>
 
 const KIN_SETTINGS_FOUND: ReadonlyMap<
   string,
-  { readonly page: KinSettingsPage; readonly target: string }
+  { readonly page: KinSettingsPage; readonly target: string | undefined }
 > = new Map(
   KIN_SETTINGS_SEARCH_ITEMS.map((item) => {
     const target = "targetId" in item ? item.targetId : item.id;
     return [
       item.id,
-      { page: kinSettingsPageHolding(KIN_SETTINGS_PATH_PAGES[item.to], target), target },
+      {
+        page: kinSettingsPageHolding(KIN_SETTINGS_PATH_PAGES[item.to], target),
+        target: kinSettingsRowHolding(target),
+      },
     ];
   }),
 );
 
 /**
  * Where Kin's Settings holds the setting a search found by its id: the page, and the row it lands
- * on. Null for a setting that isn't Kin's.
+ * on, if it has one. Null for a setting that isn't Kin's.
  */
 export const kinSettingFound = (id: string) => KIN_SETTINGS_FOUND.get(id) ?? null;

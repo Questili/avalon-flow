@@ -11,14 +11,25 @@ const target = {
 };
 const chief = KinAgentId.make("agent-chief");
 
-const groupsSeen = vi.hoisted(() => ({ values: [] as Array<ReadonlyArray<string>> }));
-const placesSeen = vi.hoisted(() => ({ atom: null as unknown }));
+const groupsSeen = vi.hoisted(() => ({
+  values: [] as Array<ReadonlyArray<string>>,
+  /** The shortcut each row last showed, by the row's value. */
+  shortcuts: new Map<string, string | undefined>(),
+}));
+const placesSeen = vi.hoisted(() => ({ atom: null as unknown, owner: null as unknown }));
 const spacesSeen = vi.hoisted(() => ({ atom: null as unknown }));
 vi.mock(import("./kinPlacesAtom"), async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const places = Atom.make<KinPlaces>({ destinations: [], answered: true }).pipe(Atom.keepAlive);
   placesSeen.atom = places;
-  return { ...(await importOriginal()), kinPlacesAtom: () => places };
+  // Whether the viewer runs the company; a test makes them a teammate.
+  const owner = Atom.make(true).pipe(Atom.keepAlive);
+  placesSeen.owner = owner;
+  return {
+    ...(await importOriginal()),
+    kinPlacesAtom: () => places,
+    kinOwnerLevelHereAtom: (() => owner) as never,
+  };
 });
 
 vi.mock(import("./KinNewLeadButton"), async (importOriginal) => ({
@@ -76,8 +87,14 @@ const fixture = vi.hoisted(() => {
       },
     },
     chats: [chat("chat-chief", "direct", null), chat("chat-team-room", "group", "Team room")],
+    /** What the host says of the viewer: null until it answers. */
+    me: null as unknown,
   };
 });
+vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinAccessMeAt: () => fixture.me as never,
+}));
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinHost: () => fixture.host as never,
@@ -120,9 +137,14 @@ vi.mock(import("../components/CommandPalette.logic"), async (importOriginal) => 
   return {
     ...actual,
     filterCommandPaletteGroups: (input) => {
-      groupsSeen.values.push(
-        input.activeGroups.flatMap((group) => group.items.map((item) => item.value)),
-      );
+      const items = input.activeGroups.flatMap((group) => group.items);
+      groupsSeen.values.push(items.map((item) => item.value));
+      for (const item of items) {
+        groupsSeen.shortcuts.set(
+          item.value,
+          item.kind === "action" ? item.shortcutCommand : undefined,
+        );
+      }
       return actual.filterCommandPaletteGroups(input);
     },
   };
@@ -145,6 +167,10 @@ function setup(
 ) {
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
   groupsSeen.values = [];
+  groupsSeen.shortcuts.clear();
+  fixture.me = null;
+  fixture.host.connected = true;
+  appAtomRegistry.set(placesSeen.owner as Atom.Writable<boolean>, true);
   appAtomRegistry.set(grants.atom as Atom.Writable<boolean>, false);
   appAtomRegistry.set(kinTeamAddRequestAtom, false);
   appAtomRegistry.set(
@@ -339,6 +365,48 @@ describe("Kin's rows in the command palette", () => {
         `/kin/${target.environmentId}/${target.orgId}/tasks?open=new`,
       ),
     );
+  });
+
+  it("shows New's keys on New task over Kin alone: over the coding threads they start a thread", async () => {
+    setup(["chats", "tasks"]);
+    appAtomRegistry.set(grants.atom as Atom.Writable<boolean>, true);
+    {
+      await using _screen = await renderPalette();
+      expect(groupsSeen.shortcuts.get("action:kin-new-task")).toBe("chat.new");
+    }
+    groupsSeen.shortcuts.clear();
+    await using _screen = await renderPalette("/usage");
+    expect(groupsSeen.shortcuts.has("action:kin-new-task")).toBe(true);
+    expect(groupsSeen.shortcuts.get("action:kin-new-task")).toBeUndefined();
+  });
+
+  it("offers no form its page wouldn't open: no task while the host is away, no money before a country", async () => {
+    setup(["chats", "tasks", "money"]);
+    appAtomRegistry.set(grants.atom as Atom.Writable<boolean>, true);
+    fixture.host.connected = false;
+    fixture.me = { countryNeeded: true };
+    await using _screen = await renderPalette();
+    expect((groupsSeen.values.at(-1) ?? []).filter((value) => /kin-new-/.test(value))).toEqual([]);
+  });
+
+  it("finds Deal stages only for someone Settings lists Deals for", async () => {
+    setup(["chats", "tasks"]);
+    appAtomRegistry.set(placesSeen.owner as Atom.Writable<boolean>, false);
+    await using _screen = await renderPalette();
+    const dealStages = page.getByRole("option", { name: /^Deal stages.*Settings · Deals/ });
+
+    // A teammate without Clients has no Deals page in Settings; their own Profile is still found.
+    await userEvent.type(page.getByRole("combobox"), "deal stages");
+    await expect.element(dealStages).not.toBeInTheDocument();
+    await userEvent.clear(page.getByRole("combobox"));
+    await userEvent.type(page.getByRole("combobox"), "quiet hours");
+    await expect.element(page.getByRole("option", { name: /^Quiet hours/ })).toBeVisible();
+    await expect.element(dealStages).not.toBeInTheDocument();
+
+    fixture.me = { places: { clients: true } };
+    await userEvent.clear(page.getByRole("combobox"));
+    await userEvent.type(page.getByRole("combobox"), "deal stages");
+    await expect.element(dealStages).toBeVisible();
   });
 
   it("offers nothing to start that the host would refuse", async () => {

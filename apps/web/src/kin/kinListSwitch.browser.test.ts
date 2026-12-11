@@ -203,6 +203,56 @@ describe("registerKinListCommands", () => {
     expect(t3).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { name: "a form is open over the page", covered: "dialog" },
+    { name: "a confirmation is up", covered: "alertdialog" },
+    { name: "Settings is open", covered: "settings" },
+  ] as const)("New and the chat steps do nothing while $name", (row) => {
+    using stack = new DisposableStack();
+    const registry = stack.adopt(
+      AtomRegistry.make({
+        initialValues: [
+          [kinHostAtom, KIN_HOST_READY],
+          [primaryServerKeybindingsAtom, keybindings],
+          [kinClient.workCreate.permissionAtom(KIN_TARGET.environmentId), true],
+          [kinPlacesAtom(KIN_TARGET), { destinations: ["chats", "tasks"], answered: true }],
+        ],
+      }),
+      (made) => made.dispose(),
+    );
+    const chat = stack.adopt(document.body.appendChild(document.createElement("a")), (made) =>
+      made.remove(),
+    );
+    chat.setAttribute("data-kin-chat-row", "");
+    const opened = vi.fn((event: Event) => event.preventDefault());
+    chat.addEventListener("click", opened);
+    const t3 = vi.fn();
+    const { router, navigate, location } = fakeRouter("/kin/kin-host/org/money");
+    if (row.covered === "settings") Object.assign(location, { searchStr: "?settings=company" });
+    else {
+      // A half-typed New invoice: leaving from behind it would skip its discard prompt.
+      const dialog = stack.adopt(document.body.appendChild(document.createElement("div")), (made) =>
+        made.remove(),
+      );
+      dialog.setAttribute("role", row.covered);
+    }
+    stack.defer(
+      registerCommands(
+        { "chat.new": t3, "thread.next": t3, "thread.previous": t3 },
+        { keybindings: () => keybindings },
+      ),
+    );
+    stack.defer(registerKinListCommands(router, registry));
+
+    const events = [press("k"), press("]"), press("[")];
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    // The keys still never reach the coding threads hidden behind Kin.
+    expect(t3).not.toHaveBeenCalled();
+    expect(events.every((event) => event.defaultPrevented)).toBe(true);
+  });
+
   it("keeps ⌘1 to ⌘5 on the destinations and nothing on the digit after them", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(

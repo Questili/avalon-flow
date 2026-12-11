@@ -223,6 +223,14 @@ function stepKinChat(step: 1 | -1) {
   row.scrollIntoView({ block: "nearest" });
 }
 
+/**
+ * Whether a form or Settings is open over the page: New and the chat steps would leave it from
+ * behind, past the form's own discard prompt.
+ */
+const kinPageCovered = (router: AnyRouter) =>
+  document.querySelector('[role="dialog"], [role="alertdialog"]') !== null ||
+  new URLSearchParams(router.state.location.searchStr).has("settings");
+
 /** Kin's shortcuts, and the coding ones turned to Kin's own use; all pass the key on while no host runs Kin. */
 export function registerKinListCommands(
   router: AnyRouter,
@@ -241,7 +249,7 @@ export function registerKinListCommands(
         const command = resolveShortcutCommand(event, keybindings());
         if (command === null || !CODING_COMMANDS.has(command)) return false;
         event.preventDefault();
-        if (event.repeat) return;
+        if (event.repeat || kinPageCovered(router)) return;
         if (command === "chat.new") openKinNewTask(router, registry);
         else if (command === "thread.next") stepKinChat(1);
         else if (command === "thread.previous") stepKinChat(-1);

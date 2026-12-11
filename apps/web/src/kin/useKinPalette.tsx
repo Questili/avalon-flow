@@ -4,6 +4,7 @@ import {
   KIN_SETTINGS_PAGE_TITLES,
   kinSettingsGroups,
 } from "@t3tools/client-runtime/kin/kinNavigation";
+import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -41,7 +42,8 @@ import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { useKinPaletteHits } from "./useKinDocs";
 import { useKinHost } from "./useKinHost";
 import { useKinListSwitch } from "./useKinListSwitch";
-import { useKinShell } from "./useKinShell";
+import { useKinAccessMeAt } from "./useKinOwnerLevel";
+import { useKinSectionOn, useKinShell } from "./useKinShell";
 
 type PaletteItem = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 // The palette's own commands Kin keeps; not its theme editor.
@@ -75,7 +77,7 @@ export function useKinPalette(input: {
   const inKin = kinListShownAt(input.pathname) === "kin";
   const kinListSwitch = useKinListSwitch();
   const kinPlaceRows = useKinPlaceRows();
-  const kinCreateRows = useKinCreateRows();
+  const kinCreateRows = useKinCreateRows(inKin);
   const gt = useGT();
   const m = useMessages();
   const kinNewLead = kinNewLeadTarget(useKinHost());
@@ -118,6 +120,10 @@ export function useKinPalette(input: {
       ? noKinLeadPermissionAtom
       : kinClient.recommendationAskAgain.permissionAtom(kinNewLead.environmentId),
   );
+  // A teammate's Deals page goes with Clients, as Settings lists it (`useKinSettingsGroups`).
+  const seesKinClients =
+    kinSeesClients(useKinAccessMeAt(kinNewLead?.environmentId ?? null)) || ownerLevel;
+  const kinDealsOn = useKinSectionOn(kinNewLead?.environmentId ?? null, "deals");
   // The pages Kin's Settings lists for this person; a found setting on any other isn't offered.
   const settingsPages = new Set(
     kinSettingsGroups({
@@ -125,8 +131,7 @@ export function useKinPalette(input: {
       computer: false,
       notifications: true,
       recommendations: canSeeKinRecommendations,
-      // Settings search already leaves Deal stages out while Deals is off.
-      deals: true,
+      deals: seesKinClients && kinDealsOn,
       rules: canEditKinRules,
     }).flatMap((group) => group.pages),
   );

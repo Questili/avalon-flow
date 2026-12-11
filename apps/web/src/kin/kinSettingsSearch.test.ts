@@ -74,7 +74,8 @@ describe("Kin's Settings pages found by name", () => {
   ])("%s finds %s, which opens Kin's Settings on %s", (query, title, page) => {
     expect(firstFound(query)).toBe(title);
     const id = rows.find((row) => row.title === title)?.value.slice("setting:".length) ?? "";
-    expect(kinSettingFound(id)).toEqual({ page, target: id });
+    // The whole page is what was found, so it opens with no row to land on.
+    expect(kinSettingFound(id)).toEqual({ page, target: undefined });
   });
 
   it("opens a found setting on the page of Kin's Settings that holds it, at its row", () => {

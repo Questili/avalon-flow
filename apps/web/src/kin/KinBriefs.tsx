@@ -18,6 +18,7 @@ import { useGT } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
+import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
@@ -52,6 +53,7 @@ export function KinBriefsSetting(props: {
   const saving = useKinSettingsSave();
   const [editing, setEditing] = useState<KinBrief | null>(null);
   const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const value = Option.getOrNull(AsyncResult.value(result));
   const read = kinWorkReadState(result);
   // Try again was pressed here: the section stays, so focus it left has somewhere to be.
@@ -72,6 +74,7 @@ export function KinBriefsSetting(props: {
   return (
     <KinSettingsSection
       title={KIN_BRIEFS.title}
+      searchId={searchableSetting("kin-my-check-ins").id}
       description={
         value === null
           ? KIN_BRIEFS.detail

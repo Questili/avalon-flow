@@ -6,12 +6,13 @@ import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinSynced } from "@t3tools/client-runtime/kin/kinStreams";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import type { EnvironmentId, KinLeadsListResult } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react";
-import { KIN_BILLS, kinBillReader } from "@t3tools/client-runtime/kin/kinBills";
+import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_WORK_NEW } from "@t3tools/client-runtime/kin/kinWork";
@@ -40,7 +41,9 @@ import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH } from "./kinPlaces";
+import { useKinBillReader, useKinCanScanBills } from "./useKinBills";
 import { useKinListsReach } from "./useKinMoney";
+import { useKinAccessMeAt } from "./useKinOwnerLevel";
 import { kinClient } from "./kinClient";
 import { useKinOpenBillsChat } from "./useKinOpenChat";
 import { kinScheduled } from "./useKinScheduled";
@@ -280,35 +283,34 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   ];
 }
 
-type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown>;
-const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(AsyncResult.initial());
-
 /**
  * What this person may start from anywhere: a task, and Money's invoice, expense and bills, each
- * behind the gate its own button has on its page.
+ * behind the gate its own button has on its page, and only while that page would open the form.
+ * `overKin` is whether Kin's pages are on screen, where New's shortcut is the new task's.
  */
-export function useKinCreateRows(): ReadonlyArray<CommandPaletteActionItem> {
+export function useKinCreateRows(overKin: boolean): ReadonlyArray<CommandPaletteActionItem> {
   const navigate = useNavigate();
-  const target = kinHostKeptTarget(useKinHost());
+  const host = useKinHost();
+  const target = kinHostKeptTarget(host);
   const environmentId = target?.environmentId ?? null;
+  // Tasks opens its form only while the host is linked (`KinPlaceView`).
+  const hostLinked = kinHostLink(host) === "connected";
+  // Money records nothing until a new company's country is chosen (`KinMoneyActions`).
+  const countryNeeded = useKinAccessMeAt(environmentId)?.countryNeeded === true;
   const shown = useAtomValue(target === null ? noPlacesAtom : kinPlacesAtom(target));
   const canTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const invoicesOn = useKinSectionOn(environmentId, "invoices");
   const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
   const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId));
-  const canBills = useAtomValue(kinClient.billsAdd.permissionAtom(environmentId));
   // T3's palette tests answer every atom with [], so the places may be absent there.
   const destinations = shown?.destinations ?? [];
-  const money = destinations.includes("money");
+  const money = destinations.includes("money") && !countryNeeded;
   // Bills are added in the chat with the agent that reads them.
-  const leads = useAtomValue(
-    target === null || !canBills || !money
-      ? noLeadsAtom
-      : kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
-  );
+  const bills = money ? target : null;
+  const canBills = useKinCanScanBills(bills);
+  const reader = useKinBillReader(bills);
   const openBills = useKinOpenBillsChat();
   if (target === null || destinations.length === 0) return [];
-  const reader = AsyncResult.isSuccess(leads) ? kinBillReader(leads.value.leads) : null;
   const row = (
     value: string,
     title: string,
@@ -324,13 +326,14 @@ export function useKinCreateRows(): ReadonlyArray<CommandPaletteActionItem> {
     run,
   });
   return [
-    ...(canTask && destinations.includes("tasks")
+    ...(canTask && hostLinked && destinations.includes("tasks")
       ? [
           {
             ...row("task", KIN_WORK_NEW, ListPlusIcon, ["task", "todo", "work", "ticket"], () =>
               navigate({ to: KIN_PLACE_PATH.tasks, params: target, search: { open: "new" } }),
             ),
-            shortcutCommand: "chat.new" as const,
+            // Over the coding threads the same keys start a thread, and its row shows them.
+            ...(overKin ? { shortcutCommand: "chat.new" as const } : {}),
           },
         ]
       : []),
@@ -358,7 +361,7 @@ export function useKinCreateRows(): ReadonlyArray<CommandPaletteActionItem> {
           ),
         ]
       : []),
-    ...(money && canBills && reader !== null
+    ...(canBills && reader != null
       ? [
           row(
             "bills",

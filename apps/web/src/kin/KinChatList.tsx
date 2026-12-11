@@ -518,6 +518,7 @@ function KinRetiredChatItem(props: {
           aria-label={`${view.title}. ${props.when}.`}
           aria-current={props.active ? "page" : undefined}
           data-active={props.active}
+          data-kin-chat-row=""
           onClick={props.onOpen}
           className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-2 outline-none ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset data-[active=true]:bg-sidebar-row-selected"
         >
