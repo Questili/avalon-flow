@@ -136,7 +136,12 @@ vi.mock("./state/useKinFiles", async () => {
       undo: async (batchId: string, plan?: string) => {
         state.undoPlans.push(plan);
         if (state.undoAsks && plan === undefined)
-          return { _tag: "wider", text: "Meera Iyer would see it.", gains: [], planId: "plan-1" };
+          return {
+            _tag: "wider",
+            text: "Meera Iyer would see it.",
+            gains: [{ personId: "p-meera", name: "Meera Iyer" }],
+            planId: "plan-1",
+          };
         state.undone.push(batchId);
         return { _tag: "done", text: "", batchId: null };
       },
