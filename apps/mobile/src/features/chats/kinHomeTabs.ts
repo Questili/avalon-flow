@@ -1,4 +1,6 @@
+import { kinHostSignedOut, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { kinIsListSection } from "@t3tools/client-runtime/kin/kinShell";
+import type { EnvironmentId } from "@t3tools/contracts";
 
 /**
  * The dock tabs to keep mounted: those visited that the host still offers, then the open one, in
@@ -37,3 +39,20 @@ export const kinNewlyEnded = <Id extends string>(
   previous: ReadonlyArray<Id>,
   next: ReadonlyArray<Id>,
 ): ReadonlyArray<Id> => next.filter((id) => !previous.includes(id));
+
+export type KinHomeEnded = "teammate" | "owner";
+
+/**
+ * Whether the company Home shows ended this phone's session, and whose it was: a teammate's
+ * access (a new join link) or an owner's sign-in. Another paired company's end leaves it alone.
+ */
+export function kinHomeEnded(
+  host: KinHost,
+  revoked: ReadonlyArray<EnvironmentId>,
+  teammateEnded: ReadonlyArray<EnvironmentId>,
+): KinHomeEnded | null {
+  if (!kinHostSignedOut(host, revoked)) return null;
+  if (host._tag === "host")
+    return teammateEnded.includes(host.environmentId) ? "teammate" : "owner";
+  return teammateEnded.length > 0 ? "teammate" : "owner";
+}

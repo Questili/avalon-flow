@@ -76,22 +76,26 @@ export const saveKinDockAtom = connectionAtomRuntime.fn(
     ),
 );
 
-const forgetKinCacheAtom = connectionAtomRuntime.fn((environmentId: EnvironmentId) =>
-  clearKinCache(environmentId).pipe(
-    Effect.andThen(
-      Effect.sync(() => {
-        appAtomRegistry.refresh(kinCachedOrgsAtom(environmentId));
-        appAtomRegistry.refresh(kinCachedDockAtom(environmentId));
-      }),
+// One per environment: two companies dropped together each finish, neither interrupts the other.
+const forgetKinCacheAtom = Atom.family((environmentId: EnvironmentId) =>
+  connectionAtomRuntime.fn((_: void) =>
+    clearKinCache(environmentId).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          appAtomRegistry.refresh(kinCachedOrgsAtom(environmentId));
+          appAtomRegistry.refresh(kinCachedDockAtom(environmentId));
+        }),
+      ),
     ),
   ),
 );
 
 /** A removed host's directory and dock go from memory too, so the next person never reads them. */
 export const forgetKinCache = (environmentId: EnvironmentId): Promise<void> => {
-  appAtomRegistry.set(forgetKinCacheAtom, environmentId);
+  const forget = forgetKinCacheAtom(environmentId);
+  appAtomRegistry.set(forget, undefined);
   return Effect.runPromise(
-    AtomRegistry.getResult(appAtomRegistry, forgetKinCacheAtom, { suspendOnWaiting: true }),
+    AtomRegistry.getResult(appAtomRegistry, forget, { suspendOnWaiting: true }),
   ).then(() => undefined);
 };
 

@@ -140,6 +140,25 @@ const signedOutAtom = Atom.make((get) => {
   );
 }).pipe(Atom.withLabel("kin:signed-out"));
 
+/**
+ * Every saved environment whose host rejected this phone's session itself: a teammate's ended
+ * access and an owner's signed-out phone alike. The one signal (`kinAccessEnded`) is a blocked
+ * connection whose failure says `sessionCredentialRejected`; a network loss, a host restart or a
+ * token that refreshes never sets it.
+ */
+const revokedAtom = Atom.make((get) =>
+  [...get(environmentCatalog.catalogValueAtom).entries.keys()].filter((environmentId) =>
+    kinAccessEnded(
+      AsyncResult.getOrElse(get(environmentCatalog.stateAtom(environmentId)), () => null),
+    ),
+  ),
+).pipe(Atom.withLabel("kin:revoked"));
+
+/** The environments whose host ended this phone's session, teammate or owner. */
+export function useKinRevoked(): ReadonlyArray<EnvironmentId> {
+  return useAtomValue(revokedAtom);
+}
+
 /** Each needs a new pairing link: retrying the ended sign-in can't bring it back. */
 export function useKinSignedOut(): ReadonlyArray<EnvironmentId> {
   return useAtomValue(signedOutAtom);
@@ -151,14 +170,14 @@ export function useKinAccessEnded(): ReadonlyArray<EnvironmentId> {
 }
 
 /**
- * Runs `onEnded` with the teammate sessions whose access just ended, so no open chat is left
- * retrying and what the phone held of that company can be dropped.
+ * Runs `onEnded` with the sessions, teammate or owner, whose host just ended them, so no open
+ * chat is left retrying and what the phone held of that company can be dropped.
  */
 export function installKinAccessEnded(
   onEnded: (ended: ReadonlyArray<EnvironmentId>) => void,
 ): () => void {
-  let last = appAtomRegistry.get(accessEndedAtom);
-  return appAtomRegistry.subscribe(accessEndedAtom, (ended) => {
+  let last = appAtomRegistry.get(revokedAtom);
+  return appAtomRegistry.subscribe(revokedAtom, (ended) => {
     const newly = kinNewlyEnded(last, ended);
     last = ended;
     if (newly.length > 0) onEnded(newly);

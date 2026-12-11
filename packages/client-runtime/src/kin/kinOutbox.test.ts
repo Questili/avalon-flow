@@ -175,6 +175,25 @@ describe("kinOutbox", () => {
     expect(disk.saved()).toEqual([]);
   });
 
+  it("never sends or shows a removed person's queued messages to whoever joins next", async () => {
+    const { host, disk, outbox, chat, pairAs } = setup();
+    // One written before the host said who this is, one after.
+    pairAs(undefined);
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Meera's first" });
+    pairAs("person-meera");
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Meera's second" });
+    // Her access ends: the phone drops the company, its outbox first (`kinDropCompanies`).
+    await outbox.clearEnvironment(ENV);
+    // Dev joins on the same phone. The device cache went too, so it can't tell the person changed.
+    pairAs("person-dev");
+    await outbox.syncIdentity(ENV, "person-dev", false);
+    host.setOnline(true);
+    await outbox.deliver(ENV);
+    expect(host.calls).toEqual([]);
+    expect(chat()).toEqual([]);
+    expect(disk.saved()).toEqual([]);
+  });
+
   it("sends an unsent message only as the person who wrote it, across a re-pair", async () => {
     const legacy = {
       environmentId: ENV,

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinHomeTabBody, kinMountedTabs, kinNewlyEnded } from "./kinHomeTabs";
+import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
+import type { EnvironmentId } from "@t3tools/contracts";
+
+import { kinHomeEnded, kinHomeTabBody, kinMountedTabs, kinNewlyEnded } from "./kinHomeTabs";
 
 describe("kinMountedTabs", () => {
   it("a visited tab stays mounted when another is opened", () => {
@@ -54,5 +57,30 @@ describe("kinNewlyEnded", () => {
     expect(kinNewlyEnded([], ["env-a"])).toEqual(["env-a"]);
     expect(kinNewlyEnded(["env-a"], ["env-a", "env-b"])).toEqual(["env-b"]);
     expect(kinNewlyEnded(["env-a", "env-b"], ["env-b"])).toEqual([]);
+  });
+});
+
+describe("kinHomeEnded", () => {
+  const a = "env-a" as EnvironmentId;
+  const b = "env-b" as EnvironmentId;
+  const on = (environmentId: EnvironmentId, connected: boolean): KinHost => ({
+    _tag: "host",
+    environmentId,
+    connected,
+    probe: { _tag: "pending" },
+  });
+
+  it("ends Home only for the company on screen, so another paired company stays usable", () => {
+    expect(kinHomeEnded(on(b, true), [a], [a])).toBeNull();
+    expect(kinHomeEnded(on(a, false), [a], [a])).toBe("teammate");
+  });
+
+  it("treats an owner's signed-out phone like a teammate's ended access", () => {
+    expect(kinHomeEnded(on(a, false), [a], [])).toBe("owner");
+  });
+
+  it("never ends Home for a session the host did not reject", () => {
+    expect(kinHomeEnded(on(a, false), [], [])).toBeNull();
+    expect(kinHomeEnded(on(a, true), [], [])).toBeNull();
   });
 });

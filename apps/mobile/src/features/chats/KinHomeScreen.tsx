@@ -46,14 +46,20 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinChatsList } from "./KinChatsScreen";
-import { kinHomeTabBody, kinMountedTabs } from "./kinHomeTabs";
+import { kinHomeEnded, kinHomeTabBody, kinMountedTabs, type KinHomeEnded } from "./kinHomeTabs";
 import { KinListTab } from "./KinListScreen";
 import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
 import { useKinTasksNeedsYou } from "./state/useKinAttention";
 import { KinPlace } from "./KinWorkScreen";
 import { KinTabContext, kinTabFoot } from "./components/KinTab";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
-import { kinPlacesAtom, useKinAccessEnded, useKinAppShell } from "./state/kinChatOnly";
+import {
+  kinPlacesAtom,
+  useKinAccessEnded,
+  useKinAppShell,
+  useKinRevoked,
+} from "./state/kinChatOnly";
+import { KIN_SIGNED_OUT } from "./kinOnlyCopy";
 import { kinCachedDockAtom, saveKinDockAtom } from "./state/kinClient";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
@@ -87,11 +93,21 @@ export function KinHomeScreen(props: {
       : null;
   const workTarget =
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+  // Only the company on screen: another paired company's ended access leaves this one alone.
+  const revoked = useKinRevoked();
+  const teammateEnded = useKinAccessEnded();
+  const ended = kinHomeEnded(host, revoked, teammateEnded);
 
   if (KIN_ONLY && !catalog.isReady) return <View className="flex-1 bg-screen" />;
   if (KIN_ONLY && catalog.entries.size === 0) return <KinWelcome />;
   const chatsOnly =
     session !== null && kinDockTabs(session, true, { money: false, clients: false }).length === 1;
+  // An ended session shows its message alone: no dock, nothing the phone held of the company.
+  if (ended !== null) {
+    return (
+      <KinHomeTabs tabs={["chats"]} known workTarget={null} hostOlder={hostOlder} ended={ended} />
+    );
+  }
   if (workTarget === null || chatsOnly) {
     return (
       <KinHomeTabs tabs={["chats"]} known={chatsOnly} workTarget={null} hostOlder={hostOlder} />
@@ -168,13 +184,29 @@ function KinHomeTabs(props: {
   readonly known: boolean;
   readonly workTarget: KinWorkTarget | null;
   readonly hostOlder: boolean;
+  /** This company ended the phone's session: a teammate's access, or an owner's sign-in. */
+  readonly ended?: KinHomeEnded;
 }) {
   const m = useMessages();
   const navigation = useNavigation();
   const gt = useGT();
   const { tabs, workTarget } = props;
   const teammate = useKinAppShell() === "chatOnly";
-  const accessEnded = useKinAccessEnded().length > 0;
+  const ended = props.ended ?? null;
+  const endedCopy =
+    ended === "owner"
+      ? {
+          title: m(KIN_SIGNED_OUT.title),
+          detail: m(KIN_SIGNED_OUT.detail),
+          action: m(KIN_SIGNED_OUT.action),
+          open: () => navigation.navigate("SettingsEnvironmentNew"),
+        }
+      : {
+          title: m(ACCESS_ENDED.title),
+          detail: m(ACCESS_ENDED.detail),
+          action: m(ACCESS_ENDED.action),
+          open: () => navigation.navigate("KinJoin"),
+        };
   const insets = useSafeAreaInsets();
   const held = useAtomValue(kinHomeTabAtom);
   const { shown: tab, leave } = kinDockSelection<KinDockTab>({
@@ -212,7 +244,7 @@ function KinHomeTabs(props: {
     const list = kinListOfSection(id);
     const body = kinHomeTabBody({
       tab: id,
-      accessEnded,
+      accessEnded: ended !== null,
       list: list !== null && isListId(list),
       work: workTarget !== null,
     });
@@ -233,10 +265,10 @@ function KinHomeTabs(props: {
       <KinHomeMessage title="Avalon Flow" bottomClearance={bottomClearance} actions={[settings]}>
         <EmptyState
           variant="plain"
-          title={m(ACCESS_ENDED.title)}
-          detail={m(ACCESS_ENDED.detail)}
-          actionLabel={m(ACCESS_ENDED.action)}
-          onAction={() => navigation.navigate("KinJoin")}
+          title={endedCopy.title}
+          detail={endedCopy.detail}
+          actionLabel={endedCopy.action}
+          onAction={endedCopy.open}
         />
       </KinHomeMessage>
     ) : (
