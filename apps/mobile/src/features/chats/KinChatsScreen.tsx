@@ -447,7 +447,8 @@ function useChatPull(available: boolean) {
     Keyboard.dismiss();
     setMode("hidden");
   };
-  // Android clamps the scroll offset at zero. Its native pull control handles short lists too.
+  // Android clamps negative scroll offsets. Its native pull control handles short lists;
+  // keep the indicator above the viewport even at full overshoot (twice the 64dp travel).
   const pull: ChatPull =
     !available || screenReader
       ? {}
@@ -467,8 +468,7 @@ function useChatPull(available: boolean) {
                 enabled={!revealed}
                 refreshing={false}
                 onRefresh={() => setMode("revealed")}
-                colors={["transparent"]}
-                progressBackgroundColor="transparent"
+                progressViewOffset={-160}
               />
             ),
           };
