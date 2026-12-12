@@ -75,7 +75,7 @@ import {
   type KinMoneyListItem,
   type KinMoneyListRowView,
 } from "@t3tools/client-runtime/kin/kinMoneyLists";
-import { kinIsBankRegister } from "@t3tools/client-runtime/kin/kinShell";
+import { kinIsBankRegister, kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
 import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
@@ -85,6 +85,7 @@ import {
   kinOwnerLevel,
   KinOrgId,
   type KinListDefinition,
+  type KinShell,
   type KinListUpdateInput,
   type KinRecordKey,
 } from "@t3tools/contracts";
@@ -153,7 +154,6 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
 import { useKinBottomInset } from "./components/KinScrollView";
 import { useKinAttention } from "./state/useKinAttention";
-import { useKinSectionOn, useKinShell } from "./state/useKinShell";
 
 export type KinListParams = {
   readonly environmentId: string;
@@ -287,6 +287,7 @@ function KinListGate(
       {...props}
       ownerLevel={ownerLevel}
       canCreate={canCreate && me !== null}
+      shell={me?.shell}
       def={def.team ? kinListFieldsForViewer(def, money) : def}
       live={work.live}
       stale={work.stale || (lists.state._tag === "ready" && lists.state.stale)}
@@ -490,6 +491,7 @@ function KinListEntries(
     readonly def: KinListDefinition;
     readonly ownerLevel: boolean;
     readonly canCreate: boolean;
+    readonly shell: KinShell | undefined | null;
     readonly live: KinWorkLive;
     readonly stale: boolean;
     readonly directory: KinWorkDirectory;
@@ -508,7 +510,7 @@ function KinListEntries(
   const facts = kinEntryFacts(useKinAttention(props));
   const canEdit =
     useAtomValue(kinClient.workListUpdate.permissionAtom(environmentId)) && ownerLevel;
-  const shell = useKinShell(environmentId);
+  const { shell } = props;
   const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
   const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId));
   // Money's own lists ask the host for a count per tab, each client's figures, and bank matches.
@@ -577,7 +579,7 @@ function KinListEntries(
       : rows.map((row) => ({ kind: "plain", id: row.key, row }));
   const narrowed = kinListFilterLabel(def, filter);
   const { clients } = useKinWorkChoices(props, true);
-  const clientsOn = useKinSectionOn(environmentId, "clients");
+  const clientsOn = kinSectionOn(shell, "clients");
   const columns = kinListColumns(def, state.records);
   const groupings = kinListGroupings(def);
   const footer = kinListFooter(state.records.length, state.total, state.more);
