@@ -358,7 +358,7 @@ export function V5StackHeader(props: {
                 {...searchOptions}
                 ref={searchOptions?.ref ?? searchRef}
                 hideNavigationBar={false}
-                hideWhenScrolling={false}
+                hideWhenScrolling={searchOptions?.hideWhenScrolling ?? false}
                 allowToolbarIntegration={searchOptions?.allowToolbarIntegration ?? true}
                 placement={bottomSearch ? "integrated" : (searchOptions?.placement ?? "automatic")}
                 placeholder={

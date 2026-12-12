@@ -27,7 +27,6 @@ import {
 } from "react";
 import { AccessibilityInfo, Keyboard, Platform, View, type ScrollViewProps } from "react-native";
 
-import { useBarOverlap } from "../../components/ui/useBarInset";
 import { AppBar } from "../../components/ui/AppBar";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
@@ -205,13 +204,11 @@ function KinChatsForHost({
   const openAgentChat = useKinOpenAgentChat();
   const docked = useKinTab() !== null;
   const jumpedWaiting = useRef(new Map<string, string>());
+  const header = useKinChatsBar(newLeadAt, bar, canAddLead);
+  const headerSearch = Platform.OS === "ios" && canSearch && newLeadAt !== null;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      {newLeadAt === null ? (
-        <AppBar title="Avalon Flow" {...bar} />
-      ) : (
-        <KinChatsBar {...newLeadAt} bar={bar} />
-      )}
+      {headerSearch ? null : <AppBar {...header} />}
       <ScreenContent surface="screen">
         <KinChatsView
           key={
@@ -219,6 +216,7 @@ function KinChatsForHost({
               ? JSON.stringify([newLeadAt.environmentId, newLeadAt.orgId])
               : "no-search"
           }
+          {...(headerSearch ? { header } : {})}
           search={canSearch ? newLeadAt : null}
           state={state}
           directory={kinDirectory(host)}
@@ -366,17 +364,18 @@ function KinWhatKinIs(props: { readonly environmentId: EnvironmentId; readonly p
 }
 
 /** The list's bar with its "+": a chat with a teammate for everyone; a group or lead by grant. */
-function KinChatsBar(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly bar: Pick<AppBarProps, "onBack" | "actions">;
-}) {
+function useKinChatsBar(
+  target: KinWorkTarget | null,
+  bar: Pick<AppBarProps, "onBack" | "actions">,
+  canAddLead: boolean,
+): AppBarProps {
   const navigation = useNavigation();
   const gt = useGT();
-  const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId));
-  const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(props.environmentId));
-  const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
-  const target = { environmentId: props.environmentId, orgId: props.orgId };
+  const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
+  const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(environmentId));
+  const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
+  const base = { title: "Avalon Flow", ...bar };
+  if (!target) return base;
   const message = {
     id: "person",
     title: KIN_PEOPLE_CHAT.newChat,
@@ -406,28 +405,24 @@ function KinChatsBar(props: {
       onPress: () => navigation.navigate("KinInvite", target),
     });
   const add = { icon: "plus" as const, primary: true };
-  return (
-    <AppBar
-      title="Avalon Flow"
-      {...props.bar}
-      actions={[
-        ...(items.length === 1
-          ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
-          : []),
-        ...(props.bar.actions ?? []),
-      ]}
-      menus={
-        items.length === 1
-          ? []
-          : [{ ...add, title: gt({ context: "menu: create something new" })`New`, items }]
-      }
-    />
-  );
+  return {
+    ...base,
+    actions: [
+      ...(items.length === 1
+        ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
+        : []),
+      ...(bar.actions ?? []),
+    ],
+    menus:
+      items.length === 1
+        ? []
+        : [{ ...add, title: gt({ context: "menu: create something new" })`New`, items }],
+  };
 }
 
 type ChatPull = Pick<
   ScrollViewProps,
-  "refreshControl" | "onScrollBeginDrag" | "onScrollEndDrag" | "alwaysBounceVertical"
+  "refreshControl" | "onScrollBeginDrag" | "alwaysBounceVertical"
 >;
 
 function useChatPull(available: boolean) {
@@ -441,7 +436,6 @@ function useChatPull(available: boolean) {
     return () => subscription.remove();
   }, []);
 
-  const overlap = useBarOverlap();
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const close = () => {
     Keyboard.dismiss();
@@ -453,14 +447,7 @@ function useChatPull(available: boolean) {
     !available || screenReader
       ? {}
       : Platform.OS === "ios"
-        ? {
-            alwaysBounceVertical: true,
-            onScrollEndDrag: ({ nativeEvent }) => {
-              const offset = nativeEvent.contentOffset.y;
-              if (!revealed && offset < -overlap - 32) setMode("revealed");
-              else if (mode === "revealed" && offset > 12) close();
-            },
-          }
+        ? { alwaysBounceVertical: true }
         : {
             ...(mode === "revealed" ? { onScrollBeginDrag: close } : {}),
             refreshControl: (
@@ -492,7 +479,7 @@ function useChatPull(available: boolean) {
         }
       : {};
   return {
-    shown: available && (screenReader || revealed),
+    shown: available && (Platform.OS === "ios" || screenReader || revealed),
     screenReader,
     close,
     pull,
@@ -505,6 +492,7 @@ function useChatPull(available: boolean) {
 /** The chat list for one inbox state. Also rendered from fixtures in the component catalog. */
 export function KinChatsView(props: {
   readonly search?: KinWorkTarget | null;
+  readonly header?: AppBarProps;
   readonly state: KinInboxScreenState;
   readonly directory: KinDirectory;
   readonly onRetry: () => void;
@@ -624,6 +612,7 @@ export function KinChatsView(props: {
             rows: state.inbox.live && state.inbox.access !== "ended" ? rows : [],
             onOpen: onOpenChat,
             onClose: close,
+            header: props.header,
             persistent: screenReader,
             onFiltering,
             filtering,

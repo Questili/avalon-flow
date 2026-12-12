@@ -7,11 +7,13 @@ import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
 import type { KinAccessMeResult, KinChatId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Keyboard, ScrollView, type TextInputInstance, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
+import { AppBar } from "../../components/ui/AppBar";
+import type { AppBarProps } from "../../components/ui/AppBar.types";
+import { KinChatSearchField } from "./components/KinChatSearchField";
 import { ListSection } from "../../components/ui/ListSection";
 import { SearchField } from "../../components/ui/SearchField";
 import { useBarOverlap } from "../../components/ui/useBarInset";
@@ -30,6 +32,7 @@ import type { KinWorkTarget } from "./state/useKinWork";
 
 type SearchProps = KinWorkTarget & {
   readonly chats?: {
+    readonly header: AppBarProps | undefined;
     readonly rows: ReadonlyArray<KinChatListRow>;
     readonly onOpen: (chatId: KinChatId) => void;
     readonly onClose: () => void;
@@ -57,7 +60,7 @@ export function KinWorkSearch(props: SearchProps) {
   const gt = useGT();
   const overlap = useBarOverlap();
   const { chats } = props;
-  useSearchBack(chats?.persistent ? undefined : chats?.onClose);
+  useSearchBack(chats?.persistent || chats?.header ? undefined : chats?.onClose);
   const search = (
     <KinResultGate
       environmentId={props.environmentId}
@@ -65,6 +68,14 @@ export function KinWorkSearch(props: SearchProps) {
       method="search"
       title={KIN_SEARCH.title}
       inline={chats !== undefined}
+      unavailableHeader={
+        chats?.header ? (
+          <>
+            <AppBar {...chats.header} />
+            {!chats.filtering && <View style={{ height: overlap }} />}
+          </>
+        ) : null
+      }
       refused={{
         title: gt`Search isn't available`,
         detail: gt`This account can't search this team's work.`,
@@ -76,7 +87,7 @@ export function KinWorkSearch(props: SearchProps) {
   if (!chats) return search;
   return (
     <View
-      style={{ marginTop: overlap }}
+      style={{ marginTop: chats.filtering ? overlap : 0 }}
       className={chats.filtering ? "flex-1 bg-screen" : "bg-screen"}
     >
       {search}
@@ -103,11 +114,14 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
   const taskChats = useKinTaskChatHits(props.environmentId, props.orgId, state.text, state.closed);
   const { chats } = props;
   const words = state.text.trim().toLocaleLowerCase();
+  const [fieldKey, setFieldKey] = useState(0);
   const cancel = () => {
+    // TalkBack keeps the Material field mounted. Compose owns its text, so Cancel needs a fresh field.
+    if (chats?.persistent && !chats.header) setFieldKey((key) => key + 1);
     search.setText("");
     chats?.onClose();
   };
-  useSearchBack(chats?.persistent && words ? cancel : undefined);
+  useSearchBack(chats?.persistent && words && !chats.header ? cancel : undefined);
   const filtering = words.length > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the access gate can replace the query without an input event; restore the inbox before paint
   useLayoutEffect(() => {
@@ -129,28 +143,10 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
     place.clear();
     if (chats) scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
-  const field = (
-    <View className="flex-row items-center gap-2">
-      <SearchField
-        inputRef={input}
-        autoFocus={!chats}
-        accessibilityLabel={chats ? KIN_SEARCH.title : placeholder}
-        clearAccessibilityLabel={gt`Clear search`}
-        placeholder={placeholder}
-        value={state.text}
-        onSubmit={Keyboard.dismiss}
-        onChangeText={(text) => {
-          resetPlace();
-          search.setText(text);
-        }}
-      />
-      {chats && words ? (
-        <View>
-          <Button tone="text" size="compact" label={gt`Cancel`} onPress={cancel} />
-        </View>
-      ) : null}
-    </View>
-  );
+  const changeText = (text: string) => {
+    resetPlace();
+    search.setText(text);
+  };
   const closedToggle = (
     <ListSection>
       <KinWorkToggleRow
@@ -216,15 +212,31 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
         title={KIN_SEARCH.title}
         onBack={() => navigation.goBack()}
       >
-        {field}
+        <View className="flex-row">
+          <SearchField
+            inputRef={input}
+            accessibilityLabel={placeholder}
+            clearAccessibilityLabel={gt`Clear search`}
+            placeholder={placeholder}
+            value={state.text}
+            onSubmit={Keyboard.dismiss}
+            onChangeText={changeText}
+          />
+        </View>
         {results}
       </KinWorkFrame>
     );
   return (
     <>
-      <View className="px-4 py-2" onAccessibilityEscape={cancel}>
-        {field}
-      </View>
+      <KinChatSearchField
+        key={fieldKey}
+        header={chats.header}
+        value={state.text}
+        placeholder={placeholder}
+        onChangeText={changeText}
+        onCancel={cancel}
+        screenReader={chats.persistent}
+      />
       {!words ? null : (
         <ScrollView
           ref={scrollRef}

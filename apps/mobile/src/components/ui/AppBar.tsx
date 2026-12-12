@@ -95,7 +95,8 @@ export function AppBar(props: AppBarProps) {
   const usesNativeMailSearchToolbar = useNativeMailSearchToolbar();
   const { search, menus } = props;
   const menu = menus?.[0];
-  const searchBarRef = useRef<SearchBarCommands>(null);
+  const internalSearchRef = useRef<SearchBarCommands>(null);
+  const searchBarRef = search?.ios?.ref ?? internalSearchRef;
   const nativeSearchText = useRef(search?.value ?? "");
   const searchValue = search?.value;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the native search bar keeps its own text; a value the caller changes (a reset) has to be pushed into it
@@ -103,7 +104,7 @@ export function AppBar(props: AppBarProps) {
     if (searchValue === undefined || searchValue === nativeSearchText.current) return;
     nativeSearchText.current = searchValue;
     searchBarRef.current?.setText(searchValue);
-  }, [searchValue]);
+  }, [searchValue, searchBarRef]);
   const reportSearchText = (text: string) => {
     nativeSearchText.current = text;
     search?.onChangeText(text);
@@ -221,7 +222,10 @@ export function AppBar(props: AppBarProps) {
                   : {
                       allowToolbarIntegration: search.placement !== "top",
                       ...(search.placement === "top"
-                        ? { placement: "stacked" as const, hideWhenScrolling: false }
+                        ? {
+                            placement: "stacked" as const,
+                            hideWhenScrolling: search.ios?.hideWhenScrolling ?? false,
+                          }
                         : duoBottomSearch
                           ? { placement: "integrated" as const }
                           : NATIVE_MAIL_SEARCH_TOOLBAR_SUPPORTED && search.mode === "inline"

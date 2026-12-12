@@ -62,6 +62,7 @@ export interface AppBarConfirm {
 }
 
 export interface AppBarSearch {
+  readonly ios?: Pick<import("react-native-screens").SearchBarProps, "hideWhenScrolling" | "ref">;
   readonly inputRef?: RefObject<TextInputInstance | null>;
   readonly value: string;
   readonly onChangeText: (value: string) => void;
