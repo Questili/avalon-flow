@@ -92,7 +92,14 @@ The [level read and lowering gate](specs/lead.md#permissions-design-10) remains.
 
 ## Running Avalon Flow locally
 
-Set up the repo as upstream's [development runbook](../operations/00_development.md) describes (`vp i`). Then:
+Set up the repo as upstream's [development runbook](../operations/00_development.md) describes (`vp i`). For checks that include the standalone agent runner or UI properties, install their pinned packages too. Neither is part of the workspace. The UI package supplies types; the [UI walk](../../verification/kin/ui/README.md) uses a separate executable.
+
+```sh
+npm ci --prefix ops/kin/agent --ignore-scripts --no-audit --no-fund
+npm ci --prefix verification/kin/ui --ignore-scripts --no-audit --no-fund
+```
+
+Then:
 
 1. Start the dev server with Avalon Flow on:
 

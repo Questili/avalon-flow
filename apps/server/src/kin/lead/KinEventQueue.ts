@@ -792,15 +792,13 @@ const make = Effect.gen(function* () {
                   AND (attempts > 0 OR ${retryAlone}) AND budget_deferred = 0 AND not_before > ${now}
                   AND tag IN ('chat.message', 'widget.action', 'chat.reaction')
                   AND json_extract(json, '$.chatId') = ${event.chatId}`;
-            if (
-              !(
-                event._tag === "deferral.due" &&
-                event.subject.type === "ask" &&
-                (event.subject.receipt === true ||
-                  event.subject.ending === "withdrawn" ||
-                  event.subject.ending === "replaced")
-              )
-            )
+            if (!(
+              event._tag === "deferral.due" &&
+              event.subject.type === "ask" &&
+              (event.subject.receipt === true ||
+                event.subject.ending === "withdrawn" ||
+                event.subject.ending === "replaced")
+            ))
               yield* sql.afterCommit(notify(event.orgId));
             return { event, duplicate: false };
           }

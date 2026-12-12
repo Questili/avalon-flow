@@ -738,9 +738,10 @@ export const kinBrand = Effect.fn("kinBrand")(function* (options: {
     return yield* fail("No changed packages to check in the branded copy.");
   yield* Console.log("kin-brand: installing dependencies in the copy");
   yield* run(...vitePlusCommand(["install", "--frozen-lockfile", "--prefer-offline"]), target);
-  yield* Console.log(`kin-brand: checking ${directories.join(", ")}`);
+  yield* Console.log(`kin-brand: typechecking ${directories.join(", ")}`);
+  // Typecheck the generated copy, not its source lint rules: release guards deliberately disable whole actions.
   yield* run(
-    ...vitePlusCommand(["exec", "effect-tsgo", "vp", "check", "--no-fmt", ...directories]),
+    ...vitePlusCommand(["exec", "effect-tsgo", "tsrs", "--build", "--noEmit", ...directories]),
     target,
   );
   if (packages.has(path.join("apps", "marketing"))) {
