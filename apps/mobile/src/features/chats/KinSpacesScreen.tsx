@@ -120,7 +120,7 @@ function Space(props: SpaceProps) {
   const open = params.page && openKey ? { page: params.page, key: openKey } : undefined;
   const state = useKinSpace(target, params.space, open, narrow);
   const send = useKinSpaceSend(target, params.space, narrow);
-  const { refresh, waiting } = state;
+  const { refresh } = state;
   return (
     <KinSpaceDraftProvider target={target} state={state}>
       {state._tag === "ready" && !state.stale ? (
@@ -129,7 +129,6 @@ function Space(props: SpaceProps) {
           {...props}
           view={state.value}
           refresh={refresh}
-          waiting={waiting}
           send={send}
           owner={owner}
           narrowTo={narrowTo}
@@ -190,7 +189,7 @@ function visibleParts(blocks: readonly KinSpaceBlock[]) {
 
 type ReadyProps = SpaceProps &
   Pick<KinSpaceKit, "view" | "send" | "owner" | "narrowTo"> &
-  Pick<ReturnType<typeof useKinSpace>, "waiting" | "refresh">;
+  Pick<ReturnType<typeof useKinSpace>, "refresh">;
 function ReadySpace({
   view,
   target,
@@ -201,7 +200,6 @@ function ReadySpace({
   send,
   tab,
   refresh,
-  waiting,
 }: ReadyProps) {
   const dock = useKinTab();
   const m = useMessages();
@@ -271,7 +269,7 @@ function ReadySpace({
     : view.body.pages.find((p) => p.param === undefined);
   const parts = visibleParts(page?.blocks ?? []);
   const deals = useProspectSearch(kit, parts, prospects && seesClients === true && dealsOn);
-  const pull = useKinListPull(waiting || deals.waiting, () => {
+  const pull = useKinListPull(deals.waiting, () => {
     refresh();
     deals.refresh();
   });

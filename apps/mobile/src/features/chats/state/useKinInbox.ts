@@ -43,13 +43,11 @@ export function useKinInboxAt(host: KinHost): {
   readonly state: KinInboxScreenState;
   readonly retry: () => void;
   readonly reread: () => void;
-  readonly refreshing: boolean;
 } {
   const environmentId = host._tag === "host" ? host.environmentId : null;
   const inboxAtom: Atom.Atom<InboxResult> =
     environmentId === null ? noInboxAtom : kinClient.inbox({ environmentId, input: {} });
-  const result = useAtomValue(inboxAtom);
-  const state = kinInboxScreenState(host, result);
+  const state = kinInboxScreenState(host, useAtomValue(inboxAtom));
   const retry = () => {
     if (environmentId === null || state._tag !== "error") return;
     if (state.retry === "orgs")
@@ -59,5 +57,5 @@ export function useKinInboxAt(host: KinHost): {
   const reread = () => {
     if (environmentId !== null) appAtomRegistry.refresh(inboxAtom);
   };
-  return { host, state, retry, reread, refreshing: result?.waiting ?? false };
+  return { host, state, retry, reread };
 }

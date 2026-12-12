@@ -79,7 +79,6 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     const result = useAtomValue(atom);
     return {
       ...kinWorkReadState<KinSpaceView>(result),
-      waiting: result.waiting,
       refresh: useAtomRefresh(atom),
     };
   }

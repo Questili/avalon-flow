@@ -22,7 +22,6 @@ import { View, type ScrollViewProps } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { RefreshControl } from "../../components/ui/RefreshControl";
-import { useKinListPull } from "./components/useKinListPull";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -147,7 +146,7 @@ function KinChatsForHost({
         : probe.orgs.me.find((one) => one.orgId === company);
   const orgId = identity?.orgId ?? null;
   const myPersonId = identity?.personId ?? null;
-  const { state: inbox, retry, reread, refreshing } = useKinInboxAt(host);
+  const { state: inbox, retry, reread } = useKinInboxAt(host);
   const visible: KinInboxScreenState =
     company === undefined || inbox._tag !== "ready"
       ? inbox
@@ -208,7 +207,6 @@ function KinChatsForHost({
             : "no-search"
         }
         header={header}
-        refreshing={refreshing}
         onRefresh={reread}
         searchOrg={canSearch ? orgId : null}
         state={state}
@@ -416,7 +414,6 @@ type ChatPull = Pick<
 export function KinChatsView(props: {
   readonly searchOrg?: KinOrgId | null;
   readonly header?: AppBarProps;
-  readonly refreshing?: boolean;
   readonly onRefresh?: () => void;
   readonly state: KinInboxScreenState;
   readonly directory: KinDirectory;
@@ -445,17 +442,17 @@ export function KinChatsView(props: {
 }) {
   const gt = useGT();
   const { state, onOpenChat } = props;
-  const { searchOrg, header, onRefresh, refreshing = false } = props;
+  const { searchOrg, header, onRefresh } = props;
   const [query, setQuery] = useState("");
   const canSearch = searchOrg != null && state._tag === "ready" && state.inbox.access !== "ended";
   const words = canSearch ? query.trim() : "";
-  const refresh = useKinListPull(refreshing, onRefresh ?? props.onRetry);
   const pull: ChatPull = {
     alwaysBounceVertical: true,
     keyboardDismissMode: "on-drag",
     keyboardShouldPersistTaps: "handled",
+    // The inbox is a live subscription. Its waiting flag stays true between snapshots.
     ...(onRefresh && state._tag === "ready"
-      ? { refreshControl: <RefreshControl {...refresh} /> }
+      ? { refreshControl: <RefreshControl refreshing={false} onRefresh={onRefresh} /> }
       : {}),
   };
   const inbox = state._tag === "ready" ? state.inbox.value : null;
