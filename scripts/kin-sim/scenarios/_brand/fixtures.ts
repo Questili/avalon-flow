@@ -8,9 +8,9 @@ import * as NodePath from "node:path";
 import {
   DEFAULT_SERVER_SETTINGS,
   defaultInstanceIdForDriver,
-  isUnconfiguredDefaultInstanceEnabled,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
+  resolveProjectProviderInstanceEnabled,
   ServerConfig,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -246,7 +246,11 @@ function fixtureDriver(pose: ProviderPose) {
     .filter(
       (driver) =>
         driver !== primary &&
-        isUnconfiguredDefaultInstanceEnabled(defaultInstanceIdForDriver(driver)),
+        resolveProjectProviderInstanceEnabled(
+          DEFAULT_SERVER_SETTINGS,
+          null,
+          defaultInstanceIdForDriver(driver),
+        ),
     );
   const [alternate] = alternatives;
   if (alternatives.length !== 1 || alternate === undefined)
