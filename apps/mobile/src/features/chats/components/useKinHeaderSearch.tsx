@@ -1,5 +1,5 @@
 import { NavigationContext } from "@react-navigation/native";
-import { requireNativeView } from "expo";
+import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { useGT } from "gt-react-native";
 import { use, useEffect, useEffectEvent, useRef, useState, type Ref, type RefObject } from "react";
 import { Platform, type ViewProps } from "react-native";
@@ -10,13 +10,15 @@ import type { AppBarSearch } from "../../../components/ui/AppBar.types";
 // iOS 26 supports the placement item in the bottom toolbar only. Earlier systems
 // use a normal navigation button to install and focus the same UIKit search field.
 const placesSearch = Number.parseInt(String(Platform.Version), 10) >= 27;
-type SearchEvents = { readonly observeSearch: () => Promise<void> };
-const SearchObserver = requireNativeView<
-  ViewProps & {
-    readonly ref?: Ref<SearchEvents>;
-    readonly onSearchDismiss: () => void;
-  }
->("KinSearch", "SearchEvents");
+type SearchEvents = { readonly observeSearch?: () => Promise<void> };
+const SearchObserver = requireOptionalNativeModule("KinSearch")
+  ? requireNativeView<
+      ViewProps & {
+        readonly ref?: Ref<SearchEvents>;
+        readonly onSearchDismiss: () => void;
+      }
+    >("KinSearch", "SearchEvents")
+  : null;
 
 export function useKinHeaderSearch(
   ref: RefObject<SearchBarCommands | null>,
@@ -31,7 +33,7 @@ export function useKinHeaderSearch(
   const installed = top && (placesSearch || open || search.value.length > 0);
   const observe = () => {
     // A view command can arrive just after a tab detached.
-    void events.current?.observeSearch().catch(() => undefined);
+    void events.current?.observeSearch?.().catch(() => undefined);
   };
   const restore = useEffectEvent(() => {
     if (!search || !installed) return;
@@ -85,16 +87,17 @@ export function useKinHeaderSearch(
       obscureBackground: false,
       onFocus: observe,
     },
-    observer: installed ? (
-      <SearchObserver
-        ref={events}
-        style={{ position: "absolute" }}
-        onSearchDismiss={() => {
-          if (navigation && !navigation.isFocused()) return;
-          setOpen(false);
-          if (search.value) search.onChangeText("");
-        }}
-      />
-    ) : null,
+    observer:
+      installed && SearchObserver ? (
+        <SearchObserver
+          ref={events}
+          style={{ position: "absolute" }}
+          onSearchDismiss={() => {
+            if (navigation && !navigation.isFocused()) return;
+            setOpen(false);
+            if (search.value) search.onChangeText("");
+          }}
+        />
+      ) : null,
   };
 }

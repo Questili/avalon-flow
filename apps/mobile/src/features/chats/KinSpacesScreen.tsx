@@ -332,7 +332,8 @@ function ReadySpace({
       form
       title={tab?.title ?? page?.title ?? view.body.name}
       {...(dock ? {} : { onBack: () => navigation.goBack() })}
-      {...(deals.search ? { search: deals.search, pull } : {})}
+      pull={pull}
+      {...(deals.search ? { search: deals.search } : {})}
       showTop={problem}
       menus={
         canShape && menu.length ? [{ title: m(copy.yours), icon: "ellipsis", items: menu }] : []

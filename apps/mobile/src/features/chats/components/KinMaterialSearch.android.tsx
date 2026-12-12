@@ -112,20 +112,23 @@ export function Field({
                 {placeholder}
               </Text>
             </TextField.Placeholder>
-            {value.length > 0 ? (
-              <TextField.TrailingIcon>
-                <RNHostView matchContents>
-                  <ScreenHeaderButton
-                    accessibilityLabel={search.clearAccessibilityLabel ?? gt`Clear search`}
-                    icon="xmark"
-                    onPress={() => {
-                      onClear?.();
-                      close();
-                    }}
-                  />
-                </RNHostView>
-              </TextField.TrailingIcon>
-            ) : null}
+            {/* Compose discovers its slots before a new child's props arrive on the first edit. */}
+            <TextField.TrailingIcon>
+              <RNHostView matchContents>
+                <View>
+                  {value.length > 0 ? (
+                    <ScreenHeaderButton
+                      accessibilityLabel={search.clearAccessibilityLabel ?? gt`Clear search`}
+                      icon="xmark"
+                      onPress={() => {
+                        onClear?.();
+                        close();
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </RNHostView>
+            </TextField.TrailingIcon>
           </TextField>
         </NativeThemeHost>
       </View>
