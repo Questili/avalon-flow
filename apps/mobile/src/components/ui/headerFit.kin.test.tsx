@@ -144,11 +144,11 @@ const PAGES: Record<string, Bar> = {
 
 // Each Home tab's bar (KinTasksList, KinClientsList, KinDocsList, KinDealsList, KinListScreen).
 const TABS: Record<string, Bar> = {
-  // KinChatsScreen: search is one of its actions, and New is its add menu.
+  // KinChatsScreen: pull down to search; New is the add menu.
   Chats: {
     back: false,
     title: "Avalon Flow",
-    actions: [search, settings],
+    actions: [settings],
     menus: [menu("New", "plus", { primary: true })],
     mustShow: ["New", "Settings"],
   },
