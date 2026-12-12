@@ -1,4 +1,3 @@
-import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { LegendList } from "@legendapp/list/react-native";
@@ -18,11 +17,20 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
-import { Keyboard, View } from "react-native";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { AccessibilityInfo, Keyboard, Platform, View, type ScrollViewProps } from "react-native";
 
+import { useBarOverlap } from "../../components/ui/useBarInset";
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarAction, AppBarProps } from "../../components/ui/AppBar.types";
+import { RefreshControl } from "../../components/ui/RefreshControl";
+import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -177,13 +185,6 @@ function KinChatsForHost({
   const canSearch = useAtomValue(
     kinClient.search.permissionAtom(newLeadAt?.environmentId ?? NO_ENVIRONMENT),
   );
-  const [searching, setSearching] = useState(false);
-  const closeSearch = () => {
-    Keyboard.dismiss();
-    setSearching(false);
-  };
-  const search =
-    searching && canSearch && newLeadAt !== null ? { ...newLeadAt, onClose: closeSearch } : null;
   const canAddLead = useAtomValue(
     kinClient.leadCreate.permissionAtom(newLeadAt?.environmentId ?? NO_ENVIRONMENT),
   );
@@ -209,17 +210,16 @@ function KinChatsForHost({
       {newLeadAt === null ? (
         <AppBar title="Avalon Flow" {...bar} />
       ) : (
-        <KinChatsBar
-          {...newLeadAt}
-          bar={bar}
-          canSearch={canSearch}
-          searching={search !== null}
-          onSearch={search === null ? () => setSearching(true) : closeSearch}
-        />
+        <KinChatsBar {...newLeadAt} bar={bar} />
       )}
       <ScreenContent surface="screen">
         <KinChatsView
-          search={search}
+          key={
+            canSearch && newLeadAt
+              ? JSON.stringify([newLeadAt.environmentId, newLeadAt.orgId])
+              : "no-search"
+          }
+          search={canSearch ? newLeadAt : null}
           state={state}
           directory={kinDirectory(host)}
           onRetry={retry}
@@ -370,9 +370,6 @@ function KinChatsBar(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly bar: Pick<AppBarProps, "onBack" | "actions">;
-  readonly canSearch: boolean;
-  readonly searching: boolean;
-  readonly onSearch: () => void;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -380,12 +377,6 @@ function KinChatsBar(props: {
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(props.environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
   const target = { environmentId: props.environmentId, orgId: props.orgId };
-  const search: AppBarAction = {
-    accessibilityLabel: props.searching ? gt`Close search` : KIN_SEARCH.title,
-    icon: props.searching ? "xmark" : "magnifyingglass",
-    primary: true,
-    onPress: props.onSearch,
-  };
   const message = {
     id: "person",
     title: KIN_PEOPLE_CHAT.newChat,
@@ -419,19 +410,14 @@ function KinChatsBar(props: {
     <AppBar
       title="Avalon Flow"
       {...props.bar}
-      actions={
-        props.searching
-          ? [search]
-          : [
-              ...(props.canSearch ? [search] : []),
-              ...(items.length === 1
-                ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
-                : []),
-              ...(props.bar.actions ?? []),
-            ]
-      }
+      actions={[
+        ...(items.length === 1
+          ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
+          : []),
+        ...(props.bar.actions ?? []),
+      ]}
       menus={
-        props.searching || items.length === 1
+        items.length === 1
           ? []
           : [{ ...add, title: gt({ context: "menu: create something new" })`New`, items }]
       }
@@ -439,9 +425,86 @@ function KinChatsBar(props: {
   );
 }
 
+type ChatPull = Pick<
+  ScrollViewProps,
+  "refreshControl" | "onScrollBeginDrag" | "onScrollEndDrag" | "alwaysBounceVertical"
+>;
+
+function useChatPull(available: boolean) {
+  const [mode, setMode] = useState<"hidden" | "revealed" | "filtering">("hidden");
+  const revealed = mode !== "hidden";
+  const [screenReader, setScreenReader] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a screen reader needs a reachable field without a pull gesture
+  useEffect(() => {
+    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", setScreenReader);
+    void AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader);
+    return () => subscription.remove();
+  }, []);
+
+  const overlap = useBarOverlap();
+  const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const close = () => {
+    Keyboard.dismiss();
+    setMode("hidden");
+  };
+  // Android clamps the scroll offset at zero. Its native pull control handles short lists too.
+  const pull: ChatPull =
+    !available || screenReader
+      ? {}
+      : Platform.OS === "ios"
+        ? {
+            alwaysBounceVertical: true,
+            onScrollEndDrag: ({ nativeEvent }) => {
+              const offset = nativeEvent.contentOffset.y;
+              if (!revealed && offset < -overlap - 32) setMode("revealed");
+              else if (mode === "revealed" && offset > 12) close();
+            },
+          }
+        : {
+            ...(mode === "revealed" ? { onScrollBeginDrag: close } : {}),
+            refreshControl: (
+              <RefreshControl
+                enabled={!revealed}
+                refreshing={false}
+                onRefresh={() => setMode("revealed")}
+                colors={["transparent"]}
+                progressBackgroundColor="transparent"
+              />
+            ),
+          };
+  const drag: Pick<ScrollViewProps, "onTouchStart" | "onTouchMove"> =
+    Platform.OS === "android" && mode === "revealed" && !screenReader
+      ? {
+          onTouchStart: (event) => {
+            dragStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+          },
+          onTouchMove: (event) => {
+            if (
+              dragStart.current !== null &&
+              dragStart.current.y - event.nativeEvent.pageY > 12 &&
+              dragStart.current.y - event.nativeEvent.pageY >
+                Math.abs(dragStart.current.x - event.nativeEvent.pageX)
+            ) {
+              dragStart.current = null;
+              close();
+            }
+          },
+        }
+      : {};
+  return {
+    shown: available && (screenReader || revealed),
+    screenReader,
+    close,
+    pull,
+    drag,
+    filtering: mode === "filtering",
+    onFiltering: (active: boolean) => setMode(active ? "filtering" : "revealed"),
+  };
+}
+
 /** The chat list for one inbox state. Also rendered from fixtures in the component catalog. */
 export function KinChatsView(props: {
-  readonly search?: (KinWorkTarget & { readonly onClose: () => void }) | null;
+  readonly search?: KinWorkTarget | null;
   readonly state: KinInboxScreenState;
   readonly directory: KinDirectory;
   readonly onRetry: () => void;
@@ -469,8 +532,10 @@ export function KinChatsView(props: {
 }) {
   const gt = useGT();
   const { state, onOpenChat } = props;
-  const [fieldHeight, setFieldHeight] = useState(0);
-  const search = state._tag === "ready" ? props.search : null;
+  const { shown, screenReader, close, pull, drag, filtering, onFiltering } = useChatPull(
+    state._tag === "ready" && props.search != null,
+  );
+  const search = shown ? props.search : null;
   const inbox = state._tag === "ready" ? state.inbox.value : null;
   const view = inbox === null ? null : selectKinInboxView(inbox);
   const banner =
@@ -485,11 +550,11 @@ export function KinChatsView(props: {
   const list =
     state._tag !== "ready" || view === null || view.rows.length === 0 ? (
       <KinScrollView
+        {...pull}
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
           padding: 16,
-          paddingTop: 16 + (search ? fieldHeight : 0),
           paddingBottom: kinTabFoot(props.bottomClearance ?? 0),
           gap: 12,
         }}
@@ -535,7 +600,7 @@ export function KinChatsView(props: {
       </KinScrollView>
     ) : (
       <KinChatsFoldedList
-        searchInset={search ? fieldHeight : 0}
+        pull={pull}
         state={state}
         rows={rows}
         directory={props.directory}
@@ -551,13 +616,6 @@ export function KinChatsView(props: {
     );
   return (
     <>
-      <View
-        className="flex-1"
-        accessibilityElementsHidden={!!search}
-        importantForAccessibility={search ? "no-hide-descendants" : "auto"}
-      >
-        {list}
-      </View>
       {!search || state._tag !== "ready" ? null : (
         <KinWorkSearch
           environmentId={search.environmentId}
@@ -565,12 +623,17 @@ export function KinChatsView(props: {
           chats={{
             rows: state.inbox.live && state.inbox.access !== "ended" ? rows : [],
             onOpen: onOpenChat,
-            onClose: search.onClose,
-            onFieldHeight: setFieldHeight,
+            onClose: close,
+            persistent: screenReader,
+            onFiltering,
+            filtering,
             bottomClearance: props.bottomClearance ?? 0,
           }}
         />
       )}
+      <View className={search && filtering ? "hidden" : "flex-1"} {...drag}>
+        {list}
+      </View>
     </>
   );
 }
@@ -587,7 +650,7 @@ const NOBODY_KEPT: ReadonlySet<KinChatId> = new Set();
  * only ever joins the top, so nothing moves from under a finger.
  */
 function KinChatsFoldedList(props: {
-  readonly searchInset: number;
+  readonly pull: ChatPull;
   readonly state: Extract<KinInboxScreenState, { _tag: "ready" }>;
   readonly rows: ReadonlyArray<KinChatListRow>;
   readonly directory: KinDirectory;
@@ -689,6 +752,7 @@ function KinChatsFoldedList(props: {
   return (
     <LegendList
       renderScrollComponent={NativeScrollView}
+      {...props.pull}
       className="flex-1"
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{
@@ -743,7 +807,6 @@ function KinChatsFoldedList(props: {
       }}
       ListHeaderComponent={
         <>
-          <View style={{ height: props.searchInset }} />
           <KinInboxNotice state={state} className="px-4 pb-2 pt-2" />
           {banner === null ? null : (
             <>

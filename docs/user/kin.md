@@ -13,7 +13,7 @@ On your phone, open **Settings → Spaces → Bottom bar** to choose up to three
 **Files**. Remove a tab to make room, add a place or Space, use the arrows to reorder it, then
 save. To open something you left off the bar, open **Settings → Spaces**.
 
-To search without leaving Chats, tap the magnifying glass and enter a conversation name or a work
+To search without leaving Chats, pull down at the top of the list. Tap the search field and enter a conversation name or a work
 item’s name or ID. In Files, open **Recent files** for the latest updates across folders.
 
 **My bar** follows you across phones. Owners and co-owners can set a **Team default**. It applies
