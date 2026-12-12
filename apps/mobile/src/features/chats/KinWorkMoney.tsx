@@ -21,7 +21,7 @@ import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
-import { KIN_WORK_HOME, kinWorkAskDraft } from "@t3tools/client-runtime/kin/kinWorkHome";
+import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useAtomValue } from "@effect/atom-react";
 import { Fragment } from "react";
@@ -242,15 +242,6 @@ function AreaFrame(props: {
             icon: "magnifyingglass",
             onPress: () => navigation.navigate("KinSearch", base),
           },
-          ...(agent === null
-            ? []
-            : [
-                {
-                  accessibilityLabel: `Ask ${agent.name}`,
-                  icon: "bubble.left" as const,
-                  onPress: () => agent.ask(kinWorkAskDraft("money")),
-                },
-              ]),
         ])}
         menus={[
           ...(addItems.length === 0

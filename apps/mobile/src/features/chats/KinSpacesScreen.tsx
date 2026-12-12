@@ -70,6 +70,7 @@ export function KinSpaceTab({
 }
 
 type Params = {
+  readonly settings?: boolean;
   readonly environmentId: string;
   readonly orgId: string;
   readonly space: string;
@@ -206,7 +207,8 @@ function ReadySpace({ view, target, openKey, params, owner, narrowTo, send, tab 
   const now = useNowMinuteMs();
   const locale = useLocale();
   const { names } = useKinWorkDirectory(target, true);
-  const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
+  const allowed = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
+  const canShape = allowed && params.settings === true;
   const prospects = params.space === "prospects" && openKey === null;
   const seesClients = useKinSeesClients(prospects ? target.environmentId : null);
   const dealsOn = useKinSectionOn(prospects ? target.environmentId : null, "deals");
@@ -252,6 +254,7 @@ function ReadySpace({ view, target, openKey, params, owner, narrowTo, send, tab 
         StackActions.push("KinSpace", {
           ...target,
           space: view.space,
+          ...(params.settings ? { settings: true } : {}),
           page,
           open: key,
           ...(owner ? { who: kinSpaceOwnerParam(owner) } : {}),

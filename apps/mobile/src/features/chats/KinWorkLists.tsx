@@ -12,6 +12,7 @@ import {
   KIN_CLIENTS as KIN_CLIENTS_WORDS,
   KIN_MINE,
   kinClientsSide,
+  kinMineChoices,
   kinMineOpens,
   kinMineOwner,
   type KinMineSide,
@@ -35,7 +36,7 @@ import {
   type KinHealthView,
   type KinProjectsFilter,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
-import { KIN_WORK_HOME, kinWorkAskDraft } from "@t3tools/client-runtime/kin/kinWorkHome";
+import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
@@ -70,7 +71,6 @@ import { KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPiec
 import { kinClient } from "./state/kinClient";
 import { KinSpaceTab } from "./KinSpacesScreen";
 import { useKinProspectsShown, useKinSpaces } from "./state/useKinSpaces";
-import { useKinAskAgent } from "./state/useKinMoney";
 import {
   refreshKinWorkLive,
   useKinClientsList,
@@ -80,7 +80,7 @@ import {
 } from "./state/useKinWork";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { useKinHostAt } from "./state/useKinHost";
-import { KinDealsView, KinListPinned, KinMineSwitch } from "./KinDealsList";
+import { KinDealsView, KinListPinned, kinScopeMenu } from "./KinDealsList";
 import { useKinExportList, useKinMarketing } from "./KinMarketing";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { useKinSectionNamed, useKinSectionWords, useKinShell } from "./state/useKinShell";
@@ -222,9 +222,9 @@ type ListItem =
 function NamedList(props: {
   readonly environmentId: EnvironmentId;
   readonly title: string;
+  readonly subtitle?: string | undefined;
   /** What the list shows, as one menu in the bar. */
   readonly menu: AppBarMenu;
-  readonly ask: AppBarAction | null;
   readonly stale: boolean;
   /** Pinned above the rows: which of Clients, Deals and Projects shows, and whose. */
   readonly header: React.ReactNode;
@@ -269,9 +269,9 @@ function NamedList(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={props.title}
+        subtitle={props.subtitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: list.refresh }}
         actions={kinTabActions(tab, [
-          ...(props.ask === null ? [] : [props.ask]),
           ...(props.bring === undefined || props.bring === null ? [] : [props.bring]),
           ...(props.share === undefined || props.share === null ? [] : [props.share]),
           ...(add === null
@@ -289,6 +289,8 @@ function NamedList(props: {
         {...kinTabBar(tab, {
           onBack: () => navigation.goBack(),
           search: {
+            compactToolbar: false,
+            placement: "top",
             value: props.search.text,
             onChangeText: props.onSearch,
             placeholder: props.search.placeholder,
@@ -440,7 +442,7 @@ type Showing = {
   readonly view: KinProjectsFilter["view"];
 };
 
-/** Which clients, and for someone who sees them all, where they came from; whose is the switch. */
+/** Which clients, and for someone who sees them all, where they came from. */
 function clientsMenu(
   showing: Showing,
   onShow: (showing: Showing) => void,
@@ -453,7 +455,7 @@ function clientsMenu(
   return [
     {
       id: "show",
-      title: KIN_CLIENTS_WORDS.show,
+      title: "",
       inline: true,
       items: kinClientsShowChoices(seesClients, prospects).map((one) => ({
         id: `show:${one.id}`,
@@ -502,7 +504,8 @@ function clientsMenu(
               })),
             ],
           },
-        ]),
+        ]
+    ).filter((group) => group.items.length > 1 || !group.items[0]?.selected),
   ];
 }
 
@@ -574,15 +577,6 @@ export function KinClientsList(
   const marketing = useKinMarketing(props);
   const prospects = useKinProspectsShown(props);
   const exporter = useKinExportList(props);
-  const agent = useKinAskAgent(props, "clients");
-  const ask =
-    agent === null
-      ? null
-      : {
-          accessibilityLabel: `Ask ${agent.name}`,
-          icon: "bubble.left" as const,
-          onPress: () => agent.ask(kinWorkAskDraft("clients")),
-        };
   // Whatever changes, the side shown is kept with it.
   const clientsOf = (shown: KinMineSide) =>
     tab === "clients" ? { ...showing.clients, lookedAfter: lookedAfterOf(shown) } : showing.clients;
@@ -633,7 +627,6 @@ export function KinClientsList(
         directory={props.directory}
         stale={props.stale}
         header={null}
-        ask={ask}
       />
     );
   if (tab === "deals" && sales)
@@ -653,7 +646,6 @@ export function KinClientsList(
         directory={props.directory}
         stale={props.stale}
         header={header}
-        ask={ask}
       />
     );
   if (tab === "projects")
@@ -662,7 +654,6 @@ export function KinClientsList(
         key={`projects:${showing.view}`}
         {...props}
         menu={menuFor("mine")}
-        ask={ask}
         header={header}
         view={showing.view}
         party={props.party ?? null}
@@ -671,7 +662,6 @@ export function KinClientsList(
   const key = `clients:${showing.clients.show}:${showing.clients.cameFrom ?? ""}:${showing.clients.tag ?? ""}`;
   const clients = {
     ...props,
-    ask,
     header,
     menuFor,
     exportFor,
@@ -699,7 +689,6 @@ export function KinClientsList(
 
 type ViewProps = ListProps & {
   readonly menu: AppBarMenu;
-  readonly ask: AppBarAction | null;
   readonly header: React.ReactNode;
 };
 
@@ -796,16 +785,18 @@ function ClientsView(
     <NamedList
       environmentId={environmentId}
       title={KIN_CLIENTS.title}
-      menu={props.menuFor(opens ?? "mine")}
-      ask={props.ask}
-      header={
-        <>
-          {props.header}
-          {props.mine === null || opens === null ? null : (
-            <KinMineSwitch side={opens} counts={counts} onSelect={props.onSide} />
-          )}
-        </>
+      menu={kinScopeMenu(
+        props.menuFor(opens ?? "mine"),
+        props.mine === null ? null : opens,
+        counts,
+        props.onSide,
+      )}
+      subtitle={
+        props.mine === null
+          ? undefined
+          : kinMineChoices(counts).find((one) => one.value === opens)?.label
       }
+      header={props.header}
       stale={props.stale || state.stale}
       items={state.records.map((row) => ({
         type: "row" as const,
@@ -905,7 +896,6 @@ function ProjectsView(
       environmentId={environmentId}
       title={KIN_CLIENTS.title}
       menu={props.menu}
-      ask={props.ask}
       header={
         party === undefined ? (
           props.header

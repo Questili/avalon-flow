@@ -47,7 +47,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
@@ -57,7 +57,6 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { KIN_DEALS_TAB } from "./components/kinDockTitles";
 import { useBarOverlap } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
@@ -178,7 +177,7 @@ type Item =
       readonly note: string | null;
     };
 
-/** Which deals, as the bar's one Show menu; whose is the switch on the tab. */
+/** Which deals, as the bar's one Show menu; including whose deals appear. */
 function dealsMenu(filter: KinDealsFilter, onFilter: (filter: KinDealsFilter) => void): AppBarMenu {
   return {
     title: KIN_WORK_HOME.show,
@@ -212,20 +211,32 @@ export function KinListPinned(props: { readonly children: React.ReactNode }) {
   );
 }
 
-/** Mine / Everyone on the list's tab itself, each side with its count once read. */
-export function KinMineSwitch(props: {
-  readonly side: KinMineSide;
-  readonly counts: Parameters<typeof kinMineChoices>[0];
-  readonly onSelect: (side: KinMineSide) => void;
-}) {
-  return (
-    <KinSegmentedControl
-      options={kinMineChoices(props.counts)}
-      selected={props.side}
-      onSelect={props.onSelect}
-      role="tab"
-    />
-  );
+/** Keep scope with the other filters, not in a second row of tabs. */
+export function kinScopeMenu(
+  menu: AppBarMenu,
+  side: KinMineSide | null,
+  counts: Parameters<typeof kinMineChoices>[0],
+  choose: (side: KinMineSide) => void,
+): AppBarMenu {
+  if (side === null) return menu;
+  const options = kinMineChoices(counts);
+  return {
+    ...menu,
+    items: [
+      {
+        id: "scope",
+        title: "",
+        inline: true,
+        items: options.map(({ value, label }) => ({
+          id: `scope:${value}`,
+          title: label,
+          selected: side === value,
+          onPress: () => choose(value),
+        })),
+      },
+      ...menu.items,
+    ],
+  };
 }
 
 /** The Deals tab on the phone: open deals under each stage, won and lost under Show. */
@@ -235,7 +246,6 @@ export function KinDealsView(
     readonly stale: boolean;
     /** Which of Clients, Deals and Projects shows. */
     readonly header: React.ReactNode;
-    readonly ask: AppBarAction | null;
   },
 ) {
   const named = useKinSectionNamed(props.environmentId);
@@ -357,9 +367,9 @@ export function KinDealsView(
         // The place's own name, as on its Clients and Projects tabs.
         title={props.header === null ? m(KIN_DEALS_TAB) : clientsTitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
-        actions={kinTabActions(tab, [
-          ...(props.ask === null ? [] : [props.ask]),
-          ...(add === null
+        actions={kinTabActions(
+          tab,
+          add === null
             ? []
             : [
                 {
@@ -368,12 +378,21 @@ export function KinDealsView(
                   primary: true,
                   onPress: add,
                 },
-              ]),
-        ])}
-        menus={[dealsMenu(filter, setFilter)]}
+              ],
+        )}
+        menus={[
+          kinScopeMenu(dealsMenu(filter, setFilter), person === null ? side : null, counts, choose),
+        ]}
+        subtitle={
+          person === null
+            ? kinMineChoices(counts).find((one) => one.value === side)?.label
+            : undefined
+        }
         {...kinTabBar(tab, {
           onBack: () => navigation.goBack(),
           search: {
+            compactToolbar: false,
+            placement: "top",
             value: text,
             onChangeText: setText,
             placeholder: KIN_DEALS.search,
@@ -383,24 +402,22 @@ export function KinDealsView(
         })}
       />
       <ScreenContent surface="screen">
-        <KinListPinned>
-          {props.header}
-          {personChip === null ? (
-            side === null ? null : (
-              <KinMineSwitch side={side} counts={counts} onSelect={choose} />
-            )
-          ) : (
-            <View className="flex-row">
-              <Chip
-                selected
-                icon="xmark"
-                label={personChip}
-                accessibilityLabel={`${personChip}. ${KIN_DEALS.clearPerson}`}
-                onPress={() => setPerson(null)}
-              />
-            </View>
-          )}
-        </KinListPinned>
+        {props.header !== null || personChip !== null ? (
+          <KinListPinned>
+            {props.header}
+            {personChip === null ? null : (
+              <View className="flex-row">
+                <Chip
+                  selected
+                  icon="xmark"
+                  label={personChip}
+                  accessibilityLabel={`${personChip}. ${KIN_DEALS.clearPerson}`}
+                  onPress={() => setPerson(null)}
+                />
+              </View>
+            )}
+          </KinListPinned>
+        ) : null}
         <LegendList<Item>
           renderScrollComponent={NativeScrollView}
           className="flex-1"

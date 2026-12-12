@@ -57,7 +57,6 @@ import {
 import { type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   KIN_WORK_HOME,
-  kinWorkAskDraft,
   kinWorkFilterCleared,
   kinWorkOwnerSelected,
 } from "@t3tools/client-runtime/kin/kinWorkHome";
@@ -124,7 +123,6 @@ import { kinTaskFeedback, kinTaskShown } from "./state/kinTaskFeedback";
 import { kinTaskLeftAtom, kinTaskLeftFor } from "./state/kinTaskLeft";
 import { useKinOpenHit, useKinWorkLink } from "./state/kinWorkLink";
 import { useKinSearch } from "./state/useKinDocs";
-import { useKinAskAgent } from "./state/useKinMoney";
 import { useKinAttention, useKinAttentionHandle } from "./state/useKinAttention";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinTaskMenus } from "./state/useKinTaskMenus";
@@ -186,7 +184,6 @@ export function KinTasksList(
   const canNudge = useAtomValue(kinClient.workNudge.permissionAtom(environmentId));
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const { state: changed, changes } = useKinWorkChanges(props);
-  const agent = useKinAskAgent(props, "tasks");
   const hostEdits = kinWorkHostEdits(live.summary);
   const updatePermission = kinClient.workUpdate.permissionAtom(environmentId);
   const canChange = useAtomValue(updatePermission) && hostEdits;
@@ -512,16 +509,6 @@ export function KinTasksList(
           onPress: refresh,
         }}
         actions={kinTabActions(tab, [
-          // Inside a project, the project's own bar asks about the project instead.
-          ...(agent === null || within !== undefined
-            ? []
-            : [
-                {
-                  accessibilityLabel: gt`Ask ${{ name: agent.name }}`,
-                  icon: "bubble.left" as const,
-                  onPress: () => agent.ask(kinWorkAskDraft("tasks", narrowed)),
-                },
-              ]),
           ...(add === null
             ? []
             : [
@@ -536,10 +523,27 @@ export function KinTasksList(
               ]),
           ...(within?.bar.actions ?? []),
         ])}
-        menus={[filterMenu, ...(within?.bar.menus ?? taskMenus)]}
+        menus={
+          within || taskMenus.length === 0
+            ? [filterMenu, ...(within?.bar.menus ?? [])]
+            : taskMenus.map((menu) => ({
+                ...menu,
+                items: [
+                  {
+                    id: "filter",
+                    title: filterMenu.title,
+                    icon: filterMenu.icon,
+                    items: filterMenu.items,
+                  },
+                  ...menu.items,
+                ],
+              }))
+        }
         {...kinTabBar(tab, {
           onBack: props.onBack ?? (() => navigation.goBack()),
           search: {
+            compactToolbar: false,
+            placement: "top",
             value: filter.text,
             onChangeText: (text) => {
               list.setFilter({ ...filter, text });

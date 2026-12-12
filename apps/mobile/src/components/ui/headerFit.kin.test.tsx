@@ -66,7 +66,13 @@ vi.mock("./useToolbarLayout", () => ({
 vi.mock("./useControlTheme", () => ({ useControlTheme: () => ({ colors: {} }) }));
 
 import { AndroidScreenHeader } from "./AndroidScreenHeader.android";
-import { fitHeader, HEADER_BUTTON, headerButtonRoom, iosHeaderEntries } from "./headerFit";
+import {
+  fitHeader,
+  HEADER_BUTTON,
+  headerButtonRoom,
+  iosHeaderEntries,
+  kinHeaderOptions,
+} from "./headerFit";
 
 const noop = () => {};
 const act = (label: string, icon: string, more: Partial<AppBarAction> = {}): AppBarAction => ({
@@ -318,4 +324,9 @@ describe.each(SIZES)("iOS at 393 pt, $name", ({ fontScale }) => {
       expect(shown.slice(0, 2)).toContain("Settings");
     },
   );
+});
+
+it("sizes Avalon titles for the same space reserved beside the toolbar buttons", () => {
+  expect(kinHeaderOptions(1, "KinWork").headerTitleStyle?.fontSize).toBe(21);
+  expect(kinHeaderOptions(1.75, "KinChat").headerTitleStyle?.fontSize).toBe(31.5);
 });

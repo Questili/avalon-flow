@@ -10,7 +10,6 @@ const ICON: Partial<Record<KinNextStepAct, AppSymbolName>> = {
   keep: "checkmark",
   done: "checkmark",
   reopen: "arrow.uturn.backward",
-  openWaiting: "bubble.left",
 };
 const WAITING = { send: "A draft is waiting for your OK", question: "A question is waiting" };
 
@@ -21,12 +20,9 @@ export function KinNextStep(props: {
   readonly onAct: (act: KinNextStepAct) => void;
   /** A line under the buttons on what pressing them does, such as stopping the agent. */
   readonly footnote?: string | null;
-  /** The chat with the agent holding it: the card's secondary action, after its own. */
-  readonly chat?: { readonly label: string; readonly onPress: () => void } | null;
   /** The card's first lines in place of who and what: a task's holder and due rows. */
   readonly head?: React.ReactNode;
 }) {
-  const chat = props.chat ?? null;
   const { step } = props;
   const first = step.acts[0];
   // Only the primary reversible action stays put. A waiting draft or question still comes first.
@@ -79,7 +75,7 @@ export function KinNextStep(props: {
           ))}
         </View>
       )}
-      {actions.length === 0 && chat === null ? null : (
+      {actions.length === 0 ? null : (
         <View className="flex-row flex-wrap gap-2">
           {actions.map((act, index) => (
             <Button
@@ -93,15 +89,6 @@ export function KinNextStep(props: {
               onPress={() => props.onAct(act.id)}
             />
           ))}
-          {chat === null ? null : (
-            <Button
-              tone="secondary"
-              size="compact"
-              label={chat.label}
-              icon="bubble.left"
-              onPress={chat.onPress}
-            />
-          )}
         </View>
       )}
       {[step.note, props.footnote ?? null].map((line) =>

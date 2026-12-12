@@ -19,10 +19,10 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
-import { View } from "react-native";
+import { Keyboard, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarProps } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarProps } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -39,6 +39,7 @@ import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items"
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
+import { KinWorkSearch } from "./KinWorkSearch";
 import { KinWorkEntry } from "./KinWorkScreen";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
@@ -90,6 +91,7 @@ import { useKinInboxAt } from "./state/useKinInbox";
 import { useKinHost, useKinHostAt } from "./state/useKinHost";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinProfiles } from "./state/useKinProfiles";
+import type { KinWorkTarget } from "./state/useKinWork";
 import { kinTabFoot, useKinTab } from "./components/KinTab";
 
 const NO_ENVIRONMENT = EnvironmentId.make("kin:none");
@@ -172,6 +174,16 @@ function KinChatsForHost({
   const settleAfterHours = kinChatsSettleAfterHours(myProfile);
   const newLeadAt =
     state._tag === "ready" && orgId !== null ? { environmentId: state.environmentId, orgId } : null;
+  const canSearch = useAtomValue(
+    kinClient.search.permissionAtom(newLeadAt?.environmentId ?? NO_ENVIRONMENT),
+  );
+  const [searching, setSearching] = useState(false);
+  const closeSearch = () => {
+    Keyboard.dismiss();
+    setSearching(false);
+  };
+  const search =
+    searching && canSearch && newLeadAt !== null ? { ...newLeadAt, onClose: closeSearch } : null;
   const canAddLead = useAtomValue(
     kinClient.leadCreate.permissionAtom(newLeadAt?.environmentId ?? NO_ENVIRONMENT),
   );
@@ -197,10 +209,17 @@ function KinChatsForHost({
       {newLeadAt === null ? (
         <AppBar title="Avalon Flow" {...bar} />
       ) : (
-        <KinChatsBar environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} bar={bar} />
+        <KinChatsBar
+          {...newLeadAt}
+          bar={bar}
+          canSearch={canSearch}
+          searching={search !== null}
+          onSearch={search === null ? () => setSearching(true) : closeSearch}
+        />
       )}
       <ScreenContent surface="screen">
         <KinChatsView
+          search={search}
           state={state}
           directory={kinDirectory(host)}
           onRetry={retry}
@@ -351,19 +370,21 @@ function KinChatsBar(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly bar: Pick<AppBarProps, "onBack" | "actions">;
+  readonly canSearch: boolean;
+  readonly searching: boolean;
+  readonly onSearch: () => void;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId));
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(props.environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
-  const canSearch = useAtomValue(kinClient.search.permissionAtom(props.environmentId));
   const target = { environmentId: props.environmentId, orgId: props.orgId };
-  // The same search as Money's, so a teammate without Money finds tasks, clients and docs too.
-  const search = {
-    accessibilityLabel: KIN_SEARCH.title,
-    icon: "magnifyingglass" as const,
-    onPress: () => navigation.navigate("KinSearch", target),
+  const search: AppBarAction = {
+    accessibilityLabel: props.searching ? gt`Close search` : KIN_SEARCH.title,
+    icon: props.searching ? "xmark" : "magnifyingglass",
+    primary: true,
+    onPress: props.onSearch,
   };
   const message = {
     id: "person",
@@ -398,15 +419,19 @@ function KinChatsBar(props: {
     <AppBar
       title="Avalon Flow"
       {...props.bar}
-      actions={[
-        ...(canSearch ? [search] : []),
-        ...(items.length === 1
-          ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
-          : []),
-        ...(props.bar.actions ?? []),
-      ]}
+      actions={
+        props.searching
+          ? [search]
+          : [
+              ...(props.canSearch ? [search] : []),
+              ...(items.length === 1
+                ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
+                : []),
+              ...(props.bar.actions ?? []),
+            ]
+      }
       menus={
-        items.length === 1
+        props.searching || items.length === 1
           ? []
           : [{ ...add, title: gt({ context: "menu: create something new" })`New`, items }]
       }
@@ -416,6 +441,7 @@ function KinChatsBar(props: {
 
 /** The chat list for one inbox state. Also rendered from fixtures in the component catalog. */
 export function KinChatsView(props: {
+  readonly search?: (KinWorkTarget & { readonly onClose: () => void }) | null;
   readonly state: KinInboxScreenState;
   readonly directory: KinDirectory;
   readonly onRetry: () => void;
@@ -453,8 +479,9 @@ export function KinChatsView(props: {
     props.onOpenAgent === undefined ? null : (
       <KinAgentsToMessage agents={props.agents} onOpen={props.onOpenAgent} />
     );
-  if (state._tag !== "ready" || view === null || view.rows.length === 0) {
-    return (
+  const rows = view === null ? [] : kinChatListRows(view, props.directory, props.paused ?? null);
+  const list =
+    state._tag !== "ready" || view === null || view.rows.length === 0 ? (
       <KinScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
@@ -503,22 +530,43 @@ export function KinChatsView(props: {
           )}
         </KinScreenState>
       </KinScrollView>
+    ) : (
+      <KinChatsFoldedList
+        state={state}
+        rows={rows}
+        directory={props.directory}
+        mainAgentId={props.mainAgentId ?? null}
+        settleAfterHours={props.settleAfterHours ?? KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
+        bottomClearance={props.bottomClearance ?? 0}
+        banner={banner}
+        memory={props.memory}
+        agents={agents}
+        onOpenWaiting={props.onOpenWaiting}
+        onOpenChat={onOpenChat}
+      />
     );
-  }
   return (
-    <KinChatsFoldedList
-      state={state}
-      rows={kinChatListRows(view, props.directory, props.paused ?? null)}
-      directory={props.directory}
-      mainAgentId={props.mainAgentId ?? null}
-      settleAfterHours={props.settleAfterHours ?? KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
-      bottomClearance={props.bottomClearance ?? 0}
-      banner={banner}
-      memory={props.memory}
-      agents={agents}
-      onOpenWaiting={props.onOpenWaiting}
-      onOpenChat={onOpenChat}
-    />
+    <>
+      <View
+        className="flex-1"
+        accessibilityElementsHidden={!!props.search}
+        importantForAccessibility={props.search ? "no-hide-descendants" : "auto"}
+      >
+        {list}
+      </View>
+      {!props.search || state._tag !== "ready" ? null : (
+        <KinWorkSearch
+          environmentId={props.search.environmentId}
+          orgId={props.search.orgId}
+          chats={{
+            rows: state.inbox.live && state.inbox.access !== "ended" ? rows : [],
+            onOpen: onOpenChat,
+            onClose: props.search.onClose,
+            bottomClearance: props.bottomClearance ?? 0,
+          }}
+        />
+      )}
+    </>
   );
 }
 

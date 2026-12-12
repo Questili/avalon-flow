@@ -9,9 +9,12 @@ Avalon Flow was called Kin before, and a few names you type or see keep that nam
 A coding agent you set up earlier has Avalon Flow under the name `kin` in its settings; that keeps
 working, so there is no need to add it again under the new name.
 
-On your phone, open **Settings → Bottom bar** to choose up to three tabs between **Chats** and
+On your phone, open **Settings → Spaces → Bottom bar** to choose up to three tabs between **Chats** and
 **Files**. Remove a tab to make room, add a place or Space, use the arrows to reorder it, then
-save. To open something you left off the bar, tap the grid on **Chats**.
+save. To open something you left off the bar, open **Settings → Spaces**.
+
+To search without leaving Chats, tap the magnifying glass and enter a conversation name or a work
+item’s name or ID. In Files, open **Recent files** for the latest updates across folders.
 
 **My bar** follows you across phones. Owners and co-owners can set a **Team default**. It applies
 to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
@@ -199,8 +202,9 @@ what happens if you don't answer, and you can answer it right there.
 
 ### An agent's page
 
-Tap an agent's name at the top of its chat, or in any message, to open its page. It's also under
-**Settings → Agents** and in the command palette. The owner and co-owners can change
+On your phone, tap an agent’s name at the top of its chat for its role, current work and chat controls.
+Open **Settings → Agents** to manage it. On a computer, you can also open its page from a message
+or the command palette. The owner and co-owners can change
 everything there; anyone else sees a short card with what you wrote under **What teammates see**
 and a way to message it.
 
@@ -503,7 +507,7 @@ starter layout** puts the original back.
 On your phone, open **Clients → Prospects**. You can find it there even when it's not pinned
 on your computer. If you're starting without any prospects, open **Clients → Deals → New deal**.
 Use Search in Prospects to find a deal. The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
-stage. In **Your layout**, changes apply to your own space across devices.
+stage. To adjust your layout, open **Settings → Spaces → Prospects → Your layout**. Changes follow you across devices.
 
 **Prospects** is the space for sales: your open pipeline, won and lost deals, how deals are going,
 what prospects worry about, and the prospects themselves, with **New prospect** and **New deal** at

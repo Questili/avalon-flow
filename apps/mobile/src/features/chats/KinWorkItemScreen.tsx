@@ -90,7 +90,6 @@ import {
   KIN_RECORD_CHANGES_CAP,
   KinOrgId,
   KinRecordKey,
-  type KinAgentId,
   type KinChatId,
   type KinRecordDetail,
 } from "@t3tools/contracts";
@@ -399,10 +398,6 @@ function KinWorkItemBody(props: ItemTarget) {
   const asker = useKinAskRecord(props, task === null ? null : { key: task.key, title: task.title });
   const pinActions = useKinPinActions(props);
   const [pinning, setPinning] = useState(false);
-  const leadChat = useKinLeadChatId(
-    props,
-    task !== null && task.owner._tag === "agent" ? task.owner.agentId : null,
-  );
 
   if (state._tag !== "ready") {
     const kind = kinWorkEntryKind(itemKey);
@@ -690,9 +685,21 @@ function KinWorkItemBody(props: ItemTarget) {
   const setLine = kinTaskSetLine({ view, with: withView.people });
   const dated = view.due !== null;
   const repeats = act !== null && view.can.repeat === true && !view.closed;
+  const discussChat = item.discussion?.chatId;
+  const discussCard = kinTaskDiscussCard({
+    discussion: item.discussion,
+    state: view.state,
+    me: names.me,
+    canDiscuss,
+    now,
+    // The inbox is live; the page is as of its last read.
+    live: discussChat == null ? null : (chatsLive.get(String(discussChat)) ?? null),
+    nameOf: (who) => kinWorkActorName(who, names),
+  });
   // The less-used moves; each is here only where the host takes it from this viewer.
-  // Giving it to someone is on Held by, and Repeat sits in Details, so the menu stays flat.
+  // On a solo task, Discuss already offers direct chats alongside the teammate picker.
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
+    ...(discussCard?.kind === "solo" ? [] : asker.menu),
     ...(pinActions.canPin
       ? [{ id: "pin-to-chat", title: KIN_PINS_COPY.pinToChat, onPress: () => setPinning(true) }]
       : []),
@@ -761,17 +768,6 @@ function KinWorkItemBody(props: ItemTarget) {
     if (notesFold.earlier?.loads === true) void loadOlder();
     setNotesOpen(true);
   };
-  const discussChat = item.discussion?.chatId;
-  const discussCard = kinTaskDiscussCard({
-    discussion: item.discussion,
-    state: view.state,
-    me: names.me,
-    canDiscuss,
-    now,
-    // The inbox is live; the page is as of its last read.
-    live: discussChat == null ? null : (chatsLive.get(String(discussChat)) ?? null),
-    nameOf: (who) => kinWorkActorName(who, names),
-  });
   const connected = host._tag === "host" && host.connected;
   // Acknowledgements like “Reopened” never push the page down. Step and people undos stay inline.
   const undoToast =
@@ -811,8 +807,7 @@ function KinWorkItemBody(props: ItemTarget) {
       // The page's own title says which task; the bar names the kind, as Client and Project do.
       title={view.heading}
       onBack={back}
-      actions={asker.actions}
-      menus={[...asker.menus, ...menus]}
+      menus={menus}
       form={edit !== null}
       // The form opens at the top, wherever the page was scrolled to.
       showTop={edit === null ? null : edit.key}
@@ -985,11 +980,6 @@ function KinWorkItemBody(props: ItemTarget) {
               )}
             </View>
           )
-        }
-        chat={
-          leadChat === null || view.owner.principal._tag !== "agent"
-            ? null
-            : { label: `Chat with ${view.owner.name}`, onPress: () => openChat(leadChat) }
         }
         footnote={
           step.acts.some((one) => one.id === "done" || one.id === "reopen") ? view.leadNote : null
@@ -1323,7 +1313,8 @@ function KinWorkItemBody(props: ItemTarget) {
           people={people}
           names={names}
           busy={discuss.busy}
-          onAgent={() => void discuss.withAgent(view.title)}
+          agents={asker.agents}
+          onAgent={asker.open}
           onTeammate={discuss.withTeammate}
           onClose={discuss.closePicker}
         />
@@ -1895,23 +1886,6 @@ function KinWorkLink(props: {
         />
       )}
     </>
-  );
-}
-
-/** The chat with the agent holding a task; null when a person holds it or the agent isn't listed. */
-function useKinLeadChatId(target: KinWorkTarget, agentId: KinAgentId | null) {
-  const { environmentId, orgId } = target;
-  // The owner's list keeps a retired agent, whose chat is where it is restored.
-  const canRestore = useAtomValue(kinClient.leadRestore.permissionAtom(environmentId));
-  const result = useAtomValue(
-    canRestore
-      ? kinClient.agents({ environmentId, orgId })
-      : kinClient.leads({ environmentId, input: { orgId } }),
-  );
-  if (agentId === null) return null;
-  return (
-    Option.getOrNull(AsyncResult.value(result))?.leads.find((held) => held.agentId === agentId)
-      ?.ownerChatId ?? null
   );
 }
 

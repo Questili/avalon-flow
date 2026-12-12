@@ -53,7 +53,6 @@ export const {
   useKinFilesUnder,
   useKinFileItem,
   useKinFileLines,
-  useKinRecentFiles,
   useKinFilesDisplay,
 } = makeKinFilesHooks(kinHookApp, kinFiles, {
   saved: Atom.make((get) => AsyncResult.getOrElse(get(savedDisplay), () => null)),

@@ -12945,7 +12945,6 @@
   "3929d3299d95a6f3": "Este filtro muestra las tareas con el estado «Esperando».",
   "17ae5c773ba5464d": "Solo se incluyen las tareas que puedes ver.",
   "6a6dc3a8fae11ff6": "Actualizar",
-  "0659fea3c0f8ba89": ["Preguntar a ", ["name"]],
   "2324021ea84edfa6": ["Mostrando ", ["narrowed"], ". ", ["clear"]],
   "a68dfa6cd9a4d917": "Cargando tareas",
   "bae19a99006621d0": "En manos del equipo",
@@ -15665,5 +15664,8 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "86660c84d518e30d": "Chat directo",
+  "f575c761b96d27a3": ["Enviar un mensaje directo a ", ["name"]],
+  "5315c36f7f08a103": "Enviar un mensaje directo a un agente"
 }

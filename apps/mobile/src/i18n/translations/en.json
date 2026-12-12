@@ -12716,7 +12716,6 @@
   "3929d3299d95a6f3": "This filter shows tasks with the Waiting status.",
   "17ae5c773ba5464d": "Only tasks you can see are included.",
   "6a6dc3a8fae11ff6": "Refresh",
-  "0659fea3c0f8ba89": ["Ask ", ["name"]],
   "2324021ea84edfa6": ["Showing ", ["narrowed"], ". ", ["clear"]],
   "a68dfa6cd9a4d917": "Loading tasks",
   "bae19a99006621d0": "With teammates",
@@ -15409,5 +15408,8 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "86660c84d518e30d": "Direct chat",
+  "f575c761b96d27a3": ["Message ", ["name"], " directly"],
+  "5315c36f7f08a103": "Message an agent directly"
 }

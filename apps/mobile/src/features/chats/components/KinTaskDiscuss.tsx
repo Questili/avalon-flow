@@ -7,7 +7,7 @@ import {
   kinTaskRowDiscussion,
   type KinTaskDiscussCard,
 } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
-import { kinAskRecordDraft } from "@t3tools/client-runtime/kin/kinAskRecord";
+import type { KinAskAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { kinWorkAvatar, type KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
@@ -39,7 +39,6 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
 import { useKinWorkLink } from "../state/kinWorkLink";
 import { useKinTaskChatsLive } from "../state/kinTaskChatLive";
-import { useKinOpenAgentChat, useKinOpenChat } from "../state/useKinOpenChat";
 import { KinResultRow, type KinResultReturn } from "./KinResultReturn";
 import { KinAvatar } from "./KinAvatar";
 import { KinUnreadPill } from "./KinUnreadPill";
@@ -87,18 +86,7 @@ export function KinTaskDiscussRow(props: {
         className="bg-grouped-card"
       >
         <View className="min-h-14 flex-row items-start gap-3 px-4 py-3">
-          <View className="min-h-6 w-7 items-center justify-center">
-            {last?.avatar == null ? (
-              <SymbolView
-                name="bubble.left.and.bubble.right"
-                size={20}
-                tintColorClassName="accent-icon"
-                type="monochrome"
-              />
-            ) : (
-              <KinAvatar avatar={last.avatar} size="small" />
-            )}
-          </View>
+          {last?.avatar == null ? null : <KinAvatar avatar={last.avatar} size="small" />}
           <View className="min-w-0 flex-1 gap-1">
             {last === null ? (
               <Text textRole="body" className="text-foreground">
@@ -207,8 +195,6 @@ export function useKinTaskDiscuss(props: {
   const navigation = useNavigation();
   const words = useKinTaskDiscussWords();
   const discuss = useAtomCommand(kinClient.workDiscuss, { reportFailure: false });
-  const openAgentChatAt = useKinOpenChat();
-  const openAgentChat = useKinOpenAgentChat();
   const [busy, setBusy] = useState(false);
   const [solo, setSolo] = useState<KinTaskDiscussSolo | null>(null);
   const openChat = (chatId: KinChatId) => {
@@ -248,28 +234,18 @@ export function useKinTaskDiscuss(props: {
     open: (card: KinTaskDiscussCard) =>
       card.kind === "chat" && card.chatId !== null ? openChat(card.chatId) : void ask(),
     withTeammate: (personId: KinPersonId) => void ask(personId),
-    // The agent's chat opens with the task named in its box, made the first time.
-    withAgent: async (title: string) => {
-      if (solo === null) return;
-      const draft = kinAskRecordDraft({ key: itemKey, title });
-      setSolo(null);
-      if (solo.agentChatId !== null)
-        return openAgentChatAt(environmentId, orgId, solo.agentChatId, draft);
-      if (solo.agentId === null) return;
-      const problem = await openAgentChat(environmentId, orgId, solo.agentId, draft);
-      if (problem !== null) Dialog.alert(problem);
-    },
     closePicker: () => setSolo(null),
   };
 }
 
-/** Who to talk a one-person task over with: the reader's own agent, or a teammate. */
+/** A teammate starts the task chat; an agent opens a separate direct chat. */
 export function KinTaskDiscussPicker(props: {
   readonly solo: KinTaskDiscussSolo;
   readonly people: ReadonlyArray<KinPerson> | null;
   readonly names: KinWorkNames;
   readonly busy: boolean;
-  readonly onAgent: () => void;
+  readonly agents: ReadonlyArray<KinAskAgent>;
+  readonly onAgent: (agent: KinAskAgent) => void;
   readonly onTeammate: (personId: KinPersonId) => void;
   readonly onClose: () => void;
 }) {
@@ -277,8 +253,16 @@ export function KinTaskDiscussPicker(props: {
   const bottomInset = useUnadjustedBottomInset();
   const { solo, names } = props;
   const teammates = (props.people ?? []).filter((person) => person.personId !== names.me);
-  const agentName =
-    solo.agentId === null ? null : (names.agents.get(solo.agentId) ?? words.yourAgent);
+  // The host suggests one recent chat, not the full set of agents the reader may message.
+  const agents = props.agents.filter((agent) => agent.agentId !== solo.agentId);
+  if (solo.agentId !== null) {
+    const listed = props.agents.find((agent) => agent.agentId === solo.agentId);
+    agents.unshift({
+      agentId: solo.agentId,
+      chatId: solo.agentChatId ?? listed?.chatId ?? null,
+      name: listed?.name ?? names.agents.get(solo.agentId) ?? words.yourAgent,
+    });
+  }
   return (
     <Sheet title={words.pickTitle} dismissDisabled={props.busy} onClose={props.onClose}>
       <ScrollView
@@ -286,22 +270,6 @@ export function KinTaskDiscussPicker(props: {
         contentContainerClassName="gap-5 px-4 pt-2"
         contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
       >
-        {agentName === null || solo.agentId === null ? null : (
-          <ListSection>
-            <ListRow
-              leading={
-                <KinAvatar
-                  avatar={kinWorkAvatar({ _tag: "agent", agentId: solo.agentId })}
-                  size="small"
-                />
-              }
-              label={agentName}
-              description={words.yourAgent}
-              disabled={props.busy}
-              onPress={props.onAgent}
-            />
-          </ListSection>
-        )}
         <ListSection title={words.teammates}>
           {teammates.length === 0 ? (
             <ListRowLayout label={words.noTeammates} disabled />
@@ -322,6 +290,27 @@ export function KinTaskDiscussPicker(props: {
             ))
           )}
         </ListSection>
+        {agents.length === 0 ? null : (
+          <ListSection title={words.directChat}>
+            {agents.map((agent) => (
+              <ListRow
+                key={agent.agentId}
+                leading={
+                  <KinAvatar
+                    avatar={kinWorkAvatar({ _tag: "agent", agentId: agent.agentId })}
+                    size="small"
+                  />
+                }
+                label={agent.name}
+                disabled={props.busy}
+                onPress={() => {
+                  props.onClose();
+                  props.onAgent(agent);
+                }}
+              />
+            ))}
+          </ListSection>
+        )}
       </ScrollView>
     </Sheet>
   );
@@ -386,10 +375,7 @@ export function KinTaskChatHits(props: {
   );
 }
 
-/**
- * What a task row shows of its chat: the unread pill (a quiet chat mark once read), which opens
- * the chat, and the newest unread line.
- */
+/** The unread count and newest unread line on a task row. */
 export interface KinTaskRowChat {
   readonly unread: number;
   readonly preview: string | null;
@@ -399,7 +385,7 @@ export interface KinTaskRowChat {
 
 /**
  * A task row's chat, for every list of tasks (Tasks, a project's, a client's, a deal's, a
- * person's): live from the inbox, with no unread and no line once read, null with no chat. A row
+ * person's): live from the inbox, null once read or with no chat. A row
  * that knows only its task's key finds its chat in the inbox, which has every chat the reader is in.
  */
 export function useKinTaskRowChat(
@@ -419,19 +405,16 @@ export function useKinTaskRowChat(
         ? undefined
         : { chatId: chat.chatId, unread: chat.unread, lastMessage: null });
     const talk = kinTaskRowDiscussion(known, chat?.unread, chat);
-    // The host puts `chatId` on every task row, member or not; unread is only counted for active
-    // members, and the inbox only holds chats the reader is in.
-    if (talk === null && chat === undefined) return null;
-    const chatId = talk?.chatId ?? chat!.chatId;
+    if (talk === null) return null;
     return {
-      unread: talk?.unread ?? 0,
-      preview: talk?.preview ?? null,
-      label: talk === null ? `${words.taskChat}. ${words.openChat}` : words.unread(talk.unread),
+      unread: talk.unread,
+      preview: talk.preview,
+      label: words.unread(talk.unread),
       onOpen: () =>
         navigation.navigate("KinChat", {
           environmentId: String(environmentId),
           orgId: String(orgId),
-          chatId: String(chatId),
+          chatId: String(talk.chatId),
         }),
     };
   };

@@ -13003,7 +13003,6 @@
   "3929d3299d95a6f3": "Ce filtre affiche les tâches au statut « En attente ».",
   "17ae5c773ba5464d": "Seules les tâches auxquelles vous avez accès sont incluses.",
   "6a6dc3a8fae11ff6": "Actualiser",
-  "0659fea3c0f8ba89": ["Demander à ", ["name"]],
   "2324021ea84edfa6": ["Affichage : ", ["narrowed"], ". ", ["clear"]],
   "a68dfa6cd9a4d917": "Chargement des tâches",
   "bae19a99006621d0": "Côté équipe",
@@ -15713,5 +15712,8 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "86660c84d518e30d": "Discussion directe",
+  "f575c761b96d27a3": ["Écrire directement à ", ["name"]],
+  "5315c36f7f08a103": "Écrire directement à un agent"
 }

@@ -13950,7 +13950,6 @@
   "3929d3299d95a6f3": "Ten filtr pokazuje zadania ze statusem „Oczekujące”.",
   "17ae5c773ba5464d": "Lista obejmuje tylko zadania, do których masz dostęp.",
   "6a6dc3a8fae11ff6": "Odśwież",
-  "0659fea3c0f8ba89": ["Zapytaj: ", ["name"]],
   "2324021ea84edfa6": ["Pokazano: ", ["narrowed"], ". ", ["clear"]],
   "a68dfa6cd9a4d917": "Wczytywanie zadań",
   "bae19a99006621d0": "Po stronie zespołu",
@@ -16762,5 +16761,8 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "86660c84d518e30d": "Czat bezpośredni",
+  "f575c761b96d27a3": ["Napisz bezpośrednio do ", ["name"]],
+  "5315c36f7f08a103": "Napisz bezpośrednio do agenta"
 }

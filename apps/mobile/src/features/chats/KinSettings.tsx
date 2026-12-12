@@ -283,9 +283,9 @@ export function KinSettings(props: {
                       {here !== null && kinHomeTabs(session, ownerLevel).includes("work") ? (
                         <SettingsRow
                           labelWholeWords
-                          icon="slider.horizontal.3"
-                          label={gt`Bottom bar`}
-                          onPress={() => navigation.navigate("KinBar", here)}
+                          icon="square.grid.2x2"
+                          label={gt`Spaces`}
+                          onPress={() => navigation.navigate("KinBarPlaces", here)}
                         />
                       ) : null}
                       <KinLanguageRow />

@@ -17,6 +17,7 @@ export function KinResultGate(
   props: KinWorkTarget & {
     readonly method: "search" | "workRead";
     readonly title: string;
+    readonly inline?: boolean;
     readonly refused: { readonly title: string; readonly detail: string };
     readonly children: (me: KinAccessMeResult) => ReactNode;
   },
@@ -28,25 +29,26 @@ export function KinResultGate(
   const access = useAtomValue(atom);
   const retry = useAtomRefresh(atom);
   const me = access._tag === "Success" ? access.value : null;
-  if (gate !== null || !me || (method === "workRead" && !kinSeesClients(me)))
-    return (
+  if (gate !== null || !me || (method === "workRead" && !kinSeesClients(me))) {
+    const problem =
+      gate === null && access._tag === "Failure" ? (
+        <KinLoadFailed
+          title={KIN_GATE_FAILED}
+          cause={access.cause}
+          onRetry={retry}
+          retrying={access.waiting}
+        />
+      ) : (
+        <KinGateView gate={gate ?? (me ? "refused" : "loading")} label={title} refused={refused} />
+      );
+    return props.inline ? (
+      problem
+    ) : (
       <KinWorkFrame title={title} onBack={() => navigation.goBack()}>
-        {gate === null && access._tag === "Failure" ? (
-          <KinLoadFailed
-            title={KIN_GATE_FAILED}
-            cause={access.cause}
-            onRetry={retry}
-            retrying={access.waiting}
-          />
-        ) : (
-          <KinGateView
-            gate={gate ?? (me ? "refused" : "loading")}
-            label={title}
-            refused={refused}
-          />
-        )}
+        {problem}
       </KinWorkFrame>
     );
+  }
   const key = JSON.stringify([
     environmentId,
     orgId,

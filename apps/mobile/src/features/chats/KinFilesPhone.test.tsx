@@ -5,6 +5,8 @@ import {
   type KinFileChange,
   type KinFileItem,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -21,7 +23,8 @@ const { state } = vi.hoisted(() => ({
       text: "",
       batchId: null,
     })),
-    recent: [] as Array<KinFileItem>,
+    recent: null as unknown,
+    display: null as string | null,
     item: null as unknown,
     lines: null as unknown,
     under: null as unknown,
@@ -112,19 +115,21 @@ vi.mock("@effect/atom-react", async () => {
   const { AsyncResult: Result } = await import("effect/reactivity");
   return {
     useAtomValue: (atom: { readonly read?: string; readonly folderId?: string }) =>
-      atom.read === "list"
-        ? atom.folderId !== undefined && state.folders.has(atom.folderId)
-          ? Result.success(state.folders.get(atom.folderId))
-          : state.list === null
-            ? Result.initial()
-            : Result.success(state.list)
-        : atom.read === "places"
-          ? state.places
-          : atom.read === "scheduled"
-            ? state.scheduled
-            : atom.read === "done"
-              ? state.done
-              : null,
+      atom.read === "recent"
+        ? state.recent
+        : atom.read === "list"
+          ? atom.folderId !== undefined && state.folders.has(atom.folderId)
+            ? Result.success(state.folders.get(atom.folderId))
+            : state.list === null
+              ? Result.initial()
+              : Result.success(state.list)
+          : atom.read === "places"
+            ? state.places
+            : atom.read === "scheduled"
+              ? state.scheduled
+              : atom.read === "done"
+                ? state.done
+                : null,
   };
 });
 vi.mock("./state/useKinFiles", async () => {
@@ -142,8 +147,8 @@ vi.mock("./state/useKinFiles", async () => {
         : Result.success(value);
   return {
     kinFiles: {
-      list: ({ input }: { input: { folderId?: string } }) => ({
-        read: "list",
+      list: ({ input }: { input: { folderId?: string; view?: string } }) => ({
+        read: input.view === "recent" ? "recent" : "list",
         folderId: input.folderId,
       }),
       item: () => ({ read: "item" }),
@@ -197,10 +202,12 @@ vi.mock("./state/useKinFiles", async () => {
         return { _tag: "done", text: "", batchId: "b-back" };
       },
     }),
-    useKinRecentFiles: (_target: unknown, root: KinFileItem | null) => (root ? state.recent : []),
     useKinFilesDisplay: () => {
-      const [display, setDisplay] = useState(() => kinFilesDisplay(null));
-      return kinFilesDisplayControls(display, setDisplay);
+      const [display, setDisplay] = useState(() => kinFilesDisplay(state.display));
+      return kinFilesDisplayControls(display, (next) => {
+        state.display = JSON.stringify(next);
+        setDisplay(next);
+      });
     },
     useKinFilesSearch: () => ({
       searching: false,
@@ -374,7 +381,9 @@ vi.mock("../../components/ui/Menu", () => ({
           ),
         )}
       </div>
-    ) : null,
+    ) : (
+      <div data-file-menu={String(props.title)} />
+    ),
 }));
 vi.mock("../../components/ui/Notice", () => ({
   Notice: ({ message, action }: Props) => (
@@ -505,7 +514,8 @@ afterEach(async () => {
   state.folders.clear();
   state.emptyTrash.mockClear();
   state.confirm.mockReset();
-  state.recent = [];
+  state.recent = null;
+  state.display = null;
   state.item = null;
   state.lines = null;
   state.under = null;
@@ -573,31 +583,65 @@ describe("Files on the phone", () => {
     expect(screen.querySelector("header")?.textContent).toContain("Settings");
   });
 
-  it("opens a recent document and the right file after reordering the grid", async () => {
+  it("keeps Recent files in the grid, opening it as a separate read-only page", async () => {
     state.list = {
-      folder: company,
+      folder: item({ id: "F-1", name: "", kind: "folder", parentId: null }),
       path: [],
       items: [item({ id: "F-4", name: "Apple.txt" }), item({ id: "F-5", name: "Pear.txt" })],
     };
-    state.recent = [
-      item({ id: "F-6", name: "Playbook", parentId: "F-9", doc: { key: "D-8" as never } }),
-    ];
+    const recent = AsyncResult.success({
+      path: [],
+      items: [
+        item({ id: "F-6", name: "Playbook", parentId: "F-9", doc: { key: "D-8" as never } }),
+        item({ id: "F-7", name: "Report.txt", parentId: "F-9", narrower: true }),
+      ],
+    });
+    state.recent = recent;
     const screen = await render(<KinFilesPage {...target} folderId={null} trash={false} />);
+    expect(screen.querySelector('[data-row="item"]')?.textContent).toBe("Recent files");
+    expect(screen.textContent).not.toContain("Playbook");
     await act(async () =>
       screen.querySelector<HTMLButtonElement>('button[aria-label="Grid view"]')!.click(),
     );
     await click(screen, "Name Z–A");
-    expect(screen.querySelectorAll('[data-row="grid"]')).toHaveLength(2);
+    expect(screen.querySelectorAll('[data-row="grid"]')).toHaveLength(1);
     expect(screen.querySelectorAll('[data-row="item"]')).toHaveLength(0);
     expect(screen.textContent!.indexOf("Pear.txt")).toBeLessThan(
       screen.textContent!.indexOf("Apple.txt"),
     );
-    await click(screen, "Playbook");
+    expect(screen.querySelectorAll("[data-file-menu]")).toHaveLength(2);
     await click(screen, "Pear.txt");
-    expect(state.pushed.map(({ name, params }) => [name, params.doc ?? params.file])).toEqual([
-      ["KinDoc", "D-8"],
+    await click(screen, "Recent files");
+    expect(state.pushed.at(-1)).toEqual({
+      name: "KinFiles",
+      params: { ...target, view: "recent" },
+    });
+    await redraw(<KinFilesScreen route={{ params: state.pushed.at(-1)!.params } as never} />);
+    expect(screen.querySelector("header")?.dataset.back).toBe("yes");
+    expect(screen.querySelector("header")?.dataset.menus).toBe("0");
+    expect(screen.querySelector("h1")?.textContent).toBe("Recent files");
+    expect(screen.querySelector('[data-row="grid"]')?.textContent).toMatch(/Playbook.*Report.txt/);
+    expect(screen.textContent).toContain("Owners only");
+    expect(screen.textContent).not.toContain("Apple.txt");
+    expect(screen.querySelector("[data-file-menu]")).toBeNull();
+    await click(screen, "Playbook");
+    expect(screen.querySelector("header")?.textContent).not.toContain("Trash");
+    await click(screen, "List view");
+    expect(screen.querySelectorAll('[data-row="item"]')).toHaveLength(2);
+    expect(screen.querySelector("[data-file-menu]")).toBeNull();
+    await click(screen, "Report.txt");
+    expect(
+      state.pushed.map(({ name, params }) => [name, params.doc ?? params.file ?? params.view]),
+    ).toEqual([
       ["KinFile", "F-5"],
+      ["KinFiles", "recent"],
+      ["KinDoc", "D-8"],
+      ["KinFile", "F-7"],
     ]);
+    state.recent = AsyncResult.fail("Access denied", { previousSuccess: Option.some(recent) });
+    await redraw(<KinFilesPage {...target} folderId={null} trash={false} recent />);
+    expect(screen.querySelector("[data-failed]")).not.toBeNull();
+    expect(screen.textContent).not.toContain("Report.txt");
   });
 
   it("opens a folder, a doc and a file as pages over the folder, with What we sell leading Company", async () => {
@@ -651,7 +695,7 @@ describe("Files on the phone", () => {
     const screen = await render(
       <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
     );
-    const row = screen.querySelector("[data-menu]");
+    const row = screen.querySelector('[data-row="item"] [data-menu]');
     expect(row?.textContent).toContain("What we sell");
     expect(row?.textContent).toContain("Not written yet");
     expect(screen.textContent).not.toContain("Your agents read this");
@@ -1266,6 +1310,11 @@ describe("a picture opened on the phone", () => {
 });
 
 describe("Move to on the phone", () => {
+  // Metro inlines Platform.OS. Android fills the last action; iOS emphasizes the first safe choice.
+  const android = process.env.T3_MOBILE_TEST_PLATFORM === "android";
+  const choices = android
+    ? ["Cancel", "Let them see it", "Keep it owners only"]
+    : ["Cancel", "Keep it owners only", "Let them see it"];
   const picker = () => {
     state.list = {
       folder: company,
@@ -1321,11 +1370,7 @@ describe("Move to on the phone", () => {
     expect(state.moves).toEqual([]);
     await click(screen, "Move to Archive");
     expect(state.moves).toEqual([{ to: "F-8" }]);
-    expect(state.alerts[0]?.buttons.map((one) => one.text)).toEqual([
-      "Cancel",
-      "Keep it owners only",
-      "Let them see it",
-    ]);
+    expect(state.alerts[0]?.buttons.map((one) => one.text)).toEqual(choices);
   });
 
   // The iPhone critique: the picker dropped the Owners only mark Files shows on From mail.
@@ -1336,6 +1381,14 @@ describe("Move to on the phone", () => {
     );
     expect(labels).toContain("From mail, Owners only");
     expect(labels).toContain("Archive");
+    state.list = {
+      folder: item({ id: "F-10", name: "", kind: "folder", parentId: null }),
+      path: [],
+      items: [{ ...company, parentId: "F-10" }],
+    };
+    await click(screen, "Up one folder");
+    expect(screen.textContent).toContain("Move to Files");
+    expect(screen.textContent).not.toContain("Recent files");
   });
 
   // The iPhone critique: the move was an unlabelled tick in the bar.
@@ -1362,8 +1415,10 @@ describe("Move to on the phone", () => {
     const screen = await picker();
     await click(screen, "Move to Company");
     const actions = state.alerts[0]!.buttons;
-    expect(actions.map((one) => one.text)).toEqual(["Cancel", "Let them see it"]);
-    expect(actions[0]).toMatchObject({ isPreferred: true, style: "cancel" });
+    expect(actions.map((one) => one.text)).toEqual(
+      android ? ["Let them see it", "Cancel"] : ["Cancel", "Let them see it"],
+    );
+    expect(actions[android ? 1 : 0]).toMatchObject({ isPreferred: true, style: "cancel" });
     expect(state.moves).toEqual([{ to: "F-1" }]);
   });
 
@@ -1385,12 +1440,9 @@ describe("Move to on the phone", () => {
       readonly isPreferred?: boolean;
       readonly onPress?: () => void;
     }>;
-    // On an iPhone (this test's platform) the safe choice comes first; Android fills the last action.
-    expect(buttons.map((one) => [one.text, one.isPreferred === true])).toEqual([
-      ["Cancel", false],
-      ["Keep it owners only", true],
-      ["Let them see it", false],
-    ]);
+    expect(buttons.map((one) => [one.text, one.isPreferred === true])).toEqual(
+      choices.map((text) => [text, text === "Keep it owners only"]),
+    );
     // Cancel does nothing; only its own button widens.
     expect(buttons.find((one) => one.text === "Cancel")!.onPress).toBeUndefined();
     await act(async () => buttons.find((one) => one.text === "Keep it owners only")!.onPress!());

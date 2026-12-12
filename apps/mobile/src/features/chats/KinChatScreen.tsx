@@ -118,6 +118,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { AppText } from "../../components/ui/AppText";
 import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
 import { m } from "../../i18n/messages";
+import { MOBILE_TYPOGRAPHY } from "../../lib/typography";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -632,6 +633,7 @@ function KinLiveChat(props: {
                   setsUp: screen.setsUp,
                   open: () =>
                     navigation.navigate("KinLead", {
+                      fromChat: true,
                       environmentId,
                       orgId: summary.orgId,
                       agentId: ownedAgentId,
@@ -643,6 +645,7 @@ function KinLiveChat(props: {
                     setsUp: false,
                     open: () =>
                       navigation.navigate("KinLead", {
+                        fromChat: true,
                         environmentId,
                         orgId: summary.orgId,
                         agentId: contact.agentId,
@@ -766,7 +769,7 @@ const noSessionAtom = Atom.make(null);
 
 // The glass bar's title size (GLASS_HEADER_OPTIONS) and UIKit's subtitle size, for the bars
 // that keep UIKit's own title. The bar is one fixed height, so it stops growing at 1.5x.
-const KIN_BAR_TITLE_SIZE = 18;
+const KIN_BAR_TITLE_SIZE = MOBILE_TYPOGRAPHY.title.fontSize;
 const KIN_BAR_SUBTITLE_SIZE = 12;
 const KIN_BAR_MAX_FONT_SCALE = 1.5;
 
