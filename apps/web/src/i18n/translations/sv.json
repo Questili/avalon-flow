@@ -3690,6 +3690,16 @@
   "bba3969e8f075977": "Avalon Flow tog inte emot svaret. Skriv till din agent i chatten istället.",
   "74754782915b7d1c": "Det här kortet kan inte ta emot det svaret längre.",
   "3c8b8a0ab4e7e7b0": "Startad igen.",
+  "cef27156e9cebf5a": "Be teamets ägare att ta bort den här telefonen från din enhetslista.",
+  "424e888c1b5a1b6a": "Öppna ”Dina enheter” på en annan enhet och ta bort den här telefonen.",
+  "b28628419a90e34c": "Öppna Inställningar → Delning och åtkomst → Auktoriserade klienter på datorn och ta bort den här telefonen.",
+  "4c7d7d771fb9696c": "Den här telefonen kan fortfarande få aviseringar.",
+  "cf03d4b858160098": [["team"], " kan fortfarande skicka aviseringar till den här telefonen"],
+  "a624722960d1fb36": [
+    "Du är utloggad på den här telefonen. ",
+    ["names"],
+    " har inte bekräftat att aviseringarna har upphört."
+  ],
   "acd51d8ce1db95b6": "Byta vem som använder den här telefonen?",
   "10bdb6142b48c64d": "Byta vem som använder den här webbläsaren?",
   "ade5e996003773ee": ["Byta från ", ["signedIn"], " på den här telefonen?"],

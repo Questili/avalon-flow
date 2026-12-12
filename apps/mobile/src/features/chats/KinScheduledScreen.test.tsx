@@ -140,15 +140,12 @@ vi.mock("../../components/ui/ScreenScrollView", () => ({
 vi.mock("./components/KinScrollView", () => ({
   KinScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
-vi.mock("../../components/ui/SegmentedControl", () => ({
-  SegmentedControl: ({ options }: Props) => (
+vi.mock("./components/KinSegmentedControl", () => ({
+  KinSegmentedControl: ({ options }: Props) => (
     <div data-switch="">
       {(options as ReadonlyArray<{ readonly label: string }>).map((one) => one.label).join("|")}
     </div>
   ),
-}));
-vi.mock("./components/KinListBanner", () => ({
-  KinListBanner: ({ title }: Props) => <p>{String(title)}</p>,
 }));
 vi.mock("./components/KinLoadFailed", () => ({ KinLoadFailed: () => <p>failed</p> }));
 vi.mock("./components/KinWorkPieces", () => ({ KinWorkLoading: () => <p>loading</p> }));

@@ -123,7 +123,10 @@ export interface KinOutboxOptions {
    * Who the environment's current session is, as `syncIdentity` names them; undefined until the
    * host has said. A record goes out only while its author is that person.
    */
-  readonly identity: (environmentId: EnvironmentId) => string | null | undefined;
+  readonly identity: (
+    environmentId: EnvironmentId,
+    get?: AtomRegistry.AtomRegistry["get"],
+  ) => string | null | undefined;
   readonly makeId: () => string;
   /** This page among those sharing `storage`; a fresh one each time by default. */
   readonly pageId?: string;
@@ -254,8 +257,13 @@ export function createKinOutbox(options: KinOutboxOptions) {
   const fullAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make(false).pipe(Atom.keepAlive, Atom.withLabel("kin:outbox:full")),
   );
-  const waitingAtom = Atom.family((_environmentId: EnvironmentId) =>
-    Atom.make(false).pipe(Atom.keepAlive, Atom.withLabel("kin:outbox:waiting")),
+  const waitingEntries = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<ReadonlyArray<KinOutboxEntry>>(EMPTY).pipe(Atom.keepAlive),
+  );
+  const waitingAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(waitingEntries(environmentId)).length > 0).pipe(
+      Atom.withLabel("kin:outbox:waiting"),
+    ),
   );
   const entries = new Map<string, KinOutboxEntry>();
   // Another instance (a second tab) saves to the same storage: what it holds is kept on save,
@@ -298,12 +306,10 @@ export function createKinOutbox(options: KinOutboxOptions) {
       forChat.length ? forChat : EMPTY,
     );
     options.registry.set(fullAtom(environmentId), unsentIn(environmentId) >= maxEntries);
-    options.registry.set(
-      waitingAtom(environmentId),
-      [...entries.values()].some(
-        (entry) => entry.environmentId === environmentId && entry.state === "waiting",
-      ),
+    const waiting = [...entries.values()].filter(
+      (entry) => entry.environmentId === environmentId && entry.state === "waiting",
     );
+    options.registry.set(waitingEntries(environmentId), waiting.length ? waiting : EMPTY);
   };
 
   const set = (entry: KinOutboxEntry) => {
@@ -366,9 +372,10 @@ export function createKinOutbox(options: KinOutboxOptions) {
     readonly entries: ReadonlyArray<unknown>;
     readonly gone: ReadonlyArray<string>;
   };
-  const readFile = async (): Promise<StoredFile> => {
-    const payload = await storage.load().catch(() => null);
+  const readFile = async (strict: boolean): Promise<StoredFile> => {
+    const payload = await (strict ? storage.load() : storage.load().catch(() => null));
     const file = payload === null ? null : decodeFile(payload);
+    if (strict && file?._tag === "None") throw new Error("The Kin outbox couldn't be read");
     return file === null || file._tag === "None"
       ? { entries: [], gone: [] }
       : { entries: file.value.entries, gone: file.value.gone ?? [] };
@@ -412,11 +419,13 @@ export function createKinOutbox(options: KinOutboxOptions) {
         set({ ...rest, state: "failed", error: theirs.error, unanswered: false });
       } else entries.set(id, next);
     }
+    return stored;
   };
 
   // Acked entries stay in memory only: the host holds them, so a restart must not resend them.
-  const writeFile = async (file: StoredFile) => {
+  const writeFile = async (file: StoredFile, discardId?: string) => {
     const fileGone = new Set([...file.gone, ...gone]);
+    if (discardId !== undefined) fileGone.add(discardId);
     const others = file.entries.filter((raw) => {
       const record = decodeRecord(raw);
       if (record._tag === "None") return false;
@@ -430,7 +439,7 @@ export function createKinOutbox(options: KinOutboxOptions) {
       );
     });
     const records = [...entries.values()]
-      .filter((entry) => entry.state !== "sent")
+      .filter((entry) => entry.state !== "sent" && entry.clientMessageId !== discardId)
       .map(
         ({
           state: _state,
@@ -460,19 +469,25 @@ export function createKinOutbox(options: KinOutboxOptions) {
     alone = next.catch(() => undefined);
     return next;
   };
-  const locked = <A>(run: () => A): Promise<A> => {
+  const withLockedFile = <A>(
+    run: (file: StoredFile, stored: ReadonlyMap<string, KinOutboxRecord>) => Promise<A>,
+    strict = false,
+  ): Promise<A> => {
     const step = () =>
       exclusive(async () => {
-        const file = await readFile();
-        adopt(file);
-        const result = run();
-        await writeFile(file);
-        return result;
+        const file = await readFile(strict);
+        return run(file, adopt(file));
       });
     const next = writes.then(step, step);
     writes = next.catch(() => undefined);
     return next;
   };
+  const locked = <A>(run: () => A): Promise<A> =>
+    withLockedFile(async (file) => {
+      const result = run();
+      await writeFile(file);
+      return result;
+    });
 
   const persist = (): Promise<boolean> =>
     locked(() => undefined).then(
@@ -574,10 +589,15 @@ export function createKinOutbox(options: KinOutboxOptions) {
     return Promise.race([sent, timeout]);
   };
 
-  const authored = (entry: KinOutboxEntry) =>
+  const authored = (entry: KinOutboxEntry, get?: AtomRegistry.AtomRegistry["get"]) =>
     entry.state === "waiting" &&
     entry.author !== undefined &&
-    entry.author === options.identity(entry.environmentId);
+    entry.author === options.identity(entry.environmentId, get);
+  const retryCountAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) => get(waitingEntries(environmentId)).filter((entry) => authored(entry, get)).length,
+    ),
+  );
   // What goes out on its own: not a refused one, nor one that has stopped; those wait for Try again.
   const sendable = (entry: KinOutboxEntry) =>
     authored(entry) && entry.refusal === undefined && entry.stopped !== true;
@@ -747,21 +767,27 @@ export function createKinOutbox(options: KinOutboxOptions) {
    */
   const discard = async (clientMessageId: string): Promise<string | null> => {
     await load();
-    let body: string | null = null;
-    await locked(() => {
+    return withLockedFile(async (file, stored) => {
       const entry = entries.get(clientMessageId);
-      if (entry === undefined || !kinOutboxRetractable(entry)) return;
+      if (entry === undefined || !kinOutboxRetractable(entry)) return null;
       if (entry.state === "failed" && !certainlyUnposted(entry)) {
         // Another page tried it since this one called it refused: it may post after all.
         const { error, ...rest } = entry;
         set({ ...rest, error: null, state: "waiting", unanswered: true, refusal: error ?? "" });
-        return;
+        await writeFile(file);
+        return null;
       }
-      body = entry.body;
+      // Publish removal only once a restart cannot resurrect the send. A failed first save
+      // on a single device leaves nothing on disk, so the composer can still reclaim its draft.
+      if (storage.shared || stored.has(clientMessageId)) await writeFile(file, clientMessageId);
+      if (!entries.has(clientMessageId)) return null;
       gone.add(clientMessageId);
       remove(entry);
-    }).catch((error) => warn("[kin-outbox] save failed", error));
-    return body;
+      return entry.body;
+    }, true).catch((error) => {
+      warn("[kin-outbox] discard failed", error);
+      return null;
+    });
   };
 
   /** Forgets entries the chat's stream carries, acked or not, by `clientMessageId`. */
@@ -900,6 +926,8 @@ export function createKinOutbox(options: KinOutboxOptions) {
     fullAtom,
     /** True while the environment holds a message waiting to go out, whoever wrote it. */
     waitingAtom,
+    /** Across all chats on this host, including stopped sends, just as for manual delivery. */
+    retryCountAtom,
     /** Resolves once every queued save has reached storage. */
     flushWrites: () => writes.catch(() => undefined),
   };

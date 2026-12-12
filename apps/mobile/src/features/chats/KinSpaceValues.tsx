@@ -1,0 +1,198 @@
+import { KIN_DEALS } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
+import { KIN_CLIENTS } from "@t3tools/client-runtime/kin/kinWorkClients";
+import {
+  kinSpaceCurrencyOf,
+  kinSpaceGroups,
+  kinSpaceSourceRows,
+  type KinSpaceBlockSummary,
+  type KinSpaceFigure,
+  type KinSpaceRecordBlock as RecordBlock,
+  type KinSpaceRow,
+  type KinSpaceView,
+} from "@t3tools/contracts";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../components/ui/AppText";
+import { ListActionRow } from "../../components/ui/ListActionRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { KinWorkPrivateMark } from "./components/KinWorkPieces";
+import {
+  groupName,
+  summaryOf,
+  summarySumText,
+  sumText,
+  type KinSpaceKit,
+} from "./state/kinSpaceKit";
+import { useKinWorkLink } from "./state/kinWorkLink";
+import { useKinSectionOn } from "./state/useKinShell";
+
+type List = KinSpaceView["lists"][number];
+
+function figureValues(kit: KinSpaceKit, block: KinSpaceFigure, list: List) {
+  const { source, agg, groupBy } = block;
+  const name = agg.op === "sum" ? agg.field : undefined;
+  const field = list.fields.find((one) => one.name === name);
+  const empty = field?.kind === "number" ? kit.amount(0, null) : null;
+  const summary = summaryOf(kit, block.id);
+  if (summary !== undefined) {
+    const amount = (part: Pick<KinSpaceBlockSummary, "count" | "sums" | "unseen">) => {
+      if (agg.op === "count") return kit.amount(part.count, null);
+      return (
+        summarySumText(kit, part.sums, {
+          count: part.count,
+          unseen: part.unseen === true,
+          zeroIn: summary.currency ?? null,
+        }) ?? (part.count === 0 ? empty : null)
+      );
+    };
+    return {
+      value: amount(summary),
+      note: field?.note,
+      groups:
+        summary.count === 0 || groupBy === undefined
+          ? []
+          : (summary.groups ?? []).map((group) => ({ key: group.value, value: amount(group) })),
+    };
+  }
+
+  // A first page cannot stand in for the whole source on a host without summaries.
+  if (list.more > 0) return null;
+  const context = { me: kit.view.me, param: kit.param, now: kit.now, zone: kit.view.zone };
+  const rows = kinSpaceSourceRows(source, list.fields, list.rows, context);
+  const currency = kinSpaceCurrencyOf(agg, rows);
+  const amount = (some: ReadonlyArray<KinSpaceRow>) =>
+    agg.op === "count"
+      ? kit.amount(some.length, null)
+      : (sumText(kit, name, some, currency) ?? (some.length === 0 ? empty : null));
+  return {
+    value: amount(rows),
+    note: field?.note,
+    groups:
+      rows.length === 0 || groupBy === undefined
+        ? []
+        : kinSpaceGroups(source, list.fields, rows, groupBy, context).map((group) => ({
+            key: group.value,
+            value: amount(group.rows),
+          })),
+  };
+}
+
+export function KinSpaceFigureBlock({
+  kit,
+  block,
+}: {
+  readonly kit: KinSpaceKit;
+  readonly block: KinSpaceFigure;
+}) {
+  const dealsOn = useKinSectionOn(kit.target.environmentId, "deals");
+  if (block.hidden) return null;
+  const list = kit.view.lists.find((one) => one.list === block.source.list);
+  const figure = list === undefined ? null : figureValues(kit, block, list);
+  const groupField = list?.fields.find((one) => one.name === block.groupBy);
+  const none = kit.m(KIN_SPACE_COPY.none);
+  return (
+    <ListSection title={kinSpaceBlockTitle(block)}>
+      {figure === null ? (
+        <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
+          {kit.m(
+            list !== undefined
+              ? KIN_SPACE_COPY.loadFailed
+              : block.source.list === "deals" && !dealsOn
+                ? KIN_SPACE_COPY.dealsOff
+                : KIN_SPACE_COPY.notYours,
+          )}
+        </Text>
+      ) : (
+        <View className="gap-1 px-4 py-3">
+          <Text textRole="title" className="font-t3-medium tabular-nums">
+            {figure.value ?? none}
+          </Text>
+          {figure.note === undefined ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {figure.note}
+            </Text>
+          )}
+          {figure.groups.map((group) => (
+            <View
+              key={group.key ?? ""}
+              className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1"
+            >
+              <Text textRole="footnote" className="text-foreground-muted">
+                {groupName(kit, groupField, group.key)}
+              </Text>
+              <Text textRole="footnote" className="font-t3-medium tabular-nums">
+                {group.value ?? none}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </ListSection>
+  );
+}
+
+export function KinSpaceRecordBlock({
+  kit,
+  block,
+}: {
+  readonly kit: KinSpaceKit;
+  readonly block: RecordBlock;
+}) {
+  const open = useKinWorkLink();
+  if (block.hidden) return null;
+  const { view, param, target, m } = kit;
+  const list = view.lists.find((one) => one.list === block.list);
+  const row =
+    view.opened?.find((one) => one.list === block.list && one.row.key === param)?.row ??
+    list?.rows.find((one) => one.key === param);
+  if (list === undefined || row === undefined)
+    return (
+      <Text textRole="footnote" className="text-foreground-muted">
+        {m(KIN_SPACE_COPY.notOpen)}
+      </Text>
+    );
+  const fields = new Map(list.fields.map((field) => [field.name, field]));
+  const [first, ...rest] = block.fields;
+  const heading = fields.get(first ?? "");
+  const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
+  const details = block.list === "clients" ? KIN_CLIENTS.details : KIN_DEALS.details;
+  return (
+    <ListSection>
+      <View className="gap-3 px-4 py-3">
+        {row.sensitive ? <KinWorkPrivateMark label={m(KIN_SPACE_COPY.privateMark)} /> : null}
+        <Text textRole="headline" accessibilityRole="header" className="font-t3-medium">
+          {title}
+        </Text>
+        {rest.map((name) => {
+          const field = fields.get(name);
+          if (field === undefined) return null;
+          const value = kit.text(field, row.values[name]);
+          if (value === null || value === "") return null;
+          return (
+            <View key={name} className="gap-1">
+              <Text textRole="footnote" className="text-foreground-muted">
+                {field.label}
+              </Text>
+              <Text textRole="body" selectable>
+                {value}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+      {row.can.edit ? (
+        <ListActionRow
+          tone="accent"
+          label={details}
+          accessibilityLabel={`${details}: ${title}`}
+          onPress={() =>
+            block.list === "clients"
+              ? open("KinClient", { ...target, party: row.key })
+              : open("KinDeal", { ...target, deal: row.key })
+          }
+        />
+      ) : null}
+    </ListSection>
+  );
+}

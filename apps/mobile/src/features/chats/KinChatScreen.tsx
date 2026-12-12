@@ -70,6 +70,7 @@ import { Atom, AsyncResult } from "effect/reactivity";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import {
   use,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -107,7 +108,7 @@ import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/Fi
 import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { useReduceMotionEnabled } from "../../lib/appState";
+import { useAppActive, useReduceMotionEnabled } from "../../lib/appState";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { HeaderItemsWidthContext } from "../../native/header-items-width";
@@ -130,6 +131,7 @@ import {
   type KinComposerHandle,
 } from "./components/KinComposer";
 import { KinEmptyChat } from "./components/KinEmptyChat";
+import { KinFilesUndoToast as KinUndoToast } from "./components/KinFilesUndoToast";
 import { KinFoldLine } from "./components/KinFoldLine";
 import { KinFeedReveal } from "./components/kinFeedReveal";
 import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
@@ -151,6 +153,7 @@ import {
   useKinStandIn,
 } from "./components/KinScreenState";
 import { KinIntro } from "./components/KinIntro";
+import { KinDocHandoff } from "./components/KinDocHandoff";
 import { KinPresenceLines, useKinPresenceNow } from "./components/KinPresenceLine";
 import {
   KinDayLine,
@@ -1199,8 +1202,11 @@ function KinChatStateView(props: {
 }
 
 const offlineTime = kinWhenFormat("time");
-/** The outbox had already handed the message to the host when the reader asked to take it back. */
-const alreadySending = () => Dialog.alert("It's already sending.");
+const takeBackFailed = () =>
+  Dialog.alert(
+    m(msg("Couldn't take this message back.")),
+    m(msg("It may still send. Check its status before trying again.")),
+  );
 
 // A row counts as seen once half of it shows, or once it fills half the screen: a message taller
 // than two screens never shows half of itself. A row peeking under the edge still lights the pill.
@@ -1268,6 +1274,15 @@ function KinChatFeed(props: {
   const listRef = useRef<LegendListRef>(null);
   const editorRef = useRef<ComposerEditorHandle>(null);
   const composerRef = useRef<KinComposerHandle>(null);
+  const [deletedText, setDeletedText] = useState<{
+    readonly id: string;
+    readonly body: string;
+    readonly personId: KinFeedViewer["personId"];
+  } | null>(null);
+  const deletedId = deletedText?.id;
+  const dismissDeleted = useCallback(() => {
+    setDeletedText((current) => (current?.id === deletedId ? null : current));
+  }, [deletedId]);
   const dragging = useRef(false);
   const lastScroll = useRef({ offset: 0, content: 0 });
   const endRoom = useRef(0);
@@ -1453,6 +1468,9 @@ function KinChatFeed(props: {
     waiting: props.waiting,
   });
   const { streamed, messages, widgets, feedRows, rows, landIndex, openRow, earlierPage } = feed;
+  const queueHead = feed.pending.find(
+    (entry) => entry.state === "waiting" || entry.state === "sending",
+  );
   const { followsEnd, unseen } = kinChatFeedFollow(
     feed.visibleMessages,
     follow,
@@ -1593,6 +1611,8 @@ function KinChatFeed(props: {
   const { latestSeq, showIntro } = feed;
   const { connected, markRead, unread } = props;
   const seesEnd = followsEnd && focused && connected && props.chat.live;
+  const appActive = useAppActive();
+  const visibleEnd = seesEnd && appActive;
   const reading = useRef({ markRead, seesEnd, latestSeq, unread, connected, focused });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what the reader has seen, one call in flight at a time
   useEffect(() => {
@@ -2095,22 +2115,34 @@ function KinChatFeed(props: {
       case "pending":
         return (
           <KinPendingBubble
+            key={item.entry.clientMessageId}
             entry={item.entry}
             environmentId={props.environmentId}
             orgId={props.orgId}
             onPressPreview={setPreviewFile}
             connected={props.connected}
             continues={item.continues}
-            onEdit={() => {
-              const composer = composerRef.current;
-              if (composer === null) return;
-              void composer.edit(item.entry.clientMessageId).then((edited) => {
-                if (!edited) alreadySending();
-              });
-            }}
-            onDiscard={() =>
+            queueHead={item.entry === queueHead}
+            onEdit={
+              feed.composer !== "open"
+                ? null
+                : () => {
+                    const composer = composerRef.current;
+                    if (composer === null) return;
+                    void composer.edit(item.entry.clientMessageId).then((edited) => {
+                      if (!edited) takeBackFailed();
+                    });
+                  }
+            }
+            onDiscard={(canUndo) =>
               void kinOutbox.discard(item.entry.clientMessageId).then((body) => {
-                if (body === null) alreadySending();
+                if (body === null) takeBackFailed();
+                else if (canUndo)
+                  setDeletedText({
+                    id: item.entry.clientMessageId,
+                    body,
+                    personId: props.viewer.personId,
+                  });
               })
             }
           />
@@ -2298,7 +2330,7 @@ function KinChatFeed(props: {
         );
   const receiptMessage = receiptRow?.type === "message" ? receiptRow.message : null;
 
-  return (
+  const content = (
     <View className="flex-1">
       {!hasTopSlot ? null : (
         <View style={{ paddingTop: barSpace }}>
@@ -2361,8 +2393,11 @@ function KinChatFeed(props: {
             )}
           </KinFeedReveal>
         )}
-        // Both reach rows only through renderItem, which the list doesn't watch.
+        // These reach rows only through renderItem, which the list doesn't watch.
         extraData={[
+          queueHead,
+          props.connected,
+          feed.composer,
           marked,
           streamed.widgets,
           streamed.reactions,
@@ -2430,7 +2465,7 @@ function KinChatFeed(props: {
               held={props.held}
               direct={props.direct === true}
               messages={props.chat.value.messages}
-              visible={focused && followsEnd}
+              visible={visibleEnd}
               showName={!props.direct}
               agentNames={props.viewer.agentNames}
               stops={stops}
@@ -2487,6 +2522,21 @@ function KinChatFeed(props: {
             </View>
           )}
           {props.pausedLine}
+          {deletedText !== null &&
+          deletedText.personId === props.viewer.personId &&
+          feed.composer === "open" ? (
+            <KinUndoToast
+              key={deletedText.id}
+              text={reactorWords(msg("Message deleted"))}
+              paused={!focused || !appActive}
+              bottom={8}
+              onUndo={() => {
+                void composerRef.current?.restore(deletedText.body);
+                dismissDeleted();
+              }}
+              onDismiss={dismissDeleted}
+            />
+          ) : null}
           {composer}
         </View>
       </KeyboardStickyView>
@@ -2542,6 +2592,11 @@ function KinChatFeed(props: {
         />
       )}
     </View>
+  );
+  return (
+    <KinDocHandoff chat={live} widgets={widgets} enabled={visibleEnd && !reduceMotion}>
+      {content}
+    </KinDocHandoff>
   );
 }
 

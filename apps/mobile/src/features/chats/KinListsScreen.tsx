@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_LIST_NEW } from "@t3tools/client-runtime/kin/kinListNew";
@@ -22,13 +21,11 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
-import { kinPlacesAtom } from "./state/kinChatOnly";
 import { useKinAskAgent, useKinListNew, useKinLists } from "./state/useKinMoney";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -40,41 +37,7 @@ export type KinListsParams = {
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 
-/**
- * The way into Lists from Chats, after Scheduled, for whoever may read lists: with Money every
- * list is theirs, without it only those the company shares with the team, so their read decides.
- */
-export function KinListsEntry(props: KinWorkTarget) {
-  const navigation = useNavigation();
-  const gt = useGT();
-  const places = useAtomValue(kinPlacesAtom(props));
-  const money = places.destinations.includes("money");
-  const lists = useKinLists(props, { enabled: places.answered && !money });
-  if (!places.answered || (!money && lists.state._tag !== "ready")) return null;
-  const summary = gt`Everything your agents keep track of`;
-  return (
-    <>
-      <KinListBanner
-        title={KIN_LISTS.title}
-        summary={summary}
-        symbol="list.bullet"
-        accessibilityLabel={`${KIN_LISTS.title}. ${summary}`}
-        accessibilityHint={summary}
-        onPress={() =>
-          navigation.dispatch(
-            StackActions.push("KinLists", {
-              environmentId: String(props.environmentId),
-              orgId: String(props.orgId),
-            }),
-          )
-        }
-      />
-      <View className="ml-5 h-px bg-border-subtle" />
-    </>
-  );
-}
-
-/** Lists as a page of its own, from Chats or a link. */
+/** Lists as a page of its own, from the menu or a link. */
 export function KinListsScreen({ route }: StaticScreenProps<KinListsParams>) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -88,7 +51,7 @@ export function KinListsScreen({ route }: StaticScreenProps<KinListsParams>) {
           <EmptyState
             variant="plain"
             title={gt`This link doesn't open anything`}
-            detail={gt`Open Lists from Chats.`}
+            detail={gt`Open Lists from the More actions menu in Tasks or Settings.`}
           />
         </ScreenContent>
       </View>

@@ -39,6 +39,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -48,7 +49,7 @@ import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { subscribeAppActive } from "../../lib/appState";
 import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -194,6 +195,9 @@ export function KinDeveloperPage(props: {
       <Text textRole="footnote" className="px-2 text-foreground-muted">
         {KIN_DEVELOPER_COPY.keeps}
       </Text>
+      <Text textRole="footnote" className="px-2 text-foreground-muted">
+        {PANEL.turnOnPhone}
+      </Text>
       <KinDeveloperServerLine environmentId={environmentId} />
       {target.connected ? null : <Notice icon="wifi.slash" message={PANEL.reconnecting} />}
       {permitted ? (
@@ -228,6 +232,7 @@ export function KinDeveloperSettings(props: {
   readonly orgId: KinOrgId;
 }) {
   const navigation = useNavigation();
+  const gt = useGT();
   const permitted = useAtomValue(kinClient.blocksTopRead.permissionAtom(props.environmentId));
   const on = useKinDeveloperOn();
   const save = useSaveKinDeveloper();
@@ -237,7 +242,7 @@ export function KinDeveloperSettings(props: {
       <SettingsSwitchRow
         icon="wrench.and.screwdriver"
         label={KIN_DEVELOPER_COPY.setting}
-        subtitle={PANEL.turnOnPhone}
+        subtitle={gt`Show diagnostics on this phone only.`}
         value={on}
         onValueChange={(next) => save({ on: next })}
       />
@@ -465,7 +470,7 @@ function ChatSection(props: {
   return (
     <View className="gap-4">
       {narrowed ? (
-        <SegmentedControl
+        <KinSegmentedControl
           options={[
             {
               value: "one",
@@ -529,7 +534,7 @@ function TopBlocks(props: {
   const result = useAtomValue(atom);
   return (
     <View className="gap-3">
-      <SegmentedControl
+      <KinSegmentedControl
         options={KIN_BLOCK_DAYS.map((days) => ({
           value: days,
           label: KIN_DEVELOPER_COPY.days(days),

@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { kinAccessAtom, kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import {
+  kinAccessAtom,
+  kinAccessMeAtom,
+  kinTeamAccessAtom,
+} from "@t3tools/client-runtime/kin/kinAccess";
 import {
   kinClientsStartFilter,
   kinSeesClients,
@@ -17,6 +21,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinJoin";
 import {
   EnvironmentId,
+  type KinOrgId,
   kinOwnerLevel,
   type KinPersonAccess,
   type SessionGrantInput,
@@ -294,4 +299,10 @@ export function useKinPublicUrl(environmentId: EnvironmentId): string | undefine
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- nothing announces a tunnel coming up or going down, so a shown link reads the host again.
   useEffect(() => refreshKinAccessMe(environmentId), [environmentId]);
   return publicUrl;
+}
+
+/** A pushed record can belong to a different team than the host's first one. */
+export function useKinListViewer(environmentId: EnvironmentId, orgId: KinOrgId) {
+  const result = useAtomValue(kinTeamAccessAtom(connectionAtomRuntime, environmentId, orgId));
+  return result._tag === "Success" ? result.value : null;
 }

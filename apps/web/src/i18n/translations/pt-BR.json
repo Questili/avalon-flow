@@ -3698,6 +3698,16 @@
   "bba3969e8f075977": "O Avalon Flow não aceitou essa resposta. Avise seu agente no chat.",
   "74754782915b7d1c": "Este cartão não aceita mais essa resposta.",
   "3c8b8a0ab4e7e7b0": "Iniciado novamente.",
+  "cef27156e9cebf5a": "Peça ao proprietário da equipe que remova este celular da sua lista de dispositivos.",
+  "424e888c1b5a1b6a": "Em outro dispositivo, abra Seus dispositivos e remova este celular.",
+  "b28628419a90e34c": "No computador, acesse Configurações → Compartilhamento e acesso → Clientes autorizados e remova este celular.",
+  "4c7d7d771fb9696c": "Este celular ainda pode receber alertas.",
+  "cf03d4b858160098": [["team"], " ainda pode enviar alertas para este celular"],
+  "a624722960d1fb36": [
+    "Você saiu da conta neste celular. Não houve confirmação de ",
+    ["names"],
+    " de que os alertas foram desativados."
+  ],
   "acd51d8ce1db95b6": "Trocar quem usa este telefone?",
   "10bdb6142b48c64d": "Trocar quem usa este navegador?",
   "ade5e996003773ee": ["Trocar quem usa este telefone no lugar de ", ["signedIn"], "?"],

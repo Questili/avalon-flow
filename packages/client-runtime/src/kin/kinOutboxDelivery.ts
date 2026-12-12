@@ -37,7 +37,8 @@ export function createKinOutboxDelivery<R, ER>(platform: {
     registry,
     storage: platform.storage,
     makeId: platform.makeId,
-    identity: (environmentId) => identityFor((atom) => registry.get(atom), environmentId),
+    identity: (environmentId, get) =>
+      identityFor(get ?? ((atom) => registry.get(atom)), environmentId),
     send: async (record) => {
       const result = await runKinCommand(registry, kinClient.send, {
         environmentId: record.environmentId,

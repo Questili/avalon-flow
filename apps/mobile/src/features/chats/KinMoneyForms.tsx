@@ -56,6 +56,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { View } from "react-native";
 
@@ -64,6 +65,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
@@ -92,7 +94,7 @@ import {
   type KinBillFixParams,
   type KinExpenseNewParams,
 } from "./state/kinBillsPick";
-import { useKinBillFix } from "./state/useKinBills";
+import { useKinBillFix, useKinCanScanBills } from "./state/useKinBills";
 import { useKinNewExpense, useKinNewInvoice } from "./state/useKinMoneyAnswers";
 import {
   kinWorkChoicesAtom,
@@ -591,6 +593,9 @@ function ExpenseForm(
   const [problem, setProblem] = useState<string | null>(null);
   const [requestId] = useState(uuidv4);
   const saving = useKinNewExpense(props);
+  const navigation = useNavigation();
+  const gt = useGT();
+  const canScan = useKinCanScanBills(props);
   const currency = useKinHomeCurrency(props) ?? KIN_DEFAULT_HOME_CURRENCY;
   const lists = useKinLists(props, { enabled: true });
   const directory = useKinWorkDirectory(props, true);
@@ -652,6 +657,25 @@ function ExpenseForm(
         </Text>
       ) : null}
       {shown === null ? null : <Notice message={shown} tone="danger" />}
+      {choices.receipt && start === null && canScan ? (
+        <ListSection>
+          <ListActionRow
+            icon="photo"
+            tone="accent"
+            label={KIN_BILLS.add}
+            description={gt`Opens an agent chat for photos or PDFs. The owner and co-owners can see scanned bills.`}
+            disabled={saving.busy}
+            onPress={() =>
+              navigation.dispatch(
+                StackActions.replace("KinBillsAdd", {
+                  environmentId: props.environmentId,
+                  orgId: props.orgId,
+                }),
+              )
+            }
+          />
+        </ListSection>
+      ) : null}
       <KinWorkTextField
         label={KIN_MONEY_FORMS.expense.what}
         value={draft.title}
@@ -760,7 +784,7 @@ function ExpenseForm(
             />
           </ListSection>
           <Text textRole="footnote" className="px-2 text-foreground-muted">
-            {KIN_MONEY_FORMS.expense.receiptHint}
+            {gt`Choose a recent chat file. Anyone who can read the message can still see the file.`}
           </Text>
         </>
       ) : null}

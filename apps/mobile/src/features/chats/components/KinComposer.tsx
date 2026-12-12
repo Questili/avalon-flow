@@ -9,7 +9,12 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
 import { kinHaptics } from "../kinHaptics";
-import { kinSentWords, kinUnsentChange, type KinSentWords } from "../state/kinUnsentText";
+import {
+  kinRestoredDraft,
+  kinSentWords,
+  kinUnsentChange,
+  type KinSentWords,
+} from "../state/kinUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { Platform, Pressable, View } from "react-native";
 
@@ -139,16 +144,12 @@ const KIN_CHOICE_LABELS = {
   queue: { title: KIN_WAITING_COPY.wait, subtitle: KIN_WAITING_COPY.waitDetail },
 };
 
-/** Puts an unsent body back in the draft, ahead of anything typed since. */
-function restoredDraft(draftKey: string, body: string) {
-  const typed = getComposerDraftSnapshot(draftKey).text;
-  return typed.trim().length === 0 ? body : `${body}\n\n${typed}`;
-}
-
 /** How the feed writes into the composer; each call leaves the caret after what it wrote. */
 export interface KinComposerHandle {
   /** Replaces the draft and focuses the editor. */
   readonly fill: (text: string) => void;
+  /** Undo restores the original text without replacing a newer draft. */
+  readonly restore: (body: string) => Promise<void>;
   /** Moves an unsent message back into the draft; false once it is already going out. */
   readonly edit: (clientMessageId: string) => Promise<boolean>;
 }
@@ -233,12 +234,17 @@ export function KinComposer({
     setSelection({ start: caret, end: caret });
     editorRef.current?.focus();
   };
+  const restore = async (body: string) => {
+    await editorRef.current?.flushPendingInput();
+    write(kinRestoredDraft(body, getComposerDraftSnapshot(draftKey).text), body.length);
+  };
   useImperativeHandle(ref, () => ({
     fill: (text) => write(text, text.length),
+    restore,
     edit: async (clientMessageId) => {
       const body = await kinOutbox.discard(clientMessageId);
       if (body === null) return false;
-      write(restoredDraft(draftKey, body), body.length);
+      await restore(body);
       return true;
     },
   }));
@@ -506,7 +512,7 @@ export function KinComposer({
     if (outcome !== "sent" && wordsOnly) {
       // Not sent: its words go back in the box, ahead of anything typed since.
       sentPrefix.current = null;
-      const restored = restoredDraft(draftKey, snapshot.text);
+      const restored = kinRestoredDraft(snapshot.text, getComposerDraftSnapshot(draftKey).text);
       setComposerDraftText(draftKey, restored);
     }
     if (outcome === "notSaved")

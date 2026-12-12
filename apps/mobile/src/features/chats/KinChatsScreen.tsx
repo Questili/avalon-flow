@@ -38,8 +38,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
-import { KinScheduledEntry } from "./KinScheduledScreen";
-import { KinListsEntry } from "./KinListsScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
 import { KinOutOfDockEntries, KinWorkEntry } from "./KinWorkScreen";
 import { kinPlacesOutOfDock } from "@t3tools/client-runtime/kin/kinShell";
@@ -223,6 +221,11 @@ function KinChatsForHost({
               },
             );
           }}
+          intro={
+            state._tag === "ready" && myPersonId !== null ? (
+              <KinWhatKinIs environmentId={state.environmentId} personId={myPersonId} />
+            ) : null
+          }
           memory={
             <>
               {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
@@ -231,9 +234,6 @@ function KinChatsForHost({
                   orgId={orgId}
                   personId={myPersonId}
                 />
-              ) : null}
-              {state._tag === "ready" && myPersonId !== null ? (
-                <KinWhatKinIs environmentId={state.environmentId} personId={myPersonId} />
               ) : null}
               {newLeadAt === null || !docked ? null : (
                 <KinOutOfDock environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
@@ -259,17 +259,11 @@ function KinChatsForHost({
                   </>
                 )
               }
-              {newLeadAt === null ? null : (
-                <>
-                  <KinScheduledEntry
-                    environmentId={newLeadAt.environmentId}
-                    orgId={newLeadAt.orgId}
-                  />
-                  <KinListsEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
-                </>
-              )}
             </>
           }
+          {...(newLeadAt === null
+            ? {}
+            : { onNewChat: () => navigation.navigate("KinPeoplePick", newLeadAt) })}
           {...(newLeadAt === null || !canAddLead
             ? {}
             : {
@@ -386,56 +380,51 @@ function KinChatsBar(props: {
     icon: "magnifyingglass" as const,
     onPress: () => navigation.navigate("KinSearch", target),
   };
+  const message = {
+    id: "person",
+    title: KIN_PEOPLE_CHAT.newChat,
+    icon: "bubble.left",
+    onPress: () => navigation.navigate("KinPeoplePick", target),
+  };
+  const items = [message];
+  if (canAddGroup)
+    items.push({
+      id: "group",
+      title: gt`New group`,
+      icon: "person.2",
+      onPress: () => navigation.navigate("KinGroupForm", target),
+    });
+  if (canAddLead)
+    items.push({
+      id: "lead",
+      title: gt`New agent`,
+      icon: "brain",
+      onPress: () => navigation.navigate("KinLeadForm", target),
+    });
+  if (canAddTeammate)
+    items.push({
+      id: "teammate",
+      title: gt`Add teammate`,
+      icon: "person.badge.plus",
+      onPress: () => navigation.navigate("KinInvite", target),
+    });
+  const add = { icon: "plus" as const, primary: true };
   return (
     <AppBar
       title="Avalon Flow"
       {...props.bar}
-      actions={[...(canSearch ? [search] : []), ...(props.bar.actions ?? [])]}
-      menus={[
-        {
-          title: gt({ context: "menu: create something new" })`New`,
-          icon: "plus",
-          primary: true,
-          items: [
-            {
-              id: "person",
-              title: KIN_PEOPLE_CHAT.newChat,
-              icon: "bubble.left",
-              onPress: () => navigation.navigate("KinPeoplePick", target),
-            },
-            ...(canAddGroup
-              ? [
-                  {
-                    id: "group",
-                    title: gt`New group`,
-                    icon: "person.2",
-                    onPress: () => navigation.navigate("KinGroupForm", target),
-                  },
-                ]
-              : []),
-            ...(canAddLead
-              ? [
-                  {
-                    id: "lead",
-                    title: gt`New agent`,
-                    icon: "robot",
-                    onPress: () => navigation.navigate("KinLeadForm", target),
-                  },
-                ]
-              : []),
-            ...(canAddTeammate
-              ? [
-                  {
-                    id: "teammate",
-                    title: gt`Add teammate`,
-                    icon: "person.badge.plus",
-                    onPress: () => navigation.navigate("KinInvite", target),
-                  },
-                ]
-              : []),
-          ],
-        },
+      actions={[
+        ...(canSearch ? [search] : []),
+        ...(items.length === 1
+          ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
+          : []),
+        ...(props.bar.actions ?? []),
       ]}
+      menus={
+        items.length === 1
+          ? []
+          : [{ ...add, title: gt({ context: "menu: create something new" })`New`, items }]
+      }
     />
   );
 }
@@ -445,6 +434,8 @@ export function KinChatsView(props: {
   readonly state: KinInboxScreenState;
   readonly directory: KinDirectory;
   readonly onRetry: () => void;
+  readonly intro?: ReactNode;
+  readonly onNewChat?: () => void;
   /** The owner's way in to what the leads remember, above the chats. */
   readonly memory?: ReactNode;
   /** What an empty list says, for a viewer who can't start chats with agents. */
@@ -465,6 +456,7 @@ export function KinChatsView(props: {
   /** Which agents are paused; null until the agents list is read. */
   readonly paused?: KinPausedAgents | null;
 }) {
+  const gt = useGT();
   const { state, onOpenChat } = props;
   const inbox = state._tag === "ready" ? state.inbox.value : null;
   const view = inbox === null ? null : selectKinInboxView(inbox);
@@ -499,7 +491,13 @@ export function KinChatsView(props: {
               {props.onCreateFirstAgent === undefined ? (
                 <EmptyState
                   title={props.empty?.title ?? KIN_CHATS_EMPTY.title}
-                  detail={props.empty?.detail ?? KIN_CHATS_EMPTY.none}
+                  {...(props.onNewChat === undefined
+                    ? { detail: props.empty?.detail ?? KIN_CHATS_EMPTY.none }
+                    : {
+                        detail: gt`Start a chat with a teammate or an agent.`,
+                        actionLabel: KIN_PEOPLE_CHAT.newChat,
+                        onAction: props.onNewChat,
+                      })}
                 />
               ) : (
                 <EmptyState
@@ -514,6 +512,7 @@ export function KinChatsView(props: {
                   }
                 />
               )}
+              {props.intro == null ? null : <View className="-mx-4">{props.intro}</View>}
               {agents === null ? null : <View className="-mx-4">{agents}</View>}
             </>
           )}

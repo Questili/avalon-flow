@@ -1,4 +1,4 @@
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 
 /** What a Kin client calls the thing it runs on, in sentences about that device. */
 export type KinDevice = "browser" | "phone";
@@ -27,6 +27,14 @@ export type KinPhoneLeaver = "owner" | "coOwner" | "teammate";
 const kinNameList = (names: ReadonlyArray<string>) =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
+const stopPhoneAlerts = {
+  teammate: msg("Ask your team owner to remove this phone from your devices."),
+  coOwner: msg("On another device, open Your devices and remove this phone."),
+  owner: msg(
+    "On your computer, go to Settings → Sharing & access → Authorized clients and remove this phone.",
+  ),
+} as const;
+
 /** What the phone's "This phone" page says about the computers and teams it holds. */
 export const KIN_THIS_PHONE_COPY = {
   title: "This phone",
@@ -52,21 +60,21 @@ export const KIN_THIS_PHONE_COPY = {
         ? "To come back, ask your team for a new join link: it brings back your chats and tasks."
         : `To come back, connect this phone again from ${input.computers[0]}.`
     }`,
-  /** Signed out, but these computers didn't take this phone's notices back. */
-  stillNotifiesTitle: (team: string) => `${team} may still notify this phone`,
-  stillNotifiesDetail: (input: {
-    readonly computers: ReadonlyArray<string>;
-    readonly leaver: KinPhoneLeaver;
-  }) => {
+  offlineWarning: (leaver: KinPhoneLeaver, resolve: M = mFallback) =>
+    `${resolve(msg("This phone may still get alerts."))} ${resolve(stopPhoneAlerts[leaver])}`,
+  stillNotifiesTitle: (team: string) => msg`${{ team }} may still notify this phone`,
+  stillNotifiesDetail: (
+    input: {
+      readonly computers: ReadonlyArray<string>;
+      readonly leaver: KinPhoneLeaver;
+    },
+    resolve: M = mFallback,
+  ) => {
     const names = kinNameList(input.computers);
-    const where = {
-      teammate: "Ask whoever runs your Avalon Flow to remove this phone from your devices.",
-      coOwner: "To stop them, remove this phone under Your devices from another device.",
-      owner: `To stop them, remove this phone under Authorized clients in Settings → Sharing & access on ${names}.`,
-    }[input.leaver];
-    return `You're signed out here, but ${names} didn't answer, so Avalon Flow couldn't stop ${
-      input.computers.length > 1 ? "their" : "its"
-    } notices. ${where}`;
+    const status = resolve(
+      msg`You're signed out on this phone. ${{ names }} didn't confirm that alerts stopped.`,
+    );
+    return `${status} ${resolve(stopPhoneAlerts[input.leaver])}`;
   },
   forget: "Forget",
   forgetTitle: (computer: string) => `Forget ${computer}?`,

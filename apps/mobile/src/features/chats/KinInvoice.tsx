@@ -48,6 +48,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { type ComponentProps, useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -390,6 +391,7 @@ export function KinInvoicePayments(
   },
 ) {
   const openRecord = useKinWorkLink();
+  const gt = useGT();
   const { environmentId, orgId, invoice, actions } = props;
   const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId));
   const canUnapply = useAtomValue(kinClient.unapplyCredit.permissionAtom(environmentId));
@@ -466,7 +468,11 @@ export function KinInvoicePayments(
               )}
               {receipt?._tag === "ready" || receipt === null || !canReceipt ? null : (
                 <ListActionRow
-                  label={`${receipt._tag === "noPdf" ? KIN_INVOICES.makePdf : KIN_INVOICES.makeReceipt} for ${payment.amount}`}
+                  label={
+                    receipt._tag === "noPdf"
+                      ? gt`Make PDF for ${{ amount: payment.amount }}`
+                      : gt`Issue receipt for ${{ amount: payment.amount }}`
+                  }
                   disabled={busy}
                   onPress={() =>
                     void actions.makeReceipt(
@@ -897,6 +903,7 @@ export function KinReceiptsSection(props: KinWorkTarget & { readonly seq: number
   const openRecord = useKinWorkLink();
   const { environmentId, orgId } = props;
   const named = useKinSectionNamed(environmentId);
+  const gt = useGT();
   const canRead = useAtomValue(kinClient.receiptsRead.permissionAtom(environmentId));
   const canMake = useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId));
   const { state, refresh } = useKinReceipts(props, { enabled: canRead });
@@ -981,7 +988,7 @@ export function KinReceiptsSection(props: KinWorkTarget & { readonly seq: number
       ) : null}
       {canMake ? (
         <ListActionRow
-          label={KIN_RECEIPTS.newReceipt}
+          label={gt`Issue receipt`}
           description={KIN_RECEIPTS.newDetail}
           onPress={() => navigation.navigate("KinReceiptNew", { environmentId, orgId })}
         />
@@ -1006,6 +1013,7 @@ export function KinReceiptNewScreen({ route }: StaticScreenProps<KinReceiptNewPa
 }
 
 function ReceiptForm(props: KinWorkTarget) {
+  const gt = useGT();
   const navigation = useNavigation();
   const named = useKinSectionNamed(props.environmentId);
   const actions = useKinMoneyActions(props);
@@ -1039,7 +1047,7 @@ function ReceiptForm(props: KinWorkTarget) {
       form
       onClose={close}
       confirm={{
-        label: KIN_RECEIPTS.save,
+        label: gt`Issue receipt`,
         onPress: () => void save(),
         loading: actions.busy,
         disabled: actions.busy || draft.amount.trim() === "",

@@ -792,6 +792,23 @@ describe("createKinSearch", () => {
     await Promise.resolve();
     expect(states.at(-1)).toMatchObject({ answered: "launch", loading: false });
     expect(states.at(-1)?.hits?.map((held) => held.key)).toEqual(["D-2"]);
+    search.setClosed(true);
+    timers.shift()?.();
+    search.suspend();
+    waiting[2]!.answer(AsyncResult.success(hit("D-3")));
+    await Promise.resolve();
+    expect(states.at(-1)).toMatchObject({
+      text: "launch",
+      closed: true,
+      hits: null,
+      answered: "",
+      loading: false,
+    });
+    search.retry();
+    timers.shift()?.();
+    waiting[3]!.answer(AsyncResult.success(hit("D-4")));
+    await Promise.resolve();
+    expect(states.at(-1)?.hits?.map((held) => held.key)).toEqual(["D-4"]);
     search.setText("  ");
     expect(states.at(-1)).toMatchObject({ hits: null, loading: false });
   });

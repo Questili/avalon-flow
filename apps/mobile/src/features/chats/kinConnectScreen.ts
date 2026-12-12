@@ -5,16 +5,15 @@ import type { GT } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 import { KIN_ONLY } from "../../lib/kinOnly";
-import { CONNECT_TO_TEAM } from "./kinOnlyCopy";
 
 /** What a Kin-only app changes on T3's add-environment screen; null in every other app. */
 export const kinOnlyConnectCopy = (gt: GT) =>
   KIN_ONLY
     ? {
-        title: CONNECT_TO_TEAM,
-        action: "Connect",
-        caption: gt`Scan the code the computer running your Avalon Flow shows`,
-        footer: "The address and code come from the computer your Avalon Flow runs on.",
+        title: gt`Connect my computer`,
+        action: gt`Connect`,
+        caption: gt`Computer pairing QR code`,
+        footer: gt`On your computer, open Settings → Sharing & access → Authorized clients to get the address and pairing code.`,
       }
     : null;
 

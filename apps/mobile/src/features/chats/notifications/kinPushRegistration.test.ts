@@ -141,14 +141,14 @@ describe("leaving a host", () => {
     expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "teammate", left: silent })).toEqual({
       title: "Ambermill may still notify this phone",
       detail:
-        "You're signed out here, but Spare (10.0.0.4:3773) and Spare (10.0.0.5:3773) didn't answer, so Avalon Flow couldn't stop their notices. Ask whoever runs your Avalon Flow to remove this phone from your devices.",
+        "You're signed out on this phone. Spare (10.0.0.4:3773) and Spare (10.0.0.5:3773) didn't confirm that alerts stopped. Ask your team owner to remove this phone from your devices.",
     });
     const one = [...left, { computer: "Spare", outcome: "unconfirmed" }] as const;
     expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "owner", left: one })?.detail).toBe(
-      "You're signed out here, but Spare didn't answer, so Avalon Flow couldn't stop its notices. To stop them, remove this phone under Authorized clients in Settings → Sharing & access on Spare.",
+      "You're signed out on this phone. Spare didn't confirm that alerts stopped. On your computer, go to Settings → Sharing & access → Authorized clients and remove this phone.",
     );
     expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "coOwner", left: one })?.detail).toBe(
-      "You're signed out here, but Spare didn't answer, so Avalon Flow couldn't stop its notices. To stop them, remove this phone under Your devices from another device.",
+      "You're signed out on this phone. Spare didn't confirm that alerts stopped. On another device, open Your devices and remove this phone.",
     );
   });
 });

@@ -1119,6 +1119,7 @@ export const kinListFooter = (shown: number, total: number | null, more: boolean
 export function kinListNothing(
   def: KinListDefinition,
   filter: KinListFilter,
+  emptyDetail?: string,
 ): { readonly title: string; readonly detail: string } {
   const narrowed =
     filter.text.trim() !== "" ||
@@ -1129,7 +1130,7 @@ export function kinListNothing(
     ? { title: "Nothing matches", detail: "Try another status, or clear what it is narrowed to." }
     : {
         title: `Nothing in ${def.name} yet`,
-        detail: "Tell an agent what to add, in a message or with a photo or file.",
+        detail: emptyDetail ?? "Tell an agent what to add, in a message or with a photo or file.",
       };
 }
 
@@ -1999,28 +2000,50 @@ const teamable = (
   !(KIN_LISTS_NEVER_TEAM as ReadonlyArray<string>).includes(def.list) &&
   !kinIsBankRegister(def);
 
-/**
- * The whole team sees this entry through its team list, as the host's `personSees` decides: an
- * unlabelled entry made since the list opened, unless the list takes payments while Money is off.
- */
-const kinEntryOnTeamList = (
-  item: Pick<KinRecord, "sensitive" | "sensitiveInherited" | "createdAt">,
-  def: KinListDefinition | null,
+/** A team list the host accepts on Work create, apart from the archive check. */
+export const kinListOpenToTeam = (
+  def: KinListDefinition,
   shell: KinShell | null | undefined,
-) =>
-  def !== null &&
+): def is KinListDefinition & { readonly teamSince: number } =>
   def.team === true &&
   teamable(def) &&
   typeof def.teamSince === "number" &&
-  !item.sensitive &&
-  item.sensitiveInherited !== true &&
-  Date.parse(item.createdAt) >= def.teamSince &&
   !(
     def.payments === true &&
     def.list !== "dates" &&
     def.list !== "subscriptions" &&
     !kinSectionSwitchOn(shell, "money")
   );
+
+/** The host masks values, not the definition. Don't offer those fields as blank inputs. */
+export function kinListFieldsForViewer(def: KinListDefinition, money: boolean): KinListDefinition {
+  if (money) return def;
+  const { check, remindOn, ...rest } = def;
+  const fields = def.fields.filter(
+    (field) => !field.sensitive && field.type !== "money" && field.type !== "file",
+  );
+  const hidden = (key: string | number | undefined) =>
+    def.fields.some((field) => field.key === key && !fields.includes(field));
+  return {
+    ...rest,
+    fields,
+    amount: false,
+    ...(check && !hidden(check.field) && !hidden(check.below ?? check.above) ? { check } : {}),
+    ...(remindOn && !hidden(remindOn) ? { remindOn } : {}),
+  };
+}
+
+/** A team list shows unlabelled entries made since it opened. */
+const kinEntryOnTeamList = (
+  item: Pick<KinRecord, "sensitive" | "sensitiveInherited" | "createdAt">,
+  def: KinListDefinition | null,
+  shell: KinShell | null | undefined,
+) =>
+  def !== null &&
+  kinListOpenToTeam(def, shell) &&
+  !item.sensitive &&
+  item.sensitiveInherited !== true &&
+  Date.parse(item.createdAt) >= def.teamSince;
 
 const KIN_TEAM_LIST_ENTRY = {
   owners:

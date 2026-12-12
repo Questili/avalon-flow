@@ -891,6 +891,14 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         return refused(now.rev, [
           { code: "bad_value", message: "Send exactly one of ops, undo or restore." },
         ]);
+      if (input.ops === undefined && input.rev !== undefined && input.rev !== now.rev)
+        return refused(now.rev, [
+          {
+            code: "stale",
+            message: "This layout changed. Check the latest layout before trying again.",
+            allowed: [String(now.rev)],
+          },
+        ]);
       let next: { body: KinSpaceBody | null; json: string | null; undoTo: number };
       let receipt: string;
       let rebasedFrom: number | undefined;

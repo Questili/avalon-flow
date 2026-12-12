@@ -3722,6 +3722,16 @@
   "bba3969e8f075977": "Avalon Flow no aceptó esa respuesta. Díselo a tu agente en el chat.",
   "74754782915b7d1c": "Esta tarjeta ya no acepta esa respuesta.",
   "3c8b8a0ab4e7e7b0": "Iniciado de nuevo.",
+  "cef27156e9cebf5a": "Pide al propietario del equipo que quite este teléfono de tu lista de dispositivos.",
+  "424e888c1b5a1b6a": "En otro dispositivo, abre Tus dispositivos y quita este teléfono.",
+  "b28628419a90e34c": "En tu ordenador, ve a Ajustes → Compartir y acceso → Clientes autorizados y quita este teléfono.",
+  "4c7d7d771fb9696c": "Este teléfono podría seguir recibiendo alertas.",
+  "cf03d4b858160098": [["team"], " podría seguir enviando alertas a este teléfono"],
+  "a624722960d1fb36": [
+    "Has cerrado sesión en este teléfono. No se ha recibido confirmación de ",
+    ["names"],
+    " de que se hayan desactivado las alertas."
+  ],
   "acd51d8ce1db95b6": "¿Cambiar quién usa este teléfono?",
   "10bdb6142b48c64d": "¿Cambiar quién usa este navegador?",
   "ade5e996003773ee": ["¿Cambiar este teléfono de ", ["signedIn"], " a otra persona?"],

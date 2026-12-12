@@ -1,0 +1,189 @@
+import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  EnvironmentId,
+  KinOrgId,
+  type KinSpaceFigure,
+  type KinSpaceRecordBlock as RecordBlock,
+  type KinSpaceView,
+} from "@t3tools/contracts";
+import { mFallback } from "gt-react-native";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vite-plus/test";
+
+import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
+import type { KinSpaceKit } from "./state/kinSpaceKit";
+
+type Props = { readonly children?: ReactNode };
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  View: ({ children }: Props) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <span>{children}</span>,
+}));
+vi.mock("../../components/ui/ListActionRow", () => ({
+  ListActionRow: ({ label }: { label: string }) => <button type="button">{label}</button>,
+}));
+vi.mock("./components/KinWorkPieces", () => ({
+  KinWorkPrivateMark: ({ label }: { label: string }) => <span>{label}</span>,
+}));
+vi.mock("./state/kinWorkLink", () => ({ useKinWorkLink: () => vi.fn() }));
+vi.mock("./state/useKinShell", () => ({ useKinSectionOn: () => true }));
+
+const block: KinSpaceFigure = {
+  type: "figure",
+  id: "pipeline",
+  source: { list: "deals", where: [{ field: "party", op: "is", value: "$param.key" }] },
+  agg: { op: "sum", field: "value" },
+  groupBy: "stage",
+};
+const can = { edit: false, remove: false };
+const list: KinSpaceView["lists"][number] = {
+  list: "deals",
+  fields: [
+    { name: "title", kind: "text", label: "Name", writes: false },
+    { name: "value", kind: "money", label: "Value", writes: false, note: "Open deals only" },
+    {
+      name: "stage",
+      label: "Stage",
+      kind: "choice",
+      writes: true,
+      options: [
+        { id: "new", name: "New" },
+        { id: "talks", name: "In talks" },
+      ],
+    },
+  ],
+  rows: [
+    {
+      key: "DL-1",
+      rev: 1,
+      can,
+      values: { title: "Other", party: "C-2", value: { minor: 9900, currency: "EUR" } },
+    },
+    {
+      key: "DL-2",
+      rev: 1,
+      can,
+      values: {
+        title: "Mine",
+        party: "C-1",
+        stage: "talks",
+        value: { minor: 300, currency: "EUR" },
+      },
+    },
+  ],
+  more: 0,
+};
+
+function space(overrides: Partial<KinSpaceView>): KinSpaceKit {
+  const view: KinSpaceView = {
+    space: "prospects",
+    me: "reader",
+    rev: 0,
+    from: "starter",
+    body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [block] }] },
+    history: [],
+    can: { add: [] },
+    people: [],
+    lists: [list],
+    ...overrides,
+  };
+  return {
+    view,
+    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
+    text: (field, value) => kinSpaceValueText(view, field, value, { day: String, locale: "en" }),
+    amount: (amount, currency) => kinSpaceAmount(amount, currency, "en"),
+    m: mFallback,
+    now: 0,
+    param: "C-1",
+    openKey: "C-1",
+    owner: null,
+    settling: false,
+    narrowTo: vi.fn(),
+    reshape: vi.fn(),
+    open: vi.fn(),
+    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
+  };
+}
+
+const text = (node: ReactNode) => renderToStaticMarkup(node).replace(/<[^>]+>/g, "");
+
+it("uses the matching whole-block summary, keeps currencies separate and never calls a hidden sum zero", () => {
+  const sums = [
+    { amount: 7400, currency: "EUR" },
+    { amount: 2500, currency: "GBP" },
+  ];
+  const kit = space({
+    lists: [{ ...list, more: 12 }],
+    summaries: [
+      { id: "other", count: 80, sums: [{ amount: 8800, currency: "EUR" }] },
+      {
+        id: block.id,
+        count: 14,
+        currency: "EUR",
+        sums,
+        groups: [
+          { value: "new", count: 2, unseen: true, sums: [{ amount: 0, currency: "EUR" }] },
+          { value: "talks", count: 12, sums },
+        ],
+      },
+    ],
+  });
+  const shown = text(<KinSpaceFigureBlock block={block} kit={kit} />);
+  expect(shown).toContain("€74 + £25");
+  expect(shown).toContain("NewNone");
+  expect(shown).toContain("In talks€74 + £25");
+  expect(shown).not.toMatch(/€0|€3|€88|€99/);
+  const hidden = space({
+    summaries: [{ id: block.id, count: 2, unseen: true, sums: [{ amount: 0, currency: "EUR" }] }],
+  });
+  expect(text(<KinSpaceFigureBlock block={block} kit={hidden} />)).toContain("pipelineNone");
+  const denied = space({ lists: [], summaries: kit.view.summaries });
+  expect(text(<KinSpaceFigureBlock block={block} kit={denied} />)).not.toContain("€");
+});
+
+it("filters a complete list to the open record, but never totals a partial page", () => {
+  const shown = text(<KinSpaceFigureBlock block={block} kit={space({})} />);
+  expect(shown).toContain("€3Open deals only");
+  expect(shown).toContain("New€0");
+  expect(shown).toContain("In talks€3");
+  const partial = space({ lists: [{ ...list, more: 1 }] });
+  expect(text(<KinSpaceFigureBlock block={block} kit={partial} />)).not.toContain("€");
+});
+
+it("scopes a direct read to its record and list, respects privacy and shows only configured fields", () => {
+  const record: RecordBlock = {
+    type: "record",
+    id: "record",
+    list: "clients",
+    fields: ["title", "stage"],
+  };
+  const row = {
+    key: "C-1",
+    rev: 1,
+    can,
+    sensitive: true as const,
+    values: { title: "Direct", stage: "new", value: "Not selected" },
+  };
+  const kit = space({
+    lists: [{ ...list, list: "clients", more: 1 }],
+    opened: [
+      { list: "deals", row: { ...row, values: { title: "Other record" } } },
+      { list: "clients", row },
+    ],
+  });
+  const shown = text(<KinSpaceRecordBlock block={record} kit={kit} />);
+  expect(shown).toContain("Direct");
+  expect(shown).toContain("Private");
+  expect(shown).toContain("StageNew");
+  expect(shown).not.toMatch(/Other record|Not selected|Details/);
+  const editable = space({
+    lists: [{ ...list, list: "clients", rows: [{ ...row, can: { ...can, edit: true } }] }],
+  });
+  expect(text(<KinSpaceRecordBlock block={record} kit={editable} />)).toContain("Details");
+  const gone = text(<KinSpaceRecordBlock block={record} kit={{ ...kit, param: "C-3" }} />);
+  expect(gone).toContain("in this space.");
+  expect(gone).not.toContain("Direct");
+});

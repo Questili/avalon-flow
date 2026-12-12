@@ -149,10 +149,19 @@ export function KinThisPhoneScreen() {
     if (notice !== null) Dialog.alert(notice.title, notice.detail);
   };
 
+  const leaveDetail = (
+    detail: string,
+    group: ReadonlyArray<EnvironmentPresentation>,
+    leaver: KinPhoneLeaver,
+  ) =>
+    group.some((one) => one.connection.phase !== "connected")
+      ? `${detail}\n\n${KIN_THIS_PHONE_COPY.offlineWarning(leaver, m)}`
+      : detail;
+
   const askForget = (environment: EnvironmentPresentation) =>
     Dialog.alert(
       KIN_THIS_PHONE_COPY.forgetTitle(nameOf(environment)),
-      KIN_THIS_PHONE_COPY.forgetDetail,
+      leaveDetail(KIN_THIS_PHONE_COPY.forgetDetail, [environment], leaverOf(environment)),
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -165,22 +174,27 @@ export function KinThisPhoneScreen() {
   // One press leaves every computer this phone holds for the team.
   const askSignOut = (environment: EnvironmentPresentation) => {
     const team = teamOf(environment);
+    const leaver = leaverOf(environment);
     const group = kinSignOutGroup(candidates, environment.environmentId).flatMap((id) =>
       leavable.filter((one) => one.environmentId === id),
     );
     Dialog.alert(
       KIN_THIS_PHONE_COPY.signOutTitle(team),
-      KIN_THIS_PHONE_COPY.signOutDetail({
-        team,
-        computers: group.map(nameOf),
-        teammate: teammateIds.includes(environment.environmentId),
-      }),
+      leaveDetail(
+        KIN_THIS_PHONE_COPY.signOutDetail({
+          team,
+          computers: group.map(nameOf),
+          teammate: leaver !== "owner",
+        }),
+        group,
+        leaver,
+      ),
       [
         { text: "Cancel", style: "cancel" },
         {
           text: "Sign out",
           style: "destructive",
-          onPress: () => void leave(group, team, leaverOf(environment)),
+          onPress: () => void leave(group, team, leaver),
         },
       ],
     );

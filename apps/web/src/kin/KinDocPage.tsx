@@ -244,7 +244,7 @@ export function KinDocPage(
   const copyText = (markdown: string) => {
     void navigator.clipboard.writeText(kinDocCopyText(markdown)).then(
       () => toastManager.add({ type: "success", title: KIN_DOCS.textCopied }),
-      () => setProblem("Couldn't copy the text."),
+      () => setProblem(KIN_DOCS.copyFailed),
     );
   };
 

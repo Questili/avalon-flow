@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
   KinDealCreateInput,
   KinDealMove,
@@ -43,11 +43,12 @@ export function makeKinDealsHooks<R, ER>(app: KinHookApp<R, ER>) {
    */
   function useKinDeals(target: KinScreenTarget, input: KinDealsInput | null) {
     const atom = input === null ? null : dealsAtom(target, input);
+    const result = useAtomValue(atom ?? notYet);
+    const refresh = useAtomRefresh(atom ?? notYet);
     return {
-      state: kinWorkReadState(useAtomValue(atom ?? notYet)),
-      refresh: () => {
-        if (atom !== null) registry.refresh(atom);
-      },
+      state: kinWorkReadState(result),
+      waiting: result.waiting,
+      refresh: atom === null ? () => {} : refresh,
     };
   }
 

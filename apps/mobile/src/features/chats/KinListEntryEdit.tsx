@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useKinListViewer } from "./state/kinChatOnly";
+import { kinListEntryControls } from "@t3tools/client-runtime/kin/kinListEntryControls";
 import { kinDatesMonth, kinShiftMonth } from "@t3tools/client-runtime/kin/kinDates";
 import { kinIssuedAmountQuestion } from "@t3tools/client-runtime/kin/kinInvoices";
 import { kinBillToFieldPatch, kinIsBillToField } from "@t3tools/client-runtime/kin/kinBillTo";
@@ -10,7 +12,6 @@ import {
   kinAmountAsking,
   kinAmountCheck,
   kinFieldCheck,
-  kinListEntryView,
   type KinListEntryView,
   type KinListFieldView,
 } from "@t3tools/client-runtime/kin/kinLists";
@@ -27,6 +28,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { msg, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { type TextInputInstance, View } from "react-native";
 
@@ -103,9 +105,11 @@ function KinEntryEditGate(
   props: KinWorkTarget & { readonly itemKey: KinRecordKey; readonly what: string },
 ) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { environmentId, orgId, itemKey, what } = props;
   const gate = useKinGate(kinClient.workUpdate.permissionStateAtom(environmentId), environmentId);
   const allowed = gate === null;
+  const me = useKinListViewer(environmentId, orgId);
   const state = kinWorkItemState(
     useAtomValue(kinClient.workItem({ environmentId, input: { orgId, key: itemKey } })),
     null,
@@ -116,21 +120,18 @@ function KinEntryEditGate(
   const lists = useKinLists(props, { enabled: allowed, archived: true });
   const context = useKinListContext(props, directory, allowed);
   const close = () => navigation.goBack();
+  const refused = { title: KIN_LISTS.entry.title, detail: m(msg("You can’t edit this detail.")) };
   if (!allowed) {
     return (
       <KinWorkFrame title={KIN_LISTS.entry.title} onClose={close}>
-        <KinGateView
-          gate={gate ?? "refused"}
-          refused={KIN_LISTS.onlyOwner}
-          label={KIN_LISTS.entry.title}
-        />
+        <KinGateView gate={gate ?? "refused"} refused={refused} label={KIN_LISTS.entry.title} />
       </KinWorkFrame>
     );
   }
-  if (item === null) {
+  if (item === null || lists.state._tag === "loading") {
     return (
       <KinWorkFrame title={KIN_LISTS.entry.title} onClose={close}>
-        {state._tag === "loading" ? (
+        {state._tag === "loading" || lists.state._tag === "loading" ? (
           <KinWorkLoading label="Loading entry" />
         ) : (
           <EmptyState variant="plain" {...KIN_LISTS.entry.gone} />
@@ -138,27 +139,53 @@ function KinEntryEditGate(
       </KinWorkFrame>
     );
   }
+  if (lists.state._tag === "failed" || (lists.state._tag === "ready" && lists.state.stale)) {
+    return (
+      <KinWorkFrame title={KIN_LISTS.entry.title} onClose={close}>
+        <KinLoadFailed
+          title={KIN_LISTS.loadFailed}
+          cause={lists.state._tag === "failed" ? lists.state.cause : null}
+          onRetry={lists.refresh}
+        />
+      </KinWorkFrame>
+    );
+  }
   const def = kinListsOf(lists).find((one) => one.list === item.list) ?? null;
-  const entry = kinListEntryView(item, def, context);
+  const { entry, canDraft, canChange, canEditField } = kinListEntryControls(
+    item,
+    def,
+    context,
+    me,
+    allowed,
+  );
   const fields =
     entry.billTo === null
       ? entry.fields
       : [...entry.fields, entry.billTo.name, ...entry.billTo.details];
   const field = what.startsWith(FIELD)
-    ? (fields.find((held) => held.key === what.slice(FIELD.length)) ?? null)
+    ? (fields.find((held) => held.key === what.slice(FIELD.length) && canEditField(held)) ?? null)
     : null;
   const shared = { ...props, item, entry, directory, onClose: close };
-  if (what === "amount" && entry.amountEdit !== null)
-    return <TypedEdit {...shared} label={KIN_LISTS.entry.amount} field={null} />;
-  if (what === "date" && entry.dateLabel !== null)
+  const editorKey = `${environmentId}:${orgId}:${me?.personId}:${itemKey}:${what}`;
+  if (what === "amount" && canDraft && entry.amountEdit !== null)
+    return <TypedEdit key={editorKey} {...shared} label={KIN_LISTS.entry.amount} field={null} />;
+  if (what === "date" && canChange && entry.dateLabel !== null)
     return <DayEdit {...shared} label={entry.dateLabel} day={entry.dateDay} which="date" />;
-  if (what === "due" && entry.dueLabel !== null)
+  if (what === "due" && canChange && !entry.closed && entry.dueLabel !== null)
     return <DayEdit {...shared} label={entry.dueLabel} day={entry.dueDay} which="due" />;
   if (
     field !== null &&
     (field.type === "text" || field.type === "money" || field.type === "number")
   )
-    return <TypedEdit {...shared} label={field.label} field={field} />;
+    return (
+      <TypedEdit
+        key={editorKey}
+        {...shared}
+        label={field.label}
+        field={field}
+        currency={def?.currency}
+      />
+    );
   if (field !== null && field.type === "date")
     return (
       <DayEdit
@@ -168,10 +195,11 @@ function KinEntryEditGate(
         which={field}
       />
     );
-  if (field !== null && field.type === "file") return <FileEdit {...shared} field={field} />;
+  if (field !== null && field.type === "file")
+    return <FileEdit key={editorKey} {...shared} field={field} />;
   return (
     <KinWorkFrame title={KIN_LISTS.entry.title} onClose={close}>
-      <EmptyState variant="plain" {...KIN_LISTS.entry.gone} />
+      <EmptyState variant="plain" {...refused} />
     </KinWorkFrame>
   );
 }
@@ -184,21 +212,30 @@ type Shared = KinWorkTarget & {
   readonly onClose: () => void;
 };
 
-const fieldPatch = (field: KinListFieldView, value: KinFieldValue | null) => ({
-  fields: kinIsBillToField(field.key)
-    ? kinBillToFieldPatch(field.key, value)
-    : { [field.key]: value },
+const fieldPatch = (
+  entry: KinListEntryView,
+  field: KinListFieldView,
+  value: KinFieldValue | null,
+) => ({
+  fields:
+    entry.billTo !== null && kinIsBillToField(field.key)
+      ? kinBillToFieldPatch(field.key, value)
+      : { [field.key]: value },
 });
 
 /** The amount, or a detail that is typed. */
 function TypedEdit(
-  props: Shared & { readonly label: string; readonly field: KinListFieldView | null },
+  props: Shared & {
+    readonly label: string;
+    readonly field: KinListFieldView | null;
+    readonly currency?: string | undefined;
+  },
 ) {
   const { item, entry, field } = props;
   const changes = useKinEntryChanges(props, props.itemKey);
   const shell = useKinShell(props.environmentId);
   const amount = entry.amountEdit;
-  const currency = amount?.currency ?? KIN_DEFAULT_HOME_CURRENCY;
+  const currency = props.currency ?? amount?.currency ?? KIN_DEFAULT_HOME_CURRENCY;
   const [text, setText] = useState(field === null ? (amount?.draft ?? "") : field.draft);
   const [problem, setProblem] = useState<string | null>(null);
   const isAmount = field === null || field.type === "money";
@@ -217,7 +254,7 @@ function TypedEdit(
         item.rev,
         field === null
           ? { amount: checked.value as never }
-          : fieldPatch(field, checked.value as KinFieldValue | null),
+          : fieldPatch(entry, field, checked.value as KinFieldValue | null),
         field === null ? text.trim() : undefined,
       );
       if (saved) props.onClose();
@@ -305,7 +342,7 @@ function DayEdit(
           ? day === null
             ? { dueAt: null }
             : { dueAt: day, dueAllDay: true }
-          : fieldPatch(which, day),
+          : fieldPatch(props.entry, which, day),
     );
     if (saved) props.onClose();
   };
@@ -397,7 +434,7 @@ function FileEdit(props: Shared & { readonly field: KinListFieldView }) {
               disabled={changes.busy}
               onPress={() =>
                 void changes
-                  .update(item.rev, fieldPatch(field, [...held, file.attachmentId]))
+                  .update(item.rev, fieldPatch(props.entry, field, [...held, file.attachmentId]))
                   .then((saved) => {
                     if (saved) props.onClose();
                   })

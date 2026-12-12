@@ -3627,6 +3627,16 @@
   "bba3969e8f075977": "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
   "74754782915b7d1c": "This card can't take that answer any more.",
   "3c8b8a0ab4e7e7b0": "Started again.",
+  "cef27156e9cebf5a": "Ask your team owner to remove this phone from your devices.",
+  "424e888c1b5a1b6a": "On another device, open Your devices and remove this phone.",
+  "b28628419a90e34c": "On your computer, go to Settings → Sharing & access → Authorized clients and remove this phone.",
+  "4c7d7d771fb9696c": "This phone may still get alerts.",
+  "cf03d4b858160098": [["team"], " may still notify this phone"],
+  "a624722960d1fb36": [
+    "You're signed out on this phone. ",
+    ["names"],
+    " didn't confirm that alerts stopped."
+  ],
   "acd51d8ce1db95b6": "Switch who uses this phone?",
   "10bdb6142b48c64d": "Switch who uses this browser?",
   "ade5e996003773ee": ["Switch this phone from ", ["signedIn"], "?"],

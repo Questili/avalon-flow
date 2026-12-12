@@ -54,6 +54,7 @@ import {
   type KinListContext,
   type KinListFieldView,
 } from "./kinLists.ts";
+import { kinListEntryControls } from "./kinListEntryControls.ts";
 import { formatKinChartValue } from "./kinChart.ts";
 
 // Invented lists, people and amounts only.
@@ -716,6 +717,121 @@ describe("a list by its definition", () => {
     expect(
       kinListEditInput(orgId, def, { ...draft, stateLabels: { ...draft.stateLabels, open: " " } }),
     ).toEqual({ ok: false, problem: "Every status needs a name." });
+  });
+
+  it("keeps team entry edits, money and state changes separate when access changes", () => {
+    const team = list({
+      team: true,
+      teamSince: 0,
+      amount: true,
+      fields: [
+        { key: "note", label: "Note", type: "text", sensitive: false },
+        { key: "privateNote", label: "Private", type: "text", sensitive: true },
+        { key: "price", label: "Price", type: "money", sensitive: false },
+        { key: "file", label: "Photo", type: "file", sensitive: true },
+        { key: "old", label: "Old tag", type: "text", sensitive: false, retired: true },
+      ],
+    });
+    const can = {
+      states: ["done"],
+      edit: true,
+      party: false,
+      project: false,
+      clearProject: false,
+      give: false,
+      takeBack: false,
+      mark: false,
+      unmark: false,
+      share: false,
+      confirm: false,
+    } as const;
+    const item: KinRecordDetail = {
+      ...record({
+        can,
+        amount: { minor: 100, currency: "INR" },
+        fields: { old: "Retired", privateNote: "Private" },
+      }),
+      notes: "",
+      source: { chatId: null, messageId: null },
+      assignedBy: null,
+      assignedAt: null,
+      createdBy: { _tag: "system" },
+      links: [],
+      changes: [],
+    };
+    const member = {
+      access: "member",
+      places: { money: false, docs: true, clients: false },
+    } as const;
+    const editable = (controls: ReturnType<typeof kinListEntryControls>) =>
+      controls.entry.fields.filter(controls.canEditField).map((field) => field.key);
+    const money = kinListEntryControls(
+      item,
+      team,
+      context,
+      { ...member, places: { ...member.places, money: true } },
+      true,
+    );
+    expect(editable(money)).toEqual(["note", "privateNote", "price"]);
+    expect(money.entry.amountEdit).not.toBeNull();
+    expect(money.canChange).toBe(false);
+
+    const limited = kinListEntryControls(item, team, context, member, true);
+    expect(limited.entry.fields.map((field) => field.key)).toEqual(["note", "old"]);
+    expect(editable(limited)).toEqual(["note"]);
+    expect(limited.entry.amount).toBeNull();
+    expect(limited.entry.amountEdit).toBeNull();
+    expect(limited.states.map((choice) => choice.state)).toEqual(["open", "done"]);
+    const holder = { ...item, can: { ...can, states: ["dropped"] as const, edit: false } };
+    const movesOnly = kinListEntryControls(holder, team, context, member, true);
+    expect(editable(movesOnly)).toEqual([]);
+    expect(movesOnly.states.map((choice) => choice.state)).toEqual(["open", "dropped"]);
+    for (const denied of [
+      kinListEntryControls(item, team, context, member, false),
+      kinListEntryControls(item, team, context, null, true),
+      kinListEntryControls(item, null, context, member, true),
+      kinListEntryControls(item, { ...team, team: false }, context, member, true),
+      kinListEntryControls({ ...item, can: undefined }, team, context, member, true),
+    ]) {
+      expect(editable(denied)).toEqual([]);
+      expect(denied.states.some((choice) => !choice.current)).toBe(false);
+    }
+    const project = { recordId: KinRecordId.make("project"), key: "P-1", title: item.title };
+    const lead = kinListEntryControls(
+      { ...item, project },
+      list({ ...team, team: false }),
+      context,
+      { ...member, leads: [project] },
+      true,
+    );
+    expect(lead.canDraft).toBe(true);
+    expect(lead.canChange).toBe(false);
+    expect(lead.states).toEqual([]);
+    const issued = kinListEntryControls(
+      {
+        ...item,
+        list: KinListId.make("credit_notes"),
+        state: "waiting",
+        can: { ...can, party: true },
+      },
+      list({ list: KinListId.make("credit_notes") }),
+      context,
+      { access: "owner" },
+      true,
+    );
+    expect(issued).toMatchObject({ canDraft: false, canChange: false, states: [] });
+    for (const access of ["owner", "co_owner"] as const) {
+      const all = kinListEntryControls(
+        { ...item, can: { ...can, party: true } },
+        team,
+        context,
+        { access },
+        true,
+      );
+      expect(editable(all)).toEqual(["note", "privateNote", "price", "file"]);
+      expect(all.states.map((choice) => choice.state)).toEqual(["open", "done"]);
+      expect(all.canChange).toBe(true);
+    }
   });
 
   it("says the whole team sees an entry its team list shows them, with no switch, as the host decides", () => {

@@ -1,3 +1,4 @@
+import { KinSpacesScreen } from "./KinSpacesScreen";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
@@ -52,6 +53,7 @@ import { KinGroupScreen } from "./KinGroupScreen";
 import { KinLeadFormScreen } from "./KinLeadFormScreen";
 import { KinListSettingsScreen, KinPaymentScreen } from "./KinListEntry";
 import { KinEntryEditScreen } from "./KinListEntryEdit";
+import { KinListEntryNewScreen } from "./KinListEntryNew";
 import { KinDatesScreen, KinListScreen } from "./KinListScreen";
 import { KinLeadScreen } from "./KinLeadScreen";
 import { KinMemoryScreen } from "./KinMemoryScreen";
@@ -117,6 +119,11 @@ export const KIN_SCREENS = {
     screen: KinAppearanceScreen,
     options: pageRoute({ title: "Appearance" }),
   }),
+  KinSpace: createNativeStackScreen({
+    screen: KinSpacesScreen,
+    linking: "kin/:environmentId/:orgId/space/:space",
+    options: pageRoute(),
+  }),
   KinWaiting: createNativeStackScreen({
     screen: KinWaitingScreen,
     linking: "kin/waiting",
@@ -173,6 +180,10 @@ export const KIN_SCREENS = {
   }),
   KinReceiptNew: createNativeStackScreen({
     screen: KinReceiptNewScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  KinListEntryNew: createNativeStackScreen({
+    screen: KinListEntryNewScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinInvoiceNew: createNativeStackScreen({
@@ -341,7 +352,7 @@ export const KIN_SCREENS = {
   }),
   KinDealsConcern: createNativeStackScreen({
     screen: KinDealsConcernScreen,
-    options: sheetRoute({ detent: 0.75 }),
+    options: pageRoute(),
   }),
   KinDealStages: createNativeStackScreen({
     screen: KinDealStagesScreen,
@@ -402,11 +413,11 @@ export const KIN_SCREENS = {
     screen: KinDocHistoryScreen,
     options: sheetRoute({ detent: 0.75 }),
   }),
-  // A full sheet, so the keyboard never covers what was found.
+  // A page: a form sheet would make every result above it a modal without native Back.
   KinSearch: createNativeStackScreen({
     screen: KinSearchScreen,
     linking: "kin/:environmentId/:orgId/search",
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+    options: pageRoute(),
   }),
   KinGoalForm: createNativeStackScreen({
     screen: KinGoalFormScreen,

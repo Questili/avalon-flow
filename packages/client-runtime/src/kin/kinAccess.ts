@@ -165,7 +165,7 @@ function makeKinAccess<R, ER>(
       return AsyncResult.getOrElse(get(query({ environmentId, input: { orgId } })), () => null);
     }).pipe(Atom.withLabel(`kin:access:me:${environmentId}`)),
   );
-  return { accessAtom, knownAtom, kindFailedAtom, retryKind, ownerLevelAtom, meAtom };
+  return { accessAtom, knownAtom, kindFailedAtom, retryKind, ownerLevelAtom, meAtom, query };
 }
 
 const accessByRuntime = new WeakMap<object, ReturnType<typeof makeKinAccess>>();
@@ -195,6 +195,15 @@ export function kinAccessKnownAtom<R, ER>(
   environmentId: EnvironmentId,
 ) {
   return kinAccessAtoms(runtime).knownAtom(environmentId);
+}
+
+/** A route can name another company than the directory's first. Use its own live access answer. */
+export function kinTeamAccessAtom<R, ER>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  environmentId: EnvironmentId,
+  orgId: KinAccessMeInput["orgId"],
+) {
+  return kinAccessAtoms(runtime).query({ environmentId, input: { orgId } });
 }
 
 /** The viewer's kind, places and the projects they lead, or null until the host has said. */

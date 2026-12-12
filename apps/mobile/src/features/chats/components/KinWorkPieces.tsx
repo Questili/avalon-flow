@@ -55,7 +55,6 @@ import { Menu } from "../../../components/ui/Menu";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { kinHaptics } from "../kinHaptics";
 import { KinScrollView } from "./KinScrollView";
 import { KIN_TICK_COLUMN, KinTick } from "./KinTick";
 import { kinTabActions, useKinTab } from "./KinTab";
@@ -230,7 +229,7 @@ export function KinWorkFrame(
           contentContainerStyle={{
             padding: 16,
             paddingTop: form ? 16 + barOverlap : 16,
-            paddingBottom: 32 + footerHeight,
+            paddingBottom: 32 + footerHeight + (tab?.bottomClearance ?? 0),
             gap: 20,
           }}
         >
@@ -286,8 +285,6 @@ export function KinWorkPrivateMark(props: { readonly label?: string }) {
 const TICK_LABEL = { done: KIN_WORK_COPY.done, reopen: KIN_WORK_COPY.reopen } as const;
 
 function kinTick(onAct: (action: KinWorkAction) => void, tick: keyof typeof TICK_LABEL) {
-  // The change is sent without waiting for its answer, so a tick never buzzes success.
-  kinHaptics.selection();
   onAct({ type: "state", state: tick === "done" ? "done" : "open" });
 }
 
@@ -318,7 +315,7 @@ export function KinWorkTaskRow(props: {
   const grows = useKinTextGrows();
   return (
     <>
-      <View className={cn("flex-row items-start", props.saving && "opacity-60")}>
+      <View className="flex-row items-start">
         {tick === null || onAct === null ? (
           <View
             className="items-center justify-center pl-2"
@@ -333,7 +330,7 @@ export function KinWorkTaskRow(props: {
             onPress={() => kinTick(onAct, tick)}
             className="justify-center pl-2"
           >
-            <KinWorkStateSymbol state={row.state} />
+            {props.saving ? <AppActivityIndicator /> : <KinWorkStateSymbol state={row.state} />}
           </KinTick>
         )}
         <Pressable
@@ -506,8 +503,8 @@ export function KinTaskRow(props: {
   readonly status: KinTaskStepStatus | null;
   readonly first: boolean;
   readonly last: boolean;
-  /** Ticked done just now and held in its place until its Undo goes. */
-  readonly ticked?: boolean;
+  /** The host just confirmed this check in the current list. */
+  readonly confirmation?: React.ReactNode;
   readonly saving: boolean;
   readonly onPress: () => void;
   /** Null where this phone or this host can't change a task. */
@@ -533,7 +530,13 @@ export function KinTaskRow(props: {
   const tick = onAct === null ? null : row.tick;
   const grows = useKinTextGrows();
   const busy = status?.kind === "busy";
-  const symbol = <KinWorkStateSymbol state={row.state} />;
+  const symbol = props.saving ? (
+    <View className="size-[20px] items-center justify-center">
+      <AppActivityIndicator />
+    </View>
+  ) : (
+    (props.confirmation ?? <KinWorkStateSymbol state={row.state} />)
+  );
   const menu = props.onMenu === undefined ? [] : (props.menu ?? []);
   const { onMenu } = props;
   const title = (
@@ -562,11 +565,7 @@ export function KinTaskRow(props: {
       onPress={props.onPress}
       className="min-w-0 flex-1 gap-0.5 active:opacity-60"
     >
-      <Text
-        textRole="body"
-        numberOfLines={kinLines(2, grows)}
-        className={props.ticked ? "text-foreground-muted line-through" : "text-foreground"}
-      >
+      <Text textRole="body" numberOfLines={kinLines(2, grows)} className="text-foreground">
         {row.title}
       </Text>
       {/* Who has it never gives way: the rest of the line cuts off before it does. */}
@@ -635,7 +634,7 @@ export function KinTaskRow(props: {
       {props.first ? null : (
         <View className="h-px bg-border-subtle" style={{ marginLeft: KIN_TICK_COLUMN }} />
       )}
-      <View className={cn("flex-row items-start", props.saving && "opacity-60")}>
+      <View className="flex-row items-start">
         {tick === null || onAct === null ? (
           <View className="items-center pt-3" style={{ width: KIN_TICK_COLUMN }}>
             {symbol}

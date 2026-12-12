@@ -215,7 +215,7 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
             label={words.nameRow}
             description={kinSectionName(props.shell, "clients")}
             accessory={
-              <Text textRole="body" className="text-accent-foreground">
+              <Text textRole="body" className="text-primary-text">
                 {words.rename}
               </Text>
             }

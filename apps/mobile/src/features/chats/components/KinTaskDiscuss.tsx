@@ -1,6 +1,6 @@
 import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { CommonActions, StackActions, useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   kinTaskChatsMatching,
@@ -37,9 +37,10 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
-import { kinLinkPlace } from "../state/kinLinkStack";
+import { useKinWorkLink } from "../state/kinWorkLink";
 import { useKinTaskChatsLive } from "../state/kinTaskChatLive";
 import { useKinOpenAgentChat, useKinOpenChat } from "../state/useKinOpenChat";
+import { KinResultRow, type KinResultReturn } from "./KinResultReturn";
 import { KinAvatar } from "./KinAvatar";
 import { KinUnreadPill } from "./KinUnreadPill";
 import { useKinTaskDiscussWords } from "./kinTaskDiscussWords";
@@ -339,9 +340,10 @@ export function useKinTaskChatHits(
   includeClosed: boolean,
 ) {
   const inbox = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
-  const chats = AsyncResult.isSuccess(inbox)
-    ? inbox.value.value.chats.filter((chat) => chat.orgId === orgId)
-    : [];
+  const chats =
+    AsyncResult.isSuccess(inbox) && inbox.value.live && inbox.value.access !== "ended"
+      ? inbox.value.value.chats.filter((chat) => chat.orgId === orgId)
+      : [];
   return kinTaskChatsMatching(chats, text)
     .filter((chat) => includeClosed || kinTaskChatOpen(chat.task))
     .slice(0, TASK_CHAT_HITS);
@@ -355,38 +357,30 @@ export function KinTaskChatHits(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly hits: ReturnType<typeof useKinTaskChatHits>;
+  readonly place?: KinResultReturn;
 }) {
   const words = useKinTaskDiscussWords();
-  const navigation = useNavigation();
+  const open = useKinWorkLink();
   const { hits } = props;
   if (hits.length === 0) return null;
   return (
     <ListSection title={words.taskChats}>
       {hits.map((chat) => (
-        <ListRow
-          key={chat.chatId}
-          icon="bubble.left.and.bubble.right"
-          label={chat.task.title}
-          {...(chat.unread === 0 ? {} : { detail: words.unread(chat.unread) })}
-          onPress={() => {
-            // The chat takes the search sheet's place, as a record found there does.
-            const params = {
-              environmentId: String(props.environmentId),
-              orgId: String(props.orgId),
-              chatId: String(chat.chatId),
-            };
-            const state = navigation.getState();
-            if (state === undefined) return navigation.navigate("KinChat", params);
-            const { keep } = kinLinkPlace(state.routes, { name: "KinChat", params });
-            navigation.dispatch(
-              CommonActions.reset({
-                ...state,
-                index: keep,
-                routes: [...state.routes.slice(0, keep), { name: "KinChat", params }],
-              }),
-            );
-          }}
-        />
+        <KinResultRow key={chat.chatId} id={`chat:${chat.chatId}`} place={props.place}>
+          <ListRow
+            icon="bubble.left.and.bubble.right"
+            label={chat.task.title}
+            {...(chat.unread === 0 ? {} : { detail: words.unread(chat.unread) })}
+            onPress={() => {
+              props.place?.remember(`chat:${chat.chatId}`);
+              open("KinChat", {
+                environmentId: String(props.environmentId),
+                orgId: String(props.orgId),
+                chatId: String(chat.chatId),
+              });
+            }}
+          />
+        </KinResultRow>
       ))}
     </ListSection>
   );

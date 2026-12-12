@@ -33,13 +33,14 @@ import {
   kinMineOpens,
   type KinMineSide,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
-import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
+import { kinWorkSamePrincipal, type KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import type {
   KinDealNumbers,
   KinDealState,
   KinDealsResult,
   KinPersonId,
   KinRecordKey,
+  KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -55,7 +56,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { useBarOverlap } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
@@ -216,7 +217,7 @@ export function KinMineSwitch(props: {
   readonly onSelect: (side: KinMineSide) => void;
 }) {
   return (
-    <SegmentedControl
+    <KinSegmentedControl
       options={kinMineChoices(props.counts)}
       selected={props.side}
       onSelect={props.onSelect}
@@ -351,7 +352,7 @@ export function KinDealsView(
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         // The place's own name, as on its Clients and Projects tabs.
-        title={clientsTitle}
+        title={props.header === null ? KIN_DEALS.title : clientsTitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
         actions={kinTabActions(tab, [
           ...(props.ask === null ? [] : [props.ask]),
@@ -567,7 +568,7 @@ export function KinDealsView(
 }
 
 /** Won this month and this week, under Open: Kin's counts, nothing until a deal exists. */
-function DealFigures(props: { readonly numbers: KinDealNumbers | undefined }) {
+export function DealFigures(props: { readonly numbers: KinDealNumbers | undefined }) {
   const figures = kinDealFigures(props.numbers);
   if (figures === null) return null;
   return (
@@ -619,17 +620,24 @@ function DealFigures(props: { readonly numbers: KinDealNumbers | undefined }) {
  * their own for a sales person), and the owner level's month. A person's row opens their open
  * deals through the list's own filter.
  */
-function DealNumbers(props: {
-  readonly numbers: KinDealNumbers;
-  readonly names: KinWorkNames;
-  readonly onFilter: (filter: KinDealsFilter) => void;
-}) {
+export function DealNumbers(
+  props: {
+    readonly numbers: KinDealNumbers;
+    readonly names: KinWorkNames;
+  } & (
+    | { readonly onFilter: (filter: KinDealsFilter) => void }
+    | {
+        readonly owner: KinWorkPrincipal | null;
+        readonly narrowTo: (owner: KinWorkPrincipal) => void;
+      }
+  ),
+) {
   const figures = kinDealFigures(props.numbers);
   const groups = kinDealWeekGroups(props.numbers, props.names);
   const people = kinDealPeopleRows(props.numbers, props.names);
   const month = kinDealMonthRows(props.numbers);
   return (
-    <View className="gap-3 px-4 pt-5">
+    <View className={"onFilter" in props ? "gap-3 px-4 pt-5" : "gap-3"}>
       {groups.length === 0 ? null : (
         <KinFoldSection title={KIN_DEAL_NUMBERS.thisWeekInDeals} summary={figures?.week ?? null}>
           <ListRowLayout label={KIN_DEAL_NUMBERS.since(props.numbers.weekStart)} disabled />
@@ -670,10 +678,18 @@ function DealNumbers(props: {
               description: `${KIN_DEAL_NUMBERS.wonThisMonth}: ${row.won.join(" · ")} · ${KIN_DEAL_NUMBERS.lateFollowUps}: ${row.late}`,
               detail: row.open.join(" · "),
             };
-            return filter === null || row.openCount === 0 ? (
+            const onPress =
+              "onFilter" in props
+                ? filter === null
+                  ? null
+                  : () => props.onFilter(filter)
+                : kinWorkSamePrincipal(props.owner, row.owner)
+                  ? null
+                  : () => props.narrowTo(row.owner);
+            return onPress === null || row.openCount === 0 ? (
               <ListRowLayout key={row.id} {...content} />
             ) : (
-              <ListRow key={row.id} {...content} onPress={() => props.onFilter(filter)} />
+              <ListRow key={row.id} {...content} onPress={onPress} />
             );
           })}
         </KinFoldSection>
@@ -698,15 +714,16 @@ function DealNumbers(props: {
 }
 
 /** The concerns raised on the deals shown, counted by Kin; nothing at all until one is raised. */
-function WhatWeHear(props: {
+export function WhatWeHear(props: {
+  readonly title?: string;
   readonly concerns: KinDealsResult["concerns"];
   readonly onOpen: (label: string) => void;
 }) {
   const rows = kinDealConcernRows(props.concerns);
   if (rows.length === 0) return null;
   return (
-    <View className="gap-2 px-4 pt-5">
-      <ListSection title={KIN_DEALS.whatWeHear}>
+    <View className={props.title === undefined ? "gap-2 px-4 pt-5" : "gap-2"}>
+      <ListSection title={props.title ?? KIN_DEALS.whatWeHear}>
         {rows.map((row) => (
           <ListRow
             key={row.label}

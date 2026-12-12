@@ -20,7 +20,10 @@ the phone and in a narrow window. It opens over whatever you're looking at; clos
 where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
-Settings has **You** (your profile, notifications and appearance) for everyone, and for the owner and co-owners
+On a phone, **Settings** puts **This phone** first when disconnected. Under **Activity**, open
+**Follow-ups and watch history**. Owners and co-owners also have **Company** and **Agents & automation**.
+
+On the web and desktop, Settings has **You** (your profile, notifications and appearance) for everyone, and for the owner and co-owners
 **Company** (Team, Agents, Check-ins, What Avalon Flow checked, Connections, Sections, Deals, Memory,
 Standing rules, Company details, Avalon Flow's computer, and Recommendations). Every member has a
 **Company** group with What Avalon Flow checked (watches on their own things) and Connections (their
@@ -33,8 +36,9 @@ and how much of each provider's usage your agents have spent.
 ### Joining a team
 
 Someone who runs the company sends you a join link. Open it in a browser, or in the Avalon Flow phone app:
-on its first screen, tap **I have a join link**. You're in straight away, with your chats and the
-places the owner turned on for you.
+tap **Join a team** to paste the link or scan the invitation QR code. To pair a phone with a
+computer you run instead, tap **Connect my computer** and use the pairing code from **Settings →
+Sharing & access → Authorized clients** on that computer.
 
 A join link works once and lasts a week. If yours has expired or was used, ask for a new one.
 
@@ -53,9 +57,10 @@ link it again the same way. You can link as many devices as you like. Remove a d
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
 keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
 phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
-notifications there. If a computer doesn't confirm, because the phone is offline or Avalon Flow doesn't
-answer, the phone says so once, and its notifications may keep coming until the phone is removed
-from your devices. The phone stays in your list until it is removed. Any signed-in device of yours
+notifications there. If a computer doesn't confirm, alerts may keep coming. If you paired the phone
+from your computer, remove it under **Settings → Sharing & access → Authorized clients** on that
+computer. If you joined with an invitation, use **Your devices** on another device or ask your team
+owner to remove the phone. The phone stays in your list until it is removed. Any signed-in device of yours
 can remove any other device of yours. The owner can see and remove a teammate's devices on the **Team** page.
 
 ### Your profile
@@ -70,6 +75,7 @@ arrive in chat right away; quiet hours and a chat's mute only silence the alert 
 arrive without sound during quiet hours). Outside your working hours, and while you are marked
 away, unprompted agent alerts also arrive quietly without ringing; a person's own message to you
 and a reply you asked for alert as normal outside quiet hours. Only you can change your quiet hours.
+On a phone, tap **Settings → Quiet hours** to edit them.
 
 **Settings → Notifications** sets how this device tells you about new messages. On the web and the
 desktop app it alerts you while Avalon Flow is open in a window you aren't looking at; on the phone it opens
@@ -477,7 +483,7 @@ lists and exports their clients' contacts by name only, with no emails, phone nu
 
 ## Spaces
 
-On the web and the desktop app, a **space** is a page built over the records you can see. Docked
+A **space** is a page built over the records you can see. On the web and desktop, docked
 spaces sit in the sidebar below the five places, and every space you can reach also opens from the
 command palette. Each part of a space shows only what your access allows.
 
@@ -486,6 +492,11 @@ space looks. Only you see your layout; **Undo** takes back the last change and *
 starter layout** puts the original back.
 
 ### Prospects
+
+On your phone, open **Clients → Prospects**. You can find it there even when it's not pinned
+on your computer. If you're starting without any prospects, open **Clients → Deals → New deal**.
+Use Search in Prospects to find a deal. The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
+stage. In **Your layout**, changes apply to your own space across devices.
 
 **Prospects** is the space for sales: your open pipeline, won and lost deals, how deals are going,
 what prospects worry about, and the prospects themselves, with **New prospect** and **New deal** at
@@ -514,12 +525,14 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
   isn't owed yet, so **Issue** it before recording a payment. When an invoice goes overdue, the agent drafts a reminder in
   the same email thread and waits for your Confirm.
 - **Receipts.** A receipt is made for each payment. For money received before any invoice, use
-  **Add → New receipt**, then **Set against** an invoice of the same client when it's issued.
+  **Add → Issue receipt** on your phone (**Add → New receipt** on the web). When you issue the
+  invoice for that client, choose **Set against**.
 - **Statements.** Send your bank or card statement in a chat to match its rows to invoices and
   expenses. See [Bank and card statements](./kin-statements.md).
-- **Bills in bulk.** For a pile of bills or receipts to enter, choose **Add → Bills (photos or
-  PDFs)** and pick them all at once; on the phone, from the photo library, Files or the camera. Avalon Flow
-  reads each one in the background, and a card in your chat with the agent reading them (Finance,
+- **Bills in bulk.** Choose **Add → Scan bills** to open a chat with the agent that reads bills.
+  Send photos or PDFs there. The owner and co-owners can see scanned bills. If a receipt is already
+  in one of your chats, you can pick it under **Add → Expense** instead.
+  Avalon Flow reads each bill in the background, and a card in your chat with the agent (Finance,
   where the company has one) counts as it goes. A bill read cleanly becomes a _suggested_ expense
   with the photo or PDF as its receipt: it counts in no Money figure until you keep it. One that
   looks like an expense already recorded, that Avalon Flow couldn't read, or whose amount or date needs a
@@ -623,7 +636,7 @@ on the playbook: it opens their chat with the team agent with the playbook attac
 suggestion goes to the owner as a question. Mark a playbook private to keep it to the owner and
 co-owners; it then leaves teammates' folders and search, and agents working for them can't open it.
 
-**Lists** (the sidebar or the command palette; on the phone, the **Lists** row on Chats) holds the lists the company keeps beside Money:
+**Lists** (the sidebar or the command palette; on the phone, **Tasks → More actions → Lists** or **Settings → More actions → Lists** if you don't have Tasks) holds the lists the company keeps beside Money:
 equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
 with **New list**.
 
@@ -899,8 +912,8 @@ it back for three days after it closed or stopped.
 
 **What Avalon Flow checked** lists every look, one day at a time, with why it ran and what it did. Looks that
 found nothing new are folded into one row you can open. Open it from a watch line, or from
-**Settings → What Avalon Flow checked** (on the phone, the gear on Chats). Owners and co-owners see every
-watch; a teammate sees only the watches on their own things, never money.
+**Settings → What Avalon Flow checked** (on the phone, **Settings → Follow-ups and watch history**).
+Owners and co-owners see every watch; a teammate sees only the watches on their own things, never money.
 
 ## Recommendations
 

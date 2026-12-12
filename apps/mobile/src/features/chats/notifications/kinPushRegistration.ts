@@ -9,6 +9,8 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { m } from "../../../i18n/messages";
+
 const isKinPushError = Schema.is(KinPushError);
 
 interface KinPushTarget {
@@ -142,8 +144,8 @@ export function kinPushLeaveNotice(input: {
   return computers.length === 0
     ? null
     : {
-        title: KIN_THIS_PHONE_COPY.stillNotifiesTitle(input.team),
-        detail: KIN_THIS_PHONE_COPY.stillNotifiesDetail({ computers, leaver: input.leaver }),
+        title: m(KIN_THIS_PHONE_COPY.stillNotifiesTitle(input.team)),
+        detail: KIN_THIS_PHONE_COPY.stillNotifiesDetail({ computers, leaver: input.leaver }, m),
       };
 }
 

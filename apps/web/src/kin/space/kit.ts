@@ -2,19 +2,14 @@ import {
   KIN_SPACE_COPY,
   kinSpaceAmount,
   kinSpaceDay,
-  kinSpaceListView,
   kinSpaceValueText,
 } from "@t3tools/client-runtime/kin/kinSpace";
 import {
-  kinSpaceAggregate,
-  kinSpaceValueKey,
   type KinRecordKey,
-  type KinSpaceBlockSummary,
   type KinSpaceField,
   type KinSpaceList,
   type KinSpaceOp,
   type KinSpaceRow,
-  type KinSpaceSum,
   type KinSpaceValue,
   type KinSpaceValues,
   type KinSpaceView,
@@ -127,53 +122,11 @@ export function useKit(
   };
 }
 
-export const summaryOf = (kit: Kit, id: string): KinSpaceBlockSummary | undefined =>
-  kit.view.summaries?.find((one) => one.id === id);
-
-/** Formats server-computed sums as text, matching `sumText` for empty and hidden values. */
-export function summarySumText(
-  kit: Kit,
-  sums: ReadonlyArray<KinSpaceSum> | undefined,
-  options: {
-    readonly count: number;
-    readonly unseen?: boolean;
-    readonly zeroIn?: string | null;
-  },
-): string | null {
-  if (sums === undefined) return null;
-  if (options.count === 0)
-    return options.zeroIn === undefined || options.zeroIn === null
-      ? null
-      : kit.amount(0, options.zeroIn);
-  if (options.unseen === true) return null;
-  return sums.map((one) => kit.amount(one.amount, one.currency)).join(" + ");
-}
-
-/** Whether this reader is sent the list at all. */
-export const reads = (kit: Kit, list: KinSpaceList) =>
-  kit.view.lists.some((one) => one.list === list);
-
-/** One way to name a group: a choice's name, a person's, or none. */
-export const groupName = (kit: Kit, field: KinSpaceField | undefined, value: string | null) =>
-  kit.text(field, value) ?? kit.m(KIN_SPACE_COPY.none);
-
-/**
- * A sum of rows as text. Values this reader can't see add up to nothing shown, never a 0; a group
- * with no records at all is the block's currency's zero, when the block has one currency.
- */
-export function sumText(
-  kit: Kit,
-  field: string | undefined,
-  rows: ReadonlyArray<KinSpaceRow>,
-  zeroIn?: string | null,
-): string | null {
-  if (field === undefined) return null;
-  if (rows.length === 0)
-    return zeroIn === undefined || zeroIn === null ? null : kit.amount(0, zeroIn);
-  if (rows.every((row) => kinSpaceValueKey(row.values[field]) === null)) return null;
-  return kinSpaceAggregate({ op: "sum", field }, rows)
-    .map((one) => kit.amount(one.amount, one.currency))
-    .join(" + ");
-}
-
-export const fieldsOf = (kit: Kit, list: KinSpaceList) => kinSpaceListView(kit.view, list).fields;
+export {
+  summaryOf,
+  summarySumText,
+  reads,
+  groupName,
+  sumText,
+  fieldsOf,
+} from "@t3tools/client-runtime/kin/kinSpaceDisplay";

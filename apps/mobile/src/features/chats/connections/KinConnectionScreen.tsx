@@ -45,7 +45,7 @@ import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
-import { SegmentedControl } from "../../../components/ui/SegmentedControl";
+import { KinSegmentedControl } from "../components/KinSegmentedControl";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { KinScrollView } from "../components/KinScrollView";
 import { useNowMinuteMs } from "../../../lib/clock";
@@ -346,7 +346,7 @@ function ConnectionRecord(props: {
                               {m(COPY.modeLabel)}
                             </Text>
                           ) : null}
-                          <SegmentedControl
+                          <KinSegmentedControl
                             options={row.modes.map((mode) => {
                               const label = m(kinToolModeOptionLabel(mode, isMail));
                               return {
@@ -366,7 +366,7 @@ function ConnectionRecord(props: {
                             <Text textRole="footnote" className="text-foreground-secondary">
                               {m(COPY.audienceLabel)}
                             </Text>
-                            <SegmentedControl
+                            <KinSegmentedControl
                               options={KIN_TOOL_AUDIENCES.map((audience) => {
                                 const label = m(kinToolAudienceOptionLabel(audience));
                                 return {

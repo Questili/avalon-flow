@@ -4354,6 +4354,16 @@
   "bba3969e8f075977": "Avalon Flow nie przyjął tej odpowiedzi. Napisz zamiast tego do swojego agenta na czacie.",
   "74754782915b7d1c": "Ta karta nie może już przyjąć tej odpowiedzi.",
   "3c8b8a0ab4e7e7b0": "Uruchomiono ponownie.",
+  "cef27156e9cebf5a": "Poproś właściciela zespołu o usunięcie tego telefonu z listy Twoich urządzeń.",
+  "424e888c1b5a1b6a": "Na innym urządzeniu otwórz „Twoje urządzenia” i usuń ten telefon.",
+  "b28628419a90e34c": "Na komputerze wybierz Ustawienia → Udostępnianie i dostęp → Autoryzowani klienci i usuń ten telefon.",
+  "4c7d7d771fb9696c": "Ten telefon może nadal odbierać alerty.",
+  "cf03d4b858160098": ["Na ten telefon mogą nadal przychodzić alerty od zespołu ", ["team"]],
+  "a624722960d1fb36": [
+    "Sesja na tym telefonie dobiegła końca. Nie udało się potwierdzić, czy alerty z ",
+    ["names"],
+    " zostały wyłączone."
+  ],
   "acd51d8ce1db95b6": "Zmienić osobę korzystającą z tego telefonu?",
   "10bdb6142b48c64d": "Zmienić osobę korzystającą z tej przeglądarki?",
   "ade5e996003773ee": ["Zmienić osobę korzystającą z tego telefonu (teraz: ", ["signedIn"], ")?"],

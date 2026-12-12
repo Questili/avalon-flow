@@ -102,7 +102,7 @@ vi.mock("../../components/ui/Notice", () => ({
   Notice: ({ message }: Props) => <p role="status">{String(message)}</p>,
 }));
 vi.mock("../../components/ui/RowPressable", () => ({ RowPressable: box }));
-vi.mock("../../components/ui/SegmentedControl", () => ({ SegmentedControl: () => null }));
+vi.mock("./components/KinSegmentedControl", () => ({ KinSegmentedControl: () => null }));
 vi.mock("../settings/components/SettingsRow", () => ({
   SettingsRow: ({ label }: Props) => <button type="button">{String(label)}</button>,
 }));

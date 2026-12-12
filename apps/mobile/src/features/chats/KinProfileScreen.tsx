@@ -1,6 +1,6 @@
 import { useKinPreventRemove } from "./kinFormNavigation";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { useOpenKinPeopleChat } from "./KinPeoplePickScreen";
 import { KinTimeZonePicker } from "./components/KinTimeZonePicker";
@@ -22,6 +22,7 @@ import {
   kinProfileChanges,
   kinProfileDraft,
   kinQuietLine,
+  kinQuietSource,
   type KinProfileDraft,
   type KinProfileHolding,
 } from "@t3tools/client-runtime/kin/kinProfiles";
@@ -71,6 +72,7 @@ export type KinProfileParams = {
   readonly personId: string;
   /** Opened from their teammate page, which already lists their tasks. */
   readonly over?: "teammate";
+  readonly section?: "quietHours";
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -82,6 +84,7 @@ function useTarget(params: KinProfileParams) {
   const orgId = Option.getOrNull(decodeOrgId(params.orgId));
   const personId = Option.getOrNull(decodePersonId(params.personId));
   const { held, failed } = useKinProfiles(environmentId, orgId);
+  const allowed = useAtomValue(kinClient.profileUpdate.permissionAtom(environmentId));
   const host = useKinHostAt(environmentId ?? EnvironmentId.make("none"));
   const viewer = kinFeedViewer(
     host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
@@ -96,6 +99,7 @@ function useTarget(params: KinProfileParams) {
     loading: held === null && !failed,
     mine: viewer !== null && viewer === personId,
     mayEdit:
+      allowed &&
       personId !== null &&
       kinMayEditProfile({
         viewerPersonId: viewer,
@@ -469,7 +473,14 @@ export function KinProfileEditScreen({ route }: StaticScreenProps<KinProfilePara
   const navigation = useNavigation();
   const target = useTarget(route.params);
   const { profile, environmentId, orgId } = target;
-  if (profile === null || environmentId === null || orgId === null || !target.mayEdit)
+  const quietOnly = route.params.section === "quietHours";
+  if (
+    profile === null ||
+    environmentId === null ||
+    orgId === null ||
+    !target.mayEdit ||
+    (quietOnly && !target.mine)
+  )
     return (
       <Frame title={KIN_PROFILE_COPY.edit} onClose={() => navigation.goBack()}>
         <Missing loading={target.loading} failed={target.failed} />
@@ -481,6 +492,7 @@ export function KinProfileEditScreen({ route }: StaticScreenProps<KinProfilePara
       orgId={orgId}
       profile={profile}
       mine={target.mine}
+      quietOnly={quietOnly}
       holding={target.holding}
     />
   );
@@ -492,9 +504,11 @@ function ProfileForm(props: {
   readonly profile: KinPersonProfile;
   /** Only the person says how they like to be spoken to, and when Kin holds messages for them. */
   readonly mine: boolean;
+  readonly quietOnly: boolean;
   readonly holding: KinProfileHolding;
 }) {
   const m = useMessages();
+  const locale = useLocale();
   const navigation = useNavigation();
   const { environmentId, orgId, profile } = props;
   const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
@@ -525,12 +539,18 @@ function ProfileForm(props: {
   const save = async () => {
     const checked = kinProfileChanges(profile, draft, { ...props.holding, mine: props.mine });
     if (!checked.ok) return setProblem(checked.problem);
-    if (Object.keys(checked.changes).length === 0) {
+    // A profile refreshed on another device must not be overwritten by fields this sheet never showed.
+    const changes = props.quietOnly
+      ? checked.changes.quietHours === undefined
+        ? {}
+        : { quietHours: checked.changes.quietHours }
+      : checked.changes;
+    if (Object.keys(changes).length === 0) {
       saved.current = true;
       return navigation.goBack();
     }
     setBusy("saving");
-    const outcome = await send(checked.changes);
+    const outcome = await send(changes);
     setBusy(null);
     if (!AsyncResult.isSuccess(outcome))
       return setProblem(
@@ -568,18 +588,55 @@ function ProfileForm(props: {
     setBusy(null);
   };
 
-  return (
-    <Frame
-      title={KIN_PROFILE_COPY.edit}
-      onClose={() => navigation.goBack()}
-      confirm={{
-        label: KIN_PROFILE_COPY.save,
-        onPress: () => void save(),
-        loading: busy === "saving",
-        disabled: busy !== null || (!dirty && pictureDone === null),
-      }}
+  const quietHours = props.mine ? (
+    <ListSection
+      title={
+        props.quietOnly
+          ? kinQuietSource(profile, props.holding, locale)
+          : KIN_PROFILE_COPY.quietLabel
+      }
+      footer={KIN_PROFILE_COPY.quietHint}
     >
-      {problem === null ? null : <ErrorBanner message={problem} />}
+      <Field
+        label="From"
+        value={draft.quietFrom}
+        placeholder="HH:MM"
+        maxLength={5}
+        autoCapitalize="none"
+        onChange={(quietFrom) => set({ quietFrom })}
+      />
+      <Field
+        label="Until"
+        value={draft.quietTo}
+        placeholder="HH:MM"
+        maxLength={5}
+        autoCapitalize="none"
+        borderTop
+        onChange={(quietTo) => set({ quietTo })}
+      />
+    </ListSection>
+  ) : null;
+  const confirm = {
+    label: KIN_PROFILE_COPY.save,
+    onPress: () => void save(),
+    loading: busy === "saving",
+    disabled: busy !== null || (!dirty && pictureDone === null),
+  };
+  const error = problem === null ? null : <ErrorBanner message={problem} />;
+  if (props.quietOnly)
+    return (
+      <Frame
+        title={KIN_PROFILE_COPY.quietLabel}
+        onClose={() => navigation.goBack()}
+        confirm={confirm}
+      >
+        {error}
+        {quietHours}
+      </Frame>
+    );
+  return (
+    <Frame title={KIN_PROFILE_COPY.edit} onClose={() => navigation.goBack()} confirm={confirm}>
+      {error}
       <View className="items-center gap-2">
         <KinAvatar
           avatar={{ kind: "person", seed: kinPersonSeed(profile.personId) }}
@@ -628,27 +685,7 @@ function ProfileForm(props: {
         />
       </ListSection>
       <KinTimeZonePicker value={draft.timeZone} onChange={(timeZone) => set({ timeZone })} />
-      {props.mine ? (
-        <ListSection title={KIN_PROFILE_COPY.quietLabel} footer={KIN_PROFILE_COPY.quietHint}>
-          <Field
-            label="From"
-            value={draft.quietFrom}
-            placeholder="HH:MM"
-            maxLength={5}
-            autoCapitalize="none"
-            onChange={(quietFrom) => set({ quietFrom })}
-          />
-          <Field
-            label="Until"
-            value={draft.quietTo}
-            placeholder="HH:MM"
-            maxLength={5}
-            autoCapitalize="none"
-            borderTop
-            onChange={(quietTo) => set({ quietTo })}
-          />
-        </ListSection>
-      ) : null}
+      {quietHours}
       <KinPageFold
         title={props.mine ? KIN_PROFILE_COPY.moreAboutYou : KIN_PROFILE_COPY.moreAboutThem}
         summary={null}

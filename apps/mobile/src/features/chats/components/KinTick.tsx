@@ -19,8 +19,12 @@ export function KinTick(props: {
       accessibilityRole="button"
       accessibilityLabel={props.label}
       disabled={props.disabled}
+      accessibilityState={{ disabled: props.disabled, busy: props.disabled }}
       onPress={props.onPress}
-      className={cn("items-center active:opacity-60", props.className)}
+      className={cn(
+        "items-center rounded-full active:bg-subtle-strong active:opacity-60",
+        props.className,
+      )}
       style={{ width: KIN_TICK_COLUMN, minHeight: KIN_TICK_COLUMN }}
     >
       {props.children}

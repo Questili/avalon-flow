@@ -99,4 +99,4 @@ export const listWeb = "scheduled";
 export const listPhone = "kin/{environmentId}/{orgId}/scheduled";
 export const itemId = "sim-scheduled-press";
 export const itemWeb = `scheduled?item=${itemId}`;
-export const itemPhone = `Home → Chats → Scheduled → Review the proof sheets`;
+export const itemPhone = `Home → Tasks → More actions → Scheduled → Review the proof sheets`;

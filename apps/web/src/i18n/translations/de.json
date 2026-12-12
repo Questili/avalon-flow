@@ -3730,6 +3730,16 @@
   "bba3969e8f075977": "Avalon Flow hat diese Antwort nicht angenommen. Schreib stattdessen deinem Agenten im Chat.",
   "74754782915b7d1c": "Diese Karte nimmt diese Antwort nicht mehr an.",
   "3c8b8a0ab4e7e7b0": "Erneut gestartet.",
+  "cef27156e9cebf5a": "Bitte den Teaminhaber, dieses Handy aus deiner Geräteliste zu entfernen.",
+  "424e888c1b5a1b6a": "Öffne auf einem anderen Gerät „Deine Geräte“ und entferne dieses Handy.",
+  "b28628419a90e34c": "Öffne am Computer Einstellungen → Freigabe & Zugriff → Autorisierte Clients und entferne dieses Handy.",
+  "4c7d7d771fb9696c": "Dieses Handy erhält möglicherweise weiterhin Benachrichtigungen.",
+  "cf03d4b858160098": [["team"], " kann diesem Handy eventuell weiter Benachrichtigungen senden"],
+  "a624722960d1fb36": [
+    "Du bist auf diesem Handy abgemeldet. Von ",
+    ["names"],
+    " fehlt die Bestätigung, dass keine Benachrichtigungen mehr gesendet werden."
+  ],
   "acd51d8ce1db95b6": "Wechseln, wer dieses Telefon nutzt?",
   "10bdb6142b48c64d": "Wechseln, wer diesen Browser nutzt?",
   "ade5e996003773ee": ["Dieses Telefon von ", ["signedIn"], " auf jemand anderen wechseln?"],

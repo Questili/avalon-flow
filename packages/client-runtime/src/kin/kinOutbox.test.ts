@@ -3,6 +3,7 @@ import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
   KinChatError,
+  KinChatId,
   KinOrgId,
   KinPersonId,
   type EnvironmentId,
@@ -687,6 +688,48 @@ describe("kinOutbox", () => {
     expect(host.calls).toEqual([]);
   });
 
+  it("does not return text for Edit or confirm Delete before the removal survives a restart", async () => {
+    const disk = makeStorage();
+    const { outbox, chat } = setup(makeHost(), disk, undefined, { warn: () => undefined });
+    await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Keep me" });
+    const saving = Promise.withResolvers<void>();
+    const write = Promise.withResolvers<void>();
+    using _save = vi.spyOn(disk.storage, "save").mockImplementationOnce(() => {
+      saving.resolve();
+      return write.promise;
+    });
+    const discard = outbox.discard("client-1");
+    await saving.promise;
+    const visibleDuringSave = chat().map((entry) => entry.body);
+    write.reject(new Error("disk full"));
+    expect(await discard).toBeNull();
+    expect(visibleDuringSave).toEqual(["Keep me"]);
+    expect(chat().map((entry) => entry.body)).toEqual(["Keep me"]);
+
+    const restarted = setup(makeHost(), disk);
+    await restarted.outbox.load();
+    expect(restarted.chat().map((entry) => entry.body)).toEqual(["Keep me"]);
+    expect(await restarted.outbox.discard("client-1")).toBe("Keep me");
+    const final = setup(makeHost(), disk);
+    final.host.setOnline(true);
+    await final.outbox.deliver(ENV);
+    expect(final.host.calls).toEqual([]);
+  });
+
+  it("still lets the composer reclaim a send that never reached disk", async () => {
+    const disk = makeStorage();
+    const failing = {
+      ...disk,
+      storage: { ...disk.storage, save: () => Promise.reject(new Error("disk full")) },
+    };
+    const { outbox, chat } = setup(makeHost(), failing, undefined, { warn: () => undefined });
+    expect(await outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Draft" })).toMatchObject(
+      { saved: false },
+    );
+    expect(await outbox.discard("client-1")).toBe("Draft");
+    expect(chat()).toEqual([]);
+  });
+
   it("refuses to discard a send already in flight, which still settles as sent", async () => {
     const host = makeHost();
     host.setOnline(true);
@@ -872,6 +915,7 @@ function setupDelivery() {
     enqueue: (body: string) =>
       delivery.kinOutbox.enqueue({ environmentId: ENV, chatId: CHAT, body }),
     chat: () => registry.get(delivery.kinOutbox.chatAtom(ENV, CHAT)),
+    retryCount: () => registry.get(delivery.kinOutbox.retryCountAtom(ENV)),
     expectNextAfter: async (ms: number) => {
       const before = host.calls.length;
       await vi.advanceTimersByTimeAsync(ms - 1);
@@ -890,6 +934,36 @@ function setupDelivery() {
 }
 
 describe("createKinOutboxDelivery", () => {
+  it("counts what manual retry can restart across chats, not a different host or author", async () => {
+    using t = setupDelivery();
+    t.host.setOnline(false);
+    await t.enqueue("The older message");
+    for (let i = 0; i < 3; i++) await t.outbox.deliverConnected(() => new Set([ENV]));
+    expect(t.chat()[0]?.stopped).toBe(true);
+    await t.outbox.enqueue({
+      environmentId: ENV,
+      chatId: KinChatId.make("other-chat"),
+      body: "The newer message",
+    });
+    await t.outbox.enqueue({
+      environmentId: "other" as EnvironmentId,
+      chatId: CHAT,
+      body: "Elsewhere",
+    });
+    t.pairAs("rhea");
+    await t.enqueue("Not Meera's");
+    expect(t.retryCount()).toBe(1);
+    t.pairAs("meera");
+    expect(t.retryCount()).toBe(2);
+    await t.outbox.deliver(ENV);
+    expect(t.host.calls.slice(3)).toEqual(["client-1"]);
+    expect(t.retryCount()).toBe(2);
+    t.host.setOnline(true);
+    await t.outbox.deliver(ENV);
+    expect(t.host.calls.slice(4)).toEqual(["client-1", "client-2"]);
+    expect(t.retryCount()).toBe(0);
+  });
+
   it("backs off on a connected host and keeps one message and ID through a lost reply", async () => {
     using t = setupDelivery();
     t.host.setDropReplies(true);

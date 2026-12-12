@@ -13,8 +13,9 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { Atom } from "effect/reactivity";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal";
@@ -25,7 +26,7 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { kinHaptics } from "../kinHaptics";
 
 import { cn } from "../../../lib/cn";
-import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
+import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import {
   SelectableMarkdownText,
   type MarkdownImageRenderer,
@@ -58,7 +59,7 @@ import {
   type KinOutboxEntry,
 } from "@t3tools/client-runtime/kin/kinOutbox";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import * as Clipboard from "expo-clipboard";
+import { Menu } from "../../../components/ui/Menu";
 import {
   KIN_REACTION_COPY,
   KIN_PICKER_REACTIONS,
@@ -72,7 +73,7 @@ import {
   kinTableWiderThan,
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import { kinAuthorAvatar, kinSystemLineText } from "@t3tools/client-runtime/kin/kinGroups";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptOpen, kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
@@ -1138,14 +1139,17 @@ export function KinPendingBubble(props: {
   /** The row above is the viewer's own bubble. */
   readonly continues: boolean;
   /** Puts the body back in the draft and drops the unsent message. */
-  readonly onEdit: () => void;
-  readonly onDiscard: () => void;
+  readonly onEdit: (() => void) | null;
+  readonly onDiscard: (canUndo: boolean) => void;
+  /** Retry acts across chats, so only the head of this chat's queue offers it. */
+  readonly queueHead: boolean;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { entry } = props;
   const failed = entry.state === "failed";
   const [now, setNow] = useState(() => Date.now());
-  const pending = kinPendingStatus(entry, props.connected, now);
+  const pending = kinPendingStatus(entry, props.connected, now, m);
   const stuck = pending.kind === "stuck";
   const queued = pending.kind === "waiting" || stuck;
   const status = pending.text;
@@ -1161,20 +1165,62 @@ export function KinPendingBubble(props: {
   // Only while it reads as refused or waiting: a "Sending…" bubble is on its way.
   const editable = (failed || queued) && kinOutboxRetractable(entry);
   // Edit keeps only the text, so a message with files or doc references is only deleted.
-  const canEdit = editable && attachments.length === 0 && refs.length === 0;
   const hasBody = entry.body.trim().length > 0;
-  // Re-typing brings text back; files and doc references are gone for good, so those ask first.
-  const remove =
-    attachments.length === 0 && refs.length === 0
-      ? props.onDiscard
-      : () =>
-          Dialog.confirm({
-            title: "Delete this message?",
-            message: failed ? "It was never sent." : "It hasn't been sent yet.",
-            confirmText: "Delete",
-            destructive: true,
-            onConfirm: props.onDiscard,
-          });
+  const edit =
+    editable && hasBody && attachments.length === 0 && refs.length === 0 ? props.onEdit : null;
+  const [copied, setCopied] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore Copy after the clipboard acknowledgement
+  useEffect(() => {
+    if (!copied) return;
+    return scheduleKinBounded({ delayMs: 2_000, maxRuns: 1 }, () => setCopied(false));
+  }, [copied]);
+  const copy = async () => {
+    const ok = await tryCopyTextWithHaptic(entry.body, { target: "kin-message" });
+    setCopied(ok);
+    if (ok) AccessibilityInfo.announceForAccessibility(m(KIN_OUTBOX_STATUS.copied));
+    else Dialog.alert(gt`Couldn't copy the text.`);
+  };
+  const remove = () =>
+    Dialog.confirm({
+      title: gt`Delete this message?`,
+      message: failed ? gt`It was never sent.` : gt`It hasn't been sent yet.`,
+      confirmText: gt`Delete`,
+      destructive: true,
+      onConfirm: () => props.onDiscard(edit !== null),
+    });
+  const actions = [
+    ...(edit === null ? [] : [{ id: "edit", title: gt`Edit` }]),
+    ...(hasBody && (editable || queued) ? [{ id: "copy", title: m(KIN_OUTBOX_STATUS.copy) }] : []),
+    ...(editable ? [{ id: "delete", title: gt`Delete`, attributes: { destructive: true } }] : []),
+  ];
+  const act = (id: string) => {
+    if (id === "edit") edit?.();
+    if (id === "copy") void copy();
+    if (id === "delete" && editable) remove();
+  };
+  const words = hasBody ? (
+    <Pressable
+      onPress={edit ?? undefined}
+      accessibilityRole={edit === null ? undefined : "button"}
+      accessibilityLabel={kinSentences([gt`You: ${{ text: kinFoldedWords(entry.body) }}`, status])}
+      accessibilityHint={edit === null ? undefined : gt`Edit it in the message box.`}
+      accessibilityActions={actions.map(({ id, title }) => ({ name: id, label: title }))}
+      onAccessibilityAction={({ nativeEvent }) => act(nativeEvent.actionName)}
+      className={cn(
+        OWN_BUBBLE_CLASS_NAME,
+        "min-h-[48px] min-w-[48px] justify-center",
+        !failed && "opacity-70",
+      )}
+    >
+      <KinFoldText text={entry.body} fold={KIN_FOLD_MESSAGE}>
+        {(shown) => (
+          <Text textRole="body" className="text-user-bubble-foreground">
+            {shown}
+          </Text>
+        )}
+      </KinFoldText>
+    </Pressable>
+  ) : null;
   return (
     <View className={cn("items-end gap-1 px-4", rowSpacing(props.continues))}>
       {attachments.length > 0 ? (
@@ -1190,81 +1236,106 @@ export function KinPendingBubble(props: {
       {refs.length === 0 ? null : (
         <KinDocRefs refs={refs} environmentId={props.environmentId} orgId={props.orgId} own />
       )}
-      {hasBody ? (
-        <Pressable
-          disabled={!editable}
-          onPress={canEdit ? props.onEdit : undefined}
-          onLongPress={editable ? remove : undefined}
-          accessibilityRole={editable ? "button" : undefined}
-          accessibilityLabel={kinSentences([`You: ${kinFoldedWords(entry.body)}`, status])}
-          accessibilityHint={
-            canEdit
-              ? "Edit it in the message box. Touch and hold to delete it."
-              : editable
-                ? "Touch and hold to delete it."
-                : undefined
-          }
-          accessibilityActions={editable ? [{ name: "delete", label: "Delete" }] : undefined}
-          onAccessibilityAction={(event) => {
-            if (event.nativeEvent.actionName === "delete") remove();
-          }}
-          className={cn(OWN_WIDTH_CLASS_NAME, OWN_BUBBLE_CLASS_NAME, !failed && "opacity-70")}
-        >
-          <KinFoldText text={entry.body} fold={KIN_FOLD_MESSAGE}>
-            {(shown) => (
-              <Text textRole="body" className="text-user-bubble-foreground">
-                {shown}
-              </Text>
-            )}
-          </KinFoldText>
-        </Pressable>
-      ) : null}
-      {/* The text bubble reads the status aloud; files alone leave that to this line. */}
-      <View
-        className="flex-row items-center gap-2 px-1"
+      {words === null ? null : (
+        <View className={OWN_WIDTH_CLASS_NAME}>
+          {actions.length === 0 ? (
+            words
+          ) : (
+            <Menu
+              shouldOpenOnLongPress
+              actions={actions}
+              onPressAction={({ nativeEvent }) => act(nativeEvent.event)}
+            >
+              {words}
+            </Menu>
+          )}
+        </View>
+      )}
+      <Text
+        textRole="caption"
         accessible={!hasBody}
-        accessibilityLabel={
-          hasBody ? undefined : kinSentences([`You: ${kinMessageSummary(entry)}`, status])
-        }
-        importantForAccessibility={hasBody ? "no-hide-descendants" : "yes"}
         accessibilityElementsHidden={hasBody}
+        importantForAccessibility={hasBody ? "no" : "yes"}
+        accessibilityLabel={
+          hasBody
+            ? undefined
+            : kinSentences([gt`You: ${{ text: kinMessageSummary(entry) }}`, status])
+        }
+        className={cn(
+          "max-w-full px-1 text-right",
+          failed ? "text-danger-foreground" : "text-foreground-muted",
+        )}
       >
-        <Text
-          textRole="caption"
-          className={failed ? "text-danger-foreground" : "text-foreground-muted"}
-        >
-          {status}
-        </Text>
-        {stuck && hasBody ? (
-          <Pressable onPress={() => void Clipboard.setStringAsync(entry.body)} hitSlop={12}>
-            <Text textRole="caption" className="font-t3-medium text-foreground">
-              {KIN_OUTBOX_STATUS.copy}
-            </Text>
-          </Pressable>
-        ) : null}
-        {stuck ? (
-          <Pressable onPress={() => void kinOutbox.deliver(props.environmentId)} hitSlop={12}>
-            <Text textRole="caption" className="font-t3-medium text-foreground">
-              {m(KIN_RETRY)}
-            </Text>
-          </Pressable>
-        ) : null}
-        {hasBody && canEdit ? (
-          <Pressable onPress={props.onEdit} hitSlop={12}>
-            <Text textRole="caption" className="font-t3-medium text-foreground">
-              Edit
-            </Text>
-          </Pressable>
-        ) : null}
-        {editable ? (
-          <Pressable onPress={remove} hitSlop={12}>
-            <Text textRole="caption" className="font-t3-medium text-foreground">
-              Delete
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
+        {status}
+      </Text>
+      {actions.length === 0 ? null : (
+        <View className="max-w-full flex-row flex-wrap justify-end gap-x-2">
+          {actions.map(({ id, title }) => (
+            <Pressable
+              key={id}
+              onPress={() => act(id)}
+              accessibilityRole="button"
+              accessibilityLabel={title}
+              className="min-h-[48px] min-w-[48px] max-w-full items-center justify-center px-2 active:opacity-70"
+            >
+              <Text
+                textRole="footnote"
+                className={cn(
+                  "text-center font-t3-medium",
+                  id === "delete" ? "text-danger-foreground" : "text-foreground",
+                )}
+              >
+                {id === "copy" && copied ? m(KIN_OUTBOX_STATUS.copied) : title}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {stuck && props.queueHead ? <KinPendingRetry environmentId={props.environmentId} /> : null}
     </View>
+  );
+}
+
+function KinPendingRetry({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const count = useAtomValue(kinOutbox.retryCountAtom(environmentId));
+  const [busy, setBusy] = useState(false);
+  if (count === 0)
+    return (
+      <Text textRole="caption" className="max-w-full px-1 text-right text-foreground-muted">
+        {gt`Reconnect to retry pending messages.`}
+      </Text>
+    );
+  const label = count > 1 ? gt`Retry pending messages (${{ count }})` : gt`Retry pending messages`;
+  const scope = gt`Across your chats on this computer, oldest first.`;
+  const retry = async () => {
+    if (busy) return;
+    setBusy(true);
+    AccessibilityInfo.announceForAccessibility(gt`Retry requested.`);
+    await kinOutbox
+      .deliver(environmentId)
+      .catch(() => Dialog.alert(gt`Couldn't retry pending messages.`))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Pressable
+      onPress={() => void retry()}
+      disabled={busy}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ busy, disabled: busy }}
+      accessibilityHint={scope}
+      className="min-h-[48px] min-w-[48px] max-w-full justify-center px-2 active:opacity-70"
+    >
+      <Text textRole="footnote" className="text-right font-t3-medium text-foreground">
+        {label}
+      </Text>
+      {count > 1 ? (
+        <Text textRole="caption" className="text-right text-foreground-muted">
+          {scope}
+        </Text>
+      ) : null}
+    </Pressable>
   );
 }
 

@@ -26,7 +26,7 @@ import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useAtomValue } from "@effect/atom-react";
 import { Fragment } from "react";
 import type { KinMoneySummary } from "@t3tools/contracts";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -106,6 +106,7 @@ function AreaFrame(props: {
   const navigation = useNavigation();
   const tab = useKinTab();
   const m = useMessages();
+  const gt = useGT();
   const agent = useKinAskAgent(props.target, "money");
   const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(props.target.environmentId));
   // Invoices and quotes off: no way to make one.
@@ -131,7 +132,6 @@ function AreaFrame(props: {
           {
             id: "invoice",
             title: KIN_MONEY_FORMS.invoice.add,
-            subtitle: KIN_MONEY_FORMS.invoice.addDetail,
             icon: "doc.text" as const,
             onPress: () => navigation.navigate("KinInvoiceNew", base),
           },
@@ -143,7 +143,6 @@ function AreaFrame(props: {
           {
             id: "expense",
             title: KIN_WORK_HOME.addExpense,
-            subtitle: KIN_MONEY_FORMS.expense.addDetail,
             icon: "tag" as const,
             onPress: () => navigation.navigate("KinExpenseNew", base),
           },
@@ -165,7 +164,7 @@ function AreaFrame(props: {
           {
             id: "bills",
             title: KIN_BILLS.add,
-            subtitle: KIN_BILLS.addDetail,
+            subtitle: gt`Photos or PDFs in an agent chat`,
             icon: "photo" as const,
             onPress: () =>
               void openBills(props.target.environmentId, props.target.orgId, reader.agentId).then(
@@ -180,8 +179,8 @@ function AreaFrame(props: {
       ? [
           {
             id: "receipt",
-            title: KIN_WORK_HOME.addReceipt,
-            subtitle: "Numbered, with its PDF",
+            title: gt`Issue receipt`,
+            subtitle: gt`For money received in advance`,
             icon: "doc.text" as const,
             onPress: () => navigation.navigate("KinReceiptNew", base),
           },

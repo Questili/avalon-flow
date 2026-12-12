@@ -646,7 +646,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "On the phone it opens from its row on Chats and from a link in a chat; Settings says memory is set up on the computer.",
+    "note": "On the phone it opens from More on Tasks and from a link in a chat; Settings says memory is set up on the computer.",
     "form": false
   },
   {
@@ -662,7 +662,7 @@ export const KIN_PLACES = [
       "button:Pause"
     ],
     "phone": [
-      "tab:chats",
+      "tab:tasks",
       "KinScheduled",
       "KinScheduledItem"
     ],
@@ -672,7 +672,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from its row on Chats, with Pause, Resume and Delete.",
+    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from More on Tasks, with Pause, Resume and Delete.",
     "form": false
   },
   {
@@ -941,6 +941,49 @@ export const KIN_PLACES = [
     },
     "note": "",
     "form": false
+  },
+  {
+    "id": "shared-list-entry",
+    "name": "Add an entry in a team list",
+    "web": [],
+    "phone": [
+      "tab:tasks",
+      "KinLists",
+      "KinList",
+      "KinListEntryNew"
+    ],
+    "roles": {
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
+    },
+    "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
+    "form": true
+  },
+  {
+    "id": "shared-list-edit",
+    "name": "Change an entry in a team list",
+    "web": [
+      "lists",
+      "?list",
+      "?task"
+    ],
+    "phone": [
+      "tab:tasks",
+      "KinLists",
+      "KinList",
+      "KinWorkItem",
+      "KinEntryEdit"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "",
+    "form": true
   },
   {
     "id": "entry-edit",
@@ -1328,14 +1371,18 @@ export const KIN_PLACES = [
       "home",
       "button:Prospects"
     ],
-    "phone": [],
+    "phone": [
+      "tab:clients",
+      "button:Prospects",
+      "KinSpace"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
-    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read. It stays out of the dock until they can see a prospect or a deal, or their agent brings it in. The starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost included; the phone has no spaces and keeps Deals for this.",
+    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read. It stays out of the dock until they can see a prospect or a deal, or their agent brings it in. The starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost included. On the phone Clients opens the space even when unpinned; Clients keeps Deals available for the first deal and older hosts.",
     "form": false
   },
   {
@@ -1822,6 +1869,7 @@ export const KIN_PLACES = [
       "lists"
     ],
     "phone": [
+      "tab:tasks",
       "KinLists"
     ],
     "roles": {
@@ -1830,7 +1878,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "On the web Lists is in the sidebar; on the phone a row on Chats. Without Money a person sees only the lists the company shares with the team.",
+    "note": "On the web Lists is in the sidebar; on the phone under More on Tasks. Without Money a person sees only the lists the company shares with the team.",
     "form": false
   },
   {

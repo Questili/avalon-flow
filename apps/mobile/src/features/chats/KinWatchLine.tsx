@@ -4,7 +4,6 @@ import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_WATCH_COPY,
-  KIN_WATCH_LOG_TITLE,
   kinWatchLine,
   type KinWatchAction,
 } from "@t3tools/client-runtime/kin/kinWatches";
@@ -23,6 +22,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { KIN_WATCH_HISTORY } from "./kinOnlyCopy";
 import { kinClient } from "./state/kinClient";
 import type { KinWorkTarget } from "./state/useKinWork";
 import { KinPlainSheet } from "./components/KinPlainSheet";
@@ -106,7 +106,7 @@ export function KinWatchLine(props: KinWorkTarget & { readonly recordKey: KinRec
                   />
                 ))}
               <ListActionRow
-                label={KIN_WATCH_LOG_TITLE}
+                label={m(KIN_WATCH_HISTORY)}
                 onPress={() => {
                   setOpen(false);
                   navigation.navigate("KinWatchLog", { environmentId, orgId });

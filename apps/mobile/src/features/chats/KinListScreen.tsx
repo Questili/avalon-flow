@@ -1,4 +1,6 @@
-import { useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
+import { useKinListViewer } from "./state/kinChatOnly";
+import { kinViewerReachKey } from "@t3tools/client-runtime/kin/kinJoin";
 import {
   KIN_MORE_FAILED,
   KIN_CHECK_CONNECTION,
@@ -35,6 +37,8 @@ import {
   kinCategoryLabel,
   kinListChips,
   kinListColumns,
+  kinListFieldsForViewer,
+  kinListOpenToTeam,
   kinListOffersClients,
   kinListFilterParam,
   kinListFooter,
@@ -71,15 +75,17 @@ import {
   type KinMoneyListItem,
   type KinMoneyListRowView,
 } from "@t3tools/client-runtime/kin/kinMoneyLists";
-import { kinIsBankRegister } from "@t3tools/client-runtime/kin/kinShell";
+import { kinIsBankRegister, kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
 import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import {
   EnvironmentId,
   KinListId,
+  kinOwnerLevel,
   KinOrgId,
   type KinListDefinition,
+  type KinShell,
   type KinListUpdateInput,
   type KinRecordKey,
 } from "@t3tools/contracts";
@@ -148,8 +154,6 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
 import { useKinBottomInset } from "./components/KinScrollView";
 import { useKinAttention } from "./state/useKinAttention";
-import { useKinSectionOn, useKinShell } from "./state/useKinShell";
-import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 
 export type KinListParams = {
   readonly environmentId: string;
@@ -206,6 +210,8 @@ function KinListGate(
   const m = useMessages();
   const navigation = useNavigation();
   const tab = useKinTab();
+  const me = useKinListViewer(props.environmentId, props.orgId);
+  const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(props.environmentId));
   const work = useKinWork(props);
   const ready = work._tag === "ready";
   const directory = useKinWorkDirectory(props, ready);
@@ -273,12 +279,18 @@ function KinListGate(
       </KinWorkFrame>
     );
   }
+  const ownerLevel = kinOwnerLevel(me?.access);
+  const money = ownerLevel || me?.places?.money === true;
   return (
     <KinListEntries
+      key={`${props.environmentId}:${props.orgId}:${def.list}:${def.team}:${def.teamSince}:${me?.personId}:${kinViewerReachKey(me ?? {})}`}
       {...props}
-      def={def}
+      ownerLevel={ownerLevel}
+      canCreate={canCreate && me !== null}
+      shell={me?.shell}
+      def={def.team ? kinListFieldsForViewer(def, money) : def}
       live={work.live}
-      stale={work.stale}
+      stale={work.stale || (lists.state._tag === "ready" && lists.state.stale)}
       directory={directory}
     />
   );
@@ -477,6 +489,9 @@ function kinListFilterMenu(props: {
 function KinListEntries(
   props: KinWorkTarget & {
     readonly def: KinListDefinition;
+    readonly ownerLevel: boolean;
+    readonly canCreate: boolean;
+    readonly shell: KinShell | undefined | null;
     readonly live: KinWorkLive;
     readonly stale: boolean;
     readonly directory: KinWorkDirectory;
@@ -490,11 +505,12 @@ function KinListEntries(
   const { def, environmentId, orgId } = props;
   const context = useKinListContext(props, props.directory);
   const watches = kinListWatches(def);
-  const ownerLevel = useKinIsOwnerLevel(environmentId);
+  const { ownerLevel } = props;
   // Late, due today or off its check, in the host's own words: the pulse read Tasks shares.
   const facts = kinEntryFacts(useKinAttention(props));
-  const canEdit = useAtomValue(kinClient.workListUpdate.permissionAtom(environmentId));
-  const shell = useKinShell(environmentId);
+  const canEdit =
+    useAtomValue(kinClient.workListUpdate.permissionAtom(environmentId)) && ownerLevel;
+  const { shell } = props;
   const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
   const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId));
   // Money's own lists ask the host for a count per tab, each client's figures, and bank matches.
@@ -563,10 +579,9 @@ function KinListEntries(
       : rows.map((row) => ({ kind: "plain", id: row.key, row }));
   const narrowed = kinListFilterLabel(def, filter);
   const { clients } = useKinWorkChoices(props, true);
-  const clientsOn = useKinSectionOn(environmentId, "clients");
+  const clientsOn = kinSectionOn(shell, "clients");
   const columns = kinListColumns(def, state.records);
   const groupings = kinListGroupings(def);
-  const nothing = kinListNothing(def, filter);
   const footer = kinListFooter(state.records.length, state.total, state.more);
   const open = (task: KinRecordKey) =>
     navigation.navigate("KinWorkItem", { environmentId, orgId, task });
@@ -575,7 +590,21 @@ function KinListEntries(
     entries.refresh();
   };
   const target = { environmentId: String(environmentId), orgId: String(orgId) };
-  // Invoices and Expenses take a new one typed by hand; no other list has a form of its own.
+  const addEntry =
+    props.canCreate && !props.stale && def.archivedAt === null && kinListOpenToTeam(def, shell)
+      ? {
+          accessibilityLabel: m(msg("Add entry")),
+          icon: "plus" as const,
+          primary: true,
+          onPress: () =>
+            navigation.navigate("KinListEntryNew", { environmentId, orgId, list: def.list }),
+        }
+      : null;
+  const nothing = kinListNothing(
+    def,
+    filter,
+    addEntry === null ? undefined : m(msg("You can also send a photo or file to an agent.")),
+  );
   const add =
     def.archivedAt !== null
       ? null
@@ -599,7 +628,7 @@ function KinListEntries(
               primary: true,
               onPress: () => navigation.navigate("KinExpenseNew", target),
             }
-          : null;
+          : addEntry;
   const actions = [
     ...(add === null ? [] : [add]),
     ...(canEdit && kinListSettingsOnPhone(def)
@@ -854,7 +883,16 @@ function KinListEntries(
                     onRetry={entries.refresh}
                   />
                 ) : (
-                  <EmptyState variant="plain" {...nothing} />
+                  <EmptyState
+                    variant="plain"
+                    {...nothing}
+                    {...(addEntry === null
+                      ? {}
+                      : {
+                          actionLabel: addEntry.accessibilityLabel,
+                          onAction: addEntry.onPress,
+                        })}
+                  />
                 )}
               </View>
             )
@@ -940,7 +978,7 @@ function KinListEntries(
                     }}
                     className="min-h-12 flex-row items-center px-5 active:opacity-60"
                   >
-                    <Text textRole="body" className="flex-1 font-t3-medium text-accent-foreground">
+                    <Text textRole="body" className="flex-1 font-t3-medium text-primary-text">
                       {item.label}
                     </Text>
                     <SymbolView

@@ -1,0 +1,282 @@
+import { useNavigation } from "@react-navigation/native";
+import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
+import {
+  KIN_DEALS,
+  kinDealRow,
+  kinDealsCount,
+  kinDealsHeader,
+  kinDealsNotRead,
+} from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import type { KinDealsResult, KinSpaceBlock } from "@t3tools/contracts";
+import { useState } from "react";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../components/ui/AppText";
+import { Chip } from "../../components/ui/Chip";
+import { ListActionRow } from "../../components/ui/ListActionRow";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { ListSection } from "../../components/ui/ListSection";
+import { Menu } from "../../components/ui/Menu";
+import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinLoading } from "./components/KinScreenState";
+import { KinSkeletonBlock } from "./components/KinSkeletons";
+import { KinWorkStaleNotice } from "./components/KinWorkPieces";
+import { DealFigures, DealNumbers, KinDealRowButton, WhatWeHear } from "./KinDealsList";
+import { useKinIsOwnerLevel } from "./state/kinChatOnly";
+import { kinSpaceOwnerOf, kinSpaceOwnerParam, reads, type KinSpaceKit } from "./state/kinSpaceKit";
+import { useKinDeals } from "./state/useKinDeals";
+import { useKinRates } from "./state/useKinMoney";
+import { useKinWorkDirectory } from "./state/useKinWork";
+
+type SlotProps = {
+  readonly kit: KinSpaceKit;
+  readonly block: Extract<KinSpaceBlock, { type: "slot" }>;
+};
+
+export function KinSpaceSlot({ block, kit }: SlotProps) {
+  if (block.hidden) return null;
+  switch (block.slot) {
+    case "dealFilters":
+      return reads(kit, "deals") ? <DealFilters kit={kit} /> : null;
+    case "closedDeals":
+      return reads(kit, "deals") ? (
+        <ClosedDeals
+          key={JSON.stringify([kit.target.environmentId, kit.target.orgId, kit.view.me, kit.owner])}
+          block={block}
+          kit={kit}
+        />
+      ) : null;
+    case "dealFigures":
+    case "dealConcerns":
+      return reads(kit, "deals") ? <DealSummary block={block} kit={kit} /> : null;
+    case "deal":
+      return null;
+    default:
+      return (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {kit.m(KIN_SPACE_COPY.notHere)}
+        </Text>
+      );
+  }
+}
+
+export function DealFilters({ kit }: Pick<SlotProps, "kit">) {
+  const { m, view, owner } = kit;
+  const current = owner === null ? "everyone" : kinSpaceOwnerParam(owner);
+  const choices = [
+    { id: "everyone", name: m(KIN_SPACE_COPY.everyone) },
+    ...(kinSpaceOwnerOf(view.me) === null ? [] : [{ id: view.me, name: m(KIN_SPACE_COPY.me) }]),
+    ...view.people.filter((one) => one.id !== view.me && kinSpaceOwnerOf(one.id) !== null),
+  ];
+  const label = choices.find((one) => one.id === current)?.name ?? m(KIN_SPACE_COPY.someone);
+  const title = m(KIN_SPACE_COPY.lookedAfterBy);
+  return (
+    <View className="flex-row flex-wrap items-center gap-3 py-1.5">
+      <Text textRole="footnote" className="text-foreground-muted">
+        {title}
+      </Text>
+      <Menu
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${title}: ${label}`}
+        actions={choices.map(({ id, name }) => ({
+          id,
+          title: name,
+          state: id === current ? ("on" as const) : ("off" as const),
+        }))}
+        onPressAction={({ nativeEvent }) => kit.narrowTo(kinSpaceOwnerOf(nativeEvent.event))}
+      >
+        <View className="min-h-11 justify-center">
+          <Chip label={label} selected={owner !== null} trailingIcon="chevron.down" />
+        </View>
+      </Menu>
+      {owner === null ? null : (
+        <Chip label={m(KIN_SPACE_COPY.clear)} icon="xmark" onPress={() => kit.narrowTo(null)} />
+      )}
+    </View>
+  );
+}
+
+type DealsRead = ReturnType<typeof useKinDeals>;
+
+function ReadNotice(props: {
+  readonly read: DealsRead;
+  readonly title: string;
+  readonly kit: KinSpaceKit;
+}) {
+  const { state, refresh } = props.read;
+  if (state._tag === "loading")
+    return (
+      <KinLoading
+        label={props.kit.m(KIN_READ_COPY.loading)}
+        onRetry={refresh}
+        skeleton={<KinSkeletonBlock className="h-12 w-full" />}
+      />
+    );
+  if (state._tag === "failed" && kinDealsNotRead(state) === null)
+    return <KinLoadFailed title={props.title} cause={state.cause} onRetry={refresh} />;
+  return state._tag === "ready" && state.stale ? (
+    <KinWorkStaleNotice environmentId={props.kit.target.environmentId} onRetry={refresh} />
+  ) : null;
+}
+
+function DealSummary({ kit, block }: SlotProps) {
+  const navigation = useNavigation();
+  const { target, owner, m } = kit;
+  const read = useKinDeals(target, {
+    orgId: target.orgId,
+    state: "open",
+    figuresOnly: true,
+    ...(owner === null ? {} : { owner }),
+  });
+  const figures = block.slot === "dealFigures";
+  const notice = (
+    <ReadNotice
+      read={read}
+      kit={kit}
+      title={m(figures ? KIN_SPACE_COPY.figuresFailed : KIN_SPACE_COPY.concernsFailed)}
+    />
+  );
+  if (read.state._tag !== "ready" || read.state.stale) return notice;
+  const result = read.state.value;
+  return (
+    <>
+      {notice}
+      {figures ? (
+        <Figures kit={kit} block={block} result={result} />
+      ) : (
+        <WhatWeHear
+          title={block.title ?? KIN_DEALS.whatWeHear}
+          concerns={result.concerns}
+          onOpen={(concern) =>
+            navigation.navigate("KinDealsConcern", {
+              ...target,
+              concern,
+              ...(owner === null ? {} : { owner }),
+            })
+          }
+        />
+      )}
+    </>
+  );
+}
+
+function Figures({ kit, block, result }: SlotProps & { readonly result: KinDealsResult }) {
+  const { names } = useKinWorkDirectory(kit.target, true);
+  const ownerLevel = useKinIsOwnerLevel(kit.target.environmentId);
+  const rates = useKinRates(kit.target, ownerLevel);
+  if (result.numbers === undefined)
+    return kit.owner === null ? null : (
+      <Text textRole="footnote" className="text-foreground-muted">
+        {kit.m(KIN_SPACE_COPY.narrowedNothing)}
+      </Text>
+    );
+  const { estimate } = kinDealsHeader(result.open, rates);
+  return (
+    <View className="gap-3">
+      <ListSection title={block.title ?? KIN_DEALS.title}>
+        <DealFigures numbers={result.numbers} />
+        {estimate === null ? null : (
+          <ListRowLayout label={KIN_DEALS.open} description={KIN_DEALS.estimate(estimate)} />
+        )}
+      </ListSection>
+      <DealNumbers
+        numbers={result.numbers}
+        names={names}
+        owner={kit.owner}
+        narrowTo={kit.narrowTo}
+      />
+    </View>
+  );
+}
+
+type Closed = "won" | "lost";
+const CLOSED_PAGE = 50;
+
+function useClosedDeals(kit: KinSpaceKit, state: Closed, offset = 0) {
+  return useKinDeals(kit.target, {
+    orgId: kit.target.orgId,
+    state,
+    limit: CLOSED_PAGE,
+    ...(offset === 0 ? {} : { offset }),
+    ...(kit.owner === null ? {} : { owner: kit.owner }),
+  });
+}
+
+function ClosedDeals({ kit, block }: SlotProps) {
+  const [shown, setShown] = useState<Closed | null>(null);
+  const won = useClosedDeals(kit, "won");
+  const lost = useClosedDeals(kit, "lost");
+  const notice = (read: DealsRead) => (
+    <ReadNotice read={read} kit={kit} title={kit.m(KIN_SPACE_COPY.closedFailed)} />
+  );
+  if (kinDealsNotRead(won.state) !== null || kinDealsNotRead(lost.state) !== null) return null;
+  if (lost.state._tag === "failed") return notice(lost);
+  if (won.state._tag !== "ready" || won.state.stale) return notice(won);
+  if (lost.state._tag !== "ready" || lost.state.stale) return notice(lost);
+  const counts = {
+    won: kinDealsCount(won.state.value, "won").n,
+    lost: kinDealsCount(lost.state.value, "lost").n,
+  };
+  if (counts.won + counts.lost === 0) return null;
+  return (
+    <ListSection title={block.title ?? kit.m(KIN_SPACE_COPY.closedDeals)}>
+      <View className="flex-row flex-wrap gap-3 px-4 py-3">
+        {(["won", "lost"] as const).map((state) => (
+          <Chip
+            key={state}
+            label={`${kit.m(state === "won" ? KIN_SPACE_COPY.won : KIN_SPACE_COPY.lost)} · ${counts[state]}`}
+            selected={shown === state && counts[state] > 0}
+            disabled={counts[state] === 0}
+            onPress={() => setShown(shown === state ? null : state)}
+          />
+        ))}
+      </View>
+      {shown === null || counts[shown] === 0 ? null : (
+        <ClosedPage key={shown} kit={kit} state={shown} offset={0} />
+      )}
+    </ListSection>
+  );
+}
+
+function ClosedPage(props: {
+  readonly kit: KinSpaceKit;
+  readonly state: Closed;
+  readonly offset: number;
+}) {
+  const { kit, state, offset } = props;
+  const [more, setMore] = useState(false);
+  const read = useClosedDeals(kit, state, offset);
+  const { names } = useKinWorkDirectory(kit.target, true);
+  if (read.state._tag !== "ready" || read.state.stale)
+    return <ReadNotice read={read} kit={kit} title={kit.m(KIN_SPACE_COPY.closedFailed)} />;
+  const result = read.state.value;
+  const now = new Date(kit.now);
+  // A host older than paging returns its first batch regardless of offset.
+  const legacy = result.deals.length > CLOSED_PAGE;
+  const rows = legacy ? result.deals.slice(offset, offset + CLOSED_PAGE) : result.deals;
+  const hasMore = legacy ? result.deals.length > offset + CLOSED_PAGE : result.more > 0;
+  return (
+    <>
+      {rows.map((deal) => (
+        <KinDealRowButton
+          key={deal.key}
+          inset
+          row={kinDealRow(deal, names, now)}
+          note={deal.lostReason === undefined ? null : KIN_DEALS.lostWhy(deal.lostReason)}
+          onPress={() => kit.open("deal", deal.key)}
+        />
+      ))}
+      {!hasMore ? null : more ? (
+        <ClosedPage kit={kit} state={state} offset={offset + CLOSED_PAGE} />
+      ) : (
+        <ListActionRow
+          tone="accent"
+          label={kit.m(KIN_SPACE_COPY.showMore)}
+          onPress={() => setMore(true)}
+        />
+      )}
+    </>
+  );
+}
