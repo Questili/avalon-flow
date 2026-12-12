@@ -414,17 +414,15 @@ function MorePage(props: PageProps) {
               rates={rates}
               onOpen={props.onSubscriptions}
             />
-            {summary.upcomingTotal === 0 ? null : (
-              <KinWorkSection
-                title={KIN_MONEY.upcoming}
-                fold={{
-                  summary: KIN_MONEY.upcomingCount(summary.upcomingTotal),
-                  onOpen: props.onDates,
-                }}
-              >
-                {null}
-              </KinWorkSection>
-            )}
+            <KinWorkSection
+              title={KIN_MONEY.allDates}
+              fold={{
+                summary: KIN_MONEY.upcomingCount(summary.upcomingTotal),
+                onOpen: props.onDates,
+              }}
+            >
+              {null}
+            </KinWorkSection>
             <KinReceiptsSection
               {...props}
               onOpenDoc={props.onOpenDoc}

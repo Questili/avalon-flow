@@ -14,6 +14,12 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 const { state } = vi.hoisted(() => ({
   state: {
     list: null as unknown,
+    confirm: vi.fn<() => void>(),
+    emptyTrash: vi.fn(async (_count: number, _revision: string) => ({
+      _tag: "done",
+      text: "",
+      batchId: null,
+    })),
     recent: [] as Array<KinFileItem>,
     item: null as unknown,
     lines: null as unknown,
@@ -154,6 +160,7 @@ vi.mock("./state/useKinFiles", async () => {
     useKinFilesChanges: () => ({
       canChange: true,
       canEmpty: true,
+      emptyTrash: state.emptyTrash,
       undo: async (batchId: string, plan?: string) => {
         state.undoPlans.push(plan);
         if (state.undoAsks && plan === undefined)
@@ -275,7 +282,8 @@ vi.mock("../../components/ui/Button", () => ({
   ),
 }));
 vi.mock("../../components/ui/Dialog", () => ({
-  confirm: () => {},
+  confirm: ({ onConfirm }: { onConfirm: () => void }) =>
+    state.confirm.mockImplementationOnce(onConfirm),
   alert: (
     title: string,
     _message: string,
@@ -483,6 +491,8 @@ afterEach(async () => {
   await unmount?.();
   unmount = null;
   state.list = null;
+  state.emptyTrash.mockClear();
+  state.confirm.mockReset();
   state.recent = [];
   state.item = null;
   state.lines = null;
@@ -716,6 +726,21 @@ describe("a web Files link opened on the phone", () => {
         route={{ params: { environmentId: "env-1", orgId: "org-1", ...params } } as never}
       />,
     );
+  it("only offers Empty Trash with a revision and keeps the confirmed one", async () => {
+    const items = [{ ...company, trashed: { by: { _tag: "system" } } }];
+    const page = () => <KinFilesPage {...target} folderId={null} trash />;
+    state.list = { path: [], items };
+    const screen = await render(page());
+    expect(screen.textContent).not.toContain("Empty Trash");
+    state.list = { path: [], items, trashRevision: "a".repeat(64) };
+    await redraw(page());
+    await click(screen, "Empty Trash");
+    state.list = { path: [], items, trashRevision: "b".repeat(64) };
+    await redraw(page());
+    await act(async () => state.confirm());
+    expect(state.emptyTrash).toHaveBeenCalledExactlyOnceWith(1, "a".repeat(64));
+  });
+
   it("hands a doc or a file over to its own screen, and opens Trash for view=trash", async () => {
     state.list = { path: [], items: [company] };
     await opened({ doc: "D-4", section: "pricing" });
@@ -787,6 +812,31 @@ describe("Undo on the phone's Files", () => {
     await unmount?.();
     unmount = null;
     expect(state.doneSet).toEqual([null]);
+  });
+
+  it("keeps Undo through the audience question and restarts expiry on Cancel or Back", async () => {
+    vi.useFakeTimers();
+    try {
+      state.list = { path: [], items: [company] };
+      state.done = { ...target, text: "Moved", batchId: "b-move", at: 1 };
+      state.undoAsks = true;
+      const screen = await render(<KinFilesPage {...target} folderId={null} trash={false} />);
+      for (const cancel of [true, false]) {
+        await act(async () => vi.advanceTimersByTime(7_999));
+        await click(screen, "Undo");
+        await act(async () => vi.advanceTimersByTime(10_000));
+        expect(state.doneSet).toEqual([]);
+        const alert = state.alerts.at(-1)!;
+        await act(async () =>
+          cancel ? alert.buttons[0]!.onPress?.() : alert.options?.onDismiss?.(),
+        );
+      }
+      await act(async () => vi.advanceTimersByTime(8_000));
+      expect(state.doneSet).toEqual([null]);
+      expect(state.undone).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("goes after the usual eight seconds", async () => {
@@ -936,6 +986,12 @@ describe("a text file opened on the phone", () => {
       "Open",
       "Share or save",
     ]);
+  });
+
+  it("does not mistake a text file containing the word failed for a failed read", async () => {
+    const screen = await open("status.txt", "text/plain", "failed");
+    expect(screen.textContent).toContain("failed");
+    expect(screen.textContent).not.toContain("Try again");
   });
 
   it("shows a plain text file's words as written, whatever its label", async () => {
@@ -1244,11 +1300,30 @@ describe("Move to on the phone", () => {
     expect(state.moves).toEqual([{ to: "F-1" }]);
   });
 
+  it("offers only Cancel or explicit widening when owners-only would still share private mail", async () => {
+    state.moveSays = [
+      {
+        _tag: "wider",
+        text: "Meera would see it.",
+        gains: [{ personId: "p-meera", name: "Meera" }],
+        planId: "plan-1",
+        canKeepNarrow: false,
+      },
+    ];
+    const screen = await picker();
+    await click(screen, "Move to Company");
+    const actions = state.alerts[0]!.buttons;
+    expect(actions.map((one) => one.text)).toEqual(["Cancel", "Let them see it"]);
+    expect(actions[0]).toMatchObject({ isPreferred: true, style: "cancel" });
+    expect(state.moves).toEqual([{ to: "F-1" }]);
+  });
+
   // The iPhone critique: Keep it owners only, Let them see it and Cancel looked the same.
   it("makes keeping it owners only the main choice when more people would see it", async () => {
     state.moveSays = [
       {
         _tag: "wider",
+        canKeepNarrow: true,
         text: "Meera Iyer would see it.",
         gains: [{ personId: "p-meera", name: "Meera Iyer" }],
         planId: "plan-1",

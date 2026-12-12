@@ -1618,6 +1618,7 @@ const make = Effect.gen(function* () {
               );
 
               let scopeChanged = false;
+              let eraseFailure: MemoryError | undefined;
               for (const file of candidates) {
                 const res = yield* s
                   .eraseTransform(
@@ -1635,14 +1636,19 @@ const make = Effect.gen(function* () {
                       },
                     },
                   )
-                  .pipe(Effect.mapError(failStore(orgId, "stripQuotesErase")));
-                if (res.erasedNow > 0 || res.droppedVersions > 0) {
+                  .pipe(Effect.mapError(failStore(orgId, "stripQuotesErase")), Effect.result);
+                // Each slot commits separately. Advance the head for earlier erasures before reporting a failure.
+                if (res._tag === "Failure") {
+                  eraseFailure = res.failure;
+                  break;
+                }
+                if (res.success.erasedNow > 0 || res.success.droppedVersions > 0) {
                   scopeChanged = true;
+                  anyChanged = true;
                 }
               }
 
               if (scopeChanged) {
-                anyChanged = true;
                 const branch = branchForScope(scopeId);
                 if (branch !== undefined) {
                   const previousHead = yield* memory.anchor(orgId, branch);
@@ -1655,6 +1661,7 @@ const make = Effect.gen(function* () {
                   }
                 }
               }
+              if (eraseFailure !== undefined) return yield* eraseFailure;
             }).pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning("Kin could not strip deleted quotes in memory scope", {
@@ -1666,7 +1673,9 @@ const make = Effect.gen(function* () {
             );
           }
           if (anyChanged) {
-            yield* memory.rebuildCache(orgId).pipe(Effect.orElseSucceed(() => undefined));
+            yield* memory
+              .rebuildCache(orgId, { forgetPins: true })
+              .pipe(Effect.orElseSucceed(() => undefined));
           }
         }),
       ),

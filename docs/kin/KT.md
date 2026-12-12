@@ -33,7 +33,7 @@ All Avalon Flow work is on branch `main` of `Questili/avalon-flow`, a public for
 | `apps/server/src/kin/connections/`     | Mail, Google and GitHub sign-ins, inbound mail, the outbound guard                                                                                                |
 | `apps/server/src/kin/gendocs/`         | Documents an agent makes: quotes, invoices, receipts and their numbering                                                                                          |
 | `apps/server/src/kin/recommend/`       | Recommendations: what Avalon Flow suggests to the owner                                                                                                           |
-| `apps/server/src/kin/memory/`          | Memory reads, the git writer, change cards and memory PRs                                                                                                         |
+| `apps/server/src/kin/memory/`          | Memory reads, scoped writes, change cards and legacy import                                                                                                       |
 | `apps/server/src/kin/dreaming/`        | The nightly dream                                                                                                                                                 |
 | `apps/server/src/kin/triggers/`        | Time triggers, deferrals, routines, watchdogs, pings, GitHub readers, the trigger inbox                                                                           |
 | `apps/server/src/kin/audit/`           | Append-only audit chain; old approval RPC replies live at `apps/server/src/kin/retiredApprovals.ts`                                                               |
@@ -64,7 +64,7 @@ Avalon Flow code lives in its own files. Upstream files get a hook of a line or 
 
 1. **Chat.** A client calls `kin.messages.send`. `KinChatService` checks membership, stores the message with the next sequence number, and calls `KinFloor.open`, which opens a floor run and grants a turn. In a direct chat that is the lead; in a group it is the mentioned agent, and with no mention it is the chat's lead, unless the chat's default answerer is off. After commit, `KinChatHub` publishes the message to every member's stream.
 2. **Queue.** `ChatWake` turns the message into a `chat.message` event in `KinEventQueue` (`kin_events`) and shows the lead's working line ("Catching up", or "Finishing something else" behind a running wake-up) at once. Triggers and finished tasks become events the same way. Code sets each event's priority; an owner message is P0.
-3. **Wake-up.** `WakeupRunner` waits briefly for a burst to finish, then claims a batch of events for one lead and one chat. It checks the stop switch and budget, prepares a read-only memory checkout, builds the prompt (`LeadPrompt`) and runs the lead as a T3 thread. A message that arrives during a wake-up is steered into it.
+3. **Wake-up.** `WakeupRunner` waits briefly for a burst to finish, then claims a batch of events for one lead and one chat. It checks the stop switch and budget, loads a scoped memory snapshot, builds the prompt (`LeadPrompt`) and runs the lead as a T3 thread. A message that arrives during a wake-up is steered into it.
 4. **Lead.** The lead acts through Avalon Flow's MCP tools: memory, deferrals, cards, Work. In a turn only the owner reads that has read nothing from outside, it also gets a shell (with the owner's GitHub login) and T3's `delegate_task`. Its plain text is its reply.
 5. **Reply bridge.** `KinReplyBridge` reads the lead's text as it streams and posts it through `LevelGate`, so membership, the floor and permissions apply.
 6. **Clients.** Members' streams deliver the reply, and `KinPushSender` pushes it to phones that aren't showing the chat.
@@ -73,11 +73,11 @@ The [lead spec](specs/lead.md) covers queue, wake-up and replies in full. The [c
 
 ## Memory
 
-Memory is plain Markdown files with front matter in a private git repo per organization: rules, objectives, commitments, deferrals, decisions, people, claims and a journal. Only a lead writes it, and only inside a wake-up. Each wake-up's changes land as one commit through `MemoryWriter`, which scans for secrets and validates the writer checkout first. Nothing is deleted: items are marked invalid. Every item records who said it and with what trust. The owner sees a change card with Undo. See the [lead spec, "The Memory interface and git writer"](specs/lead.md#the-memory-interface-and-git-writer-design-4).
+Avalon Flow stores memory as Markdown. SQLite tracks each organization's scopes, paths and versions; the host's blob store holds the text. `MemoryWriter` checks the source of each change, scans for secrets and saves through `ScopedMemoryStore`. A lead's L0 edits stay in its own shadow scope. See [the scoped writer](specs/lead.md#the-memory-interface-and-scoped-writer-design-4).
 
 ## Dreams
 
-Once a night per organization, `DreamRunner` collects the day's originals (journal, chat messages, finished tasks, GitHub events) and runs an isolated lead session in dream mode on a scratch checkout. It merges duplicates, supersedes stale items and lists contradictions, which a second turn on the same model turns into a resolution or a question for the owner. Code checks every change (schema, sources, no deletions, secret scan) before the result goes to a `dream/<date>` branch, and then lands it on the default branch the way an owner change does (direct push or the memory PR), with no approval step. It does not land when memory changed under any file it touched since it started; that night fails and its material is offered again. A night's material counts as dreamed in the transaction that lands it, or when the night passed its checks and changed nothing, so the next night starts where that night ended. See the [triggers spec, "Dreaming pipeline"](specs/triggers.md#dreaming-pipeline-one-per-org-per-night).
+Once a night per organization, `DreamRunner` collects the day's originals (journal, chat messages, finished tasks, GitHub events) and runs an isolated lead session in dream mode on a scratch checkout. It merges duplicates, supersedes stale items and lists contradictions, which a second turn on the same model turns into a resolution or a question for the owner. Code checks every change (schema, sources, no deletions, secret scan) before the writer stages the result in a temporary dream scope and applies it to company memory. There is no GitHub pull request. It does not land when memory changed under any file it touched since it started; that night fails and its material is offered again. A night's material counts as dreamed in the transaction that lands it, or when the night passed its checks and changed nothing, so the next night starts where that night ended. See the [triggers spec, "Dreaming pipeline"](specs/triggers.md#dreaming-pipeline-one-per-org-per-night).
 
 ## Triggers
 
@@ -100,7 +100,7 @@ Set up the repo as upstream's [development runbook](../operations/00_development
    KIN_ENABLED=true T3CODE_DEV_SEED=0 vp run dev
    ```
 
-   With no `KIN_MEMORY_REPOSITORIES`, the dev server makes a local memory repo, `kin-dev-memory.git` in its state directory, seeded with `rules.md`, and pushes to it directly. To use your own repo instead, set `KIN_MEMORY_REPOSITORIES='[{"orgId":"kin-default","repoUrl":"/path/to/kin-memory.git"}]'` and `KIN_MEMORY_DIRECT_PUSH=true`; the repo needs a commit on `main`. An installed host has no such default: without `KIN_MEMORY_REPOSITORIES` its agents don't start, and the server log and each agent chat say why.
+   Neither development nor installed hosts need a memory repository. If upgrading a host that used one, read [Memory storage and upgrades](../../ops/kin/host/README.md#memory-storage-and-upgrades) first.
 
 2. Fake mail accounts that answer in process, so mail can be tested with no vendor, come only with the kin-verify rig (`KIN_VERIFY_FAKE_MAIL=google:a@x.example,microsoft:b@x.example`, read by its own server entry `apps/server/scripts/kin-verify-server.ts`); the server itself has no switch for them.
 

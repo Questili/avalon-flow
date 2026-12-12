@@ -26,7 +26,6 @@ import { kinCachedOrgsAtom, kinClient } from "../state/kinClient";
 import { kinHostAtom } from "../state/useKinHost";
 import { KIN_ANDROID_CHANNELS, KIN_NOTIFICATION_CATEGORIES } from "./kinCategories";
 import { kinActionDelivery, kinNotificationRoute, kinRefusedActionAlert } from "./kinPushPayload";
-import { openKinLinksTogether } from "../kinLinkLanding";
 import { whenRootNavigationReady } from "../../../lib/rootNavigation";
 import {
   createKinPushFence,
@@ -360,7 +359,7 @@ function createTokenRegistration() {
 }
 
 /** Kin's buttons, channels, taps and push token. Installed before the agent router, which clears the cold-start response. */
-export function installKinNotifications(navigate: (href: string) => void): () => void {
+export function installKinNotifications(navigate: (paths: readonly string[]) => void): () => void {
   createChannels();
   registerCategories();
   const delivery = createActionDelivery();
@@ -369,7 +368,7 @@ export function installKinNotifications(navigate: (href: string) => void): () =>
     const route = kinNotificationRoute(response);
     if (route === null || handled.has(route.responseKey)) return;
     handled.add(route.responseKey);
-    whenRootNavigationReady(() => openKinLinksTogether(route.paths, navigate));
+    whenRootNavigationReady(() => navigate(route.paths));
     if (route.act !== null) delivery.post(route.environmentId, route.act);
   };
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);

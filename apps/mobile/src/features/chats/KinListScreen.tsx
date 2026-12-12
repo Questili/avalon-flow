@@ -513,7 +513,6 @@ function KinListEntries(
         }
       : {},
   );
-  const now = useNowMinuteMs();
   const inlinePay = useKinInlinePay(props, { onChanged: entries.refresh });
   const rates = useKinRates(props, worded);
   const [flat, setFlat] = useState(false);
@@ -889,7 +888,7 @@ function KinListEntries(
                     saving={inlinePay.busyKey === item.row.key}
                     onMarkPaid={
                       inlinePay.canMark(item.row.payable)
-                        ? () => void inlinePay.markPaid(item.row, now)
+                        ? () => void inlinePay.markPaid(item.row)
                         : undefined
                     }
                     onPress={() => open(item.row.key)}
@@ -902,7 +901,7 @@ function KinListEntries(
                     saving={inlinePay.busyKey === item.row.key}
                     onMarkPaid={
                       inlinePay.canMark(item.row.payable)
-                        ? () => void inlinePay.markPaid(item.row, now)
+                        ? () => void inlinePay.markPaid(item.row)
                         : undefined
                     }
                     onPress={() => open(item.row.opens)}

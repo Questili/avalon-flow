@@ -56,6 +56,24 @@ export function useKinFormDiscard(typed: boolean, onClose: () => void) {
  * modal it sits in (Esc, the close button, a backdrop press). Render `ask` in the page.
  */
 export function useKinLeaveGuard(typed: boolean) {
+  const guard = useGuardedLeave(typed);
+  useKinModalCloseGuard(typed ? guard.askBeforeClose : null);
+  return guard.ask;
+}
+
+/** A routed form can close itself or be taken off screen by Back. Both use the same question. */
+export function useKinRoutedFormDiscard(typed: boolean, onClose: () => void) {
+  const { ask, askBeforeClose, release } = useGuardedLeave(typed);
+  const close = () => {
+    if (!typed) return onClose();
+    void askBeforeClose().then((leave) => {
+      if (leave) onClose();
+    });
+  };
+  return { ask, close, release };
+}
+
+function useGuardedLeave(typed: boolean) {
   // Set once the person chose Discard, so the route's blocker lets the same leave through.
   const released = useRef(false);
   const [closing, setClosing] = useState<((leave: boolean) => void) | null>(null);
@@ -67,9 +85,11 @@ export function useKinLeaveGuard(typed: boolean) {
   const [askBeforeClose] = useState(
     () => () => new Promise<boolean>((resolve) => setClosing(() => resolve)),
   );
-  useKinModalCloseGuard(typed ? askBeforeClose : null);
+  const release = () => {
+    released.current = true;
+  };
   const answer = (leave: boolean) => {
-    if (leave) released.current = true;
+    if (leave) release();
     closing?.(leave);
     setClosing(null);
     if (leave) blocker.proceed?.();
@@ -97,5 +117,5 @@ export function useKinLeaveGuard(typed: boolean) {
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return ask;
+  return { ask, askBeforeClose, release };
 }

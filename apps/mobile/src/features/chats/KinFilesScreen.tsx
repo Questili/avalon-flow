@@ -24,7 +24,6 @@ import {
   kinFilesEmptyTrashTitle,
   kinFilesRefusal,
   kinFilesTrail,
-  kinFilesUploadRefused,
   kinFilesWhere,
   kinFilesWidenLabel,
   kinFilesWiderTitle,
@@ -36,7 +35,6 @@ import {
   EnvironmentId,
   KinFileId,
   KinOrgId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type KinFileItem,
   type KinFilePlanId,
 } from "@t3tools/contracts";
@@ -254,15 +252,15 @@ export function KinFilesPage(
     focused && done !== null && done.environmentId === environmentId && done.orgId === orgId
       ? done
       : null;
-  const shownAt = toast?.at ?? null;
+  const [undoing, setUndoing] = useState<typeof toast>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Undo belongs to the folder it showed in: leaving it (Back, another folder, a sheet over it) ends it, so it never follows into another
   useEffect(() => {
-    if (shownAt === null) return;
+    if (toast === null) return;
     return () => {
-      if (appAtomRegistry.get(kinFilesDoneAtom)?.at === shownAt)
+      if (appAtomRegistry.get(kinFilesDoneAtom) === toast)
         appAtomRegistry.set(kinFilesDoneAtom, null);
     };
-  }, [shownAt]);
+  }, [toast]);
 
   const { retry, reconnecting } = useKinRetry(environmentId);
   const refresh = () =>
@@ -334,16 +332,10 @@ export function KinFilesPage(
     if (folder === null || busy !== null) return;
     setProblem(null);
     const picked = await kinFilesPick(from);
-    if (picked.error !== null) setProblem(picked.error);
+    if (picked.error !== null) return setProblem(picked.error);
     if (picked.drafts.length === 0) return;
-    const local = kinFilesUploadRefused(
-      picked.drafts.map((draft) => ({ name: draft.name, size: draft.sizeBytes })),
-      m,
-    );
-    if (local !== null) return setProblem(local);
     setBusy(m(KIN_FILES.uploading));
-    const drafts = picked.drafts.slice(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
-    const sent = await kinFilesUploadDrafts(environmentId, drafts);
+    const sent = await kinFilesUploadDrafts(environmentId, picked.drafts);
     if (sent._tag === "failed") {
       setBusy(null);
       return setProblem(sent.text);
@@ -386,31 +378,36 @@ export function KinFilesPage(
     }
   };
 
-  const undo = async (change: { readonly batchId: string | null }, plan?: KinFilePlanId) => {
+  const undo = async (change: NonNullable<typeof toast>, plan?: KinFilePlanId) => {
     const { batchId } = change;
-    if (batchId === null) return appAtomRegistry.set(kinFilesDoneAtom, null);
+    if (batchId === null || appAtomRegistry.get(kinFilesDoneAtom) !== change) return;
+    setUndoing(change);
+    const resume = () => setUndoing((held) => (held === change ? null : held));
     const outcome = await changes.undo(batchId, plan);
+    if (appAtomRegistry.get(kinFilesDoneAtom) !== change) return resume();
     // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow. Its
     // toast stays while the question is up, so Cancel leaves Undo where it was.
-    if (outcome._tag !== "wider") appAtomRegistry.set(kinFilesDoneAtom, null);
     if (outcome._tag === "wider")
       return Dialog.alert(
         kinFilesWiderTitle(outcome.gains, m),
         outcome.text,
         [
-          { text: m(KIN_FILES.cancel), style: "cancel" },
+          { text: m(KIN_FILES.cancel), style: "cancel", onPress: resume },
           {
             text: kinFilesWidenLabel(outcome.gains, m),
             onPress: () => void undo(change, outcome.planId),
           },
           // Android's Back is Cancel here; without this it does nothing at all.
         ],
-        { cancelable: true },
+        { cancelable: true, onDismiss: resume },
       );
+    resume();
+    appAtomRegistry.set(kinFilesDoneAtom, null);
     report(outcome);
   };
 
-  const emptyTrash = () =>
+  const trashRevision = listed?.trashRevision;
+  const emptyTrash = (revision: string) =>
     Dialog.confirm({
       title: kinFilesEmptyTrashTitle(items.length, m),
       message: kinFilesEmptyTrashDetail(
@@ -420,7 +417,7 @@ export function KinFilesPage(
       cancelText: m(KIN_FILES.cancel),
       confirmText: m(KIN_FILES.emptyTrashConfirm),
       destructive: true,
-      onConfirm: () => void changes.emptyTrash(items.length).then(report),
+      onConfirm: () => void changes.emptyTrash(items.length, revision).then(report),
     });
 
   type Tile = KinFileItem | NonNullable<typeof sellsStarter>;
@@ -666,13 +663,13 @@ export function KinFilesPage(
                   <Text textRole="footnote" className="text-foreground-muted">
                     {m(KIN_FILES.trashKept)}
                   </Text>
-                  {canEmpty ? (
+                  {canEmpty && trashRevision !== undefined ? (
                     <View className="items-start">
                       <Button
                         tone="danger"
                         size="compact"
                         label={m(KIN_FILES.emptyTrash)}
-                        onPress={emptyTrash}
+                        onPress={() => emptyTrash(trashRevision)}
                       />
                     </View>
                   ) : null}
@@ -749,9 +746,10 @@ export function KinFilesPage(
       {toast === null ? null : (
         <KinFilesUndoToast
           key={toast.at}
+          paused={undoing === toast}
           text={toast.text}
           bottom={atTop && tab !== null ? tab.bottomClearance : insets.bottom + 8}
-          onUndo={toast.batchId === null ? null : () => void undo(toast)}
+          onUndo={toast.batchId === null || undoing === toast ? null : () => void undo(toast)}
           onDismiss={dismissKinFilesDone}
         />
       )}

@@ -196,7 +196,7 @@ const openBlobNoFollow = Effect.fnUntraced(function* (
     return yield* new BlobNotFoundError({ sha256 });
   }
   const handle = yield* Effect.tryPromise({
-    try: () => NodeFS.promises.open(blobPath, O_RDONLY | O_NOFOLLOW),
+    try: () => NodeFS.promises.open(blobPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK),
     catch: (cause) => {
       const code = errnoCode(cause);
       if (code === "ENOENT") return new BlobNotFoundError({ sha256 });
@@ -216,6 +216,33 @@ const openBlobNoFollow = Effect.fnUntraced(function* (
   }
   return { handle, blobPath };
 });
+
+const matchesContent = async (
+  handle: NodeFS.promises.FileHandle,
+  sha256: string,
+  bytes: number,
+) => {
+  const stat = await handle.stat();
+  if (!stat.isFile() || stat.size !== bytes) return false;
+  const hash = NodeCrypto.createHash("sha256");
+  for await (const chunk of handle.createReadStream({ autoClose: false }))
+    hash.update(chunk as Buffer);
+  return hash.digest("hex") === sha256;
+};
+
+/** Verify an existing store file without buffering the attachment or following a replacement link. */
+export const matchesStoredFile = (path: string, sha256: string, bytes: number) =>
+  Effect.tryPromise({
+    try: async () => {
+      const handle = await NodeFS.promises.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      try {
+        return await matchesContent(handle, sha256, bytes);
+      } finally {
+        await handle.close();
+      }
+    },
+    catch: (cause) => new BlobStorageError({ operation: "get", cause }),
+  }).pipe(Effect.orElseSucceed(() => false));
 
 const make = Effect.fnUntraced(function* (rootDir: string) {
   const resolvedRoot = NodePath.resolve(rootDir);
@@ -258,19 +285,21 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
           if (!existing.isFile()) {
             return yield* new BlobCorruptError({ sha256, reason: "not_regular_file" });
           }
-          // Refresh mtime on dedup hit so concurrent GC respects the grace window for re-put blobs.
-          // @effect-diagnostics-next-line globalDateInEffect:off -- host filesystem mtime uses host wall clock, not Effect TestClock.
-          const now = new Date(Date.now());
-          yield* Effect.tryPromise({
+          // A pathname is not proof of content. Only extend the GC grace period on a verified hit.
+          const valid = yield* Effect.tryPromise({
             try: async () => {
-              let handle: NodeFS.promises.FileHandle | undefined;
+              const handle = await NodeFS.promises.open(
+                blobPath,
+                O_RDONLY | O_NOFOLLOW | O_NONBLOCK,
+              );
               try {
-                handle = await NodeFS.promises.open(blobPath, O_RDONLY | O_NOFOLLOW);
+                if (!(await matchesContent(handle, sha256, bytes.byteLength))) return false;
+                // @effect-diagnostics-next-line globalDateInEffect:off -- GC compares host filesystem mtimes.
+                const now = new Date(Date.now());
                 await handle.utimes(now, now);
+                return true;
               } finally {
-                if (handle !== undefined) {
-                  await handle.close().catch(() => undefined);
-                }
+                await handle.close();
               }
             },
             catch: (cause) =>
@@ -278,7 +307,7 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
                 ? new BlobCorruptError({ sha256, reason: "symlink" })
                 : new BlobStorageError({ operation: "put", cause }),
           });
-          return { sha256, bytes: existing.size, created: false };
+          if (valid) return { sha256, bytes: bytes.byteLength, created: false };
         }
 
         const tempPath = NodePath.join(
@@ -384,22 +413,9 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
               return yield* new BlobCorruptError({ sha256, reason: "symlink" });
             if (!existing.isFile())
               return yield* new BlobCorruptError({ sha256, reason: "not_regular_file" });
-            // As `put`'s dedup hit: a fresh mtime keeps a concurrent GC's grace window.
-            // @effect-diagnostics-next-line globalDateInEffect:off -- host filesystem mtime uses host wall clock, not Effect TestClock.
-            const now = new Date(Date.now());
-            yield* Effect.tryPromise({
-              try: async () => {
-                const handle = await NodeFS.promises.open(blobPath, O_RDONLY | O_NOFOLLOW);
-                await handle.utimes(now, now).finally(() => handle.close().catch(() => undefined));
-              },
-              catch: (cause) =>
-                isSymlinkOpenErrno(errnoCode(cause))
-                  ? new BlobCorruptError({ sha256, reason: "symlink" })
-                  : fail(cause),
-            });
-            yield* dropTemp;
-            return { sha256, bytes: existing.size, created: false };
           }
+          // The streamed temp is already hashed and synced. Publish it atomically even on a hit:
+          // this repairs same-size corruption without reading either large file a second time.
           yield* Effect.tryPromise({
             try: async () => {
               await NodeFS.promises.rename(tempPath, blobPath);
@@ -407,7 +423,7 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
             },
             catch: fail,
           });
-          return { sha256, bytes: streamed.bytes, created: true };
+          return { sha256, bytes: streamed.bytes, created: existing === null };
         }).pipe(Effect.onError(() => dropTemp));
         return placed;
       }),

@@ -75,8 +75,7 @@ import {
   kinContactListOfTag,
 } from "@t3tools/client-runtime/kin/kinMarketing";
 import {
-  KIN_WORK_CLIENT_LISTS,
-  KIN_WORK_PROJECT_LISTS,
+  KIN_WORK_CRM_LISTS,
   kinWorkListsMoved,
   type KinWorkLive,
 } from "@t3tools/client-runtime/kin/kinWorkStream";
@@ -223,7 +222,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
   const remembered = chosen === null ? null : appAtomRegistry.get(chosen);
   const { state, list } = useKinClientsList(
     props,
-    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CLIENT_LISTS),
+    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
     props.start ?? (remembered === null ? viewerStart : { ...remembered, text: "" }),
     { prospectsElsewhere: props.prospectsElsewhere },
   );
@@ -560,7 +559,7 @@ export function KinWorkProjectsTab(
   const scope = useKinViewerScope(props.environmentId);
   const { state, list } = useKinProjectsList(
     props,
-    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_PROJECT_LISTS),
+    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
     "open",
     true,
     props.party ?? null,

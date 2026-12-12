@@ -157,6 +157,7 @@ describe("Files, fix 3", () => {
       const a = yield* upload(owner, company, "A.txt", "a");
       const b = yield* upload(owner, company, "B.txt", "b");
       itemOf(yield* files.trash(orgId, owner, [a.id, b.id]));
+      const page = yield* files.list(orgId, owner, { view: "trash" });
       const originals = sql`SELECT 1 FROM kin_file_copies WHERE org_id = ${orgId}`.pipe(
         Effect.map((rows) => rows.length),
       );
@@ -166,14 +167,16 @@ describe("Files, fix 3", () => {
       yield* sql`CREATE TRIGGER fail_second_purge BEFORE INSERT ON kin_file_changes
         WHEN NEW.op = 'purge' AND EXISTS (SELECT 1 FROM kin_file_changes WHERE op = 'purge')
         BEGIN SELECT RAISE(ABORT, 'invented history failure'); END`;
-      yield* failure(files.emptyTrash(orgId, owner, 2));
+      yield* failure(files.emptyTrash(orgId, owner, 2, page.trashRevision));
       assert.deepStrictEqual([yield* held, yield* originals], [2, 2]);
       yield* TestClock.adjust(30 * DAY);
       yield* files.purgeExpired(orgId).pipe(Effect.exit);
       assert.deepStrictEqual([yield* held, yield* originals], [2, 2]);
       // With the fault gone it empties whole.
       yield* sql`DROP TRIGGER fail_second_purge`;
-      assert.deepStrictEqual(yield* files.emptyTrash(orgId, owner, 2), { removed: 2 });
+      assert.deepStrictEqual(yield* files.emptyTrash(orgId, owner, 2, page.trashRevision), {
+        removed: 2,
+      });
       assert.strictEqual(yield* held, 0);
     }));
 

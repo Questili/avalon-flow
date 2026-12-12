@@ -8,7 +8,8 @@ import {
   type KinDealEditDraft,
 } from "@t3tools/client-runtime/kin/kinDeals";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { KIN_DEFAULT_HOME_CURRENCY, KinRecordKey, type KinDealPage } from "@t3tools/contracts";
+import { KinRecordKey, type KinDealPage } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
@@ -89,10 +90,7 @@ function KinDealEditForm(
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const request = kinDealEditRequest({ ...deal, notes: page.notes }, draft, names, home);
-  const read = kinDealValueRead(
-    draft.value,
-    deal.value?.currency ?? home ?? KIN_DEFAULT_HOME_CURRENCY,
-  );
+  const read = kinDealValueRead(draft.value, deal.value?.currency ?? home, useMessages());
   const set = (change: Partial<KinDealEditDraft>) => setDraft((held) => ({ ...held, ...change }));
   const leave = useKinAskBeforeDiscard(kinFormTyped(opened, draft));
 

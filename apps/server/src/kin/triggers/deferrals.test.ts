@@ -4042,6 +4042,40 @@ describe("clearing every chat keeps what reminders and follow-ups came to", () =
     }).pipe(Effect.provide(layerFor([remind])));
   });
 
+  it.effect("an earlier reminder card cannot finish the new run after Start again", () => {
+    const itemId = KinMemoryItemId.make("def-moved");
+    const remind = makeDeferral(itemId, { on_due: "remind", said_by: "owner-a" });
+    return Effect.gen(function* () {
+      yield* setup();
+      yield* (yield* TriggerService.KinTriggerService).syncItem(remind);
+      const card = yield* fired(itemId);
+      yield* (yield* Chat.KinChatService).act(owner, {
+        widgetId: card.widgetId,
+        revision: card.revision,
+        actionId: "snooze_1h",
+        value: itemId,
+        clientActionId: "snooze-old",
+      });
+      const old = yield* reminderCard(itemId, dueAt);
+      const later = dueAt + 60_000;
+      assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId, now: dueAt + 1 }));
+      assert.isTrue(
+        yield* TriggerService.rearmDeferralRun({
+          orgId,
+          itemId,
+          now: later,
+          restartedBy: owner.personId,
+        }),
+      );
+      yield* tick(later);
+      const next = yield* reminderCard(itemId, later);
+      yield* tapDone(old);
+      assert.deepStrictEqual(yield* runOf(itemId), { state: "reminded", dueAt: later });
+      yield* tapDone(next, "done-new");
+      assert.equal((yield* runOf(itemId))?.state, "done");
+    }).pipe(Effect.provide(layerFor([remind])));
+  });
+
   it.effect("a Done card leaves a run that moved to a new due alone, through the clear too", () => {
     const remind = makeDeferral("def-moved", { on_due: "remind", said_by: "owner-a" });
     return Effect.gen(function* () {

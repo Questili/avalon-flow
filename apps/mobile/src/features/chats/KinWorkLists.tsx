@@ -39,8 +39,7 @@ import { KIN_WORK_HOME, kinWorkAskDraft } from "@t3tools/client-runtime/kin/kinW
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
-  KIN_WORK_CLIENT_LISTS,
-  KIN_WORK_PROJECT_LISTS,
+  KIN_WORK_CRM_LISTS,
   kinWorkListsMoved,
   type KinWorkLive,
 } from "@t3tools/client-runtime/kin/kinWorkStream";
@@ -690,7 +689,7 @@ type ClientsList = ReturnType<typeof useKinClientsList>;
 
 /** Both sides read at once, so each shows its count and the switch moves without a wait. */
 function ClientsBoth(props: ClientsProps & { readonly me: KinPersonId }) {
-  const seq = props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CLIENT_LISTS);
+  const seq = props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS);
   const mine = useKinClientsList(props, seq, {
     ...props.showing,
     lookedAfter: { _tag: "person", personId: props.me },
@@ -703,7 +702,7 @@ function ClientsBoth(props: ClientsProps & { readonly me: KinPersonId }) {
 function ClientsEveryone(props: ClientsProps) {
   const everyone = useKinClientsList(
     props,
-    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CLIENT_LISTS),
+    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
     props.showing,
   );
   return <ClientsView {...props} mine={null} everyone={everyone} />;
@@ -851,7 +850,7 @@ function ProjectsView(
   const now = new Date(useNowMinuteMs());
   const { state, list } = useKinProjectsList(
     props,
-    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_PROJECT_LISTS),
+    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
     props.view,
     true,
     props.party,

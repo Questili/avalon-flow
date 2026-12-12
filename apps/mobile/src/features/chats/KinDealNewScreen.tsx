@@ -10,7 +10,8 @@ import {
   kinWorkOnlyOwner,
   type KinWorkRef,
 } from "@t3tools/client-runtime/kin/kinWork";
-import { KIN_DEFAULT_HOME_CURRENCY, type KinPersonId } from "@t3tools/contracts";
+import type { KinPersonId } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -83,7 +84,7 @@ function KinDealNewForm(props: KinWorkTarget & { readonly party: KinWorkRef | nu
   const choices = useKinWorkChoices(target, props.party === null);
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const named = useKinSectionNamed(environmentId);
-  const home = useKinHomeCurrency(target) ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = useKinHomeCurrency(target);
   const stagesRead = useKinDealStages(target).state;
   const stages = stagesRead._tag === "ready" ? stagesRead.value.stages : [];
   const send = useKinDealSend(target);
@@ -104,7 +105,7 @@ function KinDealNewForm(props: KinWorkTarget & { readonly party: KinWorkRef | nu
   const [noneYet, setNoneYet] = useState(false);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const read = kinDealValueRead(value, home);
+  const read = kinDealValueRead(value, home, useMessages());
   const { money } = read;
   const moneyBad = read.bad;
   const stepHint = kinDealStepHint(step, noneYet);
@@ -291,7 +292,7 @@ function KinDealNewForm(props: KinWorkTarget & { readonly party: KinWorkRef | nu
           onChangeText={setNotes}
         />
       </ListSection>
-      <ListSection title={KIN_DEALS.nextStep}>
+      <ListSection>
         <KinWorkTextField
           label={KIN_DEALS.nextStep}
           value={step}

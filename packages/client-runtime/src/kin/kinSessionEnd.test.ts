@@ -253,6 +253,7 @@ describe("kin session ends", () => {
     const ends = createKinSessionEnds();
     const mark = { contiguousSeq: 1, changeSeq: 1 };
     const first = ends.chatScope(env, chat);
+    const peer = ends.chatScope(env, chat);
     expect(first.live(mark)).toBe(true);
     first.revoke();
     expect(first.isGone()).toBe(true);
@@ -261,6 +262,15 @@ describe("kin session ends", () => {
     expect(reopened.isGone()).toBe(false);
     // The device's copy of a revoked chat never shows before the host lets it in again.
     expect(reopened.hydrate(mark)).toBe(false);
-    expect(reopened.live(mark)).toBe(true);
+    expect(reopened.live({ contiguousSeq: 2, changeSeq: 2 })).toBe(true);
+    const current = ends.chats.getState();
+    for (const old of [first, peer]) {
+      expect(old.isGone()).toBe(true);
+      expect(old.hydrate(mark)).toBe(false);
+      expect(old.live(mark)).toBe(false);
+      old.revoke();
+      expect(ends.chats.getState()).toBe(current);
+      expect(reopened.isGone()).toBe(false);
+    }
   });
 });

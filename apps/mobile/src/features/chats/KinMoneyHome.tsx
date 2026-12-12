@@ -23,7 +23,7 @@ import {
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinListDefinition, KinMoneySummary, KinRecordKey } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -460,7 +460,7 @@ function OpenRow(props: {
   );
 }
 
-/** This month, the next 30 days and Reports: one row each in one card, each opening its page. */
+/** This month and the next 30 days. Reports opens from the ledger tabs. */
 export function KinMoneyFolds(props: KinWorkTarget & { readonly summary: KinMoneySummary }) {
   const openPage = useKinOpenMoneyPage(props);
   // The next 30 days is the owner level's (`kin.work.outlook`): no "Loading…" for anyone else.
@@ -483,11 +483,6 @@ export function KinMoneyFolds(props: KinWorkTarget & { readonly summary: KinMone
           onPress={() => openPage("outlook")}
         />
       )}
-      <OpenRow
-        title={KIN_MONEY_HOME.moreTitle}
-        line={KIN_MONEY_HOME.setup}
-        onPress={() => openPage("setup")}
-      />
     </ListSection>
   );
 }
@@ -560,12 +555,7 @@ export function KinMoneyLedgers(
   const openPage = useKinOpenMoneyPage(props);
   const tabs = kinMoneyTabs(props.lists, props.invoicesOn);
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      accessibilityLabel={m(KIN_MONEY_HOME_COPY.ledgers)}
-      contentContainerStyle={{ gap: 8 }}
-    >
+    <View accessibilityLabel={m(KIN_MONEY_HOME_COPY.ledgers)} className="flex-row flex-wrap gap-2">
       {tabs.map((tab) => {
         const { open } = tab;
         return (
@@ -586,6 +576,6 @@ export function KinMoneyLedgers(
           />
         );
       })}
-    </ScrollView>
+    </View>
   );
 }

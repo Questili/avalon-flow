@@ -1,6 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react-native";
-import { useNavigation } from "@react-navigation/native";
+import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import { KIN_TEAMMATE_WELCOME } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
   kinDockBack,
@@ -28,7 +28,7 @@ import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
-import { Activity, useEffect, useState } from "react";
+import { Activity, useEffect, useLayoutEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -88,6 +88,15 @@ export function KinHomeScreen(props: {
   /** The host predates the phone app requirement: one line says so, and nothing is held. */
   readonly hostOlder?: boolean;
 }) {
+  const { params } = useRoute();
+  const navigation = useNavigation();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only consume a chat link after navigation's discard guards have accepted it
+  useLayoutEffect(() => {
+    if (params && "kinOpenChats" in params && params.kinOpenChats === true) {
+      appAtomRegistry.set(kinHomeTabAtom, { tab: "chats" });
+      navigation.dispatch(CommonActions.setParams({ kinOpenChats: undefined }));
+    }
+  }, [navigation, params]);
   const hostOlder = props.hostOlder === true;
   const host = useKinHost();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);

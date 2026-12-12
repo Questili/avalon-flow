@@ -9077,6 +9077,7 @@
     ]
   ],
   "fc990a5d18b02afa": ["Przejdź do ", ["provider"]],
+  "0052568cab6b6f56": "Podaj kwotę wraz z walutą lub pozostaw pole puste.",
   "aadab1f6c517e860": "Uruchom ponownie",
   "3590667b393218ce": "Uruchom to przypomnienie ponownie",
   "bc3922648940a472": "Ponownie uruchomić może tylko osoba, która to ustawiła lub zatrzymała, albo właściciel lub współwłaściciel w tym czacie.",
@@ -16454,6 +16455,11 @@
         "other": [["count"], " nieprzeczytanej wiadomości"]
       }
     ]
+  ],
+  "9187d57323f15369": [
+    "Nie przesłano żadnych plików. Wybierz maksymalnie ",
+    ["max"],
+    " plików naraz."
   ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",

@@ -1,3 +1,4 @@
+import { useKinPreventRemove } from "../kinFormNavigation";
 import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_GATE_FAILED, type KinGate } from "@t3tools/client-runtime/kin/kinAccess";
@@ -33,7 +34,7 @@ import {
   type KinWorkFormProblem,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { MenuAction } from "@react-native-menu/menu";
-import { useNavigation, usePreventRemove } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, KinOrgId, KinRecordKey } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { type ComponentRef, createContext, use, useEffect, useRef, useState } from "react";
@@ -92,7 +93,7 @@ export const KinWorkAboveKeyboard = createContext<
 export function useKinAskBeforeDiscard(typed: boolean) {
   const navigation = useNavigation();
   const left = useRef(false);
-  usePreventRemove(typed, ({ data }) => {
+  useKinPreventRemove(typed, ({ data }) => {
     if (left.current) return navigation.dispatch(data.action);
     Dialog.alert(KIN_FORM_DISCARD.title, undefined, [
       { text: KIN_FORM_DISCARD.keep, style: "cancel" },

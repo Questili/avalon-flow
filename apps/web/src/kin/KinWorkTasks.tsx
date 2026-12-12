@@ -134,7 +134,7 @@ import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { KinTaskRowChat, useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { kinClient } from "./kinClient";
-import { pressKinTask } from "./kinNextCode";
+import { pressKinTask, useKinOpenTaskRow } from "./kinNextCode";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinAttention, useKinAttentionHandle } from "./useKinAttention";
 import { useKinTaskSteps, type KinTaskStepStatus } from "./useKinTaskSteps";
@@ -318,6 +318,7 @@ export function KinWorkTaskList(
       ? kinTasksByMove({
           records,
           moves: list.moves(),
+          held,
           counts,
           needsYou,
           ownerLevel,
@@ -735,6 +736,7 @@ function KinTaskRow(props: {
   readonly chat?: Omit<Parameters<typeof KinTaskRowChat>[0], "task"> | undefined;
 }) {
   const { row, line, step, status, onAct } = props;
+  const openRow = useKinOpenTaskRow();
   const tick = onAct === null ? null : row.tick;
   const tail = line.lead !== null || line.rest !== "";
   return (
@@ -771,11 +773,8 @@ function KinTaskRow(props: {
           aria-current={props.selected ? true : undefined}
           // Where focus goes back to when the task it opened closes.
           data-kin-row={row.key}
-          onPointerDown={() => pressKinTask(row.key, row.title)}
-          onClick={() => {
-            pressKinTask(row.key, row.title);
-            props.onOpen();
-          }}
+          onPointerDown={pressKinTask}
+          onClick={() => openRow(row.key, row.title, props.onOpen)}
           className="flex min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
         >
           <span
@@ -1023,6 +1022,7 @@ function KinWorkFilters(props: {
     overview,
     names: props.names,
     shown: props.shown,
+    scope: props.scope,
     of: props.of,
   });
   // One it is already narrowed to stays pickable after it closes or passes the first hundred.
@@ -1054,9 +1054,15 @@ function KinWorkFilters(props: {
     count === null ? label : `${label}, ${count}`;
   const team = props.scope !== null && kinTasksScope(filter) === "team";
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+    <div
+      className={cn(
+        "grid grid-cols-1 items-center gap-2 sm:flex",
+        sheet.chip === null && props.grouped === null && "grid-cols-[minmax(0,1fr)_auto]",
+      )}
+    >
       {props.scope === null ? null : (
         <ToggleGroup
+          className="col-span-full"
           aria-label={KIN_TASK_FILTER.scope}
           value={[kinTasksScope(filter)]}
           onValueChange={(value) => {
@@ -1243,6 +1249,7 @@ export function KinWorkRow(props: {
   readonly chat?: Omit<Parameters<typeof KinTaskRowChat>[0], "task" | "discussion"> | undefined;
 }) {
   const { row, onAct } = props;
+  const openRow = useKinOpenTaskRow();
   const tick = onAct === null ? null : row.tick;
   const discussion = row.discussion?.chatId == null ? undefined : row.discussion;
   return (
@@ -1277,11 +1284,8 @@ export function KinWorkRow(props: {
           aria-current={props.selected === true ? true : undefined}
           // Where focus goes back to when the task it opened closes.
           data-kin-row={row.key}
-          onPointerDown={() => pressKinTask(row.key, row.title)}
-          onClick={() => {
-            pressKinTask(row.key, row.title);
-            props.onOpen();
-          }}
+          onPointerDown={pressKinTask}
+          onClick={() => openRow(row.key, row.title, props.onOpen)}
           className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
         >
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">

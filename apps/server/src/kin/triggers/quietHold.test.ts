@@ -8,7 +8,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { deliverHeld } from "./heldDelivery.ts";
-import { holdFor, holdIfQuiet, holdLine, personHoldNow } from "./quietHold.ts";
+import { cancelHeld, holdFor, holdIfQuiet, holdLine, personHoldNow } from "./quietHold.ts";
 
 it.effect(
   "never withholds messages during quiet hours, while still recording deferred check-in lines",
@@ -97,6 +97,10 @@ it.effect(
             'chat', ${now - 200_000}, ${nextWeek}, 'off_hours'),
           ('legacy-quiet', ${orgId}, ${chatId}, ${personId}, 'k-quiet', '3. Quiet-hours line',
             'chat', ${now - 100_000}, ${nextWeek}, 'quiet_hours'),
+          ('survivor', ${orgId}, ${chatId}, ${personId}, 'k-group', 'Still due',
+            'chat', ${now - 80_000}, ${now}, NULL),
+          ('withdrawn', ${orgId}, ${chatId}, ${personId}, 'k-group', 'Withdrawn',
+            'chat', ${now - 70_000}, ${now}, NULL),
           ('keep-scheduled', ${orgId}, ${chatId}, ${personId}, 'k-sched', 'Scheduled line',
             'chat', ${now - 50_000}, ${nextWeek}, NULL),
           ('keep-checkin', ${orgId}, ${chatId}, ${personId}, 'k-ci', 'Check-in line',
@@ -105,8 +109,14 @@ it.effect(
       const posted: Array<string> = [];
       const chat = {
         notice: (input: { readonly body: string }) =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             posted.push(input.body);
+            // One member of a later group is withdrawn after the sweep has read both.
+            if (posted.length === 1)
+              yield* cancelHeld(orgId, ["withdrawn"], { dismissArrival: () => Effect.void }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.orDie,
+              );
             return undefined as never;
           }),
         dismissArrival: () => Effect.void,
@@ -114,7 +124,9 @@ it.effect(
       // All three legacy rows release at once in held_at order; scheduled and check-in holds stay.
       assert.strictEqual(yield* deliverHeld(orgId, chat), 3);
       assert.deepStrictEqual(posted, ["1. Away line", "2. Off-hours line", "3. Quiet-hours line"]);
-      // A second pass does not re-deliver anything.
+      // The stale group was skipped, but its surviving line is still due exactly once.
+      assert.strictEqual(yield* deliverHeld(orgId, chat), 1);
+      assert.deepStrictEqual(posted.slice(3), ["Still due"]);
       assert.strictEqual(yield* deliverHeld(orgId, chat), 0);
       assert.deepStrictEqual(
         yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM kin_held_posts

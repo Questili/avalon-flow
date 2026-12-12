@@ -398,13 +398,13 @@ export function KinMoneyArea(props: Shared) {
     refreshing: state._tag === "ready" && (money.waiting || lists.waiting),
   };
   const upcoming = (summary: KinMoneySummary) =>
-    summary.upcomingTotal === 0 ? null : datesAllowed ? (
+    datesAllowed ? (
       <KinFoldSection
-        title={KIN_MONEY.upcoming}
+        title={KIN_MONEY.allDates}
         summary={KIN_MONEY.upcomingCount(summary.upcomingTotal)}
         onOpen={() => navigation.navigate("KinDates", target)}
       />
-    ) : (
+    ) : summary.upcomingTotal === 0 ? null : (
       // A teammate can't read the whole calendar; what Money already sent unfolds here.
       <KinFoldSection
         title={KIN_MONEY.upcoming}

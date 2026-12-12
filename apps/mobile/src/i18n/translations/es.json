@@ -8341,6 +8341,7 @@
     ]
   ],
   "fc990a5d18b02afa": ["Continuar a ", ["provider"]],
+  "0052568cab6b6f56": "Indica la moneda junto con el importe o deja el campo en blanco.",
   "aadab1f6c517e860": "Volver a iniciar",
   "3590667b393218ce": "Volver a iniciar este seguimiento",
   "bc3922648940a472": "Solo quien lo creó o lo detuvo, o el propietario o un copropietario en su chat, puede volver a iniciarlo.",
@@ -15363,6 +15364,11 @@
         "other": [["count"], " mensajes sin leer"]
       }
     ]
+  ],
+  "9187d57323f15369": [
+    "No se subió ningún archivo. Selecciona hasta ",
+    ["max"],
+    " archivos a la vez."
   ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",

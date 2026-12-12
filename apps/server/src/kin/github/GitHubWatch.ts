@@ -2280,7 +2280,7 @@ export const make = Effect.gen(function* () {
     const readEvents = Effect.fn("KinGitHubWatch.readEvents")(function* () {
       const collected: Array<typeof OwnEvent.Type> = [];
       let nextEtag: string | null | undefined = undefined;
-      let truncated = false;
+      let incomplete = false;
       const maxPages = Math.ceil(EVENTS_MAX / EVENTS_PER_PAGE);
       const subPagesPerPage = EVENTS_PER_PAGE / EVENTS_FALLBACK_PER_PAGE;
       for (let page = 1; page <= maxPages && collected.length < EVENTS_MAX; page++) {
@@ -2294,7 +2294,7 @@ export const make = Effect.gen(function* () {
           return {
             events: collected,
             nextEtag: answer.headers.etag ?? row.eventsEtag,
-            truncated: false,
+            incomplete: false,
           };
         if (answer.truncated === true) {
           yield* Effect.logWarning(
@@ -2318,12 +2318,13 @@ export const make = Effect.gen(function* () {
                 "KinGitHubWatch.look: user events response still truncated at fallback page size; skipping events and holding cursors",
                 { login: account.login, page: sub, perPage: EVENTS_FALLBACK_PER_PAGE },
               );
-              truncated = true;
+              incomplete = true;
               stop = true;
               break;
             }
             const decoded = subAnswer.status === 200 ? decodeEvents(subAnswer.body) : Option.none();
             if (Option.isNone(decoded)) {
+              incomplete = true;
               stop = true;
               break;
             }
@@ -2344,7 +2345,10 @@ export const make = Effect.gen(function* () {
           continue;
         }
         const decoded = answer.status === 200 ? decodeEvents(answer.body) : Option.none();
-        if (Option.isNone(decoded)) break;
+        if (Option.isNone(decoded)) {
+          incomplete = true;
+          break;
+        }
         if (page === 1) nextEtag = answer.headers.etag ?? row.eventsEtag;
         let hitSince = false;
         for (const event of decoded.value) {
@@ -2357,7 +2361,7 @@ export const make = Effect.gen(function* () {
         }
         if (hitSince || decoded.value.length < EVENTS_PER_PAGE) break;
       }
-      return { events: collected, nextEtag, truncated };
+      return { events: collected, nextEtag, incomplete };
     });
     const eventsResult = yield* readEvents();
     for (const event of eventsResult.events) {
@@ -2401,7 +2405,7 @@ export const make = Effect.gen(function* () {
       tally.later ||= before;
     }
     const later =
-      tally.later || ordered.slice(THREADS_PER_LOOK).some(due) || eventsResult.truncated;
+      tally.later || ordered.slice(THREADS_PER_LOOK).some(due) || eventsResult.incomplete;
     if (later) weighed.set(orgId, read);
     else weighed.delete(orgId);
     const asked = Number(notifications.headers["x-poll-interval"]);

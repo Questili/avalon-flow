@@ -519,8 +519,9 @@ export function KinMoneyLedgerTabs(props: {
   const m = useMessages();
   const tabs = kinMoneyTabs(props.lists, props.invoicesOn);
   return (
-    <nav aria-label={m(KIN_MONEY_HOME_COPY.ledgers)} className="-mx-1 overflow-x-auto px-1">
+    <nav aria-label={m(KIN_MONEY_HOME_COPY.ledgers)}>
       <ToggleGroup
+        className="flex-wrap"
         value={["overview"]}
         onValueChange={(value) => {
           const tab = tabs.find((one) => one.id === value[0]);
@@ -539,7 +540,7 @@ export function KinMoneyLedgerTabs(props: {
   );
 }
 
-/** This month, the next 30 days and Reports: one row each in one card, each opening its page. */
+/** This month and the next 30 days. Reports opens from the ledger tabs. */
 export function KinMoneyMonthAndNext(
   props: KinWorkTarget & {
     readonly summary: KinMoneySummary;
@@ -566,11 +567,6 @@ export function KinMoneyMonthAndNext(
           onOpen={() => props.onOpenPage("outlook")}
         />
       )}
-      <KinMoneyRow
-        label={KIN_MONEY_HOME.moreTitle}
-        line={KIN_MONEY_HOME.setup}
-        onOpen={() => props.onOpenPage("more")}
-      />
     </KinMoneyGroup>
   );
 }

@@ -10,21 +10,29 @@ for person in zoya dev; do
   refused="$(kv as "$person" rpc kin.goals.save "$body" 2>&1 || true)"
   expect_in "$refused" "Only the owner or a co-owner" "$person could set a goal"
 done
-# Dates: INV-1's due and P-2's renewal, on the owner's Money; a member can't read them.
+# The project's renewal is a reminder on Overview; Money's agenda lists invoice dates.
 kv as owner web open money >/dev/null
-kv as owner web click --name "Coming-up dates" >/dev/null 2>&1 ||
-  kv as owner web click --name "$(kv as owner web snapshot | grep -oE 'Coming-up dates [^"]*' | head -1)" >/dev/null
+kv as owner web wait "Renewal due" >/dev/null || fail "the owner's overview doesn't show a renewal"
+expect_in "$(kv as owner web snapshot)" "· P-2 ·" "the owner's renewal isn't for P-2"
+kv as owner web click --name "Reports" >/dev/null
+kv as owner web click --name "All dates" >/dev/null
+kv as owner web wait "Invoices · Due" >/dev/null || fail "the owner can't reach the due date"
 dates="$(kv as owner web snapshot)"
-expect_in "$dates" "Renewal due" "the owner's dates don't show P-2's renewal"
-expect_in "$dates" "· INV-1 ·" "the owner's dates don't show INV-1"
+expect_in "$dates" "Retainer, Orbit Dental Care Invoices · Due" "the owner's dates don't show Orbit Dental's due invoice"
 window="{\"from\":\"$(day -30)\",\"to\":\"$(day 30)\"}"
+kv as owner rpc kin.work.dates "$window" | node -e '
+  const { rows } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+  if (!rows.some(r => r.record.key === "INV-1" && r.kind === "due" && r.record.title === "Retainer, Orbit Dental Care")) process.exit(1);
+' || fail "the invoice date isn't INV-1"
 expect_in "$(kv as zoya rpc kin.work.dates "$window" 2>&1 || true)" "not_allowed" "Zoya can read the dates"
 # Receipt: an advance from Orbit Dental, set against INV-1 in the Set against dialog, once.
 body="{\"advance\":{\"client\":\"C-2\",\"amount\":{\"minor\":100000,\"currency\":\"INR\"},\"receivedOn\":\"$(day 0)\"},\"towards\":\"Advance $RUN\",\"clientRequestId\":\"rct-$RUN\"}"
 made="$(kv as owner rpc kin.work.makeReceipt "$body")"
 receipt="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).receipt.key)' "$made")"
 kv as owner web open money >/dev/null
-kv as owner web click --name "$(kv as owner web snapshot | grep -oE 'Receipts [0-9]+ receipts?' | head -1)" >/dev/null
+kv as owner web click --name "Reports" >/dev/null
+kv as owner web wait "to set against an invoice" >/dev/null || fail "the new advance isn't in Reports"
+kv as owner web click --name "Receipts" >/dev/null
 expect_in "$(kv as owner web snapshot)" "Advance $RUN Not set against an invoice yet" "the new advance isn't on Money"
 kv as owner web click --name "Set against invoice" >/dev/null
 kv as owner web click --name "Set against invoice" >/dev/null
@@ -37,4 +45,4 @@ again="$(kv as owner rpc kin.work.makeReceipt "$body" 2>&1 || true)"
 expect_in "$again" "\"invoice\":\"INV-1\"" "setting it again didn't answer with the same receipt"
 body="{\"key\":\"$receipt\",\"against\":\"INV-1\",\"clientRequestId\":\"rct-z-$RUN\"}"
 expect_in "$(kv as zoya rpc kin.work.makeReceipt "$body" 2>&1 || true)" "Only the owner or a co-owner" "Zoya could set a receipt"
-pass "goal $GOAL saved, dates show INV-1 and P-2, $receipt set against INV-1 once; Zoya and Dev refused"
+pass "goal $GOAL saved, dates show INV-1 and Overview shows P-2, $receipt set against INV-1 once; Zoya and Dev refused"

@@ -55,7 +55,7 @@ export const KIN_MONEY = {
   months: "The last 12 months",
   upcoming: "Coming-up dates",
   upcomingCount: (count: number) =>
-    count === 1 ? "1 in the next 30 days" : `${count} in the next 30 days`,
+    count === 0 ? null : count === 1 ? "1 in the next 30 days" : `${count} in the next 30 days`,
   /** "₹2,50,000 in · ₹1,63,485 out". */
   monthSummary: (received: ReadonlyArray<string>, spent: ReadonlyArray<string>) =>
     `${received.join(" and ")} in · ${spent.join(" and ")} out`,

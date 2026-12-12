@@ -280,11 +280,14 @@ it.effect(
         const taintedSha = beforeVersions[0]!.sha256;
         expect(yield* blobs.has(taintedSha)).toBe(true);
 
+        const { head } = yield* memory.prepareWakeup(orgA);
+        expect((yield* memory.readPromptSnapshot(orgA, head)).items[0]?.quote).toBe(secretQuote);
         // Message m1 is absent/deleted from kin_messages, so stripQuotes must erase the quote.
         yield* writer.stripQuotes(orgA);
 
         const afterItem = yield* memory.readItem(orgA, KinMemoryItemId.make("clm-quoted"));
         expect(afterItem.head.quote).toBeUndefined();
+        expect((yield* memory.readPromptSnapshot(orgA, head)).items[0]?.quote).toBeUndefined();
 
         // Historical version holding the tainted quote must have been dropped.
         const afterVersions = yield* store.history(
@@ -301,6 +304,42 @@ it.effect(
         expect(yield* blobs.has(taintedSha)).toBe(false);
       }),
     ),
+);
+
+it.effect("stripQuotes forgets pins after a committed erasure even if the next slot fails", () =>
+  withWriterEnv(({ memory, writer, store, sql, reboot }) =>
+    Effect.gen(function* () {
+      const admitted = new Set([KIN_SCOPE_COMPANY]);
+      for (const id of ["clm-a", "clm-b"]) {
+        yield* store.write(
+          { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: `claims/${id}.md` },
+          { content: claimMd({ id, title: id, quote: id }), by: "agent", admitted },
+        );
+      }
+      yield* memory.anchor(orgA, "main");
+      const { head } = yield* memory.prepareWakeup(orgA);
+      const pinned = memory
+        .readPromptSnapshot(orgA, head)
+        .pipe(Effect.map(({ items }) => items.map((item) => item.quote)));
+      expect(yield* pinned).toEqual(["clm-a", "clm-b"]);
+      yield* sql`CREATE TEMP TRIGGER fail_second_erase BEFORE DELETE ON kin_memory_slot_versions
+        WHEN OLD.path = 'claims/clm-b.md' BEGIN SELECT RAISE(ABORT, 'slot unavailable'); END`;
+      yield* writer.stripQuotes(orgA);
+      expect((yield* memory.items(orgA)).map((item) => item.head.quote)).toEqual([
+        undefined,
+        "clm-b",
+      ]);
+      expect(yield* pinned).toEqual([undefined, "clm-b"]);
+      const fresh = yield* reboot;
+      expect((yield* fresh.memory.items(orgA)).map((item) => item.head.quote)).toEqual([
+        undefined,
+        "clm-b",
+      ]);
+      yield* sql`DROP TRIGGER fail_second_erase`;
+      yield* writer.stripQuotes(orgA);
+      expect(yield* pinned).toEqual([undefined, undefined]);
+    }),
+  ),
 );
 
 it.effect("leaverChatOwn atomically purges departing person's private memory scope", () =>

@@ -32,6 +32,8 @@ import { KinScrollView } from "./components/KinScrollView";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { PairingScanCard } from "../connection/ConnectionsNewRouteScreen";
 import { kinHaptics } from "./kinHaptics";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { readKinIsHome } from "./state/kinHome";
 import { joinKin, readKinJoinStanding } from "./state/kinJoin";
 import { KinWorkFieldBox } from "./components/KinWorkPieces";
@@ -78,8 +80,9 @@ function KinJoinForm(props: { readonly openedLink: string }) {
     if (!readKinIsHome()) {
       navigation.dispatch(StackActions.replace("KinChats"));
       // A first join already restarted Home as the Kin list, and this sheet went with it.
-    } else if (rootNavigationRef.canGoBack()) {
-      rootNavigationRef.dispatch(StackActions.popToTop());
+    } else {
+      appAtomRegistry.set(kinHomeTabAtom, { tab: "chats" });
+      if (rootNavigationRef.canGoBack()) rootNavigationRef.dispatch(StackActions.popToTop());
     }
   };
 

@@ -10,6 +10,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   items: [] as Array<unknown>,
+  trashRevision: undefined as string | undefined,
+  refresh: () => {},
   recent: [] as Array<KinFileItem>,
   calls: [] as Array<{ readonly name: string; readonly input: unknown }>,
   answer: (_name: string, _input: unknown): unknown => null,
@@ -45,8 +47,11 @@ vi.mock(import("./useKinFiles"), async () => {
       },
       path: [{ id: "F-0", name: "" }],
       items: state.items,
+      trashRevision: state.trashRevision,
     }),
   );
+  const { appAtomRegistry } = await import("../rpc/atomRegistry");
+  state.refresh = () => appAtomRegistry.refresh(listed);
   const commands = ["get", "search", "makeFolder", "upload", "move", "copy", "rename", "trash"];
   const recent = Atom.make(() => AsyncResult.success({ items: state.recent }));
   const kinFiles = {
@@ -108,6 +113,7 @@ const file = (id: string, name: string): KinFileItem => ({
 function setup(answer: (name: string, input: unknown) => unknown) {
   state.items = [file("F-2", "Brief.txt"), file("F-3", "Plan.md")];
   state.recent = [];
+  state.trashRevision = undefined;
   state.calls = [];
   state.answer = answer;
 }
@@ -115,6 +121,7 @@ function setup(answer: (name: string, input: unknown) => unknown) {
 const filesPage = (
   folderId: string | null = "F-1",
   onOpenFile: (id: string) => void = () => {},
+  trash = false,
 ) => (
   <AppAtomRegistryProvider>
     <ToastProvider>
@@ -122,7 +129,7 @@ const filesPage = (
         environmentId={EnvironmentId.make("env-1")}
         orgId={KinOrgId.make("org-1")}
         folderId={folderId}
-        trash={false}
+        trash={trash}
         onOpenFolder={() => {}}
         onOpenTrash={() => {}}
         onOpenDoc={() => {}}
@@ -133,6 +140,27 @@ const filesPage = (
     </ToastProvider>
   </AppAtomRegistryProvider>
 );
+
+it("only confirms the Trash page the owner saw, even after a live refresh", async () => {
+  setup(() => ({ removed: 1 }));
+  state.items = [file("F-2", "First.txt")];
+  await using _screen = await render(filesPage(null, undefined, true));
+  const empty = page.getByRole("button", { name: "Empty Trash" });
+  await expect.element(page.getByText("First.txt", { exact: true })).toBeVisible();
+  expect(empty.elements()).toHaveLength(0);
+  state.trashRevision = "a".repeat(64);
+  state.refresh();
+  await userEvent.click(empty);
+  state.items = [file("F-3", "Second.txt")];
+  state.trashRevision = "b".repeat(64);
+  state.refresh();
+  await expect.element(page.getByText("Second.txt", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText(/First.txt will be deleted/)).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Delete for good" }));
+  expect(state.calls).toEqual([
+    { name: "emptyTrash", input: { orgId: "org-1", count: 1, trashRevision: "a".repeat(64) } },
+  ]);
+});
 
 it("switches the whole page between list and grid without giving shortcuts a mutation menu", async () => {
   setup(() => ({ hits: [] }));

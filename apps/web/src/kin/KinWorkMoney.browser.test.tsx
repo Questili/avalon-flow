@@ -83,7 +83,10 @@ vi.mock(import("./useKinMoney"), async (importOriginal) => {
     useKinRates: () => null,
     useKinAskAgent: (() =>
       host.agent
-        ? { name: "Ledger", ask: (message: string) => host.asked.push(message) }
+        ? {
+            name: "Accounts and expense reconciliation",
+            ask: (message: string) => host.asked.push(message),
+          }
         : null) as never,
     useKinCountryNeeded: () => false,
     useKinCompanyProfile: (() => ({ state: { _tag: "loading" }, refresh: () => {} })) as never,
@@ -437,9 +440,17 @@ describe("Money's home", () => {
       agent: true,
       cash: ready(cash([], { accounts: [], recent: [], bankKnown: { through: null } })),
     });
-    await page.viewport(390, 844);
+    await page.viewport(320, 844);
     await using _screen = await mount();
     await expect.element(bank().getByText("Not read yet")).toBeVisible();
+    const title = page.getByRole("heading", { name: "Money", level: 1 }).element();
+    expect(title.clientWidth).toBeGreaterThan(0);
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    await userEvent.click(
+      page.getByRole("button", { name: "Ask Accounts and expense reconciliation" }),
+    );
+    expect(host.asked).toEqual([""]);
+    host.asked = [];
     await userEvent.click(bank().getByRole("button"));
     expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
   });
@@ -515,7 +526,7 @@ describe("Money's home", () => {
     await back();
     await open(/^Next 30 days/, { money: "outlook" });
     await back();
-    await open(/^Reports\s*The year/, { money: "more" });
+    await open(/^Reports$/, { money: "more" });
     await back();
     await open(/^All: Recent/, { list: "bank" });
     await back();
@@ -541,6 +552,10 @@ describe("Money's home", () => {
     await tab("Invoices", { list: "invoices" });
     await tab("Expenses", { list: "expenses" });
     await tab("Bills", { list: "expenses" });
+    expect(page.getByRole("button", { name: /^Reports/ }).elements()).toHaveLength(1);
+    await page.viewport(320, 844);
+    const nav = ledgers.element();
+    expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth);
     await tab("Reports", { money: "more" });
   });
 
@@ -552,8 +567,10 @@ describe("Money's home", () => {
     await userEvent.click(page.getByRole("menuitem", { name: KIN_BANK.upload }));
     expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
     // Reports keeps to the reports: no set-up rows under it.
-    await userEvent.click(page.getByRole("button", { name: /^Reports\s*The year/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Reports$/ }));
     await expect.element(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+    // No dates due in the next 30 days, but the agenda still has earlier months.
+    await expect.element(page.getByRole("button", { name: "All dates" })).toBeVisible();
     expect(page.getByText("Set-up", { exact: true }).elements()).toHaveLength(0);
     expect(
       page.getByRole("button", { name: new RegExp(`^${KIN_BANK.upload}`) }).elements(),
@@ -604,7 +621,7 @@ describe("Money's Expenses row", () => {
     setup();
     await page.viewport(390, 844);
     await using _screen = await mount();
-    await userEvent.click(page.getByRole("button", { name: /^Reports\s*The year/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Reports$/ }));
     const row = page.getByRole("button", { name: /^Expenses ₹32,590 spent this month/ });
     host.opened = [];
     await userEvent.click(row);

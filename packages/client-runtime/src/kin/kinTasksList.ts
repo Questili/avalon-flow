@@ -37,6 +37,7 @@ import {
   KIN_WORK_DEFAULT_FILTER,
   KIN_WORK_STEPS,
   KIN_WORK_URGENT,
+  kinWorkByMove,
   kinWorkClosed,
   kinWorkDueChoices,
   kinWorkDueDays,
@@ -206,6 +207,7 @@ export function kinTaskFilter(input: {
   readonly overview: KinWorkOverview;
   readonly names: KinWorkNames;
   readonly shown: number | null;
+  readonly scope: ReturnType<typeof kinTasksScopeTotals> | null;
   readonly of: number | null;
 }) {
   const { filter, overview } = input;
@@ -213,7 +215,9 @@ export function kinTaskFilter(input: {
     overview.chips.find((one) => one.id === view)?.count ?? null;
   const done = filter.view === "closed";
   const label = kinWorkFilterLabel(filter, input.names);
-  const known = input.shown !== null && input.of !== null;
+  // The by-move response also includes Team's rest group, which Mine never renders.
+  const shown = input.scope !== null && kinWorkByMove(filter) ? input.scope.mine : input.shown;
+  const known = shown !== null && input.of !== null;
   const cleared = kinWorkFilterCleared(filter);
   return {
     status: (["open", "closed"] as const).map((view) => ({
@@ -232,13 +236,9 @@ export function kinTaskFilter(input: {
           selected: filter.view === view,
           next: { ...filter, view: filter.view === view ? "open" : view } satisfies KinWorkFilter,
         })),
-    showing: known ? KIN_TASK_FILTER.showing(input.shown!, input.of!) : null,
+    showing: known ? KIN_TASK_FILTER.showing(shown, input.of!) : null,
     chip:
-      label === null
-        ? null
-        : known
-          ? `${label} · ${KIN_TASK_FILTER.of(input.shown!, input.of!)}`
-          : label,
+      label === null ? null : known ? `${label} · ${KIN_TASK_FILTER.of(shown, input.of!)}` : label,
     /** Null when there is nothing to take off. */
     reset: kinWorkSameFilter(cleared, filter) ? null : cleared,
   };
@@ -701,7 +701,7 @@ export function kinTasksDealFacts(input: {
  * Tasks grouped by whose move: Needs you, Waiting on others, your own due past the coming week,
  * then your own with no date, then the rest of the team (a teammate's projects), each in the host's
  * order, headed by the host's counts; then the Done row, and a teammate's note on what they see.
- * Needs you always shows, with the all-clear when empty.
+ * An all-clear is for an empty list, not a section above other work.
  */
 export function kinTasksByMove<R extends KinRecord>(input: {
   readonly records: ReadonlyArray<R>;
@@ -717,6 +717,8 @@ export function kinTasksByMove<R extends KinRecord>(input: {
   readonly facts?: ReadonlyArray<KinAttentionRow>;
   /** Tasks were read for this filter; until then no group is drawn, so none says all clear. */
   readonly read: boolean;
+  /** Keep the insertion point for a completed row until its Undo goes away. */
+  readonly held?: ReadonlyArray<KinTaskTicked<R>>;
   /** Mine leaves the rest of the team's tasks to Team. */
   readonly mine?: boolean;
 }): ReadonlyArray<KinTasksItem<R>> {
@@ -745,12 +747,23 @@ export function kinTasksByMove<R extends KinRecord>(input: {
           ? KIN_TASKS.yourProjects
           : KIN_TASKS.groups[place];
   const items: Array<KinTasksItem<R>> = [];
-  for (const place of KIN_WORK_MOVE_PLACES) {
-    if (place === "rest" && input.mine === true) continue;
+  const visiblePlaces = KIN_WORK_MOVE_PLACES.filter((place) => place !== "rest" || !input.mine);
+  const allClear =
+    facts.length === 0 && (counts?.needsYou ?? 0) === 0 && (input.needsYou ?? 0) === 0;
+  const anchors = new Set(input.held?.map((held) => held.after));
+  const hasTasks = visiblePlaces.some(
+    (place) => placed.get(place)!.length > 0 || anchors.has(`group:${place}`),
+  );
+  for (const place of visiblePlaces) {
     const rows = placed.get(place)!;
     const count = place === "needsYou" ? input.needsYou : (counts?.[place] ?? null);
     // A group counted but not on the pages read yet waits for Show more rather than heading nothing.
-    if (place !== "needsYou" && rows.length === 0) continue;
+    if (
+      rows.length === 0 &&
+      !anchors.has(`group:${place}`) &&
+      (place !== "needsYou" || (allClear && hasTasks))
+    )
+      continue;
     items.push({
       type: "heading",
       key: `group:${place}`,
@@ -770,8 +783,7 @@ export function kinTasksByMove<R extends KinRecord>(input: {
         }),
       );
       if (rows.length === 0) {
-        if (facts.length === 0 && (counts?.needsYou ?? 0) === 0)
-          items.push({ type: "clear", key: "clear" });
+        if (allClear && !hasTasks) items.push({ type: "clear", key: "clear" });
         continue;
       }
       pushTasks(items, rows, false, facts.length > 0);

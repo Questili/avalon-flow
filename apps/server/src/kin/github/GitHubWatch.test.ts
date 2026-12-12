@@ -3096,7 +3096,15 @@ describe("REST 512 KB output cap handling", () => {
   it.effect(
     "user events polling paginates per_page=10 sub-pages when per_page=30 truncates so item #15 is not lost",
     () => {
-      const { github, layer } = setup();
+      let failSecondPage = true;
+      const endpoint = "users/invented-owner/events";
+      const { github, layer } = setup({
+        beforeCall: (path) =>
+          Effect.sync(() => {
+            if (path.startsWith(endpoint))
+              github.world.failing = failSecondPage && path.includes("&page=2") ? [endpoint] : [];
+          }),
+      });
       return Effect.gen(function* () {
         const number = github.openItem({
           repo: REPO,
@@ -3128,7 +3136,13 @@ describe("REST 512 KB output cap handling", () => {
             body: hugeEventBody,
           });
         github.world.eventsVersion += 1;
+        const before = yield* watchRow(orgId);
         yield* look(github, 1);
+        const incomplete = yield* watchRow(orgId);
+        assert.strictEqual(incomplete?.eventsEtag, before?.eventsEtag);
+        assert.strictEqual(incomplete?.sinceAt, before?.sinceAt);
+        failSecondPage = false;
+        yield* look(github, 6);
         const wakes = yield* events;
         assert.isTrue(
           wakes.some((wake) => wake.number === number && wake.author === "invented-owner"),
@@ -3146,7 +3160,15 @@ describe("REST 512 KB output cap handling", () => {
   it.effect(
     "user events polling paginates beyond 30 small events so offline backlog up to 100 is not lost",
     () => {
-      const { github, layer } = setup();
+      let failSecondPage = true;
+      const endpoint = "users/invented-owner/events";
+      const { github, layer } = setup({
+        beforeCall: (path) =>
+          Effect.sync(() => {
+            if (path.startsWith(endpoint))
+              github.world.failing = failSecondPage && path.includes("&page=2") ? [endpoint] : [];
+          }),
+      });
       return Effect.gen(function* () {
         const number = github.openItem({
           repo: REPO,
@@ -3173,7 +3195,13 @@ describe("REST 512 KB output cap handling", () => {
             created_at: T0 + MINUTE,
           });
         github.world.eventsVersion += 1;
+        const before = yield* watchRow(orgId);
         yield* look(github, 1);
+        const incomplete = yield* watchRow(orgId);
+        assert.strictEqual(incomplete?.eventsEtag, before?.eventsEtag);
+        assert.strictEqual(incomplete?.sinceAt, before?.sinceAt);
+        failSecondPage = false;
+        yield* look(github, 6);
         const wakes = yield* events;
         assert.isTrue(
           wakes.some((wake) => wake.number === number && wake.author === "invented-owner"),

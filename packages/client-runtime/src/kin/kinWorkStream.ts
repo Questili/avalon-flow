@@ -145,23 +145,11 @@ export const KIN_WORK_DEAL_LISTS = ["work", "deals", "clients", "quotes"] as con
 /** Lists that can move a Tasks view: tasks themselves, plus client and project labels shown on them. */
 export const KIN_WORK_TASK_LISTS = ["work", "clients", "projects"] as const;
 
-/** Lists that can move a Clients list: clients, contacts, projects, and linked tasks or invoices. */
-export const KIN_WORK_CLIENT_LISTS = [
-  "clients",
-  "contacts",
-  "work",
-  "invoices",
-  "projects",
-] as const;
-
-/** Lists that can move a Projects list: projects, clients, contacts, and linked tasks or invoices. */
-export const KIN_WORK_PROJECT_LISTS = [
-  "projects",
-  "clients",
-  "contacts",
-  "work",
-  "invoices",
-] as const;
+// Last contact includes issued quotes, meetings and payments on custom lists. A tick
+// names the register but not its definition, so exclude only known unrelated registers.
+export const KIN_WORK_CRM_LISTS = {
+  except: ["expenses", "deals", "credit_notes", "receipts"],
+} as const;
 
 type KinWorkTarget = {
   readonly environmentId: EnvironmentId;

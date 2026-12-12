@@ -77,6 +77,12 @@ describe("BlobStore", () => {
         const error = yield* Effect.flip(store.get(stored.sha256, { verify: true }));
         assert.instanceOf(error, BlobStore.BlobCorruptError);
         assert.strictEqual(error.reason, "digest_mismatch");
+        const restored = yield* store.put(new TextEncoder().encode("original content"));
+        assert.strictEqual(restored.sha256, stored.sha256);
+        assert.strictEqual(
+          new TextDecoder().decode(yield* store.get(stored.sha256, { verify: true })),
+          "original content",
+        );
       }),
     ),
   );
@@ -253,7 +259,12 @@ describe("BlobStore", () => {
           });
           assert.deepStrictEqual(yield* store.get(first.sha256, { verify: true }), payload);
 
+          const diskPath = yield* store.pathFor(first.sha256);
+          yield* Effect.promise(() =>
+            NodeFS.promises.writeFile(diskPath, new Uint8Array(payload.length)),
+          );
           const again = yield* store.putFile(source);
+          assert.deepStrictEqual(yield* store.get(first.sha256, { verify: true }), payload);
           assert.deepStrictEqual(again, {
             sha256: first.sha256,
             bytes: payload.byteLength,

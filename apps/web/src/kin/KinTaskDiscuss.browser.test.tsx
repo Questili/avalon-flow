@@ -6,7 +6,9 @@ import {
   KinRecordKey,
   type KinChatOpensIn,
   type KinChatTaskRef,
+  type KinRecordDetail,
   type KinTaskDiscussion,
+  type KinWorkUpdateInput,
 } from "@t3tools/contracts";
 import { kinWorkRow } from "@t3tools/client-runtime/kin/kinWork";
 import { Atom } from "effect/reactivity";
@@ -18,6 +20,7 @@ const host = vi.hoisted(() => ({
   opensIn: "side" as KinChatOpensIn,
   calls: [] as Array<Record<string, unknown>>,
   answer: null as unknown,
+  pin: null as Pick<KinRecordDetail, "state" | "waitingOn" | "rev"> | null,
   inbox: [] as Array<Record<string, unknown>>,
   allowed: true,
   refuse: null as string | null,
@@ -36,6 +39,12 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const Cause = await import("effect/Cause");
   const { KinChatError: Refused } = await import("@t3tools/contracts");
   const allowed = Atom.make(() => host.allowed);
+  const live = Atom.make(AsyncResult.initial());
+  const item = Atom.make(() =>
+    host.pin === null
+      ? AsyncResult.initial()
+      : AsyncResult.success({ ...host.pin, can: { states: ["done", "open"] } }),
+  );
   const inboxOf = () =>
     AsyncResult.success({
       value: {
@@ -52,6 +61,20 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     kinClient: {
       ...real.kinClient,
       inbox: () => inbox,
+      workLive: () => live,
+      workItem: () => item,
+      workUpdate: {
+        label: "test:workUpdate",
+        permissionAtom: () => allowed,
+        run: commandRun(async (_registry: unknown, { input }: { input: KinWorkUpdateInput }) => {
+          host.pin = {
+            rev: input.rev + 1,
+            state: input.state!,
+            waitingOn: input.waitingOn ?? null,
+          };
+          return AsyncResult.success(host.pin);
+        }),
+      },
       workDiscuss: {
         label: "test:workDiscuss",
         permissionAtom: () => allowed,
@@ -71,6 +94,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 import "~/index.css";
 import type { AnyRouter } from "@tanstack/react-router";
 import { act, render } from "../../test/render";
+import { ToastProvider } from "../components/ui/toast";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinChatWithPanel } from "./KinSidePanel";
 import { KinChatTaskPin } from "./KinChatTaskPin";
@@ -133,6 +157,7 @@ const teammates = {
 async function setup(answer: unknown = null, opensIn: KinChatOpensIn = "side") {
   host.calls = [];
   host.answer = answer;
+  host.pin = null;
   host.opensIn = opensIn;
   host.allowed = true;
   host.refuse = null;
@@ -509,6 +534,36 @@ describe("the task pinned on top of its chat", () => {
     await screen.rerender(pin(ref({ state: "done", closedAt: now.toISOString() })));
     await vi.waitFor(() => expect(shown()).toBe("W-12 · Done"));
   });
+
+  it.each([
+    ["waiting", { _tag: "person", personId: priya }, "Mark done", "done", "Waiting"],
+    ["dropped", null, "Reopen", "open", "Dropped"],
+  ] as const)(
+    "Undo restores the %s task and reports its restored status",
+    async (state, waitingOn, action, next, status) => {
+      await setup();
+      host.pin = { state, waitingOn, rev: 7 };
+      await using _screen = await render(
+        <AppAtomRegistryProvider>
+          <ToastProvider>
+            <KinChatTaskPin
+              environmentId={env}
+              orgId={orgId}
+              taskAtom={Atom.make<KinChatTaskRef | undefined>(ref({ state }))}
+              held={undefined}
+              names={names}
+              now={now}
+            />
+          </ToastProvider>
+        </AppAtomRegistryProvider>,
+      );
+      await userEvent.click(page.getByRole("button", { name: `${action}: ${title}` }));
+      await vi.waitFor(() => expect(host.pin).toEqual({ state: next, waitingOn: null, rev: 8 }));
+      await userEvent.click(page.getByRole("button", { name: "Undo" }));
+      await vi.waitFor(() => expect(host.pin).toEqual({ state, waitingOn, rev: 9 }));
+      await expect.element(page.getByText(`${status}: ${title}`)).toBeVisible();
+    },
+  );
 
   it("names who holds it and the next step when the host sends them", async () => {
     await setup();

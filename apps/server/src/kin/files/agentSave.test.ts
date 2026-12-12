@@ -1492,6 +1492,40 @@ const storedPathIn = (files: Effect.Success<typeof setup>["files"]) => (id: stri
     .bytesFor(orgId, owner, id)
     .pipe(Effect.map((stored) => (stored !== undefined && "path" in stored ? stored.path : "")));
 
+const damagedCopy = (route: "undo" | "bringBack" | "save") =>
+  Effect.gen(function* () {
+    const { files, upload, parentId, byName, shaOf } = yield* roundFour();
+    const original = yield* upload(member, parentId, "Brief.txt", "first");
+    const path = yield* storedPathIn(files)(original.id);
+    if (route !== "save") yield* byName("Brief.txt", "second");
+    const current = yield* shaOf(original.id);
+    NodeFS.writeFileSync(path, "wrong");
+    const activity = () => files.activity(orgId, member, { fileId: original.id });
+    const before = yield* activity();
+    if (route === "save") {
+      assert.notStrictEqual((yield* byName("Brief.txt", "second")).id, original.id);
+    } else {
+      const [write, made] = before.changes;
+      const change =
+        route === "undo"
+          ? files.undo(orgId, member, write!.batchId)
+          : files.bringBack(orgId, member, original.id, made!.id);
+      assert.strictEqual((yield* failure(change)).reason, "invalid_state");
+      assert.strictEqual(
+        (yield* files.readForAgent(orgId, meeraAgent, { id: original.id }, 0)).text,
+        "second",
+      );
+    }
+    assert.strictEqual(yield* shaOf(original.id), current);
+    assert.deepStrictEqual((yield* activity()).changes, before.changes);
+  });
+
+test("Undo leaves the current file alone when the prior copy is damaged", () =>
+  damagedCopy("undo"));
+test("Bring this back refuses damaged bytes without adding a version", () =>
+  damagedCopy("bringBack"));
+test("an agent saves beside a file whose restore copy is damaged", () => damagedCopy("save"));
+
 test("findWebAddress reads a stored text once for the hosts it names, then skips it for any other host", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;

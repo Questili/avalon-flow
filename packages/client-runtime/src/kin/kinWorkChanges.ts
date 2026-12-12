@@ -391,6 +391,13 @@ const stepsShown = (steps: ReadonlyArray<KinWorkStep>): Patch => ({
       : { done: steps.filter((step) => step.done).length, of: steps.length },
 });
 
+/** Leaving waiting clears its principal on the host. Restoring it needs both fields. */
+export const kinWorkStatePatch = ({
+  state,
+  waitingOn,
+}: Omit<Extract<KinWorkAction, { type: "state" }>, "type">) =>
+  state === "waiting" ? { state, waitingOn: waitingOn ?? null } : { state };
+
 /** Closing and re-dating have a way back: to where the task stood. Nothing else needs one. */
 const undoOf = (
   record: KinRecord | KinRecordDetail,
@@ -407,7 +414,7 @@ const undoOf = (
       : { type: "alsoOn", alsoOn: record.alsoOn ?? [], who: action.who, said: "back" };
   return !kinWorkClosed(record.state) &&
     (action.type === "decline" || (action.type === "state" && kinWorkClosed(action.state)))
-    ? { type: "state", state: record.state, waitingOn: record.waitingOn }
+    ? { type: "state", ...kinWorkStatePatch(record) }
     : null;
 };
 
@@ -522,13 +529,7 @@ export function createKinWorkChanges(options: {
     const at = { orgId, key: record.key, rev: record.rev };
     switch (action.type) {
       case "state":
-        return kinWorkSettled(
-          await options.update({
-            ...at,
-            state: action.state,
-            ...(action.state === "waiting" ? { waitingOn: action.waitingOn ?? null } : {}),
-          }),
-        );
+        return kinWorkSettled(await options.update({ ...at, ...kinWorkStatePatch(action) }));
       case "due":
         return kinWorkSettled(
           await options.update(

@@ -36,13 +36,11 @@ import {
   kinListQuery,
   kinListSameFilter,
   kinListSend,
-  kinRecordedPaymentId,
   type KinAmountAsk,
   type KinListContext,
   type KinListFilter,
   type KinRowPayable,
 } from "../kinLists.ts";
-import { kinWorkDayOf } from "../kinWork.ts";
 import { KIN_LIST_NEW } from "../kinListNew.ts";
 import { kinListBeside, kinListBesideFor, type KinListBeside } from "../kinMoneyLists.ts";
 import type { KinMoneyUse, KinScreenTarget } from "../kinScreenReads.ts";
@@ -462,18 +460,11 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     };
   }
 
-  /**
-   * 1-click "Mark paid" on an open payable Money list row, with an Undo toast that voids the
-   * recorded payment id. Enforces `workPaymentRecord` permission and non-null remaining balance.
-   */
   function useKinInlinePay(
     { environmentId, orgId }: KinScreenTarget,
     options?: { readonly onChanged?: () => void },
   ) {
-    const canPay = useAtomValue(kinClient.workPaymentRecord.permissionAtom(environmentId));
     const canUpdate = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
-    const pay = useAtomCommand(kinClient.workPaymentRecord, { reportFailure: false });
-    const takeBack = useAtomCommand(kinClient.workPaymentVoid, { reportFailure: false });
     const update = useAtomCommand(kinClient.workUpdate, { reportFailure: false });
     const [busyKey, setBusyKey] = useState<KinRecordKey | null>(null);
     const busyRef = useRef(false);
@@ -484,28 +475,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
       readonly text: string;
       readonly undo: (() => void) | null;
     } | null>(null);
-    const canMark = (payable: KinRowPayable | null) =>
-      payable !== null && (payable.kind === "payment" ? canPay : canUpdate);
-    const undoPayment = async (key: KinRecordKey, title: string, paymentId: string) => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusyKey(key);
-      const outcome = await kinReads.sendEntryChange(
-        { environmentId, orgId },
-        key,
-        () => kinHostConnected(environmentId),
-        () => takeBack({ environmentId, input: { orgId, key, paymentId } }),
-      );
-      busyRef.current = false;
-      setBusyKey(null);
-      options?.onChanged?.();
-      setNotice({
-        id: ++seqRef.current,
-        kind: outcome.ok ? "saved" : "failed",
-        text: outcome.ok ? KIN_LISTS.entry.paymentUndone(title) : outcome.problem,
-        undo: null,
-      });
-    };
+    const canMark = (payable: KinRowPayable | null) => payable !== null && canUpdate;
     const undoState = async (
       key: KinRecordKey,
       title: string,
@@ -531,56 +501,23 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
         undo: null,
       });
     };
-    const markPaid = async (
-      row: {
-        readonly key: KinRecordKey;
-        readonly title: string;
-        readonly payable: KinRowPayable | null;
-      },
-      now: number,
-    ) => {
+    const markPaid = async (row: {
+      readonly key: KinRecordKey;
+      readonly title: string;
+      readonly payable: KinRowPayable | null;
+    }) => {
       const { payable } = row;
       if (payable === null || !canMark(payable) || busyRef.current) return;
       busyRef.current = true;
       setBusyKey(row.key);
-      if (payable.kind === "state") {
-        const outcome = await kinReads.sendEntryChange(
-          { environmentId, orgId },
-          row.key,
-          () => kinHostConnected(environmentId),
-          () =>
-            update({
-              environmentId,
-              input: { orgId, key: row.key, rev: payable.rev, state: "done" },
-            }),
-        );
-        busyRef.current = false;
-        setBusyKey(null);
-        options?.onChanged?.();
-        if (!outcome.ok) {
-          setNotice({ id: ++seqRef.current, kind: "failed", text: outcome.problem, undo: null });
-          return;
-        }
-        const nextRev = outcome.value.rev;
-        setNotice({
-          id: ++seqRef.current,
-          kind: "saved",
-          text: KIN_LISTS.entry.markedPaid(row.title),
-          undo: () => void undoState(row.key, row.title, nextRev, payable.from),
-        });
-        return;
-      }
-      const { amount } = payable;
-      const paidOn = kinWorkDayOf(new Date(now));
-      const clientRequestId = `inline-pay:${row.key}:${Date.now()}:${++seqRef.current}`;
       const outcome = await kinReads.sendEntryChange(
         { environmentId, orgId },
         row.key,
         () => kinHostConnected(environmentId),
         () =>
-          pay({
+          update({
             environmentId,
-            input: { orgId, key: row.key, amount, paidOn, clientRequestId },
+            input: { orgId, key: row.key, rev: payable.rev, state: "done" },
           }),
       );
       busyRef.current = false;
@@ -590,16 +527,15 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
         setNotice({ id: ++seqRef.current, kind: "failed", text: outcome.problem, undo: null });
         return;
       }
-      const paymentId = kinRecordedPaymentId(outcome.value, paidOn, amount);
+      const nextRev = outcome.value.rev;
       setNotice({
         id: ++seqRef.current,
         kind: "saved",
         text: KIN_LISTS.entry.markedPaid(row.title),
-        undo: paymentId === null ? null : () => void undoPayment(row.key, row.title, paymentId),
+        undo: () => void undoState(row.key, row.title, nextRev, payable.from),
       });
     };
     return {
-      canPay,
       canMark,
       busyKey,
       notice: notice === null ? null : { ...notice, undo: busyKey === null ? notice.undo : null },

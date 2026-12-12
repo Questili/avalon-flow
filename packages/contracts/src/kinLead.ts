@@ -613,6 +613,8 @@ export const KinReminderCard = Schema.Struct({
   title: Schema.String,
   // The instant this reminder came due: the deferral's due time, or the end of a snooze.
   dueAt: Schema.toEncoded(CanonicalUtcTimestamp),
+  // A snooze can return several cards for one run. Start again changes the run, not those cards.
+  runDueAt: Schema.optional(Schema.toEncoded(CanonicalUtcTimestamp)),
   status: Schema.Literals(["due", "snoozed", "done"]),
   snoozedUntil: Schema.optional(Schema.toEncoded(CanonicalUtcTimestamp)),
   // Kin posted the reminder itself because the lead couldn't write it.

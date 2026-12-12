@@ -1,21 +1,69 @@
-import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { KinRecordKey } from "@t3tools/contracts";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
 import { KinTaskOpening } from "./KinTaskOpening";
-import { pressKinTask } from "./kinNextCode";
+import { KinWorkRow } from "./KinWorkTasks";
+
+const title = "Invented: water the studio plants";
+const list = "/kin/env-1/org-1/tasks";
+const task = "?task=W-901";
+
+function TaskList() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  if (location.searchStr !== "") return <KinTaskOpening itemKey="W-901" noun="task" />;
+  return (
+    <KinWorkRow
+      row={{
+        key: KinRecordKey.make("W-901"),
+        title,
+        state: "open",
+        status: "Open",
+        owner: "You",
+        ownerAvatar: { kind: "group", seed: "team" },
+        due: null,
+        late: false,
+        suggested: false,
+        tick: null,
+        working: false,
+        ownerRetired: false,
+        about: null,
+        holder: "You",
+        detail: "",
+        line: "You",
+        accessibilityLabel: title,
+        mark: null,
+        markText: null,
+        steps: null,
+        urgent: false,
+      }}
+      saving={false}
+      onOpen={() => void navigate({ href: list + task })}
+      onAct={null}
+    />
+  );
+}
 
 describe("a task opening while its code arrives", () => {
-  it("shows the pressed row's title, says it is loading the task, and keeps its bars still", async () => {
-    pressKinTask("W-901", "Invented: water the studio plants");
-    await using _screen = await render(<KinTaskOpening itemKey="W-901" noun="task" />);
-    await expect
-      .element(page.getByRole("heading", { name: "Invented: water the studio plants" }))
-      .toBeVisible();
+  it("shows the title only on the navigation the row opened and keeps its loading bars still", async () => {
+    await using screen = await render(<TaskList />, { router: list });
+    const row = page.getByRole("button", { name: title });
+    row.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("heading", { name: title })).toBeVisible();
     const status = page.getByRole("status", { name: "Loading task" });
     await expect.element(status).toHaveTextContent("Loading task");
     const bars = status.element().querySelectorAll("[aria-hidden]");
     expect(bars.length).toBe(3);
     for (const bar of bars) expect(getComputedStyle(bar).animationName).toBe("none");
+
+    await screen.router!.navigate({ href: "/kin/env-2/org-1/tasks" + task });
+    await expect.element(page.getByRole("heading", { name: "W-901" })).toBeInTheDocument();
+    screen.router!.history.back();
+    await vi.waitFor(() => expect(screen.router!.state.location.href).toBe(list + task));
+    await expect.element(page.getByRole("region", { name: "W-901" })).toBeVisible();
   });
 });

@@ -159,6 +159,7 @@ type Wider = {
 } & (
   | {
       readonly kind: "move" | "copy";
+      readonly canKeepNarrow: boolean;
       readonly ids: ReadonlyArray<KinFileId>;
       readonly to: KinFileStep;
     }
@@ -222,7 +223,10 @@ export function KinFilesPage(
   const [renaming, setRenaming] = useState<KinFileItem | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
   const [wider, setWider] = useState<Wider | null>(null);
-  const [emptying, setEmptying] = useState(false);
+  const [emptying, setEmptying] = useState<{
+    readonly names: ReadonlyArray<string>;
+    readonly revision: string;
+  } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const lostAtom = (folderId: string) => notUploadedAtom(`${environmentId}:${orgId}:${folderId}`);
@@ -236,6 +240,7 @@ export function KinFilesPage(
   } | null>(null);
 
   const folder = listed?.folder ?? null;
+  const trashRevision = listed?.trashRevision;
   const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
   const items =
     listed === null ? [] : kinFilesBrowse(listed.items, trash ? "nameAsc" : display.sort);
@@ -326,7 +331,14 @@ export function KinFilesPage(
   ) => {
     const outcome = await changes.moveOrCopy(kind, ids, to, whenWider, plan);
     if (outcome._tag === "wider") {
-      setWider({ kind, ids, to, gains: outcome.gains, planId: outcome.planId });
+      setWider({
+        kind,
+        ids,
+        to,
+        canKeepNarrow: outcome.canKeepNarrow,
+        gains: outcome.gains,
+        planId: outcome.planId,
+      });
       return null;
     }
     return settle(outcome);
@@ -493,8 +505,14 @@ export function KinFilesPage(
       {listed === null || gone ? null : (
         <div className="ms-auto flex shrink-0 items-center gap-1.5">
           {trash ? (
-            canEmpty && items.length > 0 ? (
-              <Button size="sm" variant="destructive-outline" onClick={() => setEmptying(true)}>
+            canEmpty && items.length > 0 && trashRevision !== undefined ? (
+              <Button
+                size="sm"
+                variant="destructive-outline"
+                onClick={() =>
+                  setEmptying({ names: items.map((item) => item.name), revision: trashRevision })
+                }
+              >
                 <Trash2Icon />
                 {m(KIN_FILES.emptyTrash)}
               </Button>
@@ -883,20 +901,20 @@ export function KinFilesPage(
         ask={
           emptying
             ? {
-                title: kinFilesEmptyTrashTitle(items.length, m),
-                detail: kinFilesEmptyTrashDetail(
-                  items.map((item) => item.name),
-                  m,
-                ),
+                title: kinFilesEmptyTrashTitle(emptying.names.length, m),
+                detail: kinFilesEmptyTrashDetail(emptying.names, m),
                 action: m(KIN_FILES.emptyTrashConfirm),
                 destructive: true,
               }
             : null
         }
-        onConfirm={() =>
-          void changes.emptyTrash(items.length).then((outcome) => shown(settle(outcome)))
-        }
-        onClose={() => setEmptying(false)}
+        onConfirm={() => {
+          if (emptying !== null)
+            void changes
+              .emptyTrash(emptying.names.length, emptying.revision)
+              .then((outcome) => shown(settle(outcome)));
+        }}
+        onClose={() => setEmptying(null)}
       />
     </div>
   );
@@ -1485,11 +1503,11 @@ function WiderDialog(props: {
           <AlertDialogClose render={<Button variant="outline" />}>
             {m(KIN_FILES.cancel)}
           </AlertDialogClose>
-          {props.wider?.kind === "undo" || props.wider?.kind === "ownersOnly" ? null : (
+          {props.wider && "canKeepNarrow" in props.wider && props.wider.canKeepNarrow ? (
             <Button variant="outline" onClick={() => props.onChoose("keepNarrow")}>
               {m(KIN_FILES.keepNarrow)}
             </Button>
-          )}
+          ) : null}
           <Button onClick={() => props.onChoose("widen")}>
             {kinFilesWidenLabel(props.wider?.gains ?? [], m)}
           </Button>

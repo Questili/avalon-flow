@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- These cases remove a stored blob under the service.
+import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
 
 import { assert, it } from "@effect/vitest";
@@ -6,7 +8,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
-import { DAY, orgId, owner } from "./files.testkit.ts";
+import { DAY, failure, itemOf, noPlace, orgId, owner } from "./files.testkit.ts";
 import { database, fixture } from "./model/fixture.testkit.ts";
 
 const fresh = database();
@@ -74,5 +76,76 @@ it.effect("moves a doc's file when its Docs home changes, its bytes read from Do
     assert.strictEqual(yield* textOf(row!.id), "First draft");
     const copies = yield* sql`SELECT 1 FROM kin_file_copies WHERE org_id = ${orgId}`;
     assert.isEmpty(copies, "a doc's bytes stay in Docs");
+  }).pipe(Effect.provide(fresh)),
+);
+
+it.effect("refuses an entire folder copy if a file is missing or damaged", () =>
+  Effect.gen(function* () {
+    const { files, roleOf, upload } = yield* fixture;
+    const company = yield* roleOf("company");
+    const unfiled = yield* roleOf("unfiled");
+    const folder = itemOf(yield* files.makeFolder(orgId, owner, company, "Papers"));
+    yield* upload(owner, folder.id, "Good.txt", "good");
+    const bad = yield* upload(owner, folder.id, "Lost.txt", "lost");
+    const stored = yield* files.bytesFor(orgId, owner, bad.id);
+    assert(stored !== undefined && "path" in stored);
+    const before = yield* files.list(orgId, owner, { folderId: unfiled });
+    for (const damage of [
+      () => NodeFS.writeFileSync(stored.path, "xxxx"),
+      () => NodeFS.unlinkSync(stored.path),
+    ]) {
+      damage();
+      assert.strictEqual(
+        (yield* failure(files.copy(orgId, owner, [folder.id], unfiled))).reason,
+        "invalid_state",
+      );
+      assert.deepStrictEqual(
+        (yield* files.list(orgId, owner, { folderId: unfiled })).items,
+        before.items,
+      );
+    }
+  }).pipe(Effect.provide(fresh)),
+);
+
+it.effect("opens only a verified copy of a missing attachment at this Doc version", () =>
+  Effect.gen(function* () {
+    const { files, sql, textOf, attachmentsDir, addDoc, saveDoc } = yield* fixture;
+    yield* addDoc;
+    yield* saveDoc("owner", 1, "");
+    const payload = "%PDF invented brief";
+    const sha256 = NodeCrypto.createHash("sha256").update(payload).digest("hex");
+    const restoreId = "kin-chat-00000000-0000-4000-8000-000000000102-pdf";
+    const file = {
+      attachmentId: "kin-chat-00000000-0000-4000-8000-000000000101-pdf",
+      name: "Brief.pdf",
+      mimeType: "application/pdf",
+      bytes: payload.length,
+      sha256,
+      pages: 1,
+      recipe: null,
+      inputsHash: "invented",
+      workerId: "worker-invented",
+      number: null,
+      draft: true,
+    };
+    yield* sql`UPDATE kin_doc_versions SET body_kind = 'file', file_json = ${JSON.stringify(file)}
+      WHERE org_id = ${orgId} AND record_id = 'brief' AND version = 1`;
+    yield* files.syncDoc(orgId, "brief");
+    const [doc] = yield* sql<{
+      id: string;
+    }>`SELECT file_id AS id FROM kin_files WHERE org_id = ${orgId} AND record_id = 'brief'`;
+    const id = doc!.id;
+    yield* sql`INSERT INTO kin_file_copies(org_id,sha256,attachment_id,bytes,made_at) VALUES (${orgId},${sha256},${restoreId},${payload.length},1)`;
+    NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+    const path = NodePath.join(attachmentsDir, `${restoreId}.pdf`);
+    NodeFS.writeFileSync(path, payload);
+    assert.strictEqual(yield* textOf(id), payload);
+    assert.isDefined((yield* files.get(orgId, owner, { id })).open);
+    assert.isUndefined(yield* files.bytesFor(orgId, noPlace, id));
+    NodeFS.writeFileSync(path, "x".repeat(payload.length));
+    assert.isUndefined(yield* textOf(id));
+    NodeFS.writeFileSync(path, payload);
+    yield* sql`UPDATE kin_files SET doc_version = 2 WHERE org_id = ${orgId} AND file_id = ${id}`;
+    assert.isUndefined(yield* textOf(id));
   }).pipe(Effect.provide(fresh)),
 );

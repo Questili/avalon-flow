@@ -28,13 +28,13 @@ import {
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { useKinPendingGuard } from "@t3tools/client-runtime/kin/react/kinPendingGuard";
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
   type KinDealMove,
   type KinDealPage as KinDealPageValue,
   type KinDealRow,
   type KinDealUpdateInput,
   type KinRecordKey,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import {
   ArrowRightIcon,
   ChevronDownIcon,
@@ -743,10 +743,7 @@ function DealEdit(
     names,
     home ?? null,
   );
-  const read = kinDealValueRead(
-    draft.value,
-    deal.value?.currency ?? home ?? KIN_DEFAULT_HOME_CURRENCY,
-  );
+  const read = kinDealValueRead(draft.value, deal.value?.currency ?? home, useMessages());
   const quotes = kinDealQuoteChoices(props.page, draft.quote);
   const set = (change: Partial<typeof draft>) => setDraft((held) => ({ ...held, ...change }));
   const save = async () => {

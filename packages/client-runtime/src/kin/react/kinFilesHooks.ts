@@ -215,8 +215,11 @@ export function makeKinFilesHooks<R, ER>(
           null,
         ),
       /** `count` is what the confirm named; the host refuses if Trash changed since. */
-      emptyTrash: async (count: number): Promise<KinFilesOutcome> => {
-        const answer = await run.emptyTrash({ environmentId, input: { orgId, count } });
+      emptyTrash: async (count: number, trashRevision: string): Promise<KinFilesOutcome> => {
+        const answer = await run.emptyTrash({
+          environmentId,
+          input: { orgId, count, trashRevision },
+        });
         if (!AsyncResult.isSuccess(answer)) return { _tag: "refused", text: refusal(answer) };
         bump((n) => n + 1);
         return {

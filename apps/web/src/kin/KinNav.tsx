@@ -100,7 +100,8 @@ function KinNavList(props: KinWorkTarget) {
     readonly active: boolean;
     readonly open: boolean;
   } | null>(null);
-  const expanded = override?.active === more.active ? override.open : more.active;
+  if (override !== null && override.active !== more.active) setOverride(null);
+  const expanded = override?.open ?? more.active;
 
   const close = () => {
     if (isMobile) setOpenMobile(false);

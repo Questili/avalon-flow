@@ -153,12 +153,12 @@ describe("KinFiles", () => {
       // Nobody but an owner's own tap empties it: no agent, key, API key, scheduled path or teammate.
       for (const actor of [agent, key, system, ownerByApiKey, member, teamAgent])
         assert.strictEqual(
-          (yield* failure(files.emptyTrash(orgId, actor, 1))).message,
+          (yield* failure(files.emptyTrash(orgId, actor, 1, trash.trashRevision))).message,
           "Only the owner or a co-owner can do that, from their own Avalon Flow app.",
         );
       // The confirm names the count; a different count changes nothing.
       assert.strictEqual(
-        (yield* failure(files.emptyTrash(orgId, coOwner, 2))).reason,
+        (yield* failure(files.emptyTrash(orgId, coOwner, 2, trash.trashRevision))).reason,
         "invalid_state",
       );
       yield* TestClock.adjust(29 * DAY);
@@ -179,7 +179,15 @@ describe("KinFiles", () => {
       // A co-owner's own tap, for the count the confirm named, and it is recorded as theirs.
       const notes = yield* upload(owner, company, "Notes.txt", "n");
       itemOf(yield* files.trash(orgId, member, [notes.id]));
-      assert.deepStrictEqual(yield* files.emptyTrash(orgId, coOwner, 1), { removed: 1 });
+      assert.deepStrictEqual(
+        yield* files.emptyTrash(
+          orgId,
+          coOwner,
+          1,
+          (yield* files.list(orgId, coOwner, { view: "trash" })).trashRevision,
+        ),
+        { removed: 1 },
+      );
       assert.lengthOf(
         yield* sql`SELECT 1 FROM kin_file_changes WHERE op = 'purge' AND actor_kind = 'person'
           AND actor_id = ${ravi}`,
@@ -417,7 +425,12 @@ describe("KinFiles", () => {
       });
       // Deleted for good reads as gone to an owner; to a teammate, as any file they can't open.
       itemOf(yield* files.trash(orgId, owner, [secret.id]));
-      yield* files.emptyTrash(orgId, owner, 2);
+      yield* files.emptyTrash(
+        orgId,
+        owner,
+        2,
+        (yield* files.list(orgId, owner, { view: "trash" })).trashRevision,
+      );
       assert.deepStrictEqual(yield* files.chips(orgId, owner, [secret.id]), [
         { _tag: "gone", id: secret.id },
       ]);

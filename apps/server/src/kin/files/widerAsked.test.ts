@@ -156,6 +156,7 @@ describe("one person's own mail", () => {
         assert.strictEqual(asked._tag, "wider");
         if (asked._tag !== "wider") return;
         assert.isTrue(asked.gains.some((one) => one.personId === people.coOwner));
+        assert.isFalse(asked.canKeepNarrow);
         // Keeping the copy to the owners would still show it to the co-owner: refused, nothing made.
         const narrow = yield* failure(
           files.copy(orgId, tap, [mail!.id], company!.id, "keepNarrow"),

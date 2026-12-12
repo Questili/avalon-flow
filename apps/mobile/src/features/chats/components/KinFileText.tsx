@@ -23,7 +23,7 @@ export function KinFileText(props: FileText) {
   const { retry, reconnecting } = useKinRetry(props.environmentId);
   return (
     <KinFileTextRead
-      key={attempt}
+      key={JSON.stringify([props.environmentId, props.url, attempt])}
       {...props}
       retrying={reconnecting}
       onRetry={() => retry(() => setAttempt((one) => one + 1))}
@@ -44,18 +44,18 @@ function KinFileTextRead(
   const m = useMessages();
   const styles = useMarkdownPreviewStyles();
   const openLink = useOpenPullRequest();
-  const [text, setText] = useState<string | null | "failed">(null);
+  const [text, setText] = useState<string | null>();
   const { environmentId, url } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the file's bytes into this phone's cache while the page shows it
   useEffect(() => {
     const controller = new AbortController();
     void kinFileTextOf(environmentId, url, controller.signal).then((read) => {
-      if (!controller.signal.aborted) setText(read ?? "failed");
+      if (!controller.signal.aborted) setText(read);
     });
     return () => controller.abort();
   }, [environmentId, url]);
-  if (text === null) return <KinWorkLoading label={props.name} />;
-  if (text === "failed")
+  if (text === undefined) return <KinWorkLoading label={props.name} />;
+  if (text === null)
     return (
       <KinLoadFailed
         title={m(KIN_FILES.openFailed)}

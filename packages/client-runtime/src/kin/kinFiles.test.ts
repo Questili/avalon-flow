@@ -360,10 +360,20 @@ describe("changes and refusals", () => {
     expect(
       kinFilesOutcome(
         "copy",
-        AsyncResult.success({ _tag: "wider", gains, planId: `fp-${"0".repeat(36)}` }),
+        AsyncResult.success({
+          _tag: "wider",
+          canKeepNarrow: false,
+          gains,
+          planId: `fp-${"0".repeat(36)}`,
+        }),
         null,
       ),
-    ).toMatchObject({ _tag: "wider", text: "Maya Rossi would be able to open it there.", gains });
+    ).toMatchObject({
+      _tag: "wider",
+      canKeepNarrow: false,
+      text: "Maya Rossi would be able to open it there.",
+      gains,
+    });
     expect(
       kinFilesOutcome(
         "rename",

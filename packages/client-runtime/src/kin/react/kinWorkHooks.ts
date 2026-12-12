@@ -33,6 +33,7 @@ import {
   kinWorkNames,
   kinWorkScreenState,
   kinWorkSettled,
+  kinWorkStatusText,
   kinWorkAnswerKept,
   kinWorkAnswerOf,
   type KinWorkAnswers,
@@ -45,6 +46,7 @@ import {
   createKinWorkChanges,
   createKinWorkItemWatch,
   kinWorkChangesStart,
+  kinWorkStatePatch,
 } from "../kinWorkChanges.ts";
 import {
   KIN_PROJECTS_DEFAULT_FILTER,
@@ -741,7 +743,6 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       latest !== null && latest.key === task.key && item !== null && latest.rev > item.rev
         ? latest
         : null;
-    const effectiveRev = fresh?.rev ?? item?.rev ?? 0;
     const effectiveState = fresh?.state ?? item?.state;
     // Derive nextState from the same workItem/save that supplies rev, matching kinWorkStatusOffer
     // (closed tasks — both done and dropped — offer Reopen, never Mark done).
@@ -750,14 +751,15 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     const allowed =
       mayUpdate && item !== null && item.can !== undefined && item.can.states.includes(nextState);
     const label = nextState === "done" ? KIN_WORK_COPY.done : KIN_WORK_COPY.reopen;
-    const run = async (rev: number, targetState: KinRecordState, undoTo: KinRecordState | null) => {
+    type StatePatch = ReturnType<typeof kinWorkStatePatch>;
+    const run = async (rev: number, patch: StatePatch, undoTo: StatePatch | null) => {
       if (busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
       const settled = kinWorkSettled(
         await update({
           environmentId,
-          input: { orgId, key: taskKey, rev, state: targetState },
+          input: { orgId, key: taskKey, rev, ...patch },
         }),
       );
       busyRef.current = false;
@@ -777,10 +779,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       setNotice({
         id: ++seqRef.current,
         kind: "saved",
-        text:
-          targetState === "done"
-            ? `${KIN_WORK_COPY.done}: ${task.title}`
-            : `${KIN_WORK_COPY.reopen}: ${task.title}`,
+        text: `${kinWorkStatusText(settled.item, null)}: ${task.title}`,
         undo: undoTo === null ? null : () => void run(nextRev, undoTo, null),
       });
     };
@@ -792,15 +791,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       label,
       notice: notice === null ? null : { ...notice, undo: busy ? null : notice.undo },
       toggle: () => {
-        if (
-          !allowed ||
-          busyRef.current ||
-          fresh !== null ||
-          item === null ||
-          effectiveState === undefined
-        )
-          return;
-        void run(effectiveRev, nextState, effectiveState);
+        if (!allowed || busyRef.current || fresh !== null || item === null) return;
+        void run(item.rev, { state: nextState }, kinWorkStatePatch(item));
       },
       dismiss: () => setNotice(null),
     };

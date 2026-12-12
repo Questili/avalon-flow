@@ -114,7 +114,10 @@ export const KinFilesListInput = Schema.Struct({
   filedUnder: Schema.optional(KinRecordKey),
 });
 export type KinFilesListInput = typeof KinFilesListInput.Type;
+const TrashRevision = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 export const KinFilesListResult = Schema.Struct({
+  /** The exact Trash page shown, absent on hosts that only compare counts. */
+  trashRevision: Schema.optional(TrashRevision),
   /** The folder opened; absent for Trash and Recent. */
   folder: Schema.optional(KinFileItem),
   /** From the top down to the folder's parent. */
@@ -230,6 +233,8 @@ export const KinFilesChanged = Schema.TaggedStruct("changed", {
 export type KinFilesChanged = typeof KinFilesChanged.Type;
 /** Nothing changed yet: these people would gain sight of the items, so the person chooses. */
 export const KinFilesWider = Schema.TaggedStruct("wider", {
+  /** False when even owners-only would admit someone outside the original audience. */
+  canKeepNarrow: Schema.optional(Schema.Boolean),
   gains: Schema.Array(Schema.Struct({ personId: KinPersonId, name: KinText })),
   /** The plan the person's tap confirms, by this id alone. */
   planId: KinFilePlanId,
@@ -238,8 +243,12 @@ export type KinFilesWider = typeof KinFilesWider.Type;
 export const KinFilesChangeResult = Schema.Union([KinFilesChanged, KinFilesWider]);
 export type KinFilesChangeResult = typeof KinFilesChangeResult.Type;
 
-/** Empties Trash for good; `count` is the number the confirm named, and must still hold. */
-export const KinFilesEmptyTrashInput = Schema.Struct({ orgId: KinOrgId, count: PositiveInt });
+/** Old clients omit the revision; the host refuses their tap with an update message. */
+export const KinFilesEmptyTrashInput = Schema.Struct({
+  orgId: KinOrgId,
+  count: PositiveInt,
+  trashRevision: Schema.optional(TrashRevision),
+});
 export type KinFilesEmptyTrashInput = typeof KinFilesEmptyTrashInput.Type;
 export const KinFilesEmptyTrashResult = Schema.Struct({ removed: NonNegativeInt });
 export type KinFilesEmptyTrashResult = typeof KinFilesEmptyTrashResult.Type;

@@ -21,9 +21,12 @@ test("Empty Trash deletes what was trashed and what is under it, and nothing els
       page.items.map((item) => item.id),
       [box.id, doomed.id],
     );
-    assert.deepStrictEqual(yield* files.emptyTrash(orgId, owner, page.items.length), {
-      removed: 2,
-    });
+    assert.deepStrictEqual(
+      yield* files.emptyTrash(orgId, owner, page.items.length, page.trashRevision),
+      {
+        removed: 2,
+      },
+    );
     assert.isUndefined(yield* files.bytesFor(orgId, owner, doomed.id));
     assert.isUndefined(yield* files.bytesFor(orgId, owner, child.id));
     assert.strictEqual(
@@ -53,15 +56,41 @@ test("Empty Trash cannot remove beyond the page an owner was shown", () =>
     const page = yield* files.list(orgId, owner, { view: "trash" });
     assert.lengthOf(page.items, 500);
     assert.strictEqual(
-      (yield* failure(files.emptyTrash(orgId, owner, 501))).reason,
+      (yield* failure(files.emptyTrash(orgId, owner, 501, page.trashRevision))).reason,
       "invalid_state",
     );
-    assert.deepStrictEqual(yield* files.emptyTrash(orgId, owner, page.items.length), {
-      removed: 500,
-    });
+    assert.deepStrictEqual(
+      yield* files.emptyTrash(orgId, owner, page.items.length, page.trashRevision),
+      {
+        removed: 500,
+      },
+    );
     const remaining = yield* files.list(orgId, owner, { view: "trash" });
     assert.deepStrictEqual(
       remaining.items.map((item) => item.id),
       ["F-10001"],
     );
+  }));
+
+test("Empty Trash refuses a different file even when the confirmed count is unchanged", () =>
+  Effect.gen(function* () {
+    const { files, roleOf, upload, textOf } = yield* setup;
+    const company = yield* roleOf("company");
+    const first = yield* upload(owner, company, "First.txt", "one");
+    const second = yield* upload(owner, company, "Second.txt", "two");
+    yield* files.trash(orgId, owner, [first.id]);
+    const confirmed = yield* files.list(orgId, owner, { view: "trash" });
+    assert.strictEqual(
+      (yield* failure(files.emptyTrash(orgId, owner, 1, undefined))).reason,
+      "invalid_state",
+    );
+    yield* files.restore(orgId, owner, [first.id]);
+    yield* files.trash(orgId, owner, [second.id]);
+    const stale = yield* failure(
+      files.emptyTrash(orgId, owner, confirmed.items.length, confirmed.trashRevision),
+    );
+    assert.strictEqual(stale.reason, "invalid_state");
+    yield* files.restore(orgId, owner, [second.id]);
+    assert.strictEqual(yield* textOf(first.id), "one");
+    assert.strictEqual(yield* textOf(second.id), "two");
   }));

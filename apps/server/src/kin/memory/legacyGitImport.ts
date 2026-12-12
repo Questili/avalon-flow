@@ -137,16 +137,6 @@ const runHardenedGit = Effect.fn("LegacyGitImport.runHardenedGit")(function* (
   );
 });
 
-const isValidCommit = (repoDir: string, sha: string) =>
-  !COMMIT_SHA.test(sha)
-    ? Effect.succeed(false)
-    : runHardenedGit(repoDir, ["cat-file", "-t", sha]).pipe(
-        Effect.map(
-          ({ exitCode, stdout }) => exitCode === 0 && stdout.toString("utf8").trim() === "commit",
-        ),
-        Effect.orElseSucceed(() => false),
-      );
-
 const isImportablePath = (rel: string): boolean =>
   rel === "MEMORY.md" || rel === "RULES.md" || ScopedMarkdownMemory.isAllowedMemoryPath(rel);
 
@@ -161,59 +151,60 @@ export const discoverLegacyGitBranches = Effect.fn("LegacyGitImport.discoverBran
 ) {
   const branches = new Map<string, string>();
 
-  // 1. Resolve main branch: prefer anchored commit if valid in this repo, else refs/heads/<main>.
-  const anchoredMain = anchoredHeads.get(mainBranch);
-  if (anchoredMain !== undefined && (yield* isValidCommit(repoDir, anchoredMain))) {
-    branches.set(mainBranch, anchoredMain);
-  } else {
-    for (const ref of [`refs/heads/${mainBranch}`, "refs/heads/main"]) {
-      const res = yield* runHardenedGit(repoDir, ["rev-parse", "--verify", "--quiet", ref]);
-      const sha = res.stdout.toString("utf8").trim();
-      if (res.exitCode === 0 && COMMIT_SHA.test(sha)) {
-        branches.set(mainBranch, sha);
-        break;
-      }
+  for (const ref of new Set([`refs/heads/${mainBranch}`, "refs/heads/main"])) {
+    const res = yield* runHardenedGit(repoDir, ["rev-parse", "--verify", "--quiet", ref]);
+    const sha = res.stdout.toString("utf8").trim();
+    if (res.exitCode === 0 && COMMIT_SHA.test(sha)) {
+      branches.set(mainBranch, sha);
+      break;
     }
   }
 
-  // 2. Discover all refs/heads/kin/shadow/* refs from git.
   const refList = yield* runHardenedGit(repoDir, [
     "for-each-ref",
     "--format=%(refname)%00%(objectname)",
     "refs/heads/kin/shadow/",
   ]);
-  if (refList.exitCode === 0) {
-    for (const line of refList.stdout.toString("utf8").split("\n")) {
-      if (line === "") continue;
-      const sep = line.indexOf("\0");
-      if (sep < 0) continue;
-      const refName = line.slice(0, sep);
-      const oid = line.slice(sep + 1).trim();
-      if (!refName.startsWith("refs/heads/kin/shadow/") || !COMMIT_SHA.test(oid)) continue;
-      const branch = refName.slice("refs/heads/".length);
-      branches.set(branch, oid);
-    }
+  if (refList.exitCode !== 0) {
+    return yield* new LegacyGitImportError({
+      operation: "for-each-ref",
+      reason: "Cannot enumerate legacy memory branches",
+    });
+  }
+  for (const line of refList.stdout.toString("utf8").split("\n")) {
+    if (line === "") continue;
+    const sep = line.indexOf("\0");
+    if (sep < 0) continue;
+    const refName = line.slice(0, sep);
+    const oid = line.slice(sep + 1).trim();
+    if (!refName.startsWith("refs/heads/kin/shadow/") || !COMMIT_SHA.test(oid)) continue;
+    const branch = refName.slice("refs/heads/".length);
+    branches.set(branch, oid);
   }
 
-  // 3. Also honor any anchored kin/shadow/* commits from kin_memory_heads if valid in this repo.
+  // A stale ref is not a substitute for an unreadable committed head. The caller retires the checkout.
   for (const [branch, sha] of anchoredHeads) {
-    if (!branch.startsWith("kin/shadow/")) continue;
-    if (yield* isValidCommit(repoDir, sha)) {
-      branches.set(branch, sha);
+    if (branch !== mainBranch && !branch.startsWith("kin/shadow/")) continue;
+    if (!COMMIT_SHA.test(sha)) {
+      return yield* new LegacyGitImportError({
+        operation: "discoverBranches",
+        reason: `Invalid anchor for ${branch}`,
+      });
     }
+    branches.set(branch, sha);
   }
-
+  if (!branches.has(mainBranch)) {
+    return yield* new LegacyGitImportError({
+      operation: "discoverBranches",
+      reason: "Cannot resolve the legacy company memory head",
+    });
+  }
   return branches;
 });
 
-/**
- * Reads all allowed regular-file blobs from a legacy git commit using `ls-tree -r -z` + `cat-file --batch`,
- * verifying each blob's object hash and enforcing `maxBytes`.
- */
-export const readLegacyGitCommitFiles = Effect.fn("LegacyGitImport.readCommitFiles")(function* (
+const readTree = Effect.fn("LegacyGitImport.readTree")(function* (
   repoDir: string,
   commitSha: string,
-  maxBytes: number,
 ) {
   const treeRes = yield* runHardenedGit(repoDir, ["ls-tree", "-r", "-z", commitSha]);
   if (treeRes.exitCode !== 0) {
@@ -223,7 +214,7 @@ export const readLegacyGitCommitFiles = Effect.fn("LegacyGitImport.readCommitFil
     });
   }
 
-  const entries: Array<{ readonly path: string; readonly sha: string }> = [];
+  const entries = new Map<string, string>();
   const raw = treeRes.stdout.toString("utf8");
   for (const record of raw.split("\0")) {
     if (record === "") continue;
@@ -237,9 +228,34 @@ export const readLegacyGitCommitFiles = Effect.fn("LegacyGitImport.readCommitFil
     if (type !== "blob" || (mode !== "100644" && mode !== "100755")) continue;
     if (sha === undefined || !COMMIT_SHA.test(sha)) continue;
     if (!isImportablePath(rel)) continue;
-    entries.push({ path: rel, sha });
+    entries.set(rel, sha);
   }
 
+  return entries;
+});
+
+export const readLegacyGitCommitFiles = Effect.fn("LegacyGitImport.readCommitFiles")(function* (
+  repoDir: string,
+  commitSha: string,
+  maxBytes: number,
+  companyHead?: string,
+) {
+  const tree = yield* readTree(repoDir, commitSha);
+  if (companyHead !== undefined) {
+    // Shadow scopes overlay the current company tree. Inherited blobs must follow future edits.
+    const base = yield* runHardenedGit(repoDir, ["merge-base", companyHead, commitSha]);
+    const sha = base.stdout.toString("utf8").trim();
+    if (base.exitCode === 0 && COMMIT_SHA.test(sha)) {
+      const inherited = yield* readTree(repoDir, sha);
+      for (const [path, blob] of inherited) if (tree.get(path) === blob) tree.delete(path);
+    } else if (base.exitCode !== 1) {
+      return yield* new LegacyGitImportError({
+        operation: "merge-base",
+        reason: "Cannot resolve legacy shadow ancestry",
+      });
+    }
+  }
+  const entries = [...tree].map(([path, sha]) => ({ path, sha }));
   const files = new Map<string, string>();
   if (entries.length === 0) return files;
 
@@ -290,7 +306,11 @@ export const readLegacyGitCommitFiles = Effect.fn("LegacyGitImport.readCommitFil
       });
     }
     offset += length + 1;
-    if (length > maxBytes) continue;
+    if (length > maxBytes)
+      return yield* new LegacyGitImportError({
+        operation: "cat-file",
+        reason: `Legacy memory file exceeds the import limit: ${entry.path}`,
+      });
     files.set(entry.path, body.toString("utf8"));
   }
 
@@ -321,8 +341,17 @@ export const readLegacyPlainDirectoryFiles = Effect.fn("LegacyGitImport.readPlai
         for (const name of entries.toSorted()) {
           if (name === ".git" || name.startsWith(".")) continue;
           const full = NodePath.join(dir, name);
-          const stat = yield* fs.lstat(full).pipe(Effect.orElseSucceed(() => undefined));
-          if (stat === undefined || stat.type === "SymbolicLink") continue;
+          const stat = yield* fs.lstat(full).pipe(
+            Effect.mapError(
+              (cause) =>
+                new LegacyGitImportError({
+                  operation: "lstat",
+                  reason: `Cannot inspect legacy file ${name}`,
+                  cause,
+                }),
+            ),
+          );
+          if (stat.type === "SymbolicLink") continue;
           const rel = prefix === "" ? name : `${prefix}/${name}`;
           if (stat.type === "Directory") {
             yield* walk(full, rel);
@@ -334,12 +363,13 @@ export const readLegacyPlainDirectoryFiles = Effect.fn("LegacyGitImport.readPlai
               const handle = await NodeFS.promises.open(full, O_RDONLY | O_NOFOLLOW);
               try {
                 const fstat = await handle.stat();
-                if (!fstat.isFile() || fstat.size > maxBytes) return undefined;
+                if (!fstat.isFile() || fstat.size > maxBytes)
+                  throw new Error("Invalid or oversized legacy memory file");
                 const buf = Buffer.alloc(fstat.size);
                 let read = 0;
                 while (read < fstat.size) {
                   const res = await handle.read(buf, read, fstat.size - read, read);
-                  if (res.bytesRead === 0) break;
+                  if (res.bytesRead === 0) throw new Error("Short legacy memory read");
                   read += res.bytesRead;
                 }
                 return buf.subarray(0, read).toString("utf8");
@@ -354,9 +384,7 @@ export const readLegacyPlainDirectoryFiles = Effect.fn("LegacyGitImport.readPlai
                 cause,
               }),
           });
-          if (content !== undefined) {
-            files.set(rel, content);
-          }
+          files.set(rel, content);
         }
       });
 

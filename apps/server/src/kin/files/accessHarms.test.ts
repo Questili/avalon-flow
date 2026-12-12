@@ -49,7 +49,7 @@ describe("Files replacing Docs: the access review's harms", () => {
       assert.isFalse(yield* opens(people.member, "D-2"));
       yield* DocItems.trash(orgId, owner, [item.fileId]);
       const trash = yield* files.list(orgId, owner, { view: "trash" });
-      yield* files.emptyTrash(orgId, owner, trash.items.length);
+      yield* files.emptyTrash(orgId, owner, trash.items.length, trash.trashRevision);
       assert.isFalse(yield* opens(people.member, "D-2"), "purged, still closed");
       assert.strictEqual(
         (yield* failure(

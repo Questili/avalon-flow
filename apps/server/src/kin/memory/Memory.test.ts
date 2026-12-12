@@ -205,6 +205,12 @@ it.effect("isolates L0 shadow scope from company scope and overlays it in trigge
 
       const triggerItems = yield* memory.items(orgA, "triggers");
       expect(triggerItems.map((i) => i.head.id)).toEqual(["clm-1", "clm-shadow"]);
+      yield* sql`UPDATE kin_leads SET level = 'L1' WHERE org_id = ${orgA} AND agent_id = ${leadA}`;
+      expect((yield* memory.items(orgA, { lead: leadA })).map((i) => i.head.id)).toEqual(["clm-1"]);
+      expect((yield* memory.items(orgA, "triggers")).map((i) => i.head.id)).toEqual([
+        "clm-1",
+        "clm-shadow",
+      ]);
     }),
   ),
 );
@@ -228,6 +234,11 @@ it.effect(
           path.join(legacyDir, "journal", "2026-12-10.md"),
           "## 2026-12-10\nLegacy journal entry.\n",
         );
+        const mirror = path.join(path.dirname(legacyDir), `memory-read-${leadA}`);
+        yield* fs.makeDirectory(mirror);
+        yield* fs.writeFileString(path.join(mirror, "rules.md"), "Stale private text");
+        const chat = yield* memory.chatCheckout(orgA, leadA, "keep", { audienceKey: "same" });
+        yield* fs.writeFileString(path.join(chat, "keep.md"), "Chat document");
         // Disallowed / agent-config files must be ignored during import.
         yield* fs.writeFileString(path.join(legacyDir, "CLAUDE.md"), "Ignore me");
 
@@ -247,6 +258,8 @@ it.effect(
         ).not.toContain("CLAUDE.md");
         // Legacy folder is retired after atomic commit.
         expect(yield* fs.exists(legacyDir)).toBe(false);
+        expect(yield* fs.exists(mirror)).toBe(false);
+        expect(yield* fs.readFileString(path.join(chat, "keep.md"))).toBe("Chat document");
       }),
     ),
 );
@@ -270,6 +283,7 @@ const writePlumbingCommit = (
   repoDir: string,
   ref: string,
   files: ReadonlyArray<readonly [string, string]>,
+  parent?: string,
 ) => {
   const indexFile = `${repoDir}/.git/tmp-index-${++plumbingIndexSeq}`;
   try {
@@ -286,13 +300,129 @@ const writePlumbingCommit = (
       encoding: "utf8",
       env: { ...process.env, GIT_INDEX_FILE: indexFile },
     }).trim();
-    const commit = runGit(repoDir, ["commit-tree", tree, "-m", `plumbing ${ref}`]);
+    const commit = runGit(repoDir, [
+      "commit-tree",
+      tree,
+      ...(parent ? ["-p", parent] : []),
+      "-m",
+      `plumbing ${ref}`,
+    ]);
     runGit(repoDir, ["update-ref", ref, commit]);
     return commit;
   } finally {
     NodeFS.rmSync(indexFile, { force: true });
   }
 };
+
+it.effect("keeps unreadable legacy memory intact for a retry without marking it imported", () =>
+  withMemoryEnv(({ root, memory, sql }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = path.join(root, "kin", encodeURIComponent(orgA), "memory");
+      yield* fs.makeDirectory(repo, { recursive: true });
+      runGit(repo, ["init", "-b", "main"]);
+      const head = writePlumbingCommit(repo, "refs/heads/main", [["rules.md", "Keep me."]]);
+      yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head) VALUES (${orgA}, 'main', ${head})`;
+      const metadata = path.join(repo, ".git", "HEAD");
+      yield* fs.rename(metadata, `${metadata}.saved`);
+      expect((yield* memory.items(orgA).pipe(Effect.result))._tag).toBe("Failure");
+      expect(yield* sql`SELECT branch, head FROM kin_memory_heads WHERE org_id = ${orgA}`).toEqual([
+        { branch: "main", head },
+      ]);
+      yield* fs.rename(`${metadata}.saved`, metadata);
+
+      const gitDir = path.join(repo, ".git");
+      yield* fs.rename(gitDir, path.join(root, "saved-git"));
+      yield* fs.writeFileString(path.join(repo, "rules.md"), "Stale working tree");
+      expect((yield* memory.items(orgA).pipe(Effect.result))._tag).toBe("Failure");
+      expect(yield* fs.readFileString(path.join(repo, "rules.md"))).toBe("Stale working tree");
+      yield* fs.rename(repo, path.join(root, "saved-tree"));
+      expect((yield* memory.items(orgA).pipe(Effect.result))._tag).toBe("Failure");
+      expect(yield* sql`SELECT branch, head FROM kin_memory_heads WHERE org_id = ${orgA}`).toEqual([
+        { branch: "main", head },
+      ]);
+      yield* fs.rename(path.join(root, "saved-tree"), repo);
+      yield* fs.rename(path.join(root, "saved-git"), gitDir);
+      expect(yield* memory.readRules(orgA)).toBe("Keep me.");
+    }),
+  ),
+);
+
+it.effect("refuses a stale read mirror when only a SHA-256 shadow anchor survives", () =>
+  withMemoryEnv(({ memory, sql }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { read } = yield* memory.checkoutPaths(orgA);
+      yield* fs.makeDirectory(read, { recursive: true });
+      const stale = path.join(read, "rules.md");
+      yield* fs.writeFileString(stale, "Stale mirror");
+      const branch = Memory.shadowBranch(leadA);
+      const head = "b".repeat(64);
+      yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head) VALUES (${orgA}, ${branch}, ${head})`;
+      expect((yield* memory.recover(orgA).pipe(Effect.result))._tag).toBe("Failure");
+      expect(yield* fs.readFileString(stale)).toBe("Stale mirror");
+      expect(yield* sql`SELECT branch, head FROM kin_memory_heads WHERE org_id = ${orgA}`).toEqual([
+        { branch, head },
+      ]);
+      expect(yield* sql`SELECT path FROM kin_memory_slots WHERE org_id = ${orgA}`).toEqual([]);
+    }),
+  ),
+);
+
+it.effect("keeps SQLite memory if interrupted between a slot commit and the head update", () =>
+  withMemoryEnv(({ memory, store }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const slot = { orgId: orgA, scopeId: KIN_SCOPE_COMPANY, path: "rules.md" };
+      const admitted = new Set([KIN_SCOPE_COMPANY]);
+      yield* store.write(slot, { content: "Old rule", by: "system", admitted });
+      yield* memory.anchor(orgA, "main");
+      yield* store.write(slot, { content: "Current rule", by: "system", admitted });
+      const { read } = yield* memory.checkoutPaths(orgA);
+      yield* fs.makeDirectory(read, { recursive: true });
+      yield* fs.writeFileString(path.join(read, "rules.md"), "Stale mirror");
+      yield* memory.recover(orgA);
+      expect(yield* memory.readRules(orgA)).toBe("Current rule");
+    }),
+  ),
+);
+
+it.effect("only imports a shadow's own changes over a newer company decision", () =>
+  withMemoryEnv(({ root, memory, sql }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = path.join(root, "kin", encodeURIComponent(orgA), "memory");
+      yield* fs.makeDirectory(repo, { recursive: true });
+      runGit(repo, ["init", "-b", "main"]);
+      const inherited = ["claims/clm-1.md", sampleClaim({ title: "Inherited" })] as const;
+      const base = writePlumbingCommit(repo, "refs/heads/main", [inherited]);
+      writePlumbingCommit(
+        repo,
+        `refs/heads/${Memory.shadowBranch(leadA)}`,
+        [inherited, ["claims/clm-2.md", sampleClaim({ id: "clm-2", title: "Shadow" })]],
+        base,
+      );
+      writePlumbingCommit(
+        repo,
+        "refs/heads/main",
+        [[inherited[0], sampleClaim({ title: "Current" })]],
+        base,
+      );
+      yield* sql`UPDATE kin_leads SET level = 'L0' WHERE org_id = ${orgA} AND agent_id = ${leadA}`;
+      expect((yield* memory.items(orgA)).map((i) => i.head.title)).toEqual(["Current"]);
+      for (const view of [{ lead: leadA }, "triggers"] as const) {
+        expect((yield* memory.items(orgA, view)).map((i) => i.head.title)).toEqual([
+          "Current",
+          "Shadow",
+        ]);
+      }
+    }),
+  ),
+);
 
 it.effect(
   "imports --no-checkout plumbing-only git commits on main and kin/shadow/* and survives restart",

@@ -33,7 +33,6 @@ import {
   kinAmountSlipLine,
   kinFieldCheck,
   kinListEntryView,
-  kinRecordedPaymentId,
   kinRowPayable,
   kinEntryPrivateLine,
   kinListFilterParam,
@@ -1122,7 +1121,7 @@ describe("payment receipt entry fields", () => {
     expect(row.cells["field:reference"]).toBe("UTR987654321");
   });
 
-  it("kinRowPayable returns remaining balance only for open payable non-draft entries", () => {
+  it("only revision-checked expenses offer inline settlement", () => {
     const invoiceDef = {
       list: KinListId.make("invoices"),
       states: ["open", "waiting", "done", "dropped"] as const,
@@ -1161,7 +1160,13 @@ describe("payment receipt entry fields", () => {
       ),
     ).toBeNull();
 
-    // Open confirmed expense with balance is payable via payment record
+    // A list balance may be stale: only the payment form can accept an explicit amount.
+    expect(
+      kinRowPayable(
+        { list: KinListId.make("instalments"), state: "open", confirmed: true, rev: 2, balance },
+        null,
+      ),
+    ).toBeNull();
     expect(
       kinRowPayable(
         {
@@ -1173,7 +1178,7 @@ describe("payment receipt entry fields", () => {
         },
         expenseDef,
       ),
-    ).toEqual({ kind: "payment", amount: balance });
+    ).toBeNull();
 
     // Open confirmed expense without balance (standard bill) is payable via state update
     expect(
@@ -1231,88 +1236,5 @@ describe("payment receipt entry fields", () => {
         null,
       ),
     ).toBeNull();
-  });
-
-  it("kinRecordedPaymentId picks the newest live payment on same-day repeats and returns null if ambiguous", () => {
-    const amount = { minor: 50_000, currency: "INR" };
-    // Voided payment ignored
-    expect(
-      kinRecordedPaymentId(
-        {
-          payments: [
-            {
-              paymentId: "pay-voided",
-              amount,
-              paidOn: "2026-12-11",
-              note: "",
-              recordedAt: "2026-12-11T09:00:00.000Z",
-              voidedAt: "2026-12-11T10:00:00.000Z",
-            },
-            {
-              paymentId: "pay-new",
-              amount,
-              paidOn: "2026-12-11",
-              note: "",
-              recordedAt: "2026-12-11T11:00:00.000Z",
-              voidedAt: null,
-            },
-          ] as unknown as KinRecordDetail["payments"],
-        },
-        "2026-12-11",
-        amount,
-      ),
-    ).toBe("pay-new");
-
-    // Two live payments on the same day for the same amount: picks the newer one, never the older
-    expect(
-      kinRecordedPaymentId(
-        {
-          payments: [
-            {
-              paymentId: "pay-earlier",
-              amount,
-              paidOn: "2026-12-11",
-              note: "",
-              recordedAt: "2026-12-11T09:00:00.000Z",
-              voidedAt: null,
-            },
-            {
-              paymentId: "pay-later",
-              amount,
-              paidOn: "2026-12-11",
-              note: "",
-              recordedAt: "2026-12-11T14:30:00.000Z",
-              voidedAt: null,
-            },
-          ] as unknown as KinRecordDetail["payments"],
-        },
-        "2026-12-11",
-        amount,
-      ),
-    ).toBe("pay-later");
-
-    // Identical recordedAt with no prior set is ambiguous -> no Undo
-    const tiedPayments = [
-      {
-        paymentId: "pay-1",
-        amount,
-        paidOn: "2026-12-11",
-        note: "",
-        recordedAt: "2026-12-11T14:30:00.000Z",
-        voidedAt: null,
-      },
-      {
-        paymentId: "pay-2",
-        amount,
-        paidOn: "2026-12-11",
-        note: "",
-        recordedAt: "2026-12-11T14:30:00.000Z",
-        voidedAt: null,
-      },
-    ] as unknown as KinRecordDetail["payments"];
-    expect(kinRecordedPaymentId({ payments: tiedPayments }, "2026-12-11", amount)).toBeNull();
-    expect(
-      kinRecordedPaymentId({ payments: tiedPayments }, "2026-12-11", amount, new Set(["pay-1"])),
-    ).toBe("pay-2");
   });
 });

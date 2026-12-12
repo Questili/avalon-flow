@@ -128,6 +128,9 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       workNewInvoice: gated(actual.kinClient.workNewInvoice),
       workNewExpense: gated(actual.kinClient.workNewExpense),
       billsAdd: gated(actual.kinClient.billsAdd),
+      bankSendersList: gated(actual.kinClient.bankSendersList),
+      billSendersList: gated(actual.kinClient.billSendersList),
+      mailRulesList: gated(actual.kinClient.mailRulesList),
       inviteCreate: gated(actual.kinClient.inviteCreate),
     } as never,
   };
@@ -387,6 +390,24 @@ describe("Kin's rows in the command palette", () => {
     fixture.me = { countryNeeded: true };
     await using _screen = await renderPalette();
     expect((groupsSeen.values.at(-1) ?? []).filter((value) => /kin-new-/.test(value))).toEqual([]);
+  });
+
+  it("keeps personal Connections searchable without offering company mail controls", async () => {
+    setup(["chats"]);
+    appAtomRegistry.set(placesSeen.owner as Atom.Writable<boolean>, false);
+    await using _screen = await renderPalette();
+    await userEvent.type(page.getByRole("combobox"), "connections");
+    await expect
+      .element(page.getByRole("option", { name: /^Connections.*Settings/ }))
+      .toBeVisible();
+    const company = ["Bank alert addresses", "Billing senders", "Mail rules"].map((name) =>
+      page.getByRole("option", { name: new RegExp(`^${name}.*Settings`) }),
+    );
+    for (const row of company) await expect.element(row).not.toBeInTheDocument();
+
+    appAtomRegistry.set(placesSeen.owner as Atom.Writable<boolean>, true);
+    appAtomRegistry.set(grants.atom as Atom.Writable<boolean>, true);
+    for (const row of company) await expect.element(row).toBeVisible();
   });
 
   it("finds Deal stages only for someone Settings lists Deals for", async () => {

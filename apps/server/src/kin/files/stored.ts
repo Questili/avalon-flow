@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 
@@ -27,6 +28,7 @@ export const docStored = Effect.fn("KinFiles.docStored")(function* (
   orgId: KinOrgId,
   recordId: string,
   version: number,
+  recover?: (file: KinDocFile) => Effect.Effect<Stored | undefined, SqlError>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ bodyKind: string; body: string; fileJson: string | null }>`SELECT
@@ -39,11 +41,8 @@ export const docStored = Effect.fn("KinFiles.docStored")(function* (
   }
   const file =
     row.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(row.fileJson));
-  const path =
-    file === undefined
-      ? null
-      : resolveAttachmentPathById({ attachmentsDir, attachmentId: file.attachmentId });
-  return path === null || file === undefined
-    ? undefined
-    : ({ bytes: file.bytes, path, root: attachmentsDir } satisfies Stored);
+  if (file === undefined) return undefined;
+  const path = resolveAttachmentPathById({ attachmentsDir, attachmentId: file.attachmentId });
+  if (path === null) return recover === undefined ? undefined : yield* recover(file);
+  return { bytes: file.bytes, path, root: attachmentsDir } satisfies Stored;
 });

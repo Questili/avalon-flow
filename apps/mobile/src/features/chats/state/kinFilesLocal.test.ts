@@ -10,6 +10,7 @@ const pickers = vi.hoisted(() => ({
   documents: vi.fn(),
   persist: vi.fn(),
   remove: vi.fn(async () => {}),
+  removeCache: vi.fn(async () => {}),
 }));
 
 vi.mock("expo-file-system", () => {
@@ -62,6 +63,7 @@ vi.mock("expo-document-picker", () => ({ getDocumentAsync: pickers.documents }))
 vi.mock("../../../lib/composerImages", () => ({
   createComposerFileAttachment: pickers.persist,
   removePersistedComposerAttachmentFile: pickers.remove,
+  removeDocumentPickerCacheFiles: pickers.removeCache,
 }));
 vi.mock("../../../lib/uuid", () => ({ uuidv4: () => "one" }));
 const platform = vi.hoisted(() => ({ OS: "ios" }));
@@ -130,6 +132,27 @@ describe("kinFilesPick", () => {
     expect(await pick("ios")).toBe("92.png");
     expect(await pick("android")).toMatch(/^Photo \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.png$/);
     platform.OS = "ios";
+  });
+
+  it("refuses an oversized selection before staging any files and accepts a retry at the limit", async () => {
+    const assets = Array.from({ length: 101 }, (_, i) => ({
+      uri: `file:///cache/${i}.txt`,
+      name: `${i}.txt`,
+    }));
+    pickers.documents.mockResolvedValueOnce({ canceled: false, assets });
+
+    const refused = await kinFilesPick("file");
+
+    expect(refused.error).toBe("Nothing was uploaded. Choose up to 100 files at a time.");
+    expect(refused.drafts).toEqual([]);
+    expect(pickers.persist).not.toHaveBeenCalled();
+    expect(pickers.removeCache).toHaveBeenCalledWith(assets.map((asset) => asset.uri));
+
+    const retry = assets.slice(0, 100);
+    pickers.documents.mockResolvedValueOnce({ canceled: false, assets: retry });
+    const accepted = await kinFilesPick("file");
+    expect(accepted.error).toBeNull();
+    expect(accepted.drafts.map((draft) => draft.name)).toEqual(retry.map((asset) => asset.name));
   });
 
   it("refuses a file over the Files limit with Files' sentence, keeping nothing", async () => {
