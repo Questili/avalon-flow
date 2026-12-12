@@ -27,7 +27,7 @@ export function kinTabActions(
   return tab === null ? actions : [...actions, tab.settings];
 }
 
-/** A list's bar as a tab: no Back, and search under the title, since the dock has the foot. */
+/** A list's bar as a tab: no Back, and the same search as on a pushed page. */
 export function kinTabBar(
   tab: { readonly bottomClearance: number } | null,
   bar: { readonly onBack: () => void; readonly search: AppBarSearch },

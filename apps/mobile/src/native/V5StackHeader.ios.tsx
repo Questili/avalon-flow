@@ -300,10 +300,15 @@ export function V5StackHeader(props: {
     return () => cancelAnimationFrame(frame);
   }, [searchOptions?.autoFocus, autofocusRef]);
   const searchButton = !bottomSearch && searchOptions?.placement === "integratedButton";
+  const placedSearch =
+    searchButton && "kinSearchFirst" in searchOptions && searchOptions.kinSearchFirst === true;
+  if (placedSearch) {
+    trailing.push({ type: "item", id: "kin-search", searchBarPlacement: true });
+  }
   const itemsWidth =
     BAR_MARGINS +
     (props.canGoBack && options.headerBackVisible !== false ? BAR_BUTTON_WIDTH : 0) +
-    (searchButton ? BAR_BUTTON_WIDTH : 0) +
+    (searchButton && !placedSearch ? BAR_BUTTON_WIDTH : 0) +
     [...leading, ...trailing].reduce(
       (width, item) =>
         width +

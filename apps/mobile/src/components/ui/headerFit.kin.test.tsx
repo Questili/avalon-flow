@@ -87,7 +87,7 @@ const menu = (title: string, icon: string, more: Partial<AppBarMenu> = {}): AppB
   items: [{ id: `${title}:one`, title: `${title} item`, onPress: noop }],
   ...more,
 });
-const search = act("Search", "magnifyingglass");
+const search = act("Search", "magnifyingglass", { primary: true });
 const settings = act("Settings", "gearshape", { primary: true });
 const refresh = act("Refresh", "arrow.clockwise", { overflowOnly: true });
 const ask = act("Ask Chief of staff", "bubble.left");
@@ -144,10 +144,11 @@ const PAGES: Record<string, Bar> = {
 
 // Each Home tab's bar (KinTasksList, KinClientsList, KinDocsList, KinDealsList, KinListScreen).
 const TABS: Record<string, Bar> = {
-  // KinChatsScreen: pull down to search; New is the add menu.
+  // KinChatsScreen: New is the add menu.
   Chats: {
     back: false,
     title: "Avalon Flow",
+    search,
     actions: [settings],
     menus: [menu("New", "plus", { primary: true })],
     mustShow: ["New", "Settings"],
@@ -254,6 +255,10 @@ describe.each(SIZES)("Android, $name", ({ fontScale }) => {
       screen.fontScale = fontScale;
       const { buttons, overflow, folded, titleFont } = drawAndroid(bar, name);
       expect(overflow.length).toBeLessThanOrEqual(1);
+      if (bar.search) {
+        expect(buttons[0]?.label).toBe(bar.search.accessibilityLabel);
+        expect(folded).not.toContain(bar.search.accessibilityLabel);
+      }
       for (const label of bar.mustShow) {
         expect(buttons.map((b) => b.label)).toContain(label);
       }
@@ -285,19 +290,21 @@ it("brings folded buttons back when there is room", () => {
   ]);
 });
 
-it("folds in a fixed order: other actions first, then menus, then search", () => {
-  const order = [6, 5, 4, 3, 2].map((room) =>
-    fitHeader({ search, ...TABS.Tasks!, room, platform: "android" }).shown.map((entry) =>
-      entry.kind === "menu" ? entry.item.title : entry.item.accessibilityLabel,
-    ),
-  );
-  expect(order).toEqual([
-    ["Search", "Filter", "Ask Chief of staff"],
-    ["Search", "Filter"],
-    ["Search"],
-    [],
-    [],
-  ]);
+it("folds other actions first, then menus, then only optional search", () => {
+  const order = (primary: boolean) =>
+    [6, 5, 4, 3, 2].map((room) =>
+      fitHeader({
+        ...TABS.Tasks!,
+        search: { ...search, primary },
+        room,
+        platform: "android",
+      }).shown.map((entry) =>
+        entry.kind === "menu" ? entry.item.title : entry.item.accessibilityLabel,
+      ),
+    );
+  const wide = [["Search", "Filter", "Ask Chief of staff"], ["Search", "Filter"], ["Search"]];
+  expect(order(false)).toEqual([...wide, [], []]);
+  expect(order(true)).toEqual([...wide, ["Search"], ["Search"]]);
 });
 
 describe.each(SIZES)("iOS at 393 pt, $name", ({ fontScale }) => {
@@ -312,11 +319,12 @@ describe.each(SIZES)("iOS at 393 pt, $name", ({ fontScale }) => {
         trailing: 0,
         inset: 32,
       });
-      // iOS draws search under the title, so the bar's buttons are its actions and menus.
+      // UIKit places the last entry closest to the title.
       const entries = iosHeaderEntries({ ...bar, room, moreTitle: "More actions" });
       const shown = entries.map((entry) =>
         entry.kind === "menu" ? entry.item.title : entry.item.accessibilityLabel,
       );
+      expect(shown.at(-1)).toBe("Search");
       for (const label of bar.mustShow) expect(shown).toContain(label);
       expect(shown.filter((label) => label === "More actions").length).toBeLessThanOrEqual(1);
       expect(entries.length).toBeLessThanOrEqual(4);
@@ -324,6 +332,20 @@ describe.each(SIZES)("iOS at 393 pt, $name", ({ fontScale }) => {
       expect(shown.slice(0, 2)).toContain("Settings");
     },
   );
+});
+
+it("reserves search beside the iOS title even when the other buttons are optional", () => {
+  const bar = { actions: [ask], menus: [filter], room: 2, moreTitle: "More" };
+  const entries = iosHeaderEntries({ ...bar, search });
+  expect(
+    entries.map((entry) =>
+      entry.kind === "menu" ? entry.item.title : entry.item.accessibilityLabel,
+    ),
+  ).toEqual(["More", "Search"]);
+  // With UIKit's placement item the stack inserts the lens, not the action renderer.
+  const native = iosHeaderEntries({ ...bar, search: "native" });
+  expect(native).toEqual(entries.slice(0, -1));
+  expect(iosHeaderEntries(bar).map((entry) => entry.item)).toEqual([ask, filter]);
 });
 
 it("sizes Avalon titles for the same space reserved beside the toolbar buttons", () => {

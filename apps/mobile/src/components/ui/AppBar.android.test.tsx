@@ -27,6 +27,9 @@ vi.mock("./AndroidAnchoredMenu.android", () => ({
   }) => (typeof props.children === "function" ? props.children(() => {}) : props.children),
 }));
 vi.mock("./ScreenHeaderButton.android", () => ({ ScreenHeaderButton: () => null }));
+vi.mock("../../features/chats/components/KinMaterialSearch.android", () => ({
+  Field: () => null,
+}));
 vi.mock("./SearchField", () => ({ SearchField: () => null }));
 vi.mock("./Button", () => ({ Button: () => null }));
 vi.mock("../../features/layout/adaptive-workspace-context", () => ({

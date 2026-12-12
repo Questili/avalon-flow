@@ -44,8 +44,10 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
+import { useKinListPull } from "./components/useKinListPull";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -178,6 +180,9 @@ function KinMemoryBody({
   const allowed = gate === null;
   const listAtom = kinClient.memory({ environmentId, input: { orgId } });
   const result = useAtomValue(allowed ? listAtom : noMemoryAtom);
+  const refresh = () => appAtomRegistry.refresh(listAtom);
+  const pull = useKinListPull(result.waiting, refresh);
+  const refreshControl = allowed ? <RefreshControl {...pull} /> : undefined;
   const setVisibility = useAtomCommand(kinClient.memorySetVisibility, { reportFailure: false });
   const confirm = useAtomCommand(kinClient.memoryConfirm, { reportFailure: false });
   const forget = useAtomCommand(kinClient.memoryForget, { reportFailure: false });
@@ -206,7 +211,7 @@ function KinMemoryBody({
       forget: (input) => forget({ environmentId, input }),
       setTeamMemory: (input) => setTeamMemory({ environmentId, input }),
       update: setEdits,
-      refresh: () => appAtomRegistry.refresh(listAtom),
+      refresh,
     }),
   );
   // What was last read stays up while it is read again.
@@ -240,11 +245,7 @@ function KinMemoryBody({
       />
     ) : list === null || view === null ? (
       AsyncResult.isFailure(result) ? (
-        <KinLoadFailed
-          title={KIN_MEMORY_LOAD_FAILED}
-          cause={result}
-          onRetry={() => appAtomRegistry.refresh(listAtom)}
-        />
+        <KinLoadFailed title={KIN_MEMORY_LOAD_FAILED} cause={result} onRetry={refresh} />
       ) : (
         <View
           className="items-center py-6"
@@ -270,12 +271,14 @@ function KinMemoryBody({
           : {
               refresh: {
                 accessibilityLabel: "Refresh",
-                onPress: () => appAtomRegistry.refresh(listAtom),
+                onPress: refresh,
               },
             })}
         {...(view?.searchable
           ? {
               search: {
+                placement: "top",
+                compactToolbar: false,
                 value: search,
                 onChangeText: setSearch,
                 placeholder: KIN_MEMORY_SEARCH_PLACEHOLDER,
@@ -292,6 +295,7 @@ function KinMemoryBody({
             contentInsetAdjustmentBehavior="automatic"
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
+            refreshControl={refreshControl}
             contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
           >
             {view?.total === 0 ? teamSwitch : null}
@@ -303,7 +307,7 @@ function KinMemoryBody({
               <KinMemoryForgotten
                 environmentId={environmentId}
                 orgId={orgId}
-                onRestored={() => appAtomRegistry.refresh(listAtom)}
+                onRestored={refresh}
               />
             ) : null}
           </KinScrollView>
@@ -314,8 +318,8 @@ function KinMemoryBody({
             contentInsetAdjustmentBehavior="automatic"
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
-            // The search field floats over the foot of the list.
-            contentContainerStyle={{ paddingBottom: (view.searchable ? 96 : 32) + bottomInset }}
+            refreshControl={refreshControl}
+            contentContainerStyle={{ paddingBottom: 32 + bottomInset }}
             data={view.rows}
             keyExtractor={(row) => row.key}
             getItemType={(row) => row.type}
@@ -335,7 +339,7 @@ function KinMemoryBody({
                 <KinMemoryForgotten
                   environmentId={environmentId}
                   orgId={orgId}
-                  onRestored={() => appAtomRegistry.refresh(listAtom)}
+                  onRestored={refresh}
                 />
               </View>
             }

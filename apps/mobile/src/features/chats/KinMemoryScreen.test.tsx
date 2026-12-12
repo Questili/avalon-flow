@@ -99,6 +99,7 @@ vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
 vi.mock("../../components/ui/ErrorBanner", () => ({
   ErrorBanner: ({ message }: Props) => <p role="alert">{String(message)}</p>,
 }));
+vi.mock("../../components/ui/RefreshControl", () => ({ RefreshControl: box }));
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: box }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
 vi.mock("../../components/ui/ListSection", () => ({ ListSection: box }));

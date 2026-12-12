@@ -4,7 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { kinOwnerLevelAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_MORE_FAILED, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -110,6 +110,7 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
 import { useKinBottomInset } from "./components/KinScrollView";
+import { useKinListPull } from "./components/useKinListPull";
 import {
   KinTaskRow,
   KinTasksAllClear,
@@ -242,10 +243,6 @@ export function KinTasksList(
     if (!props.stale) list.changed(taskSeq);
   }, [list, taskSeq, props.stale]);
 
-  const refresh = () => {
-    refreshKinWorkLive({ environmentId, orgId });
-    list.refresh();
-  };
   const { filter } = listState;
   const link = kinHostLink(useKinHostAt(environmentId));
   const shown = kinListShown(listState, link);
@@ -474,18 +471,34 @@ export function KinTasksList(
       : null;
   // The whole company's tasks also find clients, projects and docs, and say what needs you.
   const everywhere = within === undefined;
-  const { state: found, search } = useKinSearch(props, ELSEWHERE, true);
+  const canSearch = useAtomValue(kinClient.search.permissionAtom(environmentId));
+  const { state: matches, search } = useKinSearch(props, ELSEWHERE, true);
+  const found =
+    matches.loading || matches.failed || matches.text !== filter.text
+      ? { ...matches, hits: null }
+      : matches;
+  const elsewhere = searching && canSearch;
+  const refresh = () => {
+    refreshKinWorkLive({ environmentId, orgId });
+    list.refresh();
+    if (elsewhere) search.retry();
+  };
+  const pull = useKinListPull(
+    listState.loading || listState.refreshing || (elsewhere && found.loading),
+    refresh,
+  );
   const named = useKinSectionNamed(props.environmentId);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the native search box comes back empty once the page was left (a result opened, another tab), so the words it narrowed by go with it
+  const focused = useIsFocused();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reauthorize secondary matches when returning from a result or restoring a retained list
   useEffect(() => {
-    const clear = () => {
-      const held = list.getState().filter;
-      if (held.text !== "") list.setFilter({ ...held, text: "" });
-      search.setText("");
-    };
-    if (resumed) clear();
-    return navigation.addListener("focus", clear);
-  }, [list, navigation, resumed, search]);
+    if (!canSearch || !everywhere || !focused) return;
+    const text = list.getState().filter.text;
+    if (text) {
+      search.setText(text);
+      search.retry();
+    }
+    return search.suspend;
+  }, [list, focused, search, everywhere, canSearch]);
   const steps = useKinTaskSteps({ environmentId, orgId });
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
   const taskMenus = useKinTaskMenus({ environmentId, orgId }, everywhere ? "tasks" : "project");
@@ -547,7 +560,7 @@ export function KinTasksList(
             value: filter.text,
             onChangeText: (text) => {
               list.setFilter({ ...filter, text });
-              if (everywhere) search.setText(text);
+              if (everywhere && canSearch) search.setText(text);
             },
             placeholder: KIN_WORK_SEARCH_PLACEHOLDER,
             closeAccessibilityLabel: gt`Close search`,
@@ -561,12 +574,12 @@ export function KinTasksList(
           ref={within?.listRef}
           itemLayoutAnimation={TASK_LAYOUT}
           renderScrollComponent={NativeScrollView}
+          {...pull}
           getItemType={(item) => item.type}
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          // The search field, or the dock, floats over the foot of the list.
           contentContainerStyle={{
             paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
@@ -678,7 +691,7 @@ export function KinTasksList(
                     cause={listState.failed}
                     onRetry={list.refresh}
                   />
-                ) : searching && (found.hits?.length ?? 0) > 0 ? null : (
+                ) : elsewhere && (found.hits?.length ?? 0) > 0 ? null : (
                   <EmptyState
                     variant="plain"
                     title={nothing.title}
@@ -708,7 +721,7 @@ export function KinTasksList(
                   />
                 </View>
               )}
-              {searching ? (
+              {elsewhere ? (
                 <View className="gap-2 pt-4">
                   <View className="px-4">
                     <ListSection

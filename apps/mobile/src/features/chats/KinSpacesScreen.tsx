@@ -1,7 +1,7 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, type StaticScreenProps, useNavigation } from "@react-navigation/native";
-import { KIN_DEALS, kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
+import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import {
   KIN_SPACE_COPY as copy,
   kinSpaceAmount,
@@ -14,14 +14,14 @@ import {
 import { KinSpaceId, type KinSpaceBlock, type KinRecordKey } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages, useLocale } from "gt-react-native";
-import { useState } from "react";
+import { Activity, useState } from "react";
 import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { useNowMinuteMs } from "../../lib/clock";
-import { appAtomRegistry } from "../../state/atom-registry";
+import { useKinListPull } from "./components/useKinListPull";
 import { useKinTab } from "./components/KinTab";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinLoadFailed } from "./components/KinLoadFailed";
@@ -33,7 +33,7 @@ import {
   KinSpaceProspectDraft,
 } from "./KinSpaceActions";
 import { KinSpaceRows } from "./KinSpaceRows";
-import { KinSpaceSlot, DealFilters } from "./KinSpaceSlots";
+import { KinSpaceSlot, DealFilters, useProspectSearch } from "./KinSpaceSlots";
 import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
 import { keyParam, targetOf } from "./KinWorkFormScreens";
 import { kinClient } from "./state/kinClient";
@@ -120,18 +120,7 @@ function Space(props: SpaceProps) {
   const open = params.page && openKey ? { page: params.page, key: openKey } : undefined;
   const state = useKinSpace(target, params.space, open, narrow);
   const send = useKinSpaceSend(target, params.space, narrow);
-  const refresh = () =>
-    appAtomRegistry.refresh(
-      kinClient.spaceLive({
-        environmentId: target.environmentId,
-        input: {
-          orgId: target.orgId,
-          space: params.space,
-          ...(open ? { openPage: open.page, openKey: open.key } : {}),
-          ...(narrow ? { narrow } : {}),
-        },
-      }),
-    );
+  const { refresh } = state;
   return (
     <KinSpaceDraftProvider target={target} state={state}>
       {state._tag === "ready" && !state.stale ? (
@@ -139,6 +128,7 @@ function Space(props: SpaceProps) {
           key={state.value.me}
           {...props}
           view={state.value}
+          refresh={refresh}
           send={send}
           owner={owner}
           narrowTo={narrowTo}
@@ -197,8 +187,20 @@ function visibleParts(blocks: readonly KinSpaceBlock[]) {
   return parts;
 }
 
-type ReadyProps = SpaceProps & Pick<KinSpaceKit, "view" | "send" | "owner" | "narrowTo">;
-function ReadySpace({ view, target, openKey, params, owner, narrowTo, send, tab }: ReadyProps) {
+type ReadyProps = SpaceProps &
+  Pick<KinSpaceKit, "view" | "send" | "owner" | "narrowTo"> &
+  Pick<ReturnType<typeof useKinSpace>, "refresh">;
+function ReadySpace({
+  view,
+  target,
+  openKey,
+  params,
+  owner,
+  narrowTo,
+  send,
+  tab,
+  refresh,
+}: ReadyProps) {
   const dock = useKinTab();
   const m = useMessages();
   const gt = useGT();
@@ -266,6 +268,13 @@ function ReadySpace({ view, target, openKey, params, owner, narrowTo, send, tab 
     ? view.body.pages.find((p) => p.id === params.page && p.param === "key")
     : view.body.pages.find((p) => p.param === undefined);
   const parts = visibleParts(page?.blocks ?? []);
+  const deals = useProspectSearch(kit, parts, prospects && seesClients === true && dealsOn);
+  const [refreshId, setRefreshId] = useState(0);
+  const pull = useKinListPull(deals.waiting, () => {
+    setRefreshId((id) => id + 1);
+    refresh();
+    deals.refresh();
+  });
   // Omit empty tiles when the corresponding list already explains the empty state.
   const content = parts.filter((part) => {
     if (part.type !== "figure" || !view.summaries?.some((s) => s.id === part.id && s.count === 0))
@@ -323,57 +332,53 @@ function ReadySpace({ view, target, openKey, params, owner, narrowTo, send, tab 
       form
       title={tab?.title ?? page?.title ?? view.body.name}
       {...(dock ? {} : { onBack: () => navigation.goBack() })}
-      actions={
-        prospects && seesClients === true && dealsOn
-          ? [
-              {
-                accessibilityLabel: KIN_DEALS.search,
-                icon: "magnifyingglass",
-                onPress: () =>
-                  navigation.dispatch(
-                    StackActions.push("KinWork", { ...target, show: "clients", view: "deals" }),
-                  ),
-              },
-            ]
-          : []
-      }
+      pull={pull}
+      {...(deals.search ? { search: deals.search } : {})}
       showTop={problem}
       menus={
         canShape && menu.length ? [{ title: m(copy.yours), icon: "ellipsis", items: menu }] : []
       }
     >
-      <KinSpaceSwitcher>{tab?.header}</KinSpaceSwitcher>
-      {problem ? (
-        <Text accessibilityRole="alert" className="text-danger-foreground">
-          {problem}
-        </Text>
-      ) : null}
-      {receiptText && canShape ? (
-        <View className="flex-row flex-wrap items-center justify-between gap-2">
-          <Text className="shrink text-foreground-muted">{receiptText}</Text>
-          <Button
-            tone="text"
-            size="compact"
-            label={m(copy.undoLayout)}
-            disabled={busy}
-            onPress={() => void save({ undo: true })}
+      {deals.results}
+      <Activity mode={deals.results ? "hidden" : "visible"}>
+        <KinSpaceSwitcher>{tab?.header}</KinSpaceSwitcher>
+        {problem ? (
+          <Text accessibilityRole="alert" className="text-danger-foreground">
+            {problem}
+          </Text>
+        ) : null}
+        {receiptText && canShape ? (
+          <View className="flex-row flex-wrap items-center justify-between gap-2">
+            <Text className="shrink text-foreground-muted">{receiptText}</Text>
+            <Button
+              tone="text"
+              size="compact"
+              label={m(copy.undoLayout)}
+              disabled={busy}
+              onPress={() => void save({ undo: true })}
+            />
+          </View>
+        ) : null}
+        <KinSpaceProspectDraft kit={kit} />
+        {owner && !parts.some((b) => b.type === "slot" && b.slot === "dealFilters") ? (
+          <DealFilters kit={kit} />
+        ) : null}
+        {parts.length === 0 ? (
+          <EmptyState
+            variant="plain"
+            title={m(openKey ? copy.notOpen : copy.nothing)}
+            detail={openKey ? gt`Go back and choose another record.` : m(copy.askAgent)}
           />
-        </View>
-      ) : null}
-      <KinSpaceProspectDraft kit={kit} />
-      {owner && !parts.some((b) => b.type === "slot" && b.slot === "dealFilters") ? (
-        <DealFilters kit={kit} />
-      ) : null}
-      {parts.length === 0 ? (
-        <EmptyState
-          variant="plain"
-          title={m(openKey ? copy.notOpen : copy.nothing)}
-          detail={openKey ? gt`Go back and choose another record.` : m(copy.askAgent)}
-        />
-      ) : null}
-      {content.map((block) => (
-        <Part key={block.id} kit={kit} block={block} />
-      ))}
+        ) : null}
+        {content.map((block) => {
+          // A fresh first page invalidates the expanded pages' offsets, not the prospect draft.
+          const paged =
+            block.type === "list" || (block.type === "slot" && block.slot === "closedDeals");
+          return (
+            <Part key={paged ? `${refreshId}:${block.id}` : block.id} kit={kit} block={block} />
+          );
+        })}
+      </Activity>
     </KinWorkFrame>
   );
 }

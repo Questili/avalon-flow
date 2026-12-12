@@ -65,6 +65,7 @@ const { state } = vi.hoisted(() => ({
 const press = (props: Props) => props.onPress as (() => void) | undefined;
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  RefreshControl: () => null,
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   View: ({ children }: Props) => <div>{children}</div>,
   Pressable: (props: Props) => (
@@ -211,6 +212,8 @@ vi.mock("./state/useKinFiles", async () => {
     },
     useKinFilesSearch: () => ({
       searching: false,
+      allowed: true,
+      refresh: () => {},
       hits: null,
       query: "",
       setQuery: () => {},
@@ -244,7 +247,7 @@ vi.mock("./state/kinScheduled", () => ({
   kinScheduled: { listRead: { permissionAtom: () => ({ read: "scheduled" }) } },
 }));
 vi.mock("./state/useKinMoney", () => ({
-  useKinLists: () => ({ state: state.lists, refresh: () => {} }),
+  useKinLists: () => ({ state: state.lists, waiting: false, refresh: () => {} }),
   useKinListNew: () => ({ allowed: state.canMakeList }),
   useKinAskAgent: () => ({ name: "Finance", ask: (text: string) => state.asked.push(text) }),
 }));
@@ -703,7 +706,7 @@ describe("Files on the phone", () => {
     expect(started).toEqual([expect.stringContaining("Let's write What we sell")]);
   });
 
-  it("keeps search under the title and + in the bar at every level, so nothing floats over the last row", async () => {
+  it("keeps search and + in the top bar at every level, so nothing floats over the last row", async () => {
     state.list = { path: [], items: [company] };
     const top = await render(
       <KinTabContext value={tab as never}>

@@ -153,6 +153,7 @@ import {
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
 import { useKinBottomInset } from "./components/KinScrollView";
+import { useKinListPull } from "./components/useKinListPull";
 import { useKinAttention } from "./state/useKinAttention";
 
 export type KinListParams = {
@@ -589,6 +590,7 @@ function KinListEntries(
     refreshKinWorkLive(props);
     entries.refresh();
   };
+  const pull = useKinListPull(state.loading || state.refreshing, retry);
   const target = { environmentId: String(environmentId), orgId: String(orgId) };
   const addEntry =
     props.canCreate && !props.stale && def.archivedAt === null && kinListOpenToTeam(def, shell)
@@ -653,6 +655,8 @@ function KinListEntries(
         {...kinTabBar(tab, {
           onBack: () => navigation.goBack(),
           search: {
+            compactToolbar: false,
+            placement: "top",
             value: filter.text,
             onChangeText: (text) => entries.setFilter({ ...filter, text }),
             placeholder: KIN_LISTS.search,
@@ -679,11 +683,11 @@ function KinListEntries(
         <LegendList<KinListItem>
           ref={listRef}
           renderScrollComponent={NativeScrollView}
+          {...pull}
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          // The search field, or the dock on a tab, floats over the foot of the list.
           contentContainerStyle={{
             paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}

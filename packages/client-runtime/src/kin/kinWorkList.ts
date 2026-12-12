@@ -377,11 +377,11 @@ export function createKinPagedList<
     },
     /**
      * Back on screen with the rows it held: the next `changed` catches them up from what the host
-     * sent since (`catchUp`), reading only what that can't bring. Nothing held, or a failure, reads.
+     * sent since (`catchUp`). Restart an interrupted refresh: its abandoned read can no longer settle.
      */
     resume: () => {
       abandon();
-      if (state.seq === null || state.failed !== null || state.stale) reread();
+      if (state.seq === null || state.failed !== null || state.stale || state.refreshing) reread();
     },
     /** Stops caring about anything in flight. `start` brings it back. */
     dispose: abandon,

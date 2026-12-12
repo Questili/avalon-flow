@@ -20,10 +20,12 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
+import { useKinListPull } from "./components/useKinListPull";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { useKinAskAgent, useKinListNew, useKinLists } from "./state/useKinMoney";
@@ -75,6 +77,7 @@ export function KinListsPage(props: KinWorkTarget) {
   const [text, setText] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const { state } = lists;
+  const pull = useKinListPull(lists.waiting, lists.refresh);
   const make = () => navigation.navigate("KinListNew", { environmentId, orgId });
   const ask = agent === null ? null : () => agent.ask(KIN_LISTS.askMessage);
   const openList = (row: KinListIndexRow) =>
@@ -184,10 +187,12 @@ export function KinListsPage(props: KinWorkTarget) {
               ? []
               : [{ accessibilityLabel: KIN_LISTS.ask, icon: "plus", primary: true, onPress: ask }]
         }
-        {...(index === null || index.active.length + index.archived.length === 0
+        {...(index === null || (index.active.length + index.archived.length === 0 && !wanted)
           ? {}
           : {
               search: {
+                placement: "top",
+                compactToolbar: false,
                 value: text,
                 onChangeText: setText,
                 placeholder: m(KIN_LISTS_PAGE.search),
@@ -201,6 +206,11 @@ export function KinListsPage(props: KinWorkTarget) {
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
+          refreshControl={
+            state._tag === "ready" || state._tag === "failed" ? (
+              <RefreshControl {...pull} />
+            ) : undefined
+          }
           contentContainerStyle={{ paddingTop: 8, paddingBottom: 32 + bottomInset }}
         >
           {body}

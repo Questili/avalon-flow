@@ -65,6 +65,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
 import { useKinBottomInset } from "./components/KinScrollView";
+import { useKinListPull } from "./components/useKinListPull";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
@@ -233,6 +234,7 @@ function NamedList(props: {
   readonly state: {
     readonly seq: number | null;
     readonly loading: boolean;
+    readonly refreshing: boolean;
     readonly failed: unknown;
     readonly more: boolean;
     readonly moreFailed: boolean;
@@ -264,6 +266,7 @@ function NamedList(props: {
   const tab = useKinTab();
   const bottomInset = useKinBottomInset();
   const { state, list, add, items } = props;
+  const pull = useKinListPull(state.loading || state.refreshing, list.refresh);
   const shown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -303,11 +306,11 @@ function NamedList(props: {
         <KinListPinned>{props.header}</KinListPinned>
         <LegendList<ListItem>
           renderScrollComponent={NativeScrollView}
+          {...pull}
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          // The search field, or the dock, floats over the foot of the list.
           contentContainerStyle={{
             paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}

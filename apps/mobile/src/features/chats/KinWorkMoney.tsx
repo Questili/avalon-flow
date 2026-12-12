@@ -29,7 +29,7 @@ import type { KinMoneySummary } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
-import { AppBar } from "../../components/ui/AppBar";
+import { KinWorkSearch } from "./KinWorkSearch";
 import * as Dialog from "../../components/ui/Dialog";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -50,7 +50,6 @@ import {
   KinMoneySetupRow,
   useKinOpenMoneyPage,
 } from "./KinMoneyHome";
-import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
@@ -232,35 +231,40 @@ function AreaFrame(props: {
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
-        title={KIN_WORK_HOME.places.money}
-        {...(tab === null ? { onBack: () => navigation.goBack() } : {})}
-        actions={kinTabActions(tab, [
-          // Money has no list to filter, so its search finds anything, like the web's.
-          {
-            accessibilityLabel: KIN_WORK_HOME.search,
-            icon: "magnifyingglass",
-            onPress: () => navigation.navigate("KinSearch", base),
+      <KinWorkSearch
+        {...props.target}
+        inline={{
+          header: {
+            title: KIN_WORK_HOME.places.money,
+            ...(tab === null ? { onBack: () => navigation.goBack() } : {}),
+            actions: kinTabActions(tab, []),
+            menus: [
+              ...(addItems.length === 0
+                ? []
+                : [
+                    {
+                      title: KIN_WORK_HOME.add,
+                      icon: "plus" as const,
+                      primary: true,
+                      items: addItems,
+                    },
+                  ]),
+              ...(setupItems.length === 0
+                ? []
+                : [
+                    {
+                      title: m(KIN_MONEY_HOME_COPY.setup),
+                      icon: "slider.horizontal.3" as const,
+                      items: setupItems,
+                    },
+                  ]),
+            ],
           },
-        ])}
-        menus={[
-          ...(addItems.length === 0
-            ? []
-            : [
-                { title: KIN_WORK_HOME.add, icon: "plus" as const, primary: true, items: addItems },
-              ]),
-          ...(setupItems.length === 0
-            ? []
-            : [
-                {
-                  title: m(KIN_MONEY_HOME_COPY.setup),
-                  icon: "slider.horizontal.3" as const,
-                  items: setupItems,
-                },
-              ]),
-        ]}
-      />
-      <ScreenContent surface="screen">
+          refreshing: props.refreshing,
+          onRefresh: refresh,
+          bottomClearance: tab?.bottomClearance ?? 0,
+        }}
+      >
         <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
@@ -283,7 +287,7 @@ function AreaFrame(props: {
           ) : null}
           <View className="gap-4 px-4">{props.children}</View>
         </KinScrollView>
-      </ScreenContent>
+      </KinWorkSearch>
     </View>
   );
 }

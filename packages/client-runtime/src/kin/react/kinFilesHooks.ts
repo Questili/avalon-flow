@@ -11,7 +11,7 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type { M } from "gt-i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import {
@@ -232,7 +232,15 @@ export function makeKinFilesHooks<R, ER>(
   }
 
   /** Search by name across what this viewer may see, asked once typing pauses. */
-  function useKinFilesSearch({ environmentId, orgId }: KinScreenTarget, resolve: M) {
+  function useKinFilesSearch(
+    { environmentId, orgId }: KinScreenTarget,
+    resolve: M,
+    screen?: { readonly focused: boolean; readonly viewer: string | null },
+  ) {
+    const allowed = useAtomValue(files.search.permissionAtom(environmentId));
+    const visible = screen?.focused ?? true;
+    const scope = JSON.stringify([environmentId, orgId, screen?.viewer, allowed]);
+    const [heldScope, setHeldScope] = useState(scope);
     const run = useAtomCommand(files.search, { reportFailure: false });
     const [query, setQuery] = useState("");
     const [hits, setHits] = useState<{
@@ -240,17 +248,14 @@ export function makeKinFilesHooks<R, ER>(
       readonly items: ReadonlyArray<KinFilesHit>;
       readonly problem: string | null;
     } | null>(null);
+    if (heldScope !== scope) {
+      setHeldScope(scope);
+      setQuery("");
+      setHits(null);
+    }
     const cancel = useRef<(() => void) | null>(null);
     // Each ask takes a round; an answer from an earlier round is dropped.
     const round = useRef({ n: 0, wanted: "" });
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandon the pending host search when Files closes or changes company
-    useEffect(
-      () => () => {
-        cancel.current?.();
-        round.current = { n: round.current.n + 1, wanted: "" };
-      },
-      [environmentId, orgId],
-    );
     const stop = (wanted: string) => {
       cancel.current?.();
       cancel.current = null;
@@ -273,18 +278,38 @@ export function makeKinFilesHooks<R, ER>(
             },
       );
     };
-    // The hits were read before a change made here; ask again so a renamed or moved hit is current.
-    useAtomSubscribe(changedAtom, () => {
+    const refresh = () => {
       const wanted = round.current.wanted;
-      if (wanted !== "") void ask(wanted, stop(wanted));
+      if (wanted === "") return;
+      setHits(null);
+      void ask(wanted, stop(wanted));
+    };
+    const resume = useEffectEvent(() => {
+      const wanted = query.trim();
+      if (!allowed || !visible || !wanted) return;
+      setHits(null);
+      void ask(wanted, stop(wanted));
     });
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Activity suspends a hidden tab's effects, not its query. Read it again on return, also after a folder push.
+    useLayoutEffect(() => {
+      resume();
+      return () => {
+        cancel.current?.();
+        round.current = { n: round.current.n + 1, wanted: "" };
+      };
+    }, [scope, visible]);
+    // A change made here can rename or move a hit while the query stays the same.
+    useAtomSubscribe(changedAtom, refresh);
     const wanted = query.trim();
     return {
       query,
-      searching: wanted !== "",
+      allowed,
+      searching: allowed && wanted !== "",
+      refresh,
       /** Null while the answer for what is typed now hasn't come. */
       hits: hits !== null && hits.query === wanted ? hits : null,
       setQuery: (text: string) => {
+        if (!allowed) return;
         setQuery(text);
         const next = text.trim();
         const mine = stop(next);

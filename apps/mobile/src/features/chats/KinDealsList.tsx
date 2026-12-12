@@ -65,6 +65,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
 import { useKinBottomInset } from "./components/KinScrollView";
+import { useKinListPull } from "./components/useKinListPull";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
@@ -313,8 +314,9 @@ export function KinDealsView(
   const refresh = () => {
     mine.refresh();
     everyone.refresh();
-    theirs.refresh();
+    if (person !== names.me) theirs.refresh();
   };
+  const pull = useKinListPull(mine.waiting || everyone.waiting || theirs.waiting, refresh);
   const notRead = kinDealsNotRead(dealsState);
   const rates = useKinRates(props, ownerLevel);
   const now = new Date(useNowMinuteMs());
@@ -420,11 +422,11 @@ export function KinDealsView(
         ) : null}
         <LegendList<Item>
           renderScrollComponent={NativeScrollView}
+          {...pull}
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          // The search field, or the dock, floats over the foot of the list.
           contentContainerStyle={{
             paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
