@@ -8,6 +8,7 @@ import {
   kinAccessChangeCopy,
   kinRemoveAccessCopy,
   KIN_TEAMMATE_FOLDS,
+  KIN_TEAMMATE_PAGE,
   kinFoldCount,
   kinTeamView,
   kinTeammateActions,
@@ -53,7 +54,6 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { IconButton } from "../../components/ui/IconButton";
 import { ListActionRow } from "../../components/ui/ListActionRow";
-import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
@@ -65,7 +65,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinAvatar } from "./components/KinAvatar";
-import { KinAwaySection, KinHandOverRow } from "./components/KinAway";
+import { KinHandOverRow } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinDeviceList } from "./KinDevicesScreen";
 import { KinInviteLink } from "./components/KinInviteLink";
@@ -75,7 +75,7 @@ import { KinPersonReachSections } from "./KinReachSections";
 import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
 import { useKinSectionNamed, useKinShell } from "./state/useKinShell";
 import { useKinOpenCounts, useKinProfiles } from "./state/useKinProfiles";
-import { KinWorkToggleRow } from "./components/KinWorkPieces";
+import { KinFoldSection, KinWorkToggleRow } from "./components/KinWorkPieces";
 
 export type KinTeammateParams = {
   readonly environmentId: string;
@@ -201,13 +201,11 @@ function KinTeammateDetails(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const offered = kinTeammateActions(teammate, props.viewer);
-  // The host says whose profile this reader may change: the owner's and a co-owner's alike.
   const profiles = useKinProfiles(props.target.environmentId, props.target.orgId).held;
   const shell = useKinShell(props.target.environmentId);
   const named = useKinSectionNamed(props.target.environmentId);
   useKinOpenCounts(props.target);
   const profile = profiles?.profiles.find((held) => held.personId === teammate.personId) ?? null;
-  const mayEdit = profile?.canEdit ?? props.viewer === "owner";
   const openTasks = kinOwnerLevel(props.viewer) ? (profile?.load?.open ?? 0) : 0;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -242,10 +240,14 @@ function KinTeammateDetails(props: {
     });
   };
 
-  const askKind = (access: (typeof KIN_ACCESS_CHOICES)[number]["access"]) => {
+  const kind = kinTeammateKind(teammate);
+  const currentRole = KIN_ACCESS_CHOICES.find((choice) => choice.access === kind);
+  const askKind = (
+    access: (typeof KIN_ACCESS_CHOICES)[number]["access"],
+    copy: ReturnType<typeof kinAccessChangeCopy>,
+  ) => {
     const { personId } = teammate;
-    if (personId === null || access === kinTeammateKind(teammate)) return;
-    const copy = kinAccessChangeCopy(teammate.name, access, teammate.backAs !== null, shell);
+    if (personId === null || access === kind) return;
     Dialog.confirm({
       title: copy.title,
       message: copy.detail,
@@ -262,7 +264,7 @@ function KinTeammateDetails(props: {
   const away = profile === null ? null : kinAwayLine(profile, { mine: false });
   const linkSection =
     offered.link === null ? null : (
-      <ListSection title="Invite link" footer={offered.link.hint}>
+      <ListSection title={KIN_TEAMMATE_PAGE.link} footer={offered.link.hint}>
         <ListActionRow
           tone="accent"
           label={offered.link.label}
@@ -328,25 +330,37 @@ function KinTeammateDetails(props: {
       {page.canSee && teammate.places !== null && personId !== null ? (
         <KinTeammatePlaces target={props.target} personId={personId} places={teammate.places} />
       ) : null}
-      {page.canDo ? (
-        <ListSection
+      {page.canDo && currentRole ? (
+        <KinFoldSection
+          key={kind}
           title={teammate.backAs === null ? KIN_TEAM_COPY.canDo : KIN_TEAM_COPY.canDoBack}
+          summary={`${currentRole.label} · ${named(m(currentRole.detail))}`}
         >
-          {KIN_ACCESS_CHOICES.map((choice, index) => (
-            <ListChoiceRow
-              key={choice.access}
-              label={choice.label}
-              description={named(m(choice.detail))}
-              selected={kinTeammateKind(teammate) === choice.access}
-              separated={index > 0}
-              disabled={busy}
-              onPress={() => askKind(choice.access)}
-            />
-          ))}
-        </ListSection>
+          {KIN_ACCESS_CHOICES.map((choice) => {
+            if (choice.access === kind) return null;
+            const copy = kinAccessChangeCopy(
+              teammate.name,
+              choice.access,
+              teammate.backAs !== null,
+              shell,
+            );
+            return (
+              <View key={choice.access} className="border-t border-border-subtle">
+                <ListActionRow
+                  tone="accent"
+                  label={copy.confirm}
+                  description={named(m(choice.detail))}
+                  disabled={busy}
+                  onPress={() => askKind(choice.access, copy)}
+                />
+              </View>
+            );
+          })}
+        </KinFoldSection>
       ) : null}
+      {page.link === "open" ? linkSection : null}
       {personId === null ? (
-        <ListSection title="Agents">
+        <ListSection title={KIN_REACH_COPY.agentsTitle}>
           <View className="px-4 py-3">
             <Text textRole="body" className="text-foreground-muted">
               {KIN_REACH_COPY.notJoined(teammate.name)}
@@ -387,66 +401,33 @@ function KinTeammateDetails(props: {
                 <KinTeammateProjectsFold key={fold} target={props.target} personId={personId} />
               );
             case "reach":
+              if (teammate.removed) return null;
               return (
-                <KinPageFold key={fold} title={KIN_TEAMMATE_FOLDS.reach} summary={null}>
-                  {kinTeammateAgentsLine(teammate) === null ? null : (
-                    <ListSection title="Agents">
-                      <View className="px-4 py-3">
-                        <Text textRole="body" className="text-foreground-muted">
-                          {kinTeammateAgentsLine(teammate)}
-                        </Text>
-                      </View>
-                    </ListSection>
-                  )}
-                  <KinPersonReachSections
-                    environmentId={props.target.environmentId}
-                    orgId={props.target.orgId}
-                    personId={personId}
-                    name={teammate.name}
-                    ownerLevel={kinTeammateAgentsLine(teammate) !== null}
-                  />
-                </KinPageFold>
+                <KinPersonReachSections
+                  key={fold}
+                  environmentId={props.target.environmentId}
+                  orgId={props.target.orgId}
+                  personId={personId}
+                  name={teammate.name}
+                  agentsLine={kinTeammateAgentsLine(teammate)}
+                />
               );
             case "profile":
               return (
-                <KinPageFold key={fold} title={KIN_TEAMMATE_FOLDS.profile} summary={null}>
-                  <ListSection>
-                    <ListRow
-                      label={KIN_PROFILE_COPY.title}
-                      description={KIN_TEAM_COPY.profileRow}
-                      icon="person.crop.circle"
-                      onPress={() =>
-                        navigation.navigate("KinProfile", {
-                          ...props.target,
-                          personId,
-                          over: "teammate",
-                        })
-                      }
-                    />
-                    {/* Their page is the record: their profile is edited in a sheet on it. */}
-                    {mayEdit ? (
-                      <View className="border-t border-border-subtle">
-                        <ListActionRow
-                          tone="accent"
-                          icon="pencil"
-                          label={KIN_PROFILE_COPY.edit}
-                          onPress={() =>
-                            navigation.navigate("KinProfileEdit", { ...props.target, personId })
-                          }
-                        />
-                      </View>
-                    ) : null}
-                  </ListSection>
-                  {profile === null ? null : (
-                    <KinAwaySection
-                      environmentId={props.target.environmentId}
-                      orgId={props.target.orgId}
-                      profile={profile}
-                      mine={false}
-                      mayEdit={profile.canEdit === true}
-                    />
-                  )}
-                </KinPageFold>
+                <ListSection key={fold}>
+                  <ListRow
+                    label={KIN_PROFILE_COPY.title}
+                    description={KIN_TEAM_COPY.profileRow}
+                    icon="person.crop.circle"
+                    onPress={() =>
+                      navigation.navigate("KinProfile", {
+                        ...props.target,
+                        personId,
+                        over: "teammate",
+                      })
+                    }
+                  />
+                </ListSection>
               );
             case "devices":
               return (
@@ -459,11 +440,11 @@ function KinTeammateDetails(props: {
           }
         })
       )}
-      {page.link === "open" ? linkSection : null}
       {page.remove ? (
         <ListSection>
           <ListActionRow
-            label="Remove access"
+            label={KIN_TEAMMATE_PAGE.removeTitle}
+            description={KIN_TEAMMATE_PAGE.removeDetail}
             icon="person.fill.xmark"
             tone="danger"
             disabled={busy}

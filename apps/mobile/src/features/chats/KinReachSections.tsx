@@ -24,6 +24,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
+import { KinPageFold } from "./components/KinPageFold";
 import { KinAvatar } from "./components/KinAvatar";
 import { kinHookApp } from "./state/kinHookApp";
 
@@ -155,24 +156,6 @@ function AgentReachBody(props: Parameters<typeof KinAgentReachSection>[0]) {
         ) : (
           <>
             <Line text={KIN_REACH_COPY.agentBody(lead.name, view.restricted.length > 0)} />
-            <Rows
-              first={false}
-              rows={view.canMessage}
-              keyOf={(one) => one.personId}
-              render={(one) => (
-                <View className="bg-grouped-card">
-                  <ListRowLayout
-                    label={one.name}
-                    leading={
-                      <KinAvatar
-                        avatar={{ kind: "person", seed: `person:${one.personId}` }}
-                        size="small"
-                      />
-                    }
-                  />
-                </View>
-              )}
-            />
             {view.canMessage.length === 0 ? null : (
               <PickRow
                 label={KIN_REACH_COPY.restrictSomeone}
@@ -225,16 +208,27 @@ export function KinPersonReachSections(props: {
   readonly orgId: KinOrgId;
   readonly personId: KinPersonId;
   readonly name: string;
-  readonly ownerLevel: boolean;
+  readonly agentsLine: string | null;
 }) {
-  if (!useMayRestrict(props.environmentId)) return null;
-  if (props.ownerLevel)
+  const mayRestrict = useMayRestrict(props.environmentId);
+  if (props.agentsLine !== null)
     return (
-      <ListSection title="People">
-        <Line text={KIN_REACH_COPY.ownerLevel(props.name)} />
+      <ListSection title={KIN_REACH_COPY.title}>
+        <Line
+          text={
+            mayRestrict
+              ? `${props.agentsLine} ${KIN_REACH_COPY.ownerLevel(props.name)}`
+              : props.agentsLine
+          }
+        />
       </ListSection>
     );
-  return <PersonReachBody {...props} />;
+  if (!mayRestrict) return null;
+  return (
+    <KinPageFold title={KIN_REACH_COPY.title} summary={null}>
+      <PersonReachBody {...props} />
+    </KinPageFold>
+  );
 }
 
 function PersonReachBody(props: Parameters<typeof KinPersonReachSections>[0]) {
@@ -361,12 +355,17 @@ export function KinReachListSection(props: KinReachTarget) {
 function ReachListBody(props: KinReachTarget) {
   const state = useKinReach(props);
   const rows = state.input === null ? null : kinReachRows(state.input);
+  if (rows?.length === 0 && state.note === null) {
+    return (
+      <Text textRole="footnote" className="px-4 text-foreground-muted">
+        {KIN_REACH_COPY.allNone}
+      </Text>
+    );
+  }
   return (
     <ListSection
       title={KIN_REACH_COPY.title}
-      footer={
-        state.note ?? (rows === null || rows.length === 0 ? undefined : KIN_REACH_COPY.allBody)
-      }
+      footer={state.note ?? (rows === null ? undefined : KIN_REACH_COPY.allBody)}
     >
       {rows === null ? (
         <Line text={waiting(state)} />

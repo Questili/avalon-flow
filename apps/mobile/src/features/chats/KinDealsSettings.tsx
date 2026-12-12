@@ -8,6 +8,7 @@ import {
   kinDealStagesProblem,
 } from "@t3tools/client-runtime/kin/kinDeals";
 import type { KinDealStagesResult } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -22,11 +23,12 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { KinSectionSwitch } from "./components/KinSectionSwitch";
-import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
+import { KIN_SECTION_SWITCHES, KIN_SECTIONS_PAGE } from "@t3tools/client-runtime/kin/kinShell";
+import { KinPageFold } from "./components/KinPageFold";
+import { KinWorkFrame, KinWorkLoading, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
 import { useKinDealQuietDaysSet, useKinDealStages, useKinDealStagesSet } from "./state/useKinDeals";
-import { useKinSectionNamed } from "./state/useKinShell";
+import { useKinSectionNamed, useKinSectionOn, useKinSectionCanSet } from "./state/useKinShell";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 export type KinDealStagesParams = {
@@ -47,7 +49,23 @@ export function KinDealStagesScreen({ route }: StaticScreenProps<KinDealStagesPa
   return <DealStages {...target} />;
 }
 
+function DealsOff({ environmentId, orgId }: KinWorkTarget) {
+  const navigation = useNavigation();
+  const enabled = useKinSectionOn(environmentId, "deals");
+  const may = useKinSectionCanSet(environmentId);
+  if (enabled || !may) return null;
+  return (
+    <ListSection footer={KIN_SECTION_SWITCHES.deals.inactive}>
+      <ListActionRow
+        label={KIN_SECTIONS_PAGE.title}
+        onPress={() => navigation.navigate("KinSections", { environmentId, orgId })}
+      />
+    </ListSection>
+  );
+}
+
 function DealStages(props: KinWorkTarget) {
+  const gt = useGT();
   const navigation = useNavigation();
   const { state, refresh } = useKinDealStages(props);
   if (state._tag === "ready")
@@ -56,7 +74,7 @@ function DealStages(props: KinWorkTarget) {
   return (
     <KinWorkFrame title={KIN_DEAL_STAGES.title} onBack={() => navigation.goBack()}>
       {state._tag === "loading" ? (
-        <KinWorkLoading label="Loading stages" />
+        <KinWorkLoading label={gt`Loading stages`} />
       ) : state._tag === "failed" ? (
         <KinLoadFailed title={KIN_DEALS.stagesFailed} cause={state.cause} onRetry={refresh} />
       ) : (
@@ -66,7 +84,7 @@ function DealStages(props: KinWorkTarget) {
           detail={KIN_DEAL_STAGES.readOnly}
         />
       )}
-      <KinSectionSwitch {...props} id="deals" />
+      <DealsOff {...props} />
     </KinWorkFrame>
   );
 }
@@ -85,6 +103,7 @@ function StagesEditor(
 ) {
   const navigation = useNavigation();
   const { held } = props;
+  const gt = useGT();
   const save = useKinDealStagesSet(props);
   const [rows, setRows] = useState<ReadonlyArray<Row>>(() =>
     held.stages.map((stage) => ({ id: stage.id, name: stage.name, key: stage.id })),
@@ -95,24 +114,6 @@ function StagesEditor(
   const [problem, setProblem] = useState<string | null>(null);
   const [added, setAdded] = useState(0);
 
-  if (!held.can)
-    return (
-      <KinWorkFrame
-        title={KIN_DEAL_STAGES.title}
-        onBack={() => navigation.goBack()}
-        refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
-      >
-        <ListSection title={KIN_DEAL_STAGES.stages} footer={KIN_DEAL_STAGES.readOnly}>
-          {held.stages.map((stage) => (
-            <ListRowLayout key={stage.id} label={stage.name} />
-          ))}
-        </ListSection>
-        <Ends environmentId={props.environmentId} />
-        <QuietDays {...props} held={held} />
-        <KinSectionSwitch {...props} id="deals" />
-      </KinWorkFrame>
-    );
-
   const invalid = kinDealStagesProblem(rows.map((row) => row.name));
   const dirty =
     Object.keys(moveTo).length > 0 ||
@@ -121,6 +122,7 @@ function StagesEditor(
       (row, index) =>
         row.id !== held.stages[index]?.id || row.name.trim() !== held.stages[index]?.name,
     );
+  useKinAskBeforeDiscard(held.can && dirty && !busy);
   const openOf = (row: Row) => (row.id === null ? 0 : (held.open[row.id] ?? 0));
   const shift = (index: number, step: -1 | 1) =>
     setRows((current) => {
@@ -185,21 +187,24 @@ function StagesEditor(
     <KinWorkFrame
       title={KIN_DEAL_STAGES.title}
       onBack={() => navigation.goBack()}
+      form={held.can}
+      guardBack={held.can && dirty && !busy}
+      showTop={removing?.key ?? problem ?? (dirty ? invalid : null)}
+      {...(held.can
+        ? {}
+        : { refresh: { accessibilityLabel: gt`Refresh`, onPress: props.onRefresh } })}
       // Save shows only once a stage changed: an untouched page has nothing to save.
-      {...(dirty || busy
+      {...(held.can && (dirty || busy)
         ? {
             confirm: {
               label: KIN_DEAL_STAGES.save,
               onPress: () => void submit(),
               loading: busy,
-              disabled: busy || invalid !== null,
+              disabled: busy || invalid !== null || removing !== null,
             },
           }
         : {})}
     >
-      <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {KIN_DEAL_STAGES.detail}
-      </Text>
       {problem === null ? null : (
         <Notice message={problem} tone="danger" onDismiss={() => setProblem(null)} />
       )}
@@ -213,65 +218,89 @@ function StagesEditor(
           onCancel={() => setRemoving(null)}
         />
       )}
-      <ListSection title={KIN_DEAL_STAGES.stages} footer={KIN_DEAL_STAGES.hint}>
-        {rows.map((row, index) => (
-          <Menu
-            key={row.key}
-            actions={[
-              { id: ACTIONS.rename, title: KIN_DEAL_STAGES.rename },
-              {
-                id: ACTIONS.up,
-                title: KIN_DEAL_STAGES.up,
-                attributes: { disabled: index === 0 },
-              },
-              {
-                id: ACTIONS.down,
-                title: KIN_DEAL_STAGES.down,
-                attributes: { disabled: index === rows.length - 1 },
-              },
-              {
-                id: ACTIONS.remove,
-                title: KIN_DEAL_STAGES.remove,
-                attributes: { destructive: true, disabled: rows.length === 1 },
-              },
-            ]}
-            onPressAction={({ nativeEvent: { event } }) => {
-              if (busy) return;
-              if (event === ACTIONS.rename) rename(row);
-              else if (event === ACTIONS.up && index > 0) shift(index, -1);
-              else if (event === ACTIONS.down && index < rows.length - 1) shift(index, 1);
-              else if (event === ACTIONS.remove && rows.length > 1) {
-                if (openOf(row) === 0) remove(row, null);
-                else setRemoving(row);
-              }
-            }}
-          >
-            <View pointerEvents="none">
-              <ListRowLayout
-                label={row.name}
-                {...(openOf(row) === 0 ? {} : { detail: KIN_DEAL_STAGES.openDeals(openOf(row)) })}
-                accessory={
-                  <SymbolView
-                    name="chevron.right"
-                    size={16}
-                    tintColorClassName="accent-chevron"
-                    type="monochrome"
-                    weight="semibold"
-                  />
-                }
-              />
-            </View>
-          </Menu>
-        ))}
-        {rows.length >= 12 ? (
-          <ListRowLayout label={KIN_DEAL_STAGES.limit} disabled />
-        ) : (
-          <ListActionRow icon="plus" label={KIN_DEAL_STAGES.add} disabled={busy} onPress={add} />
-        )}
-      </ListSection>
-      <Ends environmentId={props.environmentId} />
+      <DealsOff {...props} />
       <QuietDays {...props} held={held} />
-      <KinSectionSwitch {...props} id="deals" />
+      {!held.can ? (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {KIN_DEAL_STAGES.readOnly}
+        </Text>
+      ) : null}
+      <KinPageFold
+        title={`${KIN_DEAL_STAGES.stages} · ${rows.length}`}
+        summary={
+          rows.length > 3
+            ? `${rows[0]?.name} → … → ${rows.at(-1)?.name}`
+            : rows.map((row) => row.name).join(" → ")
+        }
+      >
+        {held.can && !busy && removing === null ? (
+          <ListSection title={KIN_DEAL_STAGES.detail} footer={KIN_DEAL_STAGES.hint}>
+            {rows.map((row, index) => (
+              <Menu
+                key={row.key}
+                actions={[
+                  { id: ACTIONS.rename, title: KIN_DEAL_STAGES.rename },
+                  {
+                    id: ACTIONS.up,
+                    title: KIN_DEAL_STAGES.up,
+                    attributes: { disabled: index === 0 },
+                  },
+                  {
+                    id: ACTIONS.down,
+                    title: KIN_DEAL_STAGES.down,
+                    attributes: { disabled: index === rows.length - 1 },
+                  },
+                  {
+                    id: ACTIONS.remove,
+                    title: KIN_DEAL_STAGES.remove,
+                    attributes: { destructive: true, disabled: rows.length === 1 },
+                  },
+                ]}
+                onPressAction={({ nativeEvent: { event } }) => {
+                  if (busy || removing !== null) return;
+                  if (event === ACTIONS.rename) rename(row);
+                  else if (event === ACTIONS.up && index > 0) shift(index, -1);
+                  else if (event === ACTIONS.down && index < rows.length - 1) shift(index, 1);
+                  else if (event === ACTIONS.remove && rows.length > 1) {
+                    if (openOf(row) === 0) remove(row, null);
+                    else setRemoving(row);
+                  }
+                }}
+              >
+                <View pointerEvents="none">
+                  <ListRowLayout
+                    label={row.name}
+                    {...(openOf(row) === 0
+                      ? {}
+                      : { detail: KIN_DEAL_STAGES.openDeals(openOf(row)) })}
+                    accessory={
+                      <SymbolView
+                        name="chevron.right"
+                        size={16}
+                        tintColorClassName="accent-chevron"
+                        type="monochrome"
+                        weight="semibold"
+                      />
+                    }
+                  />
+                </View>
+              </Menu>
+            ))}
+            {rows.length >= 12 ? (
+              <ListRowLayout label={KIN_DEAL_STAGES.limit} disabled />
+            ) : (
+              <ListActionRow icon="plus" label={KIN_DEAL_STAGES.add} onPress={add} />
+            )}
+          </ListSection>
+        ) : (
+          <ListSection>
+            {rows.map((row) => (
+              <ListRowLayout key={row.key} label={row.name} />
+            ))}
+          </ListSection>
+        )}
+        <Ends environmentId={props.environmentId} />
+      </KinPageFold>
     </KinWorkFrame>
   );
 }
@@ -327,15 +356,20 @@ function QuietDays(props: KinWorkTarget & { readonly held: KinDealStagesResult }
 }
 
 function Ends(props: { readonly environmentId: KinWorkTarget["environmentId"] }) {
+  const gt = useGT();
   const named = useKinSectionNamed(props.environmentId);
   return (
     <ListSection title={KIN_DEAL_STAGES.ends}>
       <ListRowLayout
         icon="star"
-        label="Won"
+        label={gt`Won`}
         description={named(KIN_DEAL_STAGES_SETTINGS.wonDetail)}
       />
-      <ListRowLayout icon="xmark" label="Lost" description={KIN_DEAL_STAGES_SETTINGS.lostDetail} />
+      <ListRowLayout
+        icon="xmark"
+        label={gt`Lost`}
+        description={KIN_DEAL_STAGES_SETTINGS.lostDetail}
+      />
     </ListSection>
   );
 }
@@ -348,6 +382,7 @@ function RemoveStage(props: {
   readonly onRemove: (to: string) => void;
   readonly onCancel: () => void;
 }) {
+  const gt = useGT();
   const [to, setTo] = useState<string | null>(props.others[0]?.id ?? null);
   return (
     <ListSection
@@ -373,7 +408,7 @@ function RemoveStage(props: {
           if (to !== null) props.onRemove(to);
         }}
       />
-      <ListActionRow label="Cancel" onPress={props.onCancel} />
+      <ListActionRow label={gt`Cancel`} onPress={props.onCancel} />
     </ListSection>
   );
 }

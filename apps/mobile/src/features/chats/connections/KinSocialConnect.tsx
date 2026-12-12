@@ -29,7 +29,8 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListRow } from "../../../components/ui/ListRow";
+import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
@@ -126,18 +127,17 @@ export function KinSocialSection(props: {
   return (
     <View className="gap-2">
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title={COPY.title} footer={rows.length === 0 ? COPY.empty : named(COPY.intro)}>
+      <ListSection footer={rows.length === 0 ? COPY.empty : named(COPY.intro)}>
         {rows.map((row) => (
           <View key={row.groupId}>
-            <ListRow
-              icon={ROW_ICON[row.tone]}
-              label={row.title}
-              description={[row.detail, ...row.accounts.map((one) => one.line)].join("\n")}
-              detail={row.label}
-              onPress={() =>
-                navigation.navigate("KinSocialLink", { ...props.params, groupId: row.groupId })
-              }
-            />
+            <View accessible>
+              <ListRowLayout
+                icon={ROW_ICON[row.tone]}
+                label={row.title}
+                description={[row.detail, ...row.accounts.map((one) => one.line)].join("\n")}
+                detail={row.label}
+              />
+            </View>
             <ListActionRow
               tone="accent"
               label={row.linkLabel}
@@ -282,11 +282,13 @@ function ConnectSheet(props: {
                       footer={choices.length === 0 ? named(COPY.noClients) : undefined}
                     >
                       {choices.map((choice, index) => (
-                        <ListRow
+                        <ListChoiceRow
                           key={choice.clientId ?? "own"}
-                          icon={pick === index ? "checkmark.circle.fill" : "circle"}
+                          selected={pick === index}
+                          separated={index > 0}
+                          disabled={busy}
                           label={choice.label}
-                          detail={choice.kind === "client" ? "client" : undefined}
+                          description={choice.kind === "client" ? named(COPY.addClient) : undefined}
                           onPress={() => setPick(index)}
                         />
                       ))}
@@ -326,12 +328,12 @@ function ConnectSheet(props: {
                     </View>
                   ) : (
                     checked.accounts.map((account) => (
-                      <ListRow
-                        key={account.accountId}
-                        label={kinSocialAccountLine(account)}
-                        description={account.problem ?? account.name}
-                        onPress={() => undefined}
-                      />
+                      <View key={account.accountId} accessible>
+                        <ListRowLayout
+                          label={kinSocialAccountLine(account)}
+                          description={account.problem ?? account.name}
+                        />
+                      </View>
                     ))
                   )}
                 </ListSection>
@@ -414,10 +416,12 @@ function LinkSheet(props: { readonly target: KinConnectionsTarget; readonly grou
               {problem === null ? null : <ErrorBanner message={problem} />}
               {made === null ? (
                 <ListSection title={COPY.linkPlatform}>
-                  {KIN_SOCIAL_LINK_PLATFORMS.map((one) => (
-                    <ListRow
+                  {KIN_SOCIAL_LINK_PLATFORMS.map((one, index) => (
+                    <ListChoiceRow
                       key={one.platform}
-                      icon={chosen === one.platform ? "checkmark.circle.fill" : "circle"}
+                      selected={chosen === one.platform}
+                      separated={index > 0}
+                      disabled={busy}
                       label={one.label}
                       onPress={() => setPlatform(one.platform)}
                     />

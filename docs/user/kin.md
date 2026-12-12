@@ -881,7 +881,7 @@ a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning
 quiet day too. The evening summary comes only on a day with something to sum up, and only that
 day; another check-in with nothing to report stays quiet.
 
-The briefs are yours to set under **Settings → Briefs** (in **Profile** on the web): which days the
+On the web, open **Settings → Profile → Briefs** to choose which days the
 morning brief comes and when, and whether and when the afternoon check-in and evening summary come.
 Any brief that lands during your quiet hours still posts to chat with its alert silenced; an evening
 summary whose day is already over isn't sent.
@@ -891,11 +891,14 @@ instead: on a working morning with something new about their clients, a "Good mo
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-under **Needs you** in Tasks. They change its time and days, or turn it off, under **Settings
-→ Briefs**. A change counts from the next time its time comes, so a page already sent today, or a
+under **Needs you** in Tasks. They change its time and days, or turn it off, under **Settings → Morning page** on the phone or **Profile → Briefs** on the web. A change counts from the next time its time comes, so a page already sent today, or a
 time already past, starts tomorrow.
 
-Owners and co-owners manage company check-ins under **Settings → Check-ins**: add one, turn one
+On your phone, open **Tasks → More → Scheduled** and tap a check-in to change its time,
+pause it, resume it or run it now. If you don’t have Tasks, open **More** in Settings instead.
+Your personal morning page stays in Settings. It doesn’t change the team’s schedule.
+
+On the computer, owners and co-owners manage company check-ins under **Settings → Check-ins**: add one, turn one
 off, or **Run now**. Or say it in a chat: "check in at 11 instead". Teammates can also have their
 own check-ins, covering what they can see, in their own chat on their own time zone and quiet hours.
 

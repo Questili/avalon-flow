@@ -98,14 +98,14 @@ export function KinPicturesSection(props: { readonly target: KinConnectionsTarge
     <View className="gap-2">
       {problem === null ? null : <ErrorBanner message={problem} />}
       {rows.connected ? (
-        <ListSection title={COPY.title} footer={rows.intro}>
+        <ListSection footer={rows.intro}>
           <ListRowLayout icon="photo" label={rows.keyLine ?? ""} description={rows.usage} />
           <View className="border-t border-border-subtle">
             <ListActionRow label={COPY.disconnect} tone="danger" onPress={confirmDisconnect} />
           </View>
         </ListSection>
       ) : (
-        <ListSection title={COPY.title} footer={rows.intro}>
+        <ListSection footer={rows.intro}>
           {/* Where a key comes from, in the order it's done; the paste field is the third step. */}
           <ListActionRow
             tone="accent"

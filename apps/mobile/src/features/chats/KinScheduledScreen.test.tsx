@@ -25,11 +25,13 @@ const { state } = vi.hoisted(() => ({
     pushed: [] as Array<unknown>,
     sent: [] as Array<{ readonly command: string; readonly input: unknown }>,
     asked: [] as Array<string>,
+    briefs: [] as unknown[],
     checkIns: null as unknown,
     refreshed: [] as Array<string>,
   },
 }));
 
+vi.mock("./KinBriefs", () => ({ KinBriefsSection: () => null }));
 vi.mock("react-native", () => ({ View: ({ children }: Props) => <div>{children}</div> }));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
@@ -42,17 +44,19 @@ vi.mock("@effect/atom-react", async () => {
   const { AsyncResult: Result } = await import("effect/reactivity");
   return {
     useAtomValue: (atom: { readonly read: string }) =>
-      atom.read === "list"
-        ? state.list === null
-          ? Result.initial()
-          : Result.success(state.list)
-        : atom.read === "get"
-          ? Result.success(state.detail)
-          : atom.read === "checkIns"
-            ? state.checkIns === null
-              ? Result.initial()
-              : Result.success(state.checkIns)
-            : true,
+      atom.read === "briefs"
+        ? Result.success({ briefs: state.briefs })
+        : atom.read === "list"
+          ? state.list === null
+            ? Result.initial()
+            : Result.success(state.list)
+          : atom.read === "get"
+            ? Result.success(state.detail)
+            : atom.read === "checkIns"
+              ? state.checkIns === null
+                ? Result.initial()
+                : Result.success(state.checkIns)
+              : true,
   };
 });
 vi.mock("./state/kinScheduled", () => ({
@@ -70,6 +74,9 @@ vi.mock("./state/kinScheduled", () => ({
 }));
 vi.mock("./state/kinClient", () => ({
   kinClient: {
+    briefs: () => ({ read: "briefs" }),
+    briefSave: { permissionAtom: () => ({ read: "allowed" }) },
+    checkInSave: { permissionAtom: () => ({ read: "allowed" }) },
     checkIns: () => ({ read: "checkIns" }),
     checkInAct: Object.assign("checkInAct", { permissionAtom: () => ({ read: "allowed" }) }),
   },
@@ -194,6 +201,7 @@ afterEach(async () => {
   unmount = null;
   state.host = { _tag: "host", connected: true };
   state.checkIns = null;
+  state.briefs = [];
 });
 
 async function render(node: ReactNode) {
@@ -293,7 +301,8 @@ describe("Scheduled on the phone", () => {
     }
   });
 
-  it("offers a paused check-in its own Resume, the switch Settings offers", async () => {
+  it("offers a paused native check-in its own controls and opens the matching editor", async () => {
+    state.briefs = [{ kind: "afternoon" }];
     state.checkIns = {
       zone: "Europe/London",
       agents: [],
@@ -304,7 +313,12 @@ describe("Scheduled on the phone", () => {
     const screen = await itemScreen(
       row("native:checkin-afternoon", { pause: paused, nextAt: null, can: none }),
     );
-    expect(buttons(screen)).toEqual(["Resume"]);
+    expect(buttons(screen)).toEqual(["Resume", "Change time", "Run now"]);
+    await act(async () => screen.querySelectorAll("button")[1]?.click());
+    expect(state.pushed.at(-1)).toMatchObject({
+      name: "KinBriefForm",
+      params: { kind: "afternoon" },
+    });
     await act(async () => screen.querySelector("button")?.click());
     expect(state.sent.map((one) => ({ ...one, command: String(one.command) }))).toEqual([
       {
@@ -314,6 +328,21 @@ describe("Scheduled on the phone", () => {
     ]);
     // The list behind it reads again at once, both scopes.
     expect(state.refreshed).toEqual(expect.arrayContaining(["list:mine", "list:everyone"]));
+  });
+
+  it("does not edit a co-owner’s personal morning page from the shared schedule", async () => {
+    state.briefs = [{ kind: "morning", page: true }];
+    state.checkIns = { checkIns: [{ scheduleId: "checkin-morning", on: true }] };
+    const screen = await itemScreen(row("native:checkin-morning", { can: none }));
+    await act(async () =>
+      [...screen.querySelectorAll("button")]
+        .find((one) => one.textContent === "Change time")
+        ?.click(),
+    );
+    expect(state.pushed.at(-1)).toMatchObject({
+      name: "KinCheckInForm",
+      params: { checkIn: "checkin-morning" },
+    });
   });
 
   it("pauses on one tap and asks before deleting", async () => {

@@ -15411,5 +15411,9 @@
   "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
   "86660c84d518e30d": "Direct chat",
   "f575c761b96d27a3": ["Message ", ["name"], " directly"],
-  "5315c36f7f08a103": "Message an agent directly"
+  "5315c36f7f08a103": "Message an agent directly",
+  "203e125d9e4b1d19": "This sender is no longer approved.",
+  "ac1be01a309198a7": "Couldn't load the company's time zone",
+  "b403a3f8e6879c7b": "Loading stages",
+  "d0502f3a53ce1061": "Other sign-in options"
 }

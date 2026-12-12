@@ -549,9 +549,24 @@ function RulePage(props: {
     setRan({ _tag: "done", value: answer.text });
     if (answer.ran) reloadHistory();
   };
-  const runs =
-    history._tag === "Success" ? kinMailRuleHistoryRows(history.value.entries, { now }) : [];
-  const shownRuns = allRuns ? runs : runs.slice(0, HISTORY_FIRST);
+  const entries = history._tag === "Success" ? history.value.entries : [];
+  // Keep the first page through the last hold, gap, open run or card awaiting a tap.
+  const attention = entries
+    .slice(0, HISTORY_FIRST)
+    .findLastIndex(
+      (entry) =>
+        entry.kind === "gap" ||
+        entry.state.startsWith("held_") ||
+        entry.holdReason != null ||
+        entry.runOutcome === "held" ||
+        entry.runOutcome === "raised_card" ||
+        entry.outcome === "draft" ||
+        (entry.state === "woke" && entry.settledAt === null),
+    );
+  const shownRuns = kinMailRuleHistoryRows(
+    allRuns ? entries : entries.slice(0, Math.max(3, attention + 1)),
+    { now },
+  );
 
   return frame(
     <>
@@ -593,6 +608,56 @@ function RulePage(props: {
           </Text>
         </View>
       </ListSection>
+
+      {actions.resume && mustChoose ? (
+        <ListSection
+          title={COPY.leadLabel}
+          footer={active.length === 0 ? COPY.resumeNoLeads : COPY.resumeChoose}
+        >
+          {active.map((one) => (
+            <ListChoiceRow
+              key={one.agentId}
+              label={one.name}
+              selected={chosen === one.agentId}
+              onPress={() => setChosen(one.agentId as KinAgentId)}
+            />
+          ))}
+        </ListSection>
+      ) : null}
+
+      {actions.pause || actions.resume || actions.remove ? (
+        <ListSection>
+          {actions.pause ? (
+            <ListActionRow
+              tone="accent"
+              label={COPY.pause}
+              description={COPY.pauseRow}
+              loading={busy === "pause"}
+              disabled={busy !== null}
+              onPress={pause}
+            />
+          ) : null}
+          {actions.resume ? (
+            <ListActionRow
+              tone="accent"
+              label={COPY.resume}
+              description={COPY.resumeRow}
+              loading={busy === "resume"}
+              disabled={busy !== null || lead === null}
+              onPress={resume}
+            />
+          ) : null}
+          {actions.remove ? (
+            <ListActionRow
+              tone="danger"
+              label={COPY.remove}
+              loading={busy === "remove"}
+              disabled={busy !== null}
+              onPress={remove}
+            />
+          ) : null}
+        </ListSection>
+      ) : null}
 
       {actions.runNow ? (
         <ListSection
@@ -655,72 +720,22 @@ function RulePage(props: {
               tone="danger"
               onPress={reloadHistory}
             />
-          ) : runs.length === 0 ? (
+          ) : entries.length === 0 ? (
             <View className="bg-grouped-card">
               <ListRowLayout label={COPY.historyEmpty} />
             </View>
           ) : (
             <>
               <LineRows rows={shownRuns} />
-              {shownRuns.length < runs.length ? (
+              {shownRuns.length < entries.length ? (
                 <ListActionRow
                   tone="accent"
-                  label={COPY.historyShowAll(runs.length)}
+                  label={COPY.historyShowAll(entries.length)}
                   onPress={() => setAllRuns(true)}
                 />
               ) : null}
             </>
           )}
-        </ListSection>
-      ) : null}
-
-      {actions.resume && mustChoose ? (
-        <ListSection
-          title={COPY.leadLabel}
-          footer={active.length === 0 ? COPY.resumeNoLeads : COPY.resumeChoose}
-        >
-          {active.map((one) => (
-            <ListChoiceRow
-              key={one.agentId}
-              label={one.name}
-              selected={chosen === one.agentId}
-              onPress={() => setChosen(one.agentId as KinAgentId)}
-            />
-          ))}
-        </ListSection>
-      ) : null}
-
-      {actions.pause || actions.resume || actions.remove ? (
-        <ListSection title={COPY.actionsTitle}>
-          {actions.pause ? (
-            <ListActionRow
-              tone="accent"
-              label={COPY.pause}
-              description={COPY.pauseRow}
-              loading={busy === "pause"}
-              disabled={busy !== null}
-              onPress={pause}
-            />
-          ) : null}
-          {actions.resume ? (
-            <ListActionRow
-              tone="accent"
-              label={COPY.resume}
-              description={COPY.resumeRow}
-              loading={busy === "resume"}
-              disabled={busy !== null || lead === null}
-              onPress={resume}
-            />
-          ) : null}
-          {actions.remove ? (
-            <ListActionRow
-              tone="danger"
-              label={COPY.remove}
-              loading={busy === "remove"}
-              disabled={busy !== null}
-              onPress={remove}
-            />
-          ) : null}
         </ListSection>
       ) : null}
     </>,

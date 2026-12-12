@@ -2310,8 +2310,9 @@ export const KIN_PLACES = [
       "sheet:Add check-in"
     ],
     "phone": [
-      "SettingsKin",
-      "section:Briefs",
+      "tab:tasks",
+      "KinScheduled",
+      "KinScheduledItem",
       "KinCheckInForm"
     ],
     "roles": {
@@ -2320,7 +2321,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone the weekly brief sits in Briefs after the person's own briefs; its sheet is time, days and on or off, and a long press on its row offers Run now, Change time and Pause. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours (22:00 to 07:00 unless set) waits for their end.",
+    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone open Scheduled from More in Tasks (or Settings without Tasks), then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours (22:00 to 07:00 unless set) waits for their end.",
     "form": true
   },
   {
@@ -2332,8 +2333,9 @@ export const KIN_PLACES = [
       "dialog:Morning check-in"
     ],
     "phone": [
-      "SettingsKin",
-      "section:Your check-ins",
+      "tab:tasks",
+      "KinScheduled",
+      "KinScheduledItem",
       "KinBriefForm"
     ],
     "roles": {

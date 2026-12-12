@@ -15667,5 +15667,9 @@
   "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
   "86660c84d518e30d": "Chat directo",
   "f575c761b96d27a3": ["Enviar un mensaje directo a ", ["name"]],
-  "5315c36f7f08a103": "Enviar un mensaje directo a un agente"
+  "5315c36f7f08a103": "Enviar un mensaje directo a un agente",
+  "203e125d9e4b1d19": "Este remitente ya no está autorizado.",
+  "ac1be01a309198a7": "No se pudo cargar la zona horaria de la empresa.",
+  "b403a3f8e6879c7b": "Cargando etapas",
+  "d0502f3a53ce1061": "Otras opciones de inicio de sesión"
 }

@@ -33,6 +33,7 @@ type SearchProps = KinWorkTarget & {
     readonly onOpen: (chatId: KinChatId) => void;
     readonly onClose: () => void;
     readonly bottomClearance: number;
+    readonly onFieldHeight: (height: number) => void;
   };
 };
 
@@ -212,7 +213,12 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
     );
   return (
     <>
-      <View className="px-4 py-2">{field}</View>
+      <View
+        className="px-4 py-2"
+        onLayout={(event) => chats.onFieldHeight(event.nativeEvent.layout.height)}
+      >
+        {field}
+      </View>
       {!words ? null : (
         <ScrollView
           ref={scrollRef}

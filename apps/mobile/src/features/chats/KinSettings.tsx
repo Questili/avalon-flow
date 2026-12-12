@@ -9,7 +9,6 @@ import { KIN_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/kin/kinOwnConn
 import { useGT, useMessages } from "gt-react-native";
 import {
   KIN_NOTIFICATIONS_OPENS,
-  KIN_SET_UP_ON_COMPUTER,
   KIN_SETTINGS_PAGE_TITLES,
   kinPhoneSettingsRows,
   type KinPhoneSettingsRow,
@@ -20,7 +19,7 @@ import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
-import { AppText as Text } from "../../components/ui/AppText";
+import { kinScheduled } from "./state/kinScheduled";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinLanguageRow } from "./components/KinLanguageRow";
@@ -144,6 +143,9 @@ export function KinSettings(props: {
   // The owner and co-owners, as the host gates `kin.memory.saveRules`.
   const rules = useAtomValue(
     kinClient.memorySaveRules.permissionAtom(host._tag === "host" ? host.environmentId : null),
+  );
+  const scheduled = useAtomValue(
+    kinScheduled.listRead.permissionAtom(host._tag === "host" ? host.environmentId : null),
   );
   const rows = kinPhoneSettingsRows({ ownerLevel: company !== null, rules });
   // What Kin checked is everyone's: a teammate's holds the watches on their own things.
@@ -315,6 +317,14 @@ export function KinSettings(props: {
               />
             </>
           )}
+          {host._tag !== "host" || orgId === null ? null : (
+            <KinBriefsSection
+              environmentId={host.environmentId}
+              orgId={orgId}
+              checkIns={!scheduled && company !== null}
+              personalOnly={scheduled}
+            />
+          )}
           {disconnected ? null : phone}
           {companySection(gt({ context: "settings section about the company" })`Company`, [
             "team",
@@ -324,21 +334,7 @@ export function KinSettings(props: {
           ])}
           {companySection(gt`Agents & automation`, ["agents", "rules", "memory", "mailRules"])}
           {companySection(gt`Activity`, ["watches", "host"])}
-          {company === null ? null : (
-            <>
-              {rows.company.includes("stop") ? <KinStopRows {...company} /> : null}
-              <Text textRole="footnote" className="px-4 text-foreground-muted">
-                {KIN_SET_UP_ON_COMPUTER.line}
-              </Text>
-            </>
-          )}
-          {host._tag !== "host" || orgId === null ? null : (
-            <KinBriefsSection
-              environmentId={host.environmentId}
-              orgId={orgId}
-              checkIns={company !== null}
-            />
-          )}
+          {company !== null && rows.company.includes("stop") ? <KinStopRows {...company} /> : null}
           {company === null ? null : <KinDeveloperSettings {...company} />}
         </KinScrollView>
       </ScreenContent>

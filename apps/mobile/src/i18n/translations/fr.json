@@ -15715,5 +15715,9 @@
   "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
   "86660c84d518e30d": "Discussion directe",
   "f575c761b96d27a3": ["Écrire directement à ", ["name"]],
-  "5315c36f7f08a103": "Écrire directement à un agent"
+  "5315c36f7f08a103": "Écrire directement à un agent",
+  "203e125d9e4b1d19": "Cet expéditeur n’est plus approuvé.",
+  "ac1be01a309198a7": "Impossible de charger le fuseau horaire de l’entreprise.",
+  "b403a3f8e6879c7b": "Chargement des étapes",
+  "d0502f3a53ce1061": "Autres options de connexion"
 }

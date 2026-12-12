@@ -15637,5 +15637,9 @@
   "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
   "86660c84d518e30d": "Conversa direta",
   "f575c761b96d27a3": ["Enviar mensagem direta a ", ["name"]],
-  "5315c36f7f08a103": "Enviar mensagem direta a um agente"
+  "5315c36f7f08a103": "Enviar mensagem direta a um agente",
+  "203e125d9e4b1d19": "Este remetente não está mais autorizado.",
+  "ac1be01a309198a7": "Não foi possível carregar o fuso horário da empresa.",
+  "b403a3f8e6879c7b": "Carregando etapas",
+  "d0502f3a53ce1061": "Outras opções de login"
 }

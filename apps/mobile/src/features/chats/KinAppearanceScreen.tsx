@@ -1,11 +1,10 @@
 import { useNavigation } from "@react-navigation/native";
 import { KIN_SETTINGS_PAGE_TITLES } from "@t3tools/client-runtime/kin/kinNavigation";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
-import { AndroidNavigationAppearanceSection } from "../settings/appearance/sections/AndroidNavigationAppearanceSection";
 import { TextAppearanceSection } from "../settings/appearance/sections/TextAppearanceSection";
 import { ThemeAppearanceSection } from "../settings/appearance/sections/ThemeAppearanceSection";
 
@@ -22,7 +21,6 @@ export function KinAppearanceScreen() {
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
           <ThemeAppearanceSection />
-          {Platform.OS === "android" ? <AndroidNavigationAppearanceSection /> : null}
           <TextAppearanceSection />
         </KinScrollView>
       </ScreenContent>

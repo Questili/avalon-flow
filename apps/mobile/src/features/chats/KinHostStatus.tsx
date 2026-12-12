@@ -15,12 +15,13 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
@@ -54,6 +55,7 @@ export function KinHostStatus(props: {
   const connected = host._tag === "host" && host.connected;
   const now = useNowMinuteMs();
   const handled = useAtomCommand(kinClient.hostRestartHandled, { reportFailure: false });
+  const [expanded, setExpanded] = useState(false);
   const [marking, setMarking] = useState(false);
   const [done, setDone] = useState<Done>(null);
   const refresh = () => refreshKinHost(environmentId, orgId);
@@ -160,51 +162,66 @@ export function KinHostStatus(props: {
         </View>
       );
     if (view.rows.length === 0) return <Quiet text={m(COPY.empty)} />;
-    return view.rows.map((row, index) => (
-      <View
-        key={row.area}
-        accessible
-        accessibilityLabel={row.accessibilityLabel}
-        className={cn("gap-1 px-4 py-3", index > 0 && "border-t border-border-subtle")}
-      >
-        <View className="flex-row flex-wrap items-center justify-between gap-2">
-          <Text textRole="body" className="font-t3-medium text-foreground">
-            {row.title}
-          </Text>
-          <Text
-            textRole="caption"
-            className={cn(
-              row.state === "failing"
-                ? "font-t3-medium text-danger-foreground"
-                : row.state === "needs_attention"
-                  ? "font-t3-medium text-warning-foreground"
-                  : "text-foreground-muted",
-            )}
+    const actionable = view.rows.filter(
+      (row) =>
+        row.state !== "ok" || row.control !== null || row.action !== null || lineFor(row) !== null,
+    );
+    const fold = actionable.length > 0 && actionable.length < view.rows.length;
+    return (
+      <>
+        {(fold && !expanded ? actionable : view.rows).map((row, index) => (
+          <View
+            key={row.area}
+            accessible={row.control === null}
+            accessibilityLabel={row.control === null ? row.accessibilityLabel : undefined}
+            className={cn("gap-1 px-4 py-3", index > 0 && "border-t border-border-subtle")}
           >
-            {row.stateLabel}
-          </Text>
-        </View>
-        <Text
-          className={cn(
-            "text-sm",
-            row.state === "ok" ? "text-foreground-muted" : "text-foreground",
-          )}
-        >
-          {row.sentence}
-        </Text>
-        {row.action === null ? null : (
-          <Text className="text-sm text-foreground-muted">{row.action}</Text>
-        )}
-        {row.control === "mark_handled" ? (
-          <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
+              <Text textRole="body" className="font-t3-medium text-foreground">
+                {row.title}
+              </Text>
+              <Text
+                textRole="caption"
+                className={cn(
+                  row.state === "failing"
+                    ? "font-t3-medium text-danger-foreground"
+                    : row.state === "needs_attention"
+                      ? "font-t3-medium text-warning-foreground"
+                      : "text-foreground-muted",
+                )}
+              >
+                {row.stateLabel}
+              </Text>
+            </View>
+            <Text
+              className={cn(
+                "text-sm",
+                row.state === "ok" ? "text-foreground-muted" : "text-foreground",
+              )}
+            >
+              {row.sentence}
+            </Text>
+            {row.action === null ? null : (
+              <Text className="text-sm text-foreground-muted">{row.action}</Text>
+            )}
+            {row.control === "mark_handled" ? (
+              <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
+            ) : null}
+            <Text textRole="caption" className="text-foreground-muted">
+              {row.when}
+            </Text>
+            {lineFor(row) === null ? null : <DoneLine done={lineFor(row)!} />}
+            {row.control === null ? null : <View className="pt-2">{control(row)}</View>}
+          </View>
+        ))}
+        {fold ? (
+          <ListActionRow
+            label={expanded ? m(msg("Show less")) : m(msg("Show more"))}
+            onPress={() => setExpanded(!expanded)}
+          />
         ) : null}
-        <Text textRole="caption" className="text-foreground-muted">
-          {row.when}
-        </Text>
-        {lineFor(row) === null ? null : <DoneLine done={lineFor(row)!} />}
-        {row.control === null ? null : <View className="pt-2">{control(row)}</View>}
-      </View>
-    ));
+      </>
+    );
   })();
 
   return (

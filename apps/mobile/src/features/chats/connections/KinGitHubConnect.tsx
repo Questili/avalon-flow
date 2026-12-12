@@ -47,7 +47,6 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
@@ -129,7 +128,7 @@ export function KinGitHubSection(props: {
   return (
     <View className="gap-2">
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title={COPY.title} footer={row.action === "connect" ? row.detail : COPY.intro}>
+      <ListSection footer={row.action === "connect" ? row.detail : COPY.intro}>
         {row.action === "connect" ? (
           <ListActionRow
             tone="accent"
@@ -138,23 +137,20 @@ export function KinGitHubSection(props: {
             onPress={() => navigation.navigate("KinGitHubConnect", props.params)}
           />
         ) : (
-          <ListRow
-            icon={
-              row.tone === "error"
-                ? "exclamationmark.triangle"
-                : row.tone === "ok"
-                  ? "checkmark.circle"
-                  : "link"
-            }
-            label={row.title}
-            description={row.detail}
-            detail={row.label}
-            onPress={() =>
-              row.action === "disconnect"
-                ? confirmDisconnect()
-                : navigation.navigate("KinGitHubConnect", props.params)
-            }
-          />
+          <View accessible>
+            <ListRowLayout
+              icon={
+                row.tone === "error"
+                  ? "exclamationmark.triangle"
+                  : row.tone === "ok"
+                    ? "checkmark.circle"
+                    : "link"
+              }
+              label={row.title}
+              description={row.detail}
+              detail={row.label}
+            />
+          </View>
         )}
         {row.action === "reconnect" || row.action === "waiting" ? (
           <View className="border-t border-border-subtle">

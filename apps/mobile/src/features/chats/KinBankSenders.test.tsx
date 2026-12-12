@@ -28,10 +28,6 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ goBack: () => {}, navigate: () => {} }),
   useIsFocused: () => true,
 }));
-vi.mock("gt-react-native", async () => {
-  const { m } = await import("../../i18n/messages");
-  return { useMessages: () => m };
-});
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: unknown) => (atom === "list" ? "granted" : host.allowed),
 }));
@@ -84,7 +80,11 @@ vi.mock("../../components/ui/Dialog", () => ({
   confirm: (request: Confirm) => host.asked.push(request),
 }));
 vi.mock("../../components/ui/ListActionRow", () => ({
-  ListActionRow: ({ label }: Props) => <button type="button">{String(label)}</button>,
+  ListActionRow: ({ label, onPress }: Props) => (
+    <button type="button" aria-label={String(label)} onClick={onPress as () => void}>
+      {String(label)}
+    </button>
+  ),
 }));
 vi.mock("../../components/ui/ListRowLayout", () => ({ ListRowLayout: () => null }));
 vi.mock("../../components/ui/ListSection", () => ({
@@ -152,7 +152,10 @@ const button = (container: HTMLElement, name: string) =>
   container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
 
 it("an owner answers a waiting address on the phone, after a confirm that names its endings", async () => {
-  host.rows = [waiting("alerts@harbor.example", ["4821", "5530"])];
+  host.rows = [
+    { ...waiting("counted@harbor.example", ["7777"]), state: "approved" },
+    waiting("alerts@harbor.example", ["4821", "5530"]),
+  ];
   const container = await render();
   expect(container.textContent).not.toContain("answer in chat");
 
@@ -168,6 +171,11 @@ it("an owner answers a waiting address on the phone, after a confirm that names 
   expect(host.asked[1]!.destructive).toBe(true);
   await act(async () => host.asked[1]!.onConfirm());
   expect(host.calls[1]).toEqual({ decline: "alerts@harbor.example" });
+
+  await act(async () => button(container, "Show more")?.click());
+  button(container, "Remove: counted@harbor.example")?.click();
+  expect(host.asked[2]!.title).toBe("Remove counted@harbor.example?");
+  expect(host.asked[2]!.destructive).toBe(true);
 });
 
 it("keeps the chat hint and no answers where the host sent no endings or refuses them", async () => {

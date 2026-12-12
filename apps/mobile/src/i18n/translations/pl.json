@@ -16764,5 +16764,9 @@
   "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
   "86660c84d518e30d": "Czat bezpośredni",
   "f575c761b96d27a3": ["Napisz bezpośrednio do ", ["name"]],
-  "5315c36f7f08a103": "Napisz bezpośrednio do agenta"
+  "5315c36f7f08a103": "Napisz bezpośrednio do agenta",
+  "203e125d9e4b1d19": "Ten nadawca nie jest już zatwierdzony.",
+  "ac1be01a309198a7": "Nie udało się wczytać strefy czasowej firmy.",
+  "b403a3f8e6879c7b": "Wczytywanie etapów",
+  "d0502f3a53ce1061": "Inne opcje logowania"
 }

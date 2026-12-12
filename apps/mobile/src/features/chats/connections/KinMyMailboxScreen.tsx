@@ -22,6 +22,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { KinFoldSection } from "../components/KinWorkPieces";
 import { KinScrollView } from "../components/KinScrollView";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -138,6 +139,25 @@ function MyMailbox(props: {
       ],
     );
   };
+  const providers = view?.services.map((service, index) => (
+    <View
+      key={service.service}
+      className={index === 0 ? undefined : "border-t border-border-subtle"}
+    >
+      <ListActionRow
+        tone="accent"
+        label={COPY.connect(service.label, m)}
+        {...(service.ready
+          ? {}
+          : {
+              description: COPY.notReady(service.label, { connectionsInSettings: false }, m),
+            })}
+        disabled={!service.ready}
+        loading={busy}
+        onPress={() => void signIn(service.service)}
+      />
+    </View>
+  ));
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={m(COPY.title)} onBack={() => navigation.goBack()} />
@@ -159,31 +179,7 @@ function MyMailbox(props: {
               <AppActivityIndicator />
             )
           ) : all.length === 0 ? (
-            <ListSection footer={line.text}>
-              {view.services.map((service, index) => (
-                <View
-                  key={service.service}
-                  className={index === 0 ? undefined : "border-t border-border-subtle"}
-                >
-                  <ListActionRow
-                    tone="accent"
-                    label={COPY.connect(service.label, m)}
-                    {...(service.ready
-                      ? {}
-                      : {
-                          description: COPY.notReady(
-                            service.label,
-                            { connectionsInSettings: false },
-                            m,
-                          ),
-                        })}
-                    disabled={!service.ready}
-                    loading={busy}
-                    onPress={() => void signIn(service.service)}
-                  />
-                </View>
-              ))}
-            </ListSection>
+            <ListSection footer={line.text}>{providers}</ListSection>
           ) : (
             <>
               {all.map((mailbox, index) => (
@@ -219,31 +215,13 @@ function MyMailbox(props: {
                   />
                 </ListSection>
               ))}
-              <ListSection title={m(COPY.connectAnother)}>
-                {view.services.map((service, index) => (
-                  <View
-                    key={service.service}
-                    className={index === 0 ? undefined : "border-t border-border-subtle"}
-                  >
-                    <ListActionRow
-                      tone="accent"
-                      label={COPY.connect(service.label, m)}
-                      {...(service.ready
-                        ? {}
-                        : {
-                            description: COPY.notReady(
-                              service.label,
-                              { connectionsInSettings: false },
-                              m,
-                            ),
-                          })}
-                      disabled={!service.ready}
-                      loading={busy}
-                      onPress={() => void signIn(service.service)}
-                    />
-                  </View>
-                ))}
-              </ListSection>
+              {view.services.length > 1 && view.services.every((service) => service.ready) ? (
+                <KinFoldSection title={m(COPY.connectAnother)} summary={null}>
+                  {providers}
+                </KinFoldSection>
+              ) : (
+                <ListSection title={m(COPY.connectAnother)}>{providers}</ListSection>
+              )}
             </>
           )}
           {view === null ? null : (

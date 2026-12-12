@@ -110,6 +110,7 @@ function KinTeamBody(target: KinTeamTarget) {
   );
   const rows = list === null ? [] : kinTeamView(list, team.edits, team.ownerPersonId);
   const grouped = kinTeamGroups(rows);
+  const alone = list !== null && rows.every((row) => row.state === "you");
   const [invitesOpen, setInvitesOpen] = useState(false);
   const open = (row: KinTeammate) =>
     // Your own row is your profile; there is no access of yours to manage.
@@ -133,7 +134,7 @@ function KinTeamBody(target: KinTeamTarget) {
         {...(list === null
           ? {}
           : { refresh: { accessibilityLabel: "Refresh", onPress: team.refresh } })}
-        {...(team.allowed
+        {...(team.allowed && !alone
           ? {
               actions: [
                 { accessibilityLabel: KIN_TEAM_ADD, icon: "person.badge.plus", onPress: add },
@@ -173,7 +174,7 @@ function KinTeamBody(target: KinTeamTarget) {
                 <AppActivityIndicator />
               </View>
             )
-          ) : rows.every((row) => row.state === "you") ? (
+          ) : alone ? (
             <EmptyState
               variant="plain"
               title={GROUPS.aloneTitle}
@@ -190,23 +191,6 @@ function KinTeamBody(target: KinTeamTarget) {
           ) : (
             <>
               {team.edits.problem === null ? null : <ErrorBanner message={team.edits.problem} />}
-              {/* Add teammate is the bar's add button, so it never sits under a long list. */}
-              <ListSection
-                title={KIN_TEAM_LIST.heading(grouped.people.length)}
-                footer={
-                  searchable
-                    ? `${
-                        query.trim() === ""
-                          ? KIN_TEAM_LIST.everyone(grouped.people.length)
-                          : shown.length === 0
-                            ? KIN_TEAM_LIST.noMatch
-                            : KIN_TEAM_LIST.matching(shown.length, grouped.people.length)
-                      }\n\n${kinTeamFooter(KIN_ONLY)}`
-                    : kinTeamFooter(KIN_ONLY)
-                }
-              >
-                {teamRows(shown)}
-              </ListSection>
               {grouped.invited.length === 0 ? null : (
                 <KinFoldSection
                   title={`${GROUPS.invited} · ${grouped.invited.length}`}
@@ -215,15 +199,31 @@ function KinTeamBody(target: KinTeamTarget) {
                   onOpenChange={setInvitesOpen}
                 >
                   {teamRows(grouped.invited)}
-                  <View className="border-t border-border-subtle">
-                    <ListActionRow
-                      tone="accent"
-                      label={GROUPS.hideInvites}
-                      onPress={() => setInvitesOpen(false)}
-                    />
-                  </View>
+                  {grouped.invited.length > KIN_TEAM_SEARCH_FROM ? (
+                    <View className="border-t border-border-subtle">
+                      <ListActionRow
+                        tone="accent"
+                        label={GROUPS.hideInvites}
+                        onPress={() => setInvitesOpen(false)}
+                      />
+                    </View>
+                  ) : null}
                 </KinFoldSection>
               )}
+              <ListSection
+                title={KIN_TEAM_LIST.heading(grouped.people.length)}
+                footer={
+                  searchable && query.trim() !== ""
+                    ? `${
+                        shown.length === 0
+                          ? KIN_TEAM_LIST.noMatch
+                          : KIN_TEAM_LIST.matching(shown.length, grouped.people.length)
+                      }\n\n${kinTeamFooter(KIN_ONLY)}`
+                    : kinTeamFooter(KIN_ONLY)
+                }
+              >
+                {teamRows(shown)}
+              </ListSection>
               <KinReachListSection environmentId={environmentId} orgId={orgId} />
             </>
           )}

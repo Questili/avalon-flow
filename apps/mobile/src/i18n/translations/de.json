@@ -15690,5 +15690,9 @@
   "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
   "86660c84d518e30d": "Direktchat",
   "f575c761b96d27a3": [["name"], " direkt schreiben"],
-  "5315c36f7f08a103": "Einem Agenten direkt schreiben"
+  "5315c36f7f08a103": "Einem Agenten direkt schreiben",
+  "203e125d9e4b1d19": "Dieser Absender ist nicht mehr zugelassen.",
+  "ac1be01a309198a7": "Die Zeitzone des Unternehmens konnte nicht geladen werden.",
+  "b403a3f8e6879c7b": "Phasen werden geladen",
+  "d0502f3a53ce1061": "Weitere Anmeldeoptionen"
 }

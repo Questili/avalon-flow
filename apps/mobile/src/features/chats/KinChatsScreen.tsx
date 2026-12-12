@@ -469,6 +469,8 @@ export function KinChatsView(props: {
 }) {
   const gt = useGT();
   const { state, onOpenChat } = props;
+  const [fieldHeight, setFieldHeight] = useState(0);
+  const search = state._tag === "ready" ? props.search : null;
   const inbox = state._tag === "ready" ? state.inbox.value : null;
   const view = inbox === null ? null : selectKinInboxView(inbox);
   const banner =
@@ -549,19 +551,21 @@ export function KinChatsView(props: {
     <>
       <View
         className="flex-1"
-        accessibilityElementsHidden={!!props.search}
-        importantForAccessibility={props.search ? "no-hide-descendants" : "auto"}
+        style={search ? { transform: [{ translateY: fieldHeight }] } : undefined}
+        accessibilityElementsHidden={!!search}
+        importantForAccessibility={search ? "no-hide-descendants" : "auto"}
       >
         {list}
       </View>
-      {!props.search || state._tag !== "ready" ? null : (
+      {!search || state._tag !== "ready" ? null : (
         <KinWorkSearch
-          environmentId={props.search.environmentId}
-          orgId={props.search.orgId}
+          environmentId={search.environmentId}
+          orgId={search.orgId}
           chats={{
             rows: state.inbox.live && state.inbox.access !== "ended" ? rows : [],
             onOpen: onOpenChat,
-            onClose: props.search.onClose,
+            onClose: search.onClose,
+            onFieldHeight: setFieldHeight,
             bottomClearance: props.bottomClearance ?? 0,
           }}
         />

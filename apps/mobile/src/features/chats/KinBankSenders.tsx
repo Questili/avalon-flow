@@ -18,7 +18,7 @@ import {
 import { KIN_COMPANY } from "@t3tools/client-runtime/kin/kinCompanyProfile";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { AppState, View } from "react-native";
 
@@ -85,6 +85,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   } = useKinBankSenders(props, gate === null);
   useRefreshWhenShown(refresh, gate === null, state._tag === "ready");
   const { held: profiles } = useKinProfiles(environmentId, orgId);
+  const [showAll, setShowAll] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [now] = useState(() => kinNow().getTime());
@@ -133,6 +134,10 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   }
 
   const rows = kinBankSenderRows(state.value.rows, { ownerName, now });
+  const waiting = rows.filter((row) => row.state === "waiting");
+  const settled = rows.filter((row) => row.state !== "waiting");
+  const counting = settled.filter((row) => row.state === "approved").length;
+  const declined = settled.length - counting;
 
   const remove = async (address: string) => {
     setRemoving(address);
@@ -198,7 +203,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   return (
     <ListSection
       title={rows.length > 0 ? KIN_BANK_SENDERS.titleCount(rows.length) : KIN_BANK_SENDERS.title}
-      footer={KIN_BANK_SENDERS.description}
+      {...(rows.length > 0 ? { footer: KIN_BANK_SENDERS.description } : {})}
     >
       {problem === null ? null : (
         <Notice message={problem} tone="danger" onDismiss={() => setProblem(null)} />
@@ -210,7 +215,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
           </Text>
         </View>
       ) : (
-        rows.map((row) => (
+        (showAll ? [...waiting, ...settled] : waiting).map((row) => (
           <BankSenderMobileRow
             key={row.address}
             row={row}
@@ -227,10 +232,23 @@ export function KinBankSendersSection(props: KinWorkTarget) {
           />
         ))
       )}
+      {settled.length === 0 ? null : (
+        <ListActionRow
+          label={showAll ? m(msg("Show less")) : m(msg("Show more"))}
+          description={[
+            counting > 0 ? `${KIN_BANK_SENDERS.states.approved}: ${counting}` : null,
+            declined > 0 ? `${KIN_BANK_SENDERS.states.declined}: ${declined}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          disabled={removing !== null}
+          onPress={() => setShowAll(!showAll)}
+        />
+      )}
       {permissions.canAdd ? (
         <ListActionRow
           icon="plus"
-          label={KIN_BANK_SENDERS.add}
+          label={KIN_BANK_SENDERS.addTitle}
           disabled={removing !== null}
           onPress={() => openAdd()}
         />
@@ -302,7 +320,7 @@ function BankSenderMobileRow(props: {
         </Text>
       )}
       {decisions.length > 0 ? (
-        <View className="flex-row gap-2 pt-1">
+        <View className="flex-row flex-wrap gap-2 pt-1">
           {decisions.map((decision) => (
             <Button
               key={decision}
@@ -321,6 +339,7 @@ function BankSenderMobileRow(props: {
             tone="outline"
             size="compact"
             label={KIN_BANK_SENDERS.remove}
+            accessibilityLabel={`${KIN_BANK_SENDERS.remove}: ${row.address}`}
             disabled={props.busy}
             onPress={props.onRemove}
           />
@@ -331,6 +350,7 @@ function BankSenderMobileRow(props: {
             tone="outline"
             size="compact"
             label={KIN_BANK_SENDERS.countAgain}
+            accessibilityLabel={`${KIN_BANK_SENDERS.countAgain}: ${row.address}`}
             disabled={props.busy}
             onPress={props.onAddAgain}
           />

@@ -62,8 +62,8 @@ import { KinAwaySection } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinPageFold } from "./components/KinPageFold";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinZoneLabel } from "@t3tools/client-runtime/kin/kinTimeZone";
-import { KinWorkFieldBox } from "./components/KinWorkPieces";
+import { kinClockSpan, kinZoneLabel } from "@t3tools/client-runtime/kin/kinTimeZone";
+import { KinFoldSection, KinWorkFieldBox } from "./components/KinWorkPieces";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
 export type KinProfileParams = {
@@ -194,7 +194,6 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
         <Missing loading={target.loading} failed={target.failed} />
       </Frame>
     );
-  const hours = kinHoursLine(profile.workHours);
   const editButton = target.mayEdit ? (
     <Button
       tone="secondary"
@@ -235,6 +234,15 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
           />
         )}
       </View>
+      {editButton}
+      <KinAwaySection
+        environmentId={target.environmentId}
+        orgId={target.orgId}
+        profile={profile}
+        mine={target.mine}
+        mayEdit={target.mayEdit}
+      />
+      <HoursSection profile={profile} holding={target.holding} />
       {!target.mine || profile.githubLogin === undefined ? null : (
         <KinGithubUsername
           environmentId={target.environmentId}
@@ -245,19 +253,11 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
       )}
       {target.mine ? (
         <>
-          <KinAwaySection
-            environmentId={target.environmentId}
-            orgId={target.orgId}
-            profile={profile}
-            mine
-            mayEdit={target.mayEdit}
-          />
-          <HoursSection profile={profile} hours={hours} />
-          <QuietSection profile={profile} holding={target.holding} />
-          {editButton}
-          <KinPageFold title={KIN_PROFILE_COPY.aboutYou} summary={null}>
-            <AboutSections profile={profile} />
-          </KinPageFold>
+          {profile.skills === "" && !profile.talkStyle ? null : (
+            <KinPageFold title={KIN_PROFILE_COPY.aboutYou} summary={null}>
+              <AboutSections profile={profile} />
+            </KinPageFold>
+          )}
           <KinPageFold title={KIN_PROFILE_COPY.yourTasks} summary={null}>
             <KinPersonTasks
               environmentId={target.environmentId}
@@ -269,14 +269,6 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
       ) : (
         <>
           <AboutSections profile={profile} />
-          <HoursSection profile={profile} hours={hours} />
-          <KinAwaySection
-            environmentId={target.environmentId}
-            orgId={target.orgId}
-            profile={profile}
-            mine={false}
-            mayEdit={target.mayEdit}
-          />
           {kinProfileShowsTasks({
             mine: target.mine,
             overTheirTasks: route.params.over === "teammate",
@@ -287,8 +279,6 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
               personId={profile.personId}
             />
           ) : null}
-          <QuietSection profile={profile} holding={target.holding} />
-          {editButton}
         </>
       )}
     </Frame>
@@ -310,7 +300,8 @@ function KinGithubUsername(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const copy = KIN_GITHUB_LOGIN;
   const login = props.profile.githubLogin ?? null;
-  const editing = allowed && props.mayEdit && draft !== null;
+  const canEdit = allowed && props.mayEdit;
+  const editing = canEdit && draft !== null;
   const save = async (typed: string) => {
     const checked = kinGithubLoginInput(typed);
     if (!checked.ok) return setProblem(checked.problem);
@@ -326,8 +317,14 @@ function KinGithubUsername(props: {
   };
   return (
     <ListSection
-      title={copy.label}
-      footer={props.profile.githubLoginPending === true ? copy.waiting : copy.mineHint}
+      title={login === null && canEdit && !editing ? undefined : copy.label}
+      footer={
+        props.profile.githubLoginPending === true
+          ? copy.waiting
+          : editing
+            ? copy.mineHint
+            : undefined
+      }
     >
       {editing ? (
         <View className="gap-2.5 px-4 py-3">
@@ -386,10 +383,10 @@ function KinGithubUsername(props: {
             )}
           </View>
         </View>
-      ) : allowed && props.mayEdit ? (
+      ) : canEdit ? (
         <ListActionRow
-          label={login ?? copy.none}
-          accessibilityLabel={copy.label}
+          label={login ?? copy.set}
+          accessibilityLabel={login === null ? copy.set : `${copy.label}: ${login}`}
           onPress={() => setDraft(login ?? "")}
         />
       ) : (
@@ -437,32 +434,29 @@ function AboutSections(props: { readonly profile: KinPersonProfile }) {
 
 function HoursSection(props: {
   readonly profile: KinPersonProfile;
-  readonly hours: string | null;
-}) {
-  const { profile, hours } = props;
-  return (
-    <ListSection title={KIN_PROFILE_COPY.hoursLabel}>
-      <ListRowLayout label={KIN_PROFILE_COPY.hoursRow} detail={hours ?? KIN_PROFILE_COPY.noHours} />
-      {profile.timeZone === null ? null : (
-        <ListRowLayout
-          label={KIN_PROFILE_COPY.timeZoneLabel}
-          detail={kinZoneLabel(profile.timeZone)}
-        />
-      )}
-    </ListSection>
-  );
-}
-
-function QuietSection(props: {
-  readonly profile: KinPersonProfile;
   readonly holding: KinProfileHolding;
 }) {
+  const locale = useLocale();
+  const { profile } = props;
   return (
-    <ListSection title={KIN_PROFILE_COPY.quietLabel}>
-      <View className="px-4 py-3">
-        <Text textRole="body" className="text-foreground">
-          {kinQuietLine(props.profile, props.holding)}
-        </Text>
+    <ListSection>
+      <ListRowLayout
+        label={KIN_PROFILE_COPY.hoursLabel}
+        description={kinHoursLine(profile.workHours, locale) ?? KIN_PROFILE_COPY.noHours}
+      />
+      {profile.timeZone === null ? null : (
+        <View className="border-t border-border-subtle">
+          <ListRowLayout
+            label={KIN_PROFILE_COPY.timeZoneLabel}
+            description={kinZoneLabel(profile.timeZone)}
+          />
+        </View>
+      )}
+      <View className="border-t border-border-subtle">
+        <ListRowLayout
+          label={KIN_PROFILE_COPY.quietLabel}
+          description={kinQuietLine(profile, props.holding, locale)}
+        />
       </View>
     </ListSection>
   );
@@ -512,7 +506,9 @@ function ProfileForm(props: {
   const navigation = useNavigation();
   const { environmentId, orgId, profile } = props;
   const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
-  const [initial] = useState(() => kinProfileDraft(profile, props.holding));
+  // Compare the draft to what this sheet opened with, not a later update from another device.
+  const [opened] = useState({ profile, holding: props.holding });
+  const [initial] = useState(() => kinProfileDraft(opened.profile, opened.holding));
   const [draft, setDraft] = useState<KinProfileDraft>(initial);
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -537,7 +533,10 @@ function ProfileForm(props: {
     update({ environmentId, input: { orgId, personId: profile.personId, ...changes } });
 
   const save = async () => {
-    const checked = kinProfileChanges(profile, draft, { ...props.holding, mine: props.mine });
+    const checked = kinProfileChanges(opened.profile, draft, {
+      ...opened.holding,
+      mine: props.mine,
+    });
     if (!checked.ok) return setProblem(checked.problem);
     // A profile refreshed on another device must not be overwritten by fields this sheet never showed.
     const changes = props.quietOnly
@@ -588,15 +587,8 @@ function ProfileForm(props: {
     setBusy(null);
   };
 
-  const quietHours = props.mine ? (
-    <ListSection
-      title={
-        props.quietOnly
-          ? kinQuietSource(profile, props.holding, locale)
-          : KIN_PROFILE_COPY.quietLabel
-      }
-      footer={KIN_PROFILE_COPY.quietHint}
-    >
+  const quietFields = (
+    <>
       <Field
         label="From"
         value={draft.quietFrom}
@@ -614,8 +606,8 @@ function ProfileForm(props: {
         borderTop
         onChange={(quietTo) => set({ quietTo })}
       />
-    </ListSection>
-  ) : null;
+    </>
+  );
   const confirm = {
     label: KIN_PROFILE_COPY.save,
     onPress: () => void save(),
@@ -631,7 +623,12 @@ function ProfileForm(props: {
         confirm={confirm}
       >
         {error}
-        {quietHours}
+        <ListSection
+          title={kinQuietSource(opened.profile, opened.holding, locale)}
+          footer={KIN_PROFILE_COPY.quietHint}
+        >
+          {quietFields}
+        </ListSection>
       </Frame>
     );
   return (
@@ -685,7 +682,60 @@ function ProfileForm(props: {
         />
       </ListSection>
       <KinTimeZonePicker value={draft.timeZone} onChange={(timeZone) => set({ timeZone })} />
-      {quietHours}
+      <KinFoldSection
+        title={KIN_PROFILE_COPY.hoursLabel}
+        summary={kinHoursLine(draft, locale) ?? KIN_PROFILE_COPY.noHours}
+      >
+        <View className="flex-row flex-wrap gap-1.5 px-4 py-3">
+          {KIN_DAY_LABELS.map((label, day) => (
+            <Chip
+              key={label}
+              label={label}
+              selected={draft.days.includes(day)}
+              onPress={() =>
+                set({
+                  days: draft.days.includes(day)
+                    ? draft.days.filter((held) => held !== day)
+                    : [...draft.days, day],
+                })
+              }
+            />
+          ))}
+        </View>
+        <Field
+          label="Starts"
+          value={draft.start}
+          placeholder="HH:MM"
+          maxLength={5}
+          autoCapitalize="none"
+          borderTop
+          onChange={(start) => set({ start })}
+        />
+        <Field
+          label="Ends"
+          value={draft.end}
+          placeholder="HH:MM"
+          maxLength={5}
+          autoCapitalize="none"
+          borderTop
+          onChange={(end) => set({ end })}
+        />
+      </KinFoldSection>
+      {props.mine ? (
+        <KinFoldSection
+          title={KIN_PROFILE_COPY.quietLabel}
+          summary={
+            draft.quietFrom === initial.quietFrom && draft.quietTo === initial.quietTo
+              ? kinQuietLine(opened.profile, opened.holding, locale)
+              : kinClockSpan(draft.quietFrom, draft.quietTo, locale)
+          }
+        >
+          {quietFields}
+          <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
+            {KIN_PROFILE_COPY.quietHint}
+          </Text>
+        </KinFoldSection>
+      ) : null}
       <KinPageFold
         title={props.mine ? KIN_PROFILE_COPY.moreAboutYou : KIN_PROFILE_COPY.moreAboutThem}
         summary={null}
@@ -731,42 +781,6 @@ function ProfileForm(props: {
             />
           </ListSection>
         ) : null}
-        <ListSection title={KIN_PROFILE_COPY.hoursLabel}>
-          <View className="flex-row flex-wrap gap-1.5 px-4 py-3">
-            {KIN_DAY_LABELS.map((label, day) => (
-              <Chip
-                key={label}
-                label={label}
-                selected={draft.days.includes(day)}
-                onPress={() =>
-                  set({
-                    days: draft.days.includes(day)
-                      ? draft.days.filter((held) => held !== day)
-                      : [...draft.days, day],
-                  })
-                }
-              />
-            ))}
-          </View>
-          <Field
-            label="Starts"
-            value={draft.start}
-            placeholder="HH:MM"
-            maxLength={5}
-            autoCapitalize="none"
-            borderTop
-            onChange={(start) => set({ start })}
-          />
-          <Field
-            label="Ends"
-            value={draft.end}
-            placeholder="HH:MM"
-            maxLength={5}
-            autoCapitalize="none"
-            borderTop
-            onChange={(end) => set({ end })}
-          />
-        </ListSection>
       </KinPageFold>
     </Frame>
   );

@@ -14,7 +14,6 @@ import {
   kinListCanBeSection,
   kinListSectionId,
   kinListSections,
-  type KinListSection,
   type KinSectionChange,
   type KinSwitchableSection,
 } from "@t3tools/client-runtime/kin/kinShell";
@@ -26,7 +25,7 @@ import { KIN_SET_UP_MESSAGE_PREFIX, type KinShell } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -44,7 +43,7 @@ import { useKinOpenChat } from "../state/useKinOpenChat";
 import { kinListsOf, useKinLists } from "../state/useKinMoney";
 import { useKinSectionCanSet, useKinSectionSet, useKinShell } from "../state/useKinShell";
 import type { KinWorkTarget } from "../state/useKinWork";
-import { KinWorkLoading, KinWorkTextField } from "./KinWorkPieces";
+import { KinFoldSection, KinWorkLoading, KinWorkTextField } from "./KinWorkPieces";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import {
   kinFollowUpsAtom,
@@ -63,8 +62,7 @@ function KinSectionRow(props: {
   readonly id: KinSwitchableSection;
   readonly held: KinHeldShell;
   readonly shell: KinShell;
-  readonly titled: "name" | "sentence";
-  readonly footer?: string;
+  readonly waiting?: string;
 }) {
   const words = KIN_SECTION_SWITCHES[props.id];
   const [busy, setBusy] = useState(false);
@@ -82,47 +80,15 @@ function KinSectionRow(props: {
       {problem === null ? null : (
         <Notice message={problem} tone="danger" onDismiss={() => setProblem(null)} />
       )}
-      <ListSection {...(props.footer === undefined ? {} : { footer: props.footer })}>
-        <ListToggleRow
-          label={props.titled === "name" ? kinSectionName(props.shell, props.id) : words.title}
-          description={detail}
-          // Held off by another section: the line says which; nothing to send from here.
-          disabled={busy || heldOff !== null}
-          labelWholeWords
-          value={kinSectionOn(props.shell, props.id)}
-          onValueChange={(next) => void send({ id: props.id, on: next })}
-        />
-      </ListSection>
-    </>
-  );
-}
-
-/**
- * A section's switch alone on its own page (Settings › Deals), for the owner level only: what
- * turning it off does, and that nothing is deleted. While off,
- * a line says the settings below aren't used.
- */
-export function KinSectionSwitch(props: KinWorkTarget & { readonly id: KinSwitchableSection }) {
-  const words = KIN_SECTION_SWITCHES[props.id];
-  const may = useKinSectionCanSet(props.environmentId);
-  const held = useHeldShell(props);
-  if (!may || held.held === undefined) return null;
-  if (held.held === null) return <KinWorkLoading label={words.title} />;
-  const shell = held.held;
-  return (
-    <>
-      <KinSectionRow
-        id={props.id}
-        held={held}
-        shell={shell}
-        titled="sentence"
-        footer={words.kept}
+      <ListToggleRow
+        label={kinSectionName(props.shell, props.id)}
+        description={props.waiting === undefined ? detail : `${detail} ${props.waiting}`}
+        // Held off by another section: the line says which; nothing to send from here.
+        disabled={busy || heldOff !== null}
+        labelWholeWords
+        value={kinSectionOn(props.shell, props.id)}
+        onValueChange={(next) => void send({ id: props.id, on: next })}
       />
-      {kinSectionOn(shell, props.id) ? null : (
-        <Text textRole="footnote" className="px-2 text-foreground-muted">
-          {kinSectionHeldOffLine(shell, props.id) ?? words.inactive}
-        </Text>
-      )}
     </>
   );
 }
@@ -154,7 +120,7 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
           className="bg-grouped-card"
         >
           <ListRowLayout
-            label={words.nameRow}
+            label={words.title}
             description={kinSectionName(props.shell, "clients")}
             accessory={
               <Text textRole="body" className="text-primary-text">
@@ -246,30 +212,27 @@ export function KinSectionsSettings(props: KinWorkTarget) {
       <Text textRole="footnote" className="px-2 text-foreground-muted">
         {m(KIN_SECTIONS_PAGE.intro)}
       </Text>
-      <KinSetUpRow {...props} />
-      {KIN_SWITCHABLE_SECTIONS.map((id) => {
-        const line = kinSectionOn(shell, id) ? null : kinHeldFollowUpsLine(waiting[id]);
-        return (
-          <Fragment key={id}>
+      <ListSection>
+        {KIN_SWITCHABLE_SECTIONS.map((id) => {
+          const line = kinSectionOn(shell, id) ? null : kinHeldFollowUpsLine(waiting[id]);
+          return (
             <KinSectionRow
+              key={id}
               id={id}
               held={held}
               shell={shell}
-              titled="name"
-              {...(line === null ? {} : { footer: line })}
+              {...(line === null ? {} : { waiting: line })}
             />
-            {/* With Clients; a fresh form per saved name, so "Use Kin's name" empties the fields. */}
-            {id === "clients" ? (
-              <KinSectionRename
-                key={`${kinSectionName(shell, "clients")}/${kinSectionNoun(shell, "clients")}`}
-                held={held}
-                shell={shell}
-              />
-            ) : null}
-          </Fragment>
-        );
-      })}
+          );
+        })}
+      </ListSection>
+      <KinSectionRename
+        key={`${kinSectionName(shell, "clients")}/${kinSectionNoun(shell, "clients")}`}
+        held={held}
+        shell={shell}
+      />
       <KinListSectionsSettings {...props} held={held} shell={shell} />
+      <KinSetUpRow {...props} />
     </>
   );
 }
@@ -357,19 +320,38 @@ function KinListSectionsSettings(
       {problem === null ? null : (
         <Notice message={problem} tone="danger" onDismiss={() => setProblem(null)} />
       )}
-      {sections.map((section, index) => (
-        <KinListSectionRows
-          key={section.id}
-          section={section}
-          name={name(section.list)}
-          busy={busy}
-          {...(index === 0 ? { title: KIN_LIST_SECTIONS.title } : {})}
-          onChange={(change) => void send(change)}
-        />
-      ))}
-      {/* Nothing to choose from: the part stays away, as before lists could be sections. */}
+      {sections.length === 0 ? null : (
+        <>
+          <ListSection title={KIN_LIST_SECTIONS.title}>
+            {sections.map((section) => (
+              <ListToggleRow
+                key={section.id}
+                label={name(section.list)}
+                disabled={busy}
+                value={section.on}
+                onValueChange={(on) => void send({ id: section.id, on })}
+              />
+            ))}
+          </ListSection>
+          <KinFoldSection
+            title={KIN_LIST_SECTIONS.removeOnPhone}
+            summary={KIN_LIST_SECTIONS.removeDetail}
+          >
+            {sections.map((section) => (
+              <ListActionRow
+                key={section.id}
+                label={name(section.list)}
+                accessibilityLabel={`${KIN_LIST_SECTIONS.removeOnPhone}: ${name(section.list)}`}
+                tone="danger"
+                disabled={busy}
+                onPress={() => void send({ id: section.id, remove: true })}
+              />
+            ))}
+          </KinFoldSection>
+        </>
+      )}
       {offered.length === 0 ? null : (
-        <ListSection title={KIN_LIST_SECTIONS.add}>
+        <KinFoldSection title={KIN_LIST_SECTIONS.add} summary={null}>
           {offered.map((def) => (
             <ListActionRow
               key={def.list}
@@ -379,37 +361,8 @@ function KinListSectionsSettings(
               onPress={() => void send({ id: kinListSectionId(def.list), on: true })}
             />
           ))}
-        </ListSection>
+        </KinFoldSection>
       )}
     </>
-  );
-}
-
-function KinListSectionRows(props: {
-  readonly section: KinListSection;
-  readonly name: string;
-  readonly busy: boolean;
-  readonly title?: string;
-  readonly onChange: (change: KinSectionChange) => void;
-}) {
-  const { section } = props;
-  return (
-    <ListSection
-      {...(props.title === undefined ? {} : { title: props.title })}
-      footer={KIN_LIST_SECTIONS.removeDetail}
-    >
-      <ListToggleRow
-        label={props.name}
-        disabled={props.busy}
-        value={section.on}
-        onValueChange={(on) => props.onChange({ id: section.id, on })}
-      />
-      <ListActionRow
-        label={KIN_LIST_SECTIONS.removeOnPhone}
-        tone="danger"
-        disabled={props.busy}
-        onPress={() => props.onChange({ id: section.id, remove: true })}
-      />
-    </ListSection>
   );
 }

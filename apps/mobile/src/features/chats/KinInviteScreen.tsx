@@ -84,7 +84,6 @@ function KinInviteForm(target: KinTeamTarget) {
   // Held here and nowhere else; closing the sheet drops it.
   const [made, setMade] = useState<KinMadeInvite | null>(null);
   const [sees, setSees] = useState<KinPersonPlaceSwitches>(KIN_NEW_TEAMMATE_SEES);
-  const [more, setMore] = useState(false);
   const checked = kinTeammateNameCheck(name);
   const match = kinTeammateNameMatch(list, name);
   // Once the link is made there is nothing left to lose.
@@ -124,14 +123,14 @@ function KinInviteForm(target: KinTeamTarget) {
         title={made === null ? KIN_TEAM_ADD_COPY.title : "Invite link"}
         onClose={() => navigation.goBack()}
         confirm={
-          made === null
+          made === null && gate === null
             ? {
                 label: KIN_TEAM_ADD_COPY.submit,
                 onPress: () => void save(),
                 loading: saving,
                 disabled: !allowed || saving || name.trim() === "",
               }
-            : { label: "Done", onPress: () => navigation.goBack() }
+            : undefined
         }
       />
       <ScreenContent surface="screen">
@@ -160,46 +159,32 @@ function KinInviteForm(target: KinTeamTarget) {
             />
           ) : (
             <>
-              <Text textRole="body" className="px-2 text-foreground-muted">
-                {KIN_TEAM_ADD_COPY.detail(KIN_ONLY)}
-              </Text>
               {problem === null ? null : <ErrorBanner message={problem} />}
-              <View className="gap-2">
-                <ListSection>
-                  <KinWorkFieldBox label={KIN_TEAM_ADD_COPY.nameLabel} input={nameField}>
-                    <TextInput
-                      ref={nameField}
-                      accessibilityLabel={KIN_TEAM_ADD_COPY.nameLabel}
-                      value={name}
-                      editable={!saving}
-                      autoFocus
-                      autoCapitalize="words"
-                      autoCorrect={false}
-                      returnKeyType="done"
-                      maxLength={KIN_TEAMMATE_NAME_MAX}
-                      onChangeText={setName}
-                      onSubmitEditing={() => void save()}
-                      textAlignVertical="center"
-                      placeholderTextColorClassName="accent-placeholder"
-                      className="min-h-8 font-sans text-base text-foreground"
-                    />
-                  </KinWorkFieldBox>
-                </ListSection>
-                <Text textRole="footnote" className="px-4 text-foreground-muted">
-                  {KIN_TEAM_ADD_COPY.nameHint}
-                </Text>
-              </View>
+              <ListSection footer={KIN_TEAM_ADD_COPY.nameHint}>
+                <KinWorkFieldBox label={KIN_TEAM_ADD_COPY.nameLabel} input={nameField}>
+                  <TextInput
+                    ref={nameField}
+                    accessibilityLabel={KIN_TEAM_ADD_COPY.nameLabel}
+                    value={name}
+                    editable={!saving}
+                    autoFocus
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                    returnKeyType="done"
+                    maxLength={KIN_TEAMMATE_NAME_MAX}
+                    onChangeText={setName}
+                    onSubmitEditing={() => void save()}
+                    textAlignVertical="center"
+                    placeholderTextColorClassName="accent-placeholder"
+                    className="min-h-8 font-sans text-base text-foreground"
+                  />
+                </KinWorkFieldBox>
+              </ListSection>
               {match === null ? null : <Notice message={match} />}
-              {/* What they see starts at the usual and waits behind More: adding someone is a name. */}
               <KinFoldSection
-                title={GROUPS.more}
+                title={KIN_TEAM_COPY.canSee}
                 summary={named(GROUPS.seesDefault(sees))}
-                open={more}
-                onOpenChange={setMore}
               >
-                <Text textRole="footnote" className="px-4 pt-3 text-foreground-muted">
-                  {KIN_TEAM_COPY.canSee}
-                </Text>
                 {KIN_PLACE_SWITCHES.map((entry, index) => (
                   <View
                     key={entry.place}
@@ -218,6 +203,9 @@ function KinInviteForm(target: KinTeamTarget) {
                   {KIN_TEAM_ADD_COPY.seesFooter}
                 </Text>
               </KinFoldSection>
+              <Text textRole="footnote" className="px-4 text-foreground-muted">
+                {KIN_TEAM_ADD_COPY.detail(KIN_ONLY)}
+              </Text>
             </>
           )}
         </KinScrollView>
