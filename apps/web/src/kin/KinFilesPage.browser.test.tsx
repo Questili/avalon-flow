@@ -10,6 +10,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   items: [] as Array<unknown>,
+  recent: [] as Array<KinFileItem>,
   calls: [] as Array<{ readonly name: string; readonly input: unknown }>,
   answer: (_name: string, _input: unknown): unknown => null,
 }));
@@ -47,8 +48,9 @@ vi.mock(import("./useKinFiles"), async () => {
     }),
   );
   const commands = ["get", "search", "makeFolder", "upload", "move", "copy", "rename", "trash"];
+  const recent = Atom.make(() => AsyncResult.success({ items: state.recent }));
   const kinFiles = {
-    list: () => listed,
+    list: ({ input }: { input: { view?: string } }) => (input.view === "recent" ? recent : listed),
     ...Object.fromEntries(
       [...commands, "restore", "emptyTrash", "undo", "bringBack", "label", "setAudience"].map(
         (name) => [name, command(name)],
@@ -57,10 +59,15 @@ vi.mock(import("./useKinFiles"), async () => {
   } as never;
   const { makeKinFilesHooks } = await import("@t3tools/client-runtime/kin/react/kinFilesHooks");
   const { useAtomCommand } = await import("../state/use-atom-command");
-  const hooks = makeKinFilesHooks({ useAtomCommand }, kinFiles);
+  const hooks = makeKinFilesHooks({ useAtomCommand }, kinFiles, {
+    saved: Atom.make(null),
+    save: () => {},
+  });
   return {
     kinFiles,
     useKinFilesChanges: hooks.useKinFilesChanges,
+    useKinFilesDisplay: hooks.useKinFilesDisplay,
+    useKinRecentFiles: hooks.useKinRecentFiles,
     useKinFilesSearch: hooks.useKinFilesSearch,
     uploadKinFile: (async () => {
       throw new Error("not in this test");
@@ -100,28 +107,73 @@ const file = (id: string, name: string): KinFileItem => ({
 
 function setup(answer: (name: string, input: unknown) => unknown) {
   state.items = [file("F-2", "Brief.txt"), file("F-3", "Plan.md")];
+  state.recent = [];
   state.calls = [];
   state.answer = answer;
 }
 
-const filesPage = () => (
+const filesPage = (
+  folderId: string | null = "F-1",
+  onOpenFile: (id: string) => void = () => {},
+) => (
   <AppAtomRegistryProvider>
     <ToastProvider>
       <KinFilesPage
         environmentId={EnvironmentId.make("env-1")}
         orgId={KinOrgId.make("org-1")}
-        folderId={"F-1"}
+        folderId={folderId}
         trash={false}
         onOpenFolder={() => {}}
         onOpenTrash={() => {}}
         onOpenDoc={() => {}}
-        onOpenFile={() => {}}
+        onOpenFile={onOpenFile}
         selected={null}
         hidden={false}
       />
     </ToastProvider>
   </AppAtomRegistryProvider>
 );
+
+it("switches the whole page between list and grid without giving shortcuts a mutation menu", async () => {
+  setup(() => ({ hits: [] }));
+  state.recent = [
+    file("F-3", "Plan.md"),
+    ...["Brief.txt", "Photo.jpg", "Notes.md", "More.txt"].map((name, i) => ({
+      ...file(`F-${i + 4}`, name),
+      parentId: "F-9",
+    })),
+  ];
+  const opened: string[] = [];
+  await using _screen = await render(filesPage(null, (id) => opened.push(id)));
+  const recent = page.getByRole("region", { name: "Recent files" });
+  const browse = page.getByRole("region", { name: "Browse" });
+  const layouts = () =>
+    [recent, browse].map(
+      (section) => getComputedStyle(section.getByRole("list").element()).display,
+    );
+  await expect.element(recent).toBeVisible();
+  expect(recent.getByRole("listitem").elements()).toHaveLength(3);
+  expect(recent.getByText("Plan.md").elements()).toHaveLength(0);
+  await userEvent.click(page.getByRole("button", { name: "Grid view" }));
+  expect(layouts()).toEqual(["grid", "grid"]);
+  await userEvent.click(recent.getByRole("button", { name: "Show more" }));
+  await expect.element(recent.getByText("More.txt")).toBeVisible();
+  expect(recent.getByRole("button", { name: /More actions/ }).elements()).toHaveLength(0);
+  await expect
+    .element(browse.getByRole("button", { name: "More actions for Brief.txt" }))
+    .toBeVisible();
+  await userEvent.click(recent.getByText("Brief.txt"));
+  await userEvent.click(page.getByRole("button", { name: /Sort by/ }));
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Name Z–A" }));
+  await expect.element(browse.getByRole("listitem").first()).toHaveTextContent("Plan.md");
+  await userEvent.click(browse.getByText("Brief.txt"));
+  expect(opened).toEqual(["F-4", "F-2"]);
+  await userEvent.click(page.getByRole("button", { name: "List view" }));
+  expect(layouts()).toEqual(["flex", "flex"]);
+  await userEvent.fill(page.getByRole("searchbox"), "Brief");
+  await expect.element(recent).not.toBeInTheDocument();
+  await expect.element(page.getByText("No files match that name.")).toBeVisible();
+});
 
 describe("Files, rename", () => {
   it("says a clash before asking, the host's refusal in its words, then offers Undo", async () => {

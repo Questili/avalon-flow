@@ -255,14 +255,19 @@ describe("kinFileActions", () => {
 });
 
 describe("the folder view", () => {
-  it("lists folders first, then names as a person sorts them", () => {
-    const sorted = kinFilesSorted([
-      item({ id: "F-3", name: "File 10.txt" }),
+  it("groups folders by name, but interleaves files and folders when sorting by update", () => {
+    const items = [
+      item({ id: "F-3", name: "File 10.txt", changedAt: "2026-12-06T09:00:00Z" }),
       item({ id: "F-4", name: "zeta", kind: "folder" }),
       item({ id: "F-5", name: "file 2.txt" }),
-      item({ id: "F-6", name: "Alpha", kind: "folder" }),
-    ]);
-    expect(sorted.map((one) => one.name)).toEqual(["Alpha", "zeta", "file 2.txt", "File 10.txt"]);
+      item({ id: "F-6", name: "Alpha", kind: "folder", changedAt: "2026-12-04T09:00:00Z" }),
+    ];
+    const names = (sort?: Parameters<typeof kinFilesSorted>[1]) =>
+      kinFilesSorted(items, sort).map((one) => one.name);
+    expect(names()).toEqual(["Alpha", "zeta", "file 2.txt", "File 10.txt"]);
+    expect(names("nameDesc")).toEqual(["zeta", "Alpha", "File 10.txt", "file 2.txt"]);
+    expect(names("newest")).toEqual(["File 10.txt", "zeta", "file 2.txt", "Alpha"]);
+    expect(names("oldest")).toEqual(["Alpha", "zeta", "file 2.txt", "File 10.txt"]);
   });
 
   it("names the top of the tree Files and walks down to the open folder", () => {

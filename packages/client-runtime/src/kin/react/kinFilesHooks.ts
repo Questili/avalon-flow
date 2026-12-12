@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import type {
   KinAttachment,
   KinFileId,
@@ -11,11 +11,14 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type { M } from "gt-i18n";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import {
   KIN_FILES,
+  kinFilesDisplay,
+  kinFilesDisplayControls,
+  type KinFilesDisplay,
   kinFilesEmptied,
   kinFilesOutcome,
   kinFilesRefusal,
@@ -33,19 +36,44 @@ export interface KinFilesHit {
 }
 
 const SEARCH_WAIT_MS = 250;
+const noRecentFiles = Atom.make(null);
 
 /** Files' hooks for one app: its files client, and the app's command runner. */
 export function makeKinFilesHooks<R, ER>(
   app: Pick<KinHookApp<R, ER>, "useAtomCommand">,
   files: KinFilesClient,
+  display: { readonly saved: Atom.Atom<string | null>; readonly save: (value: string) => void },
 ) {
   const { useAtomCommand } = app;
   /** Changes made from this app, so a search on screen asks again after one. */
   const changedAtom = Atom.make(0).pipe(Atom.keepAlive);
 
+  // A tap wins even if the phone is still reading its saved choice. All folder screens follow it.
+  const displayChoice = Atom.make<KinFilesDisplay | null>(null).pipe(Atom.keepAlive);
+  const initialDisplay = Atom.make((get) => kinFilesDisplay(get(display.saved)));
+  function useKinFilesDisplay() {
+    const [choice, setChoice] = useAtom(displayChoice);
+    const saved = useAtomValue(initialDisplay);
+    return kinFilesDisplayControls(choice ?? saved, (next) => {
+      setChoice(next);
+      display.save(JSON.stringify(next));
+    });
+  }
+
   /** Files' change key for this company: it moves whenever something this viewer sees changes. */
   function useKinFilesRev({ environmentId, orgId }: KinScreenTarget) {
     return useAtomValue(files.rev(JSON.stringify([environmentId, orgId])));
+  }
+
+  /** Root files already have their own rows. Keep the host's order for shortcuts into folders. */
+  function useKinRecentFiles({ environmentId, orgId }: KinScreenTarget, root: KinFileItem | null) {
+    const result = useAtomValue(
+      root === null
+        ? noRecentFiles
+        : files.list({ environmentId, input: { orgId, view: "recent" } }),
+    );
+    if (root === null || result === null || !AsyncResult.isSuccess(result)) return [];
+    return result.value.items.filter((item) => item.parentId !== root.id);
   }
 
   /**
@@ -212,6 +240,14 @@ export function makeKinFilesHooks<R, ER>(
     const cancel = useRef<(() => void) | null>(null);
     // Each ask takes a round; an answer from an earlier round is dropped.
     const round = useRef({ n: 0, wanted: "" });
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandon the pending host search when Files closes or changes company
+    useEffect(
+      () => () => {
+        cancel.current?.();
+        round.current = { n: round.current.n + 1, wanted: "" };
+      },
+      [environmentId, orgId],
+    );
     const stop = (wanted: string) => {
       cancel.current?.();
       cancel.current = null;
@@ -262,6 +298,8 @@ export function makeKinFilesHooks<R, ER>(
 
   return {
     useKinFilesRev,
+    useKinFilesDisplay,
+    useKinRecentFiles,
     useKinFilesUnder,
     useKinFileItem,
     useKinFileLines,

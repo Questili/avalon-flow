@@ -24,7 +24,7 @@ const state = vi.hoisted(() => ({
   undoPlans: [] as Array<string | undefined>,
 }));
 
-vi.mock(import("./useKinFiles"), async () => {
+vi.mock(import("./useKinFiles"), async (importOriginal) => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const folder = {
     id: "F-1",
@@ -63,6 +63,8 @@ vi.mock(import("./useKinFiles"), async () => {
       },
       trash: async () => ({ _tag: "done", text: "Moved to Trash", batchId: "b-trash" }),
     })) as never,
+    useKinFilesDisplay: (await importOriginal()).useKinFilesDisplay,
+    useKinRecentFiles: () => [],
     useKinFilesSearch: (() => ({
       query: "",
       searching: false,

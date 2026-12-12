@@ -1,11 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_FILES,
+  KIN_FILES_RECENT_LIMIT,
   kinFileActionLabel,
   kinFileActions,
   kinFileMoreLabel,
   kinFileOwnersOnlySwitch,
   kinFileRow,
+  kinFilesBrowse,
   kinFilesCrumbs,
   kinFilesEmptyTrashDetail,
   kinFilesEmptyTrashTitle,
@@ -51,6 +53,7 @@ import {
   FileIcon,
   FileImageIcon,
   FileTextIcon,
+  FilePlusIcon,
   FolderIcon,
   FolderPlusIcon,
   LockIcon,
@@ -109,11 +112,19 @@ import {
 } from "../components/WorkspaceBreadcrumb";
 import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
 import { cn } from "../lib/utils";
+import { KinFilesDisplayControls } from "./KinFilesDisplayControls";
 import { KinConfirm } from "./KinConfirm";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { useNowMinuteMs } from "./useKinClock";
-import { kinFiles, uploadKinFile, useKinFilesChanges, useKinFilesSearch } from "./useKinFiles";
+import {
+  kinFiles,
+  uploadKinFile,
+  useKinFilesChanges,
+  useKinFilesDisplay,
+  useKinFilesSearch,
+  useKinRecentFiles,
+} from "./useKinFiles";
 import { useKinWhatWeSellStart } from "./useKinDocs";
 import { useKinWorkDirectory, type KinWorkTarget } from "./useKinWork";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -161,7 +172,7 @@ type Wider = {
 type Picking = { readonly kind: "move" | "copy"; readonly items: ReadonlyArray<KinFileItem> };
 
 /**
- * Files on the web: the company's folders as a list you walk into, with a path back up, the
+ * Files on the web: the company's folders in list or grid view, with a path back up, the
  * everyday changes on each item, Trash, and Undo for the last change. A doc or a file opens in
  * place, beside the list or over it; the list keeps its folder and scroll meanwhile.
  */
@@ -197,6 +208,7 @@ export function KinFilesPage(
     ["gone", "refused"].includes(kinFailure(result.cause, "").kind);
   const { names } = useKinWorkDirectory(props, true);
   const now = new Date(useNowMinuteMs());
+  const display = useKinFilesDisplay();
   const changes = useKinFilesChanges(props, m);
   const { canChange, canEmpty, canLabel } = changes;
   const found = useKinFilesSearch(props, m);
@@ -225,13 +237,8 @@ export function KinFilesPage(
 
   const folder = listed?.folder ?? null;
   const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m);
-  // What we sell leads the company's own folder, as it did Docs.
   const items =
-    listed === null
-      ? []
-      : kinFilesSorted(listed.items).toSorted(
-          (a, b) => Number(b.doc?.whatWeSell === true) - Number(a.doc?.whatWeSell === true),
-        );
+    listed === null ? [] : kinFilesBrowse(listed.items, trash ? "nameAsc" : display.sort);
   const lost = useAtomValue(lostAtom(trash || folder === null ? "" : folder.id));
   if (arriving !== null && (arriving.place !== place || arriving.listed !== listed))
     setArriving(null);
@@ -241,6 +248,13 @@ export function KinFilesPage(
       ? starter
       : null;
   const searching = !trash && found.searching;
+  const atTop = props.folderId === null && !trash;
+  const recents = useKinRecentFiles(
+    props,
+    atTop && !searching && AsyncResult.isSuccess(result) ? folder : null,
+  );
+  const [moreRecent, setMoreRecent] = useState(false);
+  const shownRecents = moreRecent ? recents : recents.slice(0, KIN_FILES_RECENT_LIMIT);
   const canAdd = canChange && !trash && folder !== null;
   // The empty state offers New folder and Upload itself, so the header doesn't repeat them.
   const emptyFolder =
@@ -532,6 +546,24 @@ export function KinFilesPage(
     </div>
   );
 
+  const grid = !trash && !searching && display.view === "grid";
+  const fileRow = (item: KinFileItem, where: string | null = null, recent = false) => (
+    <FileRow
+      key={item.id}
+      item={item}
+      where={where}
+      names={names}
+      now={now}
+      grid={grid}
+      showDate={recent || display.byDate}
+      canChange={!recent && canChange}
+      canLabel={!recent && canLabel}
+      onOwnersOnly={(on) => void ownersOnly(item, on)}
+      selected={props.selected !== null && fileKey(item) === props.selected}
+      onAct={(action) => void act(action, item)}
+    />
+  );
+
   let body: ReactNode;
   if (gone) {
     body = (
@@ -573,20 +605,7 @@ export function KinFilesPage(
         </p>
       ) : (
         <FileList>
-          {found.hits.items.map(({ item, path }) => (
-            <FileRow
-              key={item.id}
-              item={item}
-              where={kinFilesWhere(path, m)}
-              names={names}
-              now={now}
-              canChange={canChange}
-              canLabel={canLabel}
-              onOwnersOnly={(on) => void ownersOnly(item, on)}
-              selected={props.selected !== null && fileKey(item) === props.selected}
-              onAct={(action) => void act(action, item)}
-            />
-          ))}
+          {found.hits.items.map(({ item, path }) => fileRow(item, kinFilesWhere(path, m)))}
         </FileList>
       );
   } else if (items.length === 0 && sellsStarter === null && (busy !== null || arriving !== null)) {
@@ -642,26 +661,44 @@ export function KinFilesPage(
             {m(KIN_FILES.trashKept)}
           </p>
         ) : null}
-        {sellsStarter === null ? null : (
+        {sellsStarter === null || grid ? null : (
           <div className="mx-auto w-full max-w-4xl px-4 pt-3">
             <KinWhatWeSellEmpty agent={sellsStarter.agent} start={sellsStarter.start} />
           </div>
         )}
-        <FileList columns={!trash}>
-          {items.map((item) => (
-            <FileRow
-              key={item.id}
-              item={item}
-              where={null}
-              names={names}
-              now={now}
-              canChange={canChange}
-              canLabel={canLabel}
-              onOwnersOnly={(on) => void ownersOnly(item, on)}
-              selected={props.selected !== null && fileKey(item) === props.selected}
-              onAct={(action) => void act(action, item)}
-            />
-          ))}
+        {shownRecents.length === 0 ? null : (
+          <FileList
+            columns={false}
+            grid={grid}
+            tight
+            heading={m(KIN_FILES.recent)}
+            action={
+              recents.length > KIN_FILES_RECENT_LIMIT ? (
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  aria-expanded={moreRecent}
+                  onClick={() => setMoreRecent(!moreRecent)}
+                >
+                  {m(moreRecent ? KIN_FILES.showLess : KIN_FILES.showMore)}
+                </Button>
+              ) : null
+            }
+          >
+            {shownRecents.map((item) => fileRow(item, null, true))}
+          </FileList>
+        )}
+        <FileList
+          columns={!trash && !grid}
+          grid={grid}
+          {...(shownRecents.length === 0 ? {} : { heading: m(KIN_FILES.browse) })}
+        >
+          {grid && sellsStarter ? (
+            <li className="flex min-w-0">
+              <KinWhatWeSellEmpty {...sellsStarter} grid />
+            </li>
+          ) : null}
+          {items.map((item) => fileRow(item))}
         </FileList>
       </>
     );
@@ -679,6 +716,7 @@ export function KinFilesPage(
         }}
         className={cn(
           "relative flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both @container",
+          !trash && "scroll-pt-20 @xl:scroll-pt-14",
           over && "ring-2 ring-primary ring-inset",
         )}
         onDragOver={dropOver}
@@ -693,24 +731,27 @@ export function KinFilesPage(
         }}
       >
         {trash || gone ? null : (
-          <div className="mx-auto w-full max-w-4xl px-4 pt-3">
-            <InputGroup>
-              <InputGroupAddon>
-                <SearchIcon aria-hidden />
-              </InputGroupAddon>
-              <InputGroupInput
-                size="sm"
-                type="text"
-                role="searchbox"
-                enterKeyHint="search"
-                placeholder={m(KIN_FILES.search)}
-                aria-label={m(KIN_FILES.search)}
-                spellCheck={false}
-                autoComplete="off"
-                value={found.query}
-                onChange={(event) => found.setQuery(event.target.value)}
-              />
-            </InputGroup>
+          <div className="sticky top-0 z-10 mx-auto flex w-full max-w-4xl shrink-0 flex-wrap items-center gap-x-2 gap-y-1 bg-background px-4 pt-2 pb-1 @xl:pt-3">
+            <div className="min-w-0 flex-[1_1_15rem]">
+              <InputGroup>
+                <InputGroupAddon>
+                  <SearchIcon aria-hidden />
+                </InputGroupAddon>
+                <InputGroupInput
+                  size="sm"
+                  type="text"
+                  role="searchbox"
+                  enterKeyHint="search"
+                  placeholder={m(KIN_FILES.search)}
+                  aria-label={m(KIN_FILES.search)}
+                  spellCheck={false}
+                  autoComplete="off"
+                  value={found.query}
+                  onChange={(event) => found.setQuery(event.target.value)}
+                />
+              </InputGroup>
+            </div>
+            {!searching && listed !== null ? <KinFilesDisplayControls {...display} /> : null}
           </div>
         )}
         {problem === null ? null : (
@@ -873,10 +914,56 @@ const WAY_ICON: Record<KinWhatWeSellWay, typeof ArrowRightIcon> = {
 /** No What we sell yet: three ways in, each starting it and opening the sales agent's chat. */
 function KinWhatWeSellEmpty(props: {
   readonly agent: string;
+  readonly grid?: boolean;
   readonly start: (draft: string) => Promise<boolean>;
 }) {
+  const m = useMessages();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const ways = kinWhatWeSellWays(props.agent);
+  const start = async (draft: string) => {
+    setBusy(true);
+    setFailed(false);
+    const started = await props.start(draft);
+    setBusy(false);
+    setFailed(!started);
+  };
+  const failure = failed ? (
+    <p role="alert" className="text-xs text-destructive-foreground">
+      {KIN_WHAT_WE_SELL.startFailed}
+    </p>
+  ) : null;
+  if (props.grid)
+    return (
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Menu>
+          <MenuTrigger
+            disabled={busy}
+            render={
+              <button type="button" className={cn(ROW, "flex-col gap-1.5 pt-5 pb-3 text-center")} />
+            }
+          >
+            <FilePlusIcon aria-hidden className="size-11 text-muted-foreground" strokeWidth={1.5} />
+            <span className="text-sm">{m(KIN_FILES.whatWeSell)}</span>
+            <span className="text-xs text-muted-foreground">
+              {m(busy ? KIN_FILES.opening : KIN_FILES.whatWeSellUnwritten)}
+            </span>
+          </MenuTrigger>
+          <MenuPopup align="start" aria-label={KIN_WHAT_WE_SELL.empty.title}>
+            {ways.map((way) => {
+              const Icon = WAY_ICON[way.way];
+              return (
+                <MenuItem key={way.way} onClick={() => void start(way.draft)}>
+                  <Icon aria-hidden />
+                  {way.label}
+                </MenuItem>
+              );
+            })}
+          </MenuPopup>
+        </Menu>
+        {failure}
+      </div>
+    );
   return (
     <section
       aria-label={KIN_WHAT_WE_SELL.empty.title}
@@ -885,7 +972,7 @@ function KinWhatWeSellEmpty(props: {
       <h2 className="text-sm font-medium text-foreground">{KIN_WHAT_WE_SELL.empty.title}</h2>
       <p className="text-xs text-muted-foreground">{KIN_WHAT_WE_SELL.empty.detail}</p>
       <ul className="flex flex-col">
-        {kinWhatWeSellWays(props.agent).map((way) => {
+        {ways.map((way) => {
           const Icon = WAY_ICON[way.way];
           return (
             <li key={way.way}>
@@ -893,13 +980,7 @@ function KinWhatWeSellEmpty(props: {
                 type="button"
                 disabled={busy}
                 aria-busy={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setFailed(false);
-                  const started = await props.start(way.draft);
-                  setBusy(false);
-                  setFailed(!started);
-                }}
+                onClick={() => void start(way.draft)}
                 className={ROW}
               >
                 <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -909,19 +990,38 @@ function KinWhatWeSellEmpty(props: {
           );
         })}
       </ul>
-      {failed ? (
-        <p role="alert" className="text-xs text-destructive-foreground">
-          {KIN_WHAT_WE_SELL.startFailed}
-        </p>
-      ) : null}
+      {failure}
     </section>
   );
 }
 
-function FileList(props: { readonly children: ReactNode; readonly columns?: boolean }) {
+function FileList(props: {
+  readonly children: ReactNode;
+  readonly columns?: boolean;
+  readonly grid?: boolean;
+  /** A quiet label over the list, with an optional control at its end. */
+  readonly heading?: string;
+  readonly action?: ReactNode;
+  /** Another list follows close below. */
+  readonly tight?: boolean;
+}) {
   const m = useMessages();
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 pt-2 pb-6">
+    <section
+      aria-label={props.heading}
+      className={cn(
+        "mx-auto w-full max-w-4xl shrink-0 px-4",
+        props.tight ? "pt-3 pb-1" : "pt-2 pb-6",
+      )}
+    >
+      {props.heading === undefined && props.action == null ? null : (
+        <div className="flex min-h-7 flex-wrap items-center gap-2 px-2 pb-1">
+          {props.heading === undefined ? null : (
+            <h2 className="me-auto text-xs font-medium text-muted-foreground">{props.heading}</h2>
+          )}
+          {props.action}
+        </div>
+      )}
       {props.columns === false ? null : (
         <div
           aria-hidden
@@ -931,16 +1031,26 @@ function FileList(props: { readonly children: ReactNode; readonly columns?: bool
           <span className="w-20 shrink-0">{m(KIN_FILES.kind)}</span>
           <span className="w-16 shrink-0 text-end">{m(KIN_FILES.size)}</span>
           <span className="w-44 shrink-0">{m(KIN_FILES.changed)}</span>
-          <span className="w-7 shrink-0" />
+          <span className="w-4 shrink-0" />
         </div>
       )}
-      <ul className="flex flex-col">{props.children}</ul>
-    </div>
+      <ul
+        className={
+          props.grid
+            ? "grid grid-cols-2 gap-2 @min-[23rem]:grid-cols-3 @xl:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]"
+            : "flex flex-col"
+        }
+      >
+        {props.children}
+      </ul>
+    </section>
   );
 }
 
 function FileRow(props: {
   readonly item: KinFileItem;
+  readonly grid: boolean;
+  readonly showDate: boolean;
   /** In search results: the folder it is in. */
   readonly where: string | null;
   readonly names: Parameters<typeof kinFileRow>[1];
@@ -953,7 +1063,7 @@ function FileRow(props: {
   readonly onAct: (action: KinFileAction) => void;
 }) {
   const m = useMessages();
-  const { item } = props;
+  const { item, grid } = props;
   const row = kinFileRow(item, props.names, props.now, m);
   const Icon = ICON[row.icon];
   // Clicking the row opens it, so its menu holds only the changes.
@@ -966,7 +1076,13 @@ function FileRow(props: {
   const sight = props.canLabel ? kinFileOwnersOnlySwitch(item, m) : null;
   const meta = [row.kind, row.size].filter((one) => one !== "").join(" · ");
   return (
-    <li className="flex min-w-0 items-center gap-1 border-b border-border/60 py-0.5">
+    <li
+      className={
+        grid
+          ? "relative flex min-w-0"
+          : "flex min-w-0 items-center gap-1 border-b border-border/60 py-0.5"
+      }
+    >
       {inTrash ? (
         <div className={cn(ROW, "hover:bg-transparent")}>
           <RowName icon={<Icon />} row={row} where={props.where} meta={row.trashed ?? meta} />
@@ -974,26 +1090,42 @@ function FileRow(props: {
       ) : (
         <button
           type="button"
-          className={cn(ROW, "aria-[current=true]:bg-accent")}
+          className={cn(
+            ROW,
+            "aria-[current=true]:bg-accent",
+            grid &&
+              "flex-col gap-1.5 pt-5 pb-3 text-center aria-[current=true]:ring-1 aria-[current=true]:ring-primary/50",
+          )}
           aria-label={row.accessibilityLabel}
+          aria-description={
+            [row.ownersOnly && m(KIN_FILES.ownersOnly), row.untrusted && m(KIN_FILES.fromOutside)]
+              .filter(Boolean)
+              .join(", ") || undefined
+          }
           aria-current={props.selected === true ? true : undefined}
           onClick={() => props.onAct("open")}
         >
           <RowName
-            icon={<Icon />}
+            grid={grid}
+            showDate={props.showDate}
+            icon={<Icon strokeWidth={grid ? 1.5 : 2} />}
             row={row}
             where={props.where}
             meta={[meta, row.changed].filter((one) => one !== "").join(" · ")}
           />
-          <span className="hidden w-20 shrink-0 truncate text-xs text-muted-foreground @xl:block">
-            {row.kind}
-          </span>
-          <span className="hidden w-16 shrink-0 text-end text-xs text-muted-foreground tabular-nums @xl:block">
-            {row.size}
-          </span>
-          <span className="hidden w-44 shrink-0 truncate text-xs text-muted-foreground @xl:block">
-            {row.changed}
-          </span>
+          {grid ? null : (
+            <>
+              <span className="hidden w-20 shrink-0 truncate text-xs text-muted-foreground @xl:block">
+                {row.kind}
+              </span>
+              <span className="hidden w-16 shrink-0 text-end text-xs text-muted-foreground tabular-nums @xl:block">
+                {row.size}
+              </span>
+              <span className="hidden w-44 shrink-0 truncate text-xs text-muted-foreground @xl:block">
+                {row.changed}
+              </span>
+            </>
+          )}
         </button>
       )}
       {inTrash && actions.some((one) => one.action === "restore") ? (
@@ -1006,82 +1138,106 @@ function FileRow(props: {
         >
           {m(KIN_FILES.restore)}
         </Button>
-      ) : inTrash || (actions.length === 0 && sight === null) ? null : (
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={kinFileMoreLabel(item.name, m)}
-              />
-            }
-          >
-            <MoreHorizontalIcon />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            {actions.map((one) => (
-              <MenuItem
-                key={one.action}
-                disabled={one.off !== null}
-                title={one.off ?? undefined}
-                variant={one.action === "trash" ? "destructive" : "default"}
-                onClick={() => props.onAct(one.action)}
-              >
-                {label(one.action)}
-              </MenuItem>
-            ))}
-            {sight === null ? null : (
-              <>
-                <MenuSeparator />
-                <MenuCheckboxItem
-                  variant="switch"
-                  closeOnClick
-                  checked={sight.checked}
-                  disabled={sight.off !== null}
-                  onCheckedChange={(on) => props.onOwnersOnly(on)}
+      ) : inTrash ? null : actions.length === 0 && sight === null ? (
+        grid ? null : (
+          <span aria-hidden className="w-7 shrink-0 sm:w-6" />
+        )
+      ) : (
+        <div className={grid ? "absolute end-1 top-1" : "shrink-0"}>
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={kinFileMoreLabel(item.name, m)}
+                />
+              }
+            >
+              <MoreHorizontalIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {actions.map((one) => (
+                <MenuItem
+                  key={one.action}
+                  disabled={one.off !== null}
+                  title={one.off ?? undefined}
+                  variant={one.action === "trash" ? "destructive" : "default"}
+                  onClick={() => props.onAct(one.action)}
                 >
-                  <span className="flex items-center gap-2">
-                    <LockIcon aria-hidden className="size-4 text-muted-foreground" />
-                    {m(KIN_FILES.ownersOnly)}
-                  </span>
-                </MenuCheckboxItem>
-              </>
-            )}
-            {(offReason ?? sight?.off ?? null) === null ? null : (
-              <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">
-                {offReason ?? sight?.off}
-              </p>
-            )}
-          </MenuPopup>
-        </Menu>
+                  {label(one.action)}
+                </MenuItem>
+              ))}
+              {sight === null ? null : (
+                <>
+                  <MenuSeparator />
+                  <MenuCheckboxItem
+                    variant="switch"
+                    closeOnClick
+                    checked={sight.checked}
+                    disabled={sight.off !== null}
+                    onCheckedChange={(on) => props.onOwnersOnly(on)}
+                  >
+                    <span className="flex items-center gap-2">
+                      <LockIcon aria-hidden className="size-4 text-muted-foreground" />
+                      {m(KIN_FILES.ownersOnly)}
+                    </span>
+                  </MenuCheckboxItem>
+                </>
+              )}
+              {(offReason ?? sight?.off ?? null) === null ? null : (
+                <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">
+                  {offReason ?? sight?.off}
+                </p>
+              )}
+            </MenuPopup>
+          </Menu>
+        </div>
       )}
     </li>
   );
 }
 
 function RowName(props: {
+  readonly grid?: boolean;
+  readonly showDate?: boolean;
   readonly icon: ReactNode;
   readonly row: ReturnType<typeof kinFileRow>;
   readonly where: string | null;
   readonly meta: string;
 }) {
   const m = useMessages();
-  const { row } = props;
+  const { row, grid } = props;
   return (
     <>
       <span
         aria-hidden
         className={cn(
-          "flex size-4 shrink-0 text-muted-foreground [&>svg]:size-4",
-          row.icon === "folder" && "text-foreground",
+          "flex shrink-0 text-muted-foreground [&>svg]:size-full",
+          grid ? "size-11" : "size-4",
+          row.icon === "folder" &&
+            (grid ? "text-primary [&>svg]:fill-primary/15" : "text-foreground"),
+          grid && row.icon === "pdf" && "text-destructive",
+          grid && row.icon === "image" && "text-success",
         )}
       >
         {props.icon}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm text-foreground">{row.name}</span>
+      <span className={cn("flex min-w-0 flex-1 flex-col gap-0.5", grid && "w-full")}>
+        <span
+          className={cn("flex min-w-0 items-center gap-1.5", grid && "flex-wrap justify-center")}
+        >
+          <span
+            className={cn(
+              "text-sm text-foreground",
+              grid ? "line-clamp-3 w-full leading-5 wrap-anywhere" : "truncate",
+            )}
+          >
+            {row.name}
+          </span>
+          {grid && props.showDate && (
+            <span className="w-full text-xs text-muted-foreground">{row.when}</span>
+          )}
           {row.ownersOnly ? <OwnersOnlyBadge /> : null}
           {row.untrusted ? (
             <Badge size="sm" variant="warning">
@@ -1093,7 +1249,9 @@ function RowName(props: {
           <span className="truncate text-xs text-muted-foreground">{props.where}</span>
         )}
         {/* Narrow, it wraps rather than cut the time short. */}
-        <span className="text-xs text-pretty text-muted-foreground @xl:hidden">{props.meta}</span>
+        {grid ? null : (
+          <span className="text-xs text-pretty text-muted-foreground @xl:hidden">{props.meta}</span>
+        )}
         {row.trashed === null ? null : (
           <span className="hidden truncate text-xs text-muted-foreground @xl:block">
             {row.trashed}
