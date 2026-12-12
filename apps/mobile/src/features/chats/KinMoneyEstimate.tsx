@@ -89,9 +89,9 @@ export function KinSetRateLink(
           currency: first,
         })
       }
-      className="min-h-8 justify-center active:opacity-60"
+      className="min-h-12 justify-center active:opacity-60"
     >
-      <Text textRole="footnote" className="font-t3-medium text-accent-foreground">
+      <Text textRole="footnote" className="font-t3-medium text-primary-text">
         {`${KIN_CURRENCY.setRate} for ${props.currencies.join(" and ")}`}
       </Text>
     </Pressable>
@@ -412,9 +412,9 @@ export function KinInvoiceCurrency(
                   ...settled.impliedRate,
                 })
               }
-              className="min-h-8 justify-center self-start active:opacity-60"
+              className="min-h-12 justify-center self-start active:opacity-60"
             >
-              <Text textRole="footnote" className="font-t3-medium text-accent-foreground">
+              <Text textRole="footnote" className="font-t3-medium text-primary-text">
                 {KIN_CURRENCY.rateForEstimates}
               </Text>
             </Pressable>

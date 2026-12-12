@@ -309,6 +309,41 @@ describe("each person's own layout", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("an earlier receipt cannot undo or reset a newer layout from another device", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const first = yield* shape("zoya", { ops: [{ op: "name", name: "First" }] });
+      const second = yield* shape("zoya", { ops: [{ op: "name", name: "Second" }] });
+      assert.strictEqual(second.rev, 2);
+      for (const change of [{ undo: true }, { restore: 0 }] as const) {
+        const attempt = yield* shape("zoya", { rev: first.rev, ...change });
+        assert.isFalse(attempt.ok);
+        assert.strictEqual(attempt.rev, second.rev);
+        if (!attempt.ok) assert.strictEqual(attempt.errors[0]?.code, "stale");
+      }
+      const view = yield* KinSpaces.view(who("zoya"), { orgId, space: "prospects" });
+      assert.strictEqual(view.rev, second.rev);
+      assert.strictEqual(view.body.name, "Second");
+
+      // Two devices act on the same revision. Only the first write can land.
+      const attempts = yield* Effect.all(
+        [
+          shape("zoya", { rev: view.rev, undo: true }),
+          shape("zoya", { rev: view.rev, restore: 0 }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.deepStrictEqual(attempts.map((one) => (one.ok ? "ok" : one.errors[0]?.code)).sort(), [
+        "ok",
+        "stale",
+      ]);
+      assert.deepStrictEqual(
+        attempts.map((one) => one.rev),
+        [3, 3],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("an agent's change is marked as the agent's, for the person it works for", () =>
     Effect.gen(function* () {
       yield* seed;

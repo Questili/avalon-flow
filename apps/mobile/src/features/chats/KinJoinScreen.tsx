@@ -16,7 +16,7 @@ import { inspectKinJoinLink } from "@t3tools/shared/kinJoinLink";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { kinJoinStandingCopy, kinJoinSwitchCopy } from "@t3tools/client-runtime/kin/kinDevice";
 import { useCameraPermissions } from "expo-camera";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Linking, TextInput, View } from "react-native";
 
@@ -31,6 +31,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { PairingScanCard } from "../connection/ConnectionsNewRouteScreen";
+import { KIN_JOIN_TEAM } from "./kinOnlyCopy";
 import { kinHaptics } from "./kinHaptics";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
@@ -56,6 +57,8 @@ function KinJoinForm(props: { readonly openedLink: string }) {
   const linkField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const m = useMessages();
+  const gt = useGT();
+  const linkLabel = gt`Paste invitation link`;
   const [text, setText] = useState(props.openedLink);
   const [joining, setJoining] = useState(false);
   const [problem, setProblem] = useState<string | null>(() => {
@@ -130,15 +133,16 @@ function KinJoinForm(props: { readonly openedLink: string }) {
     queueMicrotask(() => void redeem(opened));
   });
   const startScanning = async () => {
+    linkField.current?.blur();
     const permission = await requestCameraPermission();
     if (permission.granted) return setScanning(true);
     if (permission.canAskAgain) return;
     Dialog.alert(
-      "Camera access needed",
-      "Camera access was denied for this app. Open Settings to enable it.",
+      gt`Camera access needed`,
+      gt`Allow camera access in Settings or paste your invitation link.`,
       [
-        { text: "Cancel", style: "cancel" },
-        { text: "Open Settings", onPress: () => void Linking.openSettings() },
+        { text: gt`Cancel`, style: "cancel" },
+        { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
       ],
     );
   };
@@ -154,12 +158,12 @@ function KinJoinForm(props: { readonly openedLink: string }) {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title="Join your team"
+        title={m(KIN_JOIN_TEAM)}
         onClose={() => navigation.goBack()}
         confirm={
           standing === null
             ? {
-                label: "Join",
+                label: gt`Join`,
                 onPress: () => join(text),
                 loading: joining,
                 disabled: joining || text.trim() === "",
@@ -208,9 +212,7 @@ function KinJoinForm(props: { readonly openedLink: string }) {
           ) : (
             <>
               <Text textRole="body" className="px-2 text-foreground-muted">
-                {joining
-                  ? "Joining your team…"
-                  : "Paste the join link your team sent you, or scan it. It works once."}
+                {joining ? gt`Joining your team…` : gt`Your invitation works only once.`}
               </Text>
               {problem === null ? null : <ErrorBanner message={m(problem)} />}
               {/* A used or expired link dead-ended; a new one goes in the same field. */}
@@ -230,13 +232,12 @@ function KinJoinForm(props: { readonly openedLink: string }) {
               ) : null}
               <View className="gap-2">
                 <ListSection>
-                  <KinWorkFieldBox label={"Join link"} input={linkField}>
+                  <KinWorkFieldBox label={linkLabel} input={linkField}>
                     <TextInput
                       ref={linkField}
-                      accessibilityLabel="Join link"
+                      accessibilityLabel={linkLabel}
                       value={text}
                       editable={!joining}
-                      autoFocus={props.openedLink === ""}
                       autoCapitalize="none"
                       autoCorrect={false}
                       keyboardType="url"
@@ -247,20 +248,18 @@ function KinJoinForm(props: { readonly openedLink: string }) {
                       }}
                       onSubmitEditing={() => join(text)}
                       textAlignVertical="center"
-                      placeholder="Paste your join link"
-                      placeholderTextColorClassName="accent-placeholder"
                       className="min-h-8 font-sans text-base text-foreground"
                     />
                   </KinWorkFieldBox>
                 </ListSection>
                 {target === null ? null : (
                   <Text textRole="footnote" className="px-4 text-foreground-muted">
-                    {`This joins Avalon Flow at ${target.address}.`}
+                    {gt`This joins Avalon Flow at ${{ address: target.address }}.`}
                   </Text>
                 )}
               </View>
               <PairingScanCard
-                caption="Scan the join code your team is showing you"
+                caption={gt`Team invitation QR code`}
                 cameraActive={scanning && cameraPermission?.granted === true && focused}
                 onScan={onScan}
                 onScanPress={() => void startScanning()}

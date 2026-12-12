@@ -9,8 +9,9 @@ import {
   type KinDocCardView,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { type EnvironmentId, KinRecordKey } from "@t3tools/contracts";
-import { memo, useState } from "react";
+import { memo, use, useState } from "react";
 import { Pressable, View } from "react-native";
+import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -18,6 +19,7 @@ import { Chip } from "../../../components/ui/Chip";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { KinDocArrival } from "../components/KinDocHandoff";
 import { kinClient } from "../state/kinClient";
 import { useKinWorkLink } from "../state/kinWorkLink";
 import { kinHostConnected } from "../state/useKinHost";
@@ -41,6 +43,7 @@ export const KinDocCard = memo(function KinDocCard(props: {
   readonly onLongPress?: () => void;
 }) {
   const { doc } = props;
+  const arrival = use(KinDocArrival);
   const navigation = useNavigation();
   const openRecord = useKinWorkLink();
   const line = kinDocCardLine(doc, props.agentNames ?? NO_NAMES, new Date(useNowMinuteMs()));
@@ -124,6 +127,11 @@ export const KinDocCard = memo(function KinDocCard(props: {
       {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
       className="gap-2 rounded-[20px] border border-border bg-card-alt p-4 active:opacity-70"
     >
+      {arrival?.widgetId === doc.widgetId ? (
+        <UnfoldingCorner unfold={arrival.unfold} />
+      ) : (
+        <View pointerEvents="none" className={CORNER} />
+      )}
       <View className="flex-row items-center gap-3">
         <View className="min-w-0 flex-1 gap-2">
           <Text textRole="caption" className="font-t3-medium text-foreground-muted">
@@ -195,3 +203,20 @@ export const KinDocCard = memo(function KinDocCard(props: {
     </Pressable>
   );
 });
+
+const CORNER =
+  "absolute right-2.5 top-2.5 size-0 rounded-bl-[4px] border-b-[14px] border-r-[14px] border-b-primary/40 border-r-transparent";
+
+function UnfoldingCorner({ unfold }: { readonly unfold: SharedValue<number> }) {
+  const style = useAnimatedStyle(() => {
+    const folded = 1 - unfold.get();
+    return {
+      transform: [
+        { translateX: -4 * folded },
+        { translateY: 4 * folded },
+        { scale: 1 + 0.6 * folded },
+      ],
+    };
+  });
+  return <Animated.View pointerEvents="none" className={CORNER} style={style} />;
+}

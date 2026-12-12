@@ -1328,14 +1328,18 @@ export const KIN_PLACES = [
       "home",
       "button:Prospects"
     ],
-    "phone": [],
+    "phone": [
+      "tab:chats",
+      "button:Prospects",
+      "KinSpace"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
-    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read. It stays out of the dock until they can see a prospect or a deal, or their agent brings it in. The starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost included; the phone has no spaces and keeps Deals for this.",
+    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read. It stays out of the dock until they can see a prospect or a deal, or their agent brings it in. The starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost included. On the phone Chats opens the space even when unpinned; Clients keeps Deals available for the first deal and older hosts.",
     "form": false
   },
   {

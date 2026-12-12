@@ -152,6 +152,7 @@ import {
   KinTaskDiscussPicker,
   KinTaskDiscussRow,
   kinTaskChatOpen,
+  useKinTaskChatHits,
   useKinTaskDiscuss,
   useKinTaskRowChat,
 } from "./KinTaskDiscuss";
@@ -553,22 +554,26 @@ describe("task chats in search", () => {
     expect(kinTaskChatOpen({ ...ref, state: "doing" })).toBe(true);
   });
 
-  it("opens the chat in the search sheet's place, never inside it", async () => {
+  it("only reopens task chats from the live, authorized inbox and keeps search below them", async () => {
     nav.routes = [{ name: "KinChats" }, { name: "KinSearch" }];
-    await render(
-      <KinTaskChatHits
-        environmentId={environmentId}
-        orgId={orgId}
-        hits={[{ chatId, unread: 0, task: { ...ref, state: "doing" } }] as never}
-      />,
-    );
+    const value = { chats: [{ orgId, chatId, unread: 0, task: { ...ref, state: "doing" } }] };
+    function Results() {
+      const hits = useKinTaskChatHits(environmentId, orgId, "brochure", false);
+      return <KinTaskChatHits environmentId={environmentId} orgId={orgId} hits={hits} />;
+    }
+    inbox.value = AsyncResult.success({ value, live: false });
+    await render(<Results />);
+    expect(host.textContent).toBe("");
+    inbox.value = AsyncResult.success({ value, live: true });
+    await render(<Results />);
     await press("Print the old brochure run");
-    const [action] = nav.dispatched as Array<{
-      type: string;
-      state: { index: number; routes: Array<{ name: string }> };
-    }>;
-    expect(action?.type).toBe("reset");
-    expect(action?.state.routes.map((route) => route.name)).toEqual(["KinChats", "KinChat"]);
+    expect(nav.dispatched).toEqual([
+      { type: "push", name: "KinChat", params: { environmentId, orgId, chatId } },
+    ]);
+    inbox.value = AsyncResult.success({ value, live: true, access: "ended" });
+    await render(<Results />);
+    expect(host.textContent).toBe("");
+    inbox.value = null;
   });
 });
 

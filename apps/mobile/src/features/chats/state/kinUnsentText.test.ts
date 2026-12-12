@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinUnsentChange, type KinSentWords } from "./kinUnsentText";
+import { kinRestoredDraft, kinUnsentChange, type KinSentWords } from "./kinUnsentText";
 
 const sent = (text: string, at = 1_000): KinSentWords => ({ text, at, seen: text });
+
+it("undoing a deletion keeps the original text and what was typed in the meantime", () => {
+  const body = "  First\nsecond  ";
+  expect(kinRestoredDraft(body, "")).toBe(body);
+  expect(kinRestoredDraft(body, " New draft\n")).toBe("  First\nsecond  \n\n New draft\n");
+  expect(kinRestoredDraft(body, "  ")).toBe("  First\nsecond  \n\n  ");
+});
 
 describe("kinUnsentChange", () => {
   // The Android walk: twenty quick sends merged drafts, sent one twice and lost letters, because

@@ -38,7 +38,6 @@ import { createKinPagedList, mapPage, type KinPagedListState } from "./kinWorkLi
 
 export const KIN_BILLS = {
   add: "Scan bills",
-  addDetail: "Photos or PDFs; Avalon Flow reads each one",
   title: "Scan bills",
   hint: "Each bill Avalon Flow reads becomes a suggested expense with its file. Nothing counts in Money until you keep it.",
   drop: "Drop photos or PDFs of bills here, or",

@@ -37,7 +37,6 @@ export const KIN_WORK_HOME = {
   seeFewer: "Show fewer",
   search: "Search your work",
   add: "Add",
-  addReceipt: "Receipt",
   addExpense: "Expense",
   elsewhere: "Clients, projects and docs",
   /** The same, while the company has Clients off. */

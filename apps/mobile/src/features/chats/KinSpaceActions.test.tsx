@@ -1,0 +1,280 @@
+import {
+  EnvironmentId,
+  KinOrgId,
+  type KinSpaceActions as Actions,
+  type KinSpaceList,
+} from "@t3tools/contracts";
+import { mFallback } from "gt-react-native";
+import { act, type ComponentProps, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+
+import type { KinWorkTextField } from "./components/KinWorkPieces";
+import { KinSpaceActions, KinSpaceDraftProvider, KinSpaceProspectDraft } from "./KinSpaceActions";
+import type { KinSpaceKit } from "./state/kinSpaceKit";
+
+const phone = vi.hoisted(() => ({ navigate: vi.fn(), change: true, deal: true }));
+vi.mock("@react-navigation/native", () => ({ useNavigation: () => phone }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: "change" | "deal") =>
+    atom === "change" ? (phone.change ? "granted" : "refused") : phone[atom],
+}));
+vi.mock("./state/kinClient", () => ({
+  kinClient: {
+    spaceChange: { permissionStateAtom: () => "change" },
+    workDealCreate: { permissionAtom: () => "deal" },
+  },
+}));
+vi.mock("../../lib/uuid", () => {
+  let next = 0;
+  return { uuidv4: () => `test-request-${++next}` };
+});
+type Children = { readonly children: ReactNode };
+vi.mock("react-native", () => ({
+  View: ({ children }: Children) => <div>{children}</div>,
+  Pressable: ({
+    children,
+    accessibilityLabel,
+    onPress,
+    disabled,
+  }: Children & {
+    readonly accessibilityLabel: string;
+    readonly onPress: () => void;
+    readonly disabled: boolean;
+  }) => (
+    <button type="button" aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>
+      {children}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children }: Children) => <span>{children}</span>,
+}));
+vi.mock("../../components/ui/ListSection", () => ({
+  ListSection: ({ children }: Children) => <section>{children}</section>,
+}));
+vi.mock("../../components/ui/ListRowLayout", () => ({
+  ListRowLayout: ({ detail }: { detail: string }) => <div>{detail}</div>,
+}));
+vi.mock("../../components/ui/Notice", () => ({
+  Notice: ({ message }: { message: string }) => <p role="alert">{message}</p>,
+}));
+vi.mock("./components/KinWorkPieces", () => ({
+  useKinAskBeforeDiscard: () => () => {},
+  KinWorkTextField: ({
+    label,
+    value,
+    onChangeText,
+    disabled,
+  }: ComponentProps<typeof KinWorkTextField>) => (
+    <input
+      aria-label={label}
+      disabled={disabled}
+      value={value}
+      onInput={(event) => onChangeText(event.currentTarget.value)}
+      readOnly
+    />
+  ),
+}));
+
+const prospect: Actions["items"][number] = {
+  id: "new-prospect",
+  label: "New prospect",
+  op: "record.add",
+  list: "clients",
+  ask: ["title", "source"],
+  set: { kind: "prospect" },
+};
+const deal: Actions["items"][number] = {
+  id: "new-deal",
+  label: "New deal",
+  op: "record.add",
+  list: "deals",
+  ask: ["title"],
+};
+
+function mount() {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  phone.change = true;
+  phone.deal = true;
+  phone.navigate.mockReset();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const change = vi.fn<KinSpaceKit["send"]["change"]>();
+  const target = { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") };
+  const render = (
+    item = prospect,
+    add: KinSpaceList[] = ["clients", "deals"],
+    phase: "ready" | "loading" | "removed" | "other" = "ready",
+  ) => {
+    const block: Actions = { type: "actions", id: "start", items: [item, deal] };
+    const kit: KinSpaceKit = {
+      target,
+      view: {
+        me: phase === "other" ? "other-reader" : "reader",
+        space: "prospects",
+        rev: 0,
+        from: "starter",
+        history: [],
+        people: [],
+        body: {
+          version: 1,
+          name: "Prospects",
+          pages: [{ id: "home", blocks: phase === "removed" ? [] : [block] }],
+        },
+        can: { add },
+        lists: [
+          { list: "deals", fields: [], rows: [], more: 0 },
+          {
+            list: "clients",
+            rows: [],
+            more: 0,
+            fields: [
+              { name: "title", kind: "text", label: "Name", writes: true },
+              { name: "source", kind: "text", label: "Came from", writes: true },
+              { name: "notes", kind: "text", label: "Notes", writes: true, multiline: true },
+              { name: "owner", kind: "person", label: "Looks after", writes: false },
+            ],
+          },
+        ],
+      },
+      now: 0,
+      amount: String,
+      text: (_, value) => String(value),
+      m: mFallback,
+      openKey: null,
+      owner: null,
+      param: undefined,
+      settling: false,
+      narrowTo: vi.fn(),
+      open: vi.fn(),
+      reshape: vi.fn(),
+      send: { change, rows: vi.fn(), shape: vi.fn() },
+    };
+    return act(async () =>
+      root.render(
+        <KinSpaceDraftProvider
+          target={target}
+          state={
+            phase === "loading"
+              ? { _tag: "loading" }
+              : { _tag: "ready", value: kit.view, stale: false }
+          }
+        >
+          {phase === "loading" ? null : (
+            <>
+              <KinSpaceProspectDraft kit={kit} />
+              {phase === "removed" ? null : <KinSpaceActions kit={kit} block={block} />}
+            </>
+          )}
+        </KinSpaceDraftProvider>,
+      ),
+    );
+  };
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  const fill = (label: string, value: string) =>
+    act(async () => {
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const close = async () => {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  };
+  return { render, button, change, target, container, fill, close };
+}
+
+it("keeps a prospect draft after failure and retries one trimmed add, even on a double tap", async () => {
+  const { render, button, change, container, fill, close } = mount();
+  const request = Promise.withResolvers<Awaited<ReturnType<typeof change>>>();
+  change
+    .mockReturnValueOnce(request.promise)
+    .mockResolvedValueOnce({ ok: true, value: { key: "C-1", rev: 1 } });
+  try {
+    await render({ ...prospect, ask: ["source", "title", "notes"] });
+    const add = () => button(prospect.label);
+    await act(async () => add().click());
+    await fill("Name", "   ");
+    await fill("Came from", " Referral ");
+    expect(add().disabled).toBe(true);
+    await fill("Name", "Acme");
+    await fill("Came from", " ");
+    expect(add().disabled).toBe(true);
+    await fill("Came from", " Referral ");
+    await fill("Name", "x".repeat(201));
+    expect(add().disabled).toBe(true);
+    await fill("Name", " Acme ");
+    await act(async () => {
+      add().click();
+      add().click();
+    });
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(button("Cancel").disabled).toBe(true);
+    await render(prospect, ["clients", "deals"], "loading");
+    await render(prospect, ["clients", "deals"], "removed");
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.value).toBe(
+      " Acme ",
+    );
+    expect(button("Cancel").disabled).toBe(true);
+    await act(async () => request.resolve({ ok: false, changed: false, problem: "Disconnected" }));
+    expect(container.textContent).toContain("Disconnected");
+    await act(async () => add().click());
+    const submission = change.mock.calls[0]![0];
+    expect(submission).toEqual({
+      _tag: "add",
+      list: "clients",
+      clientRequestId: expect.any(String),
+      values: { kind: "prospect", title: "Acme", source: "Referral", notes: null },
+    });
+    expect(change.mock.calls[1]![0]).toEqual(submission);
+    expect(container.querySelector("input")).toBeNull();
+  } finally {
+    await close();
+  }
+});
+
+it("uses only authorized actions, keeps fixed values, and never silently runs a partial add", async () => {
+  const { render, button, change, target, container, fill, close } = mount();
+  try {
+    await render(prospect, ["deals"]);
+    expect(button(prospect.label)).toBeNull();
+    await act(async () => button(deal.label).click());
+    expect(phone.navigate).toHaveBeenCalledWith("KinDealNew", target);
+    phone.deal = false;
+    await render({ ...prospect, set: { kind: "prospect", owner: "person:other" } });
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.textContent).toContain("computer");
+    const custom = { ...prospect, ask: ["title"], set: { kind: "prospect", source: "Expo" } };
+    await render(custom);
+    await act(async () => button(prospect.label).click());
+    await fill("Name", "Acme");
+    phone.change = false;
+    await render(custom);
+    expect(container.querySelector("button")).toBeNull();
+    expect(change).not.toHaveBeenCalled();
+    phone.change = true;
+    await render(custom);
+    expect(container.querySelector("input")).toBeNull();
+    await act(async () => button(prospect.label).click());
+    await fill("Name", "Private");
+    await render(custom, ["clients"], "other");
+    expect(container.querySelector("input")).toBeNull();
+    await render(custom);
+    expect(container.querySelector("input")).toBeNull();
+    await act(async () => button(prospect.label).click());
+    expect(container.querySelector<HTMLInputElement>("input")?.value).toBe("");
+    expect(container.textContent).toContain("Expo");
+    await fill("Name", "Bee");
+    change.mockResolvedValueOnce({ ok: true, value: { key: "C-2", rev: 1 } });
+    await act(async () => button(prospect.label).click());
+    expect(change.mock.calls[0]![0]).toMatchObject({
+      values: { title: "Bee", source: "Expo", kind: "prospect" },
+    });
+  } finally {
+    await close();
+  }
+});

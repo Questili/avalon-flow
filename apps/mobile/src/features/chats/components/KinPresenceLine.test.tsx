@@ -9,12 +9,12 @@ type Props = { readonly children?: ReactNode; readonly className?: string } & Re
   unknown
 >;
 
-const text = vi.hoisted(() => ({ fontScale: 1 }));
+const text = vi.hoisted(() => ({ fontScale: 1, spoken: [] as Array<string> }));
 
 vi.mock("react-native", () => {
   const box = ({ children, className }: Props) => <div className={className}>{children}</div>;
   return {
-    AccessibilityInfo: { announceForAccessibility: () => {} },
+    AccessibilityInfo: { announceForAccessibility: (line: string) => text.spoken.push(line) },
     View: box,
     useWindowDimensions: () => ({ fontScale: text.fontScale }),
   };
@@ -26,7 +26,6 @@ vi.mock("react-native-reanimated", () => ({
   useAnimatedStyle: () => ({}),
   useSharedValue: (value: number) => ({ get: () => value, set: () => {} }),
   withDelay: () => 0,
-  withRepeat: () => 0,
   withSequence: () => 0,
   withTiming: () => 0,
 }));
@@ -61,27 +60,29 @@ const presence: KinPresence = {
   since: now,
 };
 
+function workingLine(visible: boolean, label: string) {
+  return (
+    <KinPresenceLines
+      environmentId={"env-1" as EnvironmentId}
+      presence={[{ ...presence, label }]}
+      held={{ entries: new Map(), expired: new WeakSet() }}
+      direct={false}
+      messages={[]}
+      visible={visible}
+      showName
+      agentNames={new Map([[chief, "Chief of staff"]])}
+      stops={new Map()}
+    />
+  );
+}
+
 /** The name's span: its classes and its line cap. */
 function nameShown(fontScale: number) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   text.fontScale = fontScale;
   const container = document.createElement("div");
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      <KinPresenceLines
-        environmentId={"env-1" as EnvironmentId}
-        presence={[presence]}
-        held={{ entries: new Map(), expired: new WeakSet() }}
-        direct={false}
-        messages={[]}
-        visible={false}
-        showName
-        agentNames={new Map([[chief, "Chief of staff"]])}
-        stops={new Map()}
-      />,
-    ),
-  );
+  act(() => root.render(workingLine(false, "Thinking")));
   const span = [...container.querySelectorAll("span")].find(
     (one) => one.textContent === "Chief of staff",
   );
@@ -99,4 +100,21 @@ it("keeps a working agent's name to one short line at the default size", () => {
 
 it("lets the name run whole, wrapping, when text is set larger", () => {
   expect(nameShown(2)).toEqual({ narrowed: false, lines: "" });
+});
+
+it("leaves a history reader undisturbed and announces only current work on return", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  text.spoken.length = 0;
+  const root = createRoot(document.createElement("div"));
+  const draw = (visible: boolean, label: string) =>
+    act(() => root.render(workingLine(visible, label)));
+  draw(false, "Checking my notes");
+  draw(false, "Writing");
+  expect(text.spoken).toEqual([]);
+  draw(true, "Writing");
+  draw(true, "Writing");
+  expect(text.spoken).toEqual(["Chief of staff: Writing"]);
+  draw(false, "Thinking");
+  expect(text.spoken).toEqual(["Chief of staff: Writing"]);
+  act(() => root.unmount());
 });

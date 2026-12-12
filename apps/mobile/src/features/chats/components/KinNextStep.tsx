@@ -28,8 +28,22 @@ export function KinNextStep(props: {
 }) {
   const chat = props.chat ?? null;
   const { step } = props;
+  const first = step.acts[0];
+  // Only the primary reversible action stays put. A waiting draft or question still comes first.
+  const toggle = first?.id === "done" || first?.id === "reopen" ? first : null;
+  const actions = toggle === null ? step.acts : step.acts.slice(1);
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
+      {toggle === null ? null : (
+        <Button
+          tone="primary"
+          fullWidth
+          label={toggle.label}
+          icon={toggle.id === "done" ? "checkmark" : "arrow.uturn.backward"}
+          loading={props.busy}
+          onPress={() => props.onAct(toggle.id)}
+        />
+      )}
       {props.head ?? (
         <View className="flex-row items-center gap-2">
           {step.who === null ? null : <KinAvatar avatar={step.who.avatar} size="mini" />}
@@ -65,16 +79,16 @@ export function KinNextStep(props: {
           ))}
         </View>
       )}
-      {step.acts.length === 0 && chat === null ? null : (
+      {actions.length === 0 && chat === null ? null : (
         <View className="flex-row flex-wrap gap-2">
-          {step.acts.map((act, index) => (
+          {actions.map((act, index) => (
             <Button
               key={act.id}
-              tone={index === 0 ? "primary" : "secondary"}
+              tone={toggle === null && index === 0 ? "primary" : "secondary"}
               size="compact"
               label={act.label}
               {...(ICON[act.id] === undefined ? {} : { icon: ICON[act.id] })}
-              loading={props.busy && index === 0}
+              loading={props.busy && toggle === null && index === 0}
               disabled={props.busy}
               onPress={() => props.onAct(act.id)}
             />

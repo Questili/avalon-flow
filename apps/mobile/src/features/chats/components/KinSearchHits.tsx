@@ -15,6 +15,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
 import { cn } from "../../../lib/cn";
+import { KinResultRow, type KinResultReturn } from "./KinResultReturn";
 import { KinLoadFailed } from "./KinLoadFailed";
 import { KinWorkLoading, KinWorkPrivateMark } from "./KinWorkPieces";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
@@ -22,6 +23,7 @@ import { kinLines, useKinTextGrows } from "./kinTextGrows";
 /** What a search found: each hit opens the task, client, project or doc, a doc at the section. */
 export function KinSearchHits(props: {
   readonly state: KinSearchState;
+  readonly place?: KinResultReturn;
   readonly onRetry: () => void;
   readonly onOpen: (hit: KinSearchHitView) => void;
   /** Hits are all docs, so none needs to say what it is. */
@@ -58,11 +60,14 @@ export function KinSearchHits(props: {
         </View>
       ) : null}
       {hits.map((hit) => (
-        <View key={hit.id}>
+        <KinResultRow key={hit.id} id={hit.id} place={props.place}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={hit.accessibilityLabel}
-            onPress={() => props.onOpen(hit)}
+            onPress={() => {
+              props.place?.remember(hit.id);
+              props.onOpen(hit);
+            }}
             className="min-h-16 flex-row items-start gap-3 px-5 py-3 active:opacity-60"
           >
             <View className="min-w-0 flex-1 gap-0.5">
@@ -89,7 +94,7 @@ export function KinSearchHits(props: {
             </Text>
           </Pressable>
           <View className="ml-5 h-px bg-border-subtle" />
-        </View>
+        </KinResultRow>
       ))}
       {kinSearchFull(state) === null ? null : (
         <Text textRole="footnote" className="px-5 py-3 text-foreground-muted">

@@ -53,24 +53,21 @@ export function KinListsEntry(props: KinWorkTarget) {
   if (!places.answered || (!money && lists.state._tag !== "ready")) return null;
   const summary = gt`Everything your agents keep track of`;
   return (
-    <>
-      <KinListBanner
-        title={KIN_LISTS.title}
-        summary={summary}
-        symbol="list.bullet"
-        accessibilityLabel={`${KIN_LISTS.title}. ${summary}`}
-        accessibilityHint={summary}
-        onPress={() =>
-          navigation.dispatch(
-            StackActions.push("KinLists", {
-              environmentId: String(props.environmentId),
-              orgId: String(props.orgId),
-            }),
-          )
-        }
-      />
-      <View className="ml-5 h-px bg-border-subtle" />
-    </>
+    <KinListBanner
+      compact
+      title={KIN_LISTS.title}
+      summary={summary}
+      symbol="list.bullet"
+      accessibilityLabel={`${KIN_LISTS.title}. ${summary}`}
+      onPress={() =>
+        navigation.dispatch(
+          StackActions.push("KinLists", {
+            environmentId: String(props.environmentId),
+            orgId: String(props.orgId),
+          }),
+        )
+      }
+    />
   );
 }
 

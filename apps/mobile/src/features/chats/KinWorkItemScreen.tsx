@@ -76,7 +76,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import {
   KIN_WORK_COPY,
-  kinWorkApplied,
   kinWorkEditMoved,
   kinWorkStatusOffer,
   kinWorkItemNotice,
@@ -187,6 +186,7 @@ import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
 import { KinTaskWithRow } from "./components/KinTaskWithRow";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
+import { kinTaskShown } from "./state/kinTaskFeedback";
 import { kinTaskLeftAtom } from "./state/kinTaskLeft";
 import { useKinSectionOn, useKinShell } from "./state/useKinShell";
 
@@ -568,7 +568,7 @@ function KinWorkItemBody(props: ItemTarget) {
       </KinWorkFrame>
     );
   }
-  const shown = kinWorkApplied(item, changed);
+  const shown = kinTaskShown(item, changed);
   const view = kinWorkItemView(shown, names, now, KIN_RECORD_CHANGES_CAP, place);
   const clientStays = hostClients ? kinWorkClientStays(shown, choices.projectClients) : null;
   const saving = changed.pending[itemKey] !== undefined;
@@ -648,14 +648,21 @@ function KinWorkItemBody(props: ItemTarget) {
   const putOn = () =>
     navigation.navigate("KinWorkAssign", { environmentId, orgId, task: itemKey, with: "yes" });
   const leave = async (action: KinWorkAction) => {
+    const viewer = names.me;
+    const me = kinAccessMeAtom(connectionAtomRuntime, environmentId);
+    if (!canChange || viewer === null || appAtomRegistry.get(me)?.personId !== viewer) return;
     if (!(await changes.run(item, action, names))) return;
+    if (appAtomRegistry.get(me)?.personId !== viewer) return;
     const { notice, answers } = changes.getState();
     const answer = answers[item.key];
-    if (notice !== null && answer !== undefined)
+    if (notice?.kind === "saved" && notice.key === item.key && answer !== undefined)
       appAtomRegistry.set(kinTaskLeftAtom, {
         environmentId,
         orgId,
-        record: answer,
+        viewer,
+        recordId: answer.recordId,
+        key: answer.key,
+        rev: answer.rev,
         undo: notice.undo,
         text: notice.text,
       });
@@ -766,15 +773,25 @@ function KinWorkItemBody(props: ItemTarget) {
     nameOf: (who) => kinWorkActorName(who, names),
   });
   const connected = host._tag === "host" && host.connected;
-  // A change with a way back, such as Mark done or a new due date, offers it in a toast.
+  // Acknowledgements like “Reopened” never push the page down. Step and people undos stay inline.
   const undoToast =
-    notice !== null && kinWorkUndoInToast(notice) ? (
+    notice !== null &&
+    notice.kind === "saved" &&
+    (notice.undo === null || kinWorkUndoInToast(notice)) ? (
       <KinTasksUndoToast
-        key={`${notice.key}:${notice.text}`}
+        key={`${notice.key}:${shown.rev}`}
         text={notice.text}
         bottom={null}
-        onUndo={saving ? null : () => void changes.undo(names, item)}
-        onDismiss={changes.dismiss}
+        onUndo={
+          saving || !canChange || notice.undo === null
+            ? null
+            : () => {
+                if (changes.getState().notice === notice) void changes.undo(names, item);
+              }
+        }
+        onDismiss={() => {
+          if (changes.getState().notice === notice) changes.dismiss();
+        }}
       />
     ) : null;
   const footer =

@@ -16,6 +16,7 @@ import {
   EnvironmentId,
   KinFileId,
   KinOrgId,
+  type KinFileItem,
   type KinFilePlanId,
   type KinFileStep,
   type KinFilesWhenWider,
@@ -23,7 +24,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -292,23 +293,25 @@ function KinFilePicker(
     input: at === null ? { orgId: props.orgId } : { orgId: props.orgId, folderId: at },
   });
   const result = useAtomValue(listAtom);
-  const listed = Option.getOrNull(AsyncResult.value(result));
+  const listed = AsyncResult.isSuccess(result) ? result.value : null;
   const here = listed?.folder ?? null;
-  const folders =
-    listed === null ? [] : kinFilesSorted(listed.items).filter((item) => item.kind === "folder");
+  const folders = listed === null ? [] : listed.items.filter((item) => item.kind === "folder");
   const notHere =
     here === null || listed === null
       ? null
       : kinFilesPickerProblem([moving], { id: here.id, path: listed.path }, copy, m);
   const hereName = here === null ? "" : here.parentId === null ? m(KIN_FILES.top) : here.name;
   const up = listed?.path.at(-1) ?? null;
+  const upId = listed?.path.length === 1 ? null : (up?.id ?? null);
   const close = () => navigation.goBack();
   const walk = (next: KinFileId | null) => {
+    if (busy) return;
     setProblem(null);
     setAt(next);
   };
 
   const put = async (to: KinFileStep, whenWider?: KinFilesWhenWider, plan?: KinFilePlanId) => {
+    if (busy || !changes.canChange || notHere !== null || here?.id !== to.id) return;
     setBusy(true);
     const outcome = await changes.moveOrCopy(
       copy ? "copy" : "move",
@@ -361,7 +364,7 @@ function KinFilePicker(
               : kinFilesPutLabel(copy, hereName, m)
           }
           loading={busy}
-          disabled={busy || here === null || notHere !== null}
+          disabled={busy || !changes.canChange || here === null || notHere !== null}
           onPress={() => {
             if (here !== null) void put({ id: here.id, name: here.name });
           }}
@@ -378,11 +381,7 @@ function KinFilePicker(
       </Text>
       <ListSection title={hereName}>
         {up === null ? null : (
-          <PickerRow
-            icon="chevron.left"
-            label={m(KIN_FILES.pickerUp)}
-            onPress={() => walk(listed?.path.length === 1 ? null : up.id)}
-          />
+          <PickerRow icon="chevron.left" label={m(KIN_FILES.pickerUp)} onPress={() => walk(upId)} />
         )}
         {AsyncResult.isFailure(result) && listed === null ? (
           <KinLoadFailed
@@ -398,15 +397,7 @@ function KinFilePicker(
             {m(KIN_FILES.pickerEmpty)}
           </Text>
         ) : (
-          folders.map((one) => (
-            <PickerRow
-              key={one.id}
-              icon="folder"
-              label={one.name}
-              ownersOnly={one.narrower === true}
-              onPress={() => walk(one.id)}
-            />
-          ))
+          pickerFolders(folders, walk)
         )}
       </ListSection>
       {problem !== null ? (
@@ -422,8 +413,52 @@ function KinFilePicker(
           {notHere}
         </Text>
       ) : null}
+      {!copy && changes.canChange && up !== null && here !== null && here.id === moving.parentId ? (
+        <SiblingFolders {...target} parentId={upId} current={here.id} onWalk={walk} />
+      ) : null}
     </SheetFrame>
   );
+}
+
+function SiblingFolders(
+  props: KinWorkTarget & {
+    readonly parentId: KinFileId | null;
+    readonly current: KinFileId;
+    readonly onWalk: (id: KinFileId) => void;
+  },
+) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environmentId, orgId, parentId, current } = props;
+  const result = useAtomValue(
+    kinFiles.list({
+      environmentId,
+      input: parentId === null ? { orgId } : { orgId, folderId: parentId },
+    }),
+  );
+  if (!AsyncResult.isSuccess(result) || result.waiting) return null;
+  const { folder, items } = result.value;
+  if (!folder || !items.some((item) => item.id === current)) return null;
+  const siblings = items.filter((item) => item.kind === "folder" && item.id !== current);
+  if (siblings.length === 0) return null;
+  const name = folder.parentId === null ? m(KIN_FILES.top) : folder.name;
+  return (
+    <ListSection title={gt`Other folders in ${{ name }}`}>
+      {pickerFolders(siblings, props.onWalk)}
+    </ListSection>
+  );
+}
+
+function pickerFolders(folders: ReadonlyArray<KinFileItem>, walk: (id: KinFileId) => void) {
+  return kinFilesSorted(folders).map((one) => (
+    <PickerRow
+      key={one.id}
+      icon="folder"
+      label={one.name}
+      ownersOnly={one.narrower === true}
+      onPress={() => walk(one.id)}
+    />
+  ));
 }
 
 function PickerRow(props: {

@@ -1312,10 +1312,13 @@ export function createKinSearch(options: {
       set({ hits: result.value.hits, answered: text, loading: false, failed: null });
     else set({ loading: false, failed: { cause: result } });
   };
-  const queue = (ms: number) => {
+  const stop = () => {
     cancel?.();
     cancel = null;
     generation++;
+  };
+  const queue = (ms: number) => {
+    stop();
     if (state.text.trim() === "") {
       set({ hits: null, answered: "", loading: false, failed: null });
       return;
@@ -1338,11 +1341,12 @@ export function createKinSearch(options: {
       queue(0);
     },
     retry: () => queue(0),
-    dispose: () => {
-      cancel?.();
-      cancel = null;
-      generation++;
+    // Back must re-read under current permissions, even when that next read fails.
+    suspend: () => {
+      stop();
+      set({ hits: null, answered: "", loading: false, failed: null });
     },
+    dispose: stop,
   };
 }
 

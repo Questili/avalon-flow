@@ -1,7 +1,9 @@
 import { useGT, useMessages } from "gt-react-native";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { useAtomValue } from "@effect/atom-react";
-import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
+import type { LegendListRef } from "@legendapp/list/react-native";
+import { AnimatedLegendList } from "@legendapp/list/reanimated";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { useNavigation } from "@react-navigation/native";
 import { kinOwnerLevelAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
@@ -29,7 +31,6 @@ import {
   kinTasksGroupedBy,
   kinTasksSharedAbout,
   kinTasksTick,
-  kinTasksTickedShown,
   kinTasksWithTicked,
   type KinTaskTicked,
   type KinTasksItem,
@@ -53,12 +54,7 @@ import {
   type KinWorkOverview,
   type KinWorkRef,
 } from "@t3tools/client-runtime/kin/kinWork";
-import {
-  kinWorkApplied,
-  kinWorkListNotice,
-  kinWorkNoticeLine,
-  type KinWorkAction,
-} from "@t3tools/client-runtime/kin/kinWorkChanges";
+import { type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   KIN_WORK_HOME,
   kinWorkAskDraft,
@@ -83,6 +79,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
+import { LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -91,7 +88,8 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { KinSegmentedControl } from "./components/KinSegmentedControl";
+import { KIN_TASK_CHECK_MS, KinTaskCheck } from "./components/KinTaskCheck";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
@@ -101,10 +99,12 @@ import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { isAppActive } from "../../lib/appState";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { kinHaptics } from "./kinHaptics";
 import { KinAttentionItem } from "./KinAttention";
 import { KinSearchHits } from "./components/KinSearchHits";
 import { KinLoadFailed } from "./components/KinLoadFailed";
@@ -120,7 +120,8 @@ import {
 } from "./components/KinWorkPieces";
 import { useKinViewerScope } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
-import { kinTaskLeftAtom } from "./state/kinTaskLeft";
+import { kinTaskFeedback, kinTaskShown } from "./state/kinTaskFeedback";
+import { kinTaskLeftAtom, kinTaskLeftFor } from "./state/kinTaskLeft";
 import { useKinOpenHit, useKinWorkLink } from "./state/kinWorkLink";
 import { useKinSearch } from "./state/useKinDocs";
 import { useKinAskAgent } from "./state/useKinMoney";
@@ -128,6 +129,7 @@ import { useKinAttention, useKinAttentionHandle } from "./state/useKinAttention"
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinTaskSteps } from "./state/useKinTaskSteps";
 import {
+  kinWorkAnswersOf,
   kinWorkLiveAtom,
   refreshKinWorkLive,
   useKinWorkChanges,
@@ -137,6 +139,8 @@ import {
 } from "./state/useKinWork";
 import { useKinSectionNamed, useKinSectionOn, useKinShell } from "./state/useKinShell";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
+
+const TASK_LAYOUT = LinearTransition.duration(180).reduceMotion(ReduceMotion.System);
 
 /** Task lists kept while their screen is away, so coming back reads nothing the stream brought. */
 const kinTaskLists = createKinListKeeper<KinWorkList, KinWorkListState>(Date.now);
@@ -183,13 +187,20 @@ export function KinTasksList(
   const { state: changed, changes } = useKinWorkChanges(props);
   const agent = useKinAskAgent(props, "tasks");
   const hostEdits = kinWorkHostEdits(live.summary);
-  const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId)) && hostEdits;
+  const updatePermission = kinClient.workUpdate.permissionAtom(environmentId);
+  const canChange = useAtomValue(updatePermission) && hostEdits;
   const now = new Date(useNowMinuteMs());
   const dueChoices = kinWorkDueChoices(now, names.zone);
   const chatsLive = useKinTaskChatsLive(environmentId);
   const rowChat = useKinTaskRowChat(environmentId, orgId);
-  const viewer =
-    useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId))?.personId ?? null;
+  const viewerAtom = kinAccessMeAtom(connectionAtomRuntime, environmentId);
+  const viewer = useAtomValue(viewerAtom)?.personId ?? null;
+  const hostFilters = () =>
+    kinWorkHostEdits(
+      appAtomRegistry
+        .get(kinWorkLiveAtom({ environmentId, orgId }))
+        .pipe(AsyncResult.value, Option.getOrNull)?.summary ?? null,
+    );
   const [kept] = useState(() =>
     kinTaskLists.take(
       `${environmentId}\u0000${orgId}\u0000${JSON.stringify(props.initial)}`,
@@ -202,12 +213,7 @@ export function KinTasksList(
           onChange,
           now: Date.now,
           // The first counts are in before the list exists, and say which filters the host has.
-          hostFilters: () =>
-            kinWorkHostEdits(
-              appAtomRegistry
-                .get(kinWorkLiveAtom({ environmentId, orgId }))
-                .pipe(AsyncResult.value, Option.getOrNull)?.summary ?? null,
-            ),
+          hostFilters,
           schedule: (run, ms) => {
             const timer = setTimeout(run, ms);
             return () => clearTimeout(timer);
@@ -260,20 +266,82 @@ export function KinTasksList(
     if (previousClientsOn.current !== clientsOn) list.refresh();
     previousClientsOn.current = clientsOn;
   }, [clientsOn, list]);
-  const records = kinWorkShown(filter, listState.records, hostEdits).map((record) => {
-    const applied = kinWorkApplied(record, changed);
+  const apply = (record: KinRecord) => {
+    const applied = kinTaskShown(record, changed);
     if (clientsOn) return applied;
     const { party: _party, project: _project, ...task } = applied;
     return task;
-  });
-  const notice = kinWorkListNotice(changed, null);
+  };
+  const workAnswers = kinWorkAnswersOf(props);
+  const feedback = kinTaskFeedback(
+    changed,
+    changes,
+    names,
+    workAnswers,
+    () => list.getState().records,
+  );
+  const notice = feedback?.notice ?? null;
   const leftAt = useAtomValue(kinTaskLeftAtom);
-  const left =
-    leftAt !== null && leftAt.environmentId === environmentId && leftAt.orgId === orgId
-      ? leftAt
-      : null;
-  const [ticked, setTicked] = useState<ReadonlyArray<KinTaskTicked<KinRecord>>>([]);
-  const held = kinTasksTickedShown(ticked, changed, notice);
+  const left = kinTaskLeftFor(leftAt, props, viewer, canChange, workAnswers, listState.records);
+  const forgetLeft = () => {
+    if (appAtomRegistry.get(kinTaskLeftAtom) === leftAt) appAtomRegistry.set(kinTaskLeftAtom, null);
+  };
+  const undoLeave = () => {
+    if (
+      !kept.shown ||
+      !left?.undo ||
+      appAtomRegistry.get(kinTaskLeftAtom) !== leftAt ||
+      changes.getState().notice !== changed.notice ||
+      changes.getState().pending[left.record.key] !== undefined
+    )
+      return;
+    const current = kinTaskLeftFor(
+      leftAt,
+      props,
+      appAtomRegistry.get(viewerAtom)?.personId ?? null,
+      canChange && appAtomRegistry.get(updatePermission) && hostFilters(),
+      workAnswers,
+      list.getState().records,
+    );
+    if (current?.undo) void changes.run(current.record, current.undo, names);
+    forgetLeft();
+  };
+  const [ticks, setTicks] = useState<{
+    filter: KinWorkFilter;
+    rows: ReadonlyArray<KinTaskTicked<KinRecord>>;
+  }>({ filter, rows: [] });
+  const [checking, setChecking] = useState<ReadonlyArray<KinRecordKey>>([]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hold a burst of checks until the last one finishes, independently of the Undo window
+  useEffect(() => {
+    if (checking.length === 0) return;
+    return scheduleKinBounded({ delayMs: KIN_TASK_CHECK_MS + 60, maxRuns: 1 }, () =>
+      setChecking([]),
+    );
+  }, [checking]);
+  const held =
+    ticks.filter !== filter
+      ? []
+      : ticks.rows.filter(({ item }) => {
+          const saved = changed.answers[item.key];
+          // Undo restores the original anchor until the host's list catches up with the reopened item.
+          return (
+            changed.pending[item.key] !== undefined ||
+            checking.includes(item.key) ||
+            (saved !== undefined &&
+              saved.state !== "done" &&
+              saved.rev > item.record.rev &&
+              (saved.seq ?? 0) > (listState.seq ?? 0))
+          );
+        });
+  // The answer can arrive before the stream drops the row. Only the short check holds it here.
+  const records = kinWorkShown(filter, listState.records, hostEdits)
+    .map(apply)
+    .filter(
+      (record) =>
+        filter.view === "closed" ||
+        record.state !== "done" ||
+        changed.answers[record.key]?.state !== "done",
+    );
   // Mine and Team's totals and the Filter's "of": every task the reader sees, unnarrowed.
   const unnarrowed = kinWorkOverview(
     live.summary,
@@ -307,6 +375,23 @@ export function KinTasksList(
   const needsYou = kinNeedsYouCount({ counts, dealFacts: facts.length });
   const groupBy = kinTasksGroupBy(filter);
   const searching = within === undefined && filter.text.trim() !== "";
+  // Team drops a whole heading with its last open row. Group by the row's original fields,
+  // then draw the answer there until its check settles.
+  const groupRows = (by: Exclude<typeof groupBy, "me">) => {
+    const missing = held.filter(({ item }) => !records.some((row) => row.key === item.key));
+    const grouped = kinTasksGroupedBy({
+      records: missing.length ? [...records, ...missing.map(({ item }) => item.record)] : records,
+      groupBy: by,
+      summary: live.summary,
+      names,
+      now,
+    });
+    return missing.length
+      ? grouped.map((item) =>
+          item.type === "task" ? { ...item, record: apply(item.record) } : item,
+        )
+      : grouped;
+  };
   const listed: ReadonlyArray<KinTasksItem<KinRecord>> =
     within === undefined &&
     (kinWorkByMove(filter) || (!clientsOn && groupBy === "project" && !searching))
@@ -324,7 +409,7 @@ export function KinTasksList(
           mine: kinWorkByMove(filter),
         })
       : within === undefined && groupBy !== "me" && !searching
-        ? kinTasksGroupedBy({ records, groupBy, summary: live.summary, names, now })
+        ? groupRows(groupBy)
         : records.map((record, index) => ({
             type: "task" as const,
             key: record.key,
@@ -334,23 +419,40 @@ export function KinTasksList(
             first: index === 0,
             last: index === records.length - 1,
           }));
-  const items =
-    shown !== "rows"
-      ? []
-      : kinTasksWithTicked(listed, held, (record) => kinWorkApplied(record, changed));
-  const act = (key: KinRecordKey, action: KinWorkAction) => {
+  const items = shown !== "rows" ? [] : kinTasksWithTicked(listed, held, apply);
+  const act = async (key: KinRecordKey, action: KinWorkAction) => {
     const shown = items.find((item) => item.type === "task" && item.key === key);
-    if (shown?.type !== "task") return;
+    if (shown?.type !== "task" || changes.getState().pending[key] !== undefined) return;
     const tick = kinTasksTick({ held, items, key, action, notice });
-    if (tick.undo) return void changes.undo(names, shown.record);
-    setTicked(tick.ticked);
-    void changes.run(shown.record, action, names);
+    if (tick.undo) return feedback?.undo?.();
+    setTicks({ filter, rows: tick.ticked });
+    if (!(await changes.run(shown.record, action, names))) return;
+    if (action.type !== "state" || action.state !== "done") return;
+    if (changes.getState().answers[key]?.state !== "done") return;
+    if (
+      !kept.shown ||
+      !navigation.isFocused() ||
+      !isAppActive() ||
+      list.getState().filter !== filter
+    )
+      return;
+    kinHaptics.confirm();
+    setChecking((keys) => [...keys, key]);
   };
   const sharedAbout = kinTasksSharedAbout(
     items.flatMap((item) => (item.type === "task" ? [item.record] : [])),
   );
   const grouped = kinTaskGroupedChip(within === undefined ? filter.groupBy : undefined);
-  const nothing = kinWorkNothing(filter, names, scope);
+  const nothing =
+    filter.view === "waiting" && filter.text.trim() === ""
+      ? {
+          title: gt`No tasks marked waiting`,
+          detail: scope.all
+            ? gt`This filter shows tasks with the Waiting status.`
+            : gt`Only tasks you can see are included.`,
+          offerNew: false,
+        }
+      : kinWorkNothing(filter, names, scope);
   const footer = kinWorkListFooter(
     filter,
     records.length,
@@ -449,8 +551,9 @@ export function KinTasksList(
       />
       <ScreenContent surface="screen">
         {/* Hundreds of tasks stay cheap: only the rows in view mount. */}
-        <LegendList<KinTasksItem<KinRecord>>
+        <AnimatedLegendList<KinTasksItem<KinRecord>>
           ref={within?.listRef}
+          itemLayoutAnimation={TASK_LAYOUT}
           renderScrollComponent={NativeScrollView}
           getItemType={(item) => item.type}
           className="flex-1"
@@ -487,7 +590,7 @@ export function KinTasksList(
               ) : null}
               {within !== undefined ? null : (
                 <View className="px-4">
-                  <SegmentedControl
+                  <KinSegmentedControl
                     options={(["mine", "team"] as const).map((one) => {
                       const total = scopeTotals[one];
                       return {
@@ -538,12 +641,12 @@ export function KinTasksList(
                   )}
                 </View>
               )}
-              {notice === null || notice.undo !== null ? null : (
+              {feedback === null || feedback.undo !== null ? null : (
                 <View className="px-4">
                   <Notice
-                    message={kinWorkNoticeLine(notice, records)}
-                    tone={notice.kind === "failed" ? "danger" : "default"}
-                    onDismiss={changes.dismiss}
+                    message={feedback.text}
+                    tone={feedback.notice.kind === "failed" ? "danger" : "default"}
+                    onDismiss={feedback.dismiss}
                   />
                 </View>
               )}
@@ -706,10 +809,14 @@ export function KinTasksList(
                     status={kinTaskStepStatusShown(steps.status[record.key], shown)}
                     first={item.first}
                     last={item.last}
-                    ticked={item.ticked === true}
+                    confirmation={
+                      item.ticked && checking.includes(item.key) ? (
+                        <KinTaskCheck key={item.key} />
+                      ) : null
+                    }
                     saving={changed.pending[item.key] !== undefined}
                     onPress={() => openRecord("KinWorkItem", { ...base, task: item.key })}
-                    onAct={canChange ? (action) => act(item.key, action) : null}
+                    onAct={canChange ? (action) => void act(item.key, action) : null}
                     onChoose={
                       canAnswer && shown !== null && shown.kind !== "nudge" && shown.kind !== "told"
                         ? (optionId) => steps.choose(record.key, shown, optionId)
@@ -741,7 +848,7 @@ export function KinTasksList(
                           onMenu: (pick: KinWorkAction | "give") =>
                             pick === "give"
                               ? navigation.navigate("KinWorkAssign", { ...base, task: record.key })
-                              : act(item.key, pick),
+                              : void act(item.key, pick),
                         }
                       : {})}
                     discussion={rowChat(record.key, record.discussion)}
@@ -754,32 +861,20 @@ export function KinTasksList(
       </ScreenContent>
       {left === null || (notice !== null && notice.undo !== null) ? null : (
         <KinTasksUndoToast
-          key={`left:${left.record.key}`}
+          key={`left:${viewer}:${left.record.key}:${left.record.rev}`}
           text={left.text}
-          bottom={(tab?.bottomClearance ?? 0) + 12}
-          onUndo={
-            left.undo === null
-              ? null
-              : () => {
-                  forgetLeft();
-                  if (left.undo !== null) void changes.run(left.record, left.undo, names);
-                }
-          }
+          bottom={(tab?.bottomClearance ?? bottomInset) + 12}
+          onUndo={left.undo === null ? null : undoLeave}
           onDismiss={forgetLeft}
         />
       )}
-      {notice === null || notice.undo === null ? null : (
+      {feedback === null || feedback.undo === null ? null : (
         <KinTasksUndoToast
-          key={`${notice.key}:${notice.text}`}
-          text={kinWorkNoticeLine(notice, records)}
-          bottom={(tab?.bottomClearance ?? 0) + 12}
-          onUndo={() =>
-            void changes.undo(
-              names,
-              records.find((held) => held.key === notice.key),
-            )
-          }
-          onDismiss={changes.dismiss}
+          key={feedback.key}
+          text={feedback.text}
+          bottom={(tab?.bottomClearance ?? bottomInset) + 12}
+          onUndo={canChange ? feedback.undo : null}
+          onDismiss={feedback.dismiss}
         />
       )}
     </View>
@@ -802,7 +897,7 @@ function KinTasksHeading(props: {
         numberOfLines={kinLines(1, grows)}
         className="shrink text-foreground"
       >
-        {item.title}
+        {item.key === "group:waiting" ? gt`With teammates` : item.title}
       </Text>
       {item.count === null ? null : (
         <Text textRole="body" className="text-foreground-muted">
@@ -888,9 +983,6 @@ function KinTasksDoneRow(props: { readonly count: number; readonly onPress: () =
   );
 }
 
-/** Stable, so the toast's eight seconds don't start again on every render. */
-const forgetLeft = () => appAtomRegistry.set(kinTaskLeftAtom, null);
-
 /**
  * Tasks' one Filter: Open or Done, Only show one view, who has it, which client or project,
  * Team's grouping, then how many of how many it shows, and Reset.
@@ -952,8 +1044,7 @@ function kinWorkFilterMenu(props: {
         inline: true,
         items: sheet.status.map((one) => ({
           id: `status:${one.id}`,
-          title: one.label,
-          ...(one.count === null ? {} : { subtitle: String(one.count) }),
+          title: one.count === null ? one.label : `${one.label} (${one.count})`,
           selected: one.selected,
           onPress: () => onChange(one.next),
         })),
@@ -967,8 +1058,7 @@ function kinWorkFilterMenu(props: {
               inline: true,
               items: sheet.only.map((one) => ({
                 id: `only:${one.id}`,
-                title: one.label,
-                ...(one.count === null ? {} : { subtitle: String(one.count) }),
+                title: one.count === null ? one.label : `${one.label} (${one.count})`,
                 selected: one.selected,
                 onPress: () => onChange(one.next),
               })),

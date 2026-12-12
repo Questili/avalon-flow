@@ -48,13 +48,26 @@ describe("kinLinkPlace", () => {
     ]);
   });
 
-  it("takes the place of a search or concern sheet", () => {
+  it("only goes back to the same record on the same host and team", () => {
+    const record = (environmentId: string, orgId: string) => ({
+      name: "KinDeal",
+      params: { environmentId, orgId, deal: "D-1" },
+    });
+    const routes = [route("Home"), record("one", "team"), route("KinSearch")];
+    expect(kinLinkPlace(routes, record("two", "team"))).toEqual({ keep: 3, again: false });
+    expect(kinLinkPlace(routes, record("one", "other"))).toEqual({ keep: 3, again: false });
+    expect(kinLinkPlace(routes, record("one", "team"))).toEqual({ keep: 1, again: true });
+  });
+
+  it("keeps search and concern results underneath the record", () => {
     expect(opened([route("Home"), route("KinSearch")], route("KinDoc", "D-1"))).toEqual([
       "Home",
+      "KinSearch",
       "KinDoc:D-1",
     ]);
     expect(opened([route("Home"), route("KinDealsConcern")], { name: "KinDeal" })).toEqual([
       "Home",
+      "KinDealsConcern",
       "KinDeal",
     ]);
   });

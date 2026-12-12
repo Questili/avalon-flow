@@ -57,7 +57,7 @@ import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
@@ -605,7 +605,7 @@ export function KinClientsList(
         }
       : null;
   const header = (
-    <SegmentedControl
+    <KinSegmentedControl
       options={kinClientsTabs(seesDeals).map((one) => ({ value: one.id, label: named(one.label) }))}
       selected={tab}
       onSelect={(next) => {

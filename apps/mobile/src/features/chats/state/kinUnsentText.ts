@@ -1,3 +1,7 @@
+/** Put the unsent words back in front of the current draft, without trimming either. */
+export const kinRestoredDraft = (body: string, typed: string) =>
+  typed.length === 0 ? body : `${body}\n\n${typed}`;
+
 /** What the last send took from the chat's box, when, and the field's text still holding it. */
 export interface KinSentWords {
   readonly text: string;

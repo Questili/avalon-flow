@@ -1,0 +1,88 @@
+import { kinDocCardView } from "@t3tools/client-runtime/kin/kinDocs";
+import { KIN_FACE_NOTICE_MS } from "@t3tools/client-runtime/kin/kinFaces";
+import type { KinChatState } from "@t3tools/client-runtime/kin/kinInboxModel";
+import { KIN_DOC_CARD, type KinWidget, type KinWidgetId } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
+import { createContext, useEffect, useState, type ReactNode } from "react";
+import {
+  cancelAnimation,
+  Easing,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from "react-native-reanimated";
+
+export const KinDocArrival = createContext<{
+  readonly widgetId: KinWidgetId;
+  readonly agentId: string;
+  readonly unfold: SharedValue<number>;
+} | null>(null);
+
+/** The feed owns this beat, not a recycled card. Message and widget arrive separately. */
+export function KinDocHandoff(props: {
+  readonly chat: KinChatState;
+  readonly widgets: ReadonlyMap<KinWidgetId, KinWidget>;
+  readonly enabled: boolean;
+  readonly children: ReactNode;
+}) {
+  const { chat } = props;
+  const enabled = props.enabled && !chat.needsHistoryReload;
+  const last = chat.messages.at(-1);
+  const seq = Math.max(chat.contiguousSeq, last?.seq ?? 0);
+  const [watch, setWatch] = useState({ seq, enabled });
+  const [incoming, setIncoming] = useState<KinWidgetId | null>(null);
+  if (seq > watch.seq || enabled !== watch.enabled) {
+    setWatch({ seq: Math.max(seq, watch.seq), enabled });
+    if (!enabled || !watch.enabled) setIncoming(null);
+    else {
+      // A reply can arrive in the same render as its card. Inspect only the new tail.
+      for (let i = chat.messages.length - 1; i >= 0; i--) {
+        const message = chat.messages[i]!;
+        if (message.seq <= watch.seq) break;
+        // A backlog advances the change cursor through its messages. A live post is beyond it.
+        if (
+          message.widgetId !== null &&
+          message.author._tag === "agent" &&
+          message.status === "posted" &&
+          !message.progress &&
+          (message.changeSeq ?? message.seq) > chat.changeSeq
+        ) {
+          setIncoming(message.widgetId);
+          break;
+        }
+      }
+    }
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expire even if the card never arrives
+  useEffect(() => {
+    if (incoming === null) return;
+    return scheduleKinBounded({ delayMs: KIN_FACE_NOTICE_MS, maxRuns: 1 }, () => setIncoming(null));
+  }, [incoming]);
+
+  const widget = incoming === null ? undefined : props.widgets.get(incoming);
+  const anchor =
+    widget?.type === KIN_DOC_CARD && kinDocCardView(widget) !== null
+      ? chat.messages.findLast((message) => message.messageId === widget.messageId)
+      : undefined;
+  const doc =
+    anchor?.status === "posted" &&
+    (anchor.changeSeq ?? anchor.seq) > chat.changeSeq &&
+    anchor.author._tag === "agent" &&
+    anchor.widgetId !== null &&
+    anchor.widgetId === incoming
+      ? { widgetId: anchor.widgetId, agentId: anchor.author.agentId }
+      : null;
+  const unfold = useSharedValue(1);
+  const widgetId = doc?.widgetId;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- share a single native animation across cell recycling
+  useEffect(() => {
+    if (widgetId === undefined) return;
+    unfold.set(0);
+    unfold.set(withTiming(1, { duration: 200, easing: Easing.bezier(0.25, 1, 0.5, 1) }));
+    return () => cancelAnimation(unfold);
+  }, [unfold, widgetId]);
+  return (
+    <KinDocArrival value={doc === null ? null : { ...doc, unfold }}>{props.children}</KinDocArrival>
+  );
+}

@@ -6,7 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_PROMISES, type KinPromiseView } from "@t3tools/client-runtime/kin/kinPromises";
 import { kinWorkHostEdits } from "@t3tools/client-runtime/kin/kinWork";
-import { kinWorkApplied, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
+import type { KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
   KIN_CLIENTS as KIN_CLIENTS_WORDS,
   KIN_CLIENT_FAILED,
@@ -60,6 +60,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoading } from "./components/KinScreenState";
 import { KinDetailSkeleton } from "./components/KinSkeletons";
+import { kinTaskFeedback, kinTaskShown } from "./state/kinTaskFeedback";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import {
   KinFoldSection,
@@ -98,6 +99,7 @@ import { useKinCompanyCountry } from "./state/useKinMoney";
 import {
   useKinClientPage,
   useKinWork,
+  kinWorkAnswersOf,
   useKinWorkChanges,
   useKinWorkDirectory,
   useKinWorkHistory,
@@ -270,7 +272,7 @@ function KinClientBody(
     });
 
   const applied = (records: ReadonlyArray<KinRecord>) =>
-    records.map((record) => kinWorkApplied(record, changed));
+    records.map((record) => kinTaskShown(record, changed));
   const view = kinClientPageView(
     {
       ...page,
@@ -406,11 +408,21 @@ function KinClientBody(
         ]
       : []),
   ];
+  const tasks = () => [...page.weOwe.records, ...page.theyOwe.records];
+  const feedback = kinTaskFeedback(changed, changes, names, kinWorkAnswersOf(target), tasks);
   const act = (key: KinRecordKey, action: KinWorkAction) => {
-    const record = [...page.weOwe.records, ...page.theyOwe.records].find(
-      (held) => held.key === key,
-    );
-    if (record !== undefined) void changes.run(kinWorkApplied(record, changed), action, names);
+    const record = tasks().find((held) => held.key === key);
+    if (record === undefined) return;
+    if (
+      action.type === "state" &&
+      action.state === "open" &&
+      feedback?.notice.key === key &&
+      feedback.undo
+    ) {
+      feedback.undo();
+      return;
+    }
+    void changes.run(kinTaskShown(record, changed), action, names);
   };
   const change = async (input: {
     readonly active?: boolean;
@@ -542,19 +554,31 @@ function KinClientBody(
     .filter((line) => line !== null)
     .join(" ");
   const insets = useSafeAreaInsets();
+  const toast =
+    closedNotice !== null ? (
+      <KinTasksUndoToast
+        key={closedNotice.id}
+        text={closedNotice.text}
+        bottom={null}
+        onUndo={busy ? null : () => void undoClose(closedNotice.rev)}
+        onDismiss={() => setClosedNotice(null)}
+      />
+    ) : feedback?.undo ? (
+      <KinTasksUndoToast
+        key={feedback.key}
+        text={feedback.text}
+        bottom={null}
+        onUndo={canChangeTasks ? feedback.undo : null}
+        onDismiss={feedback.dismiss}
+      />
+    ) : null;
   const closeFooter =
-    closedNotice === null
+    toast === null
       ? undefined
       : {
           node: (
             <View>
-              <KinTasksUndoToast
-                key={closedNotice.id}
-                text={closedNotice.text}
-                bottom={null}
-                onUndo={busy ? null : () => void undoClose(closedNotice.rev)}
-                onDismiss={() => setClosedNotice(null)}
-              />
+              {toast}
               <View style={{ height: Math.max(insets.bottom, 12) }} />
             </View>
           ),
@@ -581,6 +605,9 @@ function KinClientBody(
           : [{ title: "More", icon: "ellipsis" as const, items: moreItems }]),
       ]}
     >
+      {feedback?.undo === null ? (
+        <Notice message={feedback.text} tone="danger" onDismiss={feedback.dismiss} />
+      ) : null}
       {offLine === null ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {offLine}

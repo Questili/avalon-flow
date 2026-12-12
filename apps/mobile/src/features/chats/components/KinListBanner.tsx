@@ -10,9 +10,30 @@ export function KinListBanner(props: {
   readonly symbol: AppSymbolName;
   readonly tone?: "default" | "warning";
   readonly accessibilityLabel: string;
-  readonly accessibilityHint: string;
+  readonly accessibilityHint?: string;
+  readonly compact?: boolean;
   readonly onPress: () => void;
 }) {
+  if (props.compact) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.accessibilityLabel}
+        onPress={props.onPress}
+        className="min-h-12 min-w-12 max-w-full grow flex-row items-center justify-center gap-1.5 px-2 py-1.5 active:opacity-60"
+      >
+        <SymbolView
+          name={props.symbol}
+          size={18}
+          tintColorClassName="accent-primary-text"
+          type="monochrome"
+        />
+        <Text textRole="body" className="shrink font-t3-medium text-primary-text">
+          {props.title}
+        </Text>
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       accessibilityRole="button"

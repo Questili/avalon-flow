@@ -11,9 +11,8 @@ const shown = (actions: ReturnType<typeof kinFileMenuActions>) =>
   actions.map((one) => (one.attributes.disabled ? `${one.title} (off)` : one.title));
 
 describe("a Files row's menu on the phone", () => {
-  it("offers a file every change, with Share or save beside Open", () => {
+  it("offers a file every change and Share or save, leaving Open to the row", () => {
     expect(shown(kinFileMenuActions(file, { change: true, busy: false }))).toEqual([
-      "Open",
       "Share or save",
       "Rename",
       "Move to…",
@@ -26,14 +25,13 @@ describe("a Files row's menu on the phone", () => {
     });
   });
 
-  it("leaves a person without the change grant only the ways to open it", () => {
+  it("leaves only Share or save without the change grant and no folder menu", () => {
     expect(shown(kinFileMenuActions(file, { change: false, busy: false }))).toEqual([
-      "Open",
       "Share or save",
     ]);
     expect(
       shown(kinFileMenuActions({ ...file, kind: "folder" }, { change: false, busy: false })),
-    ).toEqual(["Open"]);
+    ).toEqual([]);
   });
 
   it("offers a doc every change but a copy, and nothing to share", () => {
@@ -41,12 +39,11 @@ describe("a Files row's menu on the phone", () => {
       { ...file, doc: { key: "D-1" as never } },
       { change: true, busy: false },
     );
-    expect(shown(doc)).toEqual(["Open", "Rename", "Move to…", "Move to Trash"]);
+    expect(shown(doc)).toEqual(["Rename", "Move to…", "Move to Trash"]);
   });
 
-  it("waits to open another file while one is opening", () => {
-    expect(shown(kinFileMenuActions(file, { change: true, busy: true })).slice(0, 2)).toEqual([
-      "Open (off)",
+  it("waits to share another file while one is opening", () => {
+    expect(shown(kinFileMenuActions(file, { change: false, busy: true }))).toEqual([
       "Share or save (off)",
     ]);
   });

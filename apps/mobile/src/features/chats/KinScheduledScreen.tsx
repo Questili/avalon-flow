@@ -51,7 +51,7 @@ import { Notice } from "../../components/ui/Notice";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -98,24 +98,21 @@ export function KinScheduledEntry(props: KinWorkTarget) {
   const title = m(KIN_SCHEDULED.title);
   const summary = m(KIN_SCHEDULED.entryLine);
   return (
-    <>
-      <KinListBanner
-        title={title}
-        summary={summary}
-        symbol="calendar.badge.clock"
-        accessibilityLabel={`${title}. ${summary}`}
-        accessibilityHint={summary}
-        onPress={() =>
-          navigation.dispatch(
-            StackActions.push("KinScheduled", {
-              environmentId: String(props.environmentId),
-              orgId: String(props.orgId),
-            }),
-          )
-        }
-      />
-      <View className="ml-5 h-px bg-border-subtle" />
-    </>
+    <KinListBanner
+      compact
+      title={title}
+      summary={summary}
+      symbol="calendar.badge.clock"
+      accessibilityLabel={`${title}. ${summary}`}
+      onPress={() =>
+        navigation.dispatch(
+          StackActions.push("KinScheduled", {
+            environmentId: String(props.environmentId),
+            orgId: String(props.orgId),
+          }),
+        )
+      }
+    />
   );
 }
 
@@ -262,7 +259,7 @@ function KinScheduledList(
       refreshing={result.waiting && listed !== null}
     >
       {kinScheduledOffersEveryone(listed, scope) ? (
-        <SegmentedControl
+        <KinSegmentedControl
           options={[
             { value: "mine" as const, label: m(KIN_SCHEDULED.mine) },
             { value: "everyone" as const, label: m(KIN_SCHEDULED.everyone) },

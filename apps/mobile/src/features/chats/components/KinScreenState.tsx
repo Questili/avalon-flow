@@ -10,22 +10,25 @@ import {
   KIN_TEAMMATE_UNREACHABLE,
 } from "../kinOnlyCopy";
 import { useAtomValue } from "@effect/atom-react";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { AccessibilityInfo, Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../../components/ui/AppBar";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { connectionTone } from "../../connection/connectionTone";
 import { KinScrollView } from "./KinScrollView";
+import { useKinTimeStacks } from "./kinTextGrows";
 import { environmentPresentations } from "../../../state/presentation";
 import {
   KIN_USE_THIS_HOST,
@@ -436,6 +439,10 @@ export function KinStaleNoticeView(props: {
   readonly floating?: boolean;
 }) {
   const { notice, reconnect } = props;
+  const large = useKinTimeStacks();
+  if (large && props.floating && notice.offline) {
+    return <KinOfflineBar message={notice.message} status={props.status} reconnect={reconnect} />;
+  }
   return (
     <Notice
       {...(notice.offline ? { icon: "wifi.slash" as const } : {})}
@@ -451,5 +458,44 @@ export function KinStaleNoticeView(props: {
           }
         : {})}
     />
+  );
+}
+
+/** Above the keyboard, keep the full timestamp available without pushing messages out of view. */
+function KinOfflineBar(props: {
+  readonly message: string;
+  readonly status: KinReconnectStatus;
+  readonly reconnect: (() => void) | null;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const pending = props.status === "pending";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- announce the full notice when the connection changes
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(props.message);
+  }, [props.message]);
+
+  return (
+    <View className="flex-row flex-wrap items-center justify-between gap-x-2 rounded-2xl border border-border bg-card p-1">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.message}
+        onPress={() => Dialog.alert(gt`Connection`, props.message)}
+        className="min-h-[48px] max-w-full flex-row items-center gap-1.5 px-2 active:opacity-70"
+      >
+        <AppText textRole="footnote" className="shrink font-t3-medium">
+          {connectionTone(props.status === "failed" ? "error" : "offline", false, resolve).label}
+        </AppText>
+        <SymbolView name="info.circle" size={18} tintColorClassName="accent-primary-text" />
+      </Pressable>
+      {props.reconnect === null ? null : (
+        <Button
+          tone="secondary"
+          label={pending ? connectionTone("reconnecting", false, resolve).label : gt`Reconnect`}
+          onPress={props.reconnect}
+          disabled={pending}
+        />
+      )}
+    </View>
   );
 }

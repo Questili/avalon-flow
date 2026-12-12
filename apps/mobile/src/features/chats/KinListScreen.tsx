@@ -940,7 +940,7 @@ function KinListEntries(
                     }}
                     className="min-h-12 flex-row items-center px-5 active:opacity-60"
                   >
-                    <Text textRole="body" className="flex-1 font-t3-medium text-accent-foreground">
+                    <Text textRole="body" className="flex-1 font-t3-medium text-primary-text">
                       {item.label}
                     </Text>
                     <SymbolView

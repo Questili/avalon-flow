@@ -37,6 +37,7 @@ import { kinClient } from "./state/kinClient";
 import { KinQuietHoursRows } from "./KinQuietHoursRows";
 import { useKinIsHome } from "./state/kinHome";
 import { openKinNotificationSettings } from "./notifications/installKinNotifications";
+import { KIN_WATCH_HISTORY } from "./kinOnlyCopy";
 import { KinStopRows } from "./KinStopRows";
 import { KIN_CONNECTION_LABEL } from "./KinThisPhoneScreen";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
@@ -87,7 +88,7 @@ const COMPANY_ROWS: Partial<
     title: KIN_SETTINGS_PAGE_TITLES.sections,
   },
   deals: { icon: "chart.bar.xaxis", route: "KinDealStages", title: KIN_SETTINGS_PAGE_TITLES.deals },
-  watches: { icon: "eye", route: "KinWatchLog", title: KIN_SETTINGS_PAGE_TITLES.watches },
+  watches: { icon: "eye", route: "KinWatchLog", title: KIN_WATCH_HISTORY },
   host: { icon: "server.rack", route: "KinHost", title: KIN_SETTINGS_PAGE_TITLES.host },
 };
 
@@ -146,6 +147,48 @@ export function KinSettings(props: {
       : null;
   useForgetReplacedComputers(!inCodingApp);
 
+  const phone = (
+    <SettingsSection>
+      <SettingsRow
+        labelWholeWords
+        icon="iphone"
+        label={KIN_THIS_PHONE_COPY.title}
+        valuePosition="below"
+        {...(hostComputer === null
+          ? {}
+          : {
+              value: probe?.orgs.orgs[0]?.name ?? hostComputer.label,
+              valueEnd: ` · ${KIN_CONNECTION_LABEL[hostComputer.connection.phase]}`,
+            })}
+        onPress={() => navigation.navigate("KinThisPhone")}
+      />
+    </SettingsSection>
+  );
+  const disconnected = hostComputer?.connection.phase !== "connected";
+  const companySection = (title: string, pages: ReadonlyArray<KinPhoneSettingsRow>) => {
+    const shown = pages.filter((page) => rows.company.includes(page));
+    if (here === null || shown.length === 0) return null;
+    return (
+      <SettingsSection title={title}>
+        {shown.map((page) => {
+          if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
+          if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
+          const row = COMPANY_ROWS[page];
+          if (row === undefined) return null;
+          return (
+            <SettingsRow
+              labelWholeWords
+              key={page}
+              icon={row.icon}
+              label={m(row.title)}
+              onPress={() => navigation.navigate(row.route, here)}
+            />
+          );
+        })}
+      </SettingsSection>
+    );
+  };
+
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -168,6 +211,7 @@ export function KinSettings(props: {
             gap: 14,
           }}
         >
+          {disconnected ? phone : null}
           <SettingsSection title={gt({ context: "settings section about the viewer" })`You`}>
             {rows.you.map((page) => {
               switch (page) {
@@ -239,7 +283,12 @@ export function KinSettings(props: {
           profiles === null ||
           myPersonId === null ? null : (
             <>
-              <KinQuietHoursRows profiles={profiles} personId={myPersonId} />
+              <KinQuietHoursRows
+                environmentId={host.environmentId}
+                orgId={orgId}
+                profiles={profiles}
+                personId={myPersonId}
+              />
               <KinChatsSettleRows
                 environmentId={host.environmentId}
                 orgId={orgId}
@@ -248,25 +297,15 @@ export function KinSettings(props: {
               />
             </>
           )}
-          {here === null || rows.company.length === 0 ? null : (
-            <SettingsSection title={gt({ context: "settings section about the company" })`Company`}>
-              {rows.company.map((page) => {
-                if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
-                if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
-                const row = COMPANY_ROWS[page];
-                if (row === undefined) return null;
-                return (
-                  <SettingsRow
-                    labelWholeWords
-                    key={page}
-                    icon={row.icon}
-                    label={row.title}
-                    onPress={() => navigation.navigate(row.route, here)}
-                  />
-                );
-              })}
-            </SettingsSection>
-          )}
+          {disconnected ? null : phone}
+          {companySection(gt({ context: "settings section about the company" })`Company`, [
+            "team",
+            "company",
+            "sections",
+            "deals",
+          ])}
+          {companySection(gt`Agents & automation`, ["agents", "rules", "memory", "mailRules"])}
+          {companySection(gt`Activity`, ["watches", "host"])}
           {company === null ? null : (
             <>
               {rows.company.includes("stop") ? <KinStopRows {...company} /> : null}
@@ -283,20 +322,6 @@ export function KinSettings(props: {
             />
           )}
           {company === null ? null : <KinDeveloperSettings {...company} />}
-          <SettingsSection>
-            <SettingsRow
-              labelWholeWords
-              icon="iphone"
-              label={KIN_THIS_PHONE_COPY.title}
-              {...(hostComputer === null
-                ? {}
-                : {
-                    value: probe?.orgs.orgs[0]?.name ?? hostComputer.label,
-                    valueEnd: ` · ${KIN_CONNECTION_LABEL[hostComputer.connection.phase]}`,
-                  })}
-              onPress={() => navigation.navigate("KinThisPhone")}
-            />
-          </SettingsSection>
         </KinScrollView>
       </ScreenContent>
     </View>

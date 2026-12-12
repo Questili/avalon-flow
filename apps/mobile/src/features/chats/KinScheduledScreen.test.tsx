@@ -140,8 +140,8 @@ vi.mock("../../components/ui/ScreenScrollView", () => ({
 vi.mock("./components/KinScrollView", () => ({
   KinScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
-vi.mock("../../components/ui/SegmentedControl", () => ({
-  SegmentedControl: ({ options }: Props) => (
+vi.mock("./components/KinSegmentedControl", () => ({
+  KinSegmentedControl: ({ options }: Props) => (
     <div data-switch="">
       {(options as ReadonlyArray<{ readonly label: string }>).map((one) => one.label).join("|")}
     </div>

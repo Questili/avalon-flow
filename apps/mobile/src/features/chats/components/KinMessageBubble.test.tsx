@@ -1,21 +1,26 @@
 import type { KinOutboxEntry } from "@t3tools/client-runtime/kin/kinOutbox";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { asked, box, nothing } = vi.hoisted(() => ({
-  asked: [] as Array<string>,
-  box: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
+const { asked, alert, nothing, announce, copy, deliver } = vi.hoisted(() => ({
+  asked: [] as Array<{ title: string; onConfirm: () => void }>,
+  announce: vi.fn(),
+  copy: vi.fn(async (_text: string) => true),
+  deliver: vi.fn(async (_environmentId: string) => {}),
+  alert: vi.fn(),
   nothing: () => null,
 }));
 
 vi.mock("react-native", () => ({
+  AccessibilityInfo: { announceForAccessibility: announce },
   // A tap is a click; a touch-and-hold is a double click here.
-  Pressable: ({ children, onPress, onLongPress, disabled }: Props) => (
+  Pressable: ({ children, onPress, onLongPress, disabled, accessibilityLabel }: Props) => (
     <button
       type="button"
+      aria-label={accessibilityLabel as string | undefined}
       disabled={disabled === true}
       onClick={onPress as (() => void) | undefined}
       onDoubleClick={onLongPress as (() => void) | undefined}
@@ -25,24 +30,75 @@ vi.mock("react-native", () => ({
   ),
   StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
-  View: box,
+  View: ({
+    children,
+    accessible,
+    accessibilityElementsHidden,
+    importantForAccessibility,
+  }: Props) => (
+    <div
+      aria-hidden={
+        accessible === true ||
+        accessibilityElementsHidden === true ||
+        importantForAccessibility === "no-hide-descendants"
+      }
+    >
+      {children}
+    </div>
+  ),
+}));
+vi.mock("../../../components/ui/Menu", () => ({
+  Menu: ({
+    children,
+    actions,
+    shouldOpenOnLongPress,
+    onPressAction,
+  }: {
+    children: ReactNode;
+    actions: { id: string; title: string }[];
+    shouldOpenOnLongPress: boolean;
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) => {
+    const [open, setOpen] = useState(false);
+    return (
+      <div onDoubleClick={() => setOpen(shouldOpenOnLongPress)}>
+        {children}
+        {open && (
+          <div role="menu">
+            {actions.map(({ id, title }) => (
+              <button
+                type="button"
+                key={id}
+                onClick={() => onPressAction({ nativeEvent: { event: id } })}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  },
 }));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
 vi.mock("../../../components/ui/Dialog", () => ({
-  confirm: (ask: { readonly title: string }) => asked.push(ask.title),
+  alert,
+  confirm: (ask: (typeof asked)[number]) => asked.push(ask),
 }));
 vi.mock("../../../components/ui/FilePreviewGallery", () => ({ FilePreviewGallery: nothing }));
 vi.mock("../../../components/ui/Button", () => ({ Button: nothing }));
 vi.mock("../../../components/ui/Chip", () => ({ Chip: nothing }));
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: nothing }));
 vi.mock("expo-haptics", () => ({}));
-vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
 vi.mock("expo-image", () => ({ Image: nothing }));
 vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
 vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
-vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
+vi.mock("../../../lib/copyTextWithHaptic", () => ({
+  copyTextWithHaptic: () => {},
+  tryCopyTextWithHaptic: copy,
+}));
 vi.mock("../../../lib/sentImageHandoff", () => ({ sentImageHandoff: {} }));
 vi.mock("../../../native/SelectableMarkdownText", () => ({ SelectableMarkdownText: nothing }));
 vi.mock("../../threads/ThreadFeed", () => ({
@@ -50,7 +106,11 @@ vi.mock("../../threads/ThreadFeed", () => ({
   MessageAttachmentList: nothing,
 }));
 vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
-vi.mock("../state/kinOutboxDelivery", () => ({ kinOutbox: { deliver: () => {} } }));
+vi.mock("../state/kinOutboxDelivery", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const count = Atom.make(2);
+  return { kinOutbox: { deliver, retryCountAtom: () => count } };
+});
 vi.mock("../widgets/KinVisual", () => ({ KinVisualInView: nothing }));
 vi.mock("../widgets/KinWidgetView", () => ({ KinWidgetView: nothing }));
 vi.mock("../widgets/KinAskBlocks", () => ({ KIN_ASK_PHONE_COPY: {} }));
@@ -94,6 +154,10 @@ afterEach(async () => {
 async function bubble(entry: KinOutboxEntry) {
   const said = { edited: 0, deleted: 0 };
   asked.length = 0;
+  announce.mockClear();
+  alert.mockClear();
+  copy.mockClear();
+  deliver.mockClear();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -104,7 +168,8 @@ async function bubble(entry: KinOutboxEntry) {
         environmentId={"env-1" as never}
         orgId="org-1"
         onPressPreview={() => {}}
-        connected
+        connected={false}
+        queueHead
         continues={false}
         onEdit={() => (said.edited += 1)}
         onDiscard={() => (said.deleted += 1)}
@@ -113,24 +178,68 @@ async function bubble(entry: KinOutboxEntry) {
   );
   unmount = () => act(async () => root.unmount());
   const find = (text: string) =>
-    [...container.querySelectorAll("button")].find((one) => one.textContent === text);
+    [...container.querySelectorAll("button")].find(
+      (one) => one.getAttribute("aria-label") === text,
+    ) ?? [...container.querySelectorAll("button")].find((one) => one.textContent === text);
   const tap = (text: string) => act(async () => find(text)?.click());
-  return { said, find, tap, container };
+  const hold = () =>
+    act(async () => {
+      container
+        .querySelector("button")
+        ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+  return { said, find, tap, hold, container };
 }
 
 describe("an unsent message on the phone", () => {
-  it("edits on a tap of its words and deletes only from Delete, with no ask", async () => {
-    const { said, tap } = await bubble(refused());
-    await tap("Send the proofs to the north desk.");
-    expect(said).toEqual({ edited: 1, deleted: 0 });
-    await tap("Delete");
-    expect(said).toEqual({ edited: 1, deleted: 1 });
-    expect(asked).toEqual([]);
+  it.each(["failed", "waiting"] as const)(
+    "a hold offers actions without discarding %s text",
+    async (state) => {
+      const { said, tap, hold, container } = await bubble(refused({ state, attempted: false }));
+      await hold();
+      expect(said).toEqual({ edited: 0, deleted: 0 });
+      expect(asked).toEqual([]);
+      expect(container.querySelector('[role="menu"]')?.textContent).toBe("EditCopyDelete");
+      await tap("Send the proofs to the north desk.");
+      expect(said).toEqual({ edited: 1, deleted: 0 });
+      await tap("Delete");
+      expect(said.deleted).toBe(0);
+      asked[0]?.onConfirm();
+      expect(said).toEqual({ edited: 1, deleted: 1 });
+    },
+  );
+
+  it("keeps recovery accessible but never retracts a send that may already have posted", async () => {
+    const entry = refused({ state: "waiting", attempted: true, stopped: true });
+    const { find, tap, hold, said } = await bubble(entry);
+    await hold();
+    expect(find("Edit")).toBeUndefined();
+    expect(find("Delete")).toBeUndefined();
+    expect(said).toEqual({ edited: 0, deleted: 0 });
+    for (const label of ["Copy", "Retry pending messages (2)"]) {
+      const action = find(label);
+      expect(action?.closest('[aria-hidden="true"]')).toBeNull();
+      expect(action?.getAttribute("aria-label")).toBe(label);
+      await tap(label);
+    }
+    expect(copy).toHaveBeenCalledWith(entry.body, { target: "kin-message" });
+    expect(deliver).toHaveBeenCalledWith("env-1");
+    expect(announce.mock.calls.map(([line]) => line)).toEqual(["Copied", "Retry requested."]);
+    copy.mockResolvedValueOnce(false);
+    await tap("Copy");
+    expect(alert).toHaveBeenCalledWith("Couldn't copy the text.");
+    expect(announce).toHaveBeenCalledTimes(2);
   });
 
   it("lays out a long one folded while it sends", async () => {
     const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
-    const { container } = await bubble(refused({ body, state: "sending", error: null } as never));
+    const { container, hold, said, find } = await bubble(
+      refused({ body, state: "sending", error: null }),
+    );
+    await hold();
+    expect(said).toEqual({ edited: 0, deleted: 0 });
+    expect(find("Delete")).toBeUndefined();
+    expect(find("Edit")).toBeUndefined();
     expect(container.textContent).toContain("Invented site note 40.");
     expect(container.textContent).not.toContain("Invented site note 60.");
   });
@@ -142,8 +251,36 @@ describe("an unsent message on the phone", () => {
     expect(said).toEqual({ edited: 0, deleted: 0 });
     expect(asked).toEqual([]);
     await tap("Delete");
-    expect(asked).toEqual(["Delete this message?"]);
+    expect(asked.map((ask) => ask.title)).toEqual(["Delete this message?"]);
     expect(said.deleted).toBe(0);
+  });
+
+  it("keeps retry and confirmed deletion reachable for a file without a text bubble", async () => {
+    const { find, tap, said } = await bubble(
+      refused({
+        state: "waiting",
+        attempted: false,
+        body: "",
+        createdAt: "2020-01-01T00:00:00Z",
+        attachments: [
+          {
+            type: "file",
+            id: "proof",
+            name: "Proof.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: 2048,
+          },
+        ],
+      }),
+    );
+    expect(find("Edit")).toBeUndefined();
+    expect(find("Copy")).toBeUndefined();
+    expect(find("Retry pending messages (2)")?.closest('[aria-hidden="true"]')).toBeNull();
+    expect(find("Delete")?.closest('[aria-hidden="true"]')).toBeNull();
+    await tap("Delete");
+    expect(said.deleted).toBe(0);
+    asked[0]?.onConfirm();
+    expect(said.deleted).toBe(1);
   });
 });
 

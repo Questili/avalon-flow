@@ -8,7 +8,6 @@ import {
   KIN_FOLLOW_UP_COPY,
   KIN_WATCH_COPY,
   KIN_WATCH_LOG_INTRO,
-  KIN_WATCH_LOG_TITLE,
   kinWatchLimitFrom,
   kinWatchLimitLine,
   kinWatchLogDay,
@@ -46,6 +45,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { useKinIsOwnerLevel } from "./state/kinChatOnly";
+import { KIN_WATCH_HISTORY } from "./kinOnlyCopy";
 import { kinClient } from "./state/kinClient";
 import { kinHookApp } from "./state/kinHookApp";
 import { useKinHostAt } from "./state/useKinHost";
@@ -63,13 +63,14 @@ const { useKinWatchLog } = makeKinWatchHooks(kinHookApp);
  * one counted row that opens in place. The host decides whose looks a reader sees.
  */
 export function KinWatchLogScreen({ route }: StaticScreenProps<KinWatchLogParams>) {
+  const m = useMessages();
   const navigation = useNavigation();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   // Days added by Earlier, newest first.
   const [earlier, setEarlier] = useState<ReadonlyArray<string>>([]);
   return (
-    <KinWorkFrame title={KIN_WATCH_LOG_TITLE} onBack={() => navigation.goBack()}>
+    <KinWorkFrame title={m(KIN_WATCH_HISTORY)} onBack={() => navigation.goBack()}>
       <Text textRole="footnote" className="px-4 text-foreground-muted">
         {KIN_WATCH_LOG_INTRO}
       </Text>
@@ -302,6 +303,7 @@ function KinWatchLogDayRows(props: {
 
 // Each day reads its own page, so a look landing today redraws today's section alone.
 function KinWatchLogDay(props: KinWorkTarget & { readonly onEarlier?: (day: string) => void }) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const read = useKinWatchLogRead(props);
   const now = useNowMinuteMs();
@@ -324,7 +326,7 @@ function KinWatchLogDay(props: KinWorkTarget & { readonly onEarlier?: (day: stri
             onRetry={read.retry}
           />
         ) : (
-          <KinWorkLoading label={KIN_WATCH_LOG_TITLE} />
+          <KinWorkLoading label={m(KIN_WATCH_HISTORY)} />
         )}
       </ListSection>
     );

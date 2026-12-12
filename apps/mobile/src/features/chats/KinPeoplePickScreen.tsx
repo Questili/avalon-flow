@@ -1,4 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { KIN_AGENTS_COPY } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_PEOPLE_CHAT,
@@ -20,7 +21,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -33,6 +34,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinAvatar } from "./components/KinAvatar";
 import { kinClient } from "./state/kinClient";
 import { useKinHostAt } from "./state/useKinHost";
@@ -107,23 +109,23 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
     host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
     orgId,
   ).personId;
-  const leadsResult = useAtomValue(
+  const leadsAtom =
     environmentId === null || orgId === null
       ? noLeadsAtom
-      : kinClient.leads({ environmentId, input: { orgId } }),
-  );
-  // Without the agent list the people still show; a failed read lists no agents.
+      : kinClient.leads({ environmentId, input: { orgId } });
+  const leadsResult = useAtomValue(leadsAtom);
+  // A failed read never offers stale agent choices, but it doesn't block messaging people.
+  const leadsFailure =
+    leadsResult !== null && AsyncResult.isFailure(leadsResult) ? leadsResult : null;
   const leads =
-    leadsResult === null
+    leadsResult === null || leadsFailure !== null
       ? null
-      : AsyncResult.isFailure(leadsResult)
-        ? { leads: [] }
-        : Option.getOrNull(AsyncResult.value(leadsResult));
+      : Option.getOrNull(AsyncResult.value(leadsResult));
   const openPerson = useOpenKinPeopleChat();
   const openAgent = useOpenKinAgentChat();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const list = held === null || leads === null ? null : kinNewChatList(held.profiles, me, leads);
+  const list = held === null ? null : kinNewChatList(held.profiles, me, leads);
   const pick = async (key: string, open: () => Promise<string | null>) => {
     setBusy(key);
     setProblem(null);
@@ -131,8 +133,11 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
     setBusy(null);
     setProblem(failure);
   };
-  const onlyAgents = list !== null && list.people.length === 0 && list.agents.length > 0;
-  const detail = onlyAgents ? list.agentsNote : KIN_PEOPLE_CHAT.pickDetail;
+  const loading = (
+    <View className="items-center py-12">
+      <AppActivityIndicator />
+    </View>
+  );
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_PEOPLE_CHAT.pickTitle} onClose={() => navigation.goBack()} />
@@ -142,25 +147,18 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 16 }}
         >
-          {detail === null ? null : (
-            <Text textRole="body" className="px-2 text-foreground-muted">
-              {detail}
-            </Text>
-          )}
           {problem === null ? null : <ErrorBanner message={problem} />}
           {list === null || environmentId === null || orgId === null ? (
-            failed ? (
+            failed || environmentId === null || orgId === null ? (
               <EmptyState
                 variant="plain"
                 title="Couldn't load the team"
                 detail={KIN_PEOPLE_CHAT.loadFailed}
               />
             ) : (
-              <View className="items-center py-12">
-                <AppActivityIndicator />
-              </View>
+              loading
             )
-          ) : list.people.length === 0 && list.agents.length === 0 ? (
+          ) : leads !== null && list.people.length === 0 && list.agents.length === 0 ? (
             <EmptyState
               variant="plain"
               title={KIN_PEOPLE_CHAT.noOne}
@@ -169,7 +167,7 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
           ) : (
             <>
               {list.people.length === 0 ? null : (
-                <ListSection {...(list.peopleTitle === null ? {} : { title: list.peopleTitle })}>
+                <RecipientSection title={KIN_PEOPLE_CHAT.people} note={KIN_PEOPLE_CHAT.pickDetail}>
                   {list.people.map((person) => (
                     <ListActionRow
                       key={person.personId}
@@ -189,13 +187,20 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
                       }
                     />
                   ))}
-                </ListSection>
+                </RecipientSection>
               )}
-              {list.agents.length === 0 ? null : (
-                <ListSection
-                  {...(list.agentsTitle === null ? {} : { title: list.agentsTitle })}
-                  {...(onlyAgents || list.agentsNote === null ? {} : { footer: list.agentsNote })}
-                >
+              {leadsFailure !== null ? (
+                <KinLoadFailed
+                  title={KIN_AGENTS_COPY.loadFailedTitle}
+                  cause={leadsFailure.cause}
+                  onRetry={() => appAtomRegistry.refresh(leadsAtom)}
+                  retrying={leadsFailure.waiting}
+                  variant="sheet"
+                />
+              ) : leads === null ? (
+                loading
+              ) : list.agents.length === 0 ? null : (
+                <RecipientSection title={KIN_PEOPLE_CHAT.agents} note={list.agentsNote}>
                   {list.agents.map((agent) => (
                     <ListActionRow
                       key={agent.agentId}
@@ -212,12 +217,32 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
                       }
                     />
                   ))}
-                </ListSection>
+                </RecipientSection>
               )}
             </>
           )}
         </KinScrollView>
       </ScreenContent>
+    </View>
+  );
+}
+
+function RecipientSection(props: {
+  readonly title: string;
+  readonly note: string | null;
+  readonly children: ReactNode;
+}) {
+  return (
+    <View className="gap-2">
+      <Text accessibilityRole="header" textRole="footnote" className="px-2 font-t3-medium">
+        {props.title}
+      </Text>
+      {props.note === null ? null : (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {props.note}
+        </Text>
+      )}
+      <ListSection>{props.children}</ListSection>
     </View>
   );
 }

@@ -6,24 +6,27 @@ import { kinLinkPlace } from "./kinLinkStack";
 import type { KinWorkTarget } from "./useKinWork";
 
 type Params = ReactNavigation.RootParamList;
-type RecordRoute = "KinWorkItem" | "KinClient" | "KinProject" | "KinDoc" | "KinDeal";
+type RecordRoute =
+  | "KinWorkItem"
+  | "KinClient"
+  | "KinProject"
+  | "KinDoc"
+  | "KinDeal"
+  | "KinChat"
+  | "KinMemory";
 
-/**
- * Opens a task, client, project or doc. Followed from inside one, it opens over that page, so Back
- * retraces each step; one already open below is gone back to rather than opened twice, and one
- * opened from a search or concern sheet takes the sheet's place (`kinLinkPlace`).
- */
+/** Keep the originating page below a new record, including when it is a list of search results. */
 export function useKinWorkLink() {
   const navigation = useNavigation();
   const go = <Name extends RecordRoute>(name: Name, params: Params[Name]) => {
     const state = navigation.getState();
     const routes = state?.routes ?? [];
     const place = kinLinkPlace(routes, { name, params });
-    if (state === undefined || (!place.again && place.keep === routes.length)) {
+    const back = place.again ? routes[place.keep] : undefined;
+    if (state === undefined || back === undefined) {
       navigation.dispatch(StackActions.push(name, params));
       return;
     }
-    const back = place.again ? routes[place.keep] : undefined;
     navigation.dispatch(
       CommonActions.reset({
         ...state,
@@ -31,7 +34,7 @@ export function useKinWorkLink() {
         routes: [
           ...routes.slice(0, place.keep),
           // The page already open keeps its place on the stack, with what this link asked of it.
-          back === undefined ? { name, params } : { ...back, params },
+          { ...back, params },
         ],
       }),
     );
@@ -49,12 +52,11 @@ export function useKinWorkLink() {
 /** Opens what a search found, as a record link: a doc at the section the words are in, a money entry on its sheet. */
 export function useKinOpenHit(target: KinWorkTarget) {
   const openRecord = useKinWorkLink();
-  const navigation = useNavigation();
   const base = { environmentId: String(target.environmentId), orgId: String(target.orgId) };
   return (hit: KinSearchHitView) => {
     const record = kinSearchHitRecord(hit);
     // What memory keeps opens where the owner sees and forgets it.
-    if (record === null) navigation.navigate("KinMemory", { ...base, find: hit.title });
+    if (record === null) openRecord("KinMemory", { ...base, find: hit.title });
     else if (record.kind === "doc")
       openRecord("KinDoc", {
         ...base,

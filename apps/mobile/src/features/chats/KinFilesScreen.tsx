@@ -849,15 +849,22 @@ function KinFileRow(props: {
       : props.atRoot && item.doc !== undefined
         ? row.changed
         : [row.kind, row.size, row.changed].filter((one) => one !== "").join(" · ");
+  const actions =
+    inTrash || props.openOnly
+      ? []
+      : kinFileMenuActions(item, { change: props.canChange, busy: props.busy }, m);
   const menu =
-    inTrash || props.openOnly ? null : (
+    actions.length === 0 ? null : (
       <Menu
         accessible
         accessibilityRole="button"
         accessibilityLabel={kinFileMoreLabel(item.name, m)}
         title={item.name}
-        actions={kinFileMenuActions(item, { change: props.canChange, busy: props.busy }, m)}
-        onPressAction={({ nativeEvent: { event } }) => props.onAct(event)}
+        actions={actions}
+        onPressAction={({ nativeEvent: { event } }) => {
+          if (actions.some((one) => one.id === event && !one.attributes.disabled))
+            props.onAct(event);
+        }}
       >
         <View className="size-[44px] items-center justify-center android:size-[48px]">
           <SymbolView
@@ -898,15 +905,22 @@ function KinFileRow(props: {
   ]
     .filter(Boolean)
     .join(", ");
+  const open = () => {
+    if (!props.busy) props.onAct("open");
+  };
+  const opener = {
+    accessibilityRole: "button" as const,
+    accessibilityLabel: label,
+    accessibilityActions: props.busy ? [] : [{ name: "activate", label: m(KIN_FILES.open) }],
+    accessibilityState: { disabled: props.busy },
+    disabled: props.busy,
+    onAccessibilityAction: open,
+    onPress: open,
+  };
   if (props.grid) {
     return (
       <View className="min-w-0 flex-1">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          onPress={() => props.onAct("open")}
-          className="grow items-center gap-1 px-1.5 py-3 active:opacity-60"
-        >
+        <Pressable {...opener} className="grow items-center gap-1 px-1.5 py-3 active:opacity-60">
           <SymbolView
             name={row.icon === "folder" ? "folder.fill" : ICON[row.icon]}
             size={44}
@@ -927,7 +941,7 @@ function KinFileRow(props: {
           ) : null}
           {badges}
         </Pressable>
-        <View className="absolute top-0 right-0">{menu}</View>
+        {menu === null ? null : <View className="absolute top-0 right-0">{menu}</View>}
       </View>
     );
   }
@@ -986,9 +1000,7 @@ function KinFileRow(props: {
           </View>
         ) : (
           <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            onPress={() => props.onAct("open")}
+            {...opener}
             className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-3 py-3 active:opacity-60"
           >
             {body}

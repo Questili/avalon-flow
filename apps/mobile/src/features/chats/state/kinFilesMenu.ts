@@ -8,24 +8,21 @@ import { filePreviewKind } from "@t3tools/shared/filePreview";
 
 import { m, type MessageResolver } from "../../../i18n/messages";
 
-/**
- * A row's ⋯ menu on the phone: Files' actions, with Share or save beside Open for a file. Without
- * the change grant only the ways to open it are left; while a file opens, opening waits.
- */
+/** Open and Restore live on the row, never in its menu. */
 export function kinFileMenuActions(
   item: Pick<KinFileItem, "kind" | "doc" | "trashed" | "parentId">,
   may: { readonly change: boolean; readonly busy: boolean },
   resolve: MessageResolver = m,
 ) {
   const offered = kinFileActions(item)
-    .filter((one) => one.action !== "restore")
-    .filter((one) => one.action === "open" || may.change)
+    .filter((one) => may.change && one.action !== "open" && one.action !== "restore")
     .map((one) => ({
       id: one.action,
       title: kinFileActionLabel(one.action, item, "open", resolve),
       ...(one.off === null ? {} : { subtitle: one.off }),
+      ...(one.action === "trash" ? { image: "trash" } : {}),
       attributes: {
-        disabled: one.off !== null || (may.busy && one.action === "open"),
+        disabled: one.off !== null,
         destructive: one.action === "trash",
       },
     }));
@@ -35,7 +32,7 @@ export function kinFileMenuActions(
     title: resolve(KIN_FILES.share),
     attributes: { disabled: may.busy, destructive: false },
   };
-  return [...offered.slice(0, 1), share, ...offered.slice(1)];
+  return [share, ...offered];
 }
 
 /** How the app's file viewer shows an opened file: its image or PDF viewer, else as a document. */

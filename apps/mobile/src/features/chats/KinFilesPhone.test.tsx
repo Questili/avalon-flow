@@ -14,6 +14,7 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 const { state } = vi.hoisted(() => ({
   state: {
     list: null as unknown,
+    folders: new Map<string, unknown>(),
     confirm: vi.fn<() => void>(),
     emptyTrash: vi.fn(async (_count: number, _revision: string) => ({
       _tag: "done",
@@ -108,11 +109,13 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("@effect/atom-react", async () => {
   const { AsyncResult: Result } = await import("effect/reactivity");
   return {
-    useAtomValue: (atom: { readonly read?: string }) =>
+    useAtomValue: (atom: { readonly read?: string; readonly folderId?: string }) =>
       atom.read === "list"
-        ? state.list === null
-          ? Result.initial()
-          : Result.success(state.list)
+        ? atom.folderId !== undefined && state.folders.has(atom.folderId)
+          ? Result.success(state.folders.get(atom.folderId))
+          : state.list === null
+            ? Result.initial()
+            : Result.success(state.list)
         : atom.read === "places"
           ? { answered: true, destinations: ["chats", "tasks", "files"] }
           : atom.read === "done"
@@ -135,7 +138,10 @@ vi.mock("./state/useKinFiles", async () => {
         : Result.success(value);
   return {
     kinFiles: {
-      list: () => ({ read: "list" }),
+      list: ({ input }: { input: { folderId?: string } }) => ({
+        read: "list",
+        folderId: input.folderId,
+      }),
       item: () => ({ read: "item" }),
       activity: () => ({ read: "activity" }),
       get: "get",
@@ -491,6 +497,7 @@ afterEach(async () => {
   await unmount?.();
   unmount = null;
   state.list = null;
+  state.folders.clear();
   state.emptyTrash.mockClear();
   state.confirm.mockReset();
   state.recent = [];
@@ -1259,6 +1266,7 @@ describe("Move to on the phone", () => {
       items: [
         item({ id: "F-7", kind: "folder", name: "From mail", parentId: "F-1", narrower: true }),
         item({ id: "F-8", kind: "folder", name: "Archive", parentId: "F-1" }),
+        item({ id: "F-9", kind: "folder", name: "Drafts", parentId: "F-1" }),
       ],
     };
     return render(
@@ -1278,6 +1286,40 @@ describe("Move to on the phone", () => {
       />,
     );
   };
+
+  it("opens a sibling without moving, then asks about wider access before committing", async () => {
+    const path = [{ id: "F-0", name: "" }, company];
+    state.folders.set("F-9", {
+      folder: item({ id: "F-9", kind: "folder", name: "Drafts" }),
+      path,
+      items: [],
+    });
+    state.folders.set("F-8", {
+      folder: item({ id: "F-8", kind: "folder", name: "Archive" }),
+      path,
+      items: [],
+    });
+    state.moveSays = [
+      {
+        _tag: "wider",
+        text: "Meera would see it.",
+        gains: [{ personId: "p-meera", name: "Meera" }],
+        planId: "plan-1",
+        canKeepNarrow: true,
+      },
+    ];
+    const screen = await picker();
+    expect(screen.querySelector('button[aria-label="From mail, Owners only"]')).not.toBeNull();
+    await click(screen, "Archive");
+    expect(state.moves).toEqual([]);
+    await click(screen, "Move to Archive");
+    expect(state.moves).toEqual([{ to: "F-8" }]);
+    expect(state.alerts[0]?.buttons.map((one) => one.text)).toEqual([
+      "Cancel",
+      "Keep it owners only",
+      "Let them see it",
+    ]);
+  });
 
   // The iPhone critique: the picker dropped the Owners only mark Files shows on From mail.
   it("marks an owners-only folder as Files does", async () => {

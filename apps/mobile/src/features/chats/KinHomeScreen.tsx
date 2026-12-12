@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import { KIN_TEAMMATE_WELCOME } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
@@ -27,7 +27,6 @@ import { KinListId, type SessionGrantInput } from "@t3tools/contracts";
 import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react-native";
 import { Activity, useEffect, useLayoutEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,6 +34,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHardwareBack } from "../../lib/backHandler";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction } from "../../components/ui/AppBar.types";
+import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
@@ -68,7 +68,7 @@ import {
   useKinAppShell,
   useKinRevoked,
 } from "./state/kinChatOnly";
-import { KIN_SIGNED_OUT } from "./kinOnlyCopy";
+import { CONNECT_TO_TEAM, KIN_JOIN_TEAM, KIN_SIGNED_OUT } from "./kinOnlyCopy";
 import { kinCachedDockAtom, saveKinDockAtom } from "./state/kinClient";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
@@ -418,6 +418,7 @@ function KinHomeMessage(props: {
 /** First run of a Kin-only app: the two ways in, and nothing about coding. */
 function KinWelcome() {
   const navigation = useNavigation();
+  const m = useMessages();
   const gt = useGT();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -429,26 +430,32 @@ function KinWelcome() {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 16 }}
         >
-          <EmptyState
-            variant="plain"
-            title={gt`Welcome to Avalon Flow`}
-            detail={gt`Joining a team? Use the link they sent you. Running Avalon Flow for your own team? Connect this phone to the computer it runs on.`}
-          />
-          {/* Beside the empty state, not in its action: that slot is only as wide as its content, so
-              full-width buttons there had no width on Android and sat left of centre on iOS. */}
-          <View className="w-full max-w-sm gap-3 self-center">
-            <Button
-              tone="primary"
-              fullWidth
-              label={gt`I have a join link`}
-              onPress={() => navigation.navigate("KinJoin")}
-            />
-            <Button
-              tone="secondary"
-              fullWidth
-              label={gt`Set up Avalon Flow for my team`}
-              onPress={() => navigation.navigate("ConnectionsNew")}
-            />
+          <View className="w-full max-w-sm gap-6 self-center">
+            <Text textRole="title" className="text-center font-t3-bold text-foreground">
+              {gt`Welcome to Avalon Flow`}
+            </Text>
+            <View className="gap-2">
+              <Button
+                tone="primary"
+                fullWidth
+                label={m(KIN_JOIN_TEAM)}
+                onPress={() => navigation.navigate("KinJoin")}
+              />
+              <Text textRole="footnote" className="text-center text-foreground-muted">
+                {gt`Use the link or QR code your team sent you.`}
+              </Text>
+            </View>
+            <View className="gap-2">
+              <Button
+                tone="secondary"
+                fullWidth
+                label={m(CONNECT_TO_TEAM)}
+                onPress={() => navigation.navigate("ConnectionsNew")}
+              />
+              <Text textRole="footnote" className="text-center text-foreground-muted">
+                {gt`Get a pairing code from Sharing & access on your computer.`}
+              </Text>
+            </View>
           </View>
         </KinScrollView>
       </ScreenContent>

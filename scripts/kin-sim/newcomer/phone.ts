@@ -232,9 +232,7 @@ async function waitForApp(run: Run) {
           node.visibleToUser !== false &&
           [node.label, node.text].some(
             (text) =>
-              text === "Settings" ||
-              text === "I have a join link" ||
-              text === "Welcome to Avalon Flow",
+              text === "Settings" || text === "Join a team" || text === "Welcome to Avalon Flow",
           ),
       )
     )

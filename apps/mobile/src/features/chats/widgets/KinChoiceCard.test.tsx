@@ -292,6 +292,7 @@ vi.mock("./KinCardGroup", () => ({ KinCardGroup: () => null }));
 vi.mock("../../../components/ui/FilePreviewGallery", () => ({ FilePreviewGallery: () => null }));
 vi.mock("../../../components/ui/Chip", () => ({ Chip: () => null }));
 vi.mock("../../../components/ui/Dialog", () => ({ confirm: () => {} }));
+vi.mock("../../../components/ui/Menu", () => ({ Menu: ({ children }: Props) => children }));
 vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, ImpactFeedbackStyle: {} }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => {} }));
 vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));

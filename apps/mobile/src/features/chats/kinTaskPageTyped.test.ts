@@ -1,7 +1,15 @@
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
+import {
+  EnvironmentId,
+  KinOrgId,
+  KinPersonId,
+  KinRecordId,
+  type KinRecordDetail,
+} from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
+import { kinTaskLeftFor } from "./state/kinTaskLeft";
 import { kinTaskPageFields, kinTaskPageTyped } from "./kinTaskPageTyped";
 
 const page = NodeFS.readFileSync(
@@ -47,4 +55,23 @@ it("doesn't ask once the task is gone, nor for a step where the host keeps none"
 it("keeps the native Back on a task page, so the iOS swipe-back can start and ask", () => {
   // A guarded Back hides UIKit's back button, and with it UIKit never starts the edge swipe.
   expect(page).not.toMatch(/\bguardBack\b/);
+});
+
+it("never offers a previous viewer's Leave undo or restores membership over a newer edit", () => {
+  const target = { environmentId: EnvironmentId.make("host"), orgId: KinOrgId.make("team") };
+  const viewer = KinPersonId.make("rhea");
+  const who = { _tag: "person", personId: viewer } as const;
+  const undo = { type: "alsoOn", said: "back", who, alsoOn: [who] } as const;
+  const key = "W-1";
+  const recordId = KinRecordId.make("task");
+  const left = { ...target, viewer, key, recordId, rev: 3, undo, text: "You left the task." };
+  let answer = { key, recordId, rev: 3 } as KinRecordDetail;
+  const answers = { get: () => answer, put: () => {} };
+  expect(kinTaskLeftFor(left, target, viewer, true, answers, [])?.undo).toBe(undo);
+  expect(kinTaskLeftFor(left, target, KinPersonId.make("zoya"), true, answers, [])).toBeNull();
+  expect(kinTaskLeftFor(left, target, viewer, false, answers, [])?.undo).toBeNull();
+  const newer = { ...answer, rev: 4 };
+  expect(kinTaskLeftFor(left, target, viewer, true, answers, [newer])).toBeNull();
+  answer = newer;
+  expect(kinTaskLeftFor(left, target, viewer, true, answers, [])).toBeNull();
 });

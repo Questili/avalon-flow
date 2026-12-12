@@ -1,0 +1,189 @@
+import {
+  EnvironmentId,
+  KinOrgId,
+  type KinDealsInput,
+  type KinWorkPrincipal,
+} from "@t3tools/contracts";
+import { mFallback } from "gt-react-native";
+import { act, useState, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+
+import { KinSpaceSlot } from "./KinSpaceSlots";
+import type { KinSpaceKit } from "./state/kinSpaceKit";
+
+type Children = { readonly children?: ReactNode };
+type Press = { readonly label: string; readonly onPress: () => void };
+const host = vi.hoisted(() => ({
+  read: vi.fn(),
+  navigate: vi.fn(),
+}));
+vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: host.navigate }) }));
+vi.mock("react-native", () => ({ View: ({ children }: Children) => <div>{children}</div> }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children }: Children) => <span>{children}</span>,
+}));
+vi.mock("../../components/ui/Chip", () => ({
+  Chip: ({ label, onPress }: Press) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({
+    actions,
+    onPressAction,
+  }: {
+    actions: { id: string; title: string }[];
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) =>
+    actions.map(({ id, title }) => (
+      <button key={id} type="button" onClick={() => onPressAction({ nativeEvent: { event: id } })}>
+        {title}
+      </button>
+    )),
+}));
+vi.mock("../../components/ui/ListSection", () => ({
+  ListSection: ({ children }: Children) => <section>{children}</section>,
+}));
+vi.mock("../../components/ui/ListActionRow", () => ({
+  ListActionRow: ({ label, onPress }: Press) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/ListRowLayout", () => ({ ListRowLayout: () => null }));
+vi.mock("./components/KinLoadFailed", () => ({ KinLoadFailed: () => null }));
+vi.mock("./components/KinScreenState", () => ({ KinLoading: () => null }));
+vi.mock("./components/KinSkeletons", () => ({ KinSkeletonBlock: () => null }));
+vi.mock("./components/KinWorkPieces", () => ({ KinWorkStaleNotice: () => null }));
+vi.mock("./state/kinChatOnly", () => ({ useKinIsOwnerLevel: () => false }));
+vi.mock("./state/useKinMoney", () => ({ useKinRates: () => null }));
+vi.mock("./state/useKinWork", () => ({
+  useKinWorkDirectory: () => ({ names: { people: new Map(), agents: new Map(), zone: null } }),
+}));
+vi.mock("./state/useKinDeals", () => ({ useKinDeals: host.read }));
+vi.mock("./KinDealsList", () => ({
+  DealNumbers: () => null,
+  DealFigures: ({ numbers }: { numbers: { wonThisMonth: { count: number } } }) => (
+    <span>{numbers.wonThisMonth.count} won this month</span>
+  ),
+  KinDealRowButton: ({ row, onPress }: { row: { title: string }; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {row.title}
+    </button>
+  ),
+  WhatWeHear: ({
+    concerns,
+    onOpen,
+  }: {
+    concerns: { label: string }[];
+    onOpen: (label: string) => void;
+  }) =>
+    concerns.map(({ label }) => (
+      <button key={label} type="button" onClick={() => onOpen(label)}>
+        {label}
+      </button>
+    )),
+}));
+
+function Slots({ allowed }: { allowed: boolean }) {
+  const [owner, narrowTo] = useState<KinWorkPrincipal | null>(null);
+  const kit: KinSpaceKit = {
+    m: mFallback,
+    target: { environmentId: EnvironmentId.make("host"), orgId: KinOrgId.make("company") },
+    now: 0,
+    param: undefined,
+    text: String,
+    amount: String,
+    settling: false,
+    reshape: vi.fn(),
+    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
+    openKey: null,
+    open: vi.fn(),
+    owner,
+    narrowTo,
+    view: {
+      space: "prospects",
+      body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [] }] },
+      rev: 0,
+      from: "starter",
+      history: [],
+      can: { add: [] },
+      me: "person:me",
+      people: [{ id: "agent:pat", name: "Pat" }],
+      lists: allowed ? [{ list: "deals", fields: [], rows: [], more: 0 }] : [],
+    },
+  };
+  return ["dealFilters", "dealFigures", "dealConcerns", "closedDeals"].map((slot) => (
+    <KinSpaceSlot key={slot} kit={kit} block={{ type: "slot", id: slot, slot }} />
+  ));
+}
+
+it("keeps filters, figures, concern drill-in and all closed pages scoped to the same agent, and stops reading when Deals is removed", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host.read.mockImplementation((_: unknown, input: KinDealsInput) => {
+    const agent = input.owner?._tag === "agent" && input.owner.agentId === "pat";
+    const count = agent ? 51 : 89;
+    const from = input.offset ?? 0;
+    const deals =
+      input.state !== "won"
+        ? []
+        : Array.from({ length: Math.min(input.limit ?? count, count - from) }, (_, i) => ({
+            title: `${agent ? "Pat" : "All"} deal ${from + i + 1}`,
+            key: `D-${from + i + 1}`,
+            owner: input.owner ?? { _tag: "person", personId: "me" },
+            party: { title: "Customer", key: "C-1" },
+            state: "won",
+            closedAt: null,
+          }));
+    const value = input.figuresOnly
+      ? {
+          open: { count: 0, values: [] },
+          numbers: { wonThisMonth: { count } },
+          concerns: [{ label: agent ? "Size" : "Price" }],
+        }
+      : { deals, more: input.state === "won" ? count - from - deals.length : 0 };
+    return { state: { _tag: "ready", value, stale: false } };
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const click = async (label: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (one) => one.textContent === label,
+    );
+    if (!button) throw new Error(`No button: ${label}`);
+    await act(async () => button.click());
+  };
+  try {
+    await act(async () => root.render(<Slots allowed />));
+    await click("Pat");
+    expect(container.textContent).toContain("51 won this month");
+    await click("Size");
+    expect(host.navigate).toHaveBeenCalledWith(
+      "KinDealsConcern",
+      expect.objectContaining({
+        concern: "Size",
+        owner: { _tag: "agent", agentId: "pat" },
+      }),
+    );
+    await click("Won · 51");
+    expect(container.textContent).not.toContain("Pat deal 51");
+    await click("Show more");
+    expect(container.textContent).toContain("Pat deal 51");
+    expect(container.textContent).not.toContain("Show more");
+    await click("Clear");
+    expect(container.textContent).not.toContain("Pat deal");
+    expect(container.textContent).toContain("89 won this month");
+    expect(container.textContent).toContain("Price");
+    host.read.mockClear();
+    await act(async () => root.render(<Slots allowed={false} />));
+    expect(container.textContent).toBe("");
+    expect(host.read).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

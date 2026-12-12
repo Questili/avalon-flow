@@ -1,26 +1,36 @@
-import { useKinIsOwnerLevel, useKinPlaceReach, useKinViewerScope } from "./state/kinChatOnly";
+import { kinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
-import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
-import { useMessages } from "gt-react-native";
+import {
+  StackActions,
+  useIsFocused,
+  useNavigation,
+  type StaticScreenProps,
+} from "@react-navigation/native";
+import { KIN_FILES, kinFileMoreLabel } from "@t3tools/client-runtime/kin/kinFiles";
+import { useGT, useMessages } from "gt-react-native";
 import { KIN_DOC_CHANGES } from "@t3tools/client-runtime/kin/kinDocChanges";
 import {
   KIN_DOCS,
   KIN_SEARCH,
   kinDocDiffSummary,
   kinDocSameWords,
-  kinSearchHint,
-  kinSearchPlaceholder,
   kinDocVersionView,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { EnvironmentId, KinOrgId, KinRecordKey, type KinDocDetail } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  KinOrgId,
+  KinRecordKey,
+  type KinDocDetail,
+  type KinAccessMeResult,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { useRef, useState } from "react";
-import { type TextInputInstance, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, type TextInputInstance, View } from "react-native";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -28,6 +38,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
 import { SearchField } from "../../components/ui/SearchField";
+import { useAppForeground } from "../../lib/appState";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { PatchDiffView } from "../review/PatchDiffView";
@@ -39,13 +50,14 @@ import {
 } from "./components/KinWorkPieces";
 import { useKinOpenHit } from "./state/kinWorkLink";
 import { KinDocChangesView } from "./KinDocChangesView";
+import { useKinResultReturn } from "./components/KinResultReturn";
+import { KinResultGate } from "./components/KinResultGate";
 import { KinSearchHits } from "./components/KinSearchHits";
 import { KinTaskChatHits, useKinTaskChatHits } from "./components/KinTaskDiscuss";
 import { kinDocVersionParam, useKinDocRestore } from "./KinDocScreen";
 import { kinClient } from "./state/kinClient";
 import { useKinDoc, useKinDocHistory, useKinSearch } from "./state/useKinDocs";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
-import { useKinShell } from "./state/useKinShell";
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
@@ -239,13 +251,11 @@ function KinDocChanges(
 }
 
 const VERSION_ACTIONS = {
-  open: { id: "open", title: "Open this version", image: "doc.text" },
   changes: { id: "changes", title: KIN_DOCS.changes, image: "plus.forwardslash.minus" },
-  compare: { id: "compare", title: KIN_DOCS.compare, image: "arrow.left.arrow.right" },
   restore: { id: "restore", title: KIN_DOCS.restore, image: "arrow.uturn.backward" },
 } as const;
 
-/** Every version, newest first: who made it, when and why. A tap offers what can be done with it. */
+/** Every version, newest first: tap to read it, compare beside it, restore only from More. */
 export function KinDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
   const navigation = useNavigation();
   const { environmentId, orgId, docKey } = docParams(route.params);
@@ -264,6 +274,7 @@ export function KinDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
 }
 
 function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey }) {
+  const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId, docKey: key } = props;
@@ -276,6 +287,7 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
   const restore = useKinDocRestore(target, key, held);
   const latest = held?.latest.version ?? state.records[0]?.version ?? 0;
   const go = (version: number, action: string) => {
+    if (restore.busy) return;
     const base = { environmentId, orgId, doc: key };
     if (action === "open")
       navigation.navigate("KinDoc", version === latest ? base : { ...base, v: String(version) });
@@ -287,7 +299,7 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
         from: String(version),
         to: String(latest),
       });
-    else if (action === "restore")
+    else if (action === "restore" && version !== latest && restore.allowed)
       restore.confirm(version, latest, () =>
         navigation.dispatch(StackActions.popTo("KinDoc", { ...base, undo: String(latest) })),
       );
@@ -325,48 +337,85 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
         <ListSection>
           {state.records.map((version) => {
             const view = kinDocVersionView(version, latest, names, now);
+            const actions = [
+              ...(view.current || view.previous === null ? [] : [VERSION_ACTIONS.changes]),
+              ...(view.current || !restore.allowed ? [] : [VERSION_ACTIONS.restore]),
+            ];
             return (
-              <Menu
-                key={view.version}
-                title={view.label}
-                accessibilityRole="button"
-                accessibilityLabel={`${view.accessibilityLabel}. Actions`}
-                actions={[
-                  VERSION_ACTIONS.open,
-                  ...(view.previous === null ? [] : [VERSION_ACTIONS.changes]),
-                  ...(view.current ? [] : [VERSION_ACTIONS.compare]),
-                  ...(view.current || !restore.allowed ? [] : [VERSION_ACTIONS.restore]),
-                ]}
-                onPressAction={({ nativeEvent }) => go(view.version, nativeEvent.event)}
-              >
-                <View pointerEvents="none" className="gap-0.5 px-4 py-3">
-                  <View className="flex-row items-center justify-between gap-3">
-                    <Text textRole="body" className="font-t3-medium text-foreground">
-                      {view.label}
-                    </Text>
-                    {view.current ? (
-                      <Text textRole="footnote" className="text-foreground-muted">
-                        Current
+              <View key={view.version}>
+                <View className="flex-row flex-wrap items-center pr-1">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={view.accessibilityLabel}
+                    accessibilityHint={gt`Open this version`}
+                    disabled={restore.busy}
+                    onPress={() => go(view.version, "open")}
+                    className="min-h-12 min-w-0 basis-40 grow shrink gap-0.5 py-3 pl-4 active:opacity-60"
+                  >
+                    <View className="flex-row flex-wrap items-center gap-x-3">
+                      <Text textRole="body" className="font-t3-medium text-foreground">
+                        {view.label}
                       </Text>
-                    ) : null}
-                  </View>
-                  <Text textRole="footnote" className="text-foreground-muted">
-                    {view.line.lead}
-                    {view.asked === null ? "" : ` · ${view.asked}`}
-                  </Text>
-                  {view.afterReading === null ? null : (
+                      {view.current ? (
+                        <Text textRole="footnote" className="text-foreground-muted">
+                          {gt`Current`}
+                        </Text>
+                      ) : null}
+                    </View>
                     <Text textRole="footnote" className="text-foreground-muted">
-                      {m(KIN_FILES.savedAfterReading(view.afterReading))}
+                      {view.line.lead}
+                      {view.asked === null ? "" : ` · ${view.asked}`}
                     </Text>
-                  )}
-                  {view.line.summary === null ? null : (
-                    <Text textRole="footnote" className="text-foreground">
-                      {view.line.summary}
-                    </Text>
+                    {view.afterReading === null ? null : (
+                      <Text textRole="footnote" className="text-foreground-muted">
+                        {m(KIN_FILES.savedAfterReading(view.afterReading))}
+                      </Text>
+                    )}
+                    {view.line.summary === null ? null : (
+                      <Text textRole="footnote" className="text-foreground">
+                        {view.line.summary}
+                      </Text>
+                    )}
+                  </Pressable>
+                  {view.current && view.previous === null ? null : (
+                    <View className="ml-auto min-w-0 shrink flex-row items-center">
+                      <View className="min-w-0 shrink">
+                        <Button
+                          tone="text"
+                          label={view.current ? KIN_DOCS.changes : gt`Compare`}
+                          accessibilityLabel={
+                            view.current
+                              ? KIN_DOCS.changes
+                              : gt`Compare ${{ version: view.label }} with the latest`
+                          }
+                          disabled={restore.busy}
+                          onPress={() => go(view.version, view.current ? "changes" : "compare")}
+                        />
+                      </View>
+                      {actions.length === 0 ? null : (
+                        <Menu
+                          accessible
+                          title={view.label}
+                          accessibilityRole="button"
+                          accessibilityLabel={kinFileMoreLabel(view.label, m)}
+                          actions={actions}
+                          onPressAction={({ nativeEvent }) => go(view.version, nativeEvent.event)}
+                        >
+                          <View className="size-[44px] items-center justify-center android:size-[48px]">
+                            <SymbolView
+                              name="ellipsis"
+                              size={17}
+                              tintColorClassName="accent-icon-muted"
+                              type="monochrome"
+                            />
+                          </View>
+                        </Menu>
+                      )}
+                    </View>
                   )}
                 </View>
                 <View className="ml-4 h-px bg-border-subtle" />
-              </Menu>
+              </View>
             );
           })}
         </ListSection>
@@ -390,11 +439,12 @@ export type KinSearchParams = { readonly environmentId: string; readonly orgId: 
 /** One search box over tasks, clients, contacts, projects, docs, money and, for the owner level, memory. */
 export function KinSearchScreen({ route }: StaticScreenProps<KinSearchParams>) {
   const navigation = useNavigation();
+  const gt = useGT();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   if (environmentId === null || orgId === null)
     return (
-      <KinWorkFrame title={KIN_SEARCH.title} onClose={() => navigation.goBack()}>
+      <KinWorkFrame title={KIN_SEARCH.title} onBack={() => navigation.goBack()}>
         <KinMissingLink
           title="This link doesn't open anything"
           kind={null}
@@ -403,47 +453,81 @@ export function KinSearchScreen({ route }: StaticScreenProps<KinSearchParams>) {
         />
       </KinWorkFrame>
     );
-  return <KinSearch environmentId={environmentId} orgId={orgId} />;
+  return (
+    <KinResultGate
+      environmentId={environmentId}
+      orgId={orgId}
+      method="search"
+      title={KIN_SEARCH.title}
+      refused={{
+        title: gt`Search isn't available`,
+        detail: gt`This account can't search this team's work.`,
+      }}
+    >
+      {(me) => <KinSearch environmentId={environmentId} orgId={orgId} me={me} />}
+    </KinResultGate>
+  );
 }
 
-function KinSearch(props: KinWorkTarget) {
+function KinSearch(props: KinWorkTarget & { readonly me: KinAccessMeResult }) {
   const navigation = useNavigation();
   const { state, search } = useKinSearch(props, null);
-  const scope = useKinViewerScope(props.environmentId);
-  const shell = useKinShell(props.environmentId);
-  const reach = useKinPlaceReach(props.environmentId);
-  const seesMoney = useKinIsOwnerLevel(props.environmentId) || reach?.money === true;
-  const placeholder = kinSearchPlaceholder(shell, seesMoney);
+  const scope = kinViewerScope(props.me);
+  const shell = props.me.shell;
+  const gt = useGT();
+  const placeholder = gt`Name or ID`;
+  const focused = useIsFocused();
+  const foreground = useAppForeground();
+  const place = useKinResultReturn(state.hits !== null && !state.loading);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host must authorize fresh hits whenever the search becomes visible again
+  useEffect(() => {
+    if (focused && foreground) search.retry();
+    else search.suspend();
+  }, [focused, foreground, search]);
   const input = useRef<TextInputInstance>(null);
   const open = useKinOpenHit(props);
   const taskChats = useKinTaskChatHits(props.environmentId, props.orgId, state.text, state.closed);
   return (
-    <KinWorkFrame form title={KIN_SEARCH.title} onClose={() => navigation.goBack()}>
+    <KinWorkFrame
+      form
+      scrollRef={place.scrollRef}
+      title={KIN_SEARCH.title}
+      onBack={() => navigation.goBack()}
+    >
       <View className="flex-row">
         <SearchField
           inputRef={input}
           accessibilityLabel={placeholder}
-          clearAccessibilityLabel="Clear search"
+          clearAccessibilityLabel={gt`Clear search`}
           placeholder={placeholder}
           value={state.text}
-          onChangeText={search.setText}
+          onChangeText={(text) => {
+            place.clear();
+            search.setText(text);
+          }}
         />
       </View>
       <ListSection>
         <KinWorkToggleRow
           label={KIN_SEARCH.includeClosed}
           value={state.closed}
-          onValueChange={search.setClosed}
+          onValueChange={(closed) => {
+            place.clear();
+            search.setClosed(closed);
+          }}
         />
       </ListSection>
       {state.text.trim() === "" ? (
-        <EmptyState variant="plain" {...kinSearchHint(scope, shell, seesMoney)} />
+        <Text textRole="footnote" className="px-1 text-foreground-muted">
+          {gt`Try a name or ID, like W-12. Chat messages aren’t included.`}
+        </Text>
       ) : (
         <View className="-mx-4">
           <View className="px-4 pb-2">
-            <KinTaskChatHits {...props} hits={taskChats} />
+            <KinTaskChatHits {...props} hits={taskChats} place={place} />
           </View>
           <KinSearchHits
+            place={place}
             state={state}
             scope={scope}
             shell={shell}

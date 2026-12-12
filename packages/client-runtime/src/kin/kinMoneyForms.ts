@@ -33,7 +33,6 @@ import { kinWorkDueLabel } from "./kinWork.ts";
 export const KIN_MONEY_FORMS = {
   invoice: {
     add: "Invoice",
-    addDetail: "A draft, typed by hand",
     title: "New invoice",
     detail: "Saving makes a draft: it isn't numbered or owed until you issue it.",
     party: "Client",
@@ -68,7 +67,6 @@ export const KIN_MONEY_FORMS = {
   },
   expense: {
     add: "Expense",
-    addDetail: "Typed by hand",
     title: "New expense",
     what: "What it was",
     whatPlaceholder: "Such as courier for samples",
