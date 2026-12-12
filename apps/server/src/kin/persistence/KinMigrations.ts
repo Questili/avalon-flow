@@ -206,6 +206,7 @@ import KeptOutSince from "./migrations/K292_KeptOutSince.ts";
 import AccessScopes from "./migrations/K293_AccessScopes.ts";
 import UnifiedStorage from "./migrations/K294_UnifiedStorage.ts";
 import MoneyLedger from "./migrations/K295_MoneyLedger.ts";
+import SpaceBars from "./migrations/K296_SpaceBars.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -513,6 +514,7 @@ const migrations = {
   "293_AccessScopes": AccessScopes,
   "294_UnifiedStorage": UnifiedStorage,
   "295_MoneyLedger": MoneyLedger,
+  "296_SpaceBars": SpaceBars,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

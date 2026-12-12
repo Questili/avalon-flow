@@ -584,6 +584,7 @@ const KIN_RPC_ACCESS = {
   "kin.shell.set": "owner_level",
   // A space's rows are each reader's own; the runner and the services decide each change.
   "kin.spaces.list": "person",
+  "kin.spaces.setBar": "person",
   "kin.spaces.subscribe": "person",
   "kin.spaces.rows": "person",
   "kin.spaces.change": "person",
@@ -1044,6 +1045,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.work.answerCountryCard": "kin-work",
   "kin.shell.set": "kin-work",
   "kin.spaces.list": "kin-work",
+  "kin.spaces.setBar": "kin-work",
   "kin.spaces.subscribe": "kin-work",
   "kin.spaces.rows": "kin-work",
   "kin.spaces.change": "kin-work",

@@ -1,24 +1,38 @@
 import { mFallback, msg, type M } from "gt-react-native";
 
 /**
- * The dock's own places in the language on screen, keyed by the native bar's names: left out, the
- * native bar draws its built-in English. Files keeps Docs' old id ("docs") so the installed app
- * draws it without a new build.
+ * Installed bars know Chats and Files by their workspace IDs. Android draws the list icon only
+ * for "list:" keys; a real list ID can't contain another colon, so these keys never collide.
  */
+export function kinDockNativeTab(tab: string) {
+  if (tab === "chats") return "threads";
+  if (tab === "files") return "docs";
+  if (tab === "deals") return "list:builtin:deals";
+  return tab.startsWith("space:") ? `list:${tab}` : tab;
+}
+
+export const kinDockTabFromNative = <Tab extends string>(tabs: readonly Tab[], key: string) =>
+  tabs.find((tab) => kinDockNativeTab(tab) === key);
+
+export const KIN_DEALS_TAB = msg("Deals");
+
 const KIN_DOCK_PLACES = {
-  threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
+  chats: msg({ context: "navigation tab, list of chat threads" })`Chats`,
   tasks: msg({ context: "navigation tab, the team's tasks" })`Tasks`,
   money: msg({ context: "navigation tab, the company's money" })`Money`,
   clients: msg({ context: "navigation tab, the company's clients" })`Clients`,
-  docs: msg({ context: "navigation tab, the company's files" })`Files`,
+  files: msg({ context: "navigation tab, the company's files" })`Files`,
+  deals: KIN_DEALS_TAB,
 };
 
 export const kinDockNativeTitles = (
   titles: Readonly<Record<string, string>> | undefined,
   resolve: M = mFallback,
-): Readonly<Record<string, string>> => ({
-  ...Object.fromEntries(
-    Object.entries(KIN_DOCK_PLACES).map(([tab, title]) => [tab, resolve(title)]),
-  ),
-  ...titles,
-});
+): Readonly<Record<string, string>> =>
+  Object.fromEntries([
+    ...Object.entries(KIN_DOCK_PLACES).map(([tab, title]) => [
+      kinDockNativeTab(tab),
+      resolve(title),
+    ]),
+    ...Object.entries(titles ?? {}).map(([tab, title]) => [kinDockNativeTab(tab), title]),
+  ]);

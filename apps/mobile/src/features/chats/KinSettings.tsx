@@ -1,6 +1,7 @@
 import { KIN_THIS_PHONE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, useRoute } from "@react-navigation/native";
+import { kinHomeTabs } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
@@ -279,6 +280,14 @@ export function KinSettings(props: {
                         label={KIN_SETTINGS_PAGE_TITLES.appearance}
                         onPress={() => navigation.navigate("KinAppearance")}
                       />
+                      {here !== null && kinHomeTabs(session, ownerLevel).includes("work") ? (
+                        <SettingsRow
+                          labelWholeWords
+                          icon="slider.horizontal.3"
+                          label={gt`Bottom bar`}
+                          onPress={() => navigation.navigate("KinBar", here)}
+                        />
+                      ) : null}
                       <KinLanguageRow />
                     </Fragment>
                   );

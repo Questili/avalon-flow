@@ -8,6 +8,8 @@ import { createNativeStackScreen } from "@react-navigation/native-stack";
 import { pageRoute, sheetRoute } from "../layout/route-options";
 import { KinAgentsScreen } from "./KinAgentsScreen";
 import { KinAppearanceScreen } from "./KinAppearanceScreen";
+import { KinBarPlacesScreen } from "./KinBarPlacesScreen";
+import { KinBarScreen } from "./KinBarScreen";
 import { KinChatScreen } from "./KinChatScreen";
 import { KinChatsScreen, KinCompanyChatsScreen } from "./KinChatsScreen";
 import { KinClientScreen } from "./KinClientScreen";
@@ -118,6 +120,15 @@ export const KIN_SCREENS = {
   KinAppearance: createNativeStackScreen({
     screen: KinAppearanceScreen,
     options: pageRoute({ title: "Appearance" }),
+  }),
+  KinBar: createNativeStackScreen({
+    screen: KinBarScreen,
+    linking: "kin/:environmentId/:orgId/settings/bar",
+    options: pageRoute({ itemStyle: "standard" }),
+  }),
+  KinBarPlaces: createNativeStackScreen({
+    screen: KinBarPlacesScreen,
+    options: pageRoute(),
   }),
   KinSpace: createNativeStackScreen({
     screen: KinSpacesScreen,

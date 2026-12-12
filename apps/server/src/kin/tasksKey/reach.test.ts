@@ -891,6 +891,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.companySettings.set": "stays in the app: 5 (host, company sections and settings)",
   "kin.app.requirement": "not a person action (screens only: whether this phone app is new enough)",
   "kin.app.builds": "not a person action (screens only: which phone apps are in use)",
+  "kin.spaces.setBar": "stays in the app: a phone navigation preference, like pinning a chat",
   "kin.spaces.list": "not a person action (screens only: the spaces in the dock)",
   "kin.spaces.subscribe": "not a person action (screens only: live space stream)",
   "kin.spaces.rows": "not a person action (screens only: paged rows for a space block)",

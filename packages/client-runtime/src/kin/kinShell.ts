@@ -311,8 +311,7 @@ export function kinListOfSection(id: string): string | null {
   return LIST_SECTION.exec(id)?.[1] ?? null;
 }
 
-export const kinIsListSection = (id: string): id is KinListSectionId =>
-  kinListOfSection(id) !== null;
+const kinIsListSection = (id: string): id is KinListSectionId => kinListOfSection(id) !== null;
 
 export interface KinListSection {
   readonly id: KinListSectionId;
@@ -369,7 +368,7 @@ export function kinPlacesOutOfDock(
 }
 
 /** This person's places that keep their place in the dock, in order. */
-export function kinDockPlaces<Tab extends string>(
+function kinDockPlaces<Tab extends string>(
   tabs: ReadonlyArray<Tab>,
   shell: KinShell | null | undefined,
 ): ReadonlyArray<Tab> {
@@ -469,8 +468,6 @@ export const KIN_LIST_SECTIONS = {
   title: "Your lists as sections",
   detail:
     "A list shown as a section has a place of its own in the sidebar, for everyone who can see the list.",
-  dock: "Show in the phone's tab bar",
-  dockFull: "The phone's tab bar holds five places. Take one out first.",
   remove: "Remove from sidebar",
   /** The phone has no sidebar: the same move, said as the place it adds. */
   removeOnPhone: "Stop showing as a section",
@@ -479,19 +476,6 @@ export const KIN_LIST_SECTIONS = {
   addPick: "Choose a list",
   addSave: "Show",
 } as const;
-
-/** The dock switch on Money, Clients and Files in Settings › Sections, for the web and the phone. */
-export const KIN_PLACE_DOCK = {
-  full: KIN_LIST_SECTIONS.dockFull,
-} as const;
-
-/** The dock switch's name, in the company's name for the place: "Show Clients in the phone's tab bar". */
-export const kinPlaceDockLabel = (shell: KinShell | null | undefined, id: KinDockPlace) =>
-  `Show ${kinSectionName(shell, kinDockSection(id))} in the phone's tab bar`;
-
-/** What the dock switch says: where the place is found while it is out, in the company's name. */
-export const kinPlaceDockDetail = (shell: KinShell | null | undefined, id: KinDockPlace) =>
-  `Off: open ${kinSectionName(shell, kinDockSection(id))} from Chats.`;
 
 /** What `kin.shell.set` takes to switch one section: every section as held, that one changed. */
 export const kinShellSwitched = (shell: KinShell, id: KinSectionId, on: boolean) =>

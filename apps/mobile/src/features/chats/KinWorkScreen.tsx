@@ -1,4 +1,5 @@
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
+import { KIN_DEALS } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -38,13 +39,14 @@ import { KinListsPage } from "./KinListsScreen";
 import { KinTasksList } from "./KinTasksList";
 import { KinClientsList } from "./KinWorkLists";
 import { KinMoneyArea } from "./KinWorkMoney";
+import { KIN_DEALS_TAB } from "./components/kinDockTitles";
 import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton, KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinMissingLink } from "./components/KinWorkPieces";
 import { kinTabActions, useKinTab, kinTabFoot } from "./components/KinTab";
-import { useKinIsOwnerLevel, useKinViewerScope } from "./state/kinChatOnly";
+import { useKinIsOwnerLevel, useKinSeesClients, useKinViewerScope } from "./state/kinChatOnly";
 import { retryKinAccess } from "./state/kinClient";
 import { useKinOpenPlace } from "./state/kinHomeTab";
 import { useKinMoneySummary } from "./state/useKinMoney";
@@ -62,7 +64,6 @@ import {
   kinSectionNamed,
   kinSectionOffNotice,
   kinSectionOn,
-  type KinDockPlace,
 } from "@t3tools/client-runtime/kin/kinShell";
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -92,28 +93,6 @@ function KinPlaceEntries(props: KinWorkTarget & { readonly live: KinWorkLive | n
       {moneyOn ? <KinMoneyEntry {...props} /> : null}
       {kinWorkHostClients(summary) && clientsOn ? <KinClientsEntry {...props} /> : null}
       <KinFilesEntry {...props} />
-    </>
-  );
-}
-
-/**
- * On a docked Chats list, a row for each of this person's places the company took out of the dock,
- * opening it as a page. `places` are the ones the host says they reach.
- */
-export function KinOutOfDockEntries(
-  props: KinWorkTarget & { readonly places: ReadonlyArray<KinDockPlace> },
-) {
-  return (
-    <>
-      {props.places.map((place) =>
-        place === "money" ? (
-          <KinMoneyEntry key={place} {...props} />
-        ) : place === "clients" ? (
-          <KinClientsEntry key={place} {...props} />
-        ) : (
-          <KinFilesEntry key={place} {...props} />
-        ),
-      )}
     </>
   );
 }
@@ -307,7 +286,12 @@ function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {
   const shell = useKinShell(props.environmentId);
   const ownerLevel = useKinIsOwnerLevel(props.environmentId);
   const clientsOn = kinSectionOn(shell, "clients");
-  const title = kinSectionNamed(shell, KIN_WORK_HOME.places[place.place]);
+  const m = useMessages();
+  const deals = place.place === "clients" && props.searchDeals === true;
+  const seesClients = useKinSeesClients(deals ? target.environmentId : null);
+  const title = deals
+    ? m(KIN_DEALS_TAB)
+    : kinSectionNamed(shell, KIN_WORK_HOME.places[place.place]);
   const retry = () => {
     retryKinAccess(target.environmentId);
     appAtomRegistry.refresh(kinWorkLiveAtom(target));
@@ -315,7 +299,7 @@ function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {
   // The company turned this place's section off: it says so, for everyone.
   const sectionOff =
     place.place === "clients" || place.place === "money"
-      ? kinSectionOffNotice(shell, place.place, ownerLevel)
+      ? kinSectionOffNotice(shell, deals ? "deals" : place.place, ownerLevel)
       : null;
   if (sectionOff !== null)
     return (
@@ -323,21 +307,27 @@ function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {
         <EmptyState variant="plain" {...sectionOff} />
       </KinWorkMessage>
     );
-  if (state._tag === "ready") {
+  // An older server has tasks only, and a link to anything else says why.
+  if (ready && place.place !== "tasks" && !hostClients) {
+    return (
+      <KinWorkMessage title={title}>
+        <EmptyState variant="plain" {...(deals ? KIN_DEALS.olderHost : KIN_CLIENTS_OLDER_HOST)} />
+      </KinWorkMessage>
+    );
+  }
+  if (state._tag === "ready" && (!deals || seesClients !== null)) {
     const shared = { ...target, live: state.live, stale: state.stale, directory };
-    // An older server has tasks only, and a link to anything else says why.
-    if (place.place !== "tasks" && !hostClients) {
+    if (deals && !seesClients)
       return (
         <KinWorkMessage title={title}>
-          <EmptyState variant="plain" {...KIN_CLIENTS_OLDER_HOST} />
+          <EmptyState variant="plain" {...KIN_DEALS.refused} />
         </KinWorkMessage>
       );
-    }
     if (place.place === "clients")
       return (
         <KinClientsList
           {...shared}
-          searchDeals={props.searchDeals === true}
+          searchDeals={deals}
           projects={place.projects}
           party={props.party}
         />

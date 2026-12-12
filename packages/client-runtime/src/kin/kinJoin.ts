@@ -218,9 +218,8 @@ const grants = (session: SessionGrantInput | null) => (scope: AuthEnvironmentSco
 
 export type KinHomeTab = "chats" | "work" | "team" | "memory" | "settings";
 
-/** The places a Kin home's dock draws. Settings is a button on Chats, Team and Memory its pages. */
-/** A tab of the phone's dock: one of Kin's places, or a company list shown as a section. */
-export type KinDockTab = KinDestination | KinListSectionId;
+/** A tab of the phone's dock, distinct even when a space and a list share an id. */
+export type KinDockTab = KinDestination | "deals" | KinListSectionId | `space:${string}`;
 
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export type KinDockRefused = KinPlacesRefused;

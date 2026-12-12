@@ -1708,7 +1708,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "One row per section with its switch; a section another holds off says why and cannot be switched there. Clients takes the company's own name and singular, and Use Avalon Flow's name puts it back. Every place, picker, fold, search box and palette row follows the same shell for everyone; a record of an off section still opens, with one line. Money, Clients and Files each have a phone-dock switch; a place out of the dock is a row on the phone's Chats.",
+    "note": "One row per section with its switch; a section another holds off says why and cannot be switched there. Clients takes the company's own name and singular, and Use Avalon Flow's name puts it back. Every place, picker, fold, search box and palette row follows the same shell for everyone; a record of an off section still opens, with one line. On the phone, Bottom bar in Settings controls the tab order without changing who can open a section.",
     "form": false
   },
   {
@@ -2866,6 +2866,41 @@ export const KIN_PLACES = [
       "member": "phone"
     },
     "note": "One Sign out of each team, naming the team and its computer. A computer a newer pairing of the same Avalon Flow replaced (same computer name, company and person, the other one answering) is forgotten by itself; any other row without its own Sign out offers Forget. A browser signs out of its one Avalon Flow from Settings.",
+    "form": false
+  },
+  {
+    "id": "bottom-bar",
+    "name": "Choose and reorder the tabs between Chats and Files",
+    "web": [],
+    "phone": [
+      "SettingsKin",
+      "KinBar"
+    ],
+    "roles": {
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
+    },
+    "note": "Each person can follow the team default or save their own order. Owners and co-owners can change the team default.",
+    "form": false
+  },
+  {
+    "id": "spaces-off-bar",
+    "name": "Open a place that is not on the bottom bar",
+    "web": [],
+    "phone": [
+      "tab:chats",
+      "button:Spaces",
+      "KinBarPlaces"
+    ],
+    "roles": {
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
+    },
+    "note": "",
     "form": false
   },
   {

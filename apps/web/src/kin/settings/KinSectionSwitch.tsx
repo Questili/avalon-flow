@@ -1,7 +1,6 @@
 import { useMessages } from "gt-react";
 import {
   KIN_LIST_SECTIONS,
-  KIN_PLACE_DOCK,
   KIN_SECTION_SWITCHES,
   KIN_SECTIONS_PAGE,
   KIN_SWITCHABLE_SECTIONS,
@@ -13,15 +12,9 @@ import {
   kinSectionOn,
   kinSectionRenamed,
   kinSectionSwitchOn,
-  kinDockRoom,
-  kinListSectionDocked,
-  kinPlaceDockDetail,
-  kinPlaceDockLabel,
-  kinPlaceDockSwitch,
   kinListCanBeSection,
   kinListSectionId,
   kinListSections,
-  type KinDockPlace,
   type KinListSection,
   type KinSectionChange,
   type KinSwitchableSection,
@@ -97,7 +90,6 @@ function KinSectionRow(props: {
     setProblem(await props.held.change(props.shell, change));
     setBusy(false);
   };
-  const id = props.id;
   return (
     <KinSettingsSection problem={problem}>
       <KinSettingsRow
@@ -125,62 +117,7 @@ function KinSectionRow(props: {
           />
         }
       />
-      {/* Its place in the phone's dock, on Sections only. */}
-      {props.titled === "name" && (id === "money" || id === "clients") ? (
-        <KinPlaceDockRow id={id} shell={props.shell} busy={busy} onChange={send} />
-      ) : null}
       {props.children}
-    </KinSettingsSection>
-  );
-}
-
-/** The dock switch of Money, Clients or Files: off while the section is, or while the dock is full. */
-function KinPlaceDockRow(props: {
-  readonly id: KinDockPlace;
-  readonly shell: KinShell;
-  readonly busy: boolean;
-  readonly onChange: (change: KinSectionChange) => void;
-}) {
-  const dock = kinPlaceDockSwitch(props.shell, props.id);
-  const detail = dock.full ? KIN_PLACE_DOCK.full : kinPlaceDockDetail(props.shell, props.id);
-  const label = kinPlaceDockLabel(props.shell, props.id);
-  return (
-    <KinSettingsRow
-      title={label}
-      wrap
-      detail={detail}
-      control={
-        <Switch
-          aria-label={label}
-          aria-busy={props.busy}
-          aria-description={detail}
-          checked={dock.docked}
-          disabled={props.busy || dock.disabled}
-          onCheckedChange={(next) => props.onChange({ id: props.id, dock: next })}
-        />
-      }
-    />
-  );
-}
-
-/** Files is always on: on Sections it has only its place in the phone's dock. */
-function KinDocsDockSection(props: { readonly held: KinHeldShell; readonly shell: KinShell }) {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  return (
-    <KinSettingsSection problem={problem}>
-      <KinSettingsRow title={kinSectionName(props.shell, "docs")} />
-      <KinPlaceDockRow
-        id="files"
-        shell={props.shell}
-        busy={busy}
-        onChange={async (change) => {
-          setBusy(true);
-          setProblem(null);
-          setProblem(await props.held.change(props.shell, change));
-          setBusy(false);
-        }}
-      />
     </KinSettingsSection>
   );
 }
@@ -326,7 +263,7 @@ function KinSectionRenameDialog(props: {
 
 /**
  * Settings › Sections: each section the company can switch, with Clients' own name. The owner
- * level only; Files is always on, so it has only its dock switch.
+ * level only. The phone’s bottom bar is configured separately from section access.
  */
 export function KinSectionsSettings(props: KinWorkTarget) {
   const may = useKinSectionCanSet(props.environmentId);
@@ -366,7 +303,6 @@ export function KinSectionsSettings(props: KinWorkTarget) {
               {id === "clients" ? <KinSectionRenameRow held={held} shell={shell} /> : null}
             </KinSectionRow>
           ))}
-          <KinDocsDockSection held={held} shell={shell} />
           <KinListSectionsSettings {...props} held={held} shell={shell} />
         </>
       )}
@@ -449,10 +385,6 @@ export function KinSectionInactive(props: {
   );
 }
 
-/**
- * The company's own lists shown as sections: each one's switch, its place in the phone's dock while
- * there is room, and the way out of the sidebar; then the way to show another list as one.
- */
 function KinListSectionsSettings(
   props: KinWorkTarget & { readonly held: KinHeldShell; readonly shell: KinShell },
 ) {
@@ -508,10 +440,6 @@ function KinListSectionRows(props: {
     setProblem(await props.held.change(props.shell, change));
     setBusy(false);
   };
-  // A docked section may always leave the dock; a new one needs a place Money or Clients left.
-  // One marked for the dock that doesn't fit reads as off, and nothing is saved until it is touched.
-  const docked = kinListSectionDocked(props.shell, section.id);
-  const dockFull = kinDockRoom(props.shell).full && !docked;
   return (
     <KinSettingsSection problem={problem}>
       <KinSettingsRow
@@ -523,20 +451,6 @@ function KinListSectionRows(props: {
             checked={section.on}
             disabled={busy}
             onCheckedChange={(on) => void send({ id: section.id, on })}
-          />
-        }
-      />
-      <KinSettingsRow
-        title={KIN_LIST_SECTIONS.dock}
-        wrap
-        {...(dockFull ? { detail: KIN_LIST_SECTIONS.dockFull } : {})}
-        control={
-          <Switch
-            aria-label={`${props.name}: ${KIN_LIST_SECTIONS.dock}`}
-            aria-busy={busy}
-            checked={docked}
-            disabled={busy || dockFull}
-            onCheckedChange={(dock) => void send({ id: section.id, dock })}
           />
         }
       />

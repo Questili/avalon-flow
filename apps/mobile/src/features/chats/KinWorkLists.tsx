@@ -642,7 +642,6 @@ export function KinClientsList(
         space={prospectSpace.id}
         target={{ environmentId: props.environmentId, orgId: props.orgId }}
         title={named(KIN_CLIENTS_WORDS.title)}
-        searchDeals={seesDeals}
         header={header}
       />
     );

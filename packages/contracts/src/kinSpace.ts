@@ -10,7 +10,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
-import { KinMoney } from "./kinMoney.ts";
+import { KinListId, KinMoney } from "./kinMoney.ts";
 import {
   KinNextPageCursor,
   KinPageInputFields,
@@ -563,7 +563,37 @@ export const KinSpaceRowsResult = Schema.Struct({
 });
 export type KinSpaceRowsResult = typeof KinSpaceRowsResult.Type;
 
+const isListId = Schema.is(KinListId);
+const isSpaceId = Schema.is(KinSpaceId);
+const BarTab = Schema.String.check(
+  Schema.makeFilter(
+    (tab) =>
+      tab === "tasks" ||
+      tab === "money" ||
+      tab === "clients" ||
+      tab === "deals" ||
+      (tab.startsWith("list:") && isListId(tab.slice(5))) ||
+      (tab.startsWith("space:") && isSpaceId(tab.slice(6))),
+    { expected: "a place between Chats and Files" },
+  ),
+);
+const BarChoice = Schema.Struct({
+  rev: NonNegativeInt,
+  /** null follows the default; an empty array leaves only Chats and Files. */
+  tabs: Schema.NullOr(Schema.Array(BarTab).check(Schema.isMaxLength(3), Schema.isUnique())),
+});
+export const KinSpaceBar = Schema.Struct({ team: BarChoice, personal: BarChoice });
+export type KinSpaceBar = typeof KinSpaceBar.Type;
+
+export const KinSpaceSetBarInput = Schema.Struct({
+  orgId: KinOrgId,
+  scope: Schema.Literals(["team", "personal"]),
+  ...BarChoice.fields,
+});
+export type KinSpaceSetBarInput = typeof KinSpaceSetBarInput.Type;
+
 export const KinSpaceListResult = Schema.Struct({
+  bar: Schema.optional(KinSpaceBar),
   spaces: Schema.Array(
     Schema.Struct({
       id: KinSpaceId,
@@ -718,6 +748,11 @@ export const KinSpaceRpcs = [
     success: KinSpaceListResult,
     error,
   }),
+  Rpc.make("kin.spaces.setBar", {
+    payload: KinSpaceSetBarInput,
+    success: KinSpaceBar,
+    error,
+  }),
   Rpc.make("kin.spaces.subscribe", {
     payload: KinSpaceInput,
     success: KinSpaceView,
@@ -748,6 +783,7 @@ export const KinSpaceRpcs = [
 
 export const KIN_SPACE_RPC_SCOPES = {
   "kin.spaces.list": AuthKinChatScope,
+  "kin.spaces.setBar": AuthKinChatScope,
   "kin.spaces.subscribe": AuthKinChatScope,
   "kin.spaces.rows": AuthKinChatScope,
   "kin.spaces.change": AuthKinChatScope,

@@ -1,7 +1,7 @@
 import { mFallback, type M } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinDockNativeTitles } from "./kinDockTitles";
+import { kinDockNativeTab, kinDockNativeTitles, kinDockTabFromNative } from "./kinDockTitles";
 
 // Stands in for the language on screen: every title that reaches it comes back marked.
 const shown = ((message, values) => `«${mFallback(message, values)}»`) as M;
@@ -14,6 +14,7 @@ describe("kinDockNativeTitles", () => {
       money: "«Money»",
       clients: "«Clients»",
       docs: "«Files»",
+      "list:builtin:deals": "«Deals»",
     });
   });
 
@@ -23,4 +24,26 @@ describe("kinDockNativeTitles", () => {
     expect(titles["list:L-1"]).toBe("Leads");
     expect(titles.tasks).toBe("«Tasks»");
   });
+});
+
+it("round-trips Deals and same-named spaces and lists without selecting a removed tab", () => {
+  const tabs = ["chats", "files", "deals", "space:deals", "list:deals"] as const;
+  const titles = kinDockNativeTitles({ "space:deals": "Sales", "list:deals": "Offers" }, shown);
+  const native = tabs.map(kinDockNativeTab);
+  expect(native).toEqual([
+    "threads",
+    "docs",
+    "list:builtin:deals",
+    "list:space:deals",
+    "list:deals",
+  ]);
+  expect(native.map((key) => titles[key])).toEqual([
+    "«Chats»",
+    "«Files»",
+    "«Deals»",
+    "Sales",
+    "Offers",
+  ]);
+  expect(native.map((key) => kinDockTabFromNative(tabs, key))).toEqual(tabs);
+  expect(kinDockTabFromNative(tabs, "list:space:removed")).toBeUndefined();
 });

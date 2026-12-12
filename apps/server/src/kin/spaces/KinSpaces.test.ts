@@ -415,6 +415,113 @@ describe("the access review's probes", () => {
       yield* scopesNamed(orgId);
     });
 
+  const setBar = (
+    name: string,
+    scope: "team" | "personal",
+    rev: number,
+    tabs: ReadonlyArray<string> | null,
+  ) => KinSpaces.setBar(who(name), { orgId, scope, rev, tabs });
+
+  it.effect("the phone bar follows the team unless this person chose their own, even no tabs", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const refresh = (yield* KinRefreshHub.KinRefreshHub).changes(orgId).pipe(
+        Stream.runHead,
+        Effect.map((current) => (current._tag === "Some" ? current.value.shell : -1)),
+      );
+      const before = yield* refresh;
+      const empty = { rev: 0, tabs: null };
+      const initial = { team: empty, personal: empty };
+      const bar = (name: string) =>
+        Effect.map(KinSpaces.list(who(name), orgId), (read) => read.bar);
+      assert.deepStrictEqual(yield* bar("dev"), initial);
+      const input = { orgId, scope: "personal" as const, rev: 0, tabs: ["tasks"] };
+      assert.strictEqual(yield* reason(KinSpaces.setBar([], input)), "not_allowed");
+      assert.strictEqual(
+        yield* reason(KinSpaces.setBar([owner], { ...input, orgId: KinOrgId.make("other") })),
+        "not_allowed",
+      );
+      assert.strictEqual(yield* reason(setBar("dev", "team", 0, ["tasks"])), "not_allowed");
+      assert.strictEqual(yield* reason(setBar("dev", "personal", 0, ["money"])), "invalid_state");
+      const team = { rev: 1, tabs: ["money", "tasks"] };
+      assert.deepStrictEqual(yield* setBar("meera", "team", 0, team.tabs), { ...initial, team });
+      assert.strictEqual(yield* reason(setBar("rhea", "team", 0, null)), "conflict");
+      assert.strictEqual(yield* refresh, before + 1);
+      // A member can keep an inherited built-in that is temporarily unavailable, not add another.
+      const personal = { rev: 1, tabs: ["tasks", "money"] };
+      assert.deepStrictEqual(yield* setBar("dev", "personal", 0, personal.tabs), {
+        team,
+        personal,
+      });
+      assert.strictEqual(yield* refresh, before + 2);
+      assert.deepStrictEqual(yield* bar("rhea"), { ...initial, team });
+      assert.deepStrictEqual(yield* bar("dev"), { team, personal });
+      assert.strictEqual(yield* reason(setBar("dev", "personal", 0, null)), "conflict");
+      yield* setBar("dev", "personal", 1, []);
+      const changed = yield* setBar("rhea", "team", 1, ["clients", "deals"]);
+      assert.deepStrictEqual(yield* bar("dev"), { ...changed, personal: { rev: 2, tabs: [] } });
+      // Reset to the team order and edit it again before saving the draft.
+      yield* setBar("dev", "personal", 2, ["deals", "clients"]);
+      yield* setBar("dev", "personal", 3, null);
+      assert.deepStrictEqual(yield* bar("dev"), { ...changed, personal: { rev: 4, tabs: null } });
+      assert.strictEqual(yield* reason(setBar("dev", "personal", 3, ["tasks"])), "conflict");
+      const attempts = yield* Effect.forEach(
+        ["rhea", "meera"],
+        (name) =>
+          setBar(name, "team", 2, null).pipe(
+            Effect.match({
+              onSuccess: () => "saved",
+              onFailure: (error) => (isChatError(error) ? error.reason : "unexpected"),
+            }),
+          ),
+        { concurrency: "unbounded" },
+      );
+      assert.deepStrictEqual(attempts.toSorted(), ["conflict", "saved"]);
+      assert.deepStrictEqual((yield* bar("dev")).team, { rev: 3, tabs: null });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a team bar never shares a private space or names lists or spaces the viewer cannot see",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+        VALUES (${orgId}, 'payroll', 'Payroll', 'PAY', 0, 1, '{"sensitive":true}'),
+               (${orgId}, 'stock', 'Stock', 'STK', 0, 1, '{"team":true,"teamSince":0,"sensitive":false}')`;
+        yield* KinShell.set(orgId, owner.personId, 0, [
+          { id: "list:payroll", on: true },
+          { id: "list:stock", on: true },
+        ]);
+        yield* shape("rhea", { ops: [{ op: "name", name: "Invented private layout" }] });
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        SELECT org_id, 'mine', person_id, rev, body_json, set_by, via, set_at FROM kin_space_shapes
+        WHERE org_id = ${orgId} AND person_id = 'rhea' AND space_id = 'prospects'`;
+        yield* setBar("rhea", "personal", 0, ["space:mine"]);
+        assert.strictEqual(
+          yield* reason(setBar("rhea", "team", 0, ["space:mine"])),
+          "invalid_state",
+        );
+        const tabs = ["list:payroll", "space:prospects", "list:stock"];
+        assert.deepStrictEqual((yield* setBar("rhea", "team", 0, tabs)).team.tabs, tabs);
+        const shown = yield* KinSpaces.list(who("dev"), orgId);
+        assert.deepStrictEqual(shown.bar.team.tabs, ["list:stock"]);
+        assert.isNull(shown.bar.personal.tabs);
+        assert.deepStrictEqual((yield* KinSpaces.list(who("zoya"), orgId)).bar.team.tabs, [
+          "space:prospects",
+          "list:stock",
+        ]);
+        for (const tab of ["list:payroll", "list:unknown", "space:mine", "space:prospects"])
+          assert.strictEqual(yield* reason(setBar("dev", "personal", 0, [tab])), "invalid_state");
+        yield* setBar("dev", "personal", 0, ["list:stock"]);
+        yield* sql`UPDATE kin_registers SET archived_at = 2 WHERE register_id = 'stock'`;
+        const hidden = (yield* KinSpaces.list(who("dev"), orgId)).bar;
+        assert.deepStrictEqual(hidden.personal.tabs, []);
+        assert.deepStrictEqual(hidden.team.tabs, []);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a removed person reads, lists and changes nothing, and gains nothing", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -425,6 +532,7 @@ describe("the access review's probes", () => {
         assert.strictEqual(yield* reason(KinSpaces.view(who(name), space)), "not_allowed");
         assert.strictEqual(yield* reason(KinSpaces.catalogue(who(name), orgId)), "not_allowed");
         assert.strictEqual(yield* reason(KinSpaces.list(who(name), orgId)), "not_allowed");
+        assert.strictEqual(yield* reason(setBar(name, "personal", 0, [])), "not_allowed");
         assert.strictEqual(
           yield* reason(shape(name, { ops: [{ op: "name", name: "Gone" }] })),
           "not_allowed",
