@@ -1,3 +1,5 @@
+import { KIN_ONLY } from "../../lib/kinOnly";
+import { MOBILE_TYPOGRAPHY } from "../../lib/typography";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "./AppBar.types";
 import type { AppSymbolName } from "./AppSymbol";
 
@@ -10,6 +12,18 @@ export const HEADER_TITLE_MAX_SCALE = 1.5;
 /** The title's own text scale: the system's, stopped at 1.5×. */
 export const headerTitleScale = (fontScale: number) =>
   Math.min(Math.max(fontScale, 1), HEADER_TITLE_MAX_SCALE);
+
+/** Match the 21-point title the bar makes room for and Android already renders. */
+export function kinHeaderOptions(fontScale: number, route: string | undefined) {
+  return KIN_ONLY || route?.startsWith("Kin") || route === "SettingsKin"
+    ? {
+        headerTitleStyle: {
+          fontSize: MOBILE_TYPOGRAPHY.title.fontSize * headerTitleScale(fontScale),
+          fontWeight: "700" as const,
+        },
+      }
+    : {};
+}
 
 /**
  * Room the title keeps beside a bar's buttons: at least 112, or about its own width (11 per

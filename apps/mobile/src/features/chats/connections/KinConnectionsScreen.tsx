@@ -141,19 +141,13 @@ function ConnectionsList(props: {
                 : {})}
             />
           )}
-          <ListSection title={m(LIST.ownMail)}>
+          <ListSection>
             <ListRow
               icon="envelope"
               label={m(KIN_MY_MAILBOX_COPY.title)}
+              description={m(KIN_OWN_CONNECTIONS_COPY.title)}
               onPress={() => navigation.navigate("KinMyMailbox", route.params)}
             />
-            <View className="border-t border-border-subtle">
-              <ListRow
-                icon="lock"
-                label={m(KIN_OWN_CONNECTIONS_COPY.title)}
-                onPress={() => navigation.navigate("KinMyMailbox", route.params)}
-              />
-            </View>
           </ListSection>
           {view === null ? (
             AsyncResult.isFailure(result) ? (

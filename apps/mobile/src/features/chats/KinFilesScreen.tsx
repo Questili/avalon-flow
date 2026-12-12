@@ -13,7 +13,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   KIN_FILES,
-  KIN_FILES_RECENT_LIMIT,
   KIN_FILES_SORTS,
   kinFileActions,
   kinFileMoreLabel,
@@ -37,6 +36,7 @@ import {
   KinOrgId,
   type KinFileItem,
   type KinFilePlanId,
+  type KinFilesListInput,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -78,7 +78,6 @@ import {
   useKinFilesChanges,
   useKinFilesDisplay,
   useKinFilesSearch,
-  useKinRecentFiles,
 } from "./state/useKinFiles";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinRetry } from "./state/useKinReconnect";
@@ -163,6 +162,7 @@ export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
       orgId={orgId}
       folderId={folderId}
       trash={route.params.trash === "1" || route.params.view === "trash"}
+      recent={route.params.view === "recent"}
       {...(route.params.name === undefined
         ? {}
         : {
@@ -179,6 +179,7 @@ export function KinFilesPage(
   props: KinWorkTarget & {
     readonly folderId: KinFileId | null;
     readonly trash: boolean;
+    readonly recent?: boolean;
     /** The bar until the folder is read. */
     readonly known?: { readonly name: string; readonly above: ReadonlyArray<string> };
   },
@@ -191,14 +192,19 @@ export function KinFilesPage(
   const m = useMessages();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
-  const input = trash
-    ? { orgId, view: "trash" as const }
-    : props.folderId === null
-      ? { orgId }
-      : { orgId, folderId: props.folderId };
+  const view = trash ? "trash" : props.recent ? "recent" : undefined;
+  const recent = view === "recent";
+  const input: KinFilesListInput =
+    view !== undefined
+      ? { orgId, view }
+      : props.folderId === null
+        ? { orgId }
+        : { orgId, folderId: props.folderId };
   const listAtom = kinFiles.list({ environmentId, input });
   const result = useAtomValue(listAtom);
-  const listed = Option.getOrNull(AsyncResult.value(result));
+  // Recent spans many folders. A refused refresh must not keep their previous names on screen.
+  const listed =
+    recent && AsyncResult.isFailure(result) ? null : Option.getOrNull(AsyncResult.value(result));
   const { names } = useKinWorkDirectory(props, true);
   const now = new Date(useNowMinuteMs());
   const host = useKinHostAt(environmentId);
@@ -218,36 +224,40 @@ export function KinFilesPage(
     return () => current.abort();
   }, []);
 
-  const folder = listed?.folder ?? null;
+  const folder = view === undefined ? (listed?.folder ?? null) : null;
   const display = useKinFilesDisplay();
   const { width, fontScale } = useWindowDimensions();
   const columns = useKinTimeStacks() ? 1 : width >= 380 * fontScale ? 3 : 2;
   const items =
-    listed === null ? [] : kinFilesBrowse(listed.items, trash ? "nameAsc" : display.sort);
+    listed === null
+      ? []
+      : recent
+        ? listed.items
+        : kinFilesBrowse(listed.items, trash ? "nameAsc" : display.sort);
   const sellsStarter =
-    !trash &&
     folder?.role === "company" &&
     starter !== null &&
     !items.some((item) => item.doc?.whatWeSell === true)
       ? starter
       : null;
   const searching = !trash && found.searching;
-  const atTop = props.folderId === null && !trash;
-  const recents = useKinRecentFiles(
-    props,
-    atTop && !searching && AsyncResult.isSuccess(result) ? folder : null,
-  );
-  const [moreRecent, setMoreRecent] = useState(false);
+  const atTop = props.folderId === null && view === undefined;
   const grid = !trash && !searching && display.view === "grid";
-  const limit = grid ? columns : KIN_FILES_RECENT_LIMIT;
-  const shownRecents = moreRecent ? recents : recents.slice(0, limit);
-  const canAdd = canChange && !trash && folder !== null;
-  const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m).map((step) => step.name);
+  const canAdd = canChange && folder !== null;
+  const crumbs =
+    listed === null || view !== undefined ? [] : kinFilesCrumbs(listed, m).map((step) => step.name);
   // A read that failed keeps no name from the link: the page says only what the host confirmed.
   const known =
-    trash || (AsyncResult.isFailure(result) && listed === null) ? undefined : props.known;
-  const title = trash ? m(KIN_FILES.trash) : (crumbs.at(-1) ?? known?.name ?? m(KIN_FILES.title));
-  const above = listed === null ? (known?.above ?? []) : crumbs.slice(0, -1);
+    view !== undefined || (AsyncResult.isFailure(result) && listed === null)
+      ? undefined
+      : props.known;
+  const title =
+    view !== undefined ? m(KIN_FILES[view]) : (crumbs.at(-1) ?? known?.name ?? m(KIN_FILES.title));
+  const above = recent
+    ? [m(KIN_FILES.top)]
+    : listed === null
+      ? (known?.above ?? [])
+      : crumbs.slice(0, -1);
   const toast =
     focused && done !== null && done.environmentId === environmentId && done.orgId === orgId
       ? done
@@ -263,12 +273,7 @@ export function KinFilesPage(
   }, [toast]);
 
   const { retry, reconnecting } = useKinRetry(environmentId);
-  const refresh = () =>
-    retry(() => {
-      appAtomRegistry.refresh(listAtom);
-      if (atTop && !searching)
-        appAtomRegistry.refresh(kinFiles.list({ environmentId, input: { orgId, view: "recent" } }));
-    });
+  const refresh = () => retry(() => appAtomRegistry.refresh(listAtom));
   const report = (outcome: KinFilesOutcome) => setProblem(kinFilesReportDone(props, outcome));
   const push = (params: Omit<KinFilesParams, "environmentId" | "orgId">) => {
     found.clear();
@@ -420,21 +425,16 @@ export function KinFilesPage(
       onConfirm: () => void changes.emptyTrash(items.length, revision).then(report),
     });
 
-  type Tile = KinFileItem | NonNullable<typeof sellsStarter>;
-  const rows: Array<
-    | {
-        readonly key: string;
-        readonly item: KinFileItem;
-        readonly where: string | null;
-        readonly path?: ReadonlyArray<string>;
-        readonly recent?: boolean;
-      }
-    | { readonly key: string; readonly tiles: ReadonlyArray<Tile>; readonly recent: boolean }
-    | { readonly key: "recent" | "browse" }
-  > = [];
+  type Entry = {
+    readonly key: string;
+    readonly item: KinFileItem | "recent" | NonNullable<typeof sellsStarter>;
+    readonly where?: string;
+    readonly path?: ReadonlyArray<string>;
+  };
+  const entries: Entry[] = [];
   if (searching) {
     for (const hit of found.hits?.items ?? []) {
-      rows.push({
+      entries.push({
         key: hit.item.id,
         item: hit.item,
         where: kinFilesWhere(hit.path, m),
@@ -442,29 +442,45 @@ export function KinFilesPage(
       });
     }
   } else {
-    const addSection = (section: "recent" | "browse", files: ReadonlyArray<KinFileItem>) => {
-      const recent = section === "recent";
-      const starter = !recent && grid ? sellsStarter : null;
-      if (files.length === 0 && !starter) return;
-      if (!trash) rows.push({ key: section });
-      if (grid) {
-        const all = starter ? [starter, ...files] : files;
-        for (let index = 0; index < all.length; index += columns) {
-          const tiles = all.slice(index, index + columns);
-          rows.push({
-            key: `${section}:grid:${tiles.map((item) => ("id" in item ? item.id : "starter")).join(":")}`,
-            tiles,
-            recent,
-          });
-        }
-      } else {
-        for (const item of files)
-          rows.push({ key: `${section}:${item.id}`, item, where: null, recent });
-      }
-    };
-    addSection("recent", shownRecents);
-    addSection("browse", items);
+    if (atTop && folder !== null && AsyncResult.isSuccess(result))
+      entries.push({ key: "recent", item: "recent" });
+    if (sellsStarter !== null) entries.push({ key: "starter", item: sellsStarter });
+    for (const item of items) entries.push({ key: item.id, item });
   }
+  const grids: Array<{ readonly key: string; readonly tiles: ReadonlyArray<Entry> }> = [];
+  if (grid) {
+    for (let index = 0; index < entries.length; index += columns) {
+      const tiles = entries.slice(index, index + columns);
+      grids.push({ key: `grid:${tiles.map((entry) => entry.key).join(":")}`, tiles });
+    }
+  }
+  const rows = grid ? grids : entries;
+  const renderEntry = ({ key, item, where, path }: Entry) => {
+    if (item !== "recent" && "start" in item)
+      return (
+        <View key={key} className={grid ? "min-w-0 flex-1" : undefined}>
+          <KinWhatWeSellEmpty {...item} grid={grid} />
+        </View>
+      );
+    return (
+      <KinFileRow
+        key={key}
+        grid={grid}
+        item={item}
+        openOnly={recent}
+        showDate={!searching && (recent || display.byDate)}
+        atRoot={atTop && !searching}
+        where={where ?? null}
+        names={names}
+        now={now}
+        canChange={canChange}
+        busy={busy !== null}
+        onAct={(action) =>
+          item === "recent" ? push({ view: "recent" }) : void act(action, item, path)
+        }
+      />
+    );
+  };
 
   const failed = AsyncResult.isFailure(result) && listed === null;
   const empty =
@@ -539,15 +555,24 @@ export function KinFilesPage(
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
         actions={kinTabActions(
           atTop ? tab : null,
-          trash
+          trash || (recent && (searching || entries.length === 0))
             ? []
-            : [
-                {
-                  accessibilityLabel: m(KIN_FILES.trash),
-                  icon: "trash",
-                  onPress: () => push({ trash: "1" }),
-                },
-              ],
+            : recent
+              ? [
+                  {
+                    accessibilityLabel: m(grid ? KIN_FILES.listView : KIN_FILES.gridView),
+                    icon: grid ? "list.bullet" : "square.grid.2x2",
+                    primary: true,
+                    onPress: () => display.setView(grid ? "list" : "grid"),
+                  },
+                ]
+              : [
+                  {
+                    accessibilityLabel: m(KIN_FILES.trash),
+                    icon: "trash",
+                    onPress: () => push({ trash: "1" }),
+                  },
+                ],
         )}
         menus={
           canAdd
@@ -617,17 +642,8 @@ export function KinFilesPage(
           }}
           data={rows}
           keyExtractor={(row) => row.key}
-          getItemType={(row) => ("tiles" in row ? "grid" : "item" in row ? "item" : "heading")}
-          extraData={[
-            names,
-            canChange,
-            busy,
-            now.getTime(),
-            moreRecent,
-            display.sort,
-            display.view,
-            columns,
-          ]}
+          getItemType={(row) => ("tiles" in row ? "grid" : "item")}
+          extraData={[names, canChange, busy, now.getTime(), display.sort, display.view, columns]}
           estimatedItemSize={72}
           recycleItems
           ListHeaderComponent={
@@ -655,8 +671,8 @@ export function KinFilesPage(
                   </Text>
                 </View>
               )}
-              {sellsStarter === null || searching || grid ? null : (
-                <KinWhatWeSellEmpty agent={sellsStarter.agent} start={sellsStarter.start} />
+              {view !== undefined || searching || entries.length === 0 ? null : (
+                <KinFilesDisplayControls {...display} />
               )}
               {trash && items.length > 0 ? (
                 <View className="gap-2 px-5">
@@ -681,64 +697,13 @@ export function KinFilesPage(
           renderItem={({ item: row }) =>
             "tiles" in row ? (
               <View className="flex-row px-2">
-                {row.tiles.map((item) =>
-                  "start" in item ? (
-                    <View key="starter" className="min-w-0 flex-1">
-                      <KinWhatWeSellEmpty {...item} grid />
-                    </View>
-                  ) : (
-                    <KinFileRow
-                      key={item.id}
-                      grid
-                      openOnly={row.recent}
-                      showDate={row.recent || display.byDate}
-                      item={item}
-                      atRoot={atTop}
-                      where={null}
-                      names={names}
-                      now={now}
-                      canChange={canChange}
-                      busy={busy !== null}
-                      onAct={(action) => void act(action, item)}
-                    />
-                  ),
-                )}
+                {row.tiles.map(renderEntry)}
                 {row.tiles.length < columns ? (
                   <View style={{ flex: columns - row.tiles.length }} />
                 ) : null}
               </View>
-            ) : !("item" in row) ? (
-              <View className="min-h-11 flex-row flex-wrap items-center gap-x-3 pl-5 pr-2">
-                <Text
-                  textRole="footnote"
-                  accessibilityRole="header"
-                  className="grow font-t3-medium text-foreground-muted"
-                >
-                  {m(row.key === "recent" ? KIN_FILES.recent : KIN_FILES.browse)}
-                </Text>
-                {row.key === "browse" ? (
-                  <KinFilesDisplayControls {...display} />
-                ) : recents.length > limit ? (
-                  <Button
-                    tone="text"
-                    label={m(moreRecent ? KIN_FILES.showLess : KIN_FILES.showMore)}
-                    onPress={() => setMoreRecent(!moreRecent)}
-                  />
-                ) : null}
-              </View>
             ) : (
-              <KinFileRow
-                item={row.item}
-                openOnly={row.recent === true}
-                showDate={!searching && display.byDate}
-                atRoot={atTop && !searching}
-                where={row.where}
-                names={names}
-                now={now}
-                canChange={canChange}
-                busy={busy !== null}
-                onAct={(action) => void act(action, row.item, row.path)}
-              />
+              renderEntry(row)
             )
           }
         />
@@ -770,8 +735,8 @@ function KinFilesDisplayControls({
   const current = m(KIN_FILES.sortLabels[sort]);
   const grid = view === "grid";
   return (
-    <View className="min-w-0 shrink flex-row items-center">
-      <View className="min-w-0 shrink">
+    <View className="min-w-0 flex-row items-center pl-3 pr-2">
+      <View className="min-w-0 flex-1 items-start">
         <Menu
           accessible
           accessibilityRole="button"
@@ -819,11 +784,11 @@ function KinFilesDisplayControls({
 
 /** One item: a tap opens it, ⋯ holds the rest; in Trash, Restore sits on the row. */
 function KinFileRow(props: {
-  readonly grid?: boolean;
+  readonly grid: boolean;
   readonly showDate: boolean;
-  readonly openOnly?: boolean;
+  readonly openOnly: boolean;
   readonly atRoot: boolean;
-  readonly item: KinFileItem;
+  readonly item: KinFileItem | "recent";
   readonly where: string | null;
   readonly names: Parameters<typeof kinFileRow>[1];
   readonly now: Date;
@@ -834,23 +799,28 @@ function KinFileRow(props: {
   const m = useMessages();
   const grows = useKinTextGrows();
   const { item } = props;
-  const row = kinFileRow(item, props.names, props.now, m);
-  const inTrash = item.trashed !== undefined;
+  const row = item === "recent" ? null : kinFileRow(item, props.names, props.now, m);
+  const icon = row?.icon ?? "folder";
+  const name = row?.name ?? m(KIN_FILES.recent);
+  const inTrash = item !== "recent" && item.trashed !== undefined;
   const restore =
     inTrash && props.canChange && !props.openOnly
       ? kinFileActions(item).find((one) => one.action === "restore")
       : undefined;
-  const meta = inTrash
-    ? (row.trashed ?? "")
-    : props.atRoot && item.kind === "folder" && item.changedBy._tag === "system"
-      ? props.showDate
-        ? row.when
-        : null
-      : props.atRoot && item.doc !== undefined
-        ? row.changed
-        : [row.kind, row.size, row.changed].filter((one) => one !== "").join(" · ");
+  const meta =
+    item === "recent" || row === null
+      ? null
+      : inTrash
+        ? (row.trashed ?? "")
+        : props.atRoot && item.kind === "folder" && item.changedBy._tag === "system"
+          ? props.showDate
+            ? row.when
+            : null
+          : props.atRoot && item.doc !== undefined
+            ? row.changed
+            : [row.kind, row.size, row.changed].filter((one) => one !== "").join(" · ");
   const actions =
-    inTrash || props.openOnly
+    item === "recent" || inTrash || props.openOnly
       ? []
       : kinFileMenuActions(item, { change: props.canChange, busy: props.busy }, m);
   const menu =
@@ -858,8 +828,8 @@ function KinFileRow(props: {
       <Menu
         accessible
         accessibilityRole="button"
-        accessibilityLabel={kinFileMoreLabel(item.name, m)}
-        title={item.name}
+        accessibilityLabel={kinFileMoreLabel(name, m)}
+        title={name}
         actions={actions}
         onPressAction={({ nativeEvent: { event } }) => {
           if (actions.some((one) => one.id === event && !one.attributes.disabled))
@@ -878,7 +848,7 @@ function KinFileRow(props: {
     );
   const badges = (
     <>
-      {row.ownersOnly ? (
+      {row?.ownersOnly ? (
         <View className="shrink flex-row items-center gap-1">
           <SymbolView
             name="lock"
@@ -891,7 +861,7 @@ function KinFileRow(props: {
           </Text>
         </View>
       ) : null}
-      {row.untrusted ? (
+      {row?.untrusted ? (
         <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
           {m(KIN_FILES.fromOutside)}
         </Text>
@@ -899,9 +869,9 @@ function KinFileRow(props: {
     </>
   );
   const label = [
-    row.accessibilityLabel,
-    row.ownersOnly && m(KIN_FILES.ownersOnly),
-    row.untrusted && m(KIN_FILES.fromOutside),
+    row?.accessibilityLabel ?? name,
+    row?.ownersOnly && m(KIN_FILES.ownersOnly),
+    row?.untrusted && m(KIN_FILES.fromOutside),
   ]
     .filter(Boolean)
     .join(", ");
@@ -922,9 +892,9 @@ function KinFileRow(props: {
       <View className="min-w-0 flex-1">
         <Pressable {...opener} className="grow items-center gap-1 px-1.5 py-3 active:opacity-60">
           <SymbolView
-            name={row.icon === "folder" ? "folder.fill" : ICON[row.icon]}
+            name={item === "recent" ? "clock" : icon === "folder" ? "folder.fill" : ICON[icon]}
             size={44}
-            tintColorClassName={row.icon === "folder" ? "accent-primary-text" : "accent-icon-muted"}
+            tintColorClassName={icon === "folder" ? "accent-primary-text" : "accent-icon-muted"}
             type="monochrome"
           />
           <Text
@@ -932,9 +902,9 @@ function KinFileRow(props: {
             numberOfLines={kinLines(3, grows)}
             className="text-center text-foreground"
           >
-            {row.name}
+            {name}
           </Text>
-          {props.showDate && row.when ? (
+          {props.showDate && row?.when ? (
             <Text textRole="caption" className="text-center text-foreground-muted">
               {row.when}
             </Text>
@@ -949,9 +919,9 @@ function KinFileRow(props: {
   const body = (
     <>
       <SymbolView
-        name={ICON[row.icon]}
+        name={item === "recent" ? "clock" : ICON[icon]}
         size={20}
-        tintColorClassName={row.icon === "folder" ? "accent-icon" : "accent-icon-muted"}
+        tintColorClassName={icon === "folder" ? "accent-icon" : "accent-icon-muted"}
         type="monochrome"
       />
       <View className="min-w-0 flex-1 gap-0.5">
@@ -962,7 +932,7 @@ function KinFileRow(props: {
             ellipsizeMode={nameLines === 1 ? "middle" : "tail"}
             className="min-w-0 shrink text-foreground"
           >
-            {row.name}
+            {name}
           </Text>
           {badges}
         </View>
@@ -993,7 +963,7 @@ function KinFileRow(props: {
         {inTrash ? (
           <View
             accessible
-            accessibilityLabel={row.accessibilityLabel}
+            accessibilityLabel={row?.accessibilityLabel ?? name}
             className="min-w-0 flex-1 flex-row items-center gap-3 py-3"
           >
             {body}
@@ -1012,7 +982,7 @@ function KinFileRow(props: {
               tone="secondary"
               size="compact"
               label={m(KIN_FILES.restore)}
-              accessibilityLabel={`${m(KIN_FILES.restore)} ${item.name}`}
+              accessibilityLabel={`${m(KIN_FILES.restore)} ${name}`}
               disabled={restore.off !== null}
               onPress={() => props.onAct("restore")}
             />
@@ -1033,7 +1003,7 @@ const WAY_ICON: Record<KinWhatWeSellWay, "arrow.right" | "doc.text" | "bubble.le
 
 /** The starter sits where the finished document will go. */
 function KinWhatWeSellEmpty(props: {
-  readonly grid?: boolean;
+  readonly grid: boolean;
   readonly agent: string;
   readonly start: (draft: string) => Promise<boolean>;
 }) {

@@ -17,6 +17,7 @@ import { EnvironmentId, KinOrgId, type KinCompanyProfile } from "@t3tools/contra
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -105,6 +106,7 @@ function Profile(
   props: KinWorkTarget & { readonly profile: KinCompanyProfile; readonly onRefresh: () => void },
 ) {
   const navigation = useNavigation();
+  const gt = useGT();
   const { environmentId, orgId, profile } = props;
   const canEdit = useAtomValue(kinClient.companyProfileSet.permissionAtom(environmentId));
   const waiting = useKinCountryNeeded(props);
@@ -141,9 +143,10 @@ function Profile(
       form={canEdit}
       onBack={() => navigation.goBack()}
       refresh={{
-        accessibilityLabel: "Refresh",
+        accessibilityLabel: gt`Refresh`,
         onPress: () => {
           props.onRefresh();
+          appAtomRegistry.refresh(kinClient.workZone({ environmentId, input: { orgId } }));
           appAtomRegistry.refresh(kinClient.bankSenders({ environmentId, input: { orgId } }));
           appAtomRegistry.refresh(kinClient.billSenders({ environmentId, input: { orgId } }));
         },
@@ -157,8 +160,11 @@ function Profile(
           {canEdit ? `${KIN_COMPANY.private} ${KIN_COMPANY.onComputer}` : KIN_COMPANY.private}
         </Text>
       </View>
-      {canEdit && waiting ? (
-        <ListSection title={KIN_MONEY.countryFirst.title}>
+      {canEdit ? (
+        <ListSection
+          {...(waiting ? { title: KIN_MONEY.countryFirst.title } : {})}
+          {...(!empty && !profile.country ? { footer: KIN_MONEY.countryFirst.detail } : {})}
+        >
           {offer === null || region === null ? null : (
             <ListActionRow
               icon="globe"
@@ -178,43 +184,18 @@ function Profile(
         </ListSection>
       ) : null}
       {empty ? (
-        <>
-          {canEdit && !waiting ? (
-            <ListSection title={KIN_COMPANY.country}>
-              <KinCountryPicker
-                label={KIN_COMPANY.country}
-                value={profile.country ?? null}
-                disabled={savingCountry}
-                onPick={(code) => void saveCountry(code)}
-              />
-              {countryProblem === null ? null : <Notice message={countryProblem} tone="danger" />}
-            </ListSection>
-          ) : null}
-          <EmptyState variant="plain" title={KIN_COMPANY.title} detail={KIN_COMPANY.empty} />
-        </>
+        <EmptyState variant="plain" title={KIN_COMPANY.title} detail={KIN_COMPANY.empty} />
       ) : (
-        kinCompanyGlance(profile).map((section) => (
-          <ListSection
-            key={section.title}
-            title={section.title}
-            {...(section.rows.some((row) => row.missing)
-              ? { footer: KIN_COMPANY.invoicesNeed }
-              : {})}
-          >
-            {section.rows.map((row) =>
-              row.id === "country" && canEdit && !waiting ? (
-                <View key={row.id}>
-                  <KinCountryPicker
-                    label={row.label}
-                    value={profile.country ?? null}
-                    disabled={savingCountry}
-                    onPick={(code) => void saveCountry(code)}
-                  />
-                  {countryProblem === null ? null : (
-                    <Notice message={countryProblem} tone="danger" />
-                  )}
-                </View>
-              ) : (
+        kinCompanyGlance(profile).map((section) => {
+          const rows = section.rows.filter((row) => !canEdit || row.id !== "country");
+          if (rows.length === 0) return null;
+          return (
+            <ListSection
+              key={section.title}
+              title={section.title}
+              {...(rows.some((row) => row.missing) ? { footer: KIN_COMPANY.invoicesNeed } : {})}
+            >
+              {rows.map((row) => (
                 <View key={row.id} className="min-h-14 justify-center gap-1 px-4 py-3">
                   <Text className="text-sm text-foreground-muted">{row.label}</Text>
                   <Text
@@ -225,20 +206,21 @@ function Profile(
                     {row.value}
                   </Text>
                 </View>
-              ),
-            )}
-          </ListSection>
-        ))
+              ))}
+            </ListSection>
+          );
+        })
       )}
+      <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
       <KinBankSendersSection environmentId={environmentId} orgId={orgId} />
       <KinBillSendersSection environmentId={environmentId} orgId={orgId} />
-      <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
     </KinWorkFrame>
   );
 }
 
 /** What check-ins, due days and the agents' times follow; the owner's phone keeps it set. */
 function CompanyTimeZone(props: KinWorkTarget) {
+  const gt = useGT();
   const atom = kinClient.workZone({
     environmentId: props.environmentId,
     input: { orgId: props.orgId },
@@ -249,7 +231,7 @@ function CompanyTimeZone(props: KinWorkTarget) {
     return AsyncResult.isFailure(result) ? (
       <ListSection title={KIN_COMPANY.timeZone}>
         <KinLoadFailedRow
-          title="Couldn't load the company's time zone"
+          title={gt`Couldn't load the company's time zone`}
           cause={result}
           onRetry={() => appAtomRegistry.refresh(atom)}
         />

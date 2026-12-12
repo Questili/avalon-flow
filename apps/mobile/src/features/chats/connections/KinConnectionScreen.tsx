@@ -6,6 +6,7 @@ import {
   KIN_ACCOUNT_PAGE as ACCOUNT,
   KIN_CONNECTIONS_COPY as COPY,
   KIN_MY_MAILBOX_COPY as MINE,
+  KIN_MAIL_COPY as MAIL,
   KIN_TOOL_AUDIENCES,
   kinTakesMailbox,
   kinAcceptAll,
@@ -60,7 +61,7 @@ import {
   type KinConnectionParams,
   type KinConnectionsTarget,
 } from "./kinConnectionTarget";
-import { KinWorkToggleRow } from "../components/KinWorkPieces";
+import { KinFoldSection, KinWorkToggleRow } from "../components/KinWorkPieces";
 import { KinMailRulesSection } from "./KinMailRules";
 import { KinLoadFailed } from "../components/KinLoadFailed";
 
@@ -171,9 +172,6 @@ function ConnectionRecord(props: {
       }),
     );
   };
-  const askSignInAgain = () => {
-    void signInAgain();
-  };
   const signInAgain = async () => {
     if (busy !== null) return;
     setBusy("signIn");
@@ -247,6 +245,35 @@ function ConnectionRecord(props: {
                 />
               )}
             </View>
+            {connection.auth === "oauth" ? (
+              <ListActionRow
+                tone="accent"
+                label={m(COPY.signInAgain)}
+                loading={busy === "signIn"}
+                disabled={busy !== null}
+                onPress={() => void signInAgain()}
+              />
+            ) : null}
+            {connection.auth === "key" ? (
+              <ListActionRow
+                tone="accent"
+                label={m(COPY.replaceKey)}
+                onPress={() =>
+                  navigation.navigate("KinConnectionEdit", { ...props.params, edit: "key" })
+                }
+              />
+            ) : null}
+            <ListActionRow
+              tone="accent"
+              label={connection.paused ? m(COPY.resume) : m(COPY.pause)}
+              loading={busy === "pause"}
+              disabled={busy !== null}
+              onPress={() =>
+                void run("pause", connection.paused ? "resume it" : "pause it", () =>
+                  update({ environmentId, input: { ...ref, paused: !connection.paused } }),
+                )
+              }
+            />
           </ListSection>
           {problem === null ? null : <ErrorBanner message={problem} />}
 
@@ -274,6 +301,39 @@ function ConnectionRecord(props: {
               ))}
             </ListSection>
           ) : null}
+
+          {!kinIsMailConnection(connection) &&
+          connection.teammatesAllowed !== undefined &&
+          canSetTeammates ? (
+            <ListSection footer={m(COPY.teammatesDetail)}>
+              <KinWorkToggleRow
+                label={m(COPY.teammatesTitle)}
+                value={connection.teammatesAllowed}
+                disabled={busy !== null}
+                onValueChange={(allowed) =>
+                  void run("teammates", "change that", () =>
+                    setTeammatesAllowed({
+                      environmentId,
+                      input: { ...ref, teammatesAllowed: allowed },
+                    }),
+                  )
+                }
+              />
+            </ListSection>
+          ) : null}
+
+          <ListSection footer={m(COPY.reachDetail)}>
+            <KinWorkToggleRow
+              label={m(COPY.reachTitle)}
+              value={connection.reach === "closed"}
+              disabled={busy !== null}
+              onValueChange={(closed) =>
+                void run("reach", "change that", () =>
+                  setReach({ environmentId, input: { ...ref, reach: closed ? "closed" : "open" } }),
+                )
+              }
+            />
+          </ListSection>
 
           {kinIsMailConnection(connection) ? (
             <KinMailRulesSection
@@ -440,51 +500,6 @@ function ConnectionRecord(props: {
             />
           </ListSection>
 
-          <ListSection title={m(COPY.callsTitle)}>
-            <CallsPage
-              environmentId={environmentId}
-              input={ref}
-              before={null}
-              earlier={earlierCalls}
-              onEarlier={() => setEarlierCalls(earlierCalls + 1)}
-              nowMs={nowMs}
-              rows={rows}
-            />
-          </ListSection>
-
-          {!kinIsMailConnection(connection) &&
-          connection.teammatesAllowed !== undefined &&
-          canSetTeammates ? (
-            <ListSection footer={m(COPY.teammatesDetail)}>
-              <KinWorkToggleRow
-                label={m(COPY.teammatesTitle)}
-                value={connection.teammatesAllowed}
-                disabled={busy !== null}
-                onValueChange={(allowed) =>
-                  void run("teammates", "change that", () =>
-                    setTeammatesAllowed({
-                      environmentId,
-                      input: { ...ref, teammatesAllowed: allowed },
-                    }),
-                  )
-                }
-              />
-            </ListSection>
-          ) : null}
-
-          <ListSection footer={m(COPY.reachDetail)}>
-            <KinWorkToggleRow
-              label={m(COPY.reachTitle)}
-              value={connection.reach === "closed"}
-              disabled={busy !== null}
-              onValueChange={(closed) =>
-                void run("reach", "change that", () =>
-                  setReach({ environmentId, input: { ...ref, reach: closed ? "closed" : "open" } }),
-                )
-              }
-            />
-          </ListSection>
-
           <ListSection
             {...(canMove && !takes && kinIsMailConnection(connection)
               ? { footer: m(MINE.takeAsCoOwner) }
@@ -495,35 +510,6 @@ function ConnectionRecord(props: {
               label={kinIsMailConnection(connection) ? m(ACCOUNT.nameTitle) : m(COPY.rename)}
               onPress={() =>
                 navigation.navigate("KinConnectionEdit", { ...props.params, edit: "rename" })
-              }
-            />
-            {connection.auth === "oauth" ? (
-              <ListActionRow
-                tone="accent"
-                label={m(COPY.signInAgain)}
-                loading={busy === "signIn"}
-                disabled={busy !== null}
-                onPress={askSignInAgain}
-              />
-            ) : null}
-            {connection.auth === "key" ? (
-              <ListActionRow
-                tone="accent"
-                label={m(COPY.replaceKey)}
-                onPress={() =>
-                  navigation.navigate("KinConnectionEdit", { ...props.params, edit: "key" })
-                }
-              />
-            ) : null}
-            <ListActionRow
-              tone="accent"
-              label={connection.paused ? m(COPY.resume) : m(COPY.pause)}
-              loading={busy === "pause"}
-              disabled={busy !== null}
-              onPress={() =>
-                void run("pause", connection.paused ? "resume it" : "pause it", () =>
-                  update({ environmentId, input: { ...ref, paused: !connection.paused } }),
-                )
               }
             />
             {canMove && takes && kinIsMailConnection(connection) ? (
@@ -541,6 +527,16 @@ function ConnectionRecord(props: {
               onPress={confirmRemove}
             />
           </ListSection>
+
+          <CallsPage
+            environmentId={environmentId}
+            input={ref}
+            before={null}
+            earlier={earlierCalls}
+            onEarlier={() => setEarlierCalls(earlierCalls + 1)}
+            nowMs={nowMs}
+            rows={rows}
+          />
         </KinScrollView>
       </ScreenContent>
     </View>
@@ -580,38 +576,46 @@ function CallsPage(props: {
   readonly rows: ReadonlyArray<KinToolRow>;
 }) {
   const m = useMessages();
-  const calls = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(
-        kinClient.connectionCalls({
-          environmentId: props.environmentId,
-          input: {
-            ...props.input,
-            limit: 20,
-            ...(props.before === null ? {} : { before: props.before }),
-          },
-        }),
-      ),
-    ),
-  );
-  if (calls === null) return <AppActivityIndicator />;
-  if (calls.calls.length === 0 && props.before === null)
-    return (
-      <View className="bg-grouped-card">
-        <ListRowLayout label={m(COPY.noCalls)} />
-      </View>
-    );
-  return (
+  const atom = kinClient.connectionCalls({
+    environmentId: props.environmentId,
+    input: {
+      ...props.input,
+      limit: 20,
+      ...(props.before === null ? {} : { before: props.before }),
+    },
+  });
+  const result = useAtomValue(atom);
+  const reload = useAtomRefresh(atom);
+  const calls = Option.getOrNull(AsyncResult.value(result));
+  const failure = AsyncResult.isFailure(result) ? (
+    <KinLoadFailed title={m(MAIL.callsFailed)} cause={result} onRetry={reload} />
+  ) : null;
+  if (calls === null) return failure ?? <AppActivityIndicator />;
+  const latest = calls.calls[0];
+  // Only successful use belongs behind a fold, never a refusal or waiting approval.
+  const summary =
+    latest !== undefined &&
+    calls.calls.length > 1 &&
+    failure === null &&
+    props.before === null &&
+    props.earlier === 0 &&
+    calls.calls.every((call) => call.status === "ok")
+      ? kinCallRow(latest, new Date(props.nowMs), props.rows, m)
+      : null;
+  const page = (
     <>
-      {calls.calls.map((call) => {
+      {failure}
+      {latest === undefined && props.before === null && failure === null ? (
+        <ListRowLayout label={m(COPY.noCalls)} />
+      ) : null}
+      {(summary === null ? calls.calls : calls.calls.slice(1)).map((call) => {
         const line = kinCallRow(call, new Date(props.nowMs), props.rows, m);
         return (
           <View key={line.key} accessible className="bg-grouped-card">
             <ListRowLayout
               icon={line.ok ? "checkmark.circle" : "xmark.circle.fill"}
               label={line.title}
-              description={line.detail}
-              detail={line.time}
+              description={`${line.detail} · ${line.time}`}
             />
           </View>
         );
@@ -622,5 +626,16 @@ function CallsPage(props: {
         <ListActionRow label={m(COPY.earlierCalls)} onPress={props.onEarlier} />
       )}
     </>
+  );
+  if (props.before !== null) return page;
+  return summary === null ? (
+    <ListSection title={m(COPY.callsTitle)}>{page}</ListSection>
+  ) : (
+    <KinFoldSection
+      title={m(COPY.callsTitle)}
+      summary={`${summary.title} · ${summary.detail} · ${summary.time}`}
+    >
+      {page}
+    </KinFoldSection>
   );
 }

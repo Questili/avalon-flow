@@ -1,12 +1,6 @@
-import { kinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  StackActions,
-  useIsFocused,
-  useNavigation,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_FILES, kinFileMoreLabel } from "@t3tools/client-runtime/kin/kinFiles";
 import { useGT, useMessages } from "gt-react-native";
 import { KIN_DOC_CHANGES } from "@t3tools/client-runtime/kin/kinDocChanges";
@@ -18,17 +12,11 @@ import {
   kinDocVersionView,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import {
-  EnvironmentId,
-  KinOrgId,
-  KinRecordKey,
-  type KinDocDetail,
-  type KinAccessMeResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, KinOrgId, KinRecordKey, type KinDocDetail } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, type TextInputInstance, View } from "react-native";
+import { useState } from "react";
+import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -37,26 +25,15 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
-import { SearchField } from "../../components/ui/SearchField";
-import { useAppForeground } from "../../lib/appState";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { PatchDiffView } from "../review/PatchDiffView";
-import {
-  KinMissingLink,
-  KinWorkFrame,
-  KinWorkLoading,
-  KinWorkToggleRow,
-} from "./components/KinWorkPieces";
-import { useKinOpenHit } from "./state/kinWorkLink";
+import { KinMissingLink, KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
+import { KinWorkSearch } from "./KinWorkSearch";
 import { KinDocChangesView } from "./KinDocChangesView";
-import { useKinResultReturn } from "./components/KinResultReturn";
-import { KinResultGate } from "./components/KinResultGate";
-import { KinSearchHits } from "./components/KinSearchHits";
-import { KinTaskChatHits, useKinTaskChatHits } from "./components/KinTaskDiscuss";
 import { kinDocVersionParam, useKinDocRestore } from "./KinDocScreen";
 import { kinClient } from "./state/kinClient";
-import { useKinDoc, useKinDocHistory, useKinSearch } from "./state/useKinDocs";
+import { useKinDoc, useKinDocHistory } from "./state/useKinDocs";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -439,7 +416,6 @@ export type KinSearchParams = { readonly environmentId: string; readonly orgId: 
 /** One search box over tasks, clients, contacts, projects, docs, money and, for the owner level, memory. */
 export function KinSearchScreen({ route }: StaticScreenProps<KinSearchParams>) {
   const navigation = useNavigation();
-  const gt = useGT();
   const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   if (environmentId === null || orgId === null)
@@ -453,90 +429,5 @@ export function KinSearchScreen({ route }: StaticScreenProps<KinSearchParams>) {
         />
       </KinWorkFrame>
     );
-  return (
-    <KinResultGate
-      environmentId={environmentId}
-      orgId={orgId}
-      method="search"
-      title={KIN_SEARCH.title}
-      refused={{
-        title: gt`Search isn't available`,
-        detail: gt`This account can't search this team's work.`,
-      }}
-    >
-      {(me) => <KinSearch environmentId={environmentId} orgId={orgId} me={me} />}
-    </KinResultGate>
-  );
-}
-
-function KinSearch(props: KinWorkTarget & { readonly me: KinAccessMeResult }) {
-  const navigation = useNavigation();
-  const { state, search } = useKinSearch(props, null);
-  const scope = kinViewerScope(props.me);
-  const shell = props.me.shell;
-  const gt = useGT();
-  const placeholder = gt`Name or ID`;
-  const focused = useIsFocused();
-  const foreground = useAppForeground();
-  const place = useKinResultReturn(state.hits !== null && !state.loading);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host must authorize fresh hits whenever the search becomes visible again
-  useEffect(() => {
-    if (focused && foreground) search.retry();
-    else search.suspend();
-  }, [focused, foreground, search]);
-  const input = useRef<TextInputInstance>(null);
-  const open = useKinOpenHit(props);
-  const taskChats = useKinTaskChatHits(props.environmentId, props.orgId, state.text, state.closed);
-  return (
-    <KinWorkFrame
-      form
-      scrollRef={place.scrollRef}
-      title={KIN_SEARCH.title}
-      onBack={() => navigation.goBack()}
-    >
-      <View className="flex-row">
-        <SearchField
-          inputRef={input}
-          accessibilityLabel={placeholder}
-          clearAccessibilityLabel={gt`Clear search`}
-          placeholder={placeholder}
-          value={state.text}
-          onChangeText={(text) => {
-            place.clear();
-            search.setText(text);
-          }}
-        />
-      </View>
-      <ListSection>
-        <KinWorkToggleRow
-          label={KIN_SEARCH.includeClosed}
-          value={state.closed}
-          onValueChange={(closed) => {
-            place.clear();
-            search.setClosed(closed);
-          }}
-        />
-      </ListSection>
-      {state.text.trim() === "" ? (
-        <Text textRole="footnote" className="px-1 text-foreground-muted">
-          {gt`Try a name or ID, like W-12. Chat messages aren’t included.`}
-        </Text>
-      ) : (
-        <View className="-mx-4">
-          <View className="px-4 pb-2">
-            <KinTaskChatHits {...props} hits={taskChats} place={place} />
-          </View>
-          <KinSearchHits
-            place={place}
-            state={state}
-            scope={scope}
-            shell={shell}
-            onRetry={search.retry}
-            onOpen={open}
-            quietWhenNone={taskChats.length > 0}
-          />
-        </View>
-      )}
-    </KinWorkFrame>
-  );
+  return <KinWorkSearch environmentId={environmentId} orgId={orgId} />;
 }

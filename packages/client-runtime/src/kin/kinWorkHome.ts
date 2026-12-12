@@ -336,17 +336,3 @@ export function kinWorkAgent<
   const live = leads.filter((lead) => lead.retired === undefined);
   return live.find((lead) => /chief/i.test(`${lead.name} ${lead.domain}`)) ?? live[0] ?? null;
 }
-
-/** What the chat opens holding, so the agent knows where the person was. */
-export function kinWorkAskDraft(place: KinWorkPlace | null, narrowed?: string | null): string {
-  if (place === null) return "";
-  const about = {
-    tasks: "our tasks",
-    money: "our money",
-    clients: "our clients",
-    files: "our files and docs",
-  }[place];
-  return narrowed == null || narrowed === ""
-    ? `About ${about}: `
-    : `About ${about} (${narrowed}): `;
-}

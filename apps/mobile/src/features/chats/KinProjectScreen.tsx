@@ -293,6 +293,7 @@ function KinProjectBody(
   const openTask = (task: KinRecordKey) =>
     openRecord("KinWorkItem", { environmentId, orgId, task });
   const moreItems = [
+    ...asker.menu,
     ...(pinActions.canPin
       ? [
           {
@@ -333,7 +334,6 @@ function KinProjectBody(
   ];
   const bar = {
     actions: [
-      ...asker.actions,
       ...(canEdit
         ? [
             {
@@ -360,12 +360,10 @@ function KinProjectBody(
             },
           ]),
     ],
-    menus: [
-      ...asker.menus,
-      ...(moreItems.length === 0
+    menus:
+      moreItems.length === 0
         ? []
-        : [{ title: "More", icon: "ellipsis" as const, items: moreItems }]),
-    ],
+        : [{ title: "More", icon: "ellipsis" as const, items: moreItems }],
   };
   return (
     <>

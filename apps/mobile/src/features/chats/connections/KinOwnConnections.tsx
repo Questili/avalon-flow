@@ -23,7 +23,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { TextInput, View } from "react-native";
 
@@ -34,11 +34,11 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
-import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { KinLoadFailed } from "../components/KinLoadFailed";
 import { KinScrollView } from "../components/KinScrollView";
 import { kinClient } from "../state/kinClient";
 import { useKinHostAt } from "../state/useKinHost";
@@ -145,6 +145,7 @@ export function KinTeammatesConnectionsSection(props: {
   readonly target: KinConnectionsTarget;
   readonly connections: ReadonlyArray<KinPersonKeyConnection>;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const { environmentId, orgId } = props.target;
   const people = useAtomValue(kinClient.people({ environmentId, input: { orgId } }));
@@ -187,9 +188,9 @@ export function KinTeammatesConnectionsSection(props: {
             key={connection.connectionId}
             className={index === 0 ? undefined : "border-t border-border-subtle"}
           >
-            <ListRow
-              icon="link"
-              label={connection.label}
+            <ListActionRow
+              tone="danger"
+              label={gt`Remove ${{ name: connection.label }}`}
               description={kinTheirConnectionDetail(
                 connection,
                 names.get(connection.personId) ?? connection.personId,
@@ -232,7 +233,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
   const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId } = props.target;
-  const { view, reload } = useOwnView(props.target);
+  const { view, result, reload } = useOwnView(props.target);
   const add = useAtomCommand(kinClient.myConnectionAdd, { reportFailure: false });
   const services = view?.keyServices ?? [];
   const [draft, setDraft] = useState<KinConnectionDraft | null>(null);
@@ -275,7 +276,16 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
           {view === null ? (
-            <AppActivityIndicator />
+            AsyncResult.isFailure(result) ? (
+              <KinLoadFailed
+                title={m(COPY.loadFailed)}
+                cause={result}
+                onRetry={reload}
+                variant="sheet"
+              />
+            ) : (
+              <AppActivityIndicator />
+            )
           ) : (
             <>
               <Text textRole="body" className="px-2 text-foreground-muted">
@@ -294,6 +304,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
                     separated={index > 0}
                     disabled={busy}
                     onPress={() => {
+                      if (entry.service === shown.service) return;
                       setProblem(null);
                       setDraft({ ...kinConnectionDraft(entry.service), key: shown.key });
                     }}
@@ -316,9 +327,9 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
                       className="min-h-8 font-sans text-base text-foreground"
                     />
                   </Field>
-                  <Field label={m(KIN_CONNECTIONS_COPY.nameLabel)}>
+                  <Field label={m(KIN_CONNECTIONS_COPY.nameOptional)}>
                     <TextInput
-                      accessibilityLabel={m(KIN_CONNECTIONS_COPY.nameLabel)}
+                      accessibilityLabel={m(KIN_CONNECTIONS_COPY.nameOptional)}
                       value={shown.label}
                       editable={!busy}
                       autoCorrect={false}

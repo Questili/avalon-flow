@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { nav, rpc, alerts, dims, inbox } = vi.hoisted(() => ({
+const { nav, rpc, alerts, dims, inbox, leads } = vi.hoisted(() => ({
   nav: {
     routes: [] as Array<{ name: string; params?: Record<string, unknown> }>,
     dispatched: [] as Array<unknown>,
@@ -30,6 +30,7 @@ const { nav, rpc, alerts, dims, inbox } = vi.hoisted(() => ({
   alerts: [] as Array<string>,
   dims: { fontScale: 1 },
   inbox: { value: null as unknown },
+  leads: { value: null as unknown },
 }));
 
 vi.mock("react-native", () => ({
@@ -60,14 +61,18 @@ vi.mock("@react-navigation/native", () => ({
       nav.dispatched.push({ type: "navigate", name, params }),
   }),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => inbox.value }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: unknown) => (atom === leads ? leads.value : inbox.value),
+}));
 vi.mock("../../../state/use-atom-command", () => ({
   useAtomCommand: () => async (value: unknown) => {
     rpc.calls.push(value);
     return rpc.answer;
   },
 }));
-vi.mock("../state/kinClient", () => ({ kinClient: { workDiscuss: {}, inbox: () => ({}) } }));
+vi.mock("../state/kinClient", () => ({
+  kinClient: { workDiscuss: {}, inbox: () => ({}), leads: () => leads },
+}));
 vi.mock("../../../components/ui/Dialog", () => ({
   alert: (text: string) => alerts.push(text),
 }));
@@ -146,6 +151,7 @@ vi.mock("../../../lib/clock", () => ({
   useNowMinuteMs: () => Date.parse("2026-12-08T10:00:00.000Z"),
 }));
 
+import { useKinAskRecord } from "../state/useKinAskRecord";
 import { KinChatTaskPin } from "./KinChatTaskPin";
 import {
   KinTaskChatHits,
@@ -231,6 +237,7 @@ beforeEach(() => {
   nav.backs = 0;
   rpc.calls = [];
   rpc.answer = null;
+  leads.value = AsyncResult.success({ leads: [] });
   alerts.length = 0;
   dims.fontScale = 1;
 });
@@ -299,6 +306,10 @@ function Harness(props: {
   readonly card: ReturnType<typeof cardOf>;
   readonly onOpened?: () => void;
 }) {
+  const asker = useKinAskRecord(
+    { environmentId, orgId },
+    { key: itemKey, title: "Finalize the picker screens" },
+  );
   const discuss = useKinTaskDiscuss({
     environmentId,
     orgId,
@@ -318,7 +329,8 @@ function Harness(props: {
           people={people}
           names={names}
           busy={discuss.busy}
-          onAgent={() => void discuss.withAgent("Finalize the picker screens")}
+          agents={asker.agents}
+          onAgent={asker.open}
           onTeammate={discuss.withTeammate}
           onClose={discuss.closePicker}
         />
@@ -383,7 +395,7 @@ describe("opening a task's chat", () => {
     await press("Start a chat");
     const sheet = host.querySelector("dialog");
     expect(sheet?.getAttribute("aria-label")).toBe("Discuss with");
-    expect(sheet?.innerHTML).toContain("Milo (Your agent)");
+    expect(sheet?.querySelector('[data-title="Direct chat"]')?.textContent).toBe("Milo");
     expect(sheet?.innerHTML).toContain("Priya Nair");
     // The reader never picks themself.
     expect(sheet?.innerHTML).not.toContain("Mira Chen");
@@ -398,6 +410,11 @@ describe("opening a task's chat", () => {
   });
 
   it("on a one-person task, picking the agent opens the reader's own chat with it", async () => {
+    // The host can know about the new direct chat before the directory does.
+    leads.value = AsyncResult.success({
+      leads: [],
+      messageable: [{ agentId: KinAgentId.make("agent-milo"), name: "Milo", intro: "" }],
+    });
     const agentChat = KinChatId.make("chat-agent");
     rpc.answer = AsyncResult.success({
       _tag: "solo",
@@ -415,6 +432,7 @@ describe("opening a task's chat", () => {
     });
     await render(<Harness card={card} />);
     await press("Start a chat");
+    expect(host.querySelector('dialog [data-title="Direct chat"]')?.textContent).toBe("Milo");
     await press("Milo");
     expect(rpc.calls).toHaveLength(1);
     expect(pushed()).toEqual([`KinChat:${agentChat}`]);
@@ -423,29 +441,39 @@ describe("opening a task's chat", () => {
     expect(params.draft).toContain("W-12");
   });
 
-  it("on a one-person task with no agent chat yet, still offers the agent and makes its chat", async () => {
-    rpc.answer = AsyncResult.success({
-      _tag: "solo",
-      agentChatId: null,
-      agentId: KinAgentId.make("agent-milo"),
-      task: {},
-    });
-    const card = cardOf({
-      discussion: discussion({
-        chatId: null,
-        unread: 0,
-        lastMessage: null,
-        members: [member(me, "Mira")],
-      }),
-    });
-    await render(<Harness card={card} />);
-    await press("Start a chat");
-    expect(host.querySelector("dialog")?.innerHTML).toContain("Milo (Your agent)");
-    await press("Milo");
-    expect(pushed()).toEqual(["KinChat:made-agent-milo"]);
-    const { params } = nav.dispatched[0] as { params: { draft?: string } };
-    expect(params.draft).toContain("W-12");
-  });
+  it.each(["discussion", "directory"])(
+    "on a solo task without a chat, makes one for the agent listed by the %s",
+    async (source) => {
+      const agentId = KinAgentId.make("agent-milo");
+      if (source === "directory") {
+        leads.value = AsyncResult.success({
+          leads: [],
+          messageable: [{ agentId, name: "Milo", intro: "" }],
+        });
+      }
+      rpc.answer = AsyncResult.success({
+        _tag: "solo",
+        agentChatId: null,
+        agentId: source === "discussion" ? agentId : null,
+        task: {},
+      });
+      const card = cardOf({
+        discussion: discussion({
+          chatId: null,
+          unread: 0,
+          lastMessage: null,
+          members: [member(me, "Mira")],
+        }),
+      });
+      await render(<Harness card={card} />);
+      await press("Start a chat");
+      expect(host.querySelector('dialog [data-title="Direct chat"]')?.textContent).toBe("Milo");
+      await press("Milo");
+      expect(pushed()).toEqual(["KinChat:made-agent-milo"]);
+      const { params } = nav.dispatched[0] as { params: { draft?: string } };
+      expect(params.draft).toContain("W-12");
+    },
+  );
 
   it("says so plainly when the host refuses", async () => {
     rpc.answer = AsyncResult.failure(Cause.fail(new Error("refused")));
@@ -588,17 +616,13 @@ describe("a task row's unread pill", () => {
     expect(open).toHaveBeenCalledOnce();
   });
 
-  it("stays a quiet chat mark once the chat is read, still one tap from it", async () => {
+  it("leaves no empty tap target once the chat is read", async () => {
     const open = vi.fn();
     await render(<KinUnreadButton count={0} label="Task chat" onPress={open} />);
-    const button = host.querySelector("button");
-    expect(button?.textContent).toBe("");
-    expect(button?.querySelector("[data-symbol]")?.getAttribute("data-symbol")).toBe("bubble.left");
-    await press("Task chat");
-    expect(open).toHaveBeenCalledOnce();
+    expect(host.querySelector("button")).toBeNull();
   });
 
-  it("hides the read chat mark when the viewer is not in the task chat, and shows it for members", async () => {
+  it("shows only unread chats and follows the live inbox over a stale list count", async () => {
     function Probe(props: { readonly discussion: KinTaskDiscussion }) {
       const rowChat = useKinTaskRowChat(environmentId, orgId);
       const chat = rowChat(itemKey, props.discussion);
@@ -612,26 +636,29 @@ describe("a task row's unread pill", () => {
     await render(<Probe discussion={discussion({ unread: 0, lastMessage: null })} />);
     expect(host.querySelector("button")).toBeNull();
 
-    // Member: inbox holds the chat even when all messages are read.
-    inbox.value = AsyncResult.success({
-      value: {
-        chats: [
-          {
-            chatId,
-            orgId,
-            kind: "task",
-            task: { key: itemKey },
-            unread: 0,
-            lastMessagePreview: null,
-          },
-        ],
-        waiting: [],
-      },
-    });
-    await render(<Probe discussion={discussion({ unread: 0, lastMessage: null })} />);
-    const button = host.querySelector("button");
-    expect(button?.getAttribute("aria-label")).toBe("Task chat. Opens the chat");
-    await press("Task chat. Opens the chat");
+    const live = (unread: number) =>
+      AsyncResult.success({
+        value: {
+          chats: [
+            {
+              chatId,
+              orgId,
+              kind: "task",
+              task: { key: itemKey },
+              unread,
+              lastMessagePreview: null,
+            },
+          ],
+          waiting: [],
+        },
+      });
+    inbox.value = live(0);
+    await render(<Probe discussion={discussion({ unread: 2 })} />);
+    expect(host.querySelector("button")).toBeNull();
+
+    inbox.value = live(1);
+    await render(<Probe discussion={discussion({ unread: 0 })} />);
+    await press("1 unread message");
     expect(nav.dispatched.at(-1)).toEqual({
       type: "navigate",
       name: "KinChat",

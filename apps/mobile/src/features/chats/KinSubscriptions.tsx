@@ -270,11 +270,6 @@ function Frame(props: {
           : {
               actions: [
                 {
-                  accessibilityLabel: `Ask ${agent.name}`,
-                  icon: "bubble.left" as const,
-                  onPress: () => agent.ask(KIN_SUBSCRIPTIONS.askAbout),
-                },
-                {
                   accessibilityLabel: KIN_SUBSCRIPTIONS.add,
                   icon: "plus" as const,
                   primary: true,

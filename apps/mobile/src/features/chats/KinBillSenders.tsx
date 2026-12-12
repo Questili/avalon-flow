@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -7,8 +7,6 @@ import {
   KIN_BILL_SENDER_LIST as LIST,
   kinBillSenderAddInput,
   kinBillSenderConfirm,
-  KIN_BILL_SENDERS_SHOWN,
-  kinBillSenderFold,
   kinBillSenderGroups,
   kinBillSenderPermissions,
   kinBillSenderReadResult,
@@ -17,7 +15,6 @@ import {
   kinBillSenderToday,
   type KinBillSenderAction,
   type KinBillSenderRowView,
-  type KinBillSenderState,
 } from "@t3tools/client-runtime/kin/kinBillSenders";
 import { KIN_COMPANY } from "@t3tools/client-runtime/kin/kinCompanyProfile";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
@@ -32,6 +29,8 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
+import { Sheet } from "../../components/ui/Sheet";
+import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { SearchField } from "../../components/ui/SearchField";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Notice } from "../../components/ui/Notice";
@@ -66,6 +65,7 @@ const messageOf = (value: unknown) =>
 /** Settings → Company details → Billing senders on the phone, for the owner and co-owners only. */
 export function KinBillSendersSection(props: KinWorkTarget) {
   const m = useMessages();
+  const gt = useGT();
   const { environmentId, orgId } = props;
   const navigation = useNavigation();
   const listPermission = useAtomValue(kinClient.billSendersList.permissionStateAtom(environmentId));
@@ -94,7 +94,8 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [now] = useState(() => kinNow().getTime());
-  const [allShown, setAllShown] = useState(false);
+  const [readFrom, setReadFrom] = useState<string | null>(null);
+  const [readingOpen, setReadingOpen] = useState(false);
   const moneyOn = useKinSectionOn(environmentId, "money");
   const [query, setQuery] = useState("");
   const [notReadingOpen, setNotReadingOpen] = useState(false);
@@ -105,7 +106,7 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   const frame = (children: ReactNode, count?: number) => (
     <ListSection
       title={count ? KIN_BILL_SENDERS.titleCount(count) : KIN_BILL_SENDERS.title}
-      footer={KIN_BILL_SENDERS.description}
+      {...(count === 0 ? {} : { footer: KIN_BILL_SENDERS.description })}
     >
       {children}
     </ListSection>
@@ -135,16 +136,6 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   const searching = query.trim() !== "";
   const groups = kinBillSenderGroups(state.value.rows, { now, query });
   const shown = groups.reduce((sum, group) => sum + group.rows.length, 0);
-  const notReading = groups.find((group) => group.state === "declined");
-  // Waiting and Reading fold at five; Not reading has its own fold, and a search shows every match.
-  const listed = groups.filter((group) => group.state !== "declined");
-  const fold = searching
-    ? { groups: listed, toggle: null }
-    : kinBillSenderFold(listed, KIN_BILL_SENDERS_SHOWN.phone, allShown);
-  const countOf = (state: KinBillSenderState) =>
-    groups.find((group) => group.state === state)?.rows.length ?? 0;
-  const notReadingShown = notReadingOpen || (searching && groups.length === 1);
-
   const act = async (action: KinBillSenderAction, address: string) => {
     setBusy(address);
     setProblem(null);
@@ -176,7 +167,7 @@ export function KinBillSendersSection(props: KinWorkTarget) {
       can={permissions.can}
       busy={busy !== null}
       onAct={(action) => ask(action, row.address)}
-      target={props}
+      onRead={() => setReadFrom(row.address)}
       moneyOn={moneyOn}
     />
   );
@@ -186,6 +177,17 @@ export function KinBillSendersSection(props: KinWorkTarget) {
       {problem === null ? null : (
         <Notice message={problem} tone="danger" onDismiss={() => setProblem(null)} />
       )}
+      {readFrom === null || !permissions.can("readSince") ? null : (
+        <ReadSince
+          target={props}
+          address={readFrom}
+          approved={state.value.rows.some(
+            (row) => row.address === readFrom && row.state === "approved",
+          )}
+          moneyOn={moneyOn}
+          onClose={() => setReadFrom(null)}
+        />
+      )}
       {said === null ? null : <Notice message={said} onDismiss={() => setSaid(null)} />}
       {moneyOn ? null : (
         <View className="px-4 py-3">
@@ -194,12 +196,13 @@ export function KinBillSendersSection(props: KinWorkTarget) {
           </Text>
         </View>
       )}
-      {total < LIST.searchFrom ? null : (
+      {total < LIST.searchFrom && !searching ? null : (
         <View className="px-4 pt-3">
           <SearchField
+            autoFocus={false}
             inputRef={searchRef}
             accessibilityLabel={LIST.search}
-            clearAccessibilityLabel="Clear search"
+            clearAccessibilityLabel={gt`Clear search`}
             placeholder={LIST.search}
             value={query}
             onChangeText={setQuery}
@@ -213,33 +216,33 @@ export function KinBillSendersSection(props: KinWorkTarget) {
           </Text>
         </View>
       ) : (
-        <>
-          {fold.groups.map((group) => (
+        groups.map((group) => {
+          const title = `${group.title} · ${group.rows.length}`;
+          if (group.state === "waiting" || searching)
+            return (
+              <Fragment key={group.state}>
+                <View className="px-4 pt-3">
+                  <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+                    {title}
+                  </Text>
+                </View>
+                {group.rows.map(senderRow)}
+              </Fragment>
+            );
+          const reading = group.state === "approved";
+          const open = reading ? readingOpen : notReadingOpen;
+          return (
             <Fragment key={group.state}>
-              <View className="px-4 pt-3">
-                <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-                  {`${group.title} · ${countOf(group.state)}`}
-                </Text>
-              </View>
-              {group.rows.map(senderRow)}
-            </Fragment>
-          ))}
-          {fold.toggle === null ? null : (
-            <ListActionRow label={fold.toggle} onPress={() => setAllShown(!allShown)} />
-          )}
-          {notReading === undefined ? null : (
-            <>
-              {/* Senders Kin doesn't read fold at the end, opened from their own row. */}
               <RowPressable
                 accessibilityRole="button"
-                accessibilityState={{ expanded: notReadingShown }}
-                onPress={() => setNotReadingOpen(!notReadingShown)}
+                accessibilityState={{ expanded: open }}
+                onPress={() => (reading ? setReadingOpen(!open) : setNotReadingOpen(!open))}
               >
                 <ListRowLayout
-                  label={`${notReading.title} · ${notReading.rows.length}`}
+                  label={title}
                   accessory={
                     <SymbolView
-                      name={notReadingShown ? "chevron.up" : "chevron.down"}
+                      name={open ? "chevron.up" : "chevron.down"}
                       size={13}
                       tintColorClassName="accent-icon-muted"
                       type="monochrome"
@@ -247,26 +250,22 @@ export function KinBillSendersSection(props: KinWorkTarget) {
                   }
                 />
               </RowPressable>
-              {notReadingShown ? notReading.rows.map(senderRow) : null}
-            </>
-          )}
-        </>
+              {open ? group.rows.map(senderRow) : null}
+            </Fragment>
+          );
+        })
       )}
-      {total === 0 ? null : (
+      {!searching ? null : (
         <View className="px-4 py-3">
           <Text textRole="footnote" className="text-foreground-muted">
-            {searching
-              ? shown === 0
-                ? LIST.noMatch(query.trim())
-                : LIST.matched(shown, total)
-              : LIST.end(total)}
+            {shown === 0 ? LIST.noMatch(query.trim()) : LIST.matched(shown, total)}
           </Text>
         </View>
       )}
       {permissions.can("add") ? (
         <ListActionRow
           icon="plus"
-          label={KIN_BILL_SENDERS.add}
+          label={KIN_BILL_SENDERS.addTitle}
           disabled={busy !== null}
           onPress={() => navigation.navigate("KinBillSenderAdd", { environmentId, orgId })}
         />
@@ -281,7 +280,7 @@ function BillSenderMobileRow(props: {
   readonly can: ReturnType<typeof kinBillSenderPermissions>["can"];
   readonly busy: boolean;
   readonly onAct: (action: KinBillSenderAction) => void;
-  readonly target: KinWorkTarget;
+  readonly onRead: () => void;
   readonly moneyOn: boolean;
 }) {
   const { row } = props;
@@ -311,32 +310,40 @@ function BillSenderMobileRow(props: {
         </View>
       )}
       {row.state === "approved" && props.can("readSince") ? (
-        <ReadSince target={props.target} address={row.address} moneyOn={props.moneyOn} />
+        <View className="flex-row">
+          <Button
+            tone="outline"
+            size="compact"
+            label={KIN_BILL_SENDERS.readSince.open}
+            accessibilityLabel={`${KIN_BILL_SENDERS.readSince.open} ${row.address}`}
+            {...(props.moneyOn ? {} : { accessibilityHint: KIN_BILL_SENDERS.moneyOff })}
+            disabled={!props.moneyOn || props.busy}
+            onPress={props.onRead}
+          />
+        </View>
       ) : null}
     </View>
   );
 }
 
-/**
- * "Read this sender's bills since…" on an approved row: a day, then one read that may take about
- * 20 seconds. Only this control waits; the host's sentence stays under the row, and pressing again
- * continues where it stopped. Nothing presses it by itself.
- */
+/** Keep the day, progress and host answer outside the search results and groups. */
 function ReadSince(props: {
+  readonly onClose: () => void;
   readonly target: KinWorkTarget;
   readonly address: string;
+  readonly approved: boolean;
   readonly moneyOn: boolean;
 }) {
+  const gt = useGT();
   const { environmentId, orgId } = props.target;
   const command = useAtomCommand(kinClient.billSendersReadSince, { reportFailure: false });
   const [opened] = useState(() => kinNow());
-  const [open, setOpen] = useState(false);
   const [since, setSince] = useState(() => kinBillSenderSinceDefault(opened));
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<{ line: string; problem: boolean } | null>(null);
 
   const read = async () => {
-    if (reading) return;
+    if (reading || !props.approved || !props.moneyOn) return;
     setReading(true);
     const outcome = await kinListSend({
       online: () => kinHostConnected(environmentId),
@@ -351,21 +358,24 @@ function ReadSince(props: {
   };
 
   return (
-    <View className="gap-2 pt-1">
-      {!open ? (
-        <View className="flex-row">
-          <Button
-            tone="outline"
-            size="compact"
-            label={KIN_BILL_SENDERS.readSince.open}
-            accessibilityLabel={`${KIN_BILL_SENDERS.readSince.open} ${props.address}`}
-            {...(props.moneyOn ? {} : { accessibilityHint: KIN_BILL_SENDERS.moneyOff })}
-            disabled={!props.moneyOn}
-            onPress={() => setOpen(true)}
-          />
-        </View>
-      ) : (
-        <>
+    <Sheet
+      title={KIN_BILL_SENDERS.readSince.submit}
+      dismissDisabled={reading}
+      onClose={props.onClose}
+    >
+      <SheetScrollView contentContainerClassName="gap-3 px-4 pt-2">
+        <Text textRole="body" className="text-foreground">
+          {props.address}
+        </Text>
+        <ListSection
+          footer={
+            !props.approved
+              ? gt`This sender is no longer approved.`
+              : props.moneyOn
+                ? KIN_BILL_SENDERS.readSince.detail
+                : KIN_BILL_SENDERS.moneyOff
+          }
+        >
           <KinDayField
             label={KIN_BILL_SENDERS.readSince.day}
             day={since}
@@ -377,36 +387,30 @@ function ReadSince(props: {
             disabled={reading}
             onPick={(day) => setSince(day ?? since)}
           />
-          <View className="flex-row">
-            <Button
-              tone="primary"
-              size="compact"
-              label={
-                reading ? KIN_BILL_SENDERS.readSince.working : KIN_BILL_SENDERS.readSince.submit
-              }
-              accessibilityLabel={`${reading ? KIN_BILL_SENDERS.readSince.working : KIN_BILL_SENDERS.readSince.submit} ${props.address}`}
-              loading={reading}
-              disabled={reading || !props.moneyOn}
-              onPress={() => void read()}
-            />
-          </View>
-        </>
-      )}
-      {reading ? (
-        <Text textRole="footnote" accessibilityLiveRegion="polite" className="text-foreground">
-          {KIN_BILL_SENDERS.readSince.reading}
-        </Text>
-      ) : null}
-      {result === null || reading ? null : (
-        <Text
-          textRole="footnote"
-          accessibilityLiveRegion="polite"
-          className={result.problem ? "text-danger-foreground" : "text-foreground"}
-        >
-          {result.line}
-        </Text>
-      )}
-    </View>
+          <ListActionRow
+            tone="accent"
+            label={reading ? KIN_BILL_SENDERS.readSince.working : KIN_BILL_SENDERS.readSince.submit}
+            loading={reading}
+            disabled={reading || !props.moneyOn || !props.approved}
+            onPress={() => void read()}
+          />
+        </ListSection>
+        {reading ? (
+          <Text textRole="footnote" accessibilityLiveRegion="polite" className="text-foreground">
+            {KIN_BILL_SENDERS.readSince.reading}
+          </Text>
+        ) : null}
+        {result === null || reading ? null : (
+          <Text
+            textRole="footnote"
+            accessibilityLiveRegion="polite"
+            className={result.problem ? "text-danger-foreground" : "text-foreground"}
+          >
+            {result.line}
+          </Text>
+        )}
+      </SheetScrollView>
+    </Sheet>
   );
 }
 

@@ -371,8 +371,8 @@ export const KIN_SET_UP_ON_COMPUTER = {
   githubApp: "The GitHub App is created in Avalon Flow on your computer.",
 } as const;
 
-/** The phone's Notifications row opens the system's page for Kin; the row says so first. */
-export const KIN_NOTIFICATIONS_OPENS = "Opens Avalon Flow's page in your phone's Settings.";
+/** The first tap can request permission instead of opening system settings. */
+export const KIN_NOTIFICATIONS_OPENS = "Allow alerts or change them in your phone’s settings.";
 
 /** Who is in the Team room, said plainly on its details page; the company chat holds everyone. */
 export const KIN_TEAM_ROOM_TEAMMATES = {

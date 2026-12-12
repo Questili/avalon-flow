@@ -16,6 +16,7 @@ export const kinTaskDiscussWords = (gt: GT, resolve: M) => ({
   solo: resolve(KIN_TASK_DISCUSS_COPY.solo),
   pickTitle: gt({ context: "sheet title: who to discuss a task with" })`Discuss with`,
   yourAgent: gt`Your agent`,
+  directChat: gt`Direct chat`,
   teammates: gt`Teammates`,
   noTeammates: gt`Nobody else is on the team yet.`,
   notOpened: resolve(KIN_TASK_DISCUSS_COPY.notOpened),

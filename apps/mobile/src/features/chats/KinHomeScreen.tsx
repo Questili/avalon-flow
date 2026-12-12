@@ -164,7 +164,6 @@ function KinHomeWithWork(props: {
     <KinHomeTabs
       tabs={dock.tabs}
       titles={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.title]))}
-      more={dock.known && bar.choices.some((choice) => !dock.tabs.includes(choice.id))}
       known={dock.known && bar.known}
       workTarget={props.workTarget}
       hostOlder={props.hostOlder}
@@ -176,7 +175,6 @@ const kinDockTabsOf = (key: string) => key.split(",") as ReadonlyArray<KinDestin
 
 function KinHomeTabs(props: {
   readonly tabs: ReadonlyArray<KinDockTab>;
-  readonly more?: boolean;
   readonly titles?: Readonly<Record<string, string>>;
   /** The host has said which places these are; a cached or not-yet-known dock moves nobody. */
   readonly known: boolean;
@@ -244,16 +242,6 @@ function KinHomeTabs(props: {
     primary: true,
     onPress: () => navigation.navigate("SettingsKin"),
   };
-  const more: AppBarAction[] =
-    props.more && workTarget !== null
-      ? [
-          {
-            accessibilityLabel: gt`Spaces`,
-            icon: "square.grid.2x2",
-            onPress: () => navigation.navigate("KinBarPlaces", workTarget),
-          },
-        ]
-      : [];
   const renderTab = (id: KinDockTab) => {
     const body = kinHomeTabBody({
       tab: id,
@@ -297,7 +285,7 @@ function KinHomeTabs(props: {
     ) : (
       <KinChatsList
         bottomClearance={bottomClearance}
-        actions={[...more, settings]}
+        actions={[settings]}
         {...(teammate ? { empty: KIN_TEAMMATE_WELCOME } : {})}
       />
     );

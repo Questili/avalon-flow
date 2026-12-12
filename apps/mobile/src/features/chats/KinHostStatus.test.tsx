@@ -19,7 +19,10 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("gt-react-native", async () => {
   const { m } = await import("../../i18n/messages");
-  return { useMessages: () => m };
+  return {
+    ...(await vi.importActual<typeof import("gt-react-native")>("gt-react-native")),
+    useMessages: () => m,
+  };
 });
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => {} }) }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => state.result }));
@@ -37,6 +40,9 @@ vi.mock("../../components/ui/ListSection", () => ({
   ListSection: ({ title, children }: Props) => (
     <section aria-label={String(title)}>{children}</section>
   ),
+}));
+vi.mock("../../components/ui/ListActionRow", () => ({
+  ListActionRow: ({ label }: Props) => <button type="button">{String(label)}</button>,
 }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({ label }: Props) => <button type="button">{String(label)}</button>,
@@ -94,16 +100,13 @@ describe("the phone's host Status", () => {
       return fine(area);
     });
     const html = draw(AsyncResult.success(rows));
-    expect(labels(html)).toEqual([
-      "Space",
-      "Last restart",
-      "Online copy of memory",
-      "Backups",
-      "Agents",
-    ]);
-    expect(buttons(html)).toEqual(["Free up space now", "Mark as handled"]);
+    expect(labels(html)).toEqual(["Space", "Last restart"]);
+    expect(buttons(html)).toEqual(["Free up space now", "Mark as handled", "Show more"]);
     expect(html).toContain("Mark this once you&#x27;ve dealt with the skipped work.");
-    expect(buttons(draw(AsyncResult.success(rows), true, false))).toEqual(["Mark as handled"]);
+    expect(buttons(draw(AsyncResult.success(rows), true, false))).toEqual([
+      "Mark as handled",
+      "Show more",
+    ]);
   });
 
   it("says a refusal without a retry, and a failure with one", () => {

@@ -1,3 +1,4 @@
+import { KinLoadFailed } from "./components/KinLoadFailed";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -32,7 +33,7 @@ import {
   KinWorkToggleRow,
   useKinAskBeforeDiscard,
 } from "./components/KinWorkPieces";
-import { KinCheckInRows, KinClockRow, useCheckIns } from "./KinCheckIns";
+import { refreshScheduledCheckIn, KinCheckInRows, KinClockRow, useCheckIns } from "./KinCheckIns";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./KinWorkFormScreens";
 import { kinClient, refreshKinBriefs } from "./state/kinClient";
 
@@ -58,7 +59,9 @@ function useBriefs(target: Target) {
  * The briefs this person receives, each opening its sheet; for the owner level the weekly brief
  * follows. An agent's other check-ins are on its page. None for who has neither.
  */
-export function KinBriefsSection(props: Target & { readonly checkIns: boolean }) {
+export function KinBriefsSection(
+  props: Target & { readonly checkIns: boolean; readonly personalOnly?: boolean },
+) {
   return props.checkIns ? <BriefsWithCheckIns {...props} /> : <Briefs {...props} checkIns={null} />;
 }
 
@@ -75,11 +78,20 @@ function BriefsWithCheckIns(props: Target) {
 }
 
 /** `checkIns` is null where none are shown, undefined while they load. */
-function Briefs(props: Target & { readonly checkIns: KinCheckInsResult | null | undefined }) {
+function Briefs(
+  props: Target & {
+    readonly personalOnly?: boolean;
+    readonly checkIns: KinCheckInsResult | null | undefined;
+  },
+) {
   const navigation = useNavigation();
   const m = useMessages();
-  const { result, value } = useBriefs(props);
-  const briefs = value?.briefs ?? [];
+  const { result, value, refresh } = useBriefs(props);
+  if (value === null && AsyncResult.isFailure(result) && !props.checkIns)
+    return <KinLoadFailed title={KIN_BRIEFS.title} cause={result.cause} onRetry={refresh} />;
+  // A teammate's morning page is a delivery preference, not an automation.
+  const briefs = value?.briefs.filter((brief) => !props.personalOnly || brief.page) ?? [];
+  if (props.personalOnly && briefs.length === 0) return null;
   const checkIns = props.checkIns ?? null;
   const weekly = checkIns === null ? null : kinWeeklyBrief(checkIns.checkIns);
   const loading =
@@ -139,17 +151,37 @@ export type KinBriefFormParams = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly kind: string;
+  readonly scheduledTitle?: string;
 };
 
 /** One brief's time, its days for the morning one, and on or off for the others and a page. */
 export function KinBriefFormScreen({ route }: StaticScreenProps<KinBriefFormParams>) {
   const target = targetOf(route.params);
   if (target === null) return <FormMessage title={KIN_BRIEFS.title}>{NO_LINK}</FormMessage>;
-  return <BriefFormRead {...target} kind={route.params.kind} />;
+  return (
+    <BriefFormRead
+      {...target}
+      kind={route.params.kind}
+      scheduledTitle={route.params.scheduledTitle}
+    />
+  );
 }
 
-function BriefFormRead(props: Target & { readonly kind: string }) {
-  const { value, refresh } = useBriefs(props);
+function BriefFormRead(
+  props: Target & { readonly kind: string; readonly scheduledTitle: string | undefined },
+) {
+  const { result, value, refresh } = useBriefs(props);
+  if (value === null && AsyncResult.isFailure(result))
+    return (
+      <FormMessage title={KIN_BRIEFS.title}>
+        <KinLoadFailed
+          variant="sheet"
+          title={KIN_BRIEFS.title}
+          cause={result.cause}
+          onRetry={refresh}
+        />
+      </FormMessage>
+    );
   if (value === null)
     return (
       <FormMessage title={KIN_BRIEFS.title}>
@@ -157,13 +189,15 @@ function BriefFormRead(props: Target & { readonly kind: string }) {
       </FormMessage>
     );
   const brief = value.briefs.find((one) => one.kind === props.kind);
-  if (brief === undefined) return <FormMessage title={KIN_BRIEFS.title}>{NO_LINK}</FormMessage>;
+  if (brief === undefined || (props.scheduledTitle !== undefined && brief.page))
+    return <FormMessage title={KIN_BRIEFS.title}>{NO_LINK}</FormMessage>;
   return <BriefForm {...props} brief={brief} zone={value.zone} refresh={refresh} />;
 }
 
 function BriefForm(
   props: Target & {
     readonly brief: KinBrief;
+    readonly scheduledTitle: string | undefined;
     readonly zone: string;
     readonly refresh: () => void;
   },
@@ -192,13 +226,14 @@ function BriefForm(
     if (AsyncResult.isFailure(done))
       setProblem(kinFailureText(squashAtomCommandFailure(done), KIN_BRIEFS.failed, undefined, m));
     else {
+      if (!opened.page) refreshScheduledCheckIn(props, `checkin-${opened.kind}`);
       leave();
       navigation.goBack();
     }
   };
   return (
     <FormShell
-      title={kinBriefTitle(draft)}
+      title={props.scheduledTitle ?? kinBriefTitle(draft)}
       submit={KIN_BRIEFS.save}
       saving={saving}
       canSave={invalid === null}
@@ -210,7 +245,7 @@ function BriefForm(
           .filter((line) => line !== null)
           .join(" ")}
       >
-        {fields.includes("on") ? (
+        {props.scheduledTitle === undefined && fields.includes("on") ? (
           <KinWorkToggleRow
             label={KIN_BRIEFS.on}
             value={draft.on}

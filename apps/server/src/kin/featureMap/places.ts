@@ -600,7 +600,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner and co-owners see and change everything on it: its one model and effort (Medium or High recommended, the rest still selectable), character with its history, check-ins, access, pause and resume, retire and restore. Leads and members get a short read-only card. The phone opens on what it is for, what it has in hand and who can message it, folds check-ins, reach, its area's playbooks and its changes, and leaves character, model and effort to the computer. New agents start on the company default model (Settings, Agents); a model this server no longer has falls back to it and the page says so. Also opens from an agent's name in a message, Settings, Agents, and the command palette.",
+    "note": "The owner and co-owners see and change everything on it: its one model and effort (Medium or High recommended, the rest still selectable), character with its history, check-ins, access, pause and resume, retire and restore. Leads and members get a short read-only card. On the phone, the chat shows the agent’s role, active work and chat controls. Settings, Agents holds who can message it, check-ins, reach and changes. Leave character, model and effort to the computer. New agents start on the company default model (Settings, Agents); a model this server no longer has falls back to it and the page says so. Also opens from an agent's name in a message, Settings, Agents, and the command palette.",
     "form": false
   },
   {
@@ -2310,8 +2310,9 @@ export const KIN_PLACES = [
       "sheet:Add check-in"
     ],
     "phone": [
-      "SettingsKin",
-      "section:Briefs",
+      "tab:tasks",
+      "KinScheduled",
+      "KinScheduledItem",
       "KinCheckInForm"
     ],
     "roles": {
@@ -2320,7 +2321,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone the weekly brief sits in Briefs after the person's own briefs; its sheet is time, days and on or off, and a long press on its row offers Run now, Change time and Pause. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours (22:00 to 07:00 unless set) waits for their end.",
+    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone open Scheduled from More in Tasks (or Settings without Tasks), then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours (22:00 to 07:00 unless set) waits for their end.",
     "form": true
   },
   {
@@ -2332,8 +2333,9 @@ export const KIN_PLACES = [
       "dialog:Morning check-in"
     ],
     "phone": [
-      "SettingsKin",
-      "section:Your check-ins",
+      "tab:tasks",
+      "KinScheduled",
+      "KinScheduledItem",
       "KinBriefForm"
     ],
     "roles": {
@@ -2874,6 +2876,7 @@ export const KIN_PLACES = [
     "web": [],
     "phone": [
       "SettingsKin",
+      "KinBarPlaces",
       "KinBar"
     ],
     "roles": {
@@ -2890,8 +2893,7 @@ export const KIN_PLACES = [
     "name": "Open a place that is not on the bottom bar",
     "web": [],
     "phone": [
-      "tab:chats",
-      "button:Spaces",
+      "SettingsKin",
       "KinBarPlaces"
     ],
     "roles": {

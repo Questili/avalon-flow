@@ -17,7 +17,7 @@ import { KinConnectionKey, type KinConnectionId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { TextInput, View } from "react-native";
 
@@ -34,7 +34,11 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinLoadFailed } from "../components/KinLoadFailed";
-import { KinWorkFieldBox, useKinAskBeforeDiscard } from "../components/KinWorkPieces";
+import {
+  KinFoldSection,
+  KinWorkFieldBox,
+  useKinAskBeforeDiscard,
+} from "../components/KinWorkPieces";
 import { kinClient } from "../state/kinClient";
 import { kinSignInInApp, kinSignInReturn, useKinConnectionActions } from "./kinConnectionSignIn";
 import {
@@ -64,6 +68,7 @@ function AddForm(props: {
   readonly target: KinConnectionsTarget;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const urlInput = useRef<ComponentRef<typeof TextInput>>(null);
   const nameInput = useRef<ComponentRef<typeof TextInput>>(null);
   const orgInput = useRef<ComponentRef<typeof TextInput>>(null);
@@ -85,6 +90,7 @@ function AddForm(props: {
   const service = services.find((entry) => entry.service === shown.service);
   const custom = shown.service === "custom";
   const signIn = service?.connect === "sign_in";
+  const [choosing, setChoosing] = useState(true);
   const [changingClient, setChangingClient] = useState(false);
   const [ownClient, setOwnClient] = useState(false);
   const ownerClient =
@@ -166,27 +172,41 @@ function AddForm(props: {
                 {m(COPY.intro)}
               </Text>
               {problem === null ? null : <ErrorBanner message={problem} />}
-              <ListSection title={m(COPY.serviceLabel)} footer={service?.setup ?? undefined}>
-                {services.map((entry, index) => {
-                  const note = kinServiceNote(entry);
-                  return (
-                    <ListChoiceRow
-                      key={entry.service}
-                      label={entry.label}
-                      description={note === undefined ? undefined : m(note)}
-                      selected={entry.service === shown.service}
-                      separated={index > 0}
-                      disabled={!entry.available || busy}
-                      onPress={() => {
-                        setProblem(null);
-                        setChangingClient(false);
-                        setOwnClient(false);
-                        setDraft({ ...kinConnectionDraft(entry.service), key: shown.key });
-                      }}
-                    />
-                  );
-                })}
-              </ListSection>
+              <View className="gap-2">
+                <KinFoldSection
+                  title={m(COPY.serviceLabel)}
+                  summary={choosing ? null : (service?.label ?? null)}
+                  open={choosing}
+                  onOpenChange={setChoosing}
+                >
+                  {services.map((entry, index) => {
+                    const note = kinServiceNote(entry);
+                    return (
+                      <ListChoiceRow
+                        key={entry.service}
+                        label={entry.label}
+                        description={note === undefined ? undefined : m(note)}
+                        selected={entry.service === shown.service}
+                        separated={index > 0}
+                        disabled={!entry.available || busy}
+                        onPress={() => {
+                          setChoosing(false);
+                          if (entry.service === shown.service) return;
+                          setProblem(null);
+                          setChangingClient(false);
+                          setOwnClient(false);
+                          setDraft({ ...kinConnectionDraft(entry.service), key: shown.key });
+                        }}
+                      />
+                    );
+                  })}
+                </KinFoldSection>
+                {service?.setup ? (
+                  <Text textRole="footnote" className="px-4 text-foreground-muted">
+                    {service.setup}
+                  </Text>
+                ) : null}
+              </View>
               {custom ? (
                 <Field input={urlInput} label={m(COPY.urlLabel)}>
                   <TextInput
@@ -204,10 +224,10 @@ function AddForm(props: {
                   />
                 </Field>
               ) : null}
-              <Field input={nameInput} label={m(COPY.nameLabel)}>
+              <Field input={nameInput} label={m(COPY.nameOptional)}>
                 <TextInput
                   ref={nameInput}
-                  accessibilityLabel={m(COPY.nameLabel)}
+                  accessibilityLabel={m(COPY.nameOptional)}
                   value={shown.label}
                   editable={!busy}
                   autoCorrect={false}
@@ -310,23 +330,37 @@ function AddForm(props: {
                       loading={busy}
                       onPress={() => void saveClient()}
                     />
+                    {changingClient && !service?.needsSetup ? (
+                      <ListActionRow
+                        label={m(COPY.usualClient)}
+                        disabled={busy}
+                        onPress={() => {
+                          setClientId("");
+                          setClientSecret("");
+                          setChangingClient(false);
+                          setProblem(null);
+                        }}
+                      />
+                    ) : null}
                   </ListSection>
                 </>
               ) : signIn && clientSetup !== null && !ownClient ? (
-                <ListSection>
+                <KinFoldSection title={gt`Other sign-in options`} summary={null}>
                   <ListActionRow
                     tone="accent"
                     label={m(clientSetup.changeClient)}
+                    disabled={busy}
                     onPress={() => setChangingClient(true)}
                   />
                   {accountClient === null ? null : (
                     <ListActionRow
                       tone="accent"
                       label={m(accountClient.label)}
+                      disabled={busy}
                       onPress={() => setOwnClient(true)}
                     />
                   )}
-                </ListSection>
+                </KinFoldSection>
               ) : null}
               {accountClient !== null && clientSetup !== null && ownClient ? (
                 <>
@@ -361,6 +395,7 @@ function AddForm(props: {
                     <ListActionRow
                       tone="accent"
                       label={m(COPY.usualClient)}
+                      disabled={busy}
                       onPress={() => {
                         setOwnClient(false);
                         setDraft({ ...shown, clientId: "", clientSecret: "" });

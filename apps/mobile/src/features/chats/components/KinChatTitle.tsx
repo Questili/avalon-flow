@@ -47,7 +47,7 @@ export function KinChatTitle(props: {
       )}
       <View className="shrink">
         <Text
-          textRole="body"
+          textRole="title"
           maxFontSizeMultiplier={1.5}
           numberOfLines={1}
           className="font-t3-bold text-foreground"

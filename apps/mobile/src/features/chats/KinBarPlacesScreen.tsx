@@ -26,10 +26,19 @@ export function KinBarPlacesScreen({ route }: StaticScreenProps<Params>) {
 function Places(target: KinWorkTarget) {
   const navigation = useNavigation();
   const gt = useGT();
-  const { choices, tabs, bar } = useKinBar(target);
-  const more = choices.filter((choice) => !tabs.includes(choice.id));
+  const { choices, tabs } = useKinBar(target);
+  const more = choices.filter(
+    (choice) => choice.id.startsWith("space:") || !tabs.includes(choice.id),
+  );
   return (
     <>
+      <SettingsSection>
+        <SettingsRow
+          label={gt`Bottom bar`}
+          icon="slider.horizontal.3"
+          onPress={() => navigation.navigate("KinBar", target)}
+        />
+      </SettingsSection>
       {more.length > 0 ? (
         <SettingsSection>
           {more.map(({ id, title }) => {
@@ -55,7 +64,11 @@ function Places(target: KinWorkTarget) {
                   label={title}
                   onPress={() =>
                     navigation.dispatch(
-                      StackActions.push("KinSpace", { ...target, space: body.space }),
+                      StackActions.push("KinSpace", {
+                        ...target,
+                        space: body.space,
+                        settings: true,
+                      }),
                     )
                   }
                 />
@@ -78,15 +91,6 @@ function Places(target: KinWorkTarget) {
               />
             );
           })}
-        </SettingsSection>
-      ) : null}
-      {bar !== null ? (
-        <SettingsSection>
-          <SettingsRow
-            label={gt`Bottom bar`}
-            icon="slider.horizontal.3"
-            onPress={() => navigation.navigate("KinBar", target)}
-          />
         </SettingsSection>
       ) : null}
     </>

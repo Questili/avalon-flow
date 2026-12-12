@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { KinBriefsSection } from "./KinBriefs";
+import { KIN_CHECK_INS } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinHostLacksCall, kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import {
   KIN_SCHEDULED,
@@ -30,6 +32,7 @@ import {
   KinOrgId,
   KinScheduledId,
   type KinCheckInsResult,
+  type KinBriefsResult,
   type KinScheduledDetail,
   type KinScheduledRow,
 } from "@t3tools/contracts";
@@ -80,6 +83,7 @@ const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 const decodeId = Schema.decodeUnknownOption(KinScheduledId);
 const quiet = { reportFailure: false } as const;
+const noBriefs = Atom.make(AsyncResult.initial<KinBriefsResult, unknown>());
 const noCheckIns = Atom.make(AsyncResult.initial<KinCheckInsResult, unknown>());
 
 const STATUS_CLASS: Record<NonNullable<KinScheduledStatus>["tone"], string> = {
@@ -188,11 +192,14 @@ function KinScheduledList(
     body = <EmptyState variant="plain" title={m(empty.title)} detail={m(empty.detail)} />;
   } else if (AsyncResult.isFailure(result) && listed === null) {
     body = kinHostLacksCall(result.cause) ? (
-      <EmptyState
-        variant="plain"
-        title={m(KIN_SCHEDULED.loadFailed)}
-        detail={m(KIN_SCHEDULED.older)}
-      />
+      <>
+        <EmptyState
+          variant="plain"
+          title={m(KIN_SCHEDULED.loadFailed)}
+          detail={m(KIN_SCHEDULED.older)}
+        />
+        <KinBriefsSection environmentId={environmentId} orgId={orgId} checkIns />
+      </>
     ) : (
       <KinLoadFailed title={m(KIN_SCHEDULED.loadFailed)} cause={result.cause} onRetry={refresh} />
     );
@@ -268,10 +275,10 @@ function KinScheduledRowView(props: {
     <ListRow
       label={row.title}
       description={kinScheduledLine(row, props.withOwner)}
-      detail={when.text}
+      detail={status?.tone === "paused" ? status.text : when.text}
       meta={
         <View className="flex-row flex-wrap gap-x-2">
-          {status === null ? null : (
+          {status === null || status.tone === "paused" ? null : (
             <Text textRole="footnote" className={`font-t3-medium ${STATUS_CLASS[status.tone]}`}>
               {status.text}
             </Text>
@@ -313,11 +320,11 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
   const itemAtom = kinScheduled.get({ environmentId, input: { orgId, id } });
   const result = useAtomValue(itemAtom);
   const read = Option.getOrNull(AsyncResult.value(result));
-  // A check-in's Pause and Resume are its own switch, offered to whoever Settings offers it to.
+  const canEdit = useAtomValue(kinClient.checkInSave.permissionAtom(environmentId));
   const checkInId = kinScheduledCheckInId(id);
   const canSwitchCheckIn = useAtomValue(kinClient.checkInAct.permissionAtom(environmentId));
   const checkInsAtom: Atom.Atom<AsyncResult.AsyncResult<KinCheckInsResult, unknown>> =
-    checkInId === null || !canSwitchCheckIn
+    checkInId === null || (!canSwitchCheckIn && !canEdit)
       ? noCheckIns
       : kinClient.checkIns({ environmentId, input: { orgId } });
   const checkIns = useAtomValue(checkInsAtom);
@@ -325,7 +332,20 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
     Option.getOrNull(AsyncResult.value(checkIns))?.checkIns.find(
       (one) => one.scheduleId === checkInId,
     ) ?? null;
-  const detail = read === null ? null : kinScheduledWithCheckIn(read, checkIn);
+  const canEditBrief = useAtomValue(kinClient.briefSave.permissionAtom(environmentId));
+  const seeded =
+    canEditBrief &&
+    (checkInId === "checkin-morning" ||
+      checkInId === "checkin-afternoon" ||
+      checkInId === "checkin-evening");
+  const briefsAtom: Atom.Atom<AsyncResult.AsyncResult<KinBriefsResult, unknown>> = seeded
+    ? kinClient.briefs({ environmentId, input: { orgId } })
+    : noBriefs;
+  const briefsRead = useAtomValue(briefsAtom);
+  const briefs = Option.getOrNull(AsyncResult.value(briefsRead));
+  const brief = briefs?.briefs.find((one) => !one.page && `checkin-${one.kind}` === checkInId);
+  const detail =
+    read === null ? null : kinScheduledWithCheckIn(read, canSwitchCheckIn ? checkIn : null);
   const switchCheckIn = useAtomCommand(kinClient.checkInAct, quiet);
   const link = kinHostLink(useKinHostAt(environmentId));
   const now = useNowMinuteMs();
@@ -339,7 +359,7 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
   const [said, setSaid] = useState<KinScheduledSaid | null>(null);
   const refresh = () => {
     appAtomRegistry.refresh(itemAtom);
-    if (checkIn === null) return;
+    if (checkInsAtom === noCheckIns && !seeded) return;
     // A check-in's switch tells the host's Scheduled nothing: the list behind reads again now.
     refreshKinBriefs(environmentId, orgId);
     for (const scope of ["mine", "everyone"] as const)
@@ -389,6 +409,48 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
         busy={busy}
         problem={problem}
         said={kinScheduledSaidShown(said, detail.item)}
+        onChangeTime={
+          detail.item.completed
+            ? null
+            : brief
+              ? () =>
+                  navigation.dispatch(
+                    StackActions.push("KinBriefForm", {
+                      environmentId,
+                      orgId,
+                      kind: brief.kind,
+                      scheduledTitle: detail.item.title,
+                    }),
+                  )
+              : checkIn && canEdit && (!seeded || briefs !== null)
+                ? () =>
+                    navigation.dispatch(
+                      StackActions.push("KinCheckInForm", {
+                        environmentId,
+                        orgId,
+                        checkIn: checkIn.scheduleId,
+                        fromScheduled: true,
+                      }),
+                    )
+                : null
+        }
+        runNow={
+          checkIn && canSwitchCheckIn && !detail.item.completed
+            ? {
+                pending: checkIn.runNowPending,
+                onPress: () =>
+                  void act(
+                    () =>
+                      switchCheckIn({
+                        environmentId,
+                        input: { orgId, scheduleId: checkIn.scheduleId, action: "run_now" },
+                      }),
+                    KIN_CHECK_INS.runNowPending,
+                    null,
+                  ),
+              }
+            : null
+        }
         onDismissProblem={() => setProblem(null)}
         onResume={() =>
           void act(
@@ -438,6 +500,15 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
       refreshing={result.waiting && detail !== null}
     >
       {content}
+      {link !== "offline" &&
+      detail &&
+      (AsyncResult.isFailure(checkIns) || AsyncResult.isFailure(briefsRead)) ? (
+        <KinLoadFailed
+          title={KIN_CHECK_INS.title}
+          cause={AsyncResult.isFailure(checkIns) ? checkIns.cause : briefsRead}
+          onRetry={refresh}
+        />
+      ) : null}
     </KinScheduledFrame>
   );
 }
@@ -449,6 +520,8 @@ export function KinScheduledItemView(props: {
   readonly busy: boolean;
   readonly problem: string | null;
   readonly said: string | null;
+  readonly onChangeTime: (() => void) | null;
+  readonly runNow: { readonly pending: boolean; readonly onPress: () => void } | null;
   readonly onDismissProblem: () => void;
   readonly onPause: () => void;
   readonly onResume: () => void;
@@ -462,7 +535,7 @@ export function KinScheduledItemView(props: {
   const { can } = item;
   const facts: ReadonlyArray<readonly [string, string, string | null]> = [
     [m(KIN_SCHEDULED.when), kinScheduledRepeat(item.schedule, m), null],
-    [m(KIN_SCHEDULED.next), when.text, when.full],
+    ...(status?.tone === "paused" ? [] : [[m(KIN_SCHEDULED.next), when.text, when.full] as const]),
     [m(KIN_SCHEDULED.setBy), item.owner.name, null],
     ...(item.agent === null ? [] : [[m(KIN_SCHEDULED.agent), item.agent.name, null] as const]),
     ...(item.destination === null
@@ -486,7 +559,7 @@ export function KinScheduledItemView(props: {
           </Text>
         ) : null}
       </View>
-      {can.resume || can.pause || can.delete ? (
+      {can.resume || can.pause || can.delete || props.onChangeTime || props.runNow ? (
         <View className="flex-row flex-wrap gap-2">
           {can.resume ? (
             <Button
@@ -502,6 +575,22 @@ export function KinScheduledItemView(props: {
               label={m(KIN_SCHEDULED.pause)}
               disabled={props.busy}
               onPress={props.onPause}
+            />
+          ) : null}
+          {props.onChangeTime ? (
+            <Button
+              tone="secondary"
+              label={KIN_CHECK_INS.changeTime}
+              disabled={props.busy}
+              onPress={props.onChangeTime}
+            />
+          ) : null}
+          {props.runNow ? (
+            <Button
+              tone="secondary"
+              label={props.runNow.pending ? KIN_CHECK_INS.runNowPending : KIN_CHECK_INS.runNow}
+              disabled={props.busy || props.runNow.pending}
+              onPress={props.runNow.onPress}
             />
           ) : null}
           {can.delete ? (

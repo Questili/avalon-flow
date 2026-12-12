@@ -1,3 +1,7 @@
+import { KinScheduledId } from "@t3tools/contracts";
+import { kinScheduled } from "./state/kinScheduled";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { KinLoadFailed } from "./components/KinLoadFailed";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -43,6 +47,13 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 interface Target {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
+}
+
+export function refreshScheduledCheckIn({ environmentId, orgId }: Target, scheduleId: string) {
+  const id = KinScheduledId.make(`native:${scheduleId}`);
+  appAtomRegistry.refresh(kinScheduled.get({ environmentId, input: { orgId, id } }));
+  for (const scope of ["mine", "everyone"] as const)
+    appAtomRegistry.refresh(kinScheduled.list({ environmentId, input: { orgId, scope } }));
 }
 
 export function useCheckIns(target: Target) {
@@ -150,6 +161,7 @@ export type KinCheckInFormParams = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly checkIn?: string;
+  readonly fromScheduled?: boolean;
 };
 
 /** A brief's time from a list of half hours, never typed. */
@@ -182,7 +194,7 @@ export function KinClockRow(props: {
   );
 }
 
-/** One check-in's sheet: on or off, its time and days, and Run now. The rest is on the computer. */
+/** One check-in's sheet: its time and days, with a switch when opened directly. The rest is on the computer. */
 export function KinCheckInFormScreen({ route }: StaticScreenProps<KinCheckInFormParams>) {
   const target = targetOf(route.params);
   if (target === null || route.params.checkIn === undefined)
@@ -191,11 +203,30 @@ export function KinCheckInFormScreen({ route }: StaticScreenProps<KinCheckInForm
         {target === null ? NO_LINK : KIN_SET_UP_ON_COMPUTER.checkInAdd}
       </FormMessage>
     );
-  return <CheckInFormRead {...target} scheduleId={route.params.checkIn} />;
+  return (
+    <CheckInFormRead
+      {...target}
+      scheduleId={route.params.checkIn}
+      fromScheduled={route.params.fromScheduled === true}
+    />
+  );
 }
 
-function CheckInFormRead(props: Target & { readonly scheduleId: string }) {
-  const { value, refresh } = useCheckIns(props);
+function CheckInFormRead(
+  props: Target & { readonly scheduleId: string; readonly fromScheduled: boolean },
+) {
+  const { result, value, refresh } = useCheckIns(props);
+  if (value === null && AsyncResult.isFailure(result))
+    return (
+      <FormMessage title={KIN_CHECK_INS.title}>
+        <KinLoadFailed
+          variant="sheet"
+          title={KIN_CHECK_INS.title}
+          cause={result.cause}
+          onRetry={refresh}
+        />
+      </FormMessage>
+    );
   if (value === null)
     return (
       <FormMessage title={KIN_CHECK_INS.title}>
@@ -210,6 +241,7 @@ function CheckInFormRead(props: Target & { readonly scheduleId: string }) {
 function CheckInForm(
   props: Target & {
     readonly checkIn: KinCheckIn;
+    readonly fromScheduled: boolean;
     readonly result: KinCheckInsResult;
     readonly refresh: () => void;
   },
@@ -239,7 +271,10 @@ function CheckInForm(
       setProblem(
         kinFailureText(squashAtomCommandFailure(done), KIN_CHECK_INS.failed, undefined, m),
       );
-    else if (close) navigation.goBack();
+    else {
+      refreshScheduledCheckIn(props, checkIn.scheduleId);
+      if (close) navigation.goBack();
+    }
   };
   const tap = (action: KinCheckInActInput["action"]) =>
     void finish(
@@ -283,7 +318,7 @@ function CheckInForm(
           .filter((line) => line !== null)
           .join(" ")}
       >
-        {fields.includes("on") ? (
+        {!props.fromScheduled && fields.includes("on") ? (
           <KinWorkToggleRow
             label={KIN_BRIEFS.on}
             value={checkIn.on}
