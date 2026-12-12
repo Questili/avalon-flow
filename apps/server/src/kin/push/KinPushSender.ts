@@ -61,7 +61,7 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
 import { withLinks } from "../chat/messageLinks.ts";
 import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
-import { memberReads, visibleToPeople } from "../chat/sharing.ts";
+import { visibleToPeople } from "../chat/sharing.ts";
 import { MemoryCache } from "../memory/MemoryCache.ts";
 import { isHolderNotice } from "../pulse/holderNotice.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
@@ -89,7 +89,7 @@ import {
   type KinPushSettled,
 } from "./KinPushTopics.ts";
 import { isPersonPush, personPushMode } from "./personPost.ts";
-import type { PushSlot } from "./retryPush.ts";
+import { noSlot, obsoletePush, type PushSlot } from "./retryPush.ts";
 import { lastAsk, turnAsks } from "./turnAsks.ts";
 
 /**
@@ -728,6 +728,38 @@ const make = Effect.gen(function* () {
   const badgeFor = (orgId: KinOrgId, personId: KinPersonId) =>
     chats.unreadTotal({ orgId, personId });
 
+  // Run the final check inside the permit on every attempt, not during the backoff.
+  const guardedSlot = <E>(
+    current: Effect.Effect<boolean, E>,
+    withPermit: PushSlot = noSlot,
+  ): PushSlot => {
+    const eligible = sql
+      .withTransaction(current)
+      .pipe(
+        Effect.catch(() =>
+          Effect.logWarning("Kin couldn't recheck a push.").pipe(Effect.as(false)),
+        ),
+      );
+    return (attempt) =>
+      withPermit(
+        Effect.gen(function* () {
+          if (!(yield* eligible)) return obsoletePush;
+          return yield* attempt;
+        }),
+      );
+  };
+
+  const badgeCurrent = (device: KinPushDevice, badge: number) =>
+    Effect.map(badgeFor(device.orgId, device.personId), (count) => count === badge);
+
+  const silentSlot = (device: KinPushDevice, badge?: number) =>
+    guardedSlot(
+      Effect.gen(function* () {
+        if (!(yield* devices.stillUsable(device))) return false;
+        return badge === undefined || (yield* badgeCurrent(device, badge));
+      }),
+    );
+
   const messagePush = Effect.fn("KinPushSender.messagePush")(function* (
     orgId: KinOrgId,
     messageId: KinMessageId,
@@ -1220,38 +1252,18 @@ const make = Effect.gen(function* () {
     } satisfies Push;
   });
 
-  /**
-   * Whether `personId` may still hear of `messageId`, from the rows as they are now: in its chat
-   * and able to see it (`actorCanSeeChat`), the message still there (a clear deletes it), and one
-   * they may read (`readableBy`).
-   */
-  const stillReads = Effect.fn("KinPushSender.stillReads")(function* (
-    orgId: KinOrgId,
-    personId: KinPersonId,
-    chatId: KinChatId,
-    messageId: KinMessageId,
-  ) {
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const [member] = yield* sql<{ memberId: string }>`SELECT m.member_id AS "memberId"
-          FROM kin_chat_members m JOIN kin_messages msg ON msg.org_id = m.org_id
-            AND msg.chat_id = m.chat_id AND msg.message_id = ${messageId} AND msg.status = 'posted'
-          JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
-            AND msg.seq > c.cleared_seq
-          WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.principal_kind = 'person'
-            AND m.person_id = ${personId} AND m.left_at IS NULL
-          ORDER BY m.member_id LIMIT 1`;
-        if (member === undefined) return false;
-        if (
-          !(yield* personCanReadChat(orgId, personId, chatId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ))
-        )
-          return false;
-        return yield* memberReads(sql, { orgId, memberId: member.memberId, messageId });
-      }),
-    );
-  });
+  const sourceCurrent = (orgId: KinOrgId, personId: KinPersonId, push: Push, visible: boolean) =>
+    push.chatId === undefined
+      ? Effect.succeed(true)
+      : push.source === undefined
+        ? Effect.succeed(false)
+        : topics.sourceVisible(
+            orgId,
+            personId,
+            push.chatId,
+            push.source,
+            visible && push.topic === chatTopic(push.chatId),
+          );
 
   // The badge each device was last sent, so a read that leaves it unchanged sends nothing.
   const shownBadge = new Map<KinPushToken, number>();
@@ -1319,7 +1331,7 @@ const make = Effect.gen(function* () {
       /** Their next version of the push's topic, taken once, by the first phone that shows it. */
       readonly version: Effect.Effect<number | undefined> | undefined;
     },
-    slot: PushSlot,
+    withPermit: PushSlot,
   ) {
     const note = (outcome: KinWhyPushOutcome, reason: KinWhyCode, httpStatus?: number) =>
       decisions.record({
@@ -1349,11 +1361,8 @@ const make = Effect.gen(function* () {
     if (push.chatId !== undefined && (yield* presence.isWatching(device.sessionId, push.chatId)))
       return yield* note("suppressed", "watching_chat").pipe(Effect.as("suppressed" as const));
     // A send waits behind others; who may hear of it is decided now. One already sent stays sent.
-    if (
-      push.chatId !== undefined &&
-      (push.source === undefined ||
-        !(yield* stillReads(orgId, device.personId, push.chatId, push.source)))
-    )
+    const source = sourceCurrent(orgId, device.personId, push, recipient.delivery !== "badge");
+    if (!(yield* sql.withTransaction(source)))
       return yield* note("dropped", "no_longer_reads").pipe(Effect.as("dropped" as const));
     if (statusFor(device.platform) === "unconfigured")
       return yield* note("skipped", "not_configured").pipe(Effect.as("skipped" as const));
@@ -1364,6 +1373,22 @@ const make = Effect.gen(function* () {
       topical && recipient.delivery !== "badge" && recipient.version !== undefined
         ? yield* recipient.version
         : undefined;
+    // A queued attempt, credential refresh or retry may outlive the alert it would replace.
+    const current = Effect.gen(function* () {
+      if (!(yield* devices.stillUsable(device))) return false;
+      if (push.chatId !== undefined && (yield* presence.isWatching(device.sessionId, push.chatId)))
+        return false;
+      if (!(yield* source)) return false;
+      if (recipient.delivery === "badge") return yield* badgeCurrent(device, recipient.badge);
+      if (version === undefined) return !topical || recipient.version === undefined;
+      const [row] = yield* topics.live(orgId, { personId: device.personId, topics: [push.topic] });
+      if (row === undefined || row.version !== version) return false;
+      return (
+        (push.chatId !== undefined && push.topic === chatTopic(push.chatId)) ||
+        (yield* topics.stands(orgId, row))
+      );
+    });
+    const slot = guardedSlot(current, withPermit);
     const { landing: defaultLanding, ...baseData } = push.data;
     const ownLanding = recipient.landing ?? defaultLanding;
     const recap =
@@ -1436,8 +1461,8 @@ const make = Effect.gen(function* () {
           data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
         },
         slot,
-        devices.stillUsable(device),
       );
+      if (result === obsoletePush) return "dropped" as const;
       yield* reportGateway(result);
       return yield* fcmOutcome(orgId, device, result, recipient.badge);
     }
@@ -1473,8 +1498,8 @@ const make = Effect.gen(function* () {
         payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
       },
       slot,
-      devices.stillUsable(device),
     );
+    if (result === obsoletePush) return "dropped" as const;
     yield* reportGateway(result);
     if (result.status === 200) {
       shownBadge.set(device.token, recipient.badge);
@@ -1620,12 +1645,7 @@ const make = Effect.gen(function* () {
       for (const [personId, { delivery, subject, landing }] of recipients) {
         if (delivery === "badge" || !(yield* desktop.listening(orgId, personId))) continue;
         // Check the source again before sending, just as sendTo does for phones.
-        if (
-          push.chatId !== undefined &&
-          (push.source === undefined ||
-            !(yield* stillReads(orgId, personId, push.chatId, push.source)))
-        )
-          continue;
+        if (!(yield* sql.withTransaction(sourceCurrent(orgId, personId, push, true)))) continue;
         notices.push({ personId, delivery, subject, landing });
       }
       yield* desktop.offer(orgId, push, notices);
@@ -1723,9 +1743,9 @@ const make = Effect.gen(function* () {
         const encoded = yield* encodeJson(withdrawalData(orgId, list));
         const result = yield* fcm.send(
           { token: device.token, priority: "NORMAL", data: { body: encoded } },
-          undefined,
-          devices.stillUsable(device),
+          silentSlot(device),
         );
+        if (result === obsoletePush) return false;
         yield* fcmOutcome(orgId, device, result, badge);
         if (result.status !== 200 && !FCM_DEAD_REASONS.has(result.reason ?? "")) taken = false;
       }
@@ -1734,21 +1754,30 @@ const make = Effect.gen(function* () {
     if (withdraw.length === 0 && shownBadge.get(device.token) === badge) return taken;
     for (const list of fitted(orgId, withdraw)) {
       // Apple's background push carries no badge of its own: the app sets it when woken.
-      const result = yield* apns.send(
-        {
-          token: device.token,
-          environment: device.apsEnvironment,
-          background: true,
-          payload: {
-            aps: { "content-available": 1 },
-            body: { ...withdrawalData(orgId, list), badge },
+      const send = (count?: number) =>
+        apns.send(
+          {
+            token: device.token,
+            environment: device.apsEnvironment,
+            background: true,
+            payload: {
+              aps: { "content-available": 1 },
+              body: {
+                ...withdrawalData(orgId, list),
+                ...(count === undefined ? {} : { badge: count }),
+              },
+            },
           },
-        },
-        undefined,
-        devices.stillUsable(device),
-      );
-      if (result.status === 200) shownBadge.set(device.token, badge);
-      else if (result.status !== 410 && !DEAD_TOKEN_REASONS.has(result.reason ?? "")) taken = false;
+          silentSlot(device, count),
+        );
+      let result = yield* send(badge);
+      if (result === obsoletePush) {
+        // A newer count must not cancel removal of an older banner.
+        if (list.length === 0) continue;
+        result = yield* send();
+      } else if (result.status === 200) shownBadge.set(device.token, badge);
+      if (result.status === 200) continue;
+      if (result.status !== 410 && !DEAD_TOKEN_REASONS.has(result.reason ?? "")) taken = false;
     }
     return taken;
   });
@@ -1929,9 +1958,9 @@ const make = Effect.gen(function* () {
             return yield* note("skipped", "badge_unsupported").pipe(Effect.as("skipped" as const));
           const result = yield* fcm.send(
             { token: device.token, priority: "NORMAL", data: { body: encoded } },
-            undefined,
-            devices.stillUsable(device),
+            silentSlot(device),
           );
+          if (result === obsoletePush) return "dropped" as const;
           yield* reportGateway(result);
           return yield* fcmOutcome(orgId, device, result, badge);
         }
@@ -1941,9 +1970,9 @@ const make = Effect.gen(function* () {
             environment: device.apsEnvironment,
             payload: { aps: { badge, "content-available": 1 }, body: data },
           },
-          undefined,
-          devices.stillUsable(device),
+          silentSlot(device, badge),
         );
+        if (result === obsoletePush) return "dropped" as const;
         yield* reportGateway(result);
         if (result.status !== 200) return "failed" as const;
         shownBadge.set(device.token, badge);
@@ -1981,7 +2010,15 @@ const make = Effect.gen(function* () {
     const base = `/kin/${host}/${segment(orgId)}`;
     const fallback =
       news.notice !== undefined &&
-      (yield* stillReads(orgId, news.personId, news.notice.chatId, news.notice.messageId))
+      (yield* sql.withTransaction(
+        topics.sourceVisible(
+          orgId,
+          news.personId,
+          news.notice.chatId,
+          news.notice.messageId,
+          false,
+        ),
+      ))
         ? news.notice
         : undefined;
     const only = news.count === 1 && !news.taken ? news.records[0] : undefined;

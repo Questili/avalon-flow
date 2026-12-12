@@ -27,5 +27,9 @@ export function foregroundNotificationBehavior(
   if (target !== null && target === deepLinkOnScreen) {
     return SUPPRESS;
   }
+  const { content } = notification.request;
+  if ("interruptionLevel" in content && content.interruptionLevel === "passive") {
+    return { ...SUPPRESS, shouldShowList: true };
+  }
   return SHOW;
 }

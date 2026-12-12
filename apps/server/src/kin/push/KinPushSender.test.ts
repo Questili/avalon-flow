@@ -103,10 +103,12 @@ const makeApns = (
   const answers = new Map<string, KinApnsResult>();
   const layer = Layer.succeed(KinApnsTransport, {
     status,
-    send: (push) =>
-      Effect.sync(() => sent.push(push)).pipe(
-        Effect.andThen(respond(push)),
-        Effect.as(answers.get(push.token) ?? { status: 200, reason: undefined }),
+    send: (push, slot = noSlot) =>
+      slot(
+        Effect.sync(() => sent.push(push)).pipe(
+          Effect.andThen(respond(push)),
+          Effect.as(answers.get(push.token) ?? { status: 200, reason: undefined }),
+        ),
       ),
   });
   return { sent, answers, layer };
@@ -120,10 +122,12 @@ const makeFcm = (
   const sent: Array<KinFcmPush> = [];
   const layer = Layer.succeed(KinFcmTransport, {
     status,
-    send: (push) =>
-      Effect.sync(() => sent.push(push)).pipe(
-        Effect.andThen(respond(push)),
-        Effect.map((answer) => answer ?? { status: 200, reason: undefined }),
+    send: (push, slot = noSlot) =>
+      slot(
+        Effect.sync(() => sent.push(push)).pipe(
+          Effect.andThen(respond(push)),
+          Effect.map((answer) => answer ?? { status: 200, reason: undefined }),
+        ),
       ),
   });
   return { sent, layer };
@@ -1608,21 +1612,40 @@ describe("KinPushSender", () => {
           ('ev_done', 'org_01', 'lead_fin', 'task.finished', 'P1',
             ${JSON.stringify({ _tag: "task.finished", chatId: "chat_team", askedIn: ["wk_friday"] })},
             0, 0, 'claimed', 'wk_result')`;
-      apns.sent.length = 0;
-      yield* notify({
-        _tag: "message",
-        orgId,
-        messageId: yield* postMessage(sql, fin, "posted", { body: "The vendor list is merged." }),
-      });
-      assert.deepStrictEqual(tokens(), [memberPhone]);
-      assert.deepStrictEqual(rung(), [memberPhone]);
-      // A card that same turn posts for her answers her too, so it rings on her day off.
-      apns.sent.length = 0;
-      const answering = yield* postWidget(sql, "task", { status: "needs_decision" }, [member]);
-      yield* sql`UPDATE kin_messages SET posting_wakeup_id = 'wk_result'
-        WHERE message_id = ${answering.slice("w_".length)}`;
-      yield* notify({ _tag: "widget", orgId, widgetId: answering });
-      assert.deepStrictEqual(rung(), [memberPhone]);
+      yield* pairChat(sql);
+      const fromOwner = { personId: owner, memberId: "m_owner_pair" };
+      // A DM, a requested answer and its card ring on a day off or away, but not in quiet hours.
+      for (const { at, away, quiet } of [
+        { at: "2026-11-08T12:00:00+05:30", away: null, quiet: false },
+        { at: "2026-11-08T21:00:00+05:30", away: "2026-11-12", quiet: true },
+        { at: "2026-11-09T08:00:00+05:30", away: "2026-11-12", quiet: false },
+      ]) {
+        yield* TestClock.setTime(Date.parse(at));
+        yield* sql`UPDATE kin_people SET away_until = ${away} WHERE person_id = ${member}`;
+        const dm = yield* postMessage(sql, fromOwner, "posted", { chatId: "chat_pair" });
+        const reply = yield* postMessage(sql, fin, "posted", {
+          body: "The vendor list is merged.",
+        });
+        const answering = yield* postWidget(sql, "task", { status: "needs_decision" }, [member]);
+        yield* sql`UPDATE kin_messages SET posting_wakeup_id = 'wk_result'
+          WHERE message_id = ${answering.slice("w_".length)}`;
+        for (const notification of [
+          { _tag: "message", orgId, messageId: dm },
+          { _tag: "message", orgId, messageId: reply },
+          { _tag: "widget", orgId, widgetId: answering },
+        ] as const) {
+          apns.sent.length = 0;
+          yield* notify(notification);
+          assert.deepStrictEqual(tokens(), [memberPhone], at);
+          assert.deepStrictEqual(rung(), quiet ? [] : [memberPhone], at);
+          if (quiet) {
+            const { aps } = apns.sent[0]!.payload as { aps: Record<string, unknown> };
+            assert.strictEqual(aps["interruption-level"], "passive");
+          }
+        }
+      }
+      yield* sql`UPDATE kin_people SET away_until = NULL WHERE person_id = ${member}`;
+      yield* TestClock.setTime(Date.parse("2026-11-08T06:30:00Z"));
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wk_result'`;
       // A card nobody asked for, on her day off, arrives without a ring.
       apns.sent.length = 0;
@@ -1749,7 +1772,8 @@ describe("KinPushSender", () => {
           ["chat_dm", "m_owner_dm", world.dmRead],
         ] as const)
           yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq,
-              updated_at) VALUES ('org_01', ${chatId}, ${memberId}, ${seq}, ${T})`;
+              updated_at) SELECT 'org_01', ${chatId}, ${memberId}, MIN(${seq}, COALESCE(MAX(seq), 0)), ${T}
+              FROM kin_messages WHERE org_id = 'org_01' AND chat_id = ${chatId}`;
         for (let index = 0; index < world.waiting; index++)
           yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, reason,
               created_at) VALUES (${`wait_${index}`}, 'org_01', ${owner}, 'chat_dm', 'question', ${T})`;
@@ -3064,7 +3088,8 @@ describe("KinPushSender", () => {
           // Once he has read the chat, the next one rings again.
           yield* sql`INSERT OR REPLACE INTO kin_read_state (org_id, chat_id, member_id, last_read_seq,
             updated_at)
-          VALUES ('org_01', 'chat_dm', 'm_owner_dm', 1000000, ${T})`;
+          SELECT 'org_01', 'chat_dm', 'm_owner_dm', MAX(seq), ${T} FROM kin_messages
+            WHERE org_id = 'org_01' AND chat_id = 'chat_dm'`;
           yield* relay("One more: which branch do we tag?");
           assert.deepStrictEqual(heard(apns), ["ring"]);
         }).pipe(Effect.provide(build(apns)));
@@ -3835,6 +3860,46 @@ describe("KinPushSender to Android phones", () => {
     return { iphone, ios: iphone?.payload as Banner | undefined, android };
   };
 
+  it.effect("a chat read while Android waits for its first gateway attempt stays silent", () => {
+    const queued = Deferred.makeUnsafe<void>();
+    const ready = Deferred.makeUnsafe<void>();
+    const transport = makeFcm("ready");
+    const fcm = {
+      ...transport,
+      layer: Layer.succeed(KinFcmTransport, {
+        status: "ready",
+        send: (push, slot = noSlot) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(queued, undefined);
+            yield* Deferred.await(ready);
+            return yield* slot(
+              Effect.sync(() => {
+                transport.sent.push(push);
+                return { status: 200, reason: undefined };
+              }),
+            );
+          }),
+      }),
+    };
+    return Effect.gen(function* () {
+      const { sql, sender } = yield* seedAndroid;
+      yield* pairChat(sql);
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya_pair" },
+        "posted",
+        { chatId: "chat_pair" },
+      );
+      const pending = yield* sender.notify({ _tag: "message", orgId, messageId });
+      yield* Deferred.await(queued);
+      yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+        SELECT 'org_01', 'chat_pair', 'm_owner_pair', MAX(seq), ${T} FROM kin_messages WHERE chat_id = 'chat_pair'`;
+      yield* Deferred.succeed(ready, undefined);
+      yield* Fiber.join(pending);
+      assert.deepStrictEqual(fcm.sent, []);
+    }).pipe(Effect.provide(build(makeApns(), fcm)));
+  });
+
   it.effect("a sealed replay sends neither a new banner nor a pending withdrawal", () => {
     const apns = makeApns();
     const fcm = makeFcm("ready");
@@ -4158,6 +4223,110 @@ describe("KinPushSender withdrawals", () => {
     sql<{ person_id: string; topic: string; withdrawn: number }>`SELECT person_id, topic,
         withdrawn_at IS NOT NULL AS withdrawn
       FROM kin_push_sent ORDER BY person_id, topic`;
+
+  const retryingApns = (respond: (push: KinApnsPush) => KinApnsResult) => ({
+    ...makeApns(),
+    layer: Layer.succeed(KinApnsTransport, {
+      status: "ready",
+      send: (push, slot = noSlot, wanted) =>
+        retryPush(slot(Effect.sync(() => respond(push))), Effect.succeed, wanted),
+    }),
+  });
+
+  it.effect("a delayed withdrawal clears the old banner without resetting a newer badge", () => {
+    const attempts: KinApnsPush[] = [];
+    const apns = retryingApns((push) => {
+      if (push.background && attempts.push(push) === 1)
+        return { status: 503, reason: "ServiceUnavailable" };
+      return { status: 200, reason: undefined };
+    });
+    return Effect.gen(function* () {
+      const { sql, sender, notify } = yield* seedTopical;
+      yield* pairChat(sql);
+      const post = () =>
+        postMessage(sql, { personId: member, memberId: "m_priya_pair" }, "posted", {
+          chatId: "chat_pair",
+        });
+      yield* notify({ _tag: "message", orgId, messageId: yield* post() });
+      yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+        SELECT 'org_01', 'chat_pair', 'm_owner_pair', MAX(seq), ${T} FROM kin_messages WHERE chat_id = 'chat_pair'`;
+      yield* notify({
+        _tag: "read",
+        orgId,
+        chatId: KinChatId.make("chat_pair"),
+        memberId: KinMemberId.make("m_owner_pair"),
+      });
+      yield* TestClock.adjust(Sender.KIN_WITHDRAW_BATCH);
+      assert.lengthOf(attempts, 1);
+      yield* notify({ _tag: "message", orgId, messageId: yield* post() });
+      yield* TestClock.adjust("1 minute");
+      yield* sender.drainWithdrawals;
+      const clear = {
+        kin: 1,
+        orgId,
+        deepLink: work,
+        withdraw: [{ topic: "c:chat_pair", version: 1 }],
+      };
+      assert.deepStrictEqual(
+        attempts.map((push) => payloadOf(push).body),
+        [{ ...clear, badge: 0 }, clear],
+      );
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect(
+    "a correction replaces a chat banner even while the first version is backing off",
+    () => {
+      const tried = Deferred.makeUnsafe<void>();
+      const versions: number[] = [];
+      const apns = retryingApns((push) => {
+        const { version } = decodePushData((push.payload as { body: unknown }).body);
+        if (version !== undefined && versions.push(version) === 1) {
+          Deferred.doneUnsafe(tried, Effect.void);
+          return { status: 503, reason: "ServiceUnavailable" };
+        }
+        return { status: 200, reason: undefined };
+      });
+      return Effect.gen(function* () {
+        const { sql, sender, notify } = yield* seedTopical;
+        yield* pairChat(sql);
+        const post = (body: string) =>
+          postMessage(sql, { personId: member, memberId: "m_priya_pair" }, "posted", {
+            chatId: "chat_pair",
+            body,
+          });
+        const pending = yield* sender.notify({
+          _tag: "message",
+          orgId,
+          messageId: yield* post("See you at 2."),
+        });
+        yield* Deferred.await(tried);
+        yield* notify({ _tag: "message", orgId, messageId: yield* post("Correction: 3.") });
+        yield* TestClock.adjust("1 minute");
+        yield* Fiber.join(pending);
+        assert.deepStrictEqual(versions, [1, 2]);
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
+
+  it.effect("a message read on another device before delivery never rings", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, notify } = yield* seedTopical;
+      yield* pairChat(sql);
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya_pair" },
+        "posted",
+        { chatId: "chat_pair" },
+      );
+      yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+        SELECT 'org_01', 'chat_pair', 'm_owner_pair', MAX(seq), ${T} FROM kin_messages WHERE chat_id = 'chat_pair'`;
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.lengthOf(apns.sent, 0);
+      assert.deepStrictEqual(yield* sentRows(sql), []);
+    }).pipe(Effect.provide(build(apns)));
+  });
 
   it.effect("a chat's pushes replace one another; a read on the web withdraws them, once", () => {
     const apns = makeApns();

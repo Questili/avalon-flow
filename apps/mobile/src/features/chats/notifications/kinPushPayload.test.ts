@@ -131,6 +131,98 @@ describe("kinNotificationRoute", () => {
       `${chatLink}?message=msg-9`,
     ],
     [
+      "a chat recap, to the first unread instead of the last message's record",
+      {
+        ...deferral,
+        subject: { _tag: "record", kind: "task", key: "W-4" },
+        landing: { _tag: "chat", chatId: "chat-1", messageId: "msg-1" },
+      },
+      `${chatLink}?message=msg-1`,
+    ],
+    [
+      "a chat recap, to the first unread instead of the newest card",
+      {
+        ...deferral,
+        subject: { _tag: "message", messageId: "msg-4" },
+        landing: { _tag: "chat", chatId: "chat-1", messageId: "msg-1" },
+      },
+      `${chatLink}?message=msg-1`,
+    ],
+    [
+      "a deal over the exact message it came from, not the legacy entry screen",
+      {
+        ...deferral,
+        subject: { _tag: "record", key: "DL-4", kind: "entry" },
+        landing: {
+          _tag: "record",
+          recordKind: "deal",
+          key: "DL-4",
+          fallback: { chatId: "chat-1", messageId: "msg 4" },
+        },
+      },
+      [`${chatLink}?message=msg%204`, "/kin/env-1/kin-default/deals/DL-4"],
+    ],
+    [
+      "a task move, to the task over its source notice even without a chat link",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/work/W-4",
+        landing: {
+          _tag: "record",
+          recordKind: "task",
+          key: "W-4",
+          fallback: { chatId: "chat-1", messageId: "msg-4" },
+        },
+      },
+      [`${chatLink}?message=msg-4`, "/kin/env-1/kin-default/work/W-4"],
+    ],
+    [
+      "a task taken back, to the notice instead of Tasks",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/work",
+        subject: { _tag: "tasks" },
+        landing: { _tag: "notice", chatId: "chat-1", messageId: "msg-4" },
+      },
+      `${chatLink}?message=msg-4`,
+    ],
+    [
+      "a device warning over the chat it came in",
+      {
+        ...deferral,
+        landing: { _tag: "device", personId: "zoya", deviceId: "d-1" },
+      },
+      [chatLink, "/kin/env-1/kin-default/people/zoya/devices"],
+    ],
+    [
+      "a mismatched device landing only to the person named on the link",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/people/zoya/devices",
+        landing: { _tag: "device", personId: "someone-else", deviceId: "d-1" },
+      },
+      "/kin/env-1/kin-default/people/zoya/devices",
+    ],
+    [
+      "a grouped update to Tasks instead of a single legacy record",
+      {
+        ...deferral,
+        subject: { _tag: "record", kind: "task", key: "W-4" },
+        landing: {
+          _tag: "set",
+          title: "Your tasks",
+          records: [
+            { recordKind: "task", key: "W-4" },
+            { recordKind: "task", key: "W-5" },
+          ],
+        },
+      },
+      [chatLink, "/kin/env-1/kin-default/work"],
+    ],
+    [
       "a task, to its sheet over the chat",
       { ...deferral, subject: { _tag: "record", key: "W-4", kind: "task" } },
       [chatLink, "/kin/env-1/kin-default/work/W-4"],
@@ -202,6 +294,8 @@ describe("kinNotificationRoute", () => {
     ["a thread link", { ...deferral, deepLink: "/threads/env-1/thread-1" }],
     ["a protocol-relative link", { ...deferral, deepLink: "//evil.example/kin/x" }],
     ["an empty segment", { ...deferral, deepLink: "/kin//kin-default/chats/chat-1" }],
+    ["a blank host", { ...deferral, deepLink: "/kin/%20/kin-default/chats/chat-1" }],
+    ["a silent withdrawal", { ...deferral, withdraw: [{ topic: "q:card", version: 1 }] }],
     ["a query string", { ...deferral, deepLink: `${chatLink}?next=/settings` }],
     ["an unknown kind", { ...deferral, deepLink: "/kin/env-1/kin-default/settings/x" }],
     ["another org's link", { ...deferral, deepLink: "/kin/env-1/other-org/chats/chat-1" }],
@@ -302,6 +396,23 @@ describe("kinNotificationRoute", () => {
     // The banner itself, or a push without its choices, opens the card and answers nothing.
     expect(answer(KIN_DEFAULT_ACTION_IDENTIFIER)?.act).toBeNull();
     expect(answer("answer_2", { ...question, choices: undefined })?.act).toBeNull();
+    expect(
+      answer("answer_1", {
+        ...question,
+        landing: { _tag: "chat", chatId: "chat-1", messageId: "msg-ask" },
+      }),
+    ).toEqual(answer("answer_1"));
+    // A recap or an unfamiliar destination opens without answering the last card.
+    expect(
+      answer("answer_1", {
+        ...question,
+        landing: { _tag: "chat", chatId: "chat-1", messageId: "first" },
+      }),
+    ).toMatchObject({ paths: [`${chatLink}?message=first`], act: null });
+    expect(answer("answer_1", { ...question, landing: { _tag: "future" } })).toMatchObject({
+      paths: [`${chatLink}?message=msg-ask`],
+      act: null,
+    });
     // A build that doesn't know the category opens the card from either button.
     expect(
       kinNotificationRoute(response({ data: question, action: "answer_1", category: "kin.later" })),
@@ -355,6 +466,18 @@ describe("kinNotificationRoute", () => {
   });
 
   it.each([
+    [
+      "an anchor in another chat",
+      "monday",
+      "kin.deferral.heads_up",
+      { ...deferral, landing: { _tag: "chat", chatId: "chat-2", messageId: "msg-2" } },
+    ],
+    [
+      "a malformed device destination",
+      "monday",
+      "kin.deferral.heads_up",
+      { ...deferral, landing: { _tag: "device", personId: "..", deviceId: "d-1" } },
+    ],
     ["a button the category doesn't show", "monday", "kin.deferral.confirmed", deferral],
     // An older build registered these; the card no longer takes them, so the card just opens.
     ["an older build's Change", "change", "kin.deferral.confirmed", deferral],

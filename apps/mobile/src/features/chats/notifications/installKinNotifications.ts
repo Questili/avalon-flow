@@ -1,3 +1,4 @@
+import { kinSessionEnds } from "@t3tools/client-runtime/kin/kinSessionEnd";
 import {
   environmentSessionGenerationAtom,
   runAtomCommand,
@@ -44,19 +45,33 @@ import {
 const isFinalRefusal = Schema.is(Schema.Union([KinChatError, EnvironmentAuthorizationError]));
 
 // Android shows a push only in a channel the app made; the server names one per kind.
-function createChannels(): void {
-  if (Platform.OS !== "android") return;
-  for (const [identifier, { name, description, ...channel }] of Object.entries(
-    KIN_ANDROID_CHANNELS,
-  ))
-    void Notifications.setNotificationChannelAsync(identifier, {
-      name,
-      description,
-      importance:
-        "quiet" in channel
-          ? Notifications.AndroidImportance.LOW
-          : Notifications.AndroidImportance.HIGH,
-    }).catch((cause: unknown) => console.warn(`Creating ${identifier} failed`, cause));
+async function createChannels(): Promise<boolean> {
+  if (Platform.OS !== "android") return false;
+  const channels = await Promise.all(
+    Object.entries(KIN_ANDROID_CHANNELS).map(
+      async ([identifier, { name, description, ...channel }]) => {
+        const quiet = "quiet" in channel;
+        try {
+          const created = await Notifications.setNotificationChannelAsync(identifier, {
+            name,
+            description,
+            importance: quiet
+              ? Notifications.AndroidImportance.LOW
+              : Notifications.AndroidImportance.HIGH,
+          });
+          return (
+            quiet &&
+            created?.id === identifier &&
+            created.importance <= Notifications.AndroidImportance.LOW
+          );
+        } catch (cause) {
+          console.warn(`Creating ${identifier} failed`, cause);
+          return false;
+        }
+      },
+    ),
+  );
+  return channels.some(Boolean);
 }
 
 function registerCategories(): void {
@@ -89,16 +104,28 @@ const isConnected = (environmentId: EnvironmentId) =>
 function createActionDelivery() {
   const pending = new Map<string, { environmentId: EnvironmentId; input: KinWidgetsActInput }>();
   const inFlight = new Set<string>();
+  const unsubscribeEnd = kinSessionEnds.onEnd(({ orgId }) => {
+    for (const [key, target] of pending) {
+      if (target.environmentId !== orgId) continue;
+      pending.delete(key);
+      inFlight.delete(key);
+    }
+  });
   const flush = () => {
     for (const [key, target] of pending) {
       const delivery = kinActionDelivery({
         hostEnvironmentId: kinHostEnvironment(),
         targetEnvironmentId: target.environmentId,
-        connected: isConnected(target.environmentId),
+        // A connected socket alone doesn't tell us who rejoined. The live directory does,
+        // after the identity sweep has discarded the former person's pending responses.
+        connected:
+          kinPushHost(appAtomRegistry.get(kinHostAtom))?.environmentId === target.environmentId &&
+          isConnected(target.environmentId),
         inFlight: inFlight.has(key),
       });
       if (delivery === "drop") {
         pending.delete(key);
+        inFlight.delete(key);
         console.warn("Dropped a Kin notification action for another host");
       }
       if (delivery !== "post") continue;
@@ -106,6 +133,7 @@ function createActionDelivery() {
       void runAtomCommand(appAtomRegistry, kinClient.widgetAction, target, {
         reportFailure: false,
       }).then((result) => {
+        if (pending.get(key) !== target) return;
         inFlight.delete(key);
         if (result._tag === "Success") {
           pending.delete(key);
@@ -133,8 +161,10 @@ function createActionDelivery() {
       flush();
     },
     dispose: () => {
+      unsubscribeEnd();
       unsubscribePresentations();
       unsubscribeHost();
+      pending.clear();
     },
   };
 }
@@ -180,9 +210,9 @@ const deviceToken = async () =>
   registeredToken ??
   (os === null
     ? null
-    : await Notifications.getDevicePushTokenAsync()
-        .then((device) => kinPushToken(os, device.data))
-        .catch(() => null));
+    : await Notifications.getDevicePushTokenAsync().then((device) =>
+        kinPushToken(os, device.data),
+      ));
 
 /** Takes this phone's token back from each org the host names, whatever the OS permission is now. */
 async function takeBackPush(environmentId: EnvironmentId) {
@@ -202,7 +232,7 @@ async function takeBackPush(environmentId: EnvironmentId) {
   const answer = async () => {
     if (orgIds.length === 0) return null;
     const token = await deviceToken();
-    // Registration needs the same token, so without one the host holds nothing to take back.
+    // Only an unsupported platform has no token. A failed lookup must reach the unconfirmed path.
     if (token === null) return "no token" as const;
     if (!isConnected(environmentId)) return null;
     await fenced;
@@ -271,7 +301,7 @@ export async function forgetKinHost<A>(
 }
 
 /** Registers the APNs or FCM token with the Kin host on every connect, for each org the viewer is in. */
-function createTokenRegistration() {
+function createTokenRegistration(channels: Promise<boolean>) {
   if (os === null) return () => {};
   const phone = os;
   let registered: string | null = null;
@@ -284,6 +314,7 @@ function createTokenRegistration() {
     const host = kinPushHost(appAtomRegistry.get(kinHostAtom));
     if (host === null) return;
     const { environmentId } = host;
+    const quietChannel = await channels;
     if (token === null) {
       const existing = await Notifications.getPermissionsAsync();
       const step = kinPushPermissionStep(existing, {
@@ -297,12 +328,15 @@ function createTokenRegistration() {
         if ((await askPermission()).type !== "granted") return;
       }
       const device = await Notifications.getDevicePushTokenAsync();
-      token = kinPushToken(phone, device.data);
+      token ??= kinPushToken(phone, device.data);
     }
+    // Permissions and token lookup can outlive the person or team that requested them.
+    const live = kinPushHost(appAtomRegistry.get(kinHostAtom));
+    if (live?.environmentId !== environmentId || live.orgs !== host.orgs) return;
     const generation = appAtomRegistry.get(
       environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
     );
-    const key = `${environmentId}\u0000${generation}\u0000${token}`;
+    const key = JSON.stringify([environmentId, generation, token, host.orgs.me]);
     if (registered === key) return;
     registered = key;
     const current = token;
@@ -320,6 +354,7 @@ function createTokenRegistration() {
             orgId: target.orgId,
             token: current,
             sandbox,
+            quietChannel,
           }),
         });
         pushFence.track(environmentId, sent);
@@ -360,7 +395,7 @@ function createTokenRegistration() {
 
 /** Kin's buttons, channels, taps and push token. Installed before the agent router, which clears the cold-start response. */
 export function installKinNotifications(navigate: (paths: readonly string[]) => void): () => void {
-  createChannels();
+  const channels = createChannels();
   registerCategories();
   const delivery = createActionDelivery();
   const handled = new Set<string>();
@@ -368,7 +403,11 @@ export function installKinNotifications(navigate: (paths: readonly string[]) => 
     const route = kinNotificationRoute(response);
     if (route === null || handled.has(route.responseKey)) return;
     handled.add(route.responseKey);
-    whenRootNavigationReady(() => navigate(route.paths));
+    const { sessionId } = kinSessionEnds.namespaceOf(route.environmentId);
+    whenRootNavigationReady(() => {
+      if (kinSessionEnds.namespaceOf(route.environmentId).sessionId === sessionId)
+        navigate(route.paths);
+    });
     if (route.act !== null) delivery.post(route.environmentId, route.act);
   };
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
@@ -379,7 +418,7 @@ export function installKinNotifications(navigate: (paths: readonly string[]) => 
     // A build without the native module throws here; that must not stop the app's other services.
     console.warn("Reading the Kin cold-start notification failed", cause);
   }
-  const disposeRegistration = createTokenRegistration();
+  const disposeRegistration = createTokenRegistration(channels);
 
   return () => {
     subscription.remove();

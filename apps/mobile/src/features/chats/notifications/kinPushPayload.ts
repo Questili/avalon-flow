@@ -5,6 +5,7 @@ import {
   KIN_PUSH_KEPT_MS,
   KinPushCategory,
   KinPushData,
+  KinPushLanding,
   kinDeferralItemIdFromWidgetId,
   type KinChatId,
   type KinOrgId,
@@ -41,13 +42,14 @@ export interface KinNotificationRoute {
 }
 
 const decodePushData = Schema.decodeUnknownOption(KinPushData);
+const decodeLanding = Schema.decodeUnknownOption(KinPushLanding);
 const isCategory = Schema.is(KinPushCategory);
 
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 
-/** The push's data, its `subject` left raw: one a later build adds must not lose the chat. */
-function pushData(raw: unknown): { readonly data: KinPushData; readonly subject: unknown } | null {
+/** Decode destinations separately: one a later build adds must not lose the checked link. */
+function pushData(raw: unknown) {
   let data = raw;
   if (typeof raw === "string") {
     try {
@@ -57,17 +59,20 @@ function pushData(raw: unknown): { readonly data: KinPushData; readonly subject:
     }
   }
   if (typeof data !== "object" || data === null) return null;
-  const { subject, ...rest } = data as Record<string, unknown>;
+  const { subject, landing, ...rest } = data as Record<string, unknown>;
   return Option.match(decodePushData(rest), {
     onNone: () => null,
-    onSome: (decoded) => ({ data: decoded, subject }),
+    onSome: (decoded) => ({ data: decoded, subject, landing }),
   });
 }
+
+const validSegment = (id: string) =>
+  id.length > 0 && id.trim() === id && id !== "." && id !== ".." && !/[\uD800-\uDFFF]/u.test(id);
 
 const decodeSegment = (segment: string): string | null => {
   try {
     const decoded = decodeURIComponent(segment);
-    return decoded.length > 0 && decoded !== "." && decoded !== ".." ? decoded : null;
+    return validSegment(decoded) ? decoded : null;
   } catch {
     return null;
   }
@@ -75,98 +80,117 @@ const decodeSegment = (segment: string): string | null => {
 
 const kinPath = (environmentId: string, orgId: string, ...rest: ReadonlyArray<string>) =>
   `/kin/${[environmentId, orgId, ...rest].map(encodeURIComponent).join("/")}`;
-const kinChatPath = (environmentId: string, orgId: string, chatId: string) =>
-  kinPath(environmentId, orgId, "chats", chatId);
 const RECORD_SCREEN = {
   task: "work",
   entry: "work",
   client: "clients",
   project: "projects",
   doc: "docs",
+  deal: "deals",
 } as const;
 
-/**
- * What a tap opens: the push's subject when this build can open it, over the chat it came in;
- * else the link's own screen. A subject that is gone shows its screen's not-found over the chat.
- */
-function landing(
-  data: KinPushData,
-  subject: unknown,
-  target: { readonly environmentId: string; readonly path: string },
-): ReadonlyArray<string> {
-  const opensChat =
-    data.chatId !== undefined &&
-    target.path === kinChatPath(target.environmentId, data.orgId, data.chatId);
-  const destination = opensChat
-    ? kinNotificationDestination({ chatId: data.chatId, subject })
-    : null;
-  if (destination === null)
-    return target.path.startsWith(`${kinPath(target.environmentId, data.orgId, "work")}/`)
-      ? [kinPath(target.environmentId, data.orgId, "work"), target.path]
-      : [target.path];
-  if (destination._tag === "chat") {
-    // A task chat's push names its message only in its landing.
-    const messageId =
-      destination.messageId ??
-      (data.landing?._tag === "chat" && data.landing.chatId === data.chatId
-        ? (data.landing.messageId ?? null)
-        : null);
-    return [
-      messageId === null ? target.path : `${target.path}?message=${encodeURIComponent(messageId)}`,
-    ];
-  }
-  if (destination._tag === "tasks")
-    return [target.path, kinPath(target.environmentId, data.orgId, "work")];
-  return [
-    target.path,
-    kinPath(target.environmentId, data.orgId, RECORD_SCREEN[destination.kind], destination.key),
-  ];
-}
+type LinkTarget = {
+  readonly environmentId: string;
+  readonly path: string;
+} & (
+  | { readonly kind: "chat"; readonly chatId: string }
+  | { readonly kind: "work" | "project" | "devices" | "retired" }
+);
 
-/**
- * Where a push's `deepLink` opens, checked against the ids it carries. The sender writes
- * `/kin/<environmentId>/<orgId>/(chats|actions|work|projects)/<id>`,
- * `/kin/<environmentId>/<orgId>/(approvals|work)` or
- * `/kin/<environmentId>/<orgId>/people/<personId>/devices`; anything else is dropped.
- */
-function linkTarget(
-  data: KinPushData,
-): { environmentId: string; path: string; retiredApproval?: true } | null {
+/** The host and company always come from a checked, supported deep link. */
+function linkTarget(data: KinPushData): LinkTarget | null {
   const parts = data.deepLink.split("/");
   if (parts[0] !== "" || parts[1] !== "kin") return null;
-  if (parts.length === 5 && parts[4] === "work") {
-    const [environmentId, orgId] = parts.slice(2, 4).map(decodeSegment);
-    if (!environmentId || orgId !== data.orgId) return null;
-    return { environmentId, path: kinPath(environmentId, orgId, "work") };
-  }
-  if (parts.length === 5 && parts[4] === "approvals") {
-    const [environmentId, orgId] = parts.slice(2, 4).map(decodeSegment);
-    if (!environmentId || orgId !== data.orgId) return null;
-    return { environmentId, path: kinPath(environmentId, orgId, "chats"), retiredApproval: true };
-  }
-  if (parts.length === 7 && parts[4] === "people" && parts[6] === "devices") {
-    const [environmentId, orgId, , personId] = parts.slice(2).map(decodeSegment);
-    if (!environmentId || !personId || orgId !== data.orgId) return null;
-    return {
-      environmentId,
-      path: `/kin/${encodeURIComponent(environmentId)}/${encodeURIComponent(orgId)}/people/${encodeURIComponent(personId)}/devices`,
-    };
-  }
-  if (parts.length !== 6) return null;
   const [environmentId, orgId, kind, id] = parts.slice(2).map(decodeSegment);
-  if (!environmentId || !orgId || !kind || !id || orgId !== data.orgId) return null;
+  if (!environmentId || orgId !== data.orgId) return null;
+  const path = (...rest: string[]) => kinPath(environmentId, orgId, ...rest);
+  if (parts.length === 5 && kind === "work")
+    return { environmentId, path: path("work"), kind: "work" };
+  if (parts.length === 5 && kind === "approvals")
+    return { environmentId, path: path("chats"), kind: "retired" };
+  if (!id) return null;
+  if (parts.length === 7 && kind === "people" && parts[6] === "devices")
+    return { environmentId, path: path("people", id, "devices"), kind: "devices" };
+  if (parts.length !== 6) return null;
   if (kind === "chats") {
     if (data.chatId !== undefined && data.chatId !== id) return null;
-    return { environmentId, path: kinChatPath(environmentId, orgId, id) };
+    return { environmentId, path: path(kind, id), kind: "chat", chatId: id };
   }
-  // Someone's moves on the reader's tasks, told in no chat: the one task or project, over Tasks.
   if (kind === "work" || kind === "projects")
-    return { environmentId, path: kinPath(environmentId, orgId, kind, id) };
+    return { environmentId, path: path(kind, id), kind: kind === "work" ? "work" : "project" };
   if (kind === "actions") {
     if (data.pendingActionId !== undefined && data.pendingActionId !== id) return null;
-    return { environmentId, path: kinPath(environmentId, orgId, "chats"), retiredApproval: true };
+    return { environmentId, path: path("chats"), kind: "retired" };
   }
   return null;
+}
+
+/** A recap can retain its newest subject even though it opens at the first unread message. */
+function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTarget) {
+  const { data, subject } = read;
+  const { environmentId, path } = target;
+  const route = (paths: string[], canAct = false) => ({ paths, canAct });
+  // A direct device link already fixes the person. Never redirect it or a retired approval.
+  if (target.kind === "devices" || target.kind === "retired") return route([path]);
+
+  const root = (...rest: string[]) => kinPath(environmentId, data.orgId, ...rest);
+  const work = root("work");
+  const fallback = path.startsWith(`${work}/`) ? [work, path] : [path];
+  const chatId = target.kind === "chat" ? target.chatId : data.chatId;
+  const overChat = (page: string) => route(target.kind === "chat" ? [path, page] : [page]);
+  const anchor = (chat: string, message?: string | null) => {
+    if ((chatId !== undefined && chatId !== chat) || !validSegment(chat)) return null;
+    if (message != null && !validSegment(message)) return null;
+    return root("chats", chat) + (message ? `?message=${encodeURIComponent(message)}` : "");
+  };
+  const to = read.landing === undefined ? null : Option.getOrNull(decodeLanding(read.landing));
+  const legacy =
+    target.kind === "chat" && data.chatId !== undefined
+      ? kinNotificationDestination({ chatId: data.chatId, subject })
+      : null;
+  // A recap or a future destination can still open but must not answer a different card.
+  const card =
+    legacy?._tag === "chat" &&
+    (subject === undefined ||
+      (legacy.messageId !== null && (to?._tag !== "chat" || to.messageId === legacy.messageId)));
+  switch (to?._tag) {
+    case "notice":
+    case "chat": {
+      const source = anchor(to.chatId, to.messageId);
+      if (source === null) return route(fallback);
+      return route([source], to._tag === "chat" && card);
+    }
+    case "device":
+      return target.kind === "chat" && validSegment(to.personId)
+        ? overChat(root("people", to.personId, "devices"))
+        : route(fallback);
+    case "set":
+      // The phone has no set screen. Never pick one member from the older subject.
+      return overChat(work);
+    case "record": {
+      const page = root(RECORD_SCREEN[to.recordKind], to.key);
+      if (to.fallback !== undefined) {
+        const source = anchor(to.fallback.chatId, to.fallback.messageId);
+        return route(source === null ? fallback : [source, page]);
+      }
+      if (target.kind === "work" && RECORD_SCREEN[to.recordKind] === "work")
+        return route([work, page]);
+      return overChat(page);
+    }
+  }
+
+  if (legacy === null) return route(fallback);
+  if (legacy._tag === "record") return overChat(root(RECORD_SCREEN[legacy.kind], legacy.key));
+  if (legacy._tag === "tasks") return overChat(work);
+  const source = anchor(legacy.chatId, legacy.messageId);
+  return route([source ?? path], source !== null && read.landing === undefined && card);
+}
+
+/** The host of a delivered Avalon Flow notification, including non-chat and topical alerts. */
+export function kinNotificationEnvironmentId(notification: unknown): string | undefined {
+  const content = field(field(notification, "request"), "content");
+  const data = pushData(field(content, "data"))?.data;
+  return data === undefined ? undefined : linkTarget(data)?.environmentId;
 }
 
 /** A button's widget action: a question's answer exactly as a tap on its card posts it. */
@@ -208,6 +232,7 @@ export function kinNotificationRoute(response: unknown): KinNotificationRoute | 
   const read = pushData(field(content, "data"));
   if (read === null) return null;
   const { data } = read;
+  if (data.cleared || data.withdraw !== undefined || data.badge !== undefined) return null;
   const target = linkTarget(data);
   if (target === null) return null;
   const notificationId = field(request, "identifier");
@@ -226,14 +251,12 @@ export function kinNotificationRoute(response: unknown): KinNotificationRoute | 
     pressed === KIN_DEFAULT_ACTION_IDENTIFIER
       ? undefined
       : actions.find((candidate) => candidate.identifier === pressed);
+  const { paths, canAct } = landing(read, target);
   return {
     responseKey: `${delivery}\u0000${pressed}`,
     environmentId: EnvironmentId.make(target.environmentId),
-    paths: landing(data, read.subject, target),
-    act:
-      target.retiredApproval === true || action === undefined
-        ? null
-        : buttonAct(data, action, delivery),
+    paths,
+    act: canAct && action !== undefined ? buttonAct(data, action, delivery) : null,
   };
 }
 

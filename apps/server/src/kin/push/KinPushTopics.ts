@@ -122,12 +122,13 @@ export const makeKinPushTopics = Effect.gen(function* () {
       Effect.map((member) => (Option.isSome(member) ? member.value.memberId : undefined)),
     );
 
-  /** Whether `personId` may still read `messageId` and has not read it on any device. */
-  const unread = Effect.fn("KinPushTopics.unread")(function* (
+  /** Open decisions stay actionable after their source message is read. */
+  const sourceVisible = Effect.fn("KinPushTopics.sourceVisible")(function* (
     orgId: KinOrgId,
     personId: KinPersonId,
     chatId: KinChatId,
     messageId: KinMessageId,
+    requireUnread: boolean,
   ) {
     const memberId = yield* memberOf(orgId, personId, chatId);
     if (memberId === undefined) return false;
@@ -135,8 +136,12 @@ export const makeKinPushTopics = Effect.gen(function* () {
       JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
       WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.message_id = ${messageId}
         AND m.status = 'posted' AND m.seq > c.cleared_seq
-        AND m.seq > COALESCE((SELECT r.last_read_seq FROM kin_read_state r
-          WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.member_id = ${memberId}), 0)`;
+        ${
+          requireUnread
+            ? sql`AND m.seq > COALESCE((SELECT r.last_read_seq FROM kin_read_state r
+          WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.member_id = ${memberId}), 0)`
+            : sql``
+        }`;
     return row !== undefined && (yield* memberReads(sql, { orgId, memberId, messageId }));
   });
 
@@ -223,7 +228,7 @@ export const makeKinPushTopics = Effect.gen(function* () {
     const notRead = () =>
       row.chatId === null || row.messageId === null
         ? Effect.succeed(true)
-        : unread(orgId, personId, row.chatId, row.messageId);
+        : sourceVisible(orgId, personId, row.chatId, row.messageId, true);
     switch (kind) {
       // About the messages it covers, not the chat: one of them still unread for them.
       case "c": {
@@ -414,7 +419,17 @@ export const makeKinPushTopics = Effect.gen(function* () {
     return first?.messageId;
   });
 
-  return { reserve, stands, live, withdraw, settledOf, unreadIn, firstUnreadIn, due };
+  return {
+    sourceVisible,
+    reserve,
+    stands,
+    live,
+    withdraw,
+    settledOf,
+    unreadIn,
+    firstUnreadIn,
+    due,
+  };
 });
 
 const decodeIds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
