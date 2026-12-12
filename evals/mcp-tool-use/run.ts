@@ -1007,7 +1007,7 @@ export const buildCodexBase = (
 };
 
 /** Moves a base to a case's `world.cwd`: the harness prompt, the shell and file pills follow. */
-const inWorldCwd = (base: Base, cwd: string | undefined): Base =>
+export const inWorldCwd = (base: Base, cwd: string | undefined): Base =>
   cwd === undefined
     ? base
     : (JSON.parse(

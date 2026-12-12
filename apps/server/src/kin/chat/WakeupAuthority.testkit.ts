@@ -13,6 +13,7 @@ import {
   type KinReactionEmoji,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -23,6 +24,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
 import * as RuntimePolicy from "../../orchestration-v2/RuntimePolicy.ts";
+import { OrchestrationEffectWorkerV2 } from "../../orchestration-v2/EffectWorker.ts";
+import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -64,7 +67,20 @@ export const authorityLayerWithDatabase = (
           }),
       }),
     },
-  ).pipe(Layer.provideMerge(databaseLayer));
+  ).pipe(
+    // The replay graph also builds thread and tool services. Exporting them here replaces
+    // the test host's own services when a request supplies its context to a handler.
+    Layer.flatMap((context) =>
+      Layer.succeedContext(
+        Context.pick(
+          Orchestrator.OrchestratorV2,
+          OrchestrationEffectWorkerV2,
+          EventSinkV2,
+        )(context),
+      ),
+    ),
+    Layer.provideMerge(databaseLayer),
+  );
 
 export const authorityLayer = authorityLayerWithDatabase(database);
 

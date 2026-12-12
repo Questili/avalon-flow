@@ -362,19 +362,27 @@ describe("sealed replay import", () => {
             'kin-default-owner','owner_only','fixture-digest','fixture-inbox',1,1,1,'UTC');
         INSERT INTO scheduled_tasks (task_id,title,prompt,enabled,schedule_json,project_id,
           workspace_strategy_json,model_selection_json,runtime_mode,interaction_mode,created_by,
-          creation_source,created_at,updated_at,next_run_at,last_run_status,run_count,webhook_secret,webhook_token)
+          creation_source,created_at,updated_at,next_run_at,last_run_status,run_count,webhook_secret,webhook_token,gate_script)
         VALUES ('fixture-task','Native agenda','fixture prompt',1,'{"type":"fixed_time","timeOfDay":"12:00"}',
           'fixture-project','{}','{}','read-only','default','fixture','web','${at}','${at}',
-          '${at}','never',0,'fixture-signing-secret','fixture-route-token');
+          '${at}','never',0,'fixture-signing-secret','fixture-route-token','fixture-gate-script');
       `);
         const home = NodePath.join(dir, "sealed");
         importSnapshot(source, home);
         using imported = new NodeSqlite.DatabaseSync(NodePath.join(home, BASELINE), {
           readOnly: true,
         });
-        expect(
-          imported.prepare("SELECT title, enabled, prompt FROM kin_replay_native_schedules").all(),
-        ).toEqual([{ title: "Native agenda", enabled: 1, prompt: "" }]);
+        expect(imported.prepare("SELECT * FROM kin_replay_native_schedules").all()).toEqual([
+          {
+            task_id: "fixture-task",
+            title: "Native agenda",
+            enabled: 1,
+            schedule_json: '{"type":"fixed_time","timeOfDay":"12:00"}',
+            next_run_at: at,
+            last_run_at: null,
+            prompt: "",
+          },
+        ]);
         expect(imported.prepare("SELECT * FROM scheduled_tasks").all()).toEqual([]);
         expect(
           imported.prepare("SELECT scheduled_zone,run_now_at FROM kin_schedules").get(),

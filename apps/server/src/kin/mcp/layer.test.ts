@@ -514,8 +514,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           // Production builds the registry before the native scheduler is in scope.
           Layer.provide(mode === "run-now" ? native : scheduledTasks),
           Layer.provideMerge(Kin.mcpRegistryLayer(baseRegistry, serverSettings)),
-          // The replay graph also exports thread services; tool handlers use this fixture's shells.
-          Layer.provide(toolHandlerServices),
           Layer.provideMerge(
             authorityLayerWithDatabase(
               KinPersistence.layer.pipe(
@@ -525,6 +523,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               ),
             ),
           ),
+          Layer.provide(toolHandlerServices),
           Layer.provide(
             Layer.mock(HttpServer.HttpServer)({
               address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 43123),
