@@ -7,7 +7,8 @@ import {
   kinBilledName,
   kinUseClientInstead,
 } from "@t3tools/client-runtime/kin/kinBillTo";
-import { kinAccessMeAtom, kinOwnerLevelAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { useKinListViewer } from "./state/kinChatOnly";
+import { kinListEntryControls } from "@t3tools/client-runtime/kin/kinListEntryControls";
 import { kinHasNotesHistory } from "@t3tools/client-runtime/kin/kinTemplates";
 import { kinAskRecordDraft } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -37,9 +38,7 @@ import {
 import {
   KIN_INVOICE_NUMBER_FIELD,
   KIN_INVOICES,
-  kinCreditNoteView,
   kinInvoiceView,
-  kinIsCreditNote,
   kinIsInvoice,
   kinInvoiceFileDoc,
   kinInvoiceDraftNote,
@@ -76,7 +75,6 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { connectionAtomRuntime } from "../../connection/runtime";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -87,12 +85,13 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
+import { KinListPickRow } from "./components/KinListPickRow";
 import { KinPageFold } from "./components/KinPageFold";
 import { Notice } from "../../components/ui/Notice";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
 import { MessageAttachmentList } from "../threads/ThreadFeed";
-import { useKinSectionNamed, useKinSectionOn, useKinShell } from "./state/useKinShell";
+import { useKinSectionNamed, useKinSectionOn } from "./state/useKinShell";
 import {
   KinInvoiceActions,
   KinInvoiceCreditOffer,
@@ -151,52 +150,6 @@ const DAY = "day:";
 const NO_DAY = "none";
 const STATE = "state:";
 const OTHER_DAY = "other";
-const PICK = "pick:";
-const OPEN = "open";
-const NOTHING = "nothing";
-
-/** A detail that is one of a few things, picked from a menu right on its row. */
-function PickRow(props: {
-  readonly label: string;
-  readonly shown: string | null;
-  readonly current: string | null;
-  readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
-  readonly disabled: boolean;
-  /** Its own page, when it is a client or a project. */
-  readonly onOpen?: (() => void) | undefined;
-  readonly onPick: (value: string | null) => void;
-}) {
-  const shown = props.shown ?? KIN_LISTS.entry.none;
-  return (
-    <Menu
-      title={props.label}
-      accessibilityRole="button"
-      accessibilityLabel={`${props.label}: ${shown}. Change`}
-      actions={[
-        ...(props.onOpen === undefined || props.shown === null
-          ? []
-          : [{ id: OPEN, title: `Open ${props.shown}`, image: "arrow.up.right" }]),
-        ...props.choices.map((choice) => ({
-          id: `${PICK}${choice.value}`,
-          title: choice.label,
-          state: choice.value === props.current ? ("on" as const) : ("off" as const),
-        })),
-        ...(props.current === null ? [] : [{ id: NOTHING, title: KIN_LISTS.entry.none }]),
-      ]}
-      onPressAction={({ nativeEvent: { event } }) => {
-        if (event === OPEN) return props.onOpen?.();
-        if (props.disabled) return;
-        if (event === NOTHING) return props.onPick(null);
-        const value = event.startsWith(PICK) ? event.slice(PICK.length) : null;
-        if (value !== null && value !== props.current) props.onPick(value);
-      }}
-    >
-      <View pointerEvents="none">
-        <ListRowLayout label={shown} detail={props.label} disabled={props.disabled} />
-      </View>
-    </Menu>
-  );
-}
 
 /** An entry's files, opened by the app's own previews. */
 function EntryFiles(props: {
@@ -293,29 +246,26 @@ export function KinListEntryBody(
   const lists = useKinLists(props, { enabled: true, archived: true });
   const context = useKinListContext(props, props.directory);
   const def = kinListsOf(lists).find((one) => one.list === item.list) ?? null;
-  const shell = useKinShell(environmentId);
-  const entry = kinListEntryView(item, def, context);
   const said = kinEntryFacts(useKinAttention(props)).get(item.key);
   const invoice = kinIsInvoice(item)
     ? kinInvoiceView(item, def, props.now, props.directory.names)
     : null;
   const quote = item.list === KIN_QUOTES_LIST ? kinQuoteRow(item, null, props.now) : null;
-  const creditNote = kinIsCreditNote(item) ? kinCreditNoteView(item) : null;
-  const creditNoteLocked = creditNote !== null && creditNote.state !== "draft";
   const money = useKinMoneyActions(props);
   const rates = useKinRates(props, invoice !== null || quote !== null);
   const changes = useKinEntryChanges(props, item.key);
   const agent = useKinAskAgent(props);
   const mayUpdate = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
-  const ownerLevel = useAtomValue(kinOwnerLevelAtom(connectionAtomRuntime, environmentId));
-  const whoSees = kinEntryWhoSees(item, def, shell, ownerLevel);
-  const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
-  // A project's lead drafts its entries' words and figures; state, files and the rest are the owner's.
-  const leads =
-    item.project !== undefined &&
-    (me?.leads ?? []).some((project) => project.key === item.project?.key);
-  const canChange = mayUpdate && ownerLevel && !creditNoteLocked;
-  const canDraft = mayUpdate && (ownerLevel || leads) && !creditNoteLocked;
+  const me = useKinListViewer(environmentId, orgId);
+  const { entry, ownerLevel, creditNote, canChange, canDraft, canEditField, states } =
+    kinListEntryControls(
+      item,
+      def,
+      context,
+      me,
+      mayUpdate && lists.state._tag === "ready" && !lists.state.stale,
+    );
+  const whoSees = kinEntryWhoSees(item, def, me?.shell, ownerLevel);
   const canPay = useAtomValue(kinClient.workPaymentRecord.permissionAtom(environmentId));
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   // A company's own list: who has an entry opens the hand-over, as a task's Held by does.
@@ -331,7 +281,8 @@ export function KinListEntryBody(
   const draftNote = kinInvoiceDraftNote(item, invoice, def);
   // A draft invoice takes no payment: it says what Issue does, under its amount. Any invoice is
   // paid only through Record payment, which covers a part and the whole.
-  const finish = invoice !== null ? null : entry.finish;
+  const finish =
+    invoice !== null || !states.some((choice) => choice.state === "done") ? null : entry.finish;
   const recordsPayment = invoice !== null && draftNote === null && entry.finish?.pays != null;
   const invoiceHead = invoice === null ? null : kinInvoiceHead(invoice, kinBilledName(item));
   const due = invoice === null ? null : kinInvoiceDue(item, invoice);
@@ -366,18 +317,20 @@ export function KinListEntryBody(
   const details = (
     <>
       <ListSection>
-        {!canChange || quote !== null || creditNote !== null ? null : (
+        {!states.some((choice) => !choice.current) ||
+        quote !== null ||
+        creditNote !== null ? null : (
           <Menu
             title={KIN_LISTS.entry.status}
             accessibilityRole="button"
             accessibilityLabel={`${KIN_LISTS.entry.status}: ${entry.stateLabel}. Change`}
-            actions={entry.states.map((choice) => ({
+            actions={states.map((choice) => ({
               id: `${STATE}${choice.state}`,
               title: choice.label,
               state: choice.current ? ("on" as const) : ("off" as const),
             }))}
             onPressAction={({ nativeEvent: { event } }) => {
-              const choice = entry.states.find((held) => `${STATE}${held.state}` === event);
+              const choice = states.find((held) => `${STATE}${held.state}` === event);
               if (busy || choice === undefined || choice.current) return;
               void changes.update(item.rev, { state: choice.state });
             }}
@@ -490,7 +443,7 @@ export function KinListEntryBody(
               fact.id !== "owner" &&
               !(creditNote !== null && fact.id === "party") &&
               (fact.id === "category" || billing) ? (
-              <PickRow
+              <KinListPickRow
                 key={fact.id}
                 label={fact.label}
                 shown={fact.value}
@@ -587,12 +540,7 @@ export function KinListEntryBody(
                   ) : null}
                 </View>
               );
-              const editable =
-                canDraft &&
-                !field.retired &&
-                (canChange || field.type !== "file") &&
-                !(creditNote !== null && field.key === "invoice") &&
-                !(item.list === "receipts" && field.key === KIN_INVOICE_NUMBER_FIELD);
+              const editable = canEditField(field);
               const current = typeof field.value === "string" ? field.value : null;
               const openLink =
                 creditNote !== null && field.key === "invoice" && creditNote.invoiceKey !== null
@@ -695,7 +643,7 @@ export function KinListEntryBody(
                   field.type === "yesno")
               )
                 return (
-                  <PickRow
+                  <KinListPickRow
                     key={field.key}
                     label={field.label}
                     shown={field.text}

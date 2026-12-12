@@ -1,0 +1,54 @@
+import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
+import { useGT } from "gt-react-native";
+import { View } from "react-native";
+
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
+import { Menu } from "../../../components/ui/Menu";
+
+const PICK = "pick:";
+const OPEN = "open";
+const NOTHING = "nothing";
+
+/** A detail that is one of a few things, picked from a menu right on its row. */
+export function KinListPickRow(props: {
+  readonly label: string;
+  readonly shown: string | null;
+  readonly current: string | null;
+  readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  readonly disabled: boolean;
+  /** Its own page, when it is a client or a project. */
+  readonly onOpen?: (() => void) | undefined;
+  readonly onPick: (value: string | null) => void;
+}) {
+  const gt = useGT();
+  const shown = props.shown ?? KIN_LISTS.entry.none;
+  return (
+    <Menu
+      title={props.label}
+      accessibilityRole="button"
+      accessibilityLabel={gt`${{ label: props.label }}: ${{ value: shown }}. Change`}
+      actions={[
+        ...(props.onOpen === undefined || props.shown === null
+          ? []
+          : [{ id: OPEN, title: gt`Open ${{ name: props.shown }}`, image: "arrow.up.right" }]),
+        ...props.choices.map((choice) => ({
+          id: `${PICK}${choice.value}`,
+          title: choice.label,
+          state: choice.value === props.current ? ("on" as const) : ("off" as const),
+        })),
+        ...(props.current === null ? [] : [{ id: NOTHING, title: KIN_LISTS.entry.none }]),
+      ]}
+      onPressAction={({ nativeEvent: { event } }) => {
+        if (event === OPEN) return props.onOpen?.();
+        if (props.disabled) return;
+        if (event === NOTHING) return props.onPick(null);
+        const value = event.startsWith(PICK) ? event.slice(PICK.length) : null;
+        if (value !== null && value !== props.current) props.onPick(value);
+      }}
+    >
+      <View pointerEvents="none">
+        <ListRowLayout label={shown} detail={props.label} disabled={props.disabled} />
+      </View>
+    </Menu>
+  );
+}

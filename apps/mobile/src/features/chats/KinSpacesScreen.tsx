@@ -52,12 +52,16 @@ type Tab = {
   readonly title: string;
   readonly header: React.ReactNode;
 };
-export function KinProspectsTab({ target, ...tab }: Tab & { readonly target: KinWorkTarget }) {
+export function KinSpaceTab({
+  target,
+  space,
+  ...tab
+}: Tab & { readonly target: KinWorkTarget; readonly space: KinSpaceId }) {
   return (
     <Space
-      key={JSON.stringify([target.environmentId, target.orgId])}
+      key={JSON.stringify([target.environmentId, target.orgId, space])}
       target={target}
-      params={{ ...target, space: "prospects" }}
+      params={{ ...target, space }}
       openKey={null}
       tab={tab}
     />

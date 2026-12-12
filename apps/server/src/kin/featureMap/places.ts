@@ -943,6 +943,29 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "shared-list-entry",
+    "name": "Add or update an entry in a team list",
+    "web": [
+      "lists",
+      "?list"
+    ],
+    "phone": [
+      "tab:tasks",
+      "KinLists",
+      "KinList",
+      "KinListEntryNew",
+      "KinEntryEdit"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
+    "form": false
+  },
+  {
     "id": "entry-edit",
     "name": "Change a list entry",
     "web": [

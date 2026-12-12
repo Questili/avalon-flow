@@ -68,7 +68,7 @@ import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
-import { KinProspectsTab } from "./KinSpacesScreen";
+import { KinSpaceTab } from "./KinSpacesScreen";
 import { useKinProspectsShown, useKinSpaces } from "./state/useKinSpaces";
 import { useKinAskAgent } from "./state/useKinMoney";
 import {
@@ -638,7 +638,8 @@ export function KinClientsList(
     );
   if (tab === "deals" && sales)
     return (
-      <KinProspectsTab
+      <KinSpaceTab
+        space={prospectSpace.id}
         target={{ environmentId: props.environmentId, orgId: props.orgId }}
         title={named(KIN_CLIENTS_WORDS.title)}
         searchDeals={seesDeals}

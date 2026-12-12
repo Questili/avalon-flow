@@ -729,6 +729,19 @@ features:
       - packages/client-runtime/src/kin/kinMoneyLists.test.ts
       - apps/server/src/kin/work/KinRecords.test.ts
 
+  - id: shared-list-entry
+    name: Add or update an entry in a team list
+    tab: tasks
+    web: [lists, "?list"]
+    phone: [tab:tasks, KinLists, KinList, KinListEntryNew, KinEntryEdit]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    note: >-
+      Only for custom lists shared with the team. The host decides which entries,
+      fields and status changes the viewer can see and edit.
+    proof:
+      - packages/client-runtime/src/kin/kinLists.test.ts
+      - apps/server/src/kin/work/KinRecords.test.ts
+
   - id: entry-edit
     name: Change a list entry
     tab: money

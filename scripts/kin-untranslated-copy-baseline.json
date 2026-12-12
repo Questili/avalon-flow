@@ -54,7 +54,7 @@
   "apps/mobile/src/features/chats/KinInvoice.tsx": 13,
   "apps/mobile/src/features/chats/KinLeadFormScreen.tsx": 21,
   "apps/mobile/src/features/chats/KinLeadScreen.tsx": 14,
-  "apps/mobile/src/features/chats/KinListEntry.tsx": 14,
+  "apps/mobile/src/features/chats/KinListEntry.tsx": 12,
   "apps/mobile/src/features/chats/KinListEntryEdit.tsx": 5,
   "apps/mobile/src/features/chats/KinListScreen.tsx": 19,
   "apps/mobile/src/features/chats/KinMarketing.tsx": 1,
