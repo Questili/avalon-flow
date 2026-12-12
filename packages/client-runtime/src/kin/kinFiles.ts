@@ -19,6 +19,7 @@ import {
   type KinFileStep,
   type KinFilesWider,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mFallback, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -29,9 +30,49 @@ import { kinFailure } from "./kinAnswers.ts";
 import { kinDaysBetween } from "./kinDays.ts";
 import { kinWorkName, type KinWhoNames } from "./kinWork.ts";
 
+export const KIN_FILES_RECENT_LIMIT = 3;
+
+export const KIN_FILES_SORTS = ["nameAsc", "nameDesc", "newest", "oldest"] as const;
+export type KinFilesSort = (typeof KIN_FILES_SORTS)[number];
+const displaySchema = Schema.fromJsonString(
+  Schema.Struct({
+    view: Schema.Literals(["list", "grid"]),
+    sort: Schema.Literals(KIN_FILES_SORTS),
+  }),
+);
+export type KinFilesDisplay = typeof displaySchema.Type;
+const decodeDisplay = Schema.decodeUnknownOption(displaySchema);
+export const kinFilesDisplay = (saved: string | null): KinFilesDisplay =>
+  Option.getOrElse(decodeDisplay(saved), () => ({ view: "list", sort: "nameAsc" }) as const);
+
+export function kinFilesDisplayControls(
+  current: KinFilesDisplay,
+  save: (value: KinFilesDisplay) => void,
+) {
+  return {
+    ...current,
+    byDate: current.sort === "newest" || current.sort === "oldest",
+    setView: (view: KinFilesDisplay["view"]) => save({ ...current, view }),
+    setSort: (sort: KinFilesSort) => save({ ...current, sort }),
+  };
+}
+
 export const KIN_FILES = {
   title: msg("Files"),
   top: msg("Files"),
+  recent: msg("Recent files"),
+  gridView: msg("Grid view"),
+  listView: msg("List view"),
+  sortBy: msg("Sort by"),
+  sortLabels: {
+    nameAsc: msg("Name A–Z"),
+    nameDesc: msg("Name Z–A"),
+    newest: msg("Updated: newest"),
+    oldest: msg("Updated: oldest"),
+  } satisfies Record<KinFilesSort, string>,
+  browse: msg({ context: "heading for browsing folders and files" })`Browse`,
+  showMore: msg("Show more"),
+  showLess: msg("Show less"),
   trash: msg("Trash"),
   search: msg("Search files by name"),
   searchNothing: msg("No files match that name."),
@@ -329,6 +370,7 @@ export interface KinFileRowView {
   readonly size: string;
   /** "Maya · today 14:02". */
   readonly changed: string;
+  readonly when: string;
   /** In Trash: "Moved to Trash by Maya · 12 days left". */
   readonly trashed: string | null;
   readonly ownersOnly: boolean;
@@ -358,6 +400,7 @@ export function kinFileRow(
     kind,
     size,
     changed,
+    when,
     trashed,
     ownersOnly: item.narrower === true,
     untrusted: item.untrusted === true || item.afterReading !== undefined,
@@ -387,13 +430,36 @@ function kinFileTrashLine(
   );
 }
 
-/** Folders first, then by name as a person sorts them ("File 2" before "File 10"). */
-export function kinFilesSorted(items: ReadonlyArray<KinFileItem>): ReadonlyArray<KinFileItem> {
-  return [...items].sort(
-    (a, b) =>
+const fileNames = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/** Name groups folders first; date interleaves files and folders. */
+export function kinFilesSorted(
+  items: ReadonlyArray<KinFileItem>,
+  sort: KinFilesSort = "nameAsc",
+): ReadonlyArray<KinFileItem> {
+  return [...items].sort((a, b) => {
+    if (sort === "newest" || sort === "oldest") {
+      const byTime = Date.parse(a.changedAt) - Date.parse(b.changedAt);
+      if (byTime) return sort === "newest" ? -byTime : byTime;
+    }
+    return (
       Number(a.kind === "file") - Number(b.kind === "file") ||
-      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
-  );
+      (sort === "nameDesc" ? fileNames.compare(b.name, a.name) : fileNames.compare(a.name, b.name))
+    );
+  });
+}
+
+/** What we sell leads Company in Files, but not in pickers or linked file lists. */
+export function kinFilesBrowse(items: ReadonlyArray<KinFileItem>, sort: KinFilesSort) {
+  const pinned = items.find((item) => item.doc?.whatWeSell === true);
+  if (!pinned) return kinFilesSorted(items, sort);
+  return [
+    pinned,
+    ...kinFilesSorted(
+      items.filter((item) => item !== pinned),
+      sort,
+    ),
+  ];
 }
 
 /** The path a person can walk back up: the top first, then each folder down to the open one. */

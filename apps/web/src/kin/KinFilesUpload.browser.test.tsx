@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   link: "https://host.invalid/bytes",
 }));
 
-vi.mock(import("./useKinFiles"), async () => {
+vi.mock(import("./useKinFiles"), async (importOriginal) => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const folder = {
     id: "F-1",
@@ -45,6 +45,8 @@ vi.mock(import("./useKinFiles"), async () => {
         batchId: "b-up",
       }),
     })) as never,
+    useKinFilesDisplay: (await importOriginal()).useKinFilesDisplay,
+    useKinRecentFiles: () => [],
     useKinFilesSearch: (() => ({
       query: "",
       searching: false,

@@ -14,6 +14,7 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 const { state } = vi.hoisted(() => ({
   state: {
     list: null as unknown,
+    recent: [] as Array<KinFileItem>,
     item: null as unknown,
     lines: null as unknown,
     under: null as unknown,
@@ -66,6 +67,8 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("@legendapp/list/react-native", () => ({
   LegendList: (props: Props) => {
     const data = props.data as ReadonlyArray<unknown>;
+    const keyExtractor = props.keyExtractor as (item: unknown) => string;
+    const itemType = props.getItemType as ((item: unknown) => string) | undefined;
     const renderItem = props.renderItem as (one: { item: unknown }) => ReactNode;
     return (
       <div>
@@ -73,7 +76,9 @@ vi.mock("@legendapp/list/react-native", () => ({
         {data.length === 0
           ? (props.ListEmptyComponent as ReactNode)
           : data.map((item) => (
-              <div key={(item as { item: { id: string } }).item.id}>{renderItem({ item })}</div>
+              <div key={keyExtractor(item)} data-row={itemType?.(item)}>
+                {renderItem({ item })}
+              </div>
             ))}
       </div>
     );
@@ -113,6 +118,9 @@ vi.mock("./state/useKinFiles", async () => {
   const { AsyncResult: Result } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const { KinChatError } = await import("@t3tools/contracts");
+  const { useState } = await import("react");
+  const { kinFilesDisplay, kinFilesDisplayControls } =
+    await import("@t3tools/client-runtime/kin/kinFiles");
   const held = (value: unknown) =>
     value === null
       ? Result.initial()
@@ -172,6 +180,11 @@ vi.mock("./state/useKinFiles", async () => {
         return { _tag: "done", text: "", batchId: "b-back" };
       },
     }),
+    useKinRecentFiles: (_target: unknown, root: KinFileItem | null) => (root ? state.recent : []),
+    useKinFilesDisplay: () => {
+      const [display, setDisplay] = useState(() => kinFilesDisplay(null));
+      return kinFilesDisplayControls(display, setDisplay);
+    },
     useKinFilesSearch: () => ({
       searching: false,
       hits: null,
@@ -323,7 +336,7 @@ vi.mock("../../components/ui/ListSection", () => ({
 }));
 vi.mock("../../components/ui/Menu", () => ({
   Menu: (props: Props) =>
-    props.title === "Tell Avalon Flow what you sell" ? (
+    props.title === "Tell Avalon Flow what you sell" || props.title === "Sort by" ? (
       <div data-menu="">
         {props.children}
         {(props.actions as ReadonlyArray<{ readonly id: string; readonly title: string }>).map(
@@ -470,6 +483,7 @@ afterEach(async () => {
   await unmount?.();
   unmount = null;
   state.list = null;
+  state.recent = [];
   state.item = null;
   state.lines = null;
   state.under = null;
@@ -535,6 +549,33 @@ describe("Files on the phone", () => {
     expect(screen.querySelector("header")?.textContent).toContain("Settings");
   });
 
+  it("opens a recent document and the right file after reordering the grid", async () => {
+    state.list = {
+      folder: company,
+      path: [],
+      items: [item({ id: "F-4", name: "Apple.txt" }), item({ id: "F-5", name: "Pear.txt" })],
+    };
+    state.recent = [
+      item({ id: "F-6", name: "Playbook", parentId: "F-9", doc: { key: "D-8" as never } }),
+    ];
+    const screen = await render(<KinFilesPage {...target} folderId={null} trash={false} />);
+    await act(async () =>
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Grid view"]')!.click(),
+    );
+    await click(screen, "Name Z–A");
+    expect(screen.querySelectorAll('[data-row="grid"]')).toHaveLength(2);
+    expect(screen.querySelectorAll('[data-row="item"]')).toHaveLength(0);
+    expect(screen.textContent!.indexOf("Pear.txt")).toBeLessThan(
+      screen.textContent!.indexOf("Apple.txt"),
+    );
+    await click(screen, "Playbook");
+    await click(screen, "Pear.txt");
+    expect(state.pushed.map(({ name, params }) => [name, params.doc ?? params.file])).toEqual([
+      ["KinDoc", "D-8"],
+      ["KinFile", "F-5"],
+    ]);
+  });
+
   it("opens a folder, a doc and a file as pages over the folder, with What we sell leading Company", async () => {
     state.list = {
       folder: company,
@@ -553,7 +594,7 @@ describe("Files on the phone", () => {
     const names = [...screen.querySelectorAll("button[aria-label]")].map((one) =>
       one.getAttribute("aria-label"),
     );
-    expect(names[0]).toContain("What we sell");
+    expect(names.find((name) => name !== "Grid view")).toContain("What we sell");
     await click(screen, "Brand");
     await click(screen, "Playbook");
     await click(screen, "Brief.txt");

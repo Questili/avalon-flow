@@ -13,14 +13,16 @@ import {
 } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   KIN_FILES,
+  KIN_FILES_RECENT_LIMIT,
+  KIN_FILES_SORTS,
   kinFileActions,
   kinFileMoreLabel,
   kinFileRow,
+  kinFilesBrowse,
   kinFilesCrumbs,
   kinFilesEmptyTrashDetail,
   kinFilesEmptyTrashTitle,
   kinFilesRefusal,
-  kinFilesSorted,
   kinFilesTrail,
   kinFilesUploadRefused,
   kinFilesWhere,
@@ -43,7 +45,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -65,7 +67,7 @@ import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkLoading, KinWorkStaleNotice } from "./components/KinWorkPieces";
-import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
+import { kinLines, useKinTextGrows, useKinTimeStacks } from "./components/kinTextGrows";
 import { kinFileMenuActions } from "./state/kinFilesMenu";
 import {
   kinFiles,
@@ -76,7 +78,9 @@ import {
   kinFilesShare,
   kinFilesUploadDrafts,
   useKinFilesChanges,
+  useKinFilesDisplay,
   useKinFilesSearch,
+  useKinRecentFiles,
 } from "./state/useKinFiles";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinRetry } from "./state/useKinReconnect";
@@ -217,13 +221,11 @@ export function KinFilesPage(
   }, []);
 
   const folder = listed?.folder ?? null;
-  // What we sell leads the company's own folder, as it did Docs.
+  const display = useKinFilesDisplay();
+  const { width, fontScale } = useWindowDimensions();
+  const columns = useKinTimeStacks() ? 1 : width >= 380 * fontScale ? 3 : 2;
   const items =
-    listed === null
-      ? []
-      : [...kinFilesSorted(listed.items)].sort(
-          (a, b) => Number(b.doc?.whatWeSell === true) - Number(a.doc?.whatWeSell === true),
-        );
+    listed === null ? [] : kinFilesBrowse(listed.items, trash ? "nameAsc" : display.sort);
   const sellsStarter =
     !trash &&
     folder?.role === "company" &&
@@ -232,6 +234,15 @@ export function KinFilesPage(
       ? starter
       : null;
   const searching = !trash && found.searching;
+  const atTop = props.folderId === null && !trash;
+  const recents = useKinRecentFiles(
+    props,
+    atTop && !searching && AsyncResult.isSuccess(result) ? folder : null,
+  );
+  const [moreRecent, setMoreRecent] = useState(false);
+  const grid = !trash && !searching && display.view === "grid";
+  const limit = grid ? columns : KIN_FILES_RECENT_LIMIT;
+  const shownRecents = moreRecent ? recents : recents.slice(0, limit);
   const canAdd = canChange && !trash && folder !== null;
   const crumbs = listed === null || trash ? [] : kinFilesCrumbs(listed, m).map((step) => step.name);
   // A read that failed keeps no name from the link: the page says only what the host confirmed.
@@ -254,7 +265,12 @@ export function KinFilesPage(
   }, [shownAt]);
 
   const { retry, reconnecting } = useKinRetry(environmentId);
-  const refresh = () => retry(() => appAtomRegistry.refresh(listAtom));
+  const refresh = () =>
+    retry(() => {
+      appAtomRegistry.refresh(listAtom);
+      if (atTop && !searching)
+        appAtomRegistry.refresh(kinFiles.list({ environmentId, input: { orgId, view: "recent" } }));
+    });
   const report = (outcome: KinFilesOutcome) => setProblem(kinFilesReportDone(props, outcome));
   const push = (params: Omit<KinFilesParams, "environmentId" | "orgId">) => {
     found.clear();
@@ -297,7 +313,6 @@ export function KinFilesPage(
   // `path`: the names above the item, a search hit's own.
   const open = (item: KinFileItem, path: ReadonlyArray<string> = crumbs) => {
     if (item.kind === "folder") return push({ folder: item.id, name: item.name, above: path });
-    found.clear();
     setProblem(null);
     navigation.dispatch(
       item.doc === undefined
@@ -408,20 +423,53 @@ export function KinFilesPage(
       onConfirm: () => void changes.emptyTrash(items.length).then(report),
     });
 
-  const rows: ReadonlyArray<{
-    readonly item: KinFileItem;
-    readonly where: string | null;
-    readonly path?: ReadonlyArray<string>;
-  }> = searching
-    ? (found.hits?.items ?? []).map((hit) => ({
+  type Tile = KinFileItem | NonNullable<typeof sellsStarter>;
+  const rows: Array<
+    | {
+        readonly key: string;
+        readonly item: KinFileItem;
+        readonly where: string | null;
+        readonly path?: ReadonlyArray<string>;
+        readonly recent?: boolean;
+      }
+    | { readonly key: string; readonly tiles: ReadonlyArray<Tile>; readonly recent: boolean }
+    | { readonly key: "recent" | "browse" }
+  > = [];
+  if (searching) {
+    for (const hit of found.hits?.items ?? []) {
+      rows.push({
+        key: hit.item.id,
         item: hit.item,
         where: kinFilesWhere(hit.path, m),
         path: kinFilesCrumbs({ path: hit.path }, m).map((step) => step.name),
-      }))
-    : items.map((item) => ({ item, where: null }));
+      });
+    }
+  } else {
+    const addSection = (section: "recent" | "browse", files: ReadonlyArray<KinFileItem>) => {
+      const recent = section === "recent";
+      const starter = !recent && grid ? sellsStarter : null;
+      if (files.length === 0 && !starter) return;
+      if (!trash) rows.push({ key: section });
+      if (grid) {
+        const all = starter ? [starter, ...files] : files;
+        for (let index = 0; index < all.length; index += columns) {
+          const tiles = all.slice(index, index + columns);
+          rows.push({
+            key: `${section}:grid:${tiles.map((item) => ("id" in item ? item.id : "starter")).join(":")}`,
+            tiles,
+            recent,
+          });
+        }
+      } else {
+        for (const item of files)
+          rows.push({ key: `${section}:${item.id}`, item, where: null, recent });
+      }
+    };
+    addSection("recent", shownRecents);
+    addSection("browse", items);
+  }
 
   const failed = AsyncResult.isFailure(result) && listed === null;
-  const atTop = props.folderId === null && !trash;
   const empty =
     listed === null && !connected ? (
       <EmptyState
@@ -548,7 +596,8 @@ export function KinFilesPage(
               onBack: () => navigation.goBack(),
               // Under the title at every level, so search and + stay put and nothing covers the last row.
               search: {
-                value: found.query,
+                // The native bar forgets its text under a pushed reader. Restore it on return.
+                value: focused ? found.query : "",
                 onChangeText: found.setQuery,
                 placeholder: m(KIN_FILES.search),
                 closeAccessibilityLabel: "Close search",
@@ -570,8 +619,18 @@ export function KinFilesPage(
               atTop && tab !== null ? kinTabFoot(tab.bottomClearance) : 96 + bottomInset,
           }}
           data={rows}
-          keyExtractor={(row) => row.item.id}
-          extraData={[names, canChange, busy, now.getTime()]}
+          keyExtractor={(row) => row.key}
+          getItemType={(row) => ("tiles" in row ? "grid" : "item" in row ? "item" : "heading")}
+          extraData={[
+            names,
+            canChange,
+            busy,
+            now.getTime(),
+            moreRecent,
+            display.sort,
+            display.view,
+            columns,
+          ]}
           estimatedItemSize={72}
           recycleItems
           ListHeaderComponent={
@@ -599,7 +658,7 @@ export function KinFilesPage(
                   </Text>
                 </View>
               )}
-              {sellsStarter === null || searching ? null : (
+              {sellsStarter === null || searching || grid ? null : (
                 <KinWhatWeSellEmpty agent={sellsStarter.agent} start={sellsStarter.start} />
               )}
               {trash && items.length > 0 ? (
@@ -622,17 +681,69 @@ export function KinFilesPage(
             </View>
           }
           ListEmptyComponent={<View className="px-4 pt-4">{empty}</View>}
-          renderItem={({ item: row }) => (
-            <KinFileRow
-              item={row.item}
-              where={row.where}
-              names={names}
-              now={now}
-              canChange={canChange}
-              busy={busy !== null}
-              onAct={(action) => void act(action, row.item, row.path)}
-            />
-          )}
+          renderItem={({ item: row }) =>
+            "tiles" in row ? (
+              <View className="flex-row px-2">
+                {row.tiles.map((item) =>
+                  "start" in item ? (
+                    <View key="starter" className="min-w-0 flex-1">
+                      <KinWhatWeSellEmpty {...item} grid />
+                    </View>
+                  ) : (
+                    <KinFileRow
+                      key={item.id}
+                      grid
+                      openOnly={row.recent}
+                      showDate={row.recent || display.byDate}
+                      item={item}
+                      atRoot={atTop}
+                      where={null}
+                      names={names}
+                      now={now}
+                      canChange={canChange}
+                      busy={busy !== null}
+                      onAct={(action) => void act(action, item)}
+                    />
+                  ),
+                )}
+                {row.tiles.length < columns ? (
+                  <View style={{ flex: columns - row.tiles.length }} />
+                ) : null}
+              </View>
+            ) : !("item" in row) ? (
+              <View className="min-h-11 flex-row flex-wrap items-center gap-x-3 pl-5 pr-2">
+                <Text
+                  textRole="footnote"
+                  accessibilityRole="header"
+                  className="grow font-t3-medium text-foreground-muted"
+                >
+                  {m(row.key === "recent" ? KIN_FILES.recent : KIN_FILES.browse)}
+                </Text>
+                {row.key === "browse" ? (
+                  <KinFilesDisplayControls {...display} />
+                ) : recents.length > limit ? (
+                  <Button
+                    tone="text"
+                    label={m(moreRecent ? KIN_FILES.showLess : KIN_FILES.showMore)}
+                    onPress={() => setMoreRecent(!moreRecent)}
+                  />
+                ) : null}
+              </View>
+            ) : (
+              <KinFileRow
+                item={row.item}
+                openOnly={row.recent === true}
+                showDate={!searching && display.byDate}
+                atRoot={atTop && !searching}
+                where={row.where}
+                names={names}
+                now={now}
+                canChange={canChange}
+                busy={busy !== null}
+                onAct={(action) => void act(action, row.item, row.path)}
+              />
+            )
+          }
         />
       </ScreenContent>
       {toast === null ? null : (
@@ -651,8 +762,69 @@ export function KinFilesPage(
 // One function for every draw, so a redraw of the folder never restarts the toast's eight seconds.
 const dismissKinFilesDone = () => appAtomRegistry.set(kinFilesDoneAtom, null);
 
+function KinFilesDisplayControls({
+  view,
+  sort,
+  setView,
+  setSort,
+}: ReturnType<typeof useKinFilesDisplay>) {
+  const m = useMessages();
+  const current = m(KIN_FILES.sortLabels[sort]);
+  const grid = view === "grid";
+  return (
+    <View className="min-w-0 shrink flex-row items-center">
+      <View className="min-w-0 shrink">
+        <Menu
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`${m(KIN_FILES.sortBy)}, ${current}`}
+          title={m(KIN_FILES.sortBy)}
+          actions={KIN_FILES_SORTS.map((id) => ({
+            id,
+            title: m(KIN_FILES.sortLabels[id]),
+            state: id === sort ? ("on" as const) : ("off" as const),
+          }))}
+          onPressAction={({ nativeEvent: { event } }) => {
+            const next = KIN_FILES_SORTS.find((id) => id === event);
+            if (next !== undefined) setSort(next);
+          }}
+        >
+          <View className="min-h-[44px] min-w-[44px] flex-row items-center justify-center gap-1.5 px-2 android:min-h-[48px]">
+            <Text textRole="footnote" className="shrink font-t3-medium text-foreground">
+              {current}
+            </Text>
+            <SymbolView
+              name="chevron.down"
+              size={12}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          </View>
+        </Menu>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={m(grid ? KIN_FILES.listView : KIN_FILES.gridView)}
+        className="size-[44px] items-center justify-center active:opacity-60 android:size-[48px]"
+        onPress={() => setView(grid ? "list" : "grid")}
+      >
+        <SymbolView
+          name={grid ? "list.bullet" : "square.grid.2x2"}
+          size={20}
+          tintColorClassName="accent-icon"
+          type="monochrome"
+        />
+      </Pressable>
+    </View>
+  );
+}
+
 /** One item: a tap opens it, ⋯ holds the rest; in Trash, Restore sits on the row. */
 function KinFileRow(props: {
+  readonly grid?: boolean;
+  readonly showDate: boolean;
+  readonly openOnly?: boolean;
+  readonly atRoot: boolean;
   readonly item: KinFileItem;
   readonly where: string | null;
   readonly names: Parameters<typeof kinFileRow>[1];
@@ -666,12 +838,101 @@ function KinFileRow(props: {
   const { item } = props;
   const row = kinFileRow(item, props.names, props.now, m);
   const inTrash = item.trashed !== undefined;
-  const restore = props.canChange
-    ? kinFileActions(item).find((one) => one.action === "restore")
-    : undefined;
+  const restore =
+    inTrash && props.canChange && !props.openOnly
+      ? kinFileActions(item).find((one) => one.action === "restore")
+      : undefined;
   const meta = inTrash
     ? (row.trashed ?? "")
-    : [row.kind, row.size, row.changed].filter((one) => one !== "").join(" · ");
+    : props.atRoot && item.kind === "folder" && item.changedBy._tag === "system"
+      ? props.showDate
+        ? row.when
+        : null
+      : props.atRoot && item.doc !== undefined
+        ? row.changed
+        : [row.kind, row.size, row.changed].filter((one) => one !== "").join(" · ");
+  const menu =
+    inTrash || props.openOnly ? null : (
+      <Menu
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={kinFileMoreLabel(item.name, m)}
+        title={item.name}
+        actions={kinFileMenuActions(item, { change: props.canChange, busy: props.busy }, m)}
+        onPressAction={({ nativeEvent: { event } }) => props.onAct(event)}
+      >
+        <View className="size-[44px] items-center justify-center android:size-[48px]">
+          <SymbolView
+            name="ellipsis"
+            size={17}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
+        </View>
+      </Menu>
+    );
+  const badges = (
+    <>
+      {row.ownersOnly ? (
+        <View className="shrink flex-row items-center gap-1">
+          <SymbolView
+            name="lock"
+            size={11}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
+          <Text textRole="footnote" className="shrink font-t3-medium text-foreground-muted">
+            {m(KIN_FILES.ownersOnly)}
+          </Text>
+        </View>
+      ) : null}
+      {row.untrusted ? (
+        <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+          {m(KIN_FILES.fromOutside)}
+        </Text>
+      ) : null}
+    </>
+  );
+  const label = [
+    row.accessibilityLabel,
+    row.ownersOnly && m(KIN_FILES.ownersOnly),
+    row.untrusted && m(KIN_FILES.fromOutside),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  if (props.grid) {
+    return (
+      <View className="min-w-0 flex-1">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          onPress={() => props.onAct("open")}
+          className="grow items-center gap-1 px-1.5 py-3 active:opacity-60"
+        >
+          <SymbolView
+            name={row.icon === "folder" ? "folder.fill" : ICON[row.icon]}
+            size={44}
+            tintColorClassName={row.icon === "folder" ? "accent-primary-text" : "accent-icon-muted"}
+            type="monochrome"
+          />
+          <Text
+            textRole="footnote"
+            numberOfLines={kinLines(3, grows)}
+            className="text-center text-foreground"
+          >
+            {row.name}
+          </Text>
+          {props.showDate && row.when ? (
+            <Text textRole="caption" className="text-center text-foreground-muted">
+              {row.when}
+            </Text>
+          ) : null}
+          {badges}
+        </Pressable>
+        <View className="absolute top-0 right-0">{menu}</View>
+      </View>
+    );
+  }
   const nameLines = kinLines(1, grows);
   const body = (
     <>
@@ -691,24 +952,7 @@ function KinFileRow(props: {
           >
             {row.name}
           </Text>
-          {row.ownersOnly ? (
-            <View className="flex-row items-center gap-1">
-              <SymbolView
-                name="lock"
-                size={11}
-                tintColorClassName="accent-icon-muted"
-                type="monochrome"
-              />
-              <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
-                {m(KIN_FILES.ownersOnly)}
-              </Text>
-            </View>
-          ) : null}
-          {row.untrusted ? (
-            <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
-              {m(KIN_FILES.fromOutside)}
-            </Text>
-          ) : null}
+          {badges}
         </View>
         {props.where === null ? null : (
           <Text
@@ -719,19 +963,21 @@ function KinFileRow(props: {
             {props.where}
           </Text>
         )}
-        <Text
-          textRole="footnote"
-          numberOfLines={kinLines(2, grows)}
-          className="text-foreground-muted"
-        >
-          {meta}
-        </Text>
+        {meta === null ? null : (
+          <Text
+            textRole="footnote"
+            numberOfLines={kinLines(2, grows)}
+            className="text-foreground-muted"
+          >
+            {meta}
+          </Text>
+        )}
       </View>
     </>
   );
   return (
     <>
-      <View className="min-h-16 flex-row items-center gap-1 pr-2 pl-5">
+      <View className="flex-row items-center gap-1 pr-2 pl-5">
         {inTrash ? (
           <View
             accessible
@@ -743,9 +989,9 @@ function KinFileRow(props: {
         ) : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={row.accessibilityLabel}
+            accessibilityLabel={label}
             onPress={() => props.onAct("open")}
-            className="min-w-0 flex-1 flex-row items-center gap-3 py-3 active:opacity-60"
+            className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-3 py-3 active:opacity-60"
           >
             {body}
           </Pressable>
@@ -762,25 +1008,7 @@ function KinFileRow(props: {
             />
           </View>
         )}
-        {inTrash ? null : (
-          <Menu
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={kinFileMoreLabel(item.name, m)}
-            title={item.name}
-            actions={kinFileMenuActions(item, { change: props.canChange, busy: props.busy }, m)}
-            onPressAction={({ nativeEvent: { event } }) => props.onAct(event)}
-          >
-            <View className="size-11 items-center justify-center">
-              <SymbolView
-                name="ellipsis"
-                size={17}
-                tintColorClassName="accent-icon-muted"
-                type="monochrome"
-              />
-            </View>
-          </Menu>
-        )}
+        {menu}
       </View>
       <View className="ml-5 h-px bg-border-subtle" />
     </>
@@ -793,11 +1021,9 @@ const WAY_ICON: Record<KinWhatWeSellWay, "arrow.right" | "doc.text" | "bubble.le
   talk: "bubble.left",
 };
 
-/**
- * No What we sell yet: one row where it will sit, whose menu holds the three ways in, each starting
- * it and opening the sales agent's chat. A row, not a card, so the folder's files stay in view.
- */
+/** The starter sits where the finished document will go. */
 function KinWhatWeSellEmpty(props: {
+  readonly grid?: boolean;
   readonly agent: string;
   readonly start: (draft: string) => Promise<boolean>;
 }) {
@@ -829,25 +1055,37 @@ function KinWhatWeSellEmpty(props: {
         }))}
         onPressAction={({ nativeEvent: { event } }) => void start(event)}
       >
-        <View className="min-h-16 flex-row items-center gap-3 py-3 pr-4 pl-5">
+        <View
+          className={
+            props.grid
+              ? "items-center gap-1 px-1.5 py-3"
+              : "min-h-16 flex-row items-center gap-3 py-3 pr-4 pl-5"
+          }
+        >
           <SymbolView
             name="doc.text"
-            size={20}
+            size={props.grid ? 44 : 20}
             tintColorClassName="accent-icon-muted"
             type="monochrome"
           />
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text textRole="body" className="text-foreground">
+          <View className={props.grid ? "items-center gap-1" : "min-w-0 flex-1 gap-0.5"}>
+            <Text
+              textRole={props.grid ? "footnote" : "body"}
+              className={props.grid ? "text-center" : "text-foreground"}
+            >
               {m(KIN_FILES.whatWeSell)}
             </Text>
-            <Text textRole="footnote" className="text-foreground-muted">
+            <Text
+              textRole={props.grid ? "caption" : "footnote"}
+              className={props.grid ? "text-center text-foreground-muted" : "text-foreground-muted"}
+            >
               {busy ? m(KIN_FILES.opening) : m(KIN_FILES.whatWeSellUnwritten)}
             </Text>
           </View>
           {busy ? <AppActivityIndicator /> : null}
         </View>
       </Menu>
-      <View className="ml-5 h-px bg-border-subtle" />
+      {props.grid ? null : <View className="ml-5 h-px bg-border-subtle" />}
       {failed ? (
         <View className="px-4 pt-2">
           <Notice

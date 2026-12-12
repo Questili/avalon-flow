@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
   opened: [] as Array<string | null>,
 }));
 
-vi.mock(import("./useKinFiles"), async () => {
+vi.mock(import("./useKinFiles"), async (importOriginal) => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const { KinChatError } = await import("@t3tools/contracts");
@@ -66,6 +66,8 @@ vi.mock(import("./useKinFiles"), async () => {
       },
       moveOrCopy: async () => ({ _tag: "done", text: "Moved", batchId: "b-move" }),
     })) as never,
+    useKinFilesDisplay: (await importOriginal()).useKinFilesDisplay,
+    useKinRecentFiles: () => [],
     useKinFilesSearch: (() => ({
       query: "",
       searching: false,

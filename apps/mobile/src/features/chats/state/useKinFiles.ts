@@ -19,6 +19,7 @@ import {
   removePersistedComposerAttachmentFile,
   type DraftComposerAttachment,
 } from "../../../lib/composerImages";
+import { MobileSecureStorage } from "../../../persistence/mobile-secure-storage";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentSession } from "../../../state/session";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
@@ -26,6 +27,22 @@ import { kinFilesDownload } from "./kinFilesLocal";
 import { kinHookApp } from "./kinHookApp";
 
 export { kinFilesPick } from "./kinFilesLocal";
+
+const DISPLAY_KEY = "kin.filesDisplay";
+const savedDisplay = connectionAtomRuntime.atom(
+  MobileSecureStorage.pipe(
+    Effect.flatMap((storage) => storage.getItem(DISPLAY_KEY)),
+    Effect.orElseSucceed(() => null),
+  ),
+);
+const saveDisplay = connectionAtomRuntime
+  .fn((value: string) =>
+    MobileSecureStorage.pipe(
+      Effect.flatMap((storage) => storage.setItem(DISPLAY_KEY, value)),
+      Effect.catch(() => Effect.logWarning("Saving the Files view failed")),
+    ),
+  )
+  .pipe(Atom.keepAlive);
 
 /** Files' reads and changes on this phone's connection. */
 export const kinFiles = makeKinFilesClient(connectionAtomRuntime);
@@ -36,7 +53,12 @@ export const {
   useKinFilesUnder,
   useKinFileItem,
   useKinFileLines,
-} = makeKinFilesHooks(kinHookApp, kinFiles);
+  useKinRecentFiles,
+  useKinFilesDisplay,
+} = makeKinFilesHooks(kinHookApp, kinFiles, {
+  saved: Atom.make((get) => AsyncResult.getOrElse(get(savedDisplay), () => null)),
+  save: (value) => appAtomRegistry.set(saveDisplay, value),
+});
 
 /** A file's address on this phone's connection, with a media ticket where a token signs in. */
 const kinFileLink = createKinFileLinkReader({
