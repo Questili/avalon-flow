@@ -25,7 +25,6 @@ import * as Chat from "../chat/KinChatService.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
-import { fakeRepository } from "../memory/__fixtures__/repository.ts";
 import * as Memory from "../memory/Memory.ts";
 import { MemoryConfig } from "../memory/MemoryConfig.ts";
 import {
@@ -91,31 +90,20 @@ interface FixtureOptions {
   readonly childThreads?: Readonly<Record<string, ReadonlyArray<string> | "unreadable">>;
 }
 
-/** The real runner and content service over fixture memory in a fake git remote. */
+/** The content service imports plain memory files on first read, after the organization is seeded. */
 function layerFor(files: ReadonlyArray<readonly [string, string]>, options: FixtureOptions) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
     for (const dir of ["memory", "memory-read"])
       yield* fs.makeDirectory(`${root}/org/${dir}`, { recursive: true });
-    const repository = fakeRepository(fs);
     for (const [filePath, text] of files) {
-      repository.files.set(filePath, text);
       const full = `${root}/org/memory/${filePath}`;
       const slash = full.lastIndexOf("/");
       if (slash > 0) yield* fs.makeDirectory(full.slice(0, slash), { recursive: true });
       yield* fs.writeFileString(full, text);
     }
-    // Anchored at build time, as a running server would have pinned the remote head.
-    const memory = Layer.effect(
-      Memory.Memory,
-      Effect.gen(function* () {
-        const memory = yield* Memory.Memory;
-        yield* memory.anchor(orgId, "main", repository.head());
-        return memory;
-      }),
-    ).pipe(
-      Layer.provide(Memory.layer),
+    const memory = Memory.layer.pipe(
       Layer.provide(Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void })),
       Layer.provide(
         Layer.succeed(MemoryConfig, {
@@ -123,7 +111,6 @@ function layerFor(files: ReadonlyArray<readonly [string, string]>, options: Fixt
           repositories: [{ orgId, repoUrl: "unused", path: "org" }],
         }),
       ),
-      Layer.provide(repository.layer),
       Layer.provide(NodeServices.layer),
     );
     const chat = Chat.layer.pipe(

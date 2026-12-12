@@ -707,21 +707,18 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
   ) {
     if (importedOrgs.has(orgId)) return;
-    const [orgRow] = yield* sql`SELECT 1 FROM kin_orgs WHERE org_id = ${orgId} LIMIT 1`.pipe(
-      Effect.mapError(toPersistenceSqlError("Memory.importOrgCheck")),
-      Effect.mapError(fail(orgId, "importOrgCheck")),
-    );
-    if (orgRow === undefined) return;
-
-    const heads = yield* sql<{
-      branch: string;
-      head: string;
-    }>`SELECT branch, head FROM kin_memory_heads
-      WHERE org_id = ${orgId} AND (branch IN (${MIGRATED_MARKER_BRANCH}, ${mainBranch})
-        OR branch GLOB ${SHADOW_BRANCH_PREFIX + "*"})`.pipe(
+    // A missing organization must wait for setup. An existing one with no heads can import.
+    const rows = yield* sql<
+      { branch: string; head: string } | { branch: null; head: null }
+    >`SELECT h.branch, h.head FROM kin_orgs o
+      LEFT JOIN kin_memory_heads h ON h.org_id = o.org_id
+        AND (h.branch IN (${MIGRATED_MARKER_BRANCH}, ${mainBranch}) OR h.branch GLOB ${SHADOW_BRANCH_PREFIX + "*"})
+      WHERE o.org_id = ${orgId}`.pipe(
       Effect.mapError(toPersistenceSqlError("Memory.importReadHeads")),
       Effect.mapError(fail(orgId, "importReadHeads")),
     );
+    if (rows.length === 0) return;
+    const heads = rows.filter((row) => row.branch !== null);
     const anchoredHeads = new Map(heads.map((row) => [row.branch, row.head]));
     const paths = yield* pathsFor(orgId);
     if (anchoredHeads.has(MIGRATED_MARKER_BRANCH)) {
