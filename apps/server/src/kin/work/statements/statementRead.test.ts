@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fixtures are committed files and ZIPs built byte by byte.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures are committed files and ZIPs built byte by byte.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - kin-bench's prompt capture, no model.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- kin-bench's prompt capture, no model.
 /**
  * Every turn kind an agent gets, triggered for real on the bench seed with the scripted agent,
  * which keeps each prompt it is sent (`capture-prompts`). Nothing calls a model.

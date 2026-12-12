@@ -10,7 +10,7 @@ import {
 } from "./kinTemplates.ts";
 import type { KinWorkNames } from "./kinWork.ts";
 
-// @effect-diagnostics-next-line globalDate:off
+// oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
 const now = new Date("2026-11-12T10:00:00Z");
 const names: KinWorkNames = {
   people: new Map([["owner", "Asha"]]),

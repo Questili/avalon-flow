@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests verify on-disk permissions, nested directory contents, and cleanup.
+// oxlint-disable effecttsgo/node-builtin-import -- tests verify on-disk permissions, nested directory contents, and cleanup.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

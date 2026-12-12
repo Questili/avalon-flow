@@ -106,32 +106,32 @@ export const save = Effect.fn("KinNumbers.save")(
     const state =
       input.archived === undefined ? {} : ({ state: input.archived ? "dropped" : "open" } as const);
     const team = input.shared === undefined ? {} : { team: input.shared };
-    const key =
-      input.key === undefined
-        ? (yield* records.create(input.orgId, writer, {
-            list: "goals",
-            originKey: `owner:number:${input.clientRequestId}`,
-            requestHash: requestHashOf(input),
-            title: input.name,
-            owner: { _tag: "person", personId: person.personId },
-            fields,
-            ...team,
-            ...state,
-          })).row.key
-        : yield* Effect.gen(function* () {
-            yield* inList(input.orgId, input.key!, "goals");
-            const [held] = yield* rowsOf(input.orgId, input.key);
-            if (held === undefined)
-              return yield* invalid("That is a goal with a target. Change it on the goal.");
-            const row = yield* records.update(
-              input.orgId,
-              writer,
-              input.key!,
-              { title: input.name, fields, ...team, ...state },
-              input.rev,
-            );
-            return row.key;
-          });
+    let key = input.key;
+    if (key === undefined) {
+      key = (yield* records.create(input.orgId, writer, {
+        list: "goals",
+        originKey: `owner:number:${input.clientRequestId}`,
+        requestHash: requestHashOf(input),
+        title: input.name,
+        owner: { _tag: "person", personId: person.personId },
+        fields,
+        ...team,
+        ...state,
+      })).row.key;
+    } else {
+      yield* inList(input.orgId, key, "goals");
+      const [held] = yield* rowsOf(input.orgId, key);
+      if (held === undefined)
+        return yield* invalid("That is a goal with a target. Change it on the goal.");
+      const row = yield* records.update(
+        input.orgId,
+        writer,
+        key,
+        { title: input.name, fields, ...team, ...state },
+        input.rev,
+      );
+      key = row.key;
+    }
     const [row] = yield* rowsOf(input.orgId, key);
     const saved = row === undefined ? undefined : definitionOf(row);
     if (saved === undefined)

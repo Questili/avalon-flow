@@ -5501,15 +5501,16 @@ describe("who keeps a suggestion", () => {
           "Suggested invoice, not kept: nobody has kept it yet, so it can't be issued, sent, paid or receipted. The owner or a co-owner keeps it with Keep on its page; call it a suggestion until then.",
         suggested: true,
       });
-      const started = [];
-      for (const [by, row] of [
-        [["routine"], asked("invoices", "waiting")],
-        [["routine"], asked("invoices", "done")],
-        [["routine"], asked("quotes", "waiting")],
-        [[ownerId], asked("invoices", "waiting", { suggested: true })],
-        [[ownerId], { ...asked("invoices", "waiting"), title: "Invented owner's invoice" }],
-      ] as const)
-        started.push(yield* startedAs((yield* asAgent(by, [row]))[0]!));
+      const started = yield* Effect.forEach(
+        [
+          [["routine"], asked("invoices", "waiting")],
+          [["routine"], asked("invoices", "done")],
+          [["routine"], asked("quotes", "waiting")],
+          [[ownerId], asked("invoices", "waiting", { suggested: true })],
+          [[ownerId], { ...asked("invoices", "waiting"), title: "Invented owner's invoice" }],
+        ] as const,
+        ([by, row]) => asAgent(by, [row]).pipe(Effect.flatMap((keys) => startedAs(keys[0]!))),
+      );
       for (const [i, state] of (["waiting", "done"] as const).entries()) {
         const { row } = yield* records.create(orgId, person("mate"), {
           list: "invoices",

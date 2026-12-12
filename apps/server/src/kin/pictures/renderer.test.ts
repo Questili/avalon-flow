@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeDgram from "node:dgram";
 import * as NodeNet from "node:net";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures read a thread date against a fixed now.
+// oxlint-disable effecttsgo/global-date -- Fixtures read a thread date against a fixed now.
 import {
   formatKinWhen,
   KinChatError,

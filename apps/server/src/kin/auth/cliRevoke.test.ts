@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the CLI round trip needs a real home directory.
+// oxlint-disable effecttsgo/node-builtin-import -- the CLI round trip needs a real home directory.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -125,7 +125,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
               baseDir,
               sessionId,
             ]).pipe(
-              Effect.provide(Layer.mergeAll(TestConsole.layer, kinOn)),
+              Effect.provide(Layer.mergeAll(TestConsole.layer, kinOn, FetchHttpClient.layer)),
               Effect.provideService(FetchHttpClient.Fetch, serverFetch),
             );
 

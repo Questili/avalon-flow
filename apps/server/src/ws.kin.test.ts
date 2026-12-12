@@ -15,6 +15,7 @@ import {
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
@@ -371,6 +372,7 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
 });
 
 const layerWorkflowRpcTest = Layer.mergeAll(
+  FetchHttpClient.layer,
   Layer.fresh(layerConfigSources),
   Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
   Layer.mock(ServerBrowser.ServerBrowser)({}),

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the isolated source preload is the only installer.
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import * as RpcServer from "effect/rpc/RpcServer";

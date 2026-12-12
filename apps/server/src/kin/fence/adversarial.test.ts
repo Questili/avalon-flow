@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalJsonInEffect:off - Adversarial suite driving a scripted agent through Kin's real MCP entry with offline fakes.
+// oxlint-disable effecttsgo/node-builtin-import -- Adversarial suite driving a scripted agent through Kin's real MCP entry with offline fakes.
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

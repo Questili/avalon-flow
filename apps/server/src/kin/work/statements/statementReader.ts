@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the isolated reader process is an external runtime boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- the isolated reader process is an external runtime boundary.
 import * as NodeBuffer from "node:buffer";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures read times as a device in each zone does.
+// oxlint-disable effecttsgo/global-date -- Fixtures read times as a device in each zone does.
 import { KinChatId, KinMessageId, type KinPromiseFrom } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 

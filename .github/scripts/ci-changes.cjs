@@ -188,7 +188,6 @@ function decide(files, packages, full) {
   return {
     affected: [...affected].sort(),
     outputs: {
-      typecheck: affected.size > 0,
       build: has("@t3tools/desktop") || has("t3") || has("@t3tools/web") || desktopLaunch,
       desktop_launch: desktopLaunch,
       test: tested.length > 0,
@@ -258,11 +257,7 @@ function decideCI(changedFiles, packages, event) {
     release_smoke: full || files.some((file) => RELEASE_SMOKE_INPUT.test(file)),
   };
   const skipped = [
-    [
-      gates.build || gates.typecheck || gates.desktop_launch,
-      "Build and Typecheck",
-      "no build or typecheck inputs changed",
-    ],
+    [gates.build || gates.desktop_launch, "Build", "no build inputs changed"],
     [gates.test, "Test", "no general test packages are affected"],
     [gates.test_mobile, "Test Mobile", "no mobile test inputs changed"],
     [gates.test_web, "Test Web (all shards)", "no web test inputs changed"],

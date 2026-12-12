@@ -654,7 +654,7 @@ const make = Effect.gen(function* () {
 
   return KinLevelGate.of({
     read,
-    // @effect-diagnostics-next-line effectFnOpportunity:off -- generic in what the change returns; `gated` spans it.
+    // oxlint-disable-next-line effecttsgo/effect-fn-opportunity -- generic in what the change returns; `gated` spans it.
     amend: (agent, chatId, change) => gated("gated change", agent, chatId, change),
     post: Effect.fn("KinLevelGate.post")((agent, input, bind, open) =>
       gated(

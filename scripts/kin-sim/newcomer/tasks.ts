@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- writes private task markers and wall-clock evidence.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- writes private task markers and wall-clock evidence.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { readLines, writeLine, type SessionPaths, type Truth } from "./journal.ts";

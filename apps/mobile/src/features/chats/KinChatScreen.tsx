@@ -2507,8 +2507,6 @@ function KinChatFeed(props: {
             browserPreview={null}
             showScrollToEnd={false}
             onScrollToEnd={jumpToEnd}
-            agents={null}
-            onOpenAgents={openWorking}
             queuedCount={waiting.rows.length}
             queueLabel={waiting.count}
             onOpenQueue={() => setWaitingOpen(true)}

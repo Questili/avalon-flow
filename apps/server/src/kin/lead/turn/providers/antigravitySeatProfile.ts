@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- lstat, an exclusive owner-only open and rename keep the sign-in copy atomic and off links.
+// oxlint-disable effecttsgo/node-builtin-import -- lstat, an exclusive owner-only open and rename keep the sign-in copy atomic and off links.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -90,21 +90,20 @@ export const shareAntigravitySignIn = Effect.fn("shareAntigravitySignIn")(functi
 
 /** Removes the seat's copy of the sign-in: on sign-out, and when the instance's scope closes. */
 export const forgetAntigravitySignIn = (profileDirectory: string) =>
-  Effect.tryPromise({
-    try: () =>
-      Promise.all(
-        signInPaths(antigravitySeatProfile(profileDirectory)).map((file) =>
-          NodeFSP.rm(file, { force: true }),
-        ),
-      ),
-    catch: shareFailed,
-  }).pipe(
+  Effect.forEach(
+    signInPaths(antigravitySeatProfile(profileDirectory)),
+    (file) =>
+      Effect.tryPromise({
+        try: () => NodeFSP.rm(file, { force: true }),
+        catch: shareFailed,
+      }),
+    { concurrency: "unbounded", discard: true },
+  ).pipe(
     Effect.catch((error) =>
       Effect.logWarning("The company seat's Antigravity sign-in copy could not be removed.", {
         error,
       }),
     ),
-    Effect.asVoid,
   );
 
 /**

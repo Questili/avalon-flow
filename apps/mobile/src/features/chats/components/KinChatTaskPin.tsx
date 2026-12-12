@@ -110,7 +110,7 @@ export function KinChatTaskPin(props: {
     <View className="min-h-11 flex-row items-center border-b border-border-subtle pr-4">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={props.toggleLabel ?? `${view.title}`}
+        accessibilityLabel={props.toggleLabel ?? view.title}
         disabled={props.toggleDisabled}
         onPress={props.onToggle}
         className="h-11 w-11 items-center justify-center pl-1 active:opacity-60"

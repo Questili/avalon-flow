@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers read host ISO times for render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers read host ISO times for render, outside an Effect runtime.
 import type {
   KinAuthor,
   KinChatId,

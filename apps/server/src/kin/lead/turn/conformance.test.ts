@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- hashes pin rendered fixture bytes.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- hashes pin rendered fixture bytes.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";

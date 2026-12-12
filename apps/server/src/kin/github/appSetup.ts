@@ -1,5 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
-// @effect-diagnostics nodeBuiltinImport:off - random state for GitHub's manifest flow.
+// oxlint-disable effecttsgo/node-builtin-import -- random state for GitHub's manifest flow.
 import * as NodeCrypto from "node:crypto";
 
 import {

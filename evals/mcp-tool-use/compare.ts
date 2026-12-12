@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- the standalone eval CLI reads local files and prints the comparison.
 /**
  * `pnpm kin:compare --baseline <run> --candidate <run> [--candidate <confirm>]` compares run folders
  * case by case and exits 1 when a case is worse, 2 when the runs were not made under the same

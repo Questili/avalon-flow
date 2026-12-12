@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - resolves a checked-in fixture relative to the declaring module.
+// oxlint-disable effecttsgo/node-builtin-import -- resolves a checked-in fixture relative to the declaring module.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import type { SimScenario, WebAnchor } from "../types.ts";

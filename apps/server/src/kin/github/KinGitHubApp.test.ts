@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a throwaway RSA key for verifying the App JWT.
+// oxlint-disable effecttsgo/node-builtin-import -- a throwaway RSA key for verifying the App JWT.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

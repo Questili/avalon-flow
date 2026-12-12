@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-console, effecttsgo/global-fetch, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 // Seeds an invented company into a running Kin dev server, as its owner, and prints one session
 // cookie per role. Run from apps/server: node ../../verification/kin/ui/seed.ts <baseDir> <origin>
 import * as NodeModule from "node:module";

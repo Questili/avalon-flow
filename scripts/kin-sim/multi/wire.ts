@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- the timer is an upper bound on waiting for an observed wire event.
 import type { Page } from "playwright-core";
 import { afterBounded } from "../core/delay.ts";
 

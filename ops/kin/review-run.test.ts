@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- exercises the standalone tool with real files outside the workspace runtime.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

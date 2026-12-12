@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fixtures are ZIPs built byte by byte, as a worker could.
 import * as NodeZlib from "node:zlib";
 
 export type Part = readonly [name: string, text: string];

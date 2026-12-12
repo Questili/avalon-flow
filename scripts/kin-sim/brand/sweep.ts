@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalFetch:off globalConsole:off -- a single-browser brand audit.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-console -- a single-browser brand audit.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Page } from "playwright-core";

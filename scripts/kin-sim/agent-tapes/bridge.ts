@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - isolated ACP playback, no model or credentials.
+// oxlint-disable effecttsgo/node-builtin-import -- isolated ACP playback, no model or credentials.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";

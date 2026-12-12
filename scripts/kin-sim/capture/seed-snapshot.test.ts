@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- writes an isolated SQLite fixture for snapshot tests.
+// oxlint-disable effecttsgo/node-builtin-import -- writes an isolated SQLite fixture for snapshot tests.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

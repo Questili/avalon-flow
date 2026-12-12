@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The fixture inspects the real TLS socket before and at the deadline.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture inspects the real TLS socket before and at the deadline.
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
 

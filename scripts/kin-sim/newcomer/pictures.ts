@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- owns worker-visible PNGs and never prunes truth.
+// oxlint-disable effecttsgo/node-builtin-import -- owns worker-visible PNGs and never prunes truth.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import sharp from "sharp";

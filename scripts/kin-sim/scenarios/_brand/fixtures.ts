@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- faults are confined to the disposable simulator and browser context.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- faults are confined to the disposable simulator and browser context.
 import type { Page } from "playwright-core";
 import type { Host } from "../../capture/host.ts";
 import { controlRequest } from "../../core/instance.ts";

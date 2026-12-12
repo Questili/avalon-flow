@@ -95,9 +95,9 @@ const actingFor = Effect.fn("KinWorkComments.actingFor")(function* (lead: Lead) 
           WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}`).map((row) =>
           KinPersonId.make(row.owner),
         );
-  const viewers = [];
-  for (const personId of people)
-    viewers.push(yield* viewerOf([{ _tag: "person", orgId: lead.orgId, personId }], lead.orgId));
+  const viewers = yield* Effect.forEach(people, (personId) =>
+    viewerOf([{ _tag: "person", orgId: lead.orgId, personId }], lead.orgId),
+  );
   const owned = yield* writerFor(lead);
   return {
     viewers,

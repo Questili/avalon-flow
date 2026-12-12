@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - optional simulator-only generator.
+// oxlint-disable effecttsgo/node-builtin-import -- optional simulator-only generator.
 import * as NodeFS from "node:fs";
 
 type Generate = (

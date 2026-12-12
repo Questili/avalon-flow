@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- legacy one-shot git object reader uses child_process, crypto, and O_NOFOLLOW descriptors directly.
+// oxlint-disable effecttsgo/node-builtin-import -- legacy one-shot git object reader uses child_process, crypto, and O_NOFOLLOW descriptors directly.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -20,7 +20,7 @@ const HARDENED_GIT_ENV: NodeJS.ProcessEnv = {
 };
 
 const COMMIT_SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
-const { O_RDONLY, O_NOFOLLOW = 0 } = NodeFS.constants;
+const { O_RDONLY, O_NOFOLLOW } = NodeFS.constants;
 
 export class LegacyGitImportError extends Schema.TaggedError<LegacyGitImportError>()(
   "LegacyGitImportError",

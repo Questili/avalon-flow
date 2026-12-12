@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fixture writes uploads and backups on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture writes uploads and backups on disk.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

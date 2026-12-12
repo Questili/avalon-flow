@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- compact wire timestamps use offsets from a shared origin.
 import {
   kinIsBrief,
   kinMessageShape,

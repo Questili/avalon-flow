@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Builds a synthetic git index for the reader.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Builds a synthetic git index for the reader.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";

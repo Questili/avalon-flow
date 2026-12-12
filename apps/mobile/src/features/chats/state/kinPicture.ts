@@ -30,7 +30,7 @@ export async function pickKinPicture(environmentId: EnvironmentId): Promise<KinA
   }
   const asset = picked.canceled ? undefined : picked.assets[0];
   if (asset === undefined) return null;
-  const saved = await renderPhoto(asset.uri, "jpeg", PICTURE_EDGE);
+  const saved = await renderPhoto(asset.uri, "jpeg", { maxEdge: PICTURE_EDGE });
   const { File } = await import("expo-file-system");
   const sizeBytes = new File(saved.uri).size ?? 0;
   const prepared = await Effect.runPromise(

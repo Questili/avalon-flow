@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures build times relative to a fixed clock.
+// oxlint-disable effecttsgo/global-date -- Fixtures build times relative to a fixed clock.
 import * as Cause from "effect/Cause";
 import { describe, expect, it } from "vite-plus/test";
 

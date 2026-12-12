@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- disposable SQLite snapshot fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- disposable SQLite snapshot fixtures.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

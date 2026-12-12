@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures read a batch's day against a fixed now.
+// oxlint-disable effecttsgo/global-date -- Fixtures read a batch's day against a fixed now.
 import {
   KinBillsKeepReadChanged,
   KinChatError,

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures build times relative to a fixed clock.
+// oxlint-disable effecttsgo/global-date -- Fixtures build times relative to a fixed clock.
 import {
   DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
   KinAgentId,

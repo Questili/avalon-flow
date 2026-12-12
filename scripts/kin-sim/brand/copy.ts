@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- builds isolated, disposable product trees.
+// oxlint-disable effecttsgo/node-builtin-import -- builds isolated, disposable product trees.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

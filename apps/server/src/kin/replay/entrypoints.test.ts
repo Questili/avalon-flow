@@ -202,6 +202,7 @@ it.effect("does not build live provider installers, look up a release, or restor
         ),
       ),
     ),
+    Effect.provide(FetchHttpClient.layer),
     Effect.provideService(FetchHttpClient.Fetch, () => {
       attempted.push("HTTP");
       return Promise.reject(new Error("replay fetched release metadata"));

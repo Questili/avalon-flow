@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- scans the server's sources for own-word readers.
+// oxlint-disable effecttsgo/node-builtin-import -- scans the server's sources for own-word readers.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

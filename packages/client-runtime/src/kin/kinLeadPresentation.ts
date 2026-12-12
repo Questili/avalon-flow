@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - Pure view helpers word due days for React render, outside an Effect runtime.
 import { kinNow } from "./kinNow.ts";
 import type {
   KinAgentId,

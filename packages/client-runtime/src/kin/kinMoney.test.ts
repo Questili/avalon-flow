@@ -379,7 +379,7 @@ describe("dates", () => {
         "2026-11",
         [],
         names,
-        // @effect-diagnostics-next-line globalDate:off
+        // oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
         new Date("2026-11-12T06:00:00.000Z"),
         undefined,
         kinWeekStartsOn(locale),

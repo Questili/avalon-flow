@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off - a maintainer CLI.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a maintainer CLI.
 /**
  * kin-lookbook: every main Kin screen captured on the invented company at a frozen moment, and
  * compared with the set the owner last accepted. See docs/operations/kin-lookbook.md.

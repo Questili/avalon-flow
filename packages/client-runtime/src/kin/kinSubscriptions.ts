@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers count renewals for React render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers count renewals for React render, outside an Effect runtime.
 import { kinWhenFormat } from "@t3tools/contracts";
 import type {
   EnvironmentId,

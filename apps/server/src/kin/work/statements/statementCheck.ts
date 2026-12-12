@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a maintainer's check of the built reader, on one file named on the command line.
+// oxlint-disable effecttsgo/node-builtin-import -- a maintainer's check of the built reader, on one file named on the command line.
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import * as NodeFS from "node:fs";
 

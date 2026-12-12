@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeModule from "node:module";
 
 import { KIN_VISUAL_LIBRARIES, type KinVisualLibrary } from "@t3tools/shared/kinVisual";

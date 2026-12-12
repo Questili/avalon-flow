@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - a dev command that prints a report.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a dev command that prints a report.
 // Renders the feature map as Markdown or generates the server's place data.
 //   node scripts/kin-feature-map.ts [out.md]
 //   node scripts/kin-feature-map.ts --places src/kin/featureMap/places.ts

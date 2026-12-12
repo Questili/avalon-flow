@@ -86,7 +86,7 @@ export function kinDeviceLabel(device: KinPersonDevice): string {
   return "Device";
 }
 
-// @effect-diagnostics globalDate:off - the shared clock-and-day labels take a Date.
+// oxlint-disable effecttsgo/global-date -- the shared clock-and-day labels take a Date.
 /** "Linked 3 Nov · Last connected 9:41 · Signs out 1 Dec if unused" */
 export function kinDeviceLine(device: KinPersonDevice, now: Date, resolve: M = mFallback): string {
   const linked = new Date(device.boundAt);

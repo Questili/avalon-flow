@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - A render clock for a React hook, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- A render clock for a React hook, outside an Effect runtime.
 
 import { useMemo, useSyncExternalStore } from "react";
 

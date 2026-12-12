@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off globalFetch:off - a dev benchmark CLI.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-fetch -- a dev benchmark CLI.
 /**
  * A company member opens Chats or Tasks on a phone over slow 4G with CPU slowed 4x: cold, then warm.
  * Serves a checkout's production build with its own `t3 serve` on a seeded kin-verify instance.

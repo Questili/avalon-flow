@@ -897,7 +897,7 @@ export function kinCallRow(
       call.status === "offered" ? `${who} · ${tool}` : resolve(msg`${{ who }} used ${{ tool }}`),
     detail: outcome,
     ok: call.status === "ok" || call.status === "offered",
-    // @effect-diagnostics-next-line globalDate:off - the shared clock-and-day label takes a Date.
+    // oxlint-disable-next-line effecttsgo/global-date -- the shared clock-and-day label takes a Date.
     time: formatKinTime(new Date(call.createdAt), now),
   };
 }
@@ -1300,10 +1300,10 @@ export function kinUseRow(
   return {
     key: call.callId,
     title: what,
-    // @effect-diagnostics-next-line globalDate:off - the shared clock-and-day label takes a Date.
+    // oxlint-disable-next-line effecttsgo/global-date -- the shared clock-and-day label takes a Date.
     detail: `${call.agentName ?? resolve(msg("An agent"))} · ${outcome} · ${formatKinTime(new Date(call.createdAt), now)}`,
     ok: call.status === "ok" || call.status === "offered" || call.status === "awaiting_approval",
-    // @effect-diagnostics-next-line globalDate:off - the shared clock-and-day label takes a Date.
+    // oxlint-disable-next-line effecttsgo/global-date -- the shared clock-and-day label takes a Date.
     time: formatKinTime(new Date(call.createdAt), now),
   };
 }

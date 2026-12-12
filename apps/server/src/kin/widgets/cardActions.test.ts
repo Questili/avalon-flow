@@ -5552,104 +5552,102 @@ it.effect("a Confirm refused for its sent-mail tick redraws that card once, with
       const connections = Context.get(kin.services, KinConnections);
       const { stateDir } = yield* ServerConfig.ServerConfig;
       const fake = makeFakeMail(fileStore(`${stateDir}/kin-fake-mail.json`));
-      yield* Effect.gen(function* () {
-        yield* kin.turn("chief", kin.chatOf("chief"), "Send Ravi the invoice, and Zoya the plan");
-        const draft = (to: string, subject: string) =>
-          Effect.gen(function* () {
-            yield* connections.call(scopeOf("chief"), {
-              connection: HELLO,
-              tool: "mail_send",
-              arguments: { to: [to], subject, body: `${subject}, attached.` },
-            });
-            const [row] = yield* sql<{ askId: string; widgetId: string }>`SELECT ask_id AS "askId",
-                widget_id AS "widgetId" FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
-            return row!;
+      yield* kin.turn("chief", kin.chatOf("chief"), "Send Ravi the invoice, and Zoya the plan");
+      const draft = (to: string, subject: string) =>
+        Effect.gen(function* () {
+          yield* connections.call(scopeOf("chief"), {
+            connection: HELLO,
+            tool: "mail_send",
+            arguments: { to: [to], subject, body: `${subject}, attached.` },
           });
-        const first = yield* draft("ravi@lumen.example", "Invoice");
-        const retry = yield* draft("ravi@lumen.example", "Invoice again");
-        const other = yield* draft("zoya@lumen.example", "Plan");
-        // The first try ended with no clear answer after the retry's card was drawn: it shows no
-        // warning, as a card drawn while that try was sending does.
-        yield* sql`UPDATE kin_connection_asks SET state = 'failed', done_at = ${MON},
+          const [row] = yield* sql<{ askId: string; widgetId: string }>`SELECT ask_id AS "askId",
+                widget_id AS "widgetId" FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
+          return row!;
+        });
+      const first = yield* draft("ravi@lumen.example", "Invoice");
+      const retry = yield* draft("ravi@lumen.example", "Invoice again");
+      const other = yield* draft("zoya@lumen.example", "Plan");
+      // The first try ended with no clear answer after the retry's card was drawn: it shows no
+      // warning, as a card drawn while that try was sending does.
+      yield* sql`UPDATE kin_connection_asks SET state = 'failed', done_at = ${MON},
             result_json = '{"mayHaveGone":true}' WHERE ask_id = ${first.askId}`;
-        yield* sql`UPDATE kin_connection_asks SET result_json = ${JSON.stringify({ after: first.askId })}
+      yield* sql`UPDATE kin_connection_asks SET result_json = ${JSON.stringify({ after: first.askId })}
             WHERE ask_id = ${retry.askId}`;
-        const gone = {
-          tryId: first.askId,
-          at: DateTime.formatIso(DateTime.makeUnsafe(MON)),
-          subject: "Invoice",
-          to: ["ravi@lumen.example"],
-        };
-        // A company mailbox's card is an ask: its Confirm runs a sealed plan, so it has no yes.
-        const confirmOf = (widget: { readonly state: unknown }) =>
-          card(widget).options.find((option) => option.label === "Confirm")!.optionId;
-        const press = (
-          who: { readonly _tag: "person"; readonly personId: KinPersonId },
-          widgetId: string,
-          clientActionId: string,
-          checkedSent?: typeof gone,
-          revision?: number,
-        ) =>
-          kin.widget(widgetId).pipe(
-            Effect.flatMap((shown) =>
-              chats.act(
-                { ...who, orgId },
-                {
-                  widgetId: shown.widgetId,
-                  revision: revision ?? shown.revision,
-                  actionId: "choose",
-                  value: confirmOf(shown),
-                  clientActionId,
-                  ...(checkedSent === undefined ? {} : { checkedSent }),
-                },
-              ),
+      const gone = {
+        tryId: first.askId,
+        at: DateTime.formatIso(DateTime.makeUnsafe(MON)),
+        subject: "Invoice",
+        to: ["ravi@lumen.example"],
+      };
+      // A company mailbox's card is an ask: its Confirm runs a sealed plan, so it has no yes.
+      const confirmOf = (widget: { readonly state: unknown }) =>
+        card(widget).options.find((option) => option.label === "Confirm")!.optionId;
+      const press = (
+        who: { readonly _tag: "person"; readonly personId: KinPersonId },
+        widgetId: string,
+        clientActionId: string,
+        checkedSent?: typeof gone,
+        revision?: number,
+      ) =>
+        kin.widget(widgetId).pipe(
+          Effect.flatMap((shown) =>
+            chats.act(
+              { ...who, orgId },
+              {
+                widgetId: shown.widgetId,
+                revision: revision ?? shown.revision,
+                actionId: "choose",
+                value: confirmOf(shown),
+                clientActionId,
+                ...(checkedSent === undefined ? {} : { checkedSent }),
+              },
             ),
-          );
-        const shown = (widgetId: string) =>
-          kin.widget(widgetId).pipe(
-            Effect.map((one) => ({
-              revision: one.revision,
-              mayHaveGone: (one.state as { send?: { mayHaveGone?: unknown } }).send?.mayHaveGone,
-            })),
-          );
-        const askState = (askId: string) =>
-          sql<{
-            state: string;
-          }>`SELECT state FROM kin_connection_asks WHERE ask_id = ${askId}`.pipe(
-            Effect.map(([one]) => one!.state),
-          );
-        const before = yield* shown(retry.widgetId);
-        const untouched = yield* shown(other.widgetId);
-        assert.isUndefined(before.mayHaveGone);
-
-        // A non-member's press and a press on an outdated revision redraw nothing.
-        yield* press(kin.person("dev"), retry.widgetId, "dev-press").pipe(Effect.flip);
-        yield* press(owner, retry.widgetId, "stale-press", undefined, before.revision + 5).pipe(
-          Effect.flip,
+          ),
         );
-        assert.deepStrictEqual(yield* shown(retry.widgetId), before);
+      const shown = (widgetId: string) =>
+        kin.widget(widgetId).pipe(
+          Effect.map((one) => ({
+            revision: one.revision,
+            mayHaveGone: (one.state as { send?: { mayHaveGone?: unknown } }).send?.mayHaveGone,
+          })),
+        );
+      const askState = (askId: string) =>
+        sql<{
+          state: string;
+        }>`SELECT state FROM kin_connection_asks WHERE ask_id = ${askId}`.pipe(
+          Effect.map(([one]) => one!.state),
+        );
+      const before = yield* shown(retry.widgetId);
+      const untouched = yield* shown(other.widgetId);
+      assert.isUndefined(before.mayHaveGone);
 
-        // Unticked: refused, sends nothing, and the card is redrawn once with the warning.
-        assert.deepInclude(yield* press(owner, retry.widgetId, "press-1").pipe(Effect.flip), {
-          reason: "conflict",
-          message: NOT_CHECKED,
-        });
-        const warned = yield* shown(retry.widgetId);
-        assert.deepStrictEqual(warned, { revision: before.revision + 1, mayHaveGone: gone });
-        assert.strictEqual(yield* askState(retry.askId), "open");
-        assert.lengthOf(fake.sent(), 0);
-        assert.deepStrictEqual(yield* shown(other.widgetId), untouched);
-        // Unticked again at the new revision: refused, and no second redraw.
-        assert.deepInclude(yield* press(owner, retry.widgetId, "press-2").pipe(Effect.flip), {
-          message: NOT_CHECKED,
-        });
-        assert.deepStrictEqual(yield* shown(retry.widgetId), warned);
-        // Ticked for that try: the Confirm counts, and its one send is on its way.
-        yield* press(owner, retry.widgetId, "press-3", gone);
-        assert.strictEqual(yield* askState(retry.askId), "sending");
-        assert.lengthOf(fake.sent(), 0);
-        assert.deepStrictEqual(yield* shown(other.widgetId), untouched);
+      // A non-member's press and a press on an outdated revision redraw nothing.
+      yield* press(kin.person("dev"), retry.widgetId, "dev-press").pipe(Effect.flip);
+      yield* press(owner, retry.widgetId, "stale-press", undefined, before.revision + 5).pipe(
+        Effect.flip,
+      );
+      assert.deepStrictEqual(yield* shown(retry.widgetId), before);
+
+      // Unticked: refused, sends nothing, and the card is redrawn once with the warning.
+      assert.deepInclude(yield* press(owner, retry.widgetId, "press-1").pipe(Effect.flip), {
+        reason: "conflict",
+        message: NOT_CHECKED,
       });
+      const warned = yield* shown(retry.widgetId);
+      assert.deepStrictEqual(warned, { revision: before.revision + 1, mayHaveGone: gone });
+      assert.strictEqual(yield* askState(retry.askId), "open");
+      assert.lengthOf(fake.sent(), 0);
+      assert.deepStrictEqual(yield* shown(other.widgetId), untouched);
+      // Unticked again at the new revision: refused, and no second redraw.
+      assert.deepInclude(yield* press(owner, retry.widgetId, "press-2").pipe(Effect.flip), {
+        message: NOT_CHECKED,
+      });
+      assert.deepStrictEqual(yield* shown(retry.widgetId), warned);
+      // Ticked for that try: the Confirm counts, and its one send is on its way.
+      yield* press(owner, retry.widgetId, "press-3", gone);
+      assert.strictEqual(yield* askState(retry.askId), "sending");
+      assert.lengthOf(fake.sent(), 0);
+      assert.deepStrictEqual(yield* shown(other.widgetId), untouched);
     }).pipe(Effect.provide(layerOver(true))),
   ),
 );

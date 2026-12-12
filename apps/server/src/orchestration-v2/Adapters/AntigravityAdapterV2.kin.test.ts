@@ -40,14 +40,10 @@ import type { AcpAdapterV2RuntimeInput } from "@t3tools/provider-acp/server/adap
 import { antigravitySeatProfile } from "../../kin/lead/turn/providers/antigravitySeatProfile.ts";
 
 const layerSession = Layer.mergeAll(
-  NodeServices.layer,
-  NodeCrypto.layer,
   IdAllocator.layer,
   McpProviderSessions.layer,
-  TestProviderHost.layer().pipe(
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  ),
-);
+  TestProviderHost.layer(),
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("AntigravityAdapterV2 session system prompt", () => {
   it.effect.each(["1.5.1"])(

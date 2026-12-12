@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers format a rate's day for React render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers format a rate's day for React render, outside an Effect runtime.
 import { kinCurrency, kinImpliedRate, kinRateShown, kinWhenFormat } from "@t3tools/contracts";
 import type {
   KinRecordDetail,

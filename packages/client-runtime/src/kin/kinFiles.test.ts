@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures read times relative to a fixed local date.
+// oxlint-disable effecttsgo/global-date -- Fixtures read times relative to a fixed local date.
 import {
   KinAgentId,
   KinChatError,

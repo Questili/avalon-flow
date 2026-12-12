@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests plant symlinks and inject swaps at the open boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- tests plant symlinks and inject swaps at the open boundary.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";

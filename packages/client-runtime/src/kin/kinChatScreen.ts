@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - A chat's first view cuts at the reader's local midnight.
+// oxlint-disable effecttsgo/global-date -- A chat's first view cuts at the reader's local midnight.
 import { kinIsChiefOfStaff } from "./kinSetUp.ts";
 import {
   KIN_TEAM_ROOM_TEAM_ID,

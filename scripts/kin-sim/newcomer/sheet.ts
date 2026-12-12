@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- builds a labeled evidence PNG from local screenshots.
+// oxlint-disable effecttsgo/node-builtin-import -- builds a labeled evidence PNG from local screenshots.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import sharp, { type OverlayOptions } from "sharp";

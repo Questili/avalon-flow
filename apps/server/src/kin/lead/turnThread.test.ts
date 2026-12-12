@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- one guard reads Kin source on disk.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- one guard reads Kin source on disk.
 import * as NodeFS from "node:fs";
 import { assert, it } from "@effect/vitest";
 import { KinChatId, KinWakeupId, ThreadId } from "@t3tools/contracts";

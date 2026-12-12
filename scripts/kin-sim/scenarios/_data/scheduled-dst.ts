@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- proves Chromium’s overridden native Date.
+// oxlint-disable effecttsgo/global-date -- proves Chromium’s overridden native Date.
 import { KinScheduledDetail, KinScheduledList } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { VerifyError } from "../../../kin-verify/rpc.ts";

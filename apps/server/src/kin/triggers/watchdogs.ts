@@ -67,7 +67,12 @@ export interface GithubItemState {
 
 export class KinWatchdogGithubError extends Schema.TaggedError<KinWatchdogGithubError>()(
   "KinWatchdogGithubError",
-  { orgId: KinOrgId, repo: Schema.String, reason: Schema.Literals(["unavailable", "timeout"]) },
+  {
+    cause: Schema.optionalKey(Schema.Defect()),
+    orgId: KinOrgId,
+    repo: Schema.String,
+    reason: Schema.Literals(["unavailable", "timeout"]),
+  },
 ) {}
 
 export interface KinWatchdogGithubReaderShape {

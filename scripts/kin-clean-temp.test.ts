@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the real host script in bash against a throwaway folder.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the real host script in bash against a throwaway folder.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";

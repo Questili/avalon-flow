@@ -402,14 +402,14 @@ it.effect("serves real WS sends, subscriptions and afterSeq resume with org isol
   Effect.gen(function* () {
     const { direct, repo, chat, person } = yield* seed;
     const threadId = ThreadId.make("registered-through-runner");
-    const runnerConsumer = yield* Effect.gen(function* () {
-      const root = yield* Kin.KinServer;
-      return Context.get(Option.getOrThrow(root.services), KinIdentity).registerAgentThread;
-    });
-    const toolConsumer = yield* Effect.gen(function* () {
-      const root = yield* Kin.KinServer;
-      return Context.get(Option.getOrThrow(root.services), KinIdentity).isAgentThread;
-    });
+    const runnerConsumer = Context.get(
+      Option.getOrThrow((yield* Kin.KinServer).services),
+      KinIdentity,
+    ).registerAgentThread;
+    const toolConsumer = Context.get(
+      Option.getOrThrow((yield* Kin.KinServer).services),
+      KinIdentity,
+    ).isAgentThread;
     assert.isFalse(toolConsumer(threadId));
     yield* runnerConsumer({ ...person, agentId: KinAgentId.make("lead"), threadId });
     assert.isTrue(toolConsumer(threadId));

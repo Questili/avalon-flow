@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - Pure presence helpers and a per-line hold timer for React, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Pure presence helpers and a per-line hold timer for React, outside an Effect runtime.
 import {
   KinAgentId,
   KinDraft,

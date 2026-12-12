@@ -33,7 +33,7 @@ export class KinDevClock extends Context.Service<
 const onClock = (clock: Clock.Clock) => {
   const keep = (value: unknown): unknown =>
     Effect.isEffect(value)
-      ? // @effect-diagnostics-next-line anyUnknownInErrorContext:off - wraps any method of the service
+      ? // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- wraps any method of the service
         Effect.provideService(value, Clock.Clock, clock)
       : Stream.isStream(value)
         ? Stream.provideService(value, Clock.Clock, clock)

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- synchronous hashing and constant-time invite verification.
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous hashing and constant-time invite verification.
 import * as NodeCrypto from "node:crypto";
 import {
   AuthAccessWriteScope,

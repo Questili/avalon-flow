@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- DNS lookup and HTTP decompression need Node's dns and zlib.
 import * as NodeDns from "node:dns";
 import * as NodeZlib from "node:zlib";
 import * as NodeStream from "@effect/platform-node/NodeStream";

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- zlib's raw deflate and crc32 are what a zip is made of.
 import * as NodeZlib from "node:zlib";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import type * as Cause from "effect/Cause";

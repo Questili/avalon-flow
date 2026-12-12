@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the provider uses independent native UUIDs.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the provider uses independent native UUIDs.
 import * as NodeCrypto from "node:crypto";
 import { KinWakeupId, type ServerSettings } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";

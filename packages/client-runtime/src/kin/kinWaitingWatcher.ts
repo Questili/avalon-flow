@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off - One timer per watched chat, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- One timer per watched chat, outside an Effect runtime.
 import type { KinMessage, KinPresence } from "@t3tools/contracts";
 import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 

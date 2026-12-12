@@ -3410,20 +3410,20 @@ it.effect.each([
               : turn === "review"
                 ? [review]
                 : [asked];
-    const given = yield* Effect.gen(function* () {
-      if (turn === "shared") return yield* sharedInput(wakeupId);
-      if (roomRun) {
-        const shared = yield* sharedInput(wakeupId);
-        const subject =
-          turn === "room-routine"
-            ? { type: "scheduled_task", itemId: scheduledId, runId: messageId }
-            : { type: "reminder", itemId: "def-8b64eb64-9d23-4e37-98f5-2c62223ec5d3" };
-        const run = decodeUnknownEvent({ ...due(messageId, subject), chatId });
-        return { ...shared, events: [...shared.events, run] };
-      }
+    let given;
+    if (turn === "shared") given = yield* sharedInput(wakeupId);
+    else if (roomRun) {
+      const shared = yield* sharedInput(wakeupId);
+      const subject =
+        turn === "room-routine"
+          ? { type: "scheduled_task", itemId: scheduledId, runId: messageId }
+          : { type: "reminder", itemId: "def-8b64eb64-9d23-4e37-98f5-2c62223ec5d3" };
+      const run = decodeUnknownEvent({ ...due(messageId, subject), chatId });
+      given = { ...shared, events: [...shared.events, run] };
+    } else {
       yield* stored(wakeupId, events);
-      return { ...input, wakeupId, events, lane: { chatId: direct, mode: "reply" as const } };
-    });
+      given = { ...input, wakeupId, events, lane: { chatId: direct, mode: "reply" as const } };
+    }
     const normal = yield* prompt.buildSession(given);
     expect(normal.full).not.toContain(line);
     if (scope === "roles" || scope === "owners" || read === "recent chat")
@@ -3545,7 +3545,7 @@ it.effect.each([
     if (turn === "set-up") expect(built.full).not.toContain(CHIEF_OF_STAFF_SET_UP);
     if (turn === "list") expect(built.full).not.toContain("Dispatch invoices");
     if (read === "Work entry" || read === "joined Work")
-      expect(built.message).toContain(`${JSON.stringify("W-2")}`);
+      expect(built.message).toContain(JSON.stringify("W-2"));
   }).pipe(Effect.provide(layer)),
 );
 
@@ -5559,17 +5559,15 @@ it.effect(
 
       // A reply, then two messages steered into the same session.
       const asked = yield* turn([event("asked")], "reply");
-      const steers = [];
-      for (const [n, id] of ["more", "again"].entries())
-        steers.push(
-          yield* prompt.steer({
-            orgId,
-            agentId,
-            wakeupId: asked.wakeupId,
-            events: [event(id)],
-            first: n === 0,
-          }),
-        );
+      const steers = yield* Effect.forEach(["more", "again"], (id, n) =>
+        prompt.steer({
+          orgId,
+          agentId,
+          wakeupId: asked.wakeupId,
+          events: [event(id)],
+          first: n === 0,
+        }),
+      );
       expect(repeatedGuidance(owners, [asked.text, ...steers])).toEqual([]);
       // Two reminders due at once and a check-in nobody waits on.
       for (const events of [

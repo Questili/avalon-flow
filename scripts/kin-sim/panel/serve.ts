@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - serves the panel as one self-contained page.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- serves the panel as one self-contained page.
 //   node scripts/kin-sim/panel/serve.ts <out.html>   writes the page to open as a file with ?control=
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

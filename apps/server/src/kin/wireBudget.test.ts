@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off anyUnknownInErrorContext:off -- fixed invented dates; each read fails in its own way and a failure is recorded as a refusal.
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- fixed invented dates; each read fails in its own way and a failure is recorded as a refusal.
 import { expect, layer as withLayer } from "@effect/vitest";
 import {
   AuthSessionId,

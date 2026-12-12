@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - preloaded into a look book instance's processes.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- preloaded into a look book instance's processes.
 /**
  * A look book instance starts at a fixed moment with repeatable ids, so the same commit draws the
  * same pixels: dates on screen, and the pebbles drawn from agent, person and chat ids.

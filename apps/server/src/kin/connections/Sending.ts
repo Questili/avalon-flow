@@ -1,5 +1,5 @@
 import { sha256Hex } from "../shortHash.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- a stored file's hash, and a MIME boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- a stored file's hash, and a MIME boundary.
 import * as NodeCrypto from "node:crypto";
 
 import {

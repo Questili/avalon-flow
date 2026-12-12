@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- short synchronous hashes for the provider/MCP seam.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- short synchronous hashes for the provider/MCP seam.
 import * as NodeCrypto from "node:crypto";
 import type {
   KinAgentId,

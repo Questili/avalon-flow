@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- each test keeps its blob store in a temporary directory.
+// oxlint-disable effecttsgo/node-builtin-import -- each test keeps its blob store in a temporary directory.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

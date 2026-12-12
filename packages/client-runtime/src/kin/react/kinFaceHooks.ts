@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - A face's one-shot timers run in React, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- A face's one-shot timers run in React, outside an Effect runtime.
 import type { KinMessage, KinPresence } from "@t3tools/contracts";
 import { useEffect, useState, useSyncExternalStore } from "react";
 

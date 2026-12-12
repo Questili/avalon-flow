@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off - A promise-based store driven from React, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-console -- A promise-based store driven from React, outside an Effect runtime.
 import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 

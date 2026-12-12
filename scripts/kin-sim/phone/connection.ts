@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- drives the caller's isolated development client.
 import { sleepBounded } from "../core/delay.ts";
 import { KinOrgsListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";

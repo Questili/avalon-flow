@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- the standalone eval CLI reads local files and prints the comparison.
 /**
  * `pnpm kin:surface --run <run folder> [--out <file>]` writes what every Kin case can receive from
  * this checkout (`surface.ts`) to `<file>`, by default `<run folder>/surface.json`. No model call.

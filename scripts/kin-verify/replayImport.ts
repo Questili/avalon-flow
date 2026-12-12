@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the developer-only import takes a read-only SQLite snapshot.
+// oxlint-disable effecttsgo/node-builtin-import -- the developer-only import takes a read-only SQLite snapshot.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- self-contained migration hashes deterministic ids without importing app code.
+// oxlint-disable effecttsgo/node-builtin-import -- self-contained migration hashes deterministic ids without importing app code.
 import * as NodeCrypto from "node:crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

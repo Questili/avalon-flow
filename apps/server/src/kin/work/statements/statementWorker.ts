@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the isolated reader process: no server runtime is loaded here.
 import * as NodeBuffer from "node:buffer";
 
 import { readStatementFile } from "./statementFiles.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- loads the standalone browser fixture.
+// oxlint-disable effecttsgo/node-builtin-import -- loads the standalone browser fixture.
 
 import * as NodeFSP from "node:fs/promises";
 import { chromium } from "playwright-core";

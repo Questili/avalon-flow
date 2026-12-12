@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- real-process sandbox tests spawn child processes and inspect /proc.
+// oxlint-disable effecttsgo/node-builtin-import -- real-process sandbox tests spawn child processes and inspect /proc.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

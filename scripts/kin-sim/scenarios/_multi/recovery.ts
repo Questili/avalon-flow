@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- isolates the chat marker on each restart replay.
+// oxlint-disable effecttsgo/node-builtin-import -- isolates the chat marker on each restart replay.
 import * as NodeCrypto from "node:crypto";
 import { targetOf } from "../../capture/web-actions.ts";
 import type { MultiScenario, Phase, View } from "../../multi/types.ts";

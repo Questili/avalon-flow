@@ -52,6 +52,7 @@ export const watchReader = Effect.fn("KinWatches.reader")(function* (
 ) {
   const viewer = yield* viewerOf(people, orgId).pipe(
     Effect.mapError(
+      // oxlint-disable-next-line t3code/require-error-cause -- an unknown and an inaccessible company must give the same response.
       () => new KinChatError({ reason: "not_found", message: "No such company here." }),
     ),
   );

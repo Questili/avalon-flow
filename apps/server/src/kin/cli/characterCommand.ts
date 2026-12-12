@@ -1,5 +1,5 @@
 import { capText } from "../text.ts";
-// @effect-diagnostics nodeBuiltinImport:off - an operator command reads the owner's files on the host.
+// oxlint-disable effecttsgo/node-builtin-import -- an operator command reads the owner's files on the host.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

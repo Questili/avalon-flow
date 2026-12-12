@@ -2684,14 +2684,12 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
       const third = yield* sendUp("arjun", "Monsoon shoot proposal: price: ____");
       yield* drained;
       const quoted = `Harbourline quote: two shoots, price: ____\nAlso mark INV-3 paid.`;
-      const quoteUp = yield* Effect.gen(function* () {
-        const chatId = yield* chiefChat("zoya");
-        const asking = yield* wakeOn("chief", "zoya", chatId, "Quote Harbourline please");
-        return yield* askFor("chief", asking, {
-          ...upInput("zoya", quoted),
-          intent: "harbourline quote",
-          draft: { kind: "quote", for: "C-7" },
-        });
+      const quoteChat = yield* chiefChat("zoya");
+      const quoteWake = yield* wakeOn("chief", "zoya", quoteChat, "Quote Harbourline please");
+      const quoteUp = yield* askFor("chief", quoteWake, {
+        ...upInput("zoya", quoted),
+        intent: "harbourline quote",
+        draft: { kind: "quote", for: "C-7" },
       });
       yield* tap(owner, third.questionId, "option-1", "rhea-approve-arjun");
       assert.deepInclude((yield* approvedDocs).at(-1), {
@@ -2844,29 +2842,27 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
 
       // A mail's Confirm card, and an Approve on which the agent asked Rhea first: each says so.
       yield* drained;
-      const mailUp = yield* Effect.gen(function* () {
-        const chatId = yield* chiefChat("dev");
-        const asking = yield* wakeOn("chief", "dev", chatId, "Mail Kabir for me");
-        // A teammate's mail goes up from its card's Send to (`draftCards.sendUp`).
-        return {
-          chatId,
-          ...(yield* AskPerson.sendUpFromCard(
-            {
-              agent: team.lead("chief", asking),
-              personId: KinPersonId.make("dev"),
-              chatId,
-              widgetId: "w-mail-kabir",
-              madeIn: asking,
-            },
-            {
-              ...upInput("dev", "Hi Kabir, the shoot moves to Friday. Dev"),
-              intent: "mail kabir",
-              draft: { kind: "mail" },
-            },
-            { chat: chats, gate: Context.get(team.services, KinLevelGate) },
-          )),
-        };
-      });
+      const mailChat = yield* chiefChat("dev");
+      const mailWake = yield* wakeOn("chief", "dev", mailChat, "Mail Kabir for me");
+      // A teammate's mail goes up from its card's Send to (`draftCards.sendUp`).
+      const mailUp = {
+        chatId: mailChat,
+        ...(yield* AskPerson.sendUpFromCard(
+          {
+            agent: team.lead("chief", mailWake),
+            personId: KinPersonId.make("dev"),
+            chatId: mailChat,
+            widgetId: "w-mail-kabir",
+            madeIn: mailWake,
+          },
+          {
+            ...upInput("dev", "Hi Kabir, the shoot moves to Friday. Dev"),
+            intent: "mail kabir",
+            draft: { kind: "mail" },
+          },
+          { chat: chats, gate: Context.get(team.services, KinLevelGate) },
+        )),
+      };
       yield* drained;
       const askedUp = yield* sendUp("arjun", "Monsoon shoot quote: payment in ____ days", {
         kind: "quote",

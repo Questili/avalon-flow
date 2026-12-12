@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the standalone CLI drives local executables and artifact files.
+// oxlint-disable effecttsgo/node-builtin-import -- the standalone CLI drives local executables and artifact files.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 

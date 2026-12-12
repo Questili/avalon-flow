@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- changes a folder's mode through a descriptor opened beneath its parent, which Effect's FileSystem cannot express.
+// oxlint-disable effecttsgo/node-builtin-import -- changes a folder's mode through a descriptor opened beneath its parent, which Effect's FileSystem cannot express.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -9,7 +9,7 @@ import { descriptorBackend, openRelative } from "../openBeneath.ts";
 
 export type FolderHandle = NodeFS.promises.FileHandle;
 
-const { O_RDONLY, O_DIRECTORY = 0, O_NOFOLLOW = 0 } = NodeFS.constants;
+const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = NodeFS.constants;
 
 export class FolderHandleError extends Schema.TaggedError<FolderHandleError>()(
   "FolderHandleError",

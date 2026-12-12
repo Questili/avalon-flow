@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- removes a legacy restore copy from the server's own attachment store.
+// oxlint-disable effecttsgo/node-builtin-import -- removes a legacy restore copy from the server's own attachment store.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 
@@ -2561,12 +2561,14 @@ export function build(
         }
         const batchId = newBatch();
         const draft = draftOf(orgId, viewer);
-        const placed = [];
         // A folder before what was in it, so each comes back into its own folder where it can.
-        for (const chain of chains.toSorted((a, b) => a.length - b.length))
-          placed.push(
-            yield* planRestore(draft, actor, batchId, yield* chainNow(draft, chain.at(-1)!.fileId)),
-          );
+        const placed = yield* Effect.forEach(
+          chains.toSorted((a, b) => a.length - b.length),
+          (chain) =>
+            chainNow(draft, chain.at(-1)!.fileId).pipe(
+              Effect.flatMap((current) => planRestore(draft, actor, batchId, current)),
+            ),
+        );
         yield* run(draft.steps);
         return changed(
           batchId,

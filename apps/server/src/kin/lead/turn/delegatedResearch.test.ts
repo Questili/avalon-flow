@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalJsonInEffect:off - In-process scripted agent driving the real Kin MCP endpoint and Claude session hooks.
+// oxlint-disable effecttsgo/node-builtin-import -- In-process scripted agent driving the real Kin MCP endpoint and Claude session hooks.
 import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import {

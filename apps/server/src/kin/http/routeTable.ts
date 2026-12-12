@@ -20,13 +20,13 @@ const recording = (router: HttpRouter.HttpRouter, prefix: string): HttpRouter.Ht
     ...router,
     prefixed: (next) => recording(router.prefixed(next), joined(prefix, next)),
     // Generic in the handler's requirements, so not an Effect.fn.
-    // @effect-diagnostics-next-line effectFnOpportunity:off
+    // oxlint-disable-next-line effecttsgo/effect-fn-opportunity -- route handlers are generic in their service requirements.
     add: (method, path, handler, options) =>
       Effect.suspend(() => {
         table.push({ method, path: joined(prefix, path) });
         return router.add(method, path, handler, options);
       }),
-    // @effect-diagnostics-next-line effectFnOpportunity:off
+    // oxlint-disable-next-line effecttsgo/effect-fn-opportunity -- route handlers are generic in their service requirements.
     addAll: (routes) =>
       Effect.suspend(() => {
         for (const route of routes)

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- prepares attachment fixtures on the real filesystem.
 import * as NodeFS from "node:fs";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodePath from "node:path";
@@ -4850,15 +4850,13 @@ describe("KinChatService", () => {
         const [opened] = yield* pull;
         assert.strictEqual(opened?._tag, "backlog");
         if (opened?._tag !== "backlog") return;
-        const sent = [];
-        for (const n of [1, 2, 3])
-          sent.push(
-            yield* service.send(person, {
-              chatId: chat.chatId,
-              body: `Owner note ${n}`,
-              clientMessageId: `behind-${n}`,
-            }),
-          );
+        const sent = yield* Effect.forEach([1, 2, 3], (n) =>
+          service.send(person, {
+            chatId: chat.chatId,
+            body: `Owner note ${n}`,
+            clientMessageId: `behind-${n}`,
+          }),
+        );
         // Ten thousand more wait on a screen that reads none of them.
         for (let seq = 0; seq < 10_000; seq += 1)
           yield* hub.publish({

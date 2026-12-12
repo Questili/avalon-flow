@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - writes a large invented company for kin-bench.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- writes a large invented company for kin-bench.
 /**
  * The `bench` seed: Ambermill (the lifecycle seed) at the size a busy studio reaches in a year,
  * so lists and long chats are realistic. Written through the real entry points: `kin import` for

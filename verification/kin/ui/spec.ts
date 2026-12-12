@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-date -- executes in the browser and checks text against the local calendar.
 // Kin's UI properties for Bombadil. The runner picks the role; see README.md for what each means.
 // Extractors run inside the page and must be self-contained; properties run in Bombadil.
 import { always, eventually, next, now } from "@antithesishq/bombadil";

@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- exercises the standalone tool with real files outside the workspace runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

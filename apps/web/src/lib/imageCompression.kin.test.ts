@@ -149,8 +149,10 @@ describe("HEIC attachment preparation", () => {
         },
       );
       const original = makeHeicFile();
-      const preparation = prepareImageForAttachment(original, 1024, edge);
-      const queued = prepareImageForAttachment(makeHeicFile({ name: "next.heic" }), 1024, edge);
+      const preparation = prepareImageForAttachment(original, 1024, { maxEdge: edge });
+      const queued = prepareImageForAttachment(makeHeicFile({ name: "next.heic" }), 1024, {
+        maxEdge: edge,
+      });
       const results = Promise.all([preparation, queued]);
       try {
         const thumbnail = await createComposerImageThumbnail(original);
@@ -181,7 +183,7 @@ describe("HEIC attachment preparation", () => {
       vi.mocked(createImageBitmap).mockRejectedValue(new Error("HEIC is not supported natively"));
       mocks.heicTo.mockResolvedValueOnce({ width: 4000, height: 3000, close });
 
-      const result = await prepareImageForAttachment(original, 1_000_000, edge);
+      const result = await prepareImageForAttachment(original, 1_000_000, { maxEdge: edge });
 
       expect(result.ok && result.file.name).toBe("large.jpg");
       expect(result.ok && result.file.type).toBe("image/jpeg");
@@ -239,7 +241,7 @@ describe("attachment max edge", () => {
       const { canvases, encodes } = stubDecoder({ width: 3024, height: 4032 });
       const original = image(jpegHeader(4032, 3024), "photo.jpg", "image/jpeg");
 
-      const result = await prepareImageForAttachment(original, 10 * 1024 * 1024, edge);
+      const result = await prepareImageForAttachment(original, 10 * 1024 * 1024, { maxEdge: edge });
 
       expect(canvases).toEqual([size]);
       expect(encodes).toEqual([{ type: "image/jpeg", quality: 0.92 }]);
@@ -255,14 +257,15 @@ describe("attachment max edge", () => {
       type: "image/jpeg",
       edge: KIN_CHAT_PHOTO_MAX_EDGE,
     },
-  ])("passes $label through without decoding it", async ({ header, type, edge }) => {
-    const { decode } = stubDecoder({ width: 3000, height: 1040 });
+  ])("passes $label through after checking it decodes", async ({ header, type, edge }) => {
+    const { decode, encodes } = stubDecoder({ width: 3000, height: 2250 });
     const original = image(header, "image", type);
 
-    const result = await prepareImageForAttachment(original, 10 * 1024 * 1024, edge);
+    const result = await prepareImageForAttachment(original, 10 * 1024 * 1024, { maxEdge: edge });
 
     expect(result.ok && result.file).toBe(original);
     expect(result.ok && result.recompressed).toBe(false);
-    expect(decode).not.toHaveBeenCalled();
+    expect(decode).toHaveBeenCalledExactlyOnceWith(original);
+    expect(encodes).toEqual([]);
   });
 });

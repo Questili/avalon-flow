@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the developer harness launches a private process tree.
+// oxlint-disable effecttsgo/node-builtin-import -- the developer harness launches a private process tree.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- runs local Tesseract OCR as a free scripted reader.
+// oxlint-disable effecttsgo/node-builtin-import -- runs local Tesseract OCR as a free scripted reader.
 import * as NodeChildProcess from "node:child_process";
 import sharp from "sharp";
 import { closerPicture, glancePicture } from "./pictures.ts";

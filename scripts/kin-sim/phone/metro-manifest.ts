@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- loopback Expo dev launcher adapter.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- loopback Expo dev launcher adapter.
 import * as NodeHttp from "node:http";
 import { safePort } from "../kit/phone/device.ts";
 

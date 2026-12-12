@@ -1,7 +1,22 @@
 import type { OxlintConfig } from "vite-plus/lint";
+import legacyMocks from "./kin-legacy-test-mocks.json" with { type: "json" };
 
 // Kin's own lint rules, spread into the root vite.config.ts overrides in place.
 export const kinLintOverrides = [
+  {
+    // The mobile replacement runs under the same native clock as its destination.
+    files: ["branding/assets/apps/mobile/src/features/observability/localCrashDetails.ts"],
+    rules: { "effecttsgo/global-date": "off" },
+  },
+  // Unlike upstream's file exclusions, a pre-sync suite cannot add even one more mock.
+  ...Object.entries(legacyMocks).map<NonNullable<OxlintConfig["overrides"]>[number]>(
+    ([count, files]) => ({
+      files,
+      rules: {
+        "t3code/no-mock-soup-in-tests": ["error", { maxOccurrences: Number(count) }],
+      },
+    }),
+  ),
   {
     files: [
       "apps/web/src/kin/**/*.{ts,tsx}",

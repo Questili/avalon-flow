@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers format host ISO times for React render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import {
   KIN_BILL_BATCH_CARD,
   KinBillBatchCard,
@@ -693,8 +693,12 @@ export function kinBillsKeptAll(result: KinBillsKeepReadResult) {
     other === 0
       ? null
       : check === 0
-        ? `${other === 1 ? "1 wasn't" : `${other} weren't`}`
-        : `${other === 1 ? "1 other wasn't" : `${other} others weren't`}`,
+        ? other === 1
+          ? "1 wasn't"
+          : `${other} weren't`
+        : other === 1
+          ? "1 other wasn't"
+          : `${other} others weren't`,
   ].filter((part) => part !== null);
   return {
     said: left.length === 0 ? said : `${said} ${left.join(" and ")}: why is on each.`,

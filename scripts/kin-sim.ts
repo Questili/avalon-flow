@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - simulator CLI.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- simulator CLI.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type { SimState } from "./kin-sim/types.ts";

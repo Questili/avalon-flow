@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - local simulator tape files.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- local simulator tape files.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

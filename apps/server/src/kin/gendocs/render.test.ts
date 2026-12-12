@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a local TCP listener stands in for a proxy, to count any connection Typst makes.
 import * as NodeNet from "node:net";
 import * as NodeZlib from "node:zlib";
 

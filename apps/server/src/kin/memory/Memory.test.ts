@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests plumbing-only --no-checkout git import and 0o555 folder recovery.
+// oxlint-disable effecttsgo/node-builtin-import -- tests plumbing-only --no-checkout git import and 0o555 folder recovery.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";

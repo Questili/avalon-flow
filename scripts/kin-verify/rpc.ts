@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalFetch:off extendsNativeError:off - a dev CLI speaking effect-rpc's JSON frames.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-fetch, effecttsgo/extends-native-error -- a dev CLI speaking effect-rpc's JSON frames.
 import {
   AuthAccessTokenType,
   AuthEnvironmentBootstrapTokenType,

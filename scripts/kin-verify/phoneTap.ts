@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - a dev CLI loading the phone's own code.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a dev CLI loading the phone's own code.
 /**
  * A tap on a captured push, as the phone handles it: the push's payload goes through the phone
  * app's own `kinNotificationRoute`, and this prints the screens it would open. No simulator.

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - headless real-client replay check.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- headless real-client replay check.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

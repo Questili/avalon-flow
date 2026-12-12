@@ -143,6 +143,9 @@ text:
     from: "Run T3 Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`."
     to: "Run Avalon Flow in this terminal and open it in your browser. For other devices, use the host's remote-access setup."
     exact: true
+  - files: [apps/server/src/cli/thread.ts]
+    from: " questions. Answer them in T3 Code."
+    to: " questions. Answer them in Avalon Flow."
   - files: [apps/server/src/cli/server.ts]
     from: "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`."
     to: "Run Avalon Flow in this terminal without opening a browser, and print pairing details. If the server is already running, create a code in Settings → Sharing & access."
@@ -508,8 +511,13 @@ text:
     from: "t3code-dev://app"
     to: "kin-dev://app"
     exact: true
+  - files: [apps/desktop/src/window/DesktopFrontendPages.ts]
+    from: "https://t3.codes/docs/custom-frontends"
+    to: "https://github.com/Questili/avalon-flow/blob/main/docs/user/custom-frontends.md"
+    exact: true
   - files:
       - apps/server/src/os-jank.ts
+      - apps/web/vite/desktopFrontend.ts
       - apps/server/src/cli/browser.ts
       - apps/desktop/src/app/DesktopStatePaths.ts
       - scripts/dev-runner.ts
@@ -737,6 +745,11 @@ text:
     from: Then restart T3 Code.
     to: Then restart Avalon Flow.
   - files:
+      - apps/desktop/scripts/dev-app-cleanup.ts
+      - apps/desktop/scripts/dev-electron.mjs
+      - apps/desktop/src/app/DesktopCustomFrontend.ts
+      - apps/desktop/src/window/DesktopFrontendPages.ts
+      - apps/web/vite/desktopFrontend.ts
       - apps/server/src/auth/EnvironmentAuth.ts
       - apps/server/src/background/KeepAwake.ts
       - apps/server/src/cli/connect.ts
@@ -753,11 +766,15 @@ text:
       - apps/server/src/orchestration-v2/PullRequestWatchReactor.ts
       - apps/server/src/peer/PeerClientPairing.ts
       - apps/server/src/peer/PeerMcpClient.ts
+      - apps/server/src/peer/PeerThreadRelay.ts
+      - apps/server/src/peer/handoff/ThreadHandoff.ts
+      - apps/server/src/provider/Drivers/CodexManagedProvider.ts
       - apps/server/src/preview/PreviewTunnel.ts
       - apps/server/src/preview/ServerBrowser.ts
       - apps/server/src/preview/ServerBrowserPage.ts
       - apps/server/src/serviceLauncher.ts
       - apps/server/src/startupAccess.ts
+      - packages/source-control-github/src/server/GitHubCredentials.ts
     from: T3 Code
     to: Avalon Flow
 
@@ -1743,25 +1760,33 @@ leaks:
       files:
         - apps/web/src/components/GitHubStarPrompt.tsx
         - apps/web/src/components/desktopUpdate.logic.ts
-    - reason: Blume uses T3 Code's marketing home as its logo link and canonical origin for upstream's /docs deployment.
+    - reason: The custom frontend warning cites T3 Tools' own terms, not an Avalon Flow policy.
       leak: t3-domain
-      text: "^https://t3\\.codes$"
-      files: [apps/docs/blume.config.ts]
-    - reason: The upstream documentation website's Download action goes to upstream's own releases.
-      leak: t3-domain
-      text: "^https://t3\\.codes/download$"
-      files: [apps/docs/blume.config.ts]
-    - reason: Blume assembles edit links to upstream's documentation repository; Avalon Flow does not publish this site.
+      text: "^https://t3[.]codes/terms-of-service#liability$"
+      files: [apps/desktop/src/window/DesktopFrontendPages.ts]
+    - reason: An in-memory story fixture builds a PR link for a simulated thread, never a live watch.
       leak: expo-owner
-      text: "^pingdotgg$"
+      text: "^(https://github[.]com/)?pingdotgg/t3code(/pull/)?$"
+      files: [apps/server/src/orchestration-v2/story/ThreadCommands.ts]
+    - reason: Blume's header and footer link to the upstream documentation site, which Avalon Flow does not publish.
+      leak: t3-domain
+      text: "^https://t3[.]codes(/(download|terms-of-service|privacy-policy|security-policy))?$"
+      files: [apps/docs/blume.config.ts, apps/docs/theme.css]
+    - reason: Blume's edit and repository links point at the upstream docs sources.
+      leak: expo-owner
+      text: "^(pingdotgg|https://github[.]com/pingdotgg/t3code)$"
+      files: [apps/docs/blume.config.ts]
+    - reason: Blume's download link belongs to the upstream documentation site, not the hosted app.
+      leak: bundle-id
+      text: "^https://play[.]google[.]com/store/apps/details[?]id=com[.]t3tools[.]t3code$"
       files: [apps/docs/blume.config.ts]
     - reason: The repository component of the same upstream Blume edit links, not an application URL scheme.
       leak: scheme-name
       text: "^t3code$"
       files: [apps/docs/blume.config.ts]
-    - reason: A CSS comment credits the upstream marketing palette; it makes no request.
+    - reason: CSS comments credit the upstream marketing palette and layout; they make no requests.
       leak: t3-domain
-      text: "Matches the t3[.]codes palette in apps/marketing/src/layouts/Layout[.]astro"
+      text: "^/[*] .*t3[.]codes"
       files: [apps/docs/theme.css]
     # Ignored files are still leak-scanned; these are what they keep, and why.
     - reason: >-

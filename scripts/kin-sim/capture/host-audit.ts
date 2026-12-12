@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- OCR and disk safeguards for disposable browser runs.
+// oxlint-disable effecttsgo/node-builtin-import -- OCR and disk safeguards for disposable browser runs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

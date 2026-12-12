@@ -9,11 +9,11 @@ export const KIN_HOST_POLICY = {
   schemaVersion: 1,
   organization: "Avalon Flow",
   settings: {
-    linkedEnvironmentsEnabled: { value: false, locked: true },
     guestSharingEnabled: { value: false, locked: true },
     workflowsEnabled: { value: false, locked: true },
   },
   limits: {
+    linkedEnvironments: false,
     telemetry: false,
     browserCookieImport: false,
     updates: { mode: "off" },

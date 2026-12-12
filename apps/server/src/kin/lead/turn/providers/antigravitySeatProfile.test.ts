@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the race and link checks read and plant files directly.
+// oxlint-disable effecttsgo/node-builtin-import -- the race and link checks read and plant files directly.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

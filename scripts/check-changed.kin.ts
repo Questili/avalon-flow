@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- repo paths are POSIX whatever the host.
+// oxlint-disable effecttsgo/node-builtin-import -- repo paths are POSIX whatever the host.
 import * as NodePath from "node:path";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

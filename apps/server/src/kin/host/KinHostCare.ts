@@ -352,14 +352,13 @@ const make = Effect.gen(function* () {
   const publish = (event: Parameters<KinChatHub["Service"]["publish"]>[0]) =>
     Option.isSome(hub) ? sql.afterCommit(hub.value.publish(event)) : Effect.void;
 
-  const version = yield* Effect.gen(function* () {
-    if (checkout === undefined) return packageJson.version;
-    const build = yield* fs.realPath(checkout).pipe(Effect.option);
-    const sha = Option.map(build, (dir) => path.basename(dir).slice(0, 12));
-    return Option.isSome(sha) && /^[0-9a-f]{7,}$/.test(sha.value)
+  const build =
+    checkout === undefined ? Option.none() : yield* fs.realPath(checkout).pipe(Effect.option);
+  const sha = Option.map(build, (dir) => path.basename(dir).slice(0, 12));
+  const version =
+    Option.isSome(sha) && /^[0-9a-f]{7,}$/.test(sha.value)
       ? `${packageJson.version} (${sha.value})`
       : packageJson.version;
-  });
 
   const readSpace = Effect.fn("KinHostCare.readSpace")(function* () {
     if (devCheckout !== undefined) {

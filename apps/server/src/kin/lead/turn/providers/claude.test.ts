@@ -87,11 +87,12 @@ const hookBase = {
   cwd: "/fake",
 };
 const hookOutputs = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions, input: HookInput) =>
-  Effect.promise(() =>
-    Promise.all(
-      (options.hooks?.[input.hook_event_name] ?? []).flatMap(({ hooks }) =>
-        hooks.map((hook) => hook(input, undefined, { signal: new AbortController().signal })),
-      ),
+  Effect.suspend(() =>
+    Effect.forEach(
+      (options.hooks?.[input.hook_event_name] ?? []).flatMap(({ hooks }) => hooks),
+      (hook) =>
+        Effect.promise(() => hook(input, undefined, { signal: new AbortController().signal })),
+      { concurrency: "unbounded" },
     ),
   );
 

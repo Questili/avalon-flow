@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads a legacy restore copy or a doc's file once, without following links, to take it into the blob store.
+// oxlint-disable effecttsgo/node-builtin-import -- reads a legacy restore copy or a doc's file once, without following links, to take it into the blob store.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 
@@ -75,7 +75,7 @@ export class FilesSandbox extends Context.Service<
   }
 >()("t3/kin/storage/FilesSandbox") {}
 
-const { O_NOFOLLOW = 0, O_RDONLY } = NodeFS.constants;
+const { O_NOFOLLOW, O_RDONLY } = NodeFS.constants;
 
 const errnoCode = (cause: unknown): string | undefined =>
   typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string"

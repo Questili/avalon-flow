@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests look at the real tree Kin writes, in a fresh temp folder.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests look at the real tree Kin writes, in a fresh temp folder.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

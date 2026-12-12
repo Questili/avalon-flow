@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- attaches leak evidence to the screenshot's existing kit.
+// oxlint-disable effecttsgo/node-builtin-import -- attaches leak evidence to the screenshot's existing kit.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Page } from "playwright-core";

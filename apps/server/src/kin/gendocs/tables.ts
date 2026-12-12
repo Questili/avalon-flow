@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a workbook is a small zip written in memory; zlib's deflate and crc32 are synchronous and exact.
 import * as NodeZlib from "node:zlib";
 
 import { formatKinMoney, kinBankDirection } from "@t3tools/contracts";

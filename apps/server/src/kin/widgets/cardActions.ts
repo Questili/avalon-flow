@@ -235,53 +235,50 @@ const drawRun = Effect.fn("KinCardActions.drawRun")(function* (
     )
       return yield* notAllowed(SHARED_REFUSAL);
   });
-  const plan: RunPlan = yield* Effect.gen(function* () {
-    switch (input.kind) {
-      case "start": {
-        yield* ownerTier("kin_defer");
-        // The tap checks this again; a card never offers a start Kin can't make now.
-        if (yield* (yield* KinDeferralStopSwitch).isStopped(orgId))
-          return yield* refuse(
-            "Avalon Flow's deferred work is stopped, so a card can't start it now.",
-          );
-        const sql = yield* SqlClient.SqlClient;
-        const [run] = yield* sql<{ state: string; dueAt: number | null }>`SELECT state,
+  switch (input.kind) {
+    case "start": {
+      yield* ownerTier("kin_defer");
+      // The tap checks this again; a card never offers a start Kin can't make now.
+      if (yield* (yield* KinDeferralStopSwitch).isStopped(orgId))
+        return yield* refuse(
+          "Avalon Flow's deferred work is stopped, so a card can't start it now.",
+        );
+      const sql = yield* SqlClient.SqlClient;
+      const [run] = yield* sql<{ state: string; dueAt: number | null }>`SELECT state,
             due_at AS "dueAt" FROM kin_deferral_runs
           WHERE org_id = ${orgId} AND item_id = ${input.target}`;
-        if (run === undefined) return yield* notFound(`deferral ${input.target.slice(0, 40)}`);
-        if (!PENDING_RUNS.includes(run.state) || run.dueAt === null)
-          return yield* refuse("That deferral isn't due, so it can't start now.");
-        const memory = yield* Effect.serviceOption(Memory.Memory);
-        const item = Option.isNone(memory)
-          ? Option.none()
-          : yield* memory.value
-              .readItemQuietly(orgId, KinMemoryItemId.make(input.target), "triggers")
-              .pipe(Effect.option);
-        if (Option.isNone(item) || item.value.head.kind !== "deferral")
-          return yield* notFound(`deferral ${input.target.slice(0, 40)}`);
-        return {
-          kind: "start",
-          itemId: input.target,
-          dueAt: run.dueAt,
-          title: (yield* deferralCard(orgId, input.target))?.title ?? input.target,
-          chat: item.value.head.chat ?? null,
-          sourceEvent: item.value.head.source_event ?? null,
-          draw: drawn,
-        } as const;
-      }
-      default: {
-        const name = NAME_OF.get(input.kind);
-        if (name === undefined) return yield* refuse("That action can't be offered here.");
-        const prepared = yield* prepare(
-          name,
-          { target: input.target },
-          { by: "agent", lead, turn: { drawn, teammates } },
-        );
-        return prepared.plan as RunPlan;
-      }
+      if (run === undefined) return yield* notFound(`deferral ${input.target.slice(0, 40)}`);
+      if (!PENDING_RUNS.includes(run.state) || run.dueAt === null)
+        return yield* refuse("That deferral isn't due, so it can't start now.");
+      const memory = yield* Effect.serviceOption(Memory.Memory);
+      const item = Option.isNone(memory)
+        ? Option.none()
+        : yield* memory.value
+            .readItemQuietly(orgId, KinMemoryItemId.make(input.target), "triggers")
+            .pipe(Effect.option);
+      if (Option.isNone(item) || item.value.head.kind !== "deferral")
+        return yield* notFound(`deferral ${input.target.slice(0, 40)}`);
+      return {
+        kind: "start",
+        itemId: input.target,
+        dueAt: run.dueAt,
+        title: (yield* deferralCard(orgId, input.target))?.title ?? input.target,
+        chat: item.value.head.chat ?? null,
+        sourceEvent: item.value.head.source_event ?? null,
+        draw: drawn,
+      } as const satisfies RunPlan;
     }
-  });
-  return plan;
+    default: {
+      const name = NAME_OF.get(input.kind);
+      if (name === undefined) return yield* refuse("That action can't be offered here.");
+      const prepared = yield* prepare(
+        name,
+        { target: input.target },
+        { by: "agent", lead, turn: { drawn, teammates } },
+      );
+      return prepared.plan as RunPlan;
+    }
+  }
 });
 
 /** "Take the default" of an open question of this agent's, with that default's own action. */

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalJsonInEffect:off - Paths and an offline fetch guard for a scripted ACP agent.
+// oxlint-disable effecttsgo/node-builtin-import -- Paths and an offline fetch guard for a scripted ACP agent.
 import {
   AuthKinChatScope,
   AuthSessionId,

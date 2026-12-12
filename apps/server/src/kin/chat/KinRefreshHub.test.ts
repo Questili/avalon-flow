@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the guard reads source files synchronously, outside any Effect.
+// oxlint-disable effecttsgo/node-builtin-import -- the guard reads source files synchronously, outside any Effect.
 import { assert, describe, it } from "@effect/vitest";
 import {
   KIN_STREAMS,

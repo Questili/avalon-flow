@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - checks authored fixture copy against the server source.
+// oxlint-disable effecttsgo/node-builtin-import -- checks authored fixture copy against the server source.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import {

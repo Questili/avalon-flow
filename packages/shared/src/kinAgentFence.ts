@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- derives deterministic folder-safe fence ids with SHA-256.
+// oxlint-disable effecttsgo/node-builtin-import -- derives deterministic folder-safe fence ids with SHA-256.
 import * as NodeCrypto from "node:crypto";
 
 export type AgentFenceBackend = "linux-runner" | "local-sandbox" | "none";

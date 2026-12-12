@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure form helpers count due days for React render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure form helpers count due days for React render, outside an Effect runtime.
 import {
   KIN_DEFAULT_HOME_CURRENCY,
   parseKinMoney,

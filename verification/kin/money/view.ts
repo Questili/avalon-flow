@@ -7,7 +7,8 @@ const field = (value: Value | undefined, name: string): Value | undefined =>
     ? value[name]
     : undefined;
 const live = (vars: Vars) => list(vars["pays"]).filter((x) => field(x, "live") === true);
-const paid = (vars: Vars) => live(vars).reduce((sum, x) => sum + Number(field(x, "minor")), 0);
+const paid = (vars: Vars) =>
+  live(vars).reduce<number>((sum, x) => sum + Number(field(x, "minor")), 0);
 const at = (vars: Vars, name: string, index: number) => list(vars[name])[index];
 
 export const title = "Money recorded on a Confirm";

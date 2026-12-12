@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a random id for a held file; SecureRandom would add a service.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a random id for a held file; SecureRandom would add a service.
 import * as NodeCrypto from "node:crypto";
 
 import type { KinImportUpload, KinOrgId, KinPersonId } from "@t3tools/contracts";

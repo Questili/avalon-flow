@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- verify provider JWTs with throwaway public keys.
+// oxlint-disable effecttsgo/node-builtin-import -- verify provider JWTs with throwaway public keys.
 import * as NodeCrypto from "node:crypto";
 
 import { assert } from "@effect/vitest";

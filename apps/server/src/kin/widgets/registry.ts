@@ -35,6 +35,7 @@ export const validateState = Effect.fn("KinWidgetRegistry.validateState")(functi
     return yield* new KinChatError({ reason: "invalid_state", message: "Unknown widget type." });
   return yield* Schema.decodeUnknownEffect(schema)(state).pipe(
     Effect.mapError(
+      // oxlint-disable-next-line t3code/require-error-cause -- a schema error contains the widget’s private state and cannot travel over RPC.
       () => new KinChatError({ reason: "invalid_state", message: "Invalid widget state." }),
     ),
   );

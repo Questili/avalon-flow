@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- write invented attachments into the isolated upload store.
+// oxlint-disable effecttsgo/node-builtin-import -- write invented attachments into the isolated upload store.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Sources the real host script in bash against a throwaway home.
+// oxlint-disable effecttsgo/node-builtin-import -- Sources the real host script in bash against a throwaway home.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -300,7 +300,7 @@ space_short $((1024 * 1024))`);
 now=$(date +%s%3N)
 for status in "" '"ok":true,"lastGoodAt":'$((now - 3600000)) '"ok":true,"lastGoodAt":'$((now - 37 * 3600000)) '"ok":false,"lastGoodAt":'$((now - 3600000)); do
   mkdir -p "$BACKUP_DIR" && rm -f "$BACKUP_DIR"/* "$BACKUP_STATUS"
-  [ -z "$status" ] || echo "{\"ranAt\":$now,$status,\"bytes\":1,\"error\":\"\"}" >"$BACKUP_STATUS"
+  [ -z "$status" ] || printf '{"ranAt":%s,%s,"bytes":1,"error":""}\\n' "$now" "$status" >"$BACKUP_STATUS"
   for n in $(seq -w 1 12); do touch "$BACKUP_DIR/statev2-202601\${n}T000000Z-aaaaaaaaaaaa.sqlite"; done
   prune_backups
   echo "kept $(ls "$BACKUP_DIR" | wc -l | tr -d ' ')"

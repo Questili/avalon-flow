@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests swap files at the descriptor open and at Node's own by-path read.
+// oxlint-disable effecttsgo/node-builtin-import -- tests swap files at the descriptor open and at Node's own by-path read.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";

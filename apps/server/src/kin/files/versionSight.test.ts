@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a version's bytes are staged as a file on disk, as a save stages them.
+// oxlint-disable effecttsgo/node-builtin-import -- a version's bytes are staged as a file on disk, as a save stages them.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

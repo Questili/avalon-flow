@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- kernel scope names must be unique across capture lanes.
+// oxlint-disable effecttsgo/node-builtin-import -- kernel scope names must be unique across capture lanes.
 import * as NodeModule from "node:module";
 import type * as NodeCrypto from "node:crypto";
 import { freezeFromEnv, install } from "../../kin-lookbook/freeze.ts";

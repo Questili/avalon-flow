@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure calendar helpers for view text, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure calendar helpers for view text, outside an Effect runtime.
 import { kinWhenParts } from "@t3tools/contracts";
 
 import { kinCount } from "./kinCount.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - writes an invented company into a dev instance.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- writes an invented company into a dev instance.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

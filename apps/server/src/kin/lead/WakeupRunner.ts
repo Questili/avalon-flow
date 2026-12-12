@@ -1835,92 +1835,90 @@ const make = Effect.gen(function* () {
       // Someone besides the owner joined while it worked: it says nothing more, and a fresh
       // wake-up answers its events (`KinEventQueue.finish`).
       let abandoned = yield* isAborted(row);
-      yield* Effect.gen(function* () {
-        // The reply lands before memory commits, while the wake-up still owns its lane. Its run
-        // just ended, so a reply follow-up keeps the grant while it works, not while silent.
-        if (Option.isSome(bridge) && !stopped && !abandoned) {
-          const completing = bridge.value.complete({
-            orgId: row.orgId,
-            wakeupId: row.wakeupId,
-            projectId,
-            rootRunId: runId,
-            rescue: status === "completed",
-            stopped: status === "interrupted",
-            waitForFollowUp: (runId) =>
-              waitForRuns(runId, true).pipe(
-                Effect.andThen(
-                  threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["queued"] }),
-                ),
-                Effect.flatMap(({ runs }) => cancelQueuedSteers(runs)),
+      // The reply lands before memory commits, while the wake-up still owns its lane. Its run
+      // just ended, so a reply follow-up keeps the grant while it works, not while silent.
+      if (Option.isSome(bridge) && !stopped && !abandoned) {
+        const completing = bridge.value.complete({
+          orgId: row.orgId,
+          wakeupId: row.wakeupId,
+          projectId,
+          rootRunId: runId,
+          rescue: status === "completed",
+          stopped: status === "interrupted",
+          waitForFollowUp: (runId) =>
+            waitForRuns(runId, true).pipe(
+              Effect.andThen(
+                threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["queued"] }),
               ),
+              Effect.flatMap(({ runs }) => cancelQueuedSteers(runs)),
+            ),
+        });
+        if (status === "completed") {
+          lastWork.set(threadId, yield* Clock.currentTimeMillis);
+          yield* keepFloor();
+          const holdingFloor = Effect.gen(function* () {
+            while (true) {
+              const left = quietUntil() - (yield* Clock.currentTimeMillis);
+              if (left <= 0) return yield* Effect.never;
+              yield* Effect.sleep(left);
+              yield* keepFloor();
+            }
           });
-          if (status === "completed") {
-            lastWork.set(threadId, yield* Clock.currentTimeMillis);
-            yield* keepFloor();
-            const holdingFloor = Effect.gen(function* () {
-              while (true) {
-                const left = quietUntil() - (yield* Clock.currentTimeMillis);
-                if (left <= 0) return yield* Effect.never;
-                yield* Effect.sleep(left);
-                yield* keepFloor();
-              }
-            });
-            yield* Effect.raceFirst(completing, holdingFloor);
-          } else yield* completing;
-        }
-        // Settled unless a join aborted it first; a join after this has nothing to abort.
-        if (!abandoned)
-          abandoned =
-            (yield* sql`UPDATE kin_wakeups SET settled_at = ${yield* Clock.currentTimeMillis}
+          yield* Effect.raceFirst(completing, holdingFloor);
+        } else yield* completing;
+      }
+      // Settled unless a join aborted it first; a join after this has nothing to abort.
+      if (!abandoned)
+        abandoned =
+          (yield* sql`UPDATE kin_wakeups SET settled_at = ${yield* Clock.currentTimeMillis}
               WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId} AND aborted_at IS NULL
               RETURNING wakeup_id`).length === 0;
-        if (abandoned) yield* Effect.logInfo("Kin wake-up aborted for its audience", row);
-        // A turn someone else could read keeps only what it saved as the team's (`LeadMemory`),
-        // and only when its prompt was built for them: one that turned shared midway, or was
-        // aborted, leaves nothing. With nothing saved it leaves no journal entry either.
-        const shared = Option.isSome(writer) && !abandoned && (yield* sharedTurn(row));
-        const keeps =
-          shared &&
-          Option.isSome(writer) &&
-          (yield* recordedAudience(row).pipe(provideSql)) === "shared" &&
-          (yield* writer.value
-            .staged(row.orgId, row.wakeupId)
-            .pipe(Effect.orElseSucceed(() => false)));
-        if (Option.isSome(writer) && (abandoned || (shared && !keeps)))
-          yield* writer.value.discard(row.orgId, row.wakeupId);
-        else if (Option.isSome(writer)) {
-          const saved = yield* writer.value.commitWakeup(
-            row.orgId,
-            row.wakeupId,
-            status === "completed" ? "completed" : "failed",
-          );
-          yield* recordMemory(row, saved);
-        }
-        yield* capture(row, status === "completed" && !abandoned, snapshot).pipe(
-          Effect.ensuring(endDisposable(row)),
+      if (abandoned) yield* Effect.logInfo("Kin wake-up aborted for its audience", row);
+      // A turn someone else could read keeps only what it saved as the team's (`LeadMemory`),
+      // and only when its prompt was built for them: one that turned shared midway, or was
+      // aborted, leaves nothing. With nothing saved it leaves no journal entry either.
+      const shared = Option.isSome(writer) && !abandoned && (yield* sharedTurn(row));
+      const keeps =
+        shared &&
+        Option.isSome(writer) &&
+        (yield* recordedAudience(row).pipe(provideSql)) === "shared" &&
+        (yield* writer.value
+          .staged(row.orgId, row.wakeupId)
+          .pipe(Effect.orElseSucceed(() => false)));
+      if (Option.isSome(writer) && (abandoned || (shared && !keeps)))
+        yield* writer.value.discard(row.orgId, row.wakeupId);
+      else if (Option.isSome(writer)) {
+        const saved = yield* writer.value.commitWakeup(
+          row.orgId,
+          row.wakeupId,
+          status === "completed" ? "completed" : "failed",
         );
-        if (stopped)
-          yield* queue.release({
-            orgId: row.orgId,
-            wakeupId: row.wakeupId,
-            countAttempt: false,
-            why: "paused",
-            notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
-          });
-        else {
-          yield* finishWakeup(
-            row,
-            status,
-            setup,
-            failure,
-            recoveringInterruptedRun &&
-              (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
-              !(yield* wasStopped(row)),
-          );
-          // Not only when stopped above: Stop can land during the bridge's follow-up run.
-          yield* stop.settleStopped(row.orgId, row.wakeupId);
-        }
-      });
+        yield* recordMemory(row, saved);
+      }
+      yield* capture(row, status === "completed" && !abandoned, snapshot).pipe(
+        Effect.ensuring(endDisposable(row)),
+      );
+      if (stopped)
+        yield* queue.release({
+          orgId: row.orgId,
+          wakeupId: row.wakeupId,
+          countAttempt: false,
+          why: "paused",
+          notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
+        });
+      else {
+        yield* finishWakeup(
+          row,
+          status,
+          setup,
+          failure,
+          recoveringInterruptedRun &&
+            (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
+            !(yield* wasStopped(row)),
+        );
+        // Not only when stopped above: Stop can land during the bridge's follow-up run.
+        yield* stop.settleStopped(row.orgId, row.wakeupId);
+      }
       if (status === "completed" && !abandoned)
         yield* threads.settleThread({
           threadId: row.threadId,
@@ -3607,18 +3605,16 @@ const make = Effect.gen(function* () {
               });
             yield* wait(row, project.id, snapshot);
           }).pipe(
-            Effect.onExit((exit) =>
-              Exit.isFailure(exit)
-                ? cleanup(row, Exit.hasInterrupts(exit), exit.cause, snapshot).pipe(
-                    Effect.catch((error) =>
-                      Effect.logError("Kin wake-up cleanup failed", {
-                        orgId,
-                        wakeupId,
-                        errorTag: error._tag,
-                      }),
-                    ),
-                  )
-                : Effect.void,
+            Effect.onError((cause) =>
+              cleanup(row, Cause.hasInterrupts(cause), cause, snapshot).pipe(
+                Effect.catch((error) =>
+                  Effect.logError("Kin wake-up cleanup failed", {
+                    orgId,
+                    wakeupId,
+                    errorTag: error._tag,
+                  }),
+                ),
+              ),
             ),
           );
         }),
@@ -3779,10 +3775,8 @@ const make = Effect.gen(function* () {
               undefined,
               run.status === "interrupted" || run.status === "cancelled",
             ).pipe(
-              Effect.onExit((exit) =>
-                Exit.isFailure(exit)
-                  ? cleanup(row, Exit.hasInterrupts(exit), exit.cause).pipe(Effect.ignore)
-                  : Effect.void,
+              Effect.onError((cause) =>
+                cleanup(row, Cause.hasInterrupts(cause), cause).pipe(Effect.ignore),
               ),
             );
           }),

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures build ISO dates from a fixed day.
+// oxlint-disable effecttsgo/global-date -- Fixtures build ISO dates from a fixed day.
 import type { KinChartSpec } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 

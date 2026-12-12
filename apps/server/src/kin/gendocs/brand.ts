@@ -1,6 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a pure, synchronous content hash; Digest would add a service to every caller.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a pure, synchronous content hash; Digest would add a service to every caller.
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
 import {

@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Git object identity uses the native byte-oriented hash API.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Git object identity uses the native byte-oriented hash API.
 import * as NodeCrypto from "node:crypto";
 import { VcsProcessExitError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";

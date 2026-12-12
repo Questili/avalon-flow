@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures build days relative to a fixed clock.
+// oxlint-disable effecttsgo/global-date -- Fixtures build days relative to a fixed clock.
 import {
   EnvironmentId,
   KinAgentId,

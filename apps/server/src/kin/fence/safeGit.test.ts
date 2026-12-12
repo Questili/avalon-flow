@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Real git repositories in temp folders.
+// oxlint-disable effecttsgo/node-builtin-import -- Real git repositories in temp folders.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - isolated branded visual proof.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- isolated branded visual proof.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type { Instance } from "../../kin-verify/instance.ts";

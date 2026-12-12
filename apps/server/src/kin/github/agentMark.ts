@@ -1,5 +1,4 @@
 import { sha256Hex } from "../shortHash.ts";
-// @effect-diagnostics nodeBuiltinImport:off - a plain synchronous hash, as the agent's gh computes it.
 
 /**
  * Everything a Kin agent posts on GitHub ends with one visible line naming the agent and a hidden

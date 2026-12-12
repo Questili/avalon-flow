@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Node owns the child group, byte streams and OS memory samples.
+// oxlint-disable effecttsgo/node-builtin-import -- Node owns the child group, byte streams and OS memory samples.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
@@ -71,7 +71,7 @@ export const runCapped = Effect.fn("Kin.runCapped")(function* (input: {
     let grace: ReturnType<typeof setTimeout> | undefined;
     const killWithGrace = () => {
       if (grace !== undefined) return;
-      // @effect-diagnostics-next-line globalTimers:off -- Descendants may keep the child's pipes open after it exits.
+      // oxlint-disable-next-line effecttsgo/global-timers -- Descendants may keep the child's pipes open after it exits.
       grace = setTimeout(() => {
         child.stdin?.destroy();
         child.stdout?.destroy();
@@ -92,7 +92,7 @@ export const runCapped = Effect.fn("Kin.runCapped")(function* (input: {
       stopped = why;
       killWithGrace();
     };
-    // @effect-diagnostics-next-line globalTimersInEffect:off -- Node's child deadline does not depend on the fiber clock.
+    // oxlint-disable-next-line effecttsgo/global-timers-in-effect -- Node's child deadline does not depend on the fiber clock.
     const timer = setTimeout(() => {
       if (input.deadlineWinsUntilClose && stopped?._tag === "tooLarge")
         stopped = { _tag: "timedOut" };
@@ -104,7 +104,7 @@ export const runCapped = Effect.fn("Kin.runCapped")(function* (input: {
     const watch =
       maxResidentKib === undefined || platform === "win32"
         ? undefined
-        : // @effect-diagnostics-next-line globalTimersInEffect:off -- OS resident-memory samples follow wall time.
+        : // oxlint-disable-next-line effecttsgo/global-timers-in-effect -- OS resident-memory samples follow wall time.
           setInterval(() => {
             if (sampling || closing || stopped !== undefined || child.pid === undefined) return;
             sampling = true;

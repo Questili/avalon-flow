@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads GitHub's vendored GraphQL schema.
+// oxlint-disable effecttsgo/node-builtin-import -- reads GitHub's vendored GraphQL schema.
 import * as NodeFS from "node:fs";
 
 import { assert, describe, it } from "@effect/vitest";

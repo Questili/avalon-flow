@@ -849,19 +849,15 @@ describe("KinPushSender", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
       const { notify, sql } = yield* seed;
-      const ids = [];
-      for (const [index, body] of [
-        "CI is green.",
-        "The build passed.",
-        "It's ready to ship.",
-      ].entries())
-        ids.push(
-          yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+      const ids = yield* Effect.forEach(
+        ["CI is green.", "The build passed.", "It's ready to ship."],
+        (body, index) =>
+          postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
             chatId: "chat_dm",
             body,
             silent: index > 0,
           }),
-        );
+      );
       for (const messageId of ids) yield* notify({ _tag: "message", orgId, messageId });
       assert.deepStrictEqual(
         apns.sent

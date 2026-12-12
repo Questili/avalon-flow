@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- writes Chromium capture artifacts.
+// oxlint-disable effecttsgo/node-builtin-import -- writes Chromium capture artifacts.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Page } from "playwright-core";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a stored file and its hash, as Kin reads them to send.
+// oxlint-disable effecttsgo/node-builtin-import -- a stored file and its hash, as Kin reads them to send.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 

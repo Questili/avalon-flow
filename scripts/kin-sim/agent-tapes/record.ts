@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - records an isolated simulator through its own control API.
+// oxlint-disable effecttsgo/node-builtin-import -- records an isolated simulator through its own control API.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

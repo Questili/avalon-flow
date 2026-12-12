@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- copies only the runner's disposable fixture state.
+// oxlint-disable effecttsgo/node-builtin-import -- copies only the runner's disposable fixture state.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { sqlite } from "../../kin-verify/actors.ts";

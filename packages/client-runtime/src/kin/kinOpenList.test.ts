@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures read due days against a fixed date.
+// oxlint-disable effecttsgo/global-date -- Fixtures read due days against a fixed date.
 import {
   KinAgentId,
   KinChatId,

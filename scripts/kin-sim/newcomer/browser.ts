@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off -- drives a disposable browser and uses its loopback controls and renderer timers.
+// oxlint-disable effecttsgo/global-fetch -- drives a disposable browser and uses its loopback controls and renderer timers.
 import { sleepBounded } from "../core/delay.ts";
 import { chromium, type Page } from "playwright-core";
 import { chromePath } from "../../kin-verify/web.ts";

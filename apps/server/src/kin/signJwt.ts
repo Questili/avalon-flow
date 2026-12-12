@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- preserve the providers' synchronous signing with Node KeyObjects and PEM.
+// oxlint-disable effecttsgo/node-builtin-import -- preserve the providers' synchronous signing with Node KeyObjects and PEM.
 import * as NodeCrypto from "node:crypto";
 
 type SigningKey =

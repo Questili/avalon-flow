@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off -- emits the operator's scenario ledger.
+// oxlint-disable effecttsgo/global-console -- emits the operator's scenario ledger.
 import { listScenarios } from "../capture/run.ts";
 import { readManifest } from "../capture/manifest.ts";
 import type { CaptureManifest } from "../types.ts";

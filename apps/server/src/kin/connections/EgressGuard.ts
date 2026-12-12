@@ -33,7 +33,7 @@ const isPublicName = (host: string) =>
 /** Loopback, private, link-local, CGNAT and tailnet, ULA, multicast, unspecified: all refused. */
 const addressRefused = (address: string) => !isPublicFaviconHost(address);
 
-// @effect-diagnostics-next-line extendsNativeError:off -- Node's lookup callback takes an Error.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- Node's lookup callback takes an Error.
 export class EgressRefused extends Error {
   override readonly name = "EgressRefused";
 }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- serialised by the session daemon alongside its journals.
+// oxlint-disable effecttsgo/node-builtin-import -- serialised by the session daemon alongside its journals.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { validate, type Args } from "./protocol.ts";

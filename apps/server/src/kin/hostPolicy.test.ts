@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
   KIN_HOST_POLICY,
+  managedCapabilityDenial,
   type ManagedPolicyDocument,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -53,16 +54,13 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Kin's managed polic
           const config = yield* ServerConfig.ServerConfig;
           const fs = yield* FileSystem.FileSystem;
           const service = yield* ServerSettings.ServerSettingsService;
-          const features = [
-            "linkedEnvironmentsEnabled",
-            "guestSharingEnabled",
-            "workflowsEnabled",
-          ] as const;
+          const features = ["guestSharingEnabled", "workflowsEnabled"] as const;
           yield* fs.writeFileString(
             config.settingsPath,
             JSON.stringify(Object.fromEntries(features.map((feature) => [feature, true]))),
           );
           const settings = yield* service.getSettings;
+          assert.isDefined(managedCapabilityDenial(service.managedPolicy, "linkedEnvironments"));
           assert.sameMembers([...(service.managedPolicy?.lockedSettings ?? [])], [...features]);
           for (const feature of features) {
             assert.isFalse(settings[feature]);
@@ -107,6 +105,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Kin's managed polic
           defaultRuntimeMode: { value: "approval-required", locked: true },
         },
         limits: {
+          linkedEnvironments: true,
           telemetry: true,
           updates: { mode: "auto", allowNightly: false },
           connect: false,
@@ -114,11 +113,11 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Kin's managed polic
       });
       assert.equal((yield* ManagedPolicy.loadedPolicy(policy))?.source, policy.path);
       assert.include(policy.settings.applyLocks(DEFAULT_SERVER_SETTINGS), {
-        linkedEnvironmentsEnabled: false,
         guestSharingEnabled: false,
         workflowsEnabled: false,
         defaultRuntimeMode: "approval-required",
       });
+      assert.isDefined(managedCapabilityDenial(policy.summary, "linkedEnvironments"));
       assert.deepEqual(policy.summary?.limits, {
         ...KIN_HOST_POLICY.limits,
         updates: { mode: "off", allowNightly: false },

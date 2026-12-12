@@ -33,8 +33,7 @@ export const agentChanges = Effect.fn("KinAgentChanges.list")(function* (
   const changes = (yield* rowsOf(viewer, orgId, agentId)).map(changeOf);
   const keysOf = (change: KinAgentChange) =>
     change.fields
-      .filter((one) => NAMED_BY_KEY.has(one.field))
-      .flatMap((one) => [one.from, one.to])
+      .flatMap((one) => (NAMED_BY_KEY.has(one.field) ? [one.from, one.to] : []))
       .filter((key): key is string => key !== null && key !== "");
   const keys = [...new Set(changes.flatMap(keysOf))];
   if (keys.length === 0) return changes;

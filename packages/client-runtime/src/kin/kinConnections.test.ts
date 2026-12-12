@@ -606,7 +606,7 @@ describe("kinUseRow", () => {
   ] as const)(
     "says %s in a person's words, never the host's reason to the agent",
     (status, reason, said) => {
-      // @effect-diagnostics-next-line globalDate:off - the use row's clock label takes a Date.
+      // oxlint-disable-next-line effecttsgo/global-date -- the use row's clock label takes a Date.
       const row = kinUseRow(call(status, reason), new Date(0), tools);
       expect(row.title).toBe("See recent mail");
       expect(row.detail).toContain(`Chief of staff · ${said} · `);

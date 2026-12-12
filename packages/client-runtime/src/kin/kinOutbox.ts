@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off globalConsole:off - A promise-based store driven from React, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers, effecttsgo/global-console -- A promise-based store driven from React, outside an Effect runtime.
 import {
   EnvironmentAuthorizationError,
   EnvironmentId,

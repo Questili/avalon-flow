@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - React hooks read the clock and pace list reads outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- React hooks read the clock and pace list reads outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
 import type {
   KinBankSendersResult,

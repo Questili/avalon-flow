@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off anyUnknownInErrorContext:off - a nightly report; each read fails in its own way and a failure is a refusal.
+// oxlint-disable effecttsgo/global-console, effecttsgo/any-unknown-in-error-context -- a nightly report; each read fails in its own way and a failure is a refusal.
 // Kin's wire budget (src/kin/wireBudget.test.ts) at a real company's size: KIN_WIRE_ENTRIES work
 // entries (tasks, invoices and expenses) over a year, with clients and docs in proportion. Each hot
 // read, as owner, co-owner and member, must keep to its byte ceiling (`byteCeiling`) and its time

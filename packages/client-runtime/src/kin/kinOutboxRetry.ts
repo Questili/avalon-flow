@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - Promise-based retry scheduling for the React outbox, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- Promise-based retry scheduling for the React outbox, outside an Effect runtime.
 const KIN_RETRY_BASE_MS = 5_000;
 const KIN_RETRY_MAX_MS = 60_000;
 

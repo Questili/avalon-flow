@@ -50,10 +50,6 @@ const BINARY_EXTENSION =
 
 const fail = (message: string) => Effect.fail(new KinBrandError({ message }));
 
-const decodePackageManifest = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ name: Schema.optional(Schema.String) })),
-);
-
 const run = Effect.fn("kinBrand.run")(function* (
   command: string,
   args: ReadonlyArray<string>,
@@ -731,25 +727,25 @@ export const kinBrand = Effect.fn("kinBrand")(function* (options: {
     while (dir.startsWith(target) && dir !== target) {
       const manifest = path.join(dir, "package.json");
       if (yield* fs.exists(manifest)) {
-        const { name } = yield* decodePackageManifest(yield* fs.readFileString(manifest)).pipe(
-          Effect.mapError(
-            (cause) => new KinBrandError({ message: `${manifest}: ${cause.message}` }),
-          ),
-        );
-        if (name) packages.add(name);
+        packages.add(path.relative(target, dir));
         break;
       }
       dir = path.dirname(dir);
     }
   }
-  const filters = [...packages].toSorted();
+  const directories = [...packages].toSorted();
+  if (directories.length === 0)
+    return yield* fail("No changed packages to check in the branded copy.");
   yield* Console.log("kin-brand: installing dependencies in the copy");
   yield* run(...vitePlusCommand(["install", "--frozen-lockfile", "--prefer-offline"]), target);
-  yield* Console.log(`kin-brand: typechecking ${filters.join(", ")}`);
+  yield* Console.log(`kin-brand: checking ${directories.join(", ")}`);
   yield* run(
-    ...vitePlusCommand(["run", ...filters.flatMap((name) => ["--filter", name]), "typecheck"]),
+    ...vitePlusCommand(["exec", "effect-tsgo", "vp", "check", "--no-fmt", ...directories]),
     target,
   );
+  if (packages.has(path.join("apps", "marketing"))) {
+    yield* run(...vitePlusCommand(["run", "--filter", "@t3tools/marketing", "typecheck"]), target);
+  }
   yield* Console.log("kin-brand: check passed");
 });
 

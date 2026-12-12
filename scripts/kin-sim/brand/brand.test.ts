@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fixtures for the isolated builder and screenshot audit.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures for the isolated builder and screenshot audit.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

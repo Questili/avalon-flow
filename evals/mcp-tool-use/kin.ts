@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- loads eval fixtures relative to this module.
 /**
  * Kin's part of the MCP tool-use runner: its toolkits, which of them a lead's seat lists, the rule
  * lines its cases write as placeholders, and what Kin's bridge shows or asks after a turn. run.ts

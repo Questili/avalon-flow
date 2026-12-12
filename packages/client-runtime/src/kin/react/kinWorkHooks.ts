@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off - React hooks pace and keep list and search reads outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- React hooks pace and keep list and search reads outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,

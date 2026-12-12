@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- fixed invented dates.
+// oxlint-disable effecttsgo/global-date -- fixed invented dates.
 // Loaded first: the chat and trigger modules import each other.
 import "./chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";

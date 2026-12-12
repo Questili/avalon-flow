@@ -273,7 +273,9 @@ const make = Effect.gen(function* () {
       },
       (effect, orgId) =>
         effect.pipe(
-          Effect.mapError(() => new KinDeferralGithubError({ orgId, reason: "unavailable" })),
+          Effect.mapError(
+            (cause) => new KinDeferralGithubError({ cause, orgId, reason: "unavailable" }),
+          ),
         ),
     ),
   };
@@ -304,7 +306,9 @@ const make = Effect.gen(function* () {
       },
       (effect, orgId, repo) =>
         effect.pipe(
-          Effect.mapError(() => new KinWatchdogGithubError({ orgId, repo, reason: "unavailable" })),
+          Effect.mapError(
+            (cause) => new KinWatchdogGithubError({ cause, orgId, repo, reason: "unavailable" }),
+          ),
         ),
     ),
   };

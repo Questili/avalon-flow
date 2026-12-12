@@ -405,6 +405,7 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
           Effect.map((direct) => direct.chatId),
           Effect.mapError(
             () =>
+              // oxlint-disable-next-line t3code/require-error-cause -- a nudge refusal must not reveal another person’s membership to the requesting agent.
               new KinChatError({
                 reason: "not_allowed",
                 message: `${input.person} can't message you, so you can't nudge them. Ask the owner, or the team agent.`,

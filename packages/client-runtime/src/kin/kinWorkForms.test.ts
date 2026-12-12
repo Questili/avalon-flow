@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - The target hint is read against a fixed local day.
 import {
   KIN_CONTACT_DETAILS_MAX,
   type KinContact,

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - the fake gh's world file, lock and clock.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- the fake gh's world file, lock and clock.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 

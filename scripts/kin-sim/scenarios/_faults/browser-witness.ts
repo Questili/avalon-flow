@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off globalDate:off -- monotonic receipt times from the isolated browser's wire.
 import type { Page } from "playwright-core";
 import { afterBounded } from "../../core/delay.ts";
 import type { WebProof } from "../../types.ts";

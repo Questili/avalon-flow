@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - The bounded callback adapter runs in clients without an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- The bounded callback adapter runs in clients without an Effect runtime.
 
 export function scheduleKinBounded(
   { delayMs, maxRuns }: { readonly delayMs: number; readonly maxRuns: number },

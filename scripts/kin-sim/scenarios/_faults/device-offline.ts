@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off -- independent host health check while Chromium is offline.
+// oxlint-disable effecttsgo/global-fetch -- independent host health check while Chromium is offline.
 import { setDeviceOffline } from "../../faults/web-network.ts";
 import type { SimScenario } from "../../types.ts";
 

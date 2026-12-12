@@ -1396,6 +1396,7 @@ const make = Effect.gen(function* () {
         }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(
+            // oxlint-disable-next-line t3code/require-error-cause -- the send result crosses the agent boundary; the hold record is private.
             () => new KinChatError({ reason: "unavailable", message: SEND_REFUSALS["not posted"] }),
           ),
         ),
@@ -1522,6 +1523,7 @@ const make = Effect.gen(function* () {
             }
             if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
             const body = yield* decodeSendText(input.text).pipe(
+              // oxlint-disable-next-line t3code/require-error-cause -- a schema error can contain the full unpublished draft.
               Effect.mapError(() => new KinReplySendError({ reason: "not posted" })),
             );
             const stored = yield* storedSend(wake, wake.lane.chatId);

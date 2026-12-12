@@ -50,8 +50,8 @@ import {
 import {
   isSelectionRectVisible,
   observeSelectionActions,
-  resolveSelectionActionPosition,
-  type SelectionActionPoint,
+  resolveSelectionToolbarMaxWidth,
+  resolveSelectionToolbarPosition,
 } from "../lib/selectionActions";
 import { downloadPlanAsTextFile } from "../proposedPlan";
 import type { KinSinceLookedView } from "@t3tools/client-runtime/kin/kinSinceLooked";
@@ -657,7 +657,7 @@ function KinDocSelectionMenu(props: {
 }) {
   const [held, setHeld] = useState<{
     readonly node: Node;
-    readonly position: SelectionActionPoint;
+    readonly selection: DOMRect;
   } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const { root } = props;
@@ -670,7 +670,7 @@ function KinDocSelectionMenu(props: {
       element: root,
       getActionElement: () => barRef.current,
       onDismiss: clear,
-      onSelection: (pointer) => {
+      onSelection: () => {
         const selection = window.getSelection();
         const range =
           selection === null || selection.rangeCount === 0 || selection.isCollapsed
@@ -685,19 +685,15 @@ function KinDocSelectionMenu(props: {
         )
           return clear();
         const bounds = root.getBoundingClientRect();
-        const rects = range.getClientRects();
-        const last = rects.item(rects.length - 1) ?? range.getBoundingClientRect();
-        if (!isSelectionRectVisible(last, [{ ...bounds.toJSON(), top: 0, bottom: innerHeight }]))
-          return clear();
-        setHeld({
-          node: range.startContainer,
-          position: resolveSelectionActionPosition({
+        const rect = range.getBoundingClientRect();
+        if (
+          !isSelectionRectVisible(rect, [
             bounds,
-            selectionRect: last,
-            pointer,
-            viewport: { width: window.innerWidth, height: window.innerHeight },
-          }),
-        });
+            { left: 0, top: 0, right: innerWidth, bottom: innerHeight },
+          ])
+        )
+          return clear();
+        setHeld({ node: range.startContainer, selection: rect });
       },
     });
     document.addEventListener("selectionchange", actions.selectionChanged);
@@ -710,11 +706,21 @@ function KinDocSelectionMenu(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the bar's DOM node and clamps it inside the window before paint
   useLayoutEffect(() => {
     const bar = barRef.current;
-    if (bar === null || held === null) return;
-    const rect = bar.getBoundingClientRect();
-    bar.style.left = `${Math.max(8, Math.min(held.position.x, window.innerWidth - rect.width - 8))}px`;
-    bar.style.top = `${Math.max(8, Math.min(held.position.y, window.innerHeight - rect.height - 8))}px`;
-  }, [held]);
+    if (!bar || !held || !root) return;
+    const bounds = root.getBoundingClientRect();
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    bar.style.left = "0px";
+    bar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds, viewport })}px`;
+    const { x, y } = resolveSelectionToolbarPosition({
+      bounds,
+      viewport,
+      selection: held.selection,
+      anchorLeft: held.selection.left,
+      size: { width: bar.offsetWidth, height: bar.offsetHeight },
+    });
+    bar.style.left = `${x}px`;
+    bar.style.top = `${y}px`;
+  }, [held, root]);
 
   if (held === null) return null;
   const done = () => {
@@ -729,8 +735,7 @@ function KinDocSelectionMenu(props: {
       ref={barRef}
       role="toolbar"
       aria-label="About the selected text"
-      className="fixed z-50 flex max-w-[calc(100vw-1rem)] items-center gap-1 rounded-lg border border-border bg-popover p-1 shadow-lg"
-      style={{ left: held.position.x, top: held.position.y }}
+      className="fixed z-50 flex flex-wrap items-center gap-1 rounded-lg border border-border bg-popover p-1 shadow-lg"
       onPointerDown={(event) => event.preventDefault()}
     >
       {onAsk === null ? null : (

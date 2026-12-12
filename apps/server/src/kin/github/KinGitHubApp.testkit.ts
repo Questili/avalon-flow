@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - an invented RSA key for the App's JWT.
+// oxlint-disable effecttsgo/node-builtin-import -- an invented RSA key for the App's JWT.
 import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";

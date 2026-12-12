@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- UUIDs and executable path resolution come from Node.
+// oxlint-disable effecttsgo/node-builtin-import -- UUIDs and executable path resolution come from Node.
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -638,6 +638,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       if (yield* oomKilled(threadId)) return true;
       return yield* inner.oomKilled(threadId);
     }),
+    hold: inner.hold,
     stop: inner.stop,
     kill: inner.kill,
     controlGroups: inner.controlGroups,

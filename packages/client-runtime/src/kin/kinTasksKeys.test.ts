@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures build times relative to a fixed clock.
+// oxlint-disable effecttsgo/global-date -- Fixtures build times relative to a fixed clock.
 import { describe, expect, it } from "vite-plus/test";
 
 import { AuthSessionId, KinPersonId, type KinTasksKey } from "@t3tools/contracts";

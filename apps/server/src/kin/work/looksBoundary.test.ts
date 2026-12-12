@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads Kin's own sources for the boundary check.
+// oxlint-disable effecttsgo/node-builtin-import -- reads Kin's own sources for the boundary check.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";

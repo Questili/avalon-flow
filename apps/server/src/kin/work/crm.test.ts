@@ -4151,9 +4151,10 @@ it.effect(
         });
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
       yield* scopesNamed(orgId);
-      const offAnswers = [];
-      for (const touchId of [hiddenTouch.id, call.id, "tch_never_there"])
-        offAnswers.push(yield* failure(Clients.removeTouch([mate], { orgId, touchId })));
+      const offAnswers = yield* Effect.forEach(
+        [hiddenTouch.id, call.id, "tch_never_there"],
+        (touchId) => failure(Clients.removeTouch([mate], { orgId, touchId })),
+      );
       assert.deepStrictEqual(offAnswers, [offAnswers[0], offAnswers[0], offAnswers[0]]);
       assert.strictEqual(offAnswers[0]?.reason, "not_allowed");
       const offContact = [];

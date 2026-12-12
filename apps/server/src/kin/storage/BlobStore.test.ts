@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests set up temp directories, symlinks, mtimes, and corrupt bytes on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- tests set up temp directories, symlinks, mtimes, and corrupt bytes on disk.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

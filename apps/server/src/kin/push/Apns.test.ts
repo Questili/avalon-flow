@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a throwaway P-256 key on disk, as Apple's .p8 is, and a local HTTP/2 APNs.
+// oxlint-disable effecttsgo/node-builtin-import -- a throwaway P-256 key on disk, as Apple's .p8 is, and a local HTTP/2 APNs.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeHttp2 from "node:http2";

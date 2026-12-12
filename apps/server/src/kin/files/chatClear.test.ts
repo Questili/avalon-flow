@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads Files' bytes on disk before and after the clear.
+// oxlint-disable effecttsgo/node-builtin-import -- reads Files' bytes on disk before and after the clear.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

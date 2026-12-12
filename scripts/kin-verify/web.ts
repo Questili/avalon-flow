@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - drives a headless Chrome for a dev CLI.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- drives a headless Chrome for a dev CLI.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

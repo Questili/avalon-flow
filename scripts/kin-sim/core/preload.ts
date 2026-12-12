@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - preloaded only by the simulator's isolated dev host.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- preloaded only by the simulator's isolated dev host.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

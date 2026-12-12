@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- local simulator CLI.
+// oxlint-disable effecttsgo/global-console -- local simulator CLI.
 import * as NodeUtil from "node:util";
 import { readHost } from "../capture/host.ts";
 import type { Role } from "../types.ts";

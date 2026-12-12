@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - records real traffic times, separate from the simulation clock.
+// oxlint-disable effecttsgo/global-date -- records real traffic times, separate from the simulation clock.
 import * as Effect from "effect/Effect";
 import type { SimEvent, SimState } from "../types.ts";
 import { HttpRules } from "./http.ts";

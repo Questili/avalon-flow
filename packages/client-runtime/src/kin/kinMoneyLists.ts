@@ -73,7 +73,7 @@ const KIN_MONEY_LISTS = {
   overdue: (amount: string) => `${amount} overdue`,
   nothingOwed: "Nothing owed",
   every: (count: number | null) => (count === null ? "Every invoice" : `Every invoice · ${count}`),
-  moreClients: (count: number) => `${kinCount(count, "more client")}`,
+  moreClients: (count: number) => kinCount(count, "more client"),
 } as const;
 
 /** A tab with the host's count of what it lists; null where the host gave none. */

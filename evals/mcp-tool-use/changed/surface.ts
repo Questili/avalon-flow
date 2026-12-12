@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads and decompresses the recorded CLI templates.
 /**
  * What a Kin case can receive from this checkout, hashed by part, so a comparison reruns only cases
  * whose input changed (`select.ts`). The part list was read off the runner at `REVIEWED_RUNNER`;
@@ -271,7 +271,6 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
     role: testCase.setup.role,
     deviceAccess: testCase.setup.world?.deviceAgentAccess !== false,
     browserAccess: testCase.setup.world?.browserAgentAccess !== false,
-    links: testCase.setup.linkedEnvironments === true,
     forge: testCase.setup.forge !== false,
     agentFeedback: testCase.setup.world?.agentFeedback ?? "off",
     ...kinOptions(testCase),

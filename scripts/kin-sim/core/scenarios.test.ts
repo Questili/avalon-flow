@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - disposable scenario and synth fixture modules.
+// oxlint-disable effecttsgo/node-builtin-import -- disposable scenario and synth fixture modules.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

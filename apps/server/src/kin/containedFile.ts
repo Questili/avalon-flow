@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- opens directories and files with O_NOFOLLOW/O_DIRECTORY/O_NONBLOCK descriptors and verifies fstat dev/ino identity.
+// oxlint-disable effecttsgo/node-builtin-import -- opens directories and files with O_NOFOLLOW/O_DIRECTORY/O_NONBLOCK descriptors and verifies fstat dev/ino identity.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

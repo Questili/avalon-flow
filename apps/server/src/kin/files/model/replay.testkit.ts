@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Hash the model's texts as Files records them.
+// oxlint-disable effecttsgo/node-builtin-import -- Hash the model's texts as Files records them.
 import * as NodeCrypto from "node:crypto";
 
 import type { KinFileItem } from "@t3tools/contracts";

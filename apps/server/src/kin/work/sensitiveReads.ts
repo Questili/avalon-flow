@@ -43,7 +43,7 @@ export const turnSensitive = Effect.fn("KinSensitiveReads.turnSensitive")(functi
 
 /** A refusal that quotes something sensitive, so the tool marks the turn as a result would. */
 export class SensitiveRefusal extends KinChatError {}
-// @effect-diagnostics-next-line instanceOfSchema:off -- the subclass, not the schema, marks it.
+// oxlint-disable-next-line effecttsgo/instance-of-schema -- the subclass, not the schema, marks it.
 export const isSensitiveRefusal = (error: unknown) => error instanceof SensitiveRefusal;
 
 /** The same for a prompt that shows these entries, when any of them is sensitive now. */

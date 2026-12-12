@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the guarded lookup resolves with Node's own DNS.
 import * as NodeDns from "node:dns";
 
 import type { KinOrgId, KinPersonId } from "@t3tools/contracts";

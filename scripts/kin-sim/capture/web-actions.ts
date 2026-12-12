@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- browser waits are bounded by Playwright.
 import * as Schema from "effect/Schema";
 import type { Locator, Page } from "playwright-core";
 import type { Settle, SimHandle, Step, WebAction, WebAnchor, WebProof } from "../types.ts";

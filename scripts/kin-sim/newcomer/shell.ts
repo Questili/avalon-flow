@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- readline owns the restricted terminal prompt.
 import * as NodeReadlinePromises from "node:readline/promises";
 import type { SessionPaths } from "./journal.ts";
 import {

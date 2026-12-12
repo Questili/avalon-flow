@@ -1,5 +1,5 @@
 import * as NodeEvents from "node:events";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The fake CLI implements the SDK spawn interface.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The fake CLI implements the SDK spawn interface.
 import * as NodeStream from "node:stream";
 import { ClaudeSettings } from "@t3tools/contracts";
 import {
@@ -1068,10 +1068,8 @@ function layerClaudeProviderAdapterRegistryReplay(
         layerClaudeAgentSdkReplay(transcript, options),
         IdAllocator.layer,
         ProviderInstallationGate.layer,
-        NodeServices.layer,
-        NodeCrypto.layer,
         layerServerConfig,
-      ),
+      ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
   );
 }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the repo's own sources to check the map.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the repo's own sources to check the map.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { KinRpcs } from "@t3tools/contracts";

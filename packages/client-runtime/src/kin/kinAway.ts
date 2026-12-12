@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers format days and times for React render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers format days and times for React render, outside an Effect runtime.
 import { kinNow } from "./kinNow.ts";
 import { kinWhenFormat, formatKinWhen, kinWhenParts } from "@t3tools/contracts";
 import type { KinMessage, KinMessageWhen, KinPersonProfile } from "@t3tools/contracts";

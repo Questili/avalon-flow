@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- probe the isolated host independently of the emulated device and name the browser binary.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- probe the isolated host independently of the emulated device and name the browser binary.
 import * as NodePath from "node:path";
 import type { Page, Request } from "playwright-core";
 import { chromePath } from "../../kin-verify/web.ts";

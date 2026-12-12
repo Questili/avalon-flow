@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - live simulator wire proof.
+// oxlint-disable effecttsgo/global-console -- live simulator wire proof.
 import * as NodeAssert from "node:assert/strict";
 import { rpcAs } from "../../kin-verify/actors.ts";
 import { ORG, type Instance } from "../../kin-verify/instance.ts";

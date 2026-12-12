@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - isolated Node HTTP transport faults.
+// oxlint-disable effecttsgo/node-builtin-import -- isolated Node HTTP transport faults.
 import * as NodeHttp from "node:http";
 import { sleepBounded } from "./delay.ts";
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";

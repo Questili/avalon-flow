@@ -165,134 +165,135 @@ export const makeTask = Effect.gen(function* () {
       Effect.provideService(KinBudget.KinBudget, budget),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
+    const queueIfArmed = Effect.gen(function* () {
+      const row = yield* readScheduledTask(sql, orgId, itemId);
+      const widget = yield* repo.getWidget({
+        orgId,
+        widgetId: scheduledTaskWidgetId(orgId, itemId),
+      });
+      if (
+        row === undefined ||
+        row.state !== "active" ||
+        item === undefined ||
+        !armed(item) ||
+        (!manual && row.paused === 1) ||
+        (manual && row.runNowAt !== dueAt)
+      )
+        return {
+          outcome: "skipped",
+          reason: "the task is no longer armed.",
+          countsAsFailure: true,
+        } as const;
+      const card = Option.isSome(widget)
+        ? yield* decodeCard(widget.value.state).pipe(Effect.option)
+        : Option.none<KinScheduledTaskCard>();
+      const nextRunAt = yield* triggerNext(sql, orgId, itemId);
+      const base =
+        Option.isSome(card) && item.every !== undefined
+          ? card.value
+          : item.every === undefined
+            ? undefined
+            : cardState(
+                { id: item.id, title: item.title, every: item.every },
+                timeZone,
+                "active",
+                nextRunAt,
+                null,
+              );
+      if (base === undefined)
+        return {
+          outcome: "skipped",
+          reason: "the task is no longer armed.",
+          countsAsFailure: true,
+        } as const;
+      const at = iso(dueAt);
+      const settleCard = (lastRun: KinScheduledTaskCard["lastRun"]) =>
+        Option.isSome(widget)
+          ? cards.update(
+              widget.value,
+              {
+                ...base,
+                nextRunAt: base.status === "paused" || nextRunAt === null ? null : iso(nextRunAt),
+                lastRun,
+              },
+              now,
+            )
+          : Effect.void;
+      const skip = Effect.fn("KinHandler.skipTask")(function* (why: string) {
+        yield* settleCard({ at, status: "skipped", note: why });
+        const chatId =
+          row.chatId === null
+            ? lead?.ownerChatId
+            : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
+        if (chatId !== undefined && chatId !== null)
+          yield* notice(
+            orgId,
+            KinChatId.make(chatId),
+            runId,
+            `Skipped "${item.title}": ${why}`,
+            now,
+          ).pipe(Effect.provideService(Repository.KinChatRepository, repo));
+        return { outcome: "skipped", reason: why, countsAsFailure: true } as const;
+      });
+      if (admission !== undefined || lead === undefined)
+        return yield* skip(admission ?? "there is no agent to run it.");
+      if (stale) {
+        yield* recordSkips(orgId, "scheduled", [
+          { ref: fire.fireId, reason: "time_passed", at: dueAt },
+        ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        return yield* skip(staleness.task.reason);
+      }
+      // One run per schedule waits: this occurrence folds into one still owed or going.
+      if (
+        yield* foldIntoWaitingRun(orgId, scheduledTaskWidgetId(orgId, itemId)).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )
+      ) {
+        // Its card keeps the waiting run's status and moves on to the next time.
+        yield* settleCard(base.lastRun);
+        return { outcome: "skipped", code: "overlap", reason: OVERLAPPING_RUN } as const;
+      }
+      const dedupeKey = `scheduled:${runId}`;
+      const eventId = KinEventId.make(`scheduled_${hex(`${orgId.length}:${orgId}${dedupeKey}`)}`);
+      const event = yield* decodeEvent({
+        _tag: "deferral.due",
+        eventId,
+        orgId,
+        agentId: lead.agentId,
+        receivedAt: fire.firedAt,
+        provenance: { _tag: "system" },
+        dedupeKey,
+        subject: { type: "scheduled_task", itemId, runId, triggerId: payload.triggerId },
+        lateByMs: Math.max(0, now - dueAt),
+        ...(origin === undefined ? {} : { origin }),
+      });
+      const running = {
+        ...base,
+        nextRunAt: nextRunAt === null ? null : iso(nextRunAt),
+        lastRun: { at, status: "running" as const },
+      };
+      yield* deliveries.handOff(event, {
+        orgId,
+        eventId,
+        kind: "scheduled_task",
+        agentId: KinAgentId.make(lead.agentId),
+        chatId: lead.ownerChatId,
+        widget: {
+          widgetId: scheduledTaskWidgetId(orgId, itemId),
+          type: "scheduled_task",
+          state: running,
+        },
+        fallbackBody: taskFallback(lead.name, item.title),
+        deadlineAt: now + LeadDelivery.DELIVERY_DEADLINE_MS.scheduled_task,
+      });
+      yield* settleCard(running.lastRun);
+
+      return { outcome: "queued" } as const;
+    });
     return Effect.gen(function* () {
       if ((yield* KinSchedules.readSchedule(sql, orgId, itemId)) !== undefined)
         return manual ? yield* clearReplacedTap(orgId, itemId, dueAt) : undefined;
-      const result = yield* Effect.gen(function* () {
-        const row = yield* readScheduledTask(sql, orgId, itemId);
-        const widget = yield* repo.getWidget({
-          orgId,
-          widgetId: scheduledTaskWidgetId(orgId, itemId),
-        });
-        if (
-          row === undefined ||
-          row.state !== "active" ||
-          item === undefined ||
-          !armed(item) ||
-          (!manual && row.paused === 1) ||
-          (manual && row.runNowAt !== dueAt)
-        )
-          return {
-            outcome: "skipped",
-            reason: "the task is no longer armed.",
-            countsAsFailure: true,
-          } as const;
-        const card = Option.isSome(widget)
-          ? yield* decodeCard(widget.value.state).pipe(Effect.option)
-          : Option.none<KinScheduledTaskCard>();
-        const nextRunAt = yield* triggerNext(sql, orgId, itemId);
-        const base =
-          Option.isSome(card) && item.every !== undefined
-            ? card.value
-            : item.every === undefined
-              ? undefined
-              : cardState(
-                  { id: item.id, title: item.title, every: item.every },
-                  timeZone,
-                  "active",
-                  nextRunAt,
-                  null,
-                );
-        if (base === undefined)
-          return {
-            outcome: "skipped",
-            reason: "the task is no longer armed.",
-            countsAsFailure: true,
-          } as const;
-        const at = iso(dueAt);
-        const settleCard = (lastRun: KinScheduledTaskCard["lastRun"]) =>
-          Option.isSome(widget)
-            ? cards.update(
-                widget.value,
-                {
-                  ...base,
-                  nextRunAt: base.status === "paused" || nextRunAt === null ? null : iso(nextRunAt),
-                  lastRun,
-                },
-                now,
-              )
-            : Effect.void;
-        const skip = Effect.fn("KinHandler.skipTask")(function* (why: string) {
-          yield* settleCard({ at, status: "skipped", note: why });
-          const chatId =
-            row.chatId === null
-              ? lead?.ownerChatId
-              : yield* cardChatFor(sql, orgId, row.chatId, lead?.ownerChatId ?? null);
-          if (chatId !== undefined && chatId !== null)
-            yield* notice(
-              orgId,
-              KinChatId.make(chatId),
-              runId,
-              `Skipped "${item.title}": ${why}`,
-              now,
-            ).pipe(Effect.provideService(Repository.KinChatRepository, repo));
-          return { outcome: "skipped", reason: why, countsAsFailure: true } as const;
-        });
-        if (admission !== undefined || lead === undefined)
-          return yield* skip(admission ?? "there is no agent to run it.");
-        if (stale) {
-          yield* recordSkips(orgId, "scheduled", [
-            { ref: fire.fireId, reason: "time_passed", at: dueAt },
-          ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-          return yield* skip(staleness.task.reason);
-        }
-        // One run per schedule waits: this occurrence folds into one still owed or going.
-        if (
-          yield* foldIntoWaitingRun(orgId, scheduledTaskWidgetId(orgId, itemId)).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          )
-        ) {
-          // Its card keeps the waiting run's status and moves on to the next time.
-          yield* settleCard(base.lastRun);
-          return { outcome: "skipped", code: "overlap", reason: OVERLAPPING_RUN } as const;
-        }
-        const dedupeKey = `scheduled:${runId}`;
-        const eventId = KinEventId.make(`scheduled_${hex(`${orgId.length}:${orgId}${dedupeKey}`)}`);
-        const event = yield* decodeEvent({
-          _tag: "deferral.due",
-          eventId,
-          orgId,
-          agentId: lead.agentId,
-          receivedAt: fire.firedAt,
-          provenance: { _tag: "system" },
-          dedupeKey,
-          subject: { type: "scheduled_task", itemId, runId, triggerId: payload.triggerId },
-          lateByMs: Math.max(0, now - dueAt),
-          ...(origin === undefined ? {} : { origin }),
-        });
-        const running = {
-          ...base,
-          nextRunAt: nextRunAt === null ? null : iso(nextRunAt),
-          lastRun: { at, status: "running" as const },
-        };
-        yield* deliveries.handOff(event, {
-          orgId,
-          eventId,
-          kind: "scheduled_task",
-          agentId: KinAgentId.make(lead.agentId),
-          chatId: lead.ownerChatId,
-          widget: {
-            widgetId: scheduledTaskWidgetId(orgId, itemId),
-            type: "scheduled_task",
-            state: running,
-          },
-          fallbackBody: taskFallback(lead.name, item.title),
-          deadlineAt: now + LeadDelivery.DELIVERY_DEADLINE_MS.scheduled_task,
-        });
-        yield* settleCard(running.lastRun);
-
-        return { outcome: "queued" } as const;
-      });
+      const result = yield* queueIfArmed;
       if (manual) yield* clearTap(orgId, itemId, dueAt);
       return result;
     });

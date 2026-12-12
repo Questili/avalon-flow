@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the isolated cutter runs outside the server runtime.
 import * as NodeBuffer from "node:buffer";
 import * as NodeModule from "node:module";
 import * as NodeV8 from "node:v8";

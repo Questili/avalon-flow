@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- exercises the fake device's artifact contract.
+// oxlint-disable effecttsgo/node-builtin-import -- exercises the fake device's artifact contract.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

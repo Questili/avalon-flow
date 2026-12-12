@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view tests construct fixed Date instants outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view tests construct fixed Date instants outside an Effect runtime.
 import {
   KIN_RECORD_CHANGES_CAP,
   KinAgentId,

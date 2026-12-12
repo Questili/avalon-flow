@@ -61,11 +61,7 @@ export const viewerIn = Effect.fn("KinPulsePeople.viewer")(function* (
   // Asked on every build of a stream too, so a person removed while watching stops receiving.
   const removed = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${person.personId} AND removed_at IS NOT NULL
-    ORDER BY person_id`.pipe(
-    Effect.mapError(
-      () => new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
-    ),
-  );
+    ORDER BY person_id`.pipe(Effect.catch(unavailableOn));
   if (removed.length > 0)
     return yield* new KinChatError({
       reason: "not_found",
@@ -73,9 +69,7 @@ export const viewerIn = Effect.fn("KinPulsePeople.viewer")(function* (
     });
   // Owner-level people (the owner and co-owners) see everything; a member, what they may see.
   const viewer: KinPulse.Viewer = (yield* mayActAsOwner(orgId, person.personId, owner).pipe(
-    Effect.mapError(
-      () => new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
-    ),
+    Effect.catch(unavailableOn),
   ))
     ? { _tag: "owner" }
     : { _tag: "people", people: [person.personId] };

@@ -1,6 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the fake renderer's content hash.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the fake renderer's content hash.
 import * as NodeCrypto from "node:crypto";
 
 import { vi } from "vite-plus/test";

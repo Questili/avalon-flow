@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- phone fixture tests in isolated temp directories.
+// oxlint-disable effecttsgo/node-builtin-import -- phone fixture tests in isolated temp directories.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

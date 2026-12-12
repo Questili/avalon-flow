@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off - exercises the simulator's real loopback API.
+// oxlint-disable effecttsgo/global-fetch -- exercises the simulator's real loopback API.
 import { expect, it } from "vite-plus/test";
 import { main } from "../../kin-sim.ts";
 import { controlPort, startControl } from "./control.ts";

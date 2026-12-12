@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- records wall time and screenshots of a disposable browser.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- records wall time and screenshots of a disposable browser.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { sleepBounded } from "../core/delay.ts";

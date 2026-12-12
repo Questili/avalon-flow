@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures build days and times relative to a fixed clock.
+// oxlint-disable effecttsgo/global-date -- Fixtures build days and times relative to a fixed clock.
 import { describe, expect, it } from "@effect/vitest";
 import {
   kinAwayLine,

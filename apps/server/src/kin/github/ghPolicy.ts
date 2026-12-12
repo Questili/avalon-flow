@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - JSON string literals embed paths safely into generated JavaScript.
 import { signed } from "./agentMark.ts";
 import { GRAPHQL_READER } from "./ghPolicyGraphql.ts";
 
