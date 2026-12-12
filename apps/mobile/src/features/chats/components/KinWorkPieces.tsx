@@ -229,7 +229,7 @@ export function KinWorkFrame(
           contentContainerStyle={{
             padding: 16,
             paddingTop: form ? 16 + barOverlap : 16,
-            paddingBottom: 32 + footerHeight,
+            paddingBottom: 32 + footerHeight + (tab?.bottomClearance ?? 0),
             gap: 20,
           }}
         >

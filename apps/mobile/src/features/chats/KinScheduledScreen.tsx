@@ -55,7 +55,6 @@ import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinHostAt } from "./state/useKinHost";
@@ -88,33 +87,6 @@ const STATUS_CLASS: Record<NonNullable<KinScheduledStatus>["tone"], string> = {
   waits: "text-foreground-muted",
   failed: "text-danger-foreground",
 };
-
-/** The way into Scheduled beside the other places, for anyone whose session may read it. */
-export function KinScheduledEntry(props: KinWorkTarget) {
-  const navigation = useNavigation();
-  const m = useMessages();
-  const allowed = useAtomValue(kinScheduled.listRead.permissionAtom(props.environmentId));
-  if (!allowed) return null;
-  const title = m(KIN_SCHEDULED.title);
-  const summary = m(KIN_SCHEDULED.entryLine);
-  return (
-    <KinListBanner
-      compact
-      title={title}
-      summary={summary}
-      symbol="calendar.badge.clock"
-      accessibilityLabel={`${title}. ${summary}`}
-      onPress={() =>
-        navigation.dispatch(
-          StackActions.push("KinScheduled", {
-            environmentId: String(props.environmentId),
-            orgId: String(props.orgId),
-          }),
-        )
-      }
-    />
-  );
-}
 
 /** Scheduled on the phone: the same list as the web's, each item opening as a page of its own. */
 export function KinScheduledScreen({ route }: StaticScreenProps<KinScheduledParams>) {

@@ -242,6 +242,7 @@ export function KinWorkScreen({ route }: StaticScreenProps<KinWorkParams>) {
       party={kinWorkRefParam(route.params.party, route.params.partyName)}
       project={kinWorkRefParam(route.params.project, route.params.projectName)}
       person={Option.getOrNull(decodePerson(route.params.person))}
+      searchDeals={route.params.view === "deals"}
       view={kinWorkViewParam(route.params.view)}
     />
   );
@@ -284,6 +285,7 @@ export function KinPlace(
     readonly person?: KinPersonId | null;
     /** Tasks' view to start on. */
     readonly view?: KinWorkViewId | undefined;
+    readonly searchDeals?: boolean;
   },
 ) {
   const target = { environmentId: props.environmentId, orgId: props.orgId };
@@ -332,7 +334,14 @@ function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {
       );
     }
     if (place.place === "clients")
-      return <KinClientsList {...shared} projects={place.projects} party={props.party} />;
+      return (
+        <KinClientsList
+          {...shared}
+          searchDeals={props.searchDeals === true}
+          projects={place.projects}
+          party={props.party}
+        />
+      );
     if (place.place === "money") return <KinMoneyArea {...shared} />;
     return (
       <KinTasksList

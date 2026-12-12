@@ -352,7 +352,7 @@ export function KinDealsView(
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         // The place's own name, as on its Clients and Projects tabs.
-        title={clientsTitle}
+        title={props.header === null ? KIN_DEALS.title : clientsTitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
         actions={kinTabActions(tab, [
           ...(props.ask === null ? [] : [props.ask]),

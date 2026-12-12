@@ -26,6 +26,8 @@ const { state } = vi.hoisted(() => ({
     lines: null as unknown,
     under: null as unknown,
     lists: { _tag: "loading" } as Record<string, unknown>,
+    places: { answered: true, destinations: ["chats", "tasks", "files"] },
+    scheduled: false,
     canMakeList: false,
     starter: null as unknown,
     host: { _tag: "host", connected: true } as Record<string, unknown>,
@@ -117,10 +119,12 @@ vi.mock("@effect/atom-react", async () => {
             ? Result.initial()
             : Result.success(state.list)
         : atom.read === "places"
-          ? { answered: true, destinations: ["chats", "tasks", "files"] }
-          : atom.read === "done"
-            ? state.done
-            : null,
+          ? state.places
+          : atom.read === "scheduled"
+            ? state.scheduled
+            : atom.read === "done"
+              ? state.done
+              : null,
   };
 });
 vi.mock("./state/useKinFiles", async () => {
@@ -229,6 +233,9 @@ vi.mock("./state/useKinReconnect", () => ({
   }),
 }));
 vi.mock("./state/kinChatOnly", () => ({ kinPlacesAtom: () => ({ read: "places" }) }));
+vi.mock("./state/kinScheduled", () => ({
+  kinScheduled: { listRead: { permissionAtom: () => ({ read: "scheduled" }) } },
+}));
 vi.mock("./state/useKinMoney", () => ({
   useKinLists: () => ({ state: state.lists, refresh: () => {} }),
   useKinListNew: () => ({ allowed: state.canMakeList }),
@@ -404,9 +411,6 @@ vi.mock("./components/KinScrollView", () => ({
   KinScrollView: ({ children }: Props) => <div>{children}</div>,
   useKinBottomInset: () => 0,
 }));
-vi.mock("./components/KinListBanner", () => ({
-  KinListBanner: ({ title }: Props) => <p data-banner="">{String(title)}</p>,
-}));
 vi.mock("./components/KinLoadFailed", () => ({
   KinLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
 }));
@@ -456,6 +460,7 @@ import { KinFileMoveScreen } from "./KinFileSheets";
 import { KinFileScreen } from "./KinFileScreen";
 import { KinFilesPage, KinFilesScreen } from "./KinFilesScreen";
 import { KinListsPage } from "./KinListsScreen";
+import { useKinTaskMenus } from "./state/useKinTaskMenus";
 
 const maya = KinPersonId.make("p-maya");
 const names = {
@@ -506,6 +511,8 @@ afterEach(async () => {
   state.under = null;
   state.starter = null;
   state.canMakeList = false;
+  state.scheduled = false;
+  state.places = { answered: true, destinations: ["chats", "tasks", "files"] };
   state.lists = { _tag: "loading" };
   state.host = { _tag: "host", connected: true };
   state.pushed = [];
@@ -1452,7 +1459,45 @@ describe("a client's or project's Files on the phone", () => {
   });
 });
 
+function TaskMenus({ page }: { readonly page: "tasks" | "settings" }) {
+  const menus = useKinTaskMenus(target, page);
+  return menus.flatMap((menu) =>
+    menu.items.map((item) =>
+      "items" in item ? null : (
+        <button key={item.id} type="button" onClick={item.onPress}>
+          {item.title}
+        </button>
+      ),
+    ),
+  );
+}
+
 describe("Lists on the phone", () => {
+  it("keeps Scheduled and Lists independently gated and reachable without Tasks", async () => {
+    state.lists = { _tag: "refused" };
+    const screen = await render(<TaskMenus page="tasks" />);
+    expect(screen.textContent).toBe("");
+    state.scheduled = true;
+    await redraw(<TaskMenus page="tasks" />);
+    expect(screen.textContent).toBe("Scheduled");
+    await click(screen, "Scheduled");
+    expect(state.pushed.at(-1)).toEqual({ name: "KinScheduled", params: target });
+    state.places = { answered: true, destinations: ["chats", "tasks", "money", "files"] };
+    await redraw(<TaskMenus page="tasks" />);
+    await click(screen, "Lists");
+    expect(state.pushed.at(-1)).toEqual({ name: "KinLists", params: target });
+    await redraw(<TaskMenus page="settings" />);
+    expect(screen.textContent).toBe("");
+    state.scheduled = false;
+    state.places = { answered: false, destinations: ["chats"] };
+    state.lists = { _tag: "ready" };
+    await redraw(<TaskMenus page="settings" />);
+    expect(screen.textContent).toBe("");
+    state.places = { answered: true, destinations: ["chats"] };
+    await redraw(<TaskMenus page="settings" />);
+    expect(screen.textContent).toBe("Lists");
+  });
+
   const def = (list: string, name: string) => ({
     list: KinListId.make(list),
     name,

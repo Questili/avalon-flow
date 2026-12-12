@@ -493,9 +493,9 @@ starter layout** puts the original back.
 
 ### Prospects
 
-On your phone, open **Chats → Prospects**. You can find it there even when it's not pinned
+On your phone, open **Clients → Prospects**. You can find it there even when it's not pinned
 on your computer. If you're starting without any prospects, open **Clients → Deals → New deal**.
-The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
+Use Search in Prospects to find a deal. The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
 stage. In **Your layout**, changes apply to your own space across devices.
 
 **Prospects** is the space for sales: your open pipeline, won and lost deals, how deals are going,
@@ -636,7 +636,7 @@ on the playbook: it opens their chat with the team agent with the playbook attac
 suggestion goes to the owner as a question. Mark a playbook private to keep it to the owner and
 co-owners; it then leaves teammates' folders and search, and agents working for them can't open it.
 
-**Lists** (the sidebar or the command palette; on the phone, the **Lists** row on Chats) holds the lists the company keeps beside Money:
+**Lists** (the sidebar or the command palette; on the phone, **Tasks → More actions → Lists** or **Settings → More actions → Lists** if you don't have Tasks) holds the lists the company keeps beside Money:
 equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
 with **New list**.
 

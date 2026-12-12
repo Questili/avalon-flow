@@ -118,6 +118,10 @@ export function KinSpaceDraftProvider({ target, state, children }: ProviderProps
   return <DraftContext.Provider value={controller}>{children}</DraftContext.Provider>;
 }
 
+export function KinSpaceSwitcher({ children }: { readonly children: ReactNode }) {
+  return useContext(DraftContext)?.draft ? null : children;
+}
+
 export function KinSpaceActions({
   kit,
   block,

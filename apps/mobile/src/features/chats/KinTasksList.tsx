@@ -127,6 +127,7 @@ import { useKinSearch } from "./state/useKinDocs";
 import { useKinAskAgent } from "./state/useKinMoney";
 import { useKinAttention, useKinAttentionHandle } from "./state/useKinAttention";
 import { useKinHostAt } from "./state/useKinHost";
+import { useKinTaskMenus } from "./state/useKinTaskMenus";
 import { useKinTaskSteps } from "./state/useKinTaskSteps";
 import {
   kinWorkAnswersOf,
@@ -490,6 +491,7 @@ export function KinTasksList(
   }, [list, navigation, resumed, search]);
   const steps = useKinTaskSteps({ environmentId, orgId });
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
+  const taskMenus = useKinTaskMenus({ environmentId, orgId }, everywhere ? "tasks" : "project");
   const filterMenu = kinWorkFilterMenu({
     overview,
     sheet,
@@ -534,7 +536,7 @@ export function KinTasksList(
               ]),
           ...(within?.bar.actions ?? []),
         ])}
-        menus={[filterMenu, ...(within?.bar.menus ?? [])]}
+        menus={[filterMenu, ...(within?.bar.menus ?? taskMenus)]}
         {...kinTabBar(tab, {
           onBack: props.onBack ?? (() => navigation.goBack()),
           search: {

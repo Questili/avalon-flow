@@ -18,6 +18,7 @@ import { Fragment } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
+import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
@@ -44,6 +45,8 @@ import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { useKinInbox } from "./state/useKinInbox";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { useForgetReplacedComputers, useKinLeaving } from "./state/useKinReconnect";
+import { useKinTaskMenus } from "./state/useKinTaskMenus";
+import type { KinWorkTarget } from "./state/useKinWork";
 
 const noSessionAtom = Atom.make(null);
 
@@ -94,6 +97,11 @@ const COMPANY_ROWS: Partial<
 
 export function useKinSettingsOverride() {
   return useKinIsHome() ? <KinSettings /> : undefined;
+}
+
+function KinSettingsBar({ target, ...bar }: AppBarProps & { readonly target: KinWorkTarget }) {
+  const menus = useKinTaskMenus(target, "settings");
+  return <AppBar {...bar} menus={menus} />;
 }
 
 export function KinSettings(props: {
@@ -189,18 +197,19 @@ export function KinSettings(props: {
     );
   };
 
+  const bar = {
+    title: inCodingApp ? "Avalon Flow" : gt({ context: "page title, app settings" })`Settings`,
+    ...(inCodingApp
+      ? settingsBack === undefined
+        ? {}
+        : { onBack: settingsBack }
+      : pushed
+        ? { onBack: () => navigation.goBack() }
+        : {}),
+  };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
-        title={inCodingApp ? "Avalon Flow" : gt({ context: "page title, app settings" })`Settings`}
-        {...(inCodingApp
-          ? settingsBack === undefined
-            ? {}
-            : { onBack: settingsBack }
-          : pushed
-            ? { onBack: () => navigation.goBack() }
-            : {})}
-      />
+      {here === null ? <AppBar {...bar} /> : <KinSettingsBar {...bar} target={here} />}
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"

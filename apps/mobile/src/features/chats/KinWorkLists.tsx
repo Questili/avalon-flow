@@ -68,7 +68,8 @@ import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
-import { useKinProspectsShown } from "./state/useKinSpaces";
+import { KinProspectsTab } from "./KinSpacesScreen";
+import { useKinProspectsShown, useKinSpaces } from "./state/useKinSpaces";
 import { useKinAskAgent } from "./state/useKinMoney";
 import {
   refreshKinWorkLive,
@@ -534,13 +535,14 @@ function showMenu(
 export function KinClientsList(
   props: ListProps & {
     readonly projects: boolean;
+    readonly searchDeals?: boolean;
     /** Projects start narrowed to this client, as its page's "All N projects" asks. */
     readonly party?: KinWorkRef | null;
   },
 ) {
   const named = useKinSectionNamed(props.environmentId);
   const { me } = props.directory.names;
-  const remembered = kinClientsTabAtom(`${props.environmentId}:${me ?? ""}`);
+  const remembered = kinClientsTabAtom(JSON.stringify([props.environmentId, props.orgId, me]));
   const [asked, setTab] = useState<KinClientsTab>(() =>
     props.projects ? "projects" : appAtomRegistry.get(remembered),
   );
@@ -550,7 +552,11 @@ export function KinClientsList(
   // chose may no longer be theirs.
   const dealsOn = useKinSectionOn(props.environmentId, "deals");
   const seesDeals = seesClients && dealsOn;
-  const tab = kinClientsTabShown(asked, seesDeals);
+  const prospectSpace = useKinSpaces(props).find((space) => space.id === "prospects");
+  // The old Deals segment and the Prospects space are the same destination. A host
+  // without that space still needs Deals so someone can make the first one.
+  const sales = seesClients && prospectSpace !== undefined;
+  const tab = kinClientsTabShown(asked, seesDeals || sales);
   const chosen = kinClientsChosenAtom(kinClientsChosenKey(props.environmentId, me));
   const [held] = useState(() => appAtomRegistry.get(chosen));
   const [showing, setShown] = useState<Showing>(() => ({
@@ -604,9 +610,13 @@ export function KinClientsList(
             ),
         }
       : null;
+  const options = kinClientsTabs(seesDeals || sales).map((one) => ({
+    value: one.id,
+    label: one.id === "deals" && sales ? prospectSpace.name : named(one.label),
+  }));
   const header = (
     <KinSegmentedControl
-      options={kinClientsTabs(seesDeals).map((one) => ({ value: one.id, label: named(one.label) }))}
+      options={options}
       selected={tab}
       onSelect={(next) => {
         appAtomRegistry.set(remembered, next);
@@ -615,6 +625,26 @@ export function KinClientsList(
       role="tab"
     />
   );
+  if (props.searchDeals && seesDeals)
+    return (
+      <KinDealsView
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        directory={props.directory}
+        stale={props.stale}
+        header={null}
+        ask={ask}
+      />
+    );
+  if (tab === "deals" && sales)
+    return (
+      <KinProspectsTab
+        target={{ environmentId: props.environmentId, orgId: props.orgId }}
+        title={named(KIN_CLIENTS_WORDS.title)}
+        searchDeals={seesDeals}
+        header={header}
+      />
+    );
   if (tab === "deals")
     return (
       <KinDealsView

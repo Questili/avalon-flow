@@ -38,9 +38,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
-import { KinSpacesEntry } from "./KinSpacesScreen";
-import { KinScheduledEntry } from "./KinScheduledScreen";
-import { KinListsEntry } from "./KinListsScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
 import { KinOutOfDockEntries, KinWorkEntry } from "./KinWorkScreen";
 import { kinPlacesOutOfDock } from "@t3tools/client-runtime/kin/kinShell";
@@ -262,13 +259,6 @@ function KinChatsForHost({
                   </>
                 )
               }
-              {newLeadAt === null ? null : (
-                <View className="flex-row flex-wrap px-3">
-                  <KinSpacesEntry {...newLeadAt} />
-                  <KinScheduledEntry {...newLeadAt} />
-                  <KinListsEntry {...newLeadAt} />
-                </View>
-              )}
             </>
           }
           {...(newLeadAt === null

@@ -1,7 +1,7 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, type StaticScreenProps, useNavigation } from "@react-navigation/native";
-import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
+import { KIN_DEALS, kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import {
   KIN_SPACE_COPY as copy,
   kinSpaceAmount,
@@ -22,11 +22,16 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { KinListBanner } from "./components/KinListBanner";
+import { useKinTab } from "./components/KinTab";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinDealScreen } from "./KinDealScreen";
-import { KinSpaceActions, KinSpaceDraftProvider, KinSpaceProspectDraft } from "./KinSpaceActions";
+import {
+  KinSpaceActions,
+  KinSpaceSwitcher,
+  KinSpaceDraftProvider,
+  KinSpaceProspectDraft,
+} from "./KinSpaceActions";
 import { KinSpaceRows } from "./KinSpaceRows";
 import { KinSpaceSlot, DealFilters } from "./KinSpaceSlots";
 import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
@@ -38,23 +43,23 @@ import {
   kinSpaceOwnerParam,
   type KinSpaceKit,
 } from "./state/kinSpaceKit";
-import { useKinSpace, useKinSpaces, useKinSpaceSend } from "./state/useKinSpaces";
+import { useKinSpace, useKinSpaceSend } from "./state/useKinSpaces";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 import { useKinWorkLink } from "./state/kinWorkLink";
 
-export function KinSpacesEntry(target: KinWorkTarget) {
-  const navigation = useNavigation();
-  const spaces = useKinSpaces(target);
-  const first = spaces[0];
-  if (!first) return null;
+type Tab = {
+  readonly searchDeals: boolean;
+  readonly title: string;
+  readonly header: React.ReactNode;
+};
+export function KinProspectsTab({ target, ...tab }: Tab & { readonly target: KinWorkTarget }) {
   return (
-    <KinListBanner
-      compact
-      title={first.name}
-      summary=""
-      symbol="square.grid.2x2"
-      accessibilityLabel={first.name}
-      onPress={() => navigation.navigate("KinSpace", { ...target, space: first.id })}
+    <Space
+      key={JSON.stringify([target.environmentId, target.orgId])}
+      target={target}
+      params={{ ...target, space: "prospects" }}
+      openKey={null}
+      tab={tab}
     />
   );
 }
@@ -93,12 +98,14 @@ export function KinSpacesScreen({ route }: StaticScreenProps<Params>) {
 }
 
 type SpaceProps = {
+  readonly tab?: Tab;
   readonly target: KinWorkTarget;
   readonly params: Params;
   readonly openKey: KinRecordKey | null;
 };
 function Space(props: SpaceProps) {
-  const { target, params, openKey } = props;
+  const { target, params, openKey, tab } = props;
+  const dock = useKinTab();
   const navigation = useNavigation();
   const m = useMessages();
   const gt = useGT();
@@ -131,7 +138,11 @@ function Space(props: SpaceProps) {
           narrowTo={narrowTo}
         />
       ) : (
-        <KinWorkFrame title={gt`Spaces`} onBack={() => navigation.goBack()}>
+        <KinWorkFrame
+          title={tab?.title ?? gt`Spaces`}
+          {...(dock ? {} : { onBack: () => navigation.goBack() })}
+        >
+          {tab?.header}
           {state._tag === "loading" ? (
             <KinWorkLoading label={gt`Loading space`} />
           ) : (
@@ -181,7 +192,8 @@ function visibleParts(blocks: readonly KinSpaceBlock[]) {
 }
 
 type ReadyProps = SpaceProps & Pick<KinSpaceKit, "view" | "send" | "owner" | "narrowTo">;
-function ReadySpace({ view, target, openKey, params, owner, narrowTo, send }: ReadyProps) {
+function ReadySpace({ view, target, openKey, params, owner, narrowTo, send, tab }: ReadyProps) {
+  const dock = useKinTab();
   const m = useMessages();
   const gt = useGT();
   const navigation = useNavigation();
@@ -298,13 +310,28 @@ function ReadySpace({ view, target, openKey, params, owner, narrowTo, send }: Re
   return (
     <KinWorkFrame
       form
-      title={page?.title ?? view.body.name}
-      onBack={() => navigation.goBack()}
+      title={tab?.title ?? page?.title ?? view.body.name}
+      {...(dock ? {} : { onBack: () => navigation.goBack() })}
+      actions={
+        tab?.searchDeals
+          ? [
+              {
+                accessibilityLabel: KIN_DEALS.search,
+                icon: "magnifyingglass",
+                onPress: () =>
+                  navigation.dispatch(
+                    StackActions.push("KinWork", { ...target, show: "clients", view: "deals" }),
+                  ),
+              },
+            ]
+          : []
+      }
       showTop={problem}
       menus={
         canShape && menu.length ? [{ title: m(copy.yours), icon: "ellipsis", items: menu }] : []
       }
     >
+      <KinSpaceSwitcher>{tab?.header}</KinSpaceSwitcher>
       {problem ? (
         <Text accessibilityRole="alert" className="text-danger-foreground">
           {problem}

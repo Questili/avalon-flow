@@ -147,9 +147,6 @@ vi.mock("./components/KinSegmentedControl", () => ({
     </div>
   ),
 }));
-vi.mock("./components/KinListBanner", () => ({
-  KinListBanner: ({ title }: Props) => <p>{String(title)}</p>,
-}));
 vi.mock("./components/KinLoadFailed", () => ({ KinLoadFailed: () => <p>failed</p> }));
 vi.mock("./components/KinWorkPieces", () => ({ KinWorkLoading: () => <p>loading</p> }));
 
