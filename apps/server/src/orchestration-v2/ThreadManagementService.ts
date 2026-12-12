@@ -1256,14 +1256,16 @@ const make = Effect.gen(function* () {
             })).messages;
       const messagesByRun = Map.groupBy(laterMessages, (message) => message.runId);
       const dropped = new Set<RunId>();
+      const continuationOf = (run: OrchestrationV2Run | undefined) =>
+        run?.restartContinuationOfRunId ?? run?.usageLimitContinuationOfRunId;
       // Work an earlier run left open is that run's, unless the answering run continues it.
       if (input.runId !== undefined) {
         const runsById = new Map(all.runs.map((run) => [run.id, run]));
         const continued = new Set<RunId>();
         for (
-          let ancestor = anchorRun.restartContinuationOfRunId;
+          let ancestor = continuationOf(anchorRun);
           ancestor !== undefined && !continued.has(ancestor);
-          ancestor = runsById.get(ancestor)?.restartContinuationOfRunId
+          ancestor = continuationOf(runsById.get(ancestor))
         ) {
           continued.add(ancestor);
         }
@@ -1272,7 +1274,7 @@ const make = Effect.gen(function* () {
         }
       }
       for (const run of laterRuns) {
-        const continues = run.restartContinuationOfRunId ?? run.usageLimitContinuationOfRunId;
+        const continues = continuationOf(run);
         if (continues !== undefined) {
           if (dropped.has(continues)) dropped.add(run.id);
           continue;

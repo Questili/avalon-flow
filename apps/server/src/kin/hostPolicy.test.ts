@@ -5,7 +5,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   KIN_HOST_POLICY,
   managedCapabilityDenial,
-  type ManagedPolicyDocument,
+  ManagedPolicyDocument,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -13,13 +13,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
+import installedPolicy from "../../../../ops/kin/host/policy.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as HostPolicy from "./hostPolicy.ts";
+
+const decodePolicy = Schema.decodeUnknownEffect(ManagedPolicyDocument);
 
 const policyUnder = (enabled: boolean, document?: ManagedPolicyDocument) =>
   Effect.gen(function* () {
@@ -90,6 +94,16 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Kin's managed polic
           (yield* ManagedPolicy.loadedPolicy(policy))?.source,
           "Avalon Flow's built-in policy",
         );
+      }),
+  );
+
+  it.effect(
+    "loads the installed locks as the full host policy even without the built-in floor",
+    () =>
+      Effect.gen(function* () {
+        const policy = yield* policyUnder(false, yield* decodePolicy(installedPolicy));
+        assert.deepStrictEqual(policy.document, KIN_HOST_POLICY);
+        assert.isDefined(managedCapabilityDenial(policy.summary, "linkedEnvironments"));
       }),
   );
 

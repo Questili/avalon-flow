@@ -1,9 +1,8 @@
 import type { ManagedPolicyDocument } from "./managedPolicy.ts";
 
 /**
- * T3's managed policy on a Kin host, installed as /etc/t3code/policy.json from
- * `ops/kin/host/policy.json`. Only fields T3's schema had at the fork's merge base with upstream:
- * T3 refuses to start on a policy it can't decode.
+ * Effective policy, including hosts without an installed file. The installer keeps the
+ * locked-off links setting for rollback; ManagedPolicy upgrades it to the limit below.
  */
 export const KIN_HOST_POLICY = {
   schemaVersion: 1,

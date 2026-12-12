@@ -8,10 +8,19 @@ import { ManagedPolicyDocument } from "./managedPolicy.ts";
 const decode = Schema.decodeUnknownSync(ManagedPolicyDocument, { onExcessProperty: "error" });
 
 describe("KIN_HOST_POLICY", () => {
-  it.each([
-    ["the document", KIN_HOST_POLICY],
-    ["the file setup.sh installs", installedPolicy],
-  ])("%s decodes as T3's policy, unchanged", (_name, document) => {
-    expect(decode(document)).toStrictEqual(KIN_HOST_POLICY);
+  it("decodes unchanged as T3's policy", () => {
+    expect(decode(KIN_HOST_POLICY)).toStrictEqual(KIN_HOST_POLICY);
+  });
+
+  it("installs the same restrictions in a form the previous server can read", () => {
+    const { linkedEnvironments, ...limits } = KIN_HOST_POLICY.limits;
+    expect(decode(installedPolicy)).toStrictEqual({
+      ...KIN_HOST_POLICY,
+      settings: {
+        ...KIN_HOST_POLICY.settings,
+        linkedEnvironmentsEnabled: { value: linkedEnvironments, locked: true },
+      },
+      limits,
+    });
   });
 });
