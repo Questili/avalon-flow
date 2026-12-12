@@ -7,7 +7,7 @@ import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
 import type { KinAccessMeResult, KinChatId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Keyboard, ScrollView, type TextInputInstance, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -40,11 +40,24 @@ type SearchProps = KinWorkTarget & {
   };
 };
 
+function useSearchBack(cancel: (() => void) | undefined) {
+  const navigation = useNavigation();
+  useHardwareBack(!!cancel, () => {
+    cancel?.();
+    return true;
+  });
+  useKinPreventRemove(!!cancel, ({ data }) => {
+    if (data.action.type === "GO_BACK" || data.action.type === "POP") cancel?.();
+    else navigation.dispatch(data.action);
+  });
+}
+
 /** The same authorized search as the standalone Work route, or an inline field above Chats. */
 export function KinWorkSearch(props: SearchProps) {
   const gt = useGT();
   const overlap = useBarOverlap();
   const { chats } = props;
+  useSearchBack(chats?.persistent ? undefined : chats?.onClose);
   const search = (
     <KinResultGate
       environmentId={props.environmentId}
@@ -94,15 +107,12 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
     search.setText("");
     chats?.onClose();
   };
-  const dismissible = chats !== undefined && (!chats.persistent || !!words);
-  useHardwareBack(dismissible, () => {
-    cancel();
-    return true;
-  });
-  useKinPreventRemove(dismissible, ({ data }) => {
-    if (data.action.type === "GO_BACK" || data.action.type === "POP") cancel();
-    else navigation.dispatch(data.action);
-  });
+  useSearchBack(chats?.persistent && words ? cancel : undefined);
+  const filtering = words.length > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the access gate can replace the query without an input event; restore the inbox before paint
+  useLayoutEffect(() => {
+    if (chats && chats.filtering !== filtering) chats.onFiltering(filtering);
+  }, [chats, filtering]);
   const conversations =
     !chats || !words
       ? []
@@ -131,7 +141,6 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
         onSubmit={Keyboard.dismiss}
         onChangeText={(text) => {
           resetPlace();
-          chats?.onFiltering(text.trim().length > 0);
           search.setText(text);
         }}
       />
