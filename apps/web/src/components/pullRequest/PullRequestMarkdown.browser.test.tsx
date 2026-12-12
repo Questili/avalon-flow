@@ -81,7 +81,10 @@ it("loads the body's host media in the pull request's repository, not the checko
 
 it("decodes a media link label's character references as the host does", async () => {
   await using screen = await renderBody("github", {
-    text: "[Fix &amp; demo](https://example.com/shot.png)",
+    text: `[Fix &amp; demo](${window.location.origin}/favicon-32x32.png)\n\n[Before &amp; after](https://example.com/shot.png)`,
   });
   await expect.element(screen.getByRole("img", { name: "Fix & demo" })).toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("link", { name: "Image: Before & after" }))
+    .toHaveAttribute("href", "https://example.com/shot.png");
 });

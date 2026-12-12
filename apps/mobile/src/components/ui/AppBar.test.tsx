@@ -5,13 +5,11 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 const header = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
 
 vi.mock("react-native", () => ({
+  Platform: { Version: "26.0" },
+  useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
   View: (props: { readonly children?: ReactNode }) => props.children,
 }));
-vi.mock("gt-react-native", () => ({
-  useGT: () => (text: unknown) => String(text),
-  useLocale: () => "en",
-  useMessages: () => (message: string) => message,
-}));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("@react-navigation/native", () => ({
   NavigationContext: createContext(undefined),
   NavigationRouteContext: createContext(undefined),

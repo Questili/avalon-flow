@@ -79,7 +79,7 @@ function cleanEnvForRunner(extra: Record<string, string>): NodeJS.ProcessEnv {
 
 function makeIsolatedTmpDir(prefix: string): string {
   const base = NodeFS.existsSync("/tmp") ? "/tmp" : NodeOS.tmpdir();
-  return NodeFS.mkdtempSync(NodePath.join(base, prefix));
+  return NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(base), prefix));
 }
 
 function writeRequest(agentRoot: string, request: RunRequest): string {

@@ -59,8 +59,8 @@ const screen = extract((state) => {
   const listed = onTasks ? after(/^Filter$/) : null;
   // "Handled (n)" holds nudges set aside with "I've got it"; some may be open tasks, and open or
   // folded, those rows name no task key, so the list below never counts them.
-  const handledAt = lines.findIndex((l) => /^Handled \(\d+\)$/.test(l));
-  const handledHidden = handledAt === -1 ? 0 : Number(/\d+/.exec(lines[handledAt])![0]);
+  const handled = lines.find((l) => /^Handled \(\d+\)$/.test(l));
+  const handledHidden = handled === undefined ? 0 : Number(/\d+/.exec(handled)![0]);
   // A task under "Needs you" is not repeated in the rows below the filter.
   const keysIn = (ls: string[]) =>
     new Set(ls.flatMap((l) => [...l.matchAll(/(?:^|· )(W-\d+)\b/g)].map((m) => m[1])));
@@ -253,7 +253,8 @@ export const countMatchesList = always(() => {
 // switching a record replaces the entry, so the rule is: open something (the address gains a
 // key), press Back, and you are where you were before opening it.
 const parts = (url: string) => {
-  const [pathname, query = ""] = url.split("#")[0].split("?");
+  const [withoutHash = ""] = url.split("#");
+  const [pathname, query = ""] = withoutHash.split("?");
   return {
     pathname,
     keys: query

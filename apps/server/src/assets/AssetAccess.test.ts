@@ -29,6 +29,7 @@ import { vi } from "vite-plus/test";
 
 import * as AssetSigner from "./AssetSigner.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { deepImagePath } from "../kin/assetPath.testkit.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -1219,12 +1220,12 @@ describe("AssetAccess", () => {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-asset-deep-" });
-      const directory = path.join(root, ...Array.from({ length: 16 }, () => "d".repeat(200)));
+      const { directory, request } = yield* deepImagePath(root);
       yield* fileSystem.makeDirectory(directory, { recursive: true });
       const filePath = path.join(directory, "diagram.png");
       yield* fileSystem.writeFileString(filePath, "png bytes");
       const input = yield* decodeCreateUrlInput({
-        resource: { _tag: "workspace-file", threadId: "thread-1", path: filePath },
+        resource: { _tag: "workspace-file", threadId: "thread-1", path: request(filePath) },
       });
       const result = yield* issueAssetUrl({ ...input, workspaceRoot: root });
       yield* decodeCreateUrlResult(result);
