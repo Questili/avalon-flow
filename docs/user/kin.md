@@ -9,9 +9,16 @@ Avalon Flow was called Kin before, and a few names you type or see keep that nam
 A coding agent you set up earlier has Avalon Flow under the name `kin` in its settings; that keeps
 working, so there is no need to add it again under the new name.
 
-Avalon Flow has five places: **Chats**, **Tasks**, **Money**, **Clients** and **Files**. On the phone they
-are the dock; on the web and the desktop app they sit at the top of the sidebar, which in a narrow
-window slides in from the menu button at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux)
+On your phone, open **Settings → Bottom bar** to choose up to three tabs between **Chats** and
+**Files**. Remove a tab to make room, add a place or Space, use the arrows to reorder it, then
+save. To open something you left off the bar, tap the grid on **Chats**.
+
+**My bar** follows you across phones. Owners and co-owners can set a **Team default**. It applies
+to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
+default** and save to follow the team again. Chat-only accounts have no bottom bar.
+
+On the web and desktop, **Chats**, **Tasks**, **Money**, **Clients** and **Files** sit at the top of the
+sidebar. In a narrow window, open it from the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux)
 open them. On the web and the desktop app, docked **Spaces** such as **Prospects** sit below them
 in the sidebar, and every space you can reach also opens from the command palette; see
 [Spaces](#spaces).
@@ -401,7 +408,7 @@ keys were tied to a device has ended; make a new one.
 
 On the web and the desktop app, Clients has two tabs, **Clients** and **Projects**; deals live in the
 **Prospects** space (see [Spaces](#spaces)), and old links to Deals or a deal open there. On the
-phone, Clients has three lists: **Clients**, **Deals** and **Projects**.
+phone, **Clients** groups clients and projects with **Prospects** when available, or **Deals** otherwise.
 
 The Clients list shows each client and prospect, with when you last spoke to them and what's next.
 On the web and the desktop app, while **Prospects** is in your sidebar, the open Clients list leaves

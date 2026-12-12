@@ -38,6 +38,7 @@ import {
   type KinSpaceRowsDelta,
   type KinSpaceRowsInput,
   type KinSpaceRowsResult,
+  type KinSpaceSetBarInput,
   type KinSpaceShapeInput,
   type KinSpaceShapeResult,
   type KinSpaceSource,
@@ -74,6 +75,7 @@ import { principalOfText } from "../work/projectSpine.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { crmSeenBy, placesOf, type KinViewer } from "../work/teamView.ts";
 import { toolNamesOf } from "../work/toolNames.ts";
+import * as Bar from "./bar.ts";
 import { applyOps, describeOps } from "./patch.ts";
 import { KIN_SPACE_PRESETS } from "./presets.ts";
 
@@ -1574,7 +1576,7 @@ const starterWaits = (
  * left out while it would be empty and they never changed it; `all` keeps it, out of the dock,
  * for their agent, whose `dock` change (or any other) brings it in.
  */
-export const list = Effect.fn("KinSpaces.list")(function* (
+const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
   options: { readonly all?: boolean } = {},
@@ -1594,7 +1596,28 @@ export const list = Effect.fn("KinSpaces.list")(function* (
       dock: !waiting && found.value.body.dock !== false,
     });
   }
-  return { spaces };
+  return { person, spaces };
+});
+
+export const list = Effect.fn("KinSpaces.list")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const { person, spaces } = yield* listedSpaces(people, orgId);
+  return { spaces, bar: yield* Bar.forViewer(person, spaces) };
+}, settled);
+
+export const setBar = Effect.fn("KinSpaces.setBar")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinSpaceSetBarInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const { person, spaces } = yield* listedSpaces(people, input.orgId);
+      return yield* Bar.save(person, spaces, input);
+    }),
+  );
 }, settled);
 
 const SLOT_WHAT: Record<(typeof KIN_SPACE_SLOTS)[number], string> = {
@@ -1620,7 +1643,7 @@ export const catalogueFor = Effect.fn("KinSpaces.catalogueFor")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
 ) {
-  const { spaces } = yield* list(people, orgId, { all: true });
+  const { spaces } = yield* listedSpaces(people, orgId, { all: true });
   const readable = yield* readableFields(people, orgId, viewer);
   const clients = readable.get("clients");
   const deals = readable.get("deals");

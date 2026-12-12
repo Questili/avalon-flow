@@ -1,24 +1,15 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
-import { kinPlaceInDock } from "@t3tools/client-runtime/kin/kinShell";
 import type { KinWorkRef, KinWorkViewId } from "@t3tools/client-runtime/kin/kinWork";
 import type { KinWorkPlace } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { Atom } from "effect/reactivity";
 
-import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import type { KinWorkTarget } from "./useKinWork";
 import { readKinIsHome } from "./kinHome";
 
-/** Whether a place has its tab in the home's dock; one the company took out opens as a page. */
-const kinTabInDock = (target: KinWorkTarget, place: KinWorkPlace) =>
-  place === "tasks" ||
-  kinPlaceInDock(
-    appAtomRegistry.get(kinAccessMeAtom(connectionAtomRuntime, target.environmentId))?.shell,
-    place,
-  );
+import { kinBarAtom } from "./useKinBar";
 
 export interface KinTasksNarrow {
   readonly party: KinWorkRef | null;
@@ -40,7 +31,11 @@ export const kinHomeTabAtom = Atom.make<{ readonly tab: KinDockTab }>({ tab: "ch
 export function useKinOpenPlace(target: KinWorkTarget) {
   const navigation = useNavigation();
   return (place: KinWorkPlace, narrow?: KinTasksNarrow) => {
-    if (narrow === undefined && readKinIsHome() && kinTabInDock(target, place)) {
+    if (
+      narrow === undefined &&
+      readKinIsHome() &&
+      appAtomRegistry.get(kinBarAtom(target)).tabs.includes(place)
+    ) {
       appAtomRegistry.set(kinHomeTabAtom, { tab: place });
       if ((navigation.getState()?.index ?? 0) > 0) navigation.dispatch(StackActions.popToTop());
       return;

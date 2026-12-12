@@ -61,7 +61,8 @@ describe("Kin phone chrome", () => {
       .map(({ name }) => name);
     expect(missing).toEqual([]);
     const home = sources.find(({ name }) => name === "KinHomeScreen.tsx")?.text ?? "";
-    expect(home).toContain("{ bottomClearance, settings }");
+    expect(home).toContain("value={docked ? { bottomClearance, settings, holdDraft } : null}");
+    expect(home).toContain("actions={[...more, settings]}");
     expect(home).toContain("actions={[settings]}");
   });
 

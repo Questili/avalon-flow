@@ -8,14 +8,6 @@ import {
   kinDockShown,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
-import {
-  kinDockPlaces,
-  kinDockWithLists,
-  kinIsListSection,
-  kinListOfSection,
-  kinSectionName,
-  kinSectionRenamed,
-} from "@t3tools/client-runtime/kin/kinShell";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import { kinBadgeCount } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
@@ -23,10 +15,9 @@ import {
   kinDockTabs,
   type KinDockTab,
 } from "@t3tools/client-runtime/kin/kinJoin";
-import { KinListId, type SessionGrantInput } from "@t3tools/contracts";
+import type { SessionGrantInput } from "@t3tools/contracts";
 import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { AsyncResult, Atom } from "effect/reactivity";
-import * as Schema from "effect/Schema";
 import { Activity, useEffect, useLayoutEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -47,6 +38,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinChatsList } from "./KinChatsScreen";
 import {
+  kinBarDuringDraft,
   kinHomeEnded,
   kinHomeTabBody,
   kinMountedTabs,
@@ -57,23 +49,18 @@ import {
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { KinListTab } from "./KinListScreen";
+import { KinSpaceTab } from "./KinSpacesScreen";
 import { KinDock, kinDockClearance, type KinDockProps } from "./components/KinDock";
 import { useKinTasksNeedsYou } from "./state/useKinAttention";
 import { KinPlace } from "./KinWorkScreen";
 import { KinTabContext, kinTabFoot } from "./components/KinTab";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
-import {
-  kinPlacesAtom,
-  useKinAccessEnded,
-  useKinAppShell,
-  useKinRevoked,
-} from "./state/kinChatOnly";
+import { useKinAccessEnded, useKinAppShell, useKinRevoked } from "./state/kinChatOnly";
 import { CONNECT_TO_TEAM, KIN_JOIN_TEAM, KIN_SIGNED_OUT } from "./kinOnlyCopy";
 import { kinCachedDockAtom, saveKinDockAtom } from "./state/kinClient";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
-import { kinListsOf, useKinLists } from "./state/useKinMoney";
-import { useKinShell } from "./state/useKinShell";
+import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 const ACCESS_ENDED = kinAccessEndedCopy("phone");
@@ -144,16 +131,26 @@ function KinHomeWithWork(props: {
   readonly hostOlder: boolean;
 }) {
   const { environmentId } = props.workTarget;
-  const places = useAtomValue(kinPlacesAtom(props.workTarget));
-  const shell = useKinShell(environmentId);
-  // A place the company took out of the dock is left out here, and so of the cached dock too.
-  const live =
-    props.session === null || !places.answered ? null : kinDockPlaces(places.destinations, shell);
+  const bar = useKinBar(props.workTarget);
+  const live = props.session === null || !bar.answered ? null : bar.tabs;
   const cachedResult = useAtomValue(kinCachedDockAtom(environmentId));
   const cached = AsyncResult.getOrElse(cachedResult, () => null);
-  const dock = kinDockShown({ live, cached });
+  const dock = kinDockShown<KinDockTab>({ live, cached });
   const save = useAtomSet(saveKinDockAtom);
-  const liveKey = live?.join(",") ?? null;
+  // Cache only built-ins. A saved list or Space name may belong to the previous person.
+  const liveKey =
+    live && bar.known
+      ? live
+          .filter(
+            (tab) =>
+              tab === "chats" ||
+              tab === "tasks" ||
+              tab === "money" ||
+              tab === "clients" ||
+              tab === "files",
+          )
+          .join(",")
+      : null;
   // A string, so the write runs once per change of dock, not once per render.
   const toSave =
     liveKey !== null && cachedResult._tag === "Success" && liveKey !== cached?.join(",")
@@ -163,28 +160,12 @@ function KinHomeWithWork(props: {
   useEffect(() => {
     if (toSave !== null) save({ environmentId, tabs: kinDockTabsOf(toSave) });
   }, [toSave, environmentId, save]);
-  // List sections docked by the company fill the places left, once the host has said and their
-  // names are read; the device keeps only Kin's own places for a cold start.
-  const withLists = kinDockWithLists(dock.tabs, dock.known ? shell : null);
-  const lists = useKinLists(props.workTarget, { enabled: withLists.length > dock.tabs.length });
-  const names = new Map(kinListsOf(lists).map((def) => [def.list, def.name]));
-  const tabs = withLists.filter((tab) => {
-    const list = kinListOfSection(tab);
-    return list === null || names.has(list);
-  });
-  const titles = Object.fromEntries([
-    ...tabs.flatMap((tab) => {
-      const name = names.get(kinListOfSection(tab) ?? "");
-      return name === undefined ? [] : [[tab, name]];
-    }),
-    // The company's word for Clients ("Patients"), as every screen says it.
-    ...(kinSectionRenamed(shell) ? [["clients", kinSectionName(shell, "clients")]] : []),
-  ]);
   return (
     <KinHomeTabs
-      tabs={tabs}
-      titles={titles}
-      known={dock.known}
+      tabs={dock.tabs}
+      titles={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.title]))}
+      more={dock.known && bar.choices.some((choice) => !dock.tabs.includes(choice.id))}
+      known={dock.known && bar.known}
       workTarget={props.workTarget}
       hostOlder={props.hostOlder}
     />
@@ -192,11 +173,10 @@ function KinHomeWithWork(props: {
 }
 
 const kinDockTabsOf = (key: string) => key.split(",") as ReadonlyArray<KinDestination>;
-const isListId = Schema.is(KinListId);
 
 function KinHomeTabs(props: {
   readonly tabs: ReadonlyArray<KinDockTab>;
-  /** A list section's tab is called by the list's own name. */
+  readonly more?: boolean;
   readonly titles?: Readonly<Record<string, string>>;
   /** The host has said which places these are; a cached or not-yet-known dock moves nobody. */
   readonly known: boolean;
@@ -208,7 +188,7 @@ function KinHomeTabs(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const gt = useGT();
-  const { tabs, workTarget } = props;
+  const { workTarget } = props;
   const teammate = useKinAppShell() === "chatOnly";
   const ended = props.ended ?? null;
   const endedCopy =
@@ -227,6 +207,8 @@ function KinHomeTabs(props: {
         };
   const insets = useSafeAreaInsets();
   const held = useAtomValue(kinHomeTabAtom);
+  const [editing, holdDraft] = useState(false);
+  const tabs = kinBarDuringDraft(props.tabs, held.tab, editing, props.titles);
   const { shown: tab, leave } = kinDockSelection<KinDockTab>({
     held: held.tab,
     tabs,
@@ -262,28 +244,47 @@ function KinHomeTabs(props: {
     primary: true,
     onPress: () => navigation.navigate("SettingsKin"),
   };
+  const more: AppBarAction[] =
+    props.more && workTarget !== null
+      ? [
+          {
+            accessibilityLabel: gt`Spaces`,
+            icon: "square.grid.2x2",
+            onPress: () => navigation.navigate("KinBarPlaces", workTarget),
+          },
+        ]
+      : [];
   const renderTab = (id: KinDockTab) => {
-    const list = kinListOfSection(id);
     const body = kinHomeTabBody({
       tab: id,
       accessEnded: ended !== null,
-      list: list !== null && isListId(list),
       work: workTarget !== null,
     });
-    if (body === "list" && list !== null && isListId(list) && workTarget !== null) {
-      return <KinListTab {...workTarget} list={list} />;
+    if (body._tag === "list" && workTarget !== null) {
+      return <KinListTab {...workTarget} list={body.list} />;
     }
-    if (body === "place" && id !== "chats" && !kinIsListSection(id) && workTarget !== null) {
+    if (body._tag === "space" && workTarget !== null) {
+      return (
+        <KinSpaceTab
+          target={workTarget}
+          space={body.space}
+          title={props.titles?.[id] ?? gt`Spaces`}
+          header={null}
+        />
+      );
+    }
+    if (body._tag === "place" && workTarget !== null) {
       return (
         <KinPlace
           {...workTarget}
-          place={{ place: id, projects: false, lists: false }}
+          place={{ place: body.place, projects: false, lists: false }}
+          searchDeals={body.searchDeals}
           party={null}
           project={null}
         />
       );
     }
-    return body === "accessEnded" ? (
+    return body._tag === "accessEnded" ? (
       <KinHomeMessage title="Avalon Flow" bottomClearance={bottomClearance} actions={[settings]}>
         <EmptyState
           variant="plain"
@@ -296,7 +297,7 @@ function KinHomeTabs(props: {
     ) : (
       <KinChatsList
         bottomClearance={bottomClearance}
-        actions={[settings]}
+        actions={[...more, settings]}
         {...(teammate ? { empty: KIN_TEAMMATE_WELCOME } : {})}
       />
     );
@@ -313,7 +314,7 @@ function KinHomeTabs(props: {
           unstable_headerToolbarItems: undefined,
         }}
       />
-      <KinTabContext value={docked ? { bottomClearance, settings } : null}>
+      <KinTabContext value={docked ? { bottomClearance, settings, holdDraft } : null}>
         {nextMounted.map((id) => (
           <Activity
             key={`${id}:${nextThemes.fresh[id] ?? 0}`}

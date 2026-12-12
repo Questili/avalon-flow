@@ -39,10 +39,7 @@ import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items"
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
-import { KinOutOfDockEntries, KinWorkEntry } from "./KinWorkScreen";
-import { kinPlacesOutOfDock } from "@t3tools/client-runtime/kin/kinShell";
-import { kinPlacesAtom } from "./state/kinChatOnly";
-import { useKinShell } from "./state/useKinShell";
+import { KinWorkEntry } from "./KinWorkScreen";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
 import { KinInboxNotice, KinScreenState } from "./components/KinScreenState";
@@ -235,9 +232,6 @@ function KinChatsForHost({
                   personId={myPersonId}
                 />
               ) : null}
-              {newLeadAt === null || !docked ? null : (
-                <KinOutOfDock environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
-              )}
               {newLeadAt === null || !(KIN_ONLY || docked) ? null : (
                 <KinMemoryEntry
                   environmentId={newLeadAt.environmentId}
@@ -295,15 +289,6 @@ function KinChatsForHost({
       </ScreenContent>
     </View>
   );
-}
-
-/** Rows for this person's places the company took out of the phone's dock. */
-function KinOutOfDock(props: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId }) {
-  const places = useAtomValue(kinPlacesAtom(props));
-  const shell = useKinShell(props.environmentId);
-  if (!places.answered) return null;
-  const out = kinPlacesOutOfDock(places.destinations, shell);
-  return out.length === 0 ? null : <KinOutOfDockEntries {...props} places={out} />;
 }
 
 /** Right after joining: the name the team gave this person, to keep or change. */

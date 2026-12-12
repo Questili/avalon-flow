@@ -1562,6 +1562,14 @@ export function makeKinClient<R, ER>(
       label: KIN_MONEY_LIVE_LABEL,
       subscribe: kinMoneyLiveStream,
     }),
+    spacesSetBar: createKinRpcCommand(runtime, {
+      label: "kin:spaces:set-bar",
+      tag: "kin.spaces.setBar",
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => JSON.stringify([input.orgId, input.scope]),
+      },
+    }),
     /** The spaces this viewer can open, by the name they are shown. */
     spacesList: createKinQueryAtomFamily(runtime, {
       label: "kin:spaces:list",
@@ -1570,7 +1578,11 @@ export function makeKinClient<R, ER>(
       }),
       staleTimeMs: 60_000,
       // A first prospect or deal brings Prospects in (`KinSpaces.list`), so those changes read it again.
-      refreshTrigger: kinWorkRefreshOn(["clients", "deals"], kinRefreshOn("shell")),
+      refreshTrigger: kinWorkRefreshOn(["clients", "deals"], (target) => {
+        const shell = kinRefreshOn("shell")(target);
+        const lists = kinRefreshOn("workLists")(target);
+        return Atom.make((get) => `${get(shell)}|${get(lists)}`);
+      }),
     }),
     /** A space's definition and rows for this viewer, as the host keeps them current. */
     spaceLive: createEnvironmentSubscriptionAtomFamily(runtime, {

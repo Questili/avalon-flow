@@ -373,6 +373,7 @@ export const replayColumns = new Map([
     "kin_social_posts",
     "account_id agent_id at_ms attempt_at caption card_id confirmed_at confirmed_by created_at digest group_id kind media_json org_id polled_at post_id reason service_post_id state updated_at url where_text",
   ],
+  ["kin_space_bars", "audience org_id rev tabs_json"],
   [
     "kin_space_shapes",
     "about agent_id body_json org_id person_id rev set_at set_by space_id undo_to until via why",

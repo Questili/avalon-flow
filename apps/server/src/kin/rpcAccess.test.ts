@@ -190,6 +190,7 @@ const MEMBER = [
   "kin.spaces.change",
   "kin.spaces.list",
   "kin.spaces.rows",
+  "kin.spaces.setBar",
   "kin.spaces.shape",
   "kin.spaces.subscribe",
   "kin.tasksKeys.issue",

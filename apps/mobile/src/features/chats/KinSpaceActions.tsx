@@ -9,7 +9,14 @@ import {
 import { KinPartyCreateInput, type KinSpaceBlock } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -18,6 +25,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { uuidv4 } from "../../lib/uuid";
+import { useKinTab } from "./components/KinTab";
 import { KinWorkTextField, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
 import { kinSpaceOwnerOf, type KinSpaceKit } from "./state/kinSpaceKit";
@@ -115,6 +123,14 @@ const DraftContext = createContext<ReturnType<typeof useDraftState> | null>(null
 // can remove its actions. Keep the original ask/set, but recheck the current viewer and fields.
 export function KinSpaceDraftProvider({ target, state, children }: ProviderProps) {
   const controller = useDraftState(target, state);
+  const hold = useKinTab()?.holdDraft;
+  const editing = controller.draft !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a remote layout change must not unmount the active native form
+  useLayoutEffect(() => {
+    if (!editing || !hold) return;
+    hold(true);
+    return () => hold(false);
+  }, [editing, hold]);
   return <DraftContext.Provider value={controller}>{children}</DraftContext.Provider>;
 }
 

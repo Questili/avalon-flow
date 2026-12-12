@@ -9,6 +9,7 @@ import type { AppBarAction, AppBarSearch } from "../../../components/ui/AppBar.t
 export const KinTabContext = createContext<{
   readonly bottomClearance: number;
   readonly settings: AppBarAction;
+  readonly holdDraft?: (held: boolean) => void;
 } | null>(null);
 
 /** The room under a page's last row: past the floating dock, the same on every tab. */

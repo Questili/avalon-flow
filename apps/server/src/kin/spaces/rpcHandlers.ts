@@ -41,6 +41,10 @@ export const makeKinSpaceHandlers = Effect.fn("makeKinSpaceHandlers")(function* 
       const { context, people } = yield* services;
       return yield* KinSpaces.list(people, input.orgId).pipe(Effect.provideContext(context));
     }),
+    "kin.spaces.setBar": Effect.fn("KinSpaces.rpc.setBar")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* KinSpaces.setBar(people, input).pipe(Effect.provideContext(context));
+    }),
     "kin.spaces.catalogue": Effect.fn("KinSpaces.rpc.catalogue")(function* (input) {
       const { context, people } = yield* services;
       return yield* KinSpaces.catalogue(people, input.orgId).pipe(Effect.provideContext(context));

@@ -42,6 +42,7 @@ import type {
   KinRecordKey,
   KinWorkPrincipal,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -57,6 +58,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinSegmentedControl } from "./components/KinSegmentedControl";
+import { KIN_DEALS_TAB } from "./components/kinDockTitles";
 import { useBarOverlap } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
@@ -237,6 +239,7 @@ export function KinDealsView(
   },
 ) {
   const named = useKinSectionNamed(props.environmentId);
+  const m = useMessages();
   const clientsTitle = named(KIN_CLIENTS.title);
   const navigation = useNavigation();
   const tab = useKinTab();
@@ -352,7 +355,7 @@ export function KinDealsView(
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         // The place's own name, as on its Clients and Projects tabs.
-        title={props.header === null ? KIN_DEALS.title : clientsTitle}
+        title={props.header === null ? m(KIN_DEALS_TAB) : clientsTitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
         actions={kinTabActions(tab, [
           ...(props.ask === null ? [] : [props.ask]),

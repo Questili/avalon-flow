@@ -37,6 +37,8 @@ import { KinSpaceSlot, DealFilters } from "./KinSpaceSlots";
 import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
 import { keyParam, targetOf } from "./KinWorkFormScreens";
 import { kinClient } from "./state/kinClient";
+import { useKinSeesClients } from "./state/kinChatOnly";
+import { useKinSectionOn } from "./state/useKinShell";
 import {
   fieldsOf,
   kinSpaceOwnerOf,
@@ -48,7 +50,6 @@ import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 import { useKinWorkLink } from "./state/kinWorkLink";
 
 type Tab = {
-  readonly searchDeals: boolean;
   readonly title: string;
   readonly header: React.ReactNode;
 };
@@ -206,6 +207,9 @@ function ReadySpace({ view, target, openKey, params, owner, narrowTo, send, tab 
   const locale = useLocale();
   const { names } = useKinWorkDirectory(target, true);
   const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
+  const prospects = params.space === "prospects" && openKey === null;
+  const seesClients = useKinSeesClients(prospects ? target.environmentId : null);
+  const dealsOn = useKinSectionOn(prospects ? target.environmentId : null, "deals");
   const [problem, setProblem] = useState<string | null>(null);
   const [entryRev] = useState(view.rev);
   const [saving, setSaving] = useState(false);
@@ -317,7 +321,7 @@ function ReadySpace({ view, target, openKey, params, owner, narrowTo, send, tab 
       title={tab?.title ?? page?.title ?? view.body.name}
       {...(dock ? {} : { onBack: () => navigation.goBack() })}
       actions={
-        tab?.searchDeals
+        prospects && seesClients === true && dealsOn
           ? [
               {
                 accessibilityLabel: KIN_DEALS.search,

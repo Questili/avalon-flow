@@ -1,6 +1,10 @@
 import { kinHostSignedOut, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
-import { kinIsListSection } from "@t3tools/client-runtime/kin/kinShell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
+import { kinListOfSection } from "@t3tools/client-runtime/kin/kinShell";
+import { type EnvironmentId, KinSpaceId } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+const isSpace = Schema.is(KinSpaceId);
 
 /**
  * The dock tabs to keep mounted: those visited that the host still offers, then the open one, in
@@ -25,13 +29,21 @@ export function kinMountedTabs<Id extends string>(
 export function kinHomeTabBody(input: {
   readonly tab: string;
   readonly accessEnded: boolean;
-  readonly list: boolean;
   readonly work: boolean;
-}): "accessEnded" | "list" | "place" | "chats" {
-  if (input.accessEnded) return "accessEnded";
-  if (input.list && input.work) return "list";
-  if (input.tab !== "chats" && !kinIsListSection(input.tab) && input.work) return "place";
-  return "chats";
+}) {
+  const { tab } = input;
+  if (input.accessEnded) return { _tag: "accessEnded" } as const;
+  if (!input.work) return { _tag: "chats" } as const;
+  if (tab === "tasks" || tab === "clients" || tab === "money" || tab === "files")
+    return { _tag: "place", place: tab, searchDeals: false } as const;
+  if (tab === "deals") return { _tag: "place", place: "clients", searchDeals: true } as const;
+  const list = kinListOfSection(tab);
+  if (list !== null) return { _tag: "list", list } as const;
+  if (tab.startsWith("space:")) {
+    const space = tab.slice("space:".length);
+    if (isSpace(space)) return { _tag: "space", space } as const;
+  }
+  return { _tag: "chats" } as const;
 }
 
 /** The environments in `next` that `previous` didn't hold: access that ended just now. */
@@ -85,4 +97,16 @@ export function kinTabThemes<Id extends string>(
       ? { ...previous.fresh, [shown]: (previous.fresh[shown] ?? 0) + 1 }
       : previous.fresh,
   };
+}
+
+/** Keep an open form through a layout change, but never through loss of access. */
+export function kinBarDuringDraft(
+  tabs: readonly KinDockTab[],
+  active: KinDockTab,
+  editing: boolean,
+  available: Readonly<Record<string, string>> | undefined,
+): readonly KinDockTab[] {
+  if (!editing || tabs.includes(active) || !available?.[active] || !tabs.includes("files"))
+    return tabs;
+  return ["chats", ...tabs.slice(1, -1).slice(0, 2), active, "files"];
 }
