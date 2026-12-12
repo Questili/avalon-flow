@@ -489,6 +489,7 @@ export function KinChatsView(props: {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
           padding: 16,
+          paddingTop: 16 + (search ? fieldHeight : 0),
           paddingBottom: kinTabFoot(props.bottomClearance ?? 0),
           gap: 12,
         }}
@@ -534,6 +535,7 @@ export function KinChatsView(props: {
       </KinScrollView>
     ) : (
       <KinChatsFoldedList
+        searchInset={search ? fieldHeight : 0}
         state={state}
         rows={rows}
         directory={props.directory}
@@ -551,7 +553,6 @@ export function KinChatsView(props: {
     <>
       <View
         className="flex-1"
-        style={search ? { transform: [{ translateY: fieldHeight }] } : undefined}
         accessibilityElementsHidden={!!search}
         importantForAccessibility={search ? "no-hide-descendants" : "auto"}
       >
@@ -586,6 +587,7 @@ const NOBODY_KEPT: ReadonlySet<KinChatId> = new Set();
  * only ever joins the top, so nothing moves from under a finger.
  */
 function KinChatsFoldedList(props: {
+  readonly searchInset: number;
   readonly state: Extract<KinInboxScreenState, { _tag: "ready" }>;
   readonly rows: ReadonlyArray<KinChatListRow>;
   readonly directory: KinDirectory;
@@ -741,6 +743,7 @@ function KinChatsFoldedList(props: {
       }}
       ListHeaderComponent={
         <>
+          <View style={{ height: props.searchInset }} />
           <KinInboxNotice state={state} className="px-4 pb-2 pt-2" />
           {banner === null ? null : (
             <>

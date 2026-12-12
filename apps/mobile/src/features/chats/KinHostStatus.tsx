@@ -172,44 +172,44 @@ export function KinHostStatus(props: {
         {(fold && !expanded ? actionable : view.rows).map((row, index) => (
           <View
             key={row.area}
-            accessible={row.control === null}
-            accessibilityLabel={row.control === null ? row.accessibilityLabel : undefined}
             className={cn("gap-1 px-4 py-3", index > 0 && "border-t border-border-subtle")}
           >
-            <View className="flex-row flex-wrap items-center justify-between gap-2">
-              <Text textRole="body" className="font-t3-medium text-foreground">
-                {row.title}
-              </Text>
+            <View accessible accessibilityLabel={row.accessibilityLabel} className="gap-1">
+              <View className="flex-row flex-wrap items-center justify-between gap-2">
+                <Text textRole="body" className="font-t3-medium text-foreground">
+                  {row.title}
+                </Text>
+                <Text
+                  textRole="caption"
+                  className={cn(
+                    row.state === "failing"
+                      ? "font-t3-medium text-danger-foreground"
+                      : row.state === "needs_attention"
+                        ? "font-t3-medium text-warning-foreground"
+                        : "text-foreground-muted",
+                  )}
+                >
+                  {row.stateLabel}
+                </Text>
+              </View>
               <Text
-                textRole="caption"
                 className={cn(
-                  row.state === "failing"
-                    ? "font-t3-medium text-danger-foreground"
-                    : row.state === "needs_attention"
-                      ? "font-t3-medium text-warning-foreground"
-                      : "text-foreground-muted",
+                  "text-sm",
+                  row.state === "ok" ? "text-foreground-muted" : "text-foreground",
                 )}
               >
-                {row.stateLabel}
+                {row.sentence}
+              </Text>
+              {row.action === null ? null : (
+                <Text className="text-sm text-foreground-muted">{row.action}</Text>
+              )}
+              {row.control === "mark_handled" ? (
+                <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
+              ) : null}
+              <Text textRole="caption" className="text-foreground-muted">
+                {row.when}
               </Text>
             </View>
-            <Text
-              className={cn(
-                "text-sm",
-                row.state === "ok" ? "text-foreground-muted" : "text-foreground",
-              )}
-            >
-              {row.sentence}
-            </Text>
-            {row.action === null ? null : (
-              <Text className="text-sm text-foreground-muted">{row.action}</Text>
-            )}
-            {row.control === "mark_handled" ? (
-              <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
-            ) : null}
-            <Text textRole="caption" className="text-foreground-muted">
-              {row.when}
-            </Text>
             {lineFor(row) === null ? null : <DoneLine done={lineFor(row)!} />}
             {row.control === null ? null : <View className="pt-2">{control(row)}</View>}
           </View>

@@ -275,10 +275,10 @@ function KinScheduledRowView(props: {
     <ListRow
       label={row.title}
       description={kinScheduledLine(row, props.withOwner)}
-      detail={when.text}
+      detail={status?.tone === "paused" ? status.text : when.text}
       meta={
         <View className="flex-row flex-wrap gap-x-2">
-          {status === null ? null : (
+          {status === null || status.tone === "paused" ? null : (
             <Text textRole="footnote" className={`font-t3-medium ${STATUS_CLASS[status.tone]}`}>
               {status.text}
             </Text>
@@ -535,7 +535,7 @@ export function KinScheduledItemView(props: {
   const { can } = item;
   const facts: ReadonlyArray<readonly [string, string, string | null]> = [
     [m(KIN_SCHEDULED.when), kinScheduledRepeat(item.schedule, m), null],
-    [m(KIN_SCHEDULED.next), when.text, when.full],
+    ...(status?.tone === "paused" ? [] : [[m(KIN_SCHEDULED.next), when.text, when.full] as const]),
     [m(KIN_SCHEDULED.setBy), item.owner.name, null],
     ...(item.agent === null ? [] : [[m(KIN_SCHEDULED.agent), item.agent.name, null] as const]),
     ...(item.destination === null
