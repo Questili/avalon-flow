@@ -249,6 +249,7 @@ export function useProspectSearch(
           clearAccessibilityLabel: kit.m(msg("Clear search")),
         }
       : undefined;
+  if (!search && text) setText("");
   const query = search ? text.trim() : "";
   const limit = query ? KIN_DEALS_CAP : CLOSED_PAGE;
   const pipeline = useSpaceDeals(

@@ -445,6 +445,7 @@ export function KinChatsView(props: {
   const { searchOrg, header, onRefresh } = props;
   const [query, setQuery] = useState("");
   const canSearch = searchOrg != null && state._tag === "ready" && state.inbox.access !== "ended";
+  if (!canSearch && query) setQuery("");
   const words = canSearch ? query.trim() : "";
   const pull: ChatPull = {
     alwaysBounceVertical: true,

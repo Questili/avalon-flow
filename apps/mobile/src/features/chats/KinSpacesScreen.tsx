@@ -269,7 +269,9 @@ function ReadySpace({
     : view.body.pages.find((p) => p.param === undefined);
   const parts = visibleParts(page?.blocks ?? []);
   const deals = useProspectSearch(kit, parts, prospects && seesClients === true && dealsOn);
+  const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
+    setRefreshId((id) => id + 1);
     refresh();
     deals.refresh();
   });
@@ -367,9 +369,14 @@ function ReadySpace({
             detail={openKey ? gt`Go back and choose another record.` : m(copy.askAgent)}
           />
         ) : null}
-        {content.map((block) => (
-          <Part key={block.id} kit={kit} block={block} />
-        ))}
+        {content.map((block) => {
+          // A fresh first page invalidates the expanded pages' offsets, not the prospect draft.
+          const paged =
+            block.type === "list" || (block.type === "slot" && block.slot === "closedDeals");
+          return (
+            <Part key={paged ? `${refreshId}:${block.id}` : block.id} kit={kit} block={block} />
+          );
+        })}
       </Activity>
     </KinWorkFrame>
   );

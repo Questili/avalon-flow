@@ -232,6 +232,10 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
     await act(async () => root.render(<Slots allowed={false} />));
     expect(container.textContent).toBe("");
     expect(host.read).not.toHaveBeenCalled();
+    await act(async () => root.render(<Slots allowed />));
+    expect(container.textContent).toContain("Search deals");
+    expect(container.textContent).not.toContain("Close search");
+    expect(container.textContent).not.toContain("All deal 51");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
