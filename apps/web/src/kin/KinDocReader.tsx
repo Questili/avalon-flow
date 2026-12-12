@@ -633,6 +633,7 @@ export function KinDocReader(
       })}
       <KinDocSelectionMenu
         root={article}
+        scroller={scroller}
         resolve={(node) => (article === null ? null : sectionAt(article, headings, node, hasTop))}
         onAsk={onPoint === null ? null : (section, intent) => point(section)?.(intent)}
         onEdit={(section) => editSection(section)?.()}
@@ -647,6 +648,7 @@ export function KinDocReader(
 /** Ask, change and copy link, beside whatever text is selected in the doc. */
 function KinDocSelectionMenu(props: {
   readonly root: HTMLDivElement | null;
+  readonly scroller: HTMLDivElement | null;
   readonly resolve: (node: Node) => string | null;
   readonly onAsk: ((section: string | null, intent: KinDocAsk) => void) | null;
   /** Changes the selection's section by hand, where `canEdit`. */
@@ -660,11 +662,11 @@ function KinDocSelectionMenu(props: {
     readonly selection: DOMRect;
   } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const { root } = props;
+  const { root, scroller } = props;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the document's selectionchange to follow text selected inside the doc
   useEffect(() => {
-    if (root === null) return;
+    if (root === null || scroller === null) return;
     const clear = () => setHeld(null);
     const actions = observeSelectionActions({
       element: root,
@@ -684,7 +686,7 @@ function KinDocSelectionMenu(props: {
             null
         )
           return clear();
-        const bounds = root.getBoundingClientRect();
+        const bounds = scroller.getBoundingClientRect();
         const rect = range.getBoundingClientRect();
         if (
           !isSelectionRectVisible(rect, [
@@ -701,13 +703,13 @@ function KinDocSelectionMenu(props: {
       document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
     };
-  }, [root]);
+  }, [root, scroller]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the bar's DOM node and clamps it inside the window before paint
   useLayoutEffect(() => {
     const bar = barRef.current;
-    if (!bar || !held || !root) return;
-    const bounds = root.getBoundingClientRect();
+    if (!bar || !held || !scroller) return;
+    const bounds = scroller.getBoundingClientRect();
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     bar.style.left = "0px";
     bar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds, viewport })}px`;
@@ -720,7 +722,7 @@ function KinDocSelectionMenu(props: {
     });
     bar.style.left = `${x}px`;
     bar.style.top = `${y}px`;
-  }, [held, root]);
+  }, [held, scroller]);
 
   if (held === null) return null;
   const done = () => {

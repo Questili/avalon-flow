@@ -6,7 +6,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import * as Option from "effect/Option";
+import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -18,7 +18,6 @@ import {
 } from "../components/chat/ComposerAttachmentStrip";
 import {
   classifyComposerAttachmentFile,
-  environmentFileAttachmentBytes,
   fileAttachmentCapabilityBlockReason,
   fileAttachmentStagingLimit,
   normalizeComposerImageFileMimeType,
@@ -62,7 +61,6 @@ import { kinPhotoReencode } from "./kinPhotoReencode";
 import { KIN_PHOTO_FIT, kinPhotosFit } from "@t3tools/client-runtime/kin/kinPhotoFit";
 import { randomUUID } from "../lib/utils";
 import { useServerConfigs } from "../state/entities";
-import { usePreparedConnection } from "../state/session";
 import { kinClient } from "./kinClient";
 import { kinAttachmentTarget } from "./kinDraft";
 
@@ -98,10 +96,10 @@ export function useKinComposerAttachments(input: {
   // host checks against the chat claims it.
   const canPost = useAtomValue(kinClient.send.permissionAtom(environmentId));
   const config = useServerConfigs().get(environmentId) ?? null;
-  const maxFileBytes = environmentFileAttachmentBytes(
-    config,
-    Option.getOrNull(usePreparedConnection(environmentId)),
-  );
+  // Direct routes can upload larger coding-thread files, but KinAttachment cannot send them.
+  const advertised = config?.environment.capabilities.fileAttachments;
+  const maxFileBytes =
+    advertised === undefined ? null : clampFileAttachmentUploadBytes(advertised.maxUploadBytes);
   const capability = {
     attachmentUploadsCapabilityKnown: config !== null,
     supportsAttachmentUploads: config !== null,

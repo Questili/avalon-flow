@@ -2743,13 +2743,14 @@ function verifyPersistedAttachments(
   ) => void,
 ): void {
   let persistedIdSet = new Set<string>();
-  let refusedOver: PersistedComposerThreadDraftState | undefined;
+  let refused = false;
   try {
     composerDebouncedStorage.flush();
+    // Storage failures no longer escape the writer. Old bytes can have the same id as an edit.
+    refused = composerDraftLastWrite !== composerDraftPendingWrite;
     persistedIdSet = new Set(readPersistedAttachmentIdsFromStorage(threadKey));
   } catch {
-    persistedIdSet = new Set();
-    refusedOver = readStoredComposerDraftState()?.draftsByThreadKey[threadKey];
+    refused = true;
   }
   set((state) => {
     const current = state.draftsByThreadKey[threadKey];
@@ -2757,14 +2758,18 @@ function verifyPersistedAttachments(
       return state;
     }
     const imageIdSet = new Set(current.images.map((image) => image.id));
-    // Images the refused write left saved unchanged stay, unless only they were tried: then markers.
-    const stillSaved = (
-      current.keepUnsavedImageMarkers === true ? (refusedOver?.attachments ?? []) : []
-    ).filter((old) =>
-      current.persistedAttachments.some((now) => now.id === old.id && now.dataUrl === old.dataUrl),
-    );
-    if (stillSaved.length < current.persistedAttachments.length)
-      for (const { id } of stillSaved) persistedIdSet.add(id);
+    if (refused && current.keepUnsavedImageMarkers === true) {
+      // Retain unchanged photos unless even those plus the markers did not fit.
+      const old = readStoredComposerDraftState()?.draftsByThreadKey[threadKey]?.attachments ?? [];
+      const stillSaved = old.filter((saved) =>
+        current.persistedAttachments.some(
+          (now) => now.id === saved.id && now.dataUrl === saved.dataUrl,
+        ),
+      );
+      persistedIdSet.clear();
+      if (stillSaved.length < current.persistedAttachments.length)
+        for (const { id } of stillSaved) persistedIdSet.add(id);
+    }
     const persistedAttachments = current.persistedAttachments.filter(
       (attachment) => imageIdSet.has(attachment.id) && persistedIdSet.has(attachment.id),
     );
