@@ -17,8 +17,7 @@ export function KinResultGate(
   props: KinWorkTarget & {
     readonly method: "search" | "workRead";
     readonly title: string;
-    readonly inline?: boolean;
-    readonly unavailableHeader?: ReactNode;
+    readonly renderFallback?: (failure: ReactNode) => ReactNode;
     readonly refused: { readonly title: string; readonly detail: string };
     readonly children: (me: KinAccessMeResult) => ReactNode;
   },
@@ -42,12 +41,9 @@ export function KinResultGate(
       ) : (
         <KinGateView gate={gate ?? (me ? "refused" : "loading")} label={title} refused={refused} />
       );
-    return props.inline ? (
-      <>
-        {props.unavailableHeader}
-        {problem}
-      </>
-    ) : (
+    if (props.renderFallback)
+      return props.renderFallback(gate === null && access._tag === "Failure" ? problem : null);
+    return (
       <KinWorkFrame title={title} onBack={() => navigation.goBack()}>
         {problem}
       </KinWorkFrame>

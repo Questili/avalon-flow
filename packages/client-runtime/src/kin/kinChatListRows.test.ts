@@ -1,4 +1,4 @@
-import { KinChatId } from "@t3tools/contracts";
+import { KinChatId, KinOrgId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -6,6 +6,7 @@ import {
   KIN_CHATS_UP_AT_LEAST,
   kinChatListAgents,
   kinChatListFold,
+  kinChatListMatches,
   kinChatListRowLabel,
   kinChatListRowMarksUnread,
   kinChatListRowPinnable,
@@ -406,6 +407,21 @@ describe("kinChatListFold", () => {
       settled: result.settled.map((item) => item.chat.chatId),
     };
   };
+  it("only finds conversations in the current company, even behind a closed fold", () => {
+    const other = row("other", said, { agentId: "old" });
+    const chats = list([
+      row("preview", { body: "Finance" }),
+      { ...other, chat: { ...other.chat, orgId: KinOrgId.make("elsewhere") } },
+      chief,
+      company,
+      row("retired", said, { agentId: "old" }),
+    ]);
+    const held = kinChatListFold(chats, { mainAgentId: null, now: NOW });
+    expect(held.settled.map(({ chat }) => chat.chatId)).toContain("retired");
+    expect(
+      kinChatListMatches(held, KinOrgId.make("org"), " FIN ").map(({ chat }) => chat.chatId),
+    ).toEqual(["retired"]);
+  });
   it.each([
     {
       name: "the company chat and the main agent's chat stay up; the rest settle",

@@ -47,6 +47,10 @@ vi.mock("./ScreenHeaderButton.android", () => ({
     return null;
   },
 }));
+vi.mock("@expo/ui/jetpack-compose", () => ({ Shape: { Pill: () => ({}) } }));
+vi.mock("@expo/ui/jetpack-compose/modifiers", () => ({}));
+vi.mock("./NativeThemeHost.android", () => ({}));
+vi.mock("../../features/settings/appearance/useScaledTextRole", () => ({}));
 vi.mock("./SearchField", () => ({ SearchField: () => null }));
 vi.mock("./Button", () => ({ Button: () => null }));
 vi.mock("../../features/layout/adaptive-workspace-context", () => ({
@@ -65,28 +69,37 @@ import { AppBar } from "./AppBar.android";
 
 const noop = () => {};
 
-it("hands the header its search, menus and Refresh to fit into one overflow", () => {
-  const more: AppBarMenu = {
-    title: "More",
-    icon: "ellipsis",
-    items: [{ id: "copy", title: "Copy text", onPress: noop }],
-  };
-  buttons.length = 0;
-  renderToStaticMarkup(
-    <AppBar
-      title="Clients"
-      search={{ value: "", onChangeText: noop, placeholder: "Search" }}
-      refresh={{ accessibilityLabel: "Refresh", onPress: noop }}
-      actions={[{ accessibilityLabel: "New client", icon: "plus", onPress: noop, primary: true }]}
-      menus={[more]}
-    />,
-  );
-  expect(header.search?.icon).toBe("magnifyingglass");
-  expect(header.menus).toEqual([more]);
-  expect(header.actions.map((a) => [a.accessibilityLabel, a.overflowOnly === true])).toEqual([
-    ["New client", false],
-    ["Refresh", true],
-  ]);
-  // Menus are no longer drawn beside the header's own buttons, where a second ⋮ came from.
-  expect(buttons.filter((b) => b.icon === "ellipsis")).toEqual([]);
-});
+it.each([undefined, "top"] as const)(
+  "passes %s search priority, menus and Refresh to one header",
+  (placement) => {
+    const more: AppBarMenu = {
+      title: "More",
+      icon: "ellipsis",
+      items: [{ id: "copy", title: "Copy text", onPress: noop }],
+    };
+    buttons.length = 0;
+    renderToStaticMarkup(
+      <AppBar
+        title="Clients"
+        search={{
+          value: "",
+          onChangeText: noop,
+          placeholder: "Search",
+          ...(placement ? { placement } : {}),
+        }}
+        refresh={{ accessibilityLabel: "Refresh", onPress: noop }}
+        actions={[{ accessibilityLabel: "New client", icon: "plus", onPress: noop, primary: true }]}
+        menus={[more]}
+      />,
+    );
+    expect(header.search?.icon).toBe("magnifyingglass");
+    expect(header.search?.primary === true).toBe(placement === "top");
+    expect(header.menus).toEqual([more]);
+    expect(header.actions.map((a) => [a.accessibilityLabel, a.overflowOnly === true])).toEqual([
+      ["New client", false],
+      ["Refresh", true],
+    ]);
+    // Menus are no longer drawn beside the header's own buttons, where a second ⋮ came from.
+    expect(buttons.filter((b) => b.icon === "ellipsis")).toEqual([]);
+  },
+);

@@ -7,6 +7,7 @@ import {
   type KinChatId,
   type KinChatMembersResult,
   type KinChatsSettleAfterHours,
+  type KinOrgId,
   type KinChatSummary,
   type KinPersonProfile,
 } from "@t3tools/contracts";
@@ -276,6 +277,18 @@ export function kinChatListFold(
         fixed: fixedIds,
       }
     : { up, settled, fixed: fixedIds };
+}
+
+/** Match conversation names in this company's inbox, including chats behind the Settled fold. */
+export function kinChatListMatches(fold: KinChatListFold, orgId: KinOrgId, query: string) {
+  const words = query.trim().toLocaleLowerCase();
+  if (!words) return [];
+  return [...fold.up, ...fold.settled].filter(
+    ({ chat, view }) =>
+      chat.orgId === orgId &&
+      (view.title?.toLocaleLowerCase().includes(words) ||
+        chat.task?.title.toLocaleLowerCase().includes(words)),
+  );
 }
 
 /** Choices for when a read chat moves under Settled, shared by web and phone. */

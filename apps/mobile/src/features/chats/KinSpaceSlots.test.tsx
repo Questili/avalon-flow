@@ -9,7 +9,7 @@ import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-import { KinSpaceSlot } from "./KinSpaceSlots";
+import { KinSpaceSlot, useProspectSearch } from "./KinSpaceSlots";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
 type Children = { readonly children?: ReactNode };
@@ -64,7 +64,10 @@ vi.mock("./state/useKinMoney", () => ({ useKinRates: () => null }));
 vi.mock("./state/useKinWork", () => ({
   useKinWorkDirectory: () => ({ names: { people: new Map(), agents: new Map(), zone: null } }),
 }));
-vi.mock("./state/useKinDeals", () => ({ useKinDeals: host.read }));
+vi.mock("./state/useKinDeals", () => ({
+  useKinDeals: (target: unknown, input: KinDealsInput | null) =>
+    input === null ? { waiting: false, refresh: () => {} } : host.read(target, input),
+}));
 vi.mock("./KinDealsList", () => ({
   DealNumbers: () => null,
   DealFigures: ({ numbers }: { numbers: { wonThisMonth: { count: number } } }) => (
@@ -117,9 +120,35 @@ function Slots({ allowed }: { allowed: boolean }) {
       lists: allowed ? [{ list: "deals", fields: [], rows: [], more: 0 }] : [],
     },
   };
-  return ["dealFilters", "dealFigures", "dealConcerns", "closedDeals"].map((slot) => (
-    <KinSpaceSlot key={slot} kit={kit} block={{ type: "slot", id: slot, slot }} />
-  ));
+  const slots = ["dealFilters", "dealFigures", "dealConcerns", "closedDeals"].map((slot) => ({
+    type: "slot" as const,
+    id: slot,
+    slot,
+  }));
+  const { search, results } = useProspectSearch(
+    kit,
+    [
+      ...slots,
+      {
+        type: "list",
+        id: "pipeline",
+        layout: "rows",
+        source: { list: "deals" },
+        columns: ["title"],
+      },
+    ],
+    true,
+  );
+  return (
+    <>
+      {search && (
+        <button type="button" onClick={() => search.onChangeText(search.value ? "" : "51")}>
+          {search.value ? "Close search" : search.placeholder}
+        </button>
+      )}
+      {results ?? slots.map((block) => <KinSpaceSlot key={block.id} kit={kit} block={block} />)}
+    </>
+  );
 }
 
 it("keeps filters, figures, concern drill-in and all closed pages scoped to the same agent, and stops reading when Deals is removed", async () => {
@@ -130,7 +159,18 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
     const from = input.offset ?? 0;
     const deals =
       input.state !== "won"
-        ? []
+        ? [
+            {
+              title: `${agent ? "Pat" : "All"} ${input.state} 51`,
+              key: input.state === "open" ? "DL-200" : "DL-201",
+              owner: input.owner ?? { _tag: "person", personId: "me" },
+              party: { title: "Customer", key: "C-1" },
+              state: input.state,
+              closedAt: null,
+              expectedAt: null,
+              next: null,
+            },
+          ]
         : Array.from({ length: Math.min(input.limit ?? count, count - from) }, (_, i) => ({
             title: `${agent ? "Pat" : "All"} deal ${from + i + 1}`,
             key: `D-${from + i + 1}`,
@@ -145,7 +185,7 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
           numbers: { wonThisMonth: { count } },
           concerns: [{ label: agent ? "Size" : "Price" }],
         }
-      : { deals, more: input.state === "won" ? count - from - deals.length : 0 };
+      : { deals, stages: [], more: input.state === "won" ? count - from - deals.length : 0 };
     return { state: { _tag: "ready", value, stale: false } };
   });
   const container = document.createElement("div");
@@ -174,10 +214,20 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
     await click("Show more");
     expect(container.textContent).toContain("Pat deal 51");
     expect(container.textContent).not.toContain("Show more");
+    await click("Search deals");
+    expect(container.textContent).toContain("Pat open 51");
+    expect(container.textContent).toContain("Pat deal 51");
+    expect(container.textContent).toContain("Pat lost 51");
+    expect(container.textContent).not.toContain("Pat deal 50");
+    expect(container.textContent).not.toContain("won this month");
+    await click("Close search");
+    expect(container.textContent).toContain("51 won this month");
     await click("Clear");
     expect(container.textContent).not.toContain("Pat deal");
     expect(container.textContent).toContain("89 won this month");
     expect(container.textContent).toContain("Price");
+    await click("Search deals");
+    expect(container.textContent).toContain("All deal 51");
     host.read.mockClear();
     await act(async () => root.render(<Slots allowed={false} />));
     expect(container.textContent).toBe("");

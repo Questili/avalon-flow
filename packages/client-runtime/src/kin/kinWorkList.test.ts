@@ -331,6 +331,20 @@ describe("createKinWorkList", () => {
     expect(h.asked).toHaveLength(2);
   });
 
+  it("finishes an interrupted pull when the same viewer returns to the list", async () => {
+    const h = harness();
+    h.list.start();
+    await h.answer(page(1, 1, 1, 7));
+
+    h.list.refresh();
+    h.list.dispose();
+    h.list.resume();
+    await h.answer(page(1, 2, 2, 8));
+    expect(h.state()).toMatchObject({ refreshing: true, total: 1 });
+    await h.answer(page(1, 3, 3, 9));
+    expect(h.state()).toMatchObject({ refreshing: false, total: 3, seq: 9 });
+  });
+
   it("comes back to a kept list without reading, catching up from what the stream sent", async () => {
     let rows = kinWorkRowsStart(7);
     let clock = 0;

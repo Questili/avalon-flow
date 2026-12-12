@@ -30,6 +30,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinAvatar } from "./components/KinAvatar";
@@ -99,15 +100,21 @@ function KinTeamBody(target: KinTeamTarget) {
   const navigation = useNavigation();
   const team = useKinTeam(target);
   useKinOpenCounts(target);
-  const { list } = team;
+  const { list, allowed } = team;
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = () => {
+    if (!allowed || refreshing) return;
+    setRefreshing(true);
+    void refreshKinTeam(target).finally(() => setRefreshing(false));
+  };
   const add = () => navigation.navigate("KinInvite", target);
   const [query, setQuery] = useState("");
   const { environmentId, orgId } = target;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the team again when this screen comes back to the front, so "Joined" is current after a link was sent
-  useEffect(
-    () => navigation.addListener("focus", () => void refreshKinTeam({ environmentId, orgId })),
-    [navigation, environmentId, orgId],
-  );
+  useEffect(() => {
+    if (!allowed) return;
+    return navigation.addListener("focus", () => void refreshKinTeam({ environmentId, orgId }));
+  }, [allowed, navigation, environmentId, orgId]);
   const rows = list === null ? [] : kinTeamView(list, team.edits, team.ownerPersonId);
   const grouped = kinTeamGroups(rows);
   const alone = list !== null && rows.every((row) => row.state === "you");
@@ -124,7 +131,8 @@ function KinTeamBody(target: KinTeamTarget) {
       </View>
     ));
   // A long team gets a search in the bar; the list is already all here, so it filters in place.
-  const searchable = grouped.people.length > KIN_TEAM_SEARCH_FROM;
+  const searchable =
+    list !== null && (grouped.people.length > KIN_TEAM_SEARCH_FROM || query.trim() !== "");
   const shown = searchable ? kinTeamSearch(grouped.people, query) : grouped.people;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -144,6 +152,8 @@ function KinTeamBody(target: KinTeamTarget) {
         {...(searchable
           ? {
               search: {
+                placement: "top",
+                compactToolbar: false,
                 value: query,
                 onChangeText: setQuery,
                 placeholder: KIN_TEAM_LIST.search,
@@ -157,6 +167,9 @@ function KinTeamBody(target: KinTeamTarget) {
         <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
+          refreshControl={
+            allowed ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} /> : undefined
+          }
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
           {team.gate !== null ? (

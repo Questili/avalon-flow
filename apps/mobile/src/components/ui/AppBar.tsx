@@ -21,9 +21,10 @@ import {
 } from "../../features/layout/native-mail-search-toolbar";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
-import { headerButtonRoom, kinHeaderOptions, iosHeaderEntries } from "./headerFit";
+import { iosHeaderRoom, kinHeaderOptions, iosHeaderEntries } from "./headerFit";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
+import { useKinHeaderSearch } from "../../features/chats/components/useKinHeaderSearch";
 import { useControlTheme } from "./useControlTheme";
 
 function iosIcon(icon: AppSymbolName) {
@@ -93,10 +94,11 @@ export function AppBar(props: AppBarProps) {
   const { themeVariables } = useAppearancePreferences();
   const { colors } = useControlTheme();
   const usesNativeMailSearchToolbar = useNativeMailSearchToolbar();
-  const { search, menus } = props;
+  const { menus } = props;
   const menu = menus?.[0];
-  const internalSearchRef = useRef<SearchBarCommands>(null);
-  const searchBarRef = search?.ios?.ref ?? internalSearchRef;
+  const searchBarRef = useRef<SearchBarCommands>(null);
+  const headerSearch = useKinHeaderSearch(searchBarRef, props.search);
+  const { search } = headerSearch;
   const nativeSearchText = useRef(search?.value ?? "");
   const searchValue = search?.value;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the native search bar keeps its own text; a value the caller changes (a reset) has to be pushed into it
@@ -104,7 +106,7 @@ export function AppBar(props: AppBarProps) {
     if (searchValue === undefined || searchValue === nativeSearchText.current) return;
     nativeSearchText.current = searchValue;
     searchBarRef.current?.setText(searchValue);
-  }, [searchValue, searchBarRef]);
+  }, [searchValue]);
   const reportSearchText = (text: string) => {
     nativeSearchText.current = text;
     search?.onChangeText(text);
@@ -123,17 +125,11 @@ export function AppBar(props: AppBarProps) {
     (props.actions?.length ?? 0) + trailingMenus.length > 1;
   const screen = useWindowDimensions();
   const fitted = iosHeaderEntries({
+    search: headerSearch.action,
     actions: props.actions ?? [],
     menus: trailingMenus,
     moreTitle: gt`More actions`,
-    room: headerButtonRoom({
-      width: screen.width,
-      fontScale: screen.fontScale,
-      title: props.title,
-      leading: props.onClose || props.onBack || props.onBackToList || sidebarToggle ? 1 : 0,
-      trailing: props.confirm || closeInspector ? 1 : 0,
-      inset: 32,
-    }),
+    room: iosHeaderRoom(props, screen, !!sidebarToggle, !!closeInspector),
   });
   const visibleMenus: ReadonlyArray<AppBarMenu> = groupTrailing
     ? [
@@ -174,6 +170,7 @@ export function AppBar(props: AppBarProps) {
   if (props.embedded || props.sheet) return null;
   return (
     <>
+      {headerSearch.observer}
       <NativeStackScreenOptions
         optionsVersion={[
           props.optionsVersion,
@@ -222,10 +219,7 @@ export function AppBar(props: AppBarProps) {
                   : {
                       allowToolbarIntegration: search.placement !== "top",
                       ...(search.placement === "top"
-                        ? {
-                            placement: "stacked" as const,
-                            hideWhenScrolling: search.ios?.hideWhenScrolling ?? false,
-                          }
+                        ? headerSearch.options
                         : duoBottomSearch
                           ? { placement: "integrated" as const }
                           : NATIVE_MAIL_SEARCH_TOOLBAR_SUPPORTED && search.mode === "inline"

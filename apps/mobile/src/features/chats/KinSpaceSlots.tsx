@@ -3,16 +3,25 @@ import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_DEALS,
   kinDealRow,
+  kinDealPill,
+  kinDealsMatching,
   kinDealsCount,
   kinDealsHeader,
   kinDealsNotRead,
 } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import type { KinDealsResult, KinSpaceBlock } from "@t3tools/contracts";
+import {
+  KIN_DEALS_CAP,
+  type KinDealState,
+  type KinDealsResult,
+  type KinSpaceBlock,
+} from "@t3tools/contracts";
+import { msg } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import type { AppBarSearch } from "../../components/ui/AppBar.types";
 import { Chip } from "../../components/ui/Chip";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
@@ -124,12 +133,7 @@ function ReadNotice(props: {
 function DealSummary({ kit, block }: SlotProps) {
   const navigation = useNavigation();
   const { target, owner, m } = kit;
-  const read = useKinDeals(target, {
-    orgId: target.orgId,
-    state: "open",
-    figuresOnly: true,
-    ...(owner === null ? {} : { owner }),
-  });
+  const read = useSpaceDeals(kit, "figures");
   const figures = block.slot === "dealFigures";
   const notice = (
     <ReadNotice
@@ -194,20 +198,138 @@ function Figures({ kit, block, result }: SlotProps & { readonly result: KinDeals
 type Closed = "won" | "lost";
 const CLOSED_PAGE = 50;
 
-function useClosedDeals(kit: KinSpaceKit, state: Closed, offset = 0) {
-  return useKinDeals(kit.target, {
-    orgId: kit.target.orgId,
-    state,
-    limit: CLOSED_PAGE,
-    ...(offset === 0 ? {} : { offset }),
-    ...(kit.owner === null ? {} : { owner: kit.owner }),
-  });
+function useSpaceDeals(
+  kit: KinSpaceKit,
+  state: KinDealState | "figures" | null,
+  offset = 0,
+  limit = CLOSED_PAGE,
+) {
+  return useKinDeals(
+    kit.target,
+    state === null
+      ? null
+      : {
+          orgId: kit.target.orgId,
+          ...(state === "figures"
+            ? { state: "open" as const, figuresOnly: true as const }
+            : { state, limit }),
+          ...(offset === 0 ? {} : { offset }),
+          ...(kit.owner === null ? {} : { owner: kit.owner }),
+        },
+  );
+}
+
+/** The same reads as the visible slots until typing; search the host's bounded Deals lists, not just expanded rows. */
+export function useProspectSearch(
+  kit: KinSpaceKit,
+  parts: readonly KinSpaceBlock[],
+  enabled: boolean,
+) {
+  const [text, setText] = useState("");
+  const allowed = enabled && reads(kit, "deals");
+  const open =
+    allowed && parts.some((part) => part.type === "list" && part.source.list === "deals");
+  const closed =
+    allowed && parts.some((part) => part.type === "slot" && part.slot === "closedDeals");
+  const figures =
+    allowed &&
+    parts.some(
+      (part) =>
+        part.type === "slot" && (part.slot === "dealFigures" || part.slot === "dealConcerns"),
+    );
+  const search: AppBarSearch | undefined =
+    open || closed
+      ? {
+          value: text,
+          onChangeText: setText,
+          placement: "top",
+          compactToolbar: false,
+          placeholder: KIN_DEALS.search,
+          closeAccessibilityLabel: kit.m(msg("Close search")),
+          clearAccessibilityLabel: kit.m(msg("Clear search")),
+        }
+      : undefined;
+  const query = search ? text.trim() : "";
+  const limit = query ? KIN_DEALS_CAP : CLOSED_PAGE;
+  const pipeline = useSpaceDeals(
+    kit,
+    query ? (open ? "open" : null) : figures ? "figures" : null,
+    0,
+    limit,
+  );
+  const won = useSpaceDeals(kit, closed ? "won" : null, 0, limit);
+  const lost = useSpaceDeals(kit, closed ? "lost" : null, 0, limit);
+  const active = [...(open ? [pipeline] : []), ...(closed ? [won, lost] : [])];
+  return {
+    search,
+    waiting: pipeline.waiting || won.waiting || lost.waiting,
+    refresh: () => {
+      pipeline.refresh();
+      won.refresh();
+      lost.refresh();
+    },
+    results: query ? <DealMatches key={query} kit={kit} query={query} active={active} /> : null,
+  };
+}
+
+function DealMatches({
+  kit,
+  query,
+  active,
+}: {
+  kit: KinSpaceKit;
+  query: string;
+  active: DealsRead[];
+}) {
+  const { names } = useKinWorkDirectory(kit.target, true);
+  const [shown, setShown] = useState(CLOSED_PAGE);
+  const rows = [];
+  let more = 0;
+  for (const read of active) {
+    const state = read.state;
+    const refused = kinDealsNotRead(state);
+    if (refused) return <Text className="text-foreground-muted">{refused.title}</Text>;
+    if (state._tag !== "ready" || state.stale)
+      return <ReadNotice kit={kit} read={read} title={KIN_DEALS.loadFailed} />;
+    more += state.value.more;
+    for (const deal of kinDealsMatching(state.value.deals, query)) {
+      rows.push({ deal, stages: state.value.stages });
+    }
+  }
+  const now = new Date(kit.now);
+  return (
+    <>
+      {rows.length === 0 ? (
+        <Text className="text-foreground-muted">{kit.m(msg("No results"))}</Text>
+      ) : (
+        <ListSection>
+          {rows.slice(0, shown).map(({ deal, stages }) => (
+            <KinDealRowButton
+              key={deal.key}
+              inset
+              row={kinDealRow(deal, names, now)}
+              pill={kinDealPill(deal, stages)}
+              onPress={() => kit.open("deal", deal.key)}
+            />
+          ))}
+          {shown < rows.length ? (
+            <ListActionRow
+              tone="accent"
+              label={kit.m(KIN_SPACE_COPY.showMore)}
+              onPress={() => setShown(shown + CLOSED_PAGE)}
+            />
+          ) : null}
+        </ListSection>
+      )}
+      {more > 0 ? <Text className="text-foreground-muted">{KIN_DEALS.more(more)}</Text> : null}
+    </>
+  );
 }
 
 function ClosedDeals({ kit, block }: SlotProps) {
   const [shown, setShown] = useState<Closed | null>(null);
-  const won = useClosedDeals(kit, "won");
-  const lost = useClosedDeals(kit, "lost");
+  const won = useSpaceDeals(kit, "won");
+  const lost = useSpaceDeals(kit, "lost");
   const notice = (read: DealsRead) => (
     <ReadNotice read={read} kit={kit} title={kit.m(KIN_SPACE_COPY.closedFailed)} />
   );
@@ -247,7 +369,7 @@ function ClosedPage(props: {
 }) {
   const { kit, state, offset } = props;
   const [more, setMore] = useState(false);
-  const read = useClosedDeals(kit, state, offset);
+  const read = useSpaceDeals(kit, state, offset);
   const { names } = useKinWorkDirectory(kit.target, true);
   if (read.state._tag !== "ready" || read.state.stale)
     return <ReadNotice read={read} kit={kit} title={kit.m(KIN_SPACE_COPY.closedFailed)} />;

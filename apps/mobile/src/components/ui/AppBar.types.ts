@@ -62,7 +62,6 @@ export interface AppBarConfirm {
 }
 
 export interface AppBarSearch {
-  readonly ios?: Pick<import("react-native-screens").SearchBarProps, "hideWhenScrolling" | "ref">;
   readonly inputRef?: RefObject<TextInputInstance | null>;
   readonly value: string;
   readonly onChangeText: (value: string) => void;
@@ -72,7 +71,7 @@ export interface AppBarSearch {
   /** Defaults to the placeholder. */
   readonly accessibilityLabel?: string;
   readonly mode?: "inline" | "collapsible";
-  /** iOS: the field sits under the title, for a page whose foot is taken by a tab dock. */
+  /** Search is the first trailing button and expands in the navigation bar. */
   readonly placement?: "top";
   readonly compactToolbar?: boolean;
   readonly compactPlaceholder?: string;

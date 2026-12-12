@@ -1,6 +1,6 @@
 import { KIN_ONLY } from "../../lib/kinOnly";
 import { MOBILE_TYPOGRAPHY } from "../../lib/typography";
-import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "./AppBar.types";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
 import type { AppSymbolName } from "./AppSymbol";
 
 /** Every header button, on both platforms: never shrunk to fit. */
@@ -54,6 +54,22 @@ export function headerButtonRoom(input: {
   return Math.max(0, Math.min(Math.floor(free / HEADER_BUTTON), input.width >= 600 ? 6 : 4));
 }
 
+export function iosHeaderRoom(
+  bar: AppBarProps,
+  screen: { readonly width: number; readonly fontScale: number },
+  sidebar: boolean,
+  inspector: boolean,
+) {
+  return headerButtonRoom({
+    width: screen.width,
+    fontScale: screen.fontScale,
+    title: bar.title,
+    leading: bar.onClose || bar.onBack || bar.onBackToList || sidebar ? 1 : 0,
+    trailing: bar.confirm || inspector ? 1 : 0,
+    inset: 32,
+  });
+}
+
 export type HeaderEntry<Action, Menu> =
   | { readonly kind: "action"; readonly item: Action }
   | { readonly kind: "menu"; readonly item: Menu };
@@ -62,8 +78,8 @@ const symbolName = (icon: AppSymbolName, platform: "ios" | "android") =>
   typeof icon === "string" ? icon : icon[platform];
 
 /**
- * What a bar shows as its room shrinks, the same on both platforms. The add button and Settings
- * (`primary`) always stay. Then, while there is room: search, the page's menus (filter, sort,
+ * What a bar shows as its room shrinks, the same on both platforms. Primary search, the add button
+ * and Settings always stay. Then, while there is room: optional search, the page's menus (filter, sort,
  * view), its other actions, each in the bar's order. The rest goes, in that order, into the one
  * overflow: the page's own More menu when it has one (an `ellipsis` menu), else a new one.
  */
@@ -92,8 +108,9 @@ export function fitHeader<
   ];
   const forced = input.actions.filter((action) => action.overflowOnly === true);
   const free = input.room - primaryActions.length - primaryMenus.length;
-  const overflow = more !== undefined || forced.length > 0 || rest.length > free;
-  const shown = overflow ? rest.slice(0, Math.max(0, free - 1)) : rest;
+  const pinned = input.search?.primary ? 1 : 0;
+  const overflow = more !== undefined || forced.length > 0 || rest.length > Math.max(pinned, free);
+  const shown = overflow ? rest.slice(0, Math.max(pinned, free - 1)) : rest;
   return {
     shown,
     primaryMenus,
@@ -141,10 +158,14 @@ export function headerOverflowItems(overflow: {
 
 /**
  * The right side of an iOS bar, in UIKit's order (from the edge inwards): the overflow, the
- * primary buttons, then what fits. A bar with no primary keeps all its buttons and UIKit's own
+ * primary buttons, what fits, then search. A bar with neither primary nor search keeps UIKit's own
  * overflow, so T3's coding screens are unchanged.
  */
-export function iosHeaderEntries(input: {
+export function iosHeaderEntries({
+  search,
+  ...input
+}: {
+  readonly search?: AppBarAction | "native" | undefined;
   readonly actions: ReadonlyArray<AppBarAction>;
   readonly menus: ReadonlyArray<AppBarMenu>;
   readonly room: number;
@@ -152,10 +173,10 @@ export function iosHeaderEntries(input: {
 }): ReadonlyArray<HeaderEntry<AppBarAction, AppBarMenu>> {
   const action = (item: AppBarAction) => ({ kind: "action" as const, item });
   const menu = (item: AppBarMenu) => ({ kind: "menu" as const, item });
-  if (![...input.menus, ...input.actions].some((item) => item.primary === true)) {
+  if (!search && ![...input.menus, ...input.actions].some((item) => item.primary === true)) {
     return [...input.actions.map(action), ...input.menus.map(menu)];
   }
-  const fit = fitHeader({ ...input, platform: "ios" });
+  const fit = fitHeader({ ...input, platform: "ios", room: input.room - (search ? 1 : 0) });
   const overflow: AppBarMenu[] =
     fit.overflow === null
       ? []
@@ -171,5 +192,6 @@ export function iosHeaderEntries(input: {
     ...fit.primaryMenus.map(menu).reverse(),
     ...fit.shown.filter((entry) => entry.kind === "action"),
     ...fit.shown.filter((entry) => entry.kind === "menu"),
+    ...(search && search !== "native" ? [action(search)] : []),
   ];
 }

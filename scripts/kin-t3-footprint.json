@@ -272,6 +272,7 @@
     "apps/mobile/src/components/ComposerEditor.tsx",
     "apps/mobile/src/components/ui/AndroidAnchoredMenu.android.tsx",
     "apps/mobile/src/components/ui/AndroidScreenHeader.android.tsx",
+    "apps/mobile/src/components/ui/AppBar.android.test.tsx",
     "apps/mobile/src/components/ui/AppBar.android.tsx",
     "apps/mobile/src/components/ui/AppBar.tsx",
     "apps/mobile/src/components/ui/AppBar.types.ts",

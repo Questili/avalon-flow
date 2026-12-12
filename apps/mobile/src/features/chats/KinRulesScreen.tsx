@@ -53,6 +53,7 @@ import {
   useKinAskBeforeDiscard,
 } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
+import { useKinListPull } from "./components/useKinListPull";
 import { useKinGate, useKinHostAt } from "./state/useKinHost";
 
 export type KinRulesParams = { readonly environmentId: string; readonly orgId: string };
@@ -110,6 +111,8 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
   );
   const rulesAtom = kinClient.memoryRules({ environmentId, input: { orgId } });
   const result = useAtomValue(gate === null ? rulesAtom : noRulesAtom);
+  const refresh = () => appAtomRegistry.refresh(rulesAtom);
+  const pull = useKinListPull(result.waiting, refresh);
   const saveRules = useAtomCommand(kinClient.memorySaveRules, { reportFailure: false });
   const [edits, setEdits] = useState(KIN_RULES_NO_EDITS);
   const [query, setQuery] = useState("");
@@ -119,7 +122,7 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
       device: "phone",
       save: (input) => saveRules({ environmentId, input }),
       update: setEdits,
-      refresh: () => appAtomRegistry.refresh(rulesAtom),
+      refresh,
     }),
   );
   // What was last read stays up while it is read again, and the draft stays over it.
@@ -135,6 +138,7 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
   const view = read === null ? null : kinRulesView(read, edits, { now, me: myName });
   // Kept while saving too: a save that fails or finds the rules changed leaves the draft here.
   const guarded = view !== null && view.dirty;
+  const searchable = view !== null && (view.searchable || query.trim() !== "");
   useKinAskBeforeDiscard(guarded);
 
   const save = async (confirmed = false) => {
@@ -162,9 +166,12 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
         (view?.changed === null ? null : KIN_RULES_COPY.stale.title)
       }
       onBack={() => navigation.goBack()}
-      {...(view?.searchable === true
+      {...(gate === null ? { pull } : {})}
+      {...(searchable
         ? {
             search: {
+              placement: "top",
+              compactToolbar: false,
               value: query,
               onChangeText: setQuery,
               placeholder: KIN_RULES_COPY.search,
@@ -191,7 +198,7 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
         />
       ) : read === null || view === null ? (
         AsyncResult.isFailure(result) ? (
-          <KinRulesLoadFailed result={result} onRetry={() => appAtomRegistry.refresh(rulesAtom)} />
+          <KinRulesLoadFailed result={result} onRetry={refresh} />
         ) : (
           <View
             className="items-center py-6"
@@ -231,7 +238,7 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
               onTakeCurrent={() => editor.takeCurrent(read)}
             />
           )}
-          <KinRulesList view={view} editor={editor} query={query} />
+          <KinRulesList view={view} editor={editor} query={query} searchable={searchable} />
           {view.tooLarge !== null ? (
             <KinRulesSaid key="too-large" message={view.tooLarge} danger />
           ) : view.status === null ? null : (
@@ -263,15 +270,16 @@ function KinRulesList(props: {
   readonly view: KinRulesView;
   readonly editor: KinRulesEditor;
   readonly query: string;
+  readonly searchable: boolean;
 }) {
-  const { view, editor } = props;
+  const { view, editor, searchable } = props;
   const held = view.held;
   const [editing, setEditing] = useState<KinRuleEditing | null>(null);
   // Rules added on this visit: until saved, each has a × to take it out again.
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   // While a rule is written, the list stands as it was, so emptying the field never drops its row.
   const rows = editing === null ? view.rows : kinRuleRows(editing.before, held.text);
-  const shown = view.searchable ? kinRuleSearch(rows, props.query) : rows;
+  const shown = searchable ? kinRuleSearch(rows, props.query) : rows;
   const write = (next: KinRuleEditing) => {
     const was = kinRuleText(editing?.value ?? "");
     if (next.line === "new" || added.has(was)) {
@@ -320,12 +328,12 @@ function KinRulesList(props: {
         onPress={() => setEditing({ line: "new", value: "", before: view.text })}
       />
     );
-  const addFirst = view.searchable;
+  const addFirst = searchable;
   return (
     <>
       <ListSection
         {...(view.editorLabel === KIN_RULES_COPY.title ? {} : { title: view.editorLabel })}
-        {...(view.searchable
+        {...(searchable
           ? {
               footer:
                 props.query.trim() === ""

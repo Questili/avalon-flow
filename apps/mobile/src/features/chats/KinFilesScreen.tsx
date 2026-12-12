@@ -83,6 +83,7 @@ import { useKinHostAt } from "./state/useKinHost";
 import { useKinRetry } from "./state/useKinReconnect";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 import { useKinBottomInset } from "./components/KinScrollView";
+import { useKinListPull } from "./components/useKinListPull";
 import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
 import { useKinWhatWeSellStart } from "./state/useKinDocs";
 
@@ -211,7 +212,7 @@ export function KinFilesPage(
   const connected = host._tag === "host" && host.connected;
   const changes = useKinFilesChanges(props, m);
   const { canChange, canEmpty } = changes;
-  const found = useKinFilesSearch(props, m);
+  const found = useKinFilesSearch(props, m, { focused, viewer: names.me });
   const getFile = useAtomCommand(kinFiles.get, quiet);
   const done = useAtomValue(kinFilesDoneAtom);
   const [problem, setProblem] = useState<string | null>(null);
@@ -273,10 +274,17 @@ export function KinFilesPage(
   }, [toast]);
 
   const { retry, reconnecting } = useKinRetry(environmentId);
-  const refresh = () => retry(() => appAtomRegistry.refresh(listAtom));
+  const refresh = () =>
+    retry(() => {
+      appAtomRegistry.refresh(listAtom);
+      if (searching) found.refresh();
+    });
+  const pull = useKinListPull(
+    reconnecting || result.waiting || (searching && found.hits === null),
+    refresh,
+  );
   const report = (outcome: KinFilesOutcome) => setProblem(kinFilesReportDone(props, outcome));
   const push = (params: Omit<KinFilesParams, "environmentId" | "orgId">) => {
-    found.clear();
     setProblem(null);
     navigation.dispatch(
       StackActions.push("KinFiles", {
@@ -612,14 +620,14 @@ export function KinFilesPage(
               ]
             : []
         }
-        {...(trash
-          ? { onBack: () => navigation.goBack() }
+        {...(trash || !found.allowed
+          ? atTop && tab
+            ? {}
+            : { onBack: () => navigation.goBack() }
           : kinTabBar(atTop ? tab : null, {
               onBack: () => navigation.goBack(),
-              // Under the title at every level, so search and + stay put and nothing covers the last row.
               search: {
-                // The native bar forgets its text under a pushed reader. Restore it on return.
-                value: focused ? found.query : "",
+                value: found.query,
                 onChangeText: found.setQuery,
                 placeholder: m(KIN_FILES.search),
                 closeAccessibilityLabel: "Close search",
@@ -632,6 +640,7 @@ export function KinFilesPage(
       <ScreenContent surface="screen">
         <LegendList<(typeof rows)[number]>
           renderScrollComponent={NativeScrollView}
+          {...pull}
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"

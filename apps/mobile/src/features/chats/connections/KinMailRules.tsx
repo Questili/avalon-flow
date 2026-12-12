@@ -44,8 +44,10 @@ import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
+import { RefreshControl } from "../../../components/ui/RefreshControl";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { KinScrollView } from "../components/KinScrollView";
+import { useKinListPull } from "../components/useKinListPull";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { SettingsRow } from "../../settings/components/SettingsRow";
@@ -100,7 +102,7 @@ function useMailRules(
   );
   const reload = useAtomRefresh(listAtom);
   const leads = useMailRuleLeads(target, can.ready);
-  return { block: kinMailRulesRead(list, result), can, reload, leads };
+  return { block: kinMailRulesRead(list, result), can, reload, leads, waiting: result.waiting };
 }
 
 function RuleRows(props: {
@@ -225,7 +227,8 @@ export function KinMailRulesScreen({ route }: StaticScreenProps<KinConnectionsPa
 function AllRules(props: { readonly target: Target }) {
   const navigation = useNavigation();
   const { target } = props;
-  const { block, reload, leads } = useMailRules(target, undefined);
+  const { block, can, reload, leads, waiting } = useMailRules(target, undefined);
+  const pull = useKinListPull(waiting, reload);
   const connections = Option.getOrNull(
     AsyncResult.value(
       useAtomValue(
@@ -247,6 +250,7 @@ function AllRules(props: { readonly target: Target }) {
   const list =
     block._tag === "ready" ? kinMailRuleList(block.rules, { query, leads, mailboxName }) : null;
   const searching = query.trim() !== "";
+  const searchable = block._tag === "ready" && (total >= LIST.searchFrom || searching);
   const group = (title: string, rules: ReadonlyArray<KinMailRule>) =>
     rules.length === 0 ? null : (
       <ListSection title={`${title} · ${rules.length}`}>
@@ -264,25 +268,29 @@ function AllRules(props: { readonly target: Target }) {
       <AppBar
         title={COPY.allTitle}
         onBack={() => navigation.goBack()}
-        {...(total < LIST.searchFrom
-          ? {}
-          : {
+        {...(searchable
+          ? {
               search: {
+                placement: "top",
+                compactToolbar: false,
                 value: query,
                 onChangeText: setQuery,
                 placeholder: LIST.search,
                 closeAccessibilityLabel: "Close search",
                 clearAccessibilityLabel: "Clear search",
               },
-            })}
+            }
+          : {})}
       />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
-          // The search field floats over the foot of the list.
-          contentContainerStyle={{ padding: 16, paddingBottom: 96, gap: 20 }}
+          refreshControl={
+            can.ready && block._tag !== "absent" ? <RefreshControl {...pull} /> : undefined
+          }
+          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
           <Text textRole="footnote" className="px-2 text-foreground-muted">
             {COPY.allDescription}

@@ -14,6 +14,7 @@ import { AndroidHeaderIconButton, AndroidScreenHeader } from "./AndroidScreenHea
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { ScreenHeaderButton } from "./ScreenHeaderButton.android";
 import { Button } from "./Button";
+import * as KinSearch from "../../features/chats/components/KinMaterialSearch.android";
 import { SearchField } from "./SearchField";
 import { findAppBarMenuItem, menuActionsFromAppBarItems } from "./menuActionItems";
 import type { AppBarMenuItem, AppBarProps, AppBarSearch } from "./AppBar.types";
@@ -214,9 +215,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       embedded={props.sheet}
       hideBottomBorder={props.hideBottomBorder}
       search={
-        search && !inline
-          ? { accessibilityLabel: searchLabel, icon: "magnifyingglass", onPress: openSearch }
-          : undefined
+        search && !inline ? KinSearch.action(search.placement, searchLabel, openSearch) : undefined
       }
       actions={actions}
       menus={props.menus}
@@ -248,7 +247,9 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
   return (
     <>
       {options}
-      {searching ? (
+      {searching && search.placement === "top" ? (
+        <KinSearch.Field search={search} onClose={closeSearch} />
+      ) : searching ? (
         <View
           className="border-b border-header-border bg-header"
           // Match Material TopAppBar's 4dp icon inset so buttons stay where the bar drew them.

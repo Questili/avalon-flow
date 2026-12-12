@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
   KinRecordKey,
   KinSpaceChange,
@@ -65,21 +65,23 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     open?: { readonly page: string | null; readonly key: KinRecordKey | null },
     narrow?: KinSpaceNarrow,
   ) {
-    return kinWorkReadState<KinSpaceView>(
-      useAtomValue(
-        kinClient.spaceLive({
-          environmentId: target.environmentId,
-          input: {
-            orgId: target.orgId,
-            space,
-            ...(open?.page != null && open?.key != null
-              ? { openPage: open.page, openKey: open.key }
-              : {}),
-            ...(narrow?.owner === undefined ? {} : { narrow: { owner: narrow.owner } }),
-          },
-        }),
-      ),
-    );
+    const atom = kinClient.spaceLive({
+      environmentId: target.environmentId,
+      input: {
+        orgId: target.orgId,
+        space,
+        ...(open?.page != null && open?.key != null
+          ? { openPage: open.page, openKey: open.key }
+          : {}),
+        ...(narrow?.owner === undefined ? {} : { narrow: { owner: narrow.owner } }),
+      },
+    });
+    const result = useAtomValue(atom);
+    return {
+      ...kinWorkReadState<KinSpaceView>(result),
+      waiting: result.waiting,
+      refresh: useAtomRefresh(atom),
+    };
   }
 
   /**

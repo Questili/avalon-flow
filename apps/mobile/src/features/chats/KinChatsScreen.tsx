@@ -17,18 +17,12 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactElement,
-  type ReactNode,
-} from "react";
-import { AccessibilityInfo, Keyboard, Platform, View, type ScrollViewProps } from "react-native";
+import { useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { View, type ScrollViewProps } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { RefreshControl } from "../../components/ui/RefreshControl";
+import { useKinListPull } from "./components/useKinListPull";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -46,7 +40,6 @@ import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items"
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
-import { KinWorkSearch } from "./KinWorkSearch";
 import { KinWorkEntry } from "./KinWorkScreen";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
@@ -60,6 +53,7 @@ import { kinPausedAgents, type KinPausedAgents } from "@t3tools/client-runtime/k
 import {
   kinChatListAgents,
   kinChatListFold,
+  kinChatListMatches,
   kinChatListRowLabel,
   kinChatListRows,
   kinChatsKeptUp,
@@ -153,7 +147,7 @@ function KinChatsForHost({
         : probe.orgs.me.find((one) => one.orgId === company);
   const orgId = identity?.orgId ?? null;
   const myPersonId = identity?.personId ?? null;
-  const { state: inbox, retry } = useKinInboxAt(host);
+  const { state: inbox, retry, reread, refreshing } = useKinInboxAt(host);
   const visible: KinInboxScreenState =
     company === undefined || inbox._tag !== "ready"
       ? inbox
@@ -205,105 +199,98 @@ function KinChatsForHost({
   const docked = useKinTab() !== null;
   const jumpedWaiting = useRef(new Map<string, string>());
   const header = useKinChatsBar(newLeadAt, bar, canAddLead);
-  const headerSearch = Platform.OS === "ios" && canSearch && newLeadAt !== null;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      {headerSearch ? null : <AppBar {...header} />}
-      <ScreenContent surface="screen">
-        <KinChatsView
-          key={
-            canSearch && newLeadAt
-              ? JSON.stringify([newLeadAt.environmentId, newLeadAt.orgId])
-              : "no-search"
-          }
-          {...(headerSearch ? { header } : {})}
-          search={canSearch ? newLeadAt : null}
-          state={state}
-          directory={kinDirectory(host)}
-          onRetry={retry}
-          bottomClearance={bottomClearance}
-          {...(empty === undefined ? {} : { empty })}
-          mainAgentId={leads?.teamAgentId ?? null}
-          settleAfterHours={settleAfterHours}
-          paused={leads === null ? null : kinPausedAgents(leads.leads)}
-          agents={agents}
-          onOpenAgent={(agentId) => {
-            if (newLeadAt === null) return;
-            void openAgentChat(newLeadAt.environmentId, newLeadAt.orgId, agentId).then(
-              (problem) => {
-                if (problem !== null) Dialog.alert(problem);
-              },
-            );
-          }}
-          intro={
-            state._tag === "ready" && myPersonId !== null ? (
-              <KinWhatKinIs environmentId={state.environmentId} personId={myPersonId} />
-            ) : null
-          }
-          memory={
-            <>
-              {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
-                <KinJoinedName
-                  environmentId={state.environmentId}
-                  orgId={orgId}
-                  personId={myPersonId}
-                />
-              ) : null}
-              {newLeadAt === null || !(KIN_ONLY || docked) ? null : (
-                <KinMemoryEntry
-                  environmentId={newLeadAt.environmentId}
-                  orgId={newLeadAt.orgId}
-                  waitingOnly
-                />
-              )}
-              {
-                // Where Kin is the whole app, or a dock is drawn under the list, these are
-                // Settings pages and tabs, and the list is chats.
-                newLeadAt === null || KIN_ONLY || docked ? null : (
-                  <>
-                    <KinWorkEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
-                    <KinMemoryEntry
-                      environmentId={newLeadAt.environmentId}
-                      orgId={newLeadAt.orgId}
-                    />
-                    <KinTeamEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
-                  </>
-                )
-              }
-            </>
-          }
-          {...(newLeadAt === null
-            ? {}
-            : { onNewChat: () => navigation.navigate("KinPeoplePick", newLeadAt) })}
-          {...(newLeadAt === null || !canAddLead
-            ? {}
-            : {
-                onCreateFirstAgent: () =>
-                  navigation.navigate("KinLeadForm", { ...newLeadAt, suggest: "chief" }),
-              })}
-          onOpenWaiting={() => navigation.navigate("KinWaiting")}
-          onOpenChat={(chatId) => {
-            if (state._tag !== "ready") return;
-            const chat = state.inbox.value.chats.find((held) => held.chatId === chatId);
-            if (chat === undefined) return;
-            const waiting = kinChatWaitingMessage(state.inbox.value.waiting, chat);
-            // Land on the oldest waiting card the first time; repeat opens go to the bottom.
-            const key = String(chatId);
-            const message =
-              waiting === null
-                ? (jumpedWaiting.current.delete(key), null)
-                : jumpedWaiting.current.get(key) === waiting
-                  ? null
-                  : (jumpedWaiting.current.set(key, waiting), waiting);
-            navigation.navigate("KinChat", {
-              environmentId: state.environmentId,
-              orgId: chat.orgId,
-              chatId,
-              ...(message === null ? {} : { message }),
-            });
-          }}
-        />
-      </ScreenContent>
+      <KinChatsView
+        key={
+          canSearch && newLeadAt
+            ? JSON.stringify([newLeadAt.environmentId, newLeadAt.orgId, myPersonId])
+            : "no-search"
+        }
+        header={header}
+        refreshing={refreshing}
+        onRefresh={reread}
+        searchOrg={canSearch ? orgId : null}
+        state={state}
+        directory={kinDirectory(host)}
+        onRetry={retry}
+        bottomClearance={bottomClearance}
+        {...(empty === undefined ? {} : { empty })}
+        mainAgentId={leads?.teamAgentId ?? null}
+        settleAfterHours={settleAfterHours}
+        paused={leads === null ? null : kinPausedAgents(leads.leads)}
+        agents={agents}
+        onOpenAgent={(agentId) => {
+          if (newLeadAt === null) return;
+          void openAgentChat(newLeadAt.environmentId, newLeadAt.orgId, agentId).then((problem) => {
+            if (problem !== null) Dialog.alert(problem);
+          });
+        }}
+        intro={
+          state._tag === "ready" && myPersonId !== null ? (
+            <KinWhatKinIs environmentId={state.environmentId} personId={myPersonId} />
+          ) : null
+        }
+        memory={
+          <>
+            {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
+              <KinJoinedName
+                environmentId={state.environmentId}
+                orgId={orgId}
+                personId={myPersonId}
+              />
+            ) : null}
+            {newLeadAt === null || !(KIN_ONLY || docked) ? null : (
+              <KinMemoryEntry
+                environmentId={newLeadAt.environmentId}
+                orgId={newLeadAt.orgId}
+                waitingOnly
+              />
+            )}
+            {
+              // Where Kin is the whole app, or a dock is drawn under the list, these are
+              // Settings pages and tabs, and the list is chats.
+              newLeadAt === null || KIN_ONLY || docked ? null : (
+                <>
+                  <KinWorkEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
+                  <KinMemoryEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
+                  <KinTeamEntry environmentId={newLeadAt.environmentId} orgId={newLeadAt.orgId} />
+                </>
+              )
+            }
+          </>
+        }
+        {...(newLeadAt === null
+          ? {}
+          : { onNewChat: () => navigation.navigate("KinPeoplePick", newLeadAt) })}
+        {...(newLeadAt === null || !canAddLead
+          ? {}
+          : {
+              onCreateFirstAgent: () =>
+                navigation.navigate("KinLeadForm", { ...newLeadAt, suggest: "chief" }),
+            })}
+        onOpenWaiting={() => navigation.navigate("KinWaiting")}
+        onOpenChat={(chatId) => {
+          if (state._tag !== "ready") return;
+          const chat = state.inbox.value.chats.find((held) => held.chatId === chatId);
+          if (chat === undefined) return;
+          const waiting = kinChatWaitingMessage(state.inbox.value.waiting, chat);
+          // Land on the oldest waiting card the first time; repeat opens go to the bottom.
+          const key = String(chatId);
+          const message =
+            waiting === null
+              ? (jumpedWaiting.current.delete(key), null)
+              : jumpedWaiting.current.get(key) === waiting
+                ? null
+                : (jumpedWaiting.current.set(key, waiting), waiting);
+          navigation.navigate("KinChat", {
+            environmentId: state.environmentId,
+            orgId: chat.orgId,
+            chatId,
+            ...(message === null ? {} : { message }),
+          });
+        }}
+      />
     </View>
   );
 }
@@ -422,77 +409,15 @@ function useKinChatsBar(
 
 type ChatPull = Pick<
   ScrollViewProps,
-  "refreshControl" | "onScrollBeginDrag" | "alwaysBounceVertical"
+  "refreshControl" | "keyboardShouldPersistTaps" | "keyboardDismissMode" | "alwaysBounceVertical"
 >;
-
-function useChatPull(available: boolean) {
-  const [mode, setMode] = useState<"hidden" | "revealed" | "filtering">("hidden");
-  const revealed = mode !== "hidden";
-  const [screenReader, setScreenReader] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a screen reader needs a reachable field without a pull gesture
-  useEffect(() => {
-    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", setScreenReader);
-    void AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader);
-    return () => subscription.remove();
-  }, []);
-
-  const dragStart = useRef<{ x: number; y: number } | null>(null);
-  const close = () => {
-    Keyboard.dismiss();
-    setMode("hidden");
-  };
-  // Android clamps negative scroll offsets. Its native pull control handles short lists;
-  // keep the indicator above the viewport even at full overshoot (twice the 64dp travel).
-  const pull: ChatPull =
-    !available || screenReader
-      ? {}
-      : Platform.OS === "ios"
-        ? { alwaysBounceVertical: true }
-        : {
-            ...(mode === "revealed" ? { onScrollBeginDrag: close } : {}),
-            refreshControl: (
-              <RefreshControl
-                enabled={!revealed}
-                refreshing={false}
-                onRefresh={() => setMode("revealed")}
-                progressViewOffset={-160}
-              />
-            ),
-          };
-  const drag: Pick<ScrollViewProps, "onTouchStart" | "onTouchMove"> =
-    Platform.OS === "android" && mode === "revealed" && !screenReader
-      ? {
-          onTouchStart: (event) => {
-            dragStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-          },
-          onTouchMove: (event) => {
-            if (
-              dragStart.current !== null &&
-              dragStart.current.y - event.nativeEvent.pageY > 12 &&
-              dragStart.current.y - event.nativeEvent.pageY >
-                Math.abs(dragStart.current.x - event.nativeEvent.pageX)
-            ) {
-              dragStart.current = null;
-              close();
-            }
-          },
-        }
-      : {};
-  return {
-    shown: available && (Platform.OS === "ios" || screenReader || revealed),
-    screenReader,
-    close,
-    pull,
-    drag,
-    filtering: mode === "filtering",
-    onFiltering: (active: boolean) => setMode(active ? "filtering" : "revealed"),
-  };
-}
 
 /** The chat list for one inbox state. Also rendered from fixtures in the component catalog. */
 export function KinChatsView(props: {
-  readonly search?: KinWorkTarget | null;
+  readonly searchOrg?: KinOrgId | null;
   readonly header?: AppBarProps;
+  readonly refreshing?: boolean;
+  readonly onRefresh?: () => void;
   readonly state: KinInboxScreenState;
   readonly directory: KinDirectory;
   readonly onRetry: () => void;
@@ -520,10 +445,19 @@ export function KinChatsView(props: {
 }) {
   const gt = useGT();
   const { state, onOpenChat } = props;
-  const { shown, screenReader, close, pull, drag, filtering, onFiltering } = useChatPull(
-    state._tag === "ready" && props.search != null,
-  );
-  const search = shown ? props.search : null;
+  const { searchOrg, header, onRefresh, refreshing = false } = props;
+  const [query, setQuery] = useState("");
+  const canSearch = searchOrg != null && state._tag === "ready" && state.inbox.access !== "ended";
+  const words = canSearch ? query.trim() : "";
+  const refresh = useKinListPull(refreshing, onRefresh ?? props.onRetry);
+  const pull: ChatPull = {
+    alwaysBounceVertical: true,
+    keyboardDismissMode: "on-drag",
+    keyboardShouldPersistTaps: "handled",
+    ...(onRefresh && state._tag === "ready"
+      ? { refreshControl: <RefreshControl {...refresh} /> }
+      : {}),
+  };
   const inbox = state._tag === "ready" ? state.inbox.value : null;
   const view = inbox === null ? null : selectKinInboxView(inbox);
   const banner =
@@ -536,7 +470,7 @@ export function KinChatsView(props: {
     );
   const rows = view === null ? [] : kinChatListRows(view, props.directory, props.paused ?? null);
   const list =
-    state._tag !== "ready" || view === null || view.rows.length === 0 ? (
+    state._tag !== "ready" || view === null || (!words && view.rows.length === 0) ? (
       <KinScrollView
         {...pull}
         className="flex-1"
@@ -591,38 +525,36 @@ export function KinChatsView(props: {
         pull={pull}
         state={state}
         rows={rows}
+        filter={words && canSearch ? { words, orgId: searchOrg } : null}
         directory={props.directory}
         mainAgentId={props.mainAgentId ?? null}
         settleAfterHours={props.settleAfterHours ?? KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
         bottomClearance={props.bottomClearance ?? 0}
-        banner={banner}
-        memory={props.memory}
-        agents={agents}
+        banner={words ? null : banner}
+        memory={words ? null : props.memory}
+        agents={words ? null : agents}
         onOpenWaiting={props.onOpenWaiting}
         onOpenChat={onOpenChat}
       />
     );
+  if (!header) return list;
   return (
     <>
-      {!search || state._tag !== "ready" ? null : (
-        <KinWorkSearch
-          environmentId={search.environmentId}
-          orgId={search.orgId}
-          chats={{
-            rows: state.inbox.live && state.inbox.access !== "ended" ? rows : [],
-            onOpen: onOpenChat,
-            onClose: close,
-            header: props.header,
-            persistent: screenReader,
-            onFiltering,
-            filtering,
-            bottomClearance: props.bottomClearance ?? 0,
-          }}
-        />
-      )}
-      <View className={search && filtering ? "hidden" : "flex-1"} {...drag}>
-        {list}
-      </View>
+      <AppBar
+        {...header}
+        {...(canSearch
+          ? {
+              search: {
+                placement: "top" as const,
+                compactToolbar: false,
+                placeholder: gt`Search chats`,
+                value: query,
+                onChangeText: setQuery,
+              },
+            }
+          : {})}
+      />
+      <ScreenContent surface="screen">{list}</ScreenContent>
     </>
   );
 }
@@ -640,6 +572,7 @@ const NOBODY_KEPT: ReadonlySet<KinChatId> = new Set();
  */
 function KinChatsFoldedList(props: {
   readonly pull: ChatPull;
+  readonly filter: { readonly words: string; readonly orgId: KinOrgId } | null;
   readonly state: Extract<KinInboxScreenState, { _tag: "ready" }>;
   readonly rows: ReadonlyArray<KinChatListRow>;
   readonly directory: KinDirectory;
@@ -653,7 +586,8 @@ function KinChatsFoldedList(props: {
   readonly onOpenChat: (chatId: KinChatRowView["chatId"]) => void;
 }) {
   const bottomInset = useKinBottomInset();
-  const { state, onOpenChat, banner } = props;
+  const { state, onOpenChat, banner, filter } = props;
+  const gt = useGT();
   const focused = useIsFocused();
   const active = useAppActive();
   const inView = focused && active;
@@ -729,15 +663,18 @@ function KinChatsFoldedList(props: {
     row,
     pinnable: !fold.fixed.has(row.chat.chatId),
   });
-  const items: ReadonlyArray<KinChatsItem> = [
-    ...fold.up.map(chat),
-    ...(fold.settled.length === 0
-      ? []
-      : [
-          { type: "settled" as const, count: fold.settled.length },
-          ...(open ? fold.settled.map(chat) : []),
-        ]),
-  ];
+  // Search the same inbox rows, including collapsed conversations, not work records.
+  const items: ReadonlyArray<KinChatsItem> = filter
+    ? kinChatListMatches(fold, filter.orgId, filter.words).map(chat)
+    : [
+        ...fold.up.map(chat),
+        ...(fold.settled.length === 0
+          ? []
+          : [
+              { type: "settled" as const, count: fold.settled.length },
+              ...(open ? fold.settled.map(chat) : []),
+            ]),
+      ];
   return (
     <LegendList
       renderScrollComponent={NativeScrollView}
@@ -749,6 +686,15 @@ function KinChatsFoldedList(props: {
         paddingBottom: kinTabFoot(props.bottomClearance) + bottomInset,
       }}
       data={items}
+      ListEmptyComponent={
+        filter ? (
+          <EmptyState
+            variant="plain"
+            title={gt`No matching chats`}
+            detail={gt`Try another name.`}
+          />
+        ) : null
+      }
       keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
       getItemType={(item) => item.type}
       estimatedItemSize={64}
