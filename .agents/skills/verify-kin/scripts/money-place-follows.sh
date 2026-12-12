@@ -7,9 +7,12 @@ place() { kv as owner rpc kin.people.setPlaces "{\"personId\":\"$ZOYA\",\"money\
 trap 'place "$([[ $had == 1 ]] && echo true || echo false)"' EXIT
 place false
 kv as zoya web open money >/dev/null
-kv as zoya web wait "Not available" >/dev/null || fail "Zoya, Money off, isn't told Money isn't hers"
+kv as zoya web wait "Money isn't open to you" >/dev/null || fail "Zoya, Money off, isn't told Money isn't hers"
 place true
-kv as zoya web wait "Owed to us" >/dev/null || fail "Zoya's open Money page stays refused after the owner switched it on"
+kv as zoya web wait "Only figures shared with the team." >/dev/null || fail "Zoya's open Money page stays refused after the owner switched it on"
 place false
-kv as zoya web wait "Not available" >/dev/null || fail "Zoya's open Money page keeps its figures after the owner switched it off"
+kv as zoya web wait "Money isn't open to you" >/dev/null || fail "Zoya's open Money page keeps its figures after the owner switched it off"
+closed="$(kv as zoya web snapshot)"
+expect_not_in "$closed" "Only figures shared with the team." "Zoya still sees the team summary after removal"
+expect_not_in "$closed" "Reports" "Zoya still sees Reports after removal"
 pass "Zoya's open Money page follows the owner's switch on and off without navigating"

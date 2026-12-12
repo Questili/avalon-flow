@@ -94,27 +94,33 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
     readonly composer: {
       readonly composedIn?: { readonly agentId: KinAgentId; readonly wakeupId: string };
     };
-    readonly markDelivered: () => void;
   };
   const pipeline = makeTriggerPipeline({
-    evaluate: (event: SourceEvent<HeldGroupPayload>) =>
-      Effect.succeed({
-        recipientId: event.payload.first.personId,
+    evaluate: Effect.fn("KinQuiet.evaluateHeldGroup")(function* (
+      event: SourceEvent<HeldGroupPayload>,
+    ) {
+      const { first, ids, body } = event.payload;
+      // A withdrawal after grouping must skip the stale body before claiming the first hold's id.
+      const [pending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+        FROM kin_held_posts WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}
+          AND delivered_at IS NULL`;
+      if (pending?.count !== ids.length) return;
+      return {
+        recipientId: first.personId,
         recipientZone: "UTC",
-        itemKey: `${HELD_ID}${event.payload.first.holdId}`,
+        itemKey: `${HELD_ID}${first.holdId}`,
         // Due held posts bypass quiet-hours re-deferral and daily caps; deduped by exact holdId.
         priority: "critical" as const,
         orgPaused: false,
-        body: event.payload.body,
-      }),
+        body,
+      };
+    }),
     dedupeStore,
     sink: {
-      deliver: Effect.fn("KinQuiet.deliverHeldGroup")(function* (event) {
-        const { first, ids, body, facts, composer, markDelivered } = event.payload;
-        const [pending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
-            FROM kin_held_posts WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}
-              AND delivered_at IS NULL`;
-        if (pending?.count !== ids.length) return;
+      deliver: Effect.fn("KinQuiet.deliverHeldGroup")(function* (
+        event: SourceEvent<HeldGroupPayload>,
+      ) {
+        const { first, ids, body, facts, composer } = event.payload;
         yield* chat.notice({
           orgId,
           chatId: KinChatId.make(first.chatId),
@@ -137,7 +143,6 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
           `${HELD_ID}${first.holdId}`,
           facts.map((key) => `fact:${key}`),
         );
-        markDelivered();
       }),
     },
   });
@@ -187,7 +192,6 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
         ? { composedIn: { agentId: first.agentId, wakeupId: first.wakeupId } }
         : {};
     // One that can't post (they left the chat) stays held and doesn't block the others.
-    let deliveredNotice = false;
     // Run the dedupe claim and held-post delivery in one transaction so a crash or defect rolls
     // back both together instead of stranding the held row behind an orphaned claim.
     const sent = yield* sql
@@ -204,14 +208,11 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
             body,
             facts,
             composer,
-            markDelivered: () => {
-              deliveredNotice = true;
-            },
           },
         }),
       )
       .pipe(
-        Effect.map((outcome) => outcome.status === "delivered" && deliveredNotice),
+        Effect.map((outcome) => outcome.status === "delivered"),
         Effect.catch((cause) =>
           Effect.logWarning("Kin held line not delivered", {
             orgId,

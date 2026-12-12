@@ -5,11 +5,13 @@ import {
 } from "@t3tools/client-runtime/kin/kinFiles";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { msg } from "gt-react-native";
 import { Platform } from "react-native";
 
 import { m } from "../../../i18n/messages";
 import {
   createComposerFileAttachment,
+  removeDocumentPickerCacheFiles,
   removePersistedComposerAttachmentFile,
   type DraftComposerFileAttachment,
 } from "../../../lib/composerImages";
@@ -17,7 +19,7 @@ import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
 import { uuidv4 } from "../../../lib/uuid";
 import { kinPickedPhotoName } from "./kinPickedName";
 
-type Picked = { readonly uri: string; readonly name: string; readonly mimeType: string };
+type Picked = { readonly uri: string; readonly name: string; readonly mimeType?: string };
 
 /**
  * Files from the document picker or the photo library, kept byte for byte with their own name
@@ -38,42 +40,49 @@ export async function kinFilesPick(from: "file" | "photo"): Promise<{
   }
   if (picked.length === 0) return { drafts: [], error: null };
 
-  const { File } = await import("expo-file-system");
-  const refused = kinFilesUploadRefused(
-    picked.map((one) => ({ name: one.name, size: new File(one.uri).size ?? 1 })),
-    m,
-  );
-  if (refused !== null) return { drafts: [], error: refused };
-
   const drafts: Array<DraftComposerFileAttachment> = [];
-  for (const one of picked.slice(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS)) {
-    try {
+  try {
+    if (picked.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+      return {
+        drafts: [],
+        error: m(
+          msg`Nothing was uploaded. Choose up to ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} files at a time.`,
+        ),
+      };
+    }
+
+    const { File } = await import("expo-file-system");
+    const files = picked.map((asset) => ({
+      uri: asset.uri,
+      name: asset.name.trim() || "file",
+      mimeType: asset.mimeType || "application/octet-stream",
+      size: new File(asset.uri).size ?? 1,
+    }));
+    const refused = kinFilesUploadRefused(files, m);
+    if (refused !== null) return { drafts: [], error: refused };
+
+    for (const file of files) {
       drafts.push(
         await createComposerFileAttachment({
-          ...one,
+          ...file,
           sizeBytes: null,
           maxBytes: KIN_FILES_MAX_BYTES,
         }),
       );
-    } catch (cause) {
-      await Promise.all(
-        drafts.map((draft) => removePersistedComposerAttachmentFile(draft.fileUri)),
-      );
-      return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(KIN_FILES.uploadFailed) };
     }
+    return { drafts, error: null };
+  } catch (cause) {
+    await Promise.all(drafts.map((draft) => removePersistedComposerAttachmentFile(draft.fileUri)));
+    return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(KIN_FILES.uploadFailed) };
+  } finally {
+    if (from === "file") await removeDocumentPickerCacheFiles(picked.map((asset) => asset.uri));
   }
-  return { drafts, error: null };
 }
 
 async function pickDocuments(): Promise<ReadonlyArray<Picked>> {
   const { getDocumentAsync } = await import("expo-document-picker");
   const result = await getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
-  if (result.canceled) return [];
-  return result.assets.map((asset) => ({
-    uri: asset.uri,
-    name: asset.name.trim() || "file",
-    mimeType: asset.mimeType || "application/octet-stream",
-  }));
+  return result.canceled ? [] : result.assets;
 }
 
 async function pickLibrary(): Promise<ReadonlyArray<Picked>> {

@@ -8371,6 +8371,7 @@
     ]
   ],
   "fc990a5d18b02afa": ["Continuer vers ", ["provider"]],
+  "0052568cab6b6f56": "Indiquez la devise avec le montant ou laissez le champ vide.",
   "aadab1f6c517e860": "Redémarrer",
   "3590667b393218ce": "Redémarrer ce suivi",
   "bc3922648940a472": "Seule la personne qui l’a créé ou arrêté, ou le propriétaire ou un copropriétaire dans sa discussion, peut le relancer.",
@@ -15412,6 +15413,7 @@
       }
     ]
   ],
+  "9187d57323f15369": ["Aucun envoi. Choisissez au plus ", ["max"], " fichiers à la fois."],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",

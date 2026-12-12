@@ -8307,6 +8307,7 @@
     ]
   ],
   "fc990a5d18b02afa": ["Continuar para ", ["provider"]],
+  "0052568cab6b6f56": "Informe a moeda junto com o valor ou deixe o campo em branco.",
   "aadab1f6c517e860": "Iniciar novamente",
   "3590667b393218ce": "Iniciar este acompanhamento novamente",
   "bc3922648940a472": "Só quem criou ou parou, ou o dono ou um codono nesse chat, pode iniciar de novo.",
@@ -15338,6 +15339,7 @@
       }
     ]
   ],
+  "9187d57323f15369": ["Nenhum arquivo foi enviado. Selecione até ", ["max"], " arquivos por vez."],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",

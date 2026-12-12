@@ -2,7 +2,6 @@ import {
   kinOwnerLevel,
   KIN_DEAL_QUIET_DAYS_MAX,
   KIN_DEAL_STEP_FIELD,
-  KIN_DEFAULT_HOME_CURRENCY,
   type KinDealMove,
   type KinDealNumbers,
   type KinDealPage,
@@ -24,6 +23,7 @@ import {
   type KinRecordKey,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { type M, mFallback, msg } from "gt-i18n";
 
 import { kinTotalsEstimate, type KinRates } from "./kinCurrency.ts";
 import { kinHostLacksCall } from "./kinHost.ts";
@@ -757,10 +757,21 @@ const concernLabels = (text: string | null) =>
     : new Set(text.split("\n").map((item) => item.split(": ")[0]!.trim()));
 
 /** What the Value field read from what was typed, and the line shown under it. */
-export function kinDealValueRead(typed: string, currency: string) {
+export function kinDealValueRead(
+  typed: string,
+  currency: string | null | undefined,
+  resolve: M = mFallback,
+) {
   const text = typed.trim();
   if (text === "") return { money: null, bad: false, hint: KIN_DEALS.valueHint };
-  const money = kinParseMoney(text, currency);
+  // Without a fallback, only an amount that names its currency can be used.
+  const money = kinParseMoney(text, currency ?? "");
+  if (money === null && currency == null)
+    return {
+      money,
+      bad: true,
+      hint: resolve(msg("Include the currency with the amount, or leave it blank.")),
+    };
   return money === null
     ? { money, bad: true, hint: KIN_DEALS.notAmount }
     : { money, bad: false, hint: KIN_DEALS.readAs(kinMoneyText(money)) };
@@ -817,10 +828,8 @@ export function kinDealEditRequest(
   const was = kinDealEditDraft(deal, names);
   const title = draft.title.trim();
   if (title === "") return { ok: false, problem: null };
-  const typed = draft.value.trim();
-  const currency = deal.value?.currency ?? home ?? KIN_DEFAULT_HOME_CURRENCY;
-  const value = typed === "" ? null : kinParseMoney(typed, currency);
-  if (typed !== "" && value === null) return { ok: false, problem: KIN_DEALS.notAmount };
+  const { money: value, bad, hint } = kinDealValueRead(draft.value, deal.value?.currency ?? home);
+  if (bad) return { ok: false, problem: hint };
   const source = draft.source.trim();
   const notes = draft.notes.trim();
   const sameValue =

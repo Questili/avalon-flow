@@ -1,5 +1,6 @@
+import { useKinPreventRemove } from "./kinFormNavigation";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   EnvironmentId,
   KinChatId,
@@ -134,7 +135,7 @@ function GroupForm(props: {
   const saved = useRef(false);
 
   const dirty = name.trim() !== "" || agentIds.length > 0 || personIds.length > 0;
-  usePreventRemove(dirty || saving, ({ data }) => {
+  useKinPreventRemove(dirty || saving, ({ data }) => {
     if (saved.current) {
       navigation.dispatch(data.action);
       return;

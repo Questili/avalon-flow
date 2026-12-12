@@ -51,6 +51,8 @@ export function createKinSessionEnds(options?: {
   const chats = createScopedSyncStore<KinChatMark>();
   // Bumped by each destructive end: streams that started before it are a gone session's traffic.
   const epochs = new Map<EnvironmentId, number>();
+  // Re-admission clears the shared tombstone, but cannot revive handles from an older grant.
+  const grants = new Map<EnvironmentId, Map<KinChatId, number>>();
   // The latest end per host still running; the next destructive end's pass starts after it.
   // `queued` holds while its pass still waits on an earlier one.
   const ending = new Map<
@@ -92,6 +94,7 @@ export function createKinSessionEnds(options?: {
     const destructive = reason !== "session_lapsed";
     // A lapse keeps the same person's feed; any other end retires the session now.
     if (destructive) {
+      grants.delete(environmentId);
       chats.evict(namespace);
       epochs.set(environmentId, Number(namespace.sessionId) + 1);
       if (successor !== undefined) successors.set(keyOf(target), successor);
@@ -130,13 +133,16 @@ export function createKinSessionEnds(options?: {
    */
   const chatScope = (environmentId: EnvironmentId, chatId: KinChatId) => {
     const namespace = namespaceOf(environmentId);
+    const generation = () => grants.get(environmentId)?.get(chatId) ?? 0;
+    const opened = generation();
     const held = () => selectByScope(chats.getState(), namespace, chatId);
     const entities = (mark: KinChatMark) => ({ [CHAT_KIND]: { [chatId]: mark } });
     const sessionGone = () =>
       namespaceOf(environmentId).sessionId !== namespace.sessionId || chats.isEvicted(namespace);
     // A chat revoked earlier in this session counts again only once the host answers for it.
     let admitted = !chats.isEvicted(namespace, chatId);
-    const isGone = () => sessionGone() || (admitted && chats.isEvicted(namespace, chatId));
+    const isGone = () =>
+      sessionGone() || opened !== generation() || (admitted && chats.isEvicted(namespace, chatId));
     return {
       /** Records what the device kept; true when it may show. */
       hydrate: (mark: KinChatMark) => {
@@ -148,7 +154,7 @@ export function createKinSessionEnds(options?: {
       },
       /** The host answered; false once the session ended or the chat was revoked. */
       live: (mark: KinChatMark) => {
-        if (sessionGone()) return false;
+        if (isGone()) return false;
         if (!admitted) {
           chats.admitScope(namespace, chatId);
           admitted = true;
@@ -164,7 +170,10 @@ export function createKinSessionEnds(options?: {
       isGone,
       /** The viewer left or lost the chat. */
       revoke: () => {
-        admitted = true;
+        if (isGone()) return;
+        const next = grants.get(environmentId) ?? new Map<KinChatId, number>();
+        next.set(chatId, opened + 1);
+        grants.set(environmentId, next);
         chats.evictScope(namespace, chatId);
         for (const listener of revokeListeners) listener();
       },

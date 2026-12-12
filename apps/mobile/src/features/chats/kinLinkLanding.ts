@@ -19,10 +19,19 @@ export function kinLinkLanding(input: {
   const linked = link.routes.filter((route) => route.name !== "Home");
   if (linked.length === 0 || linked.some((route) => !input.kinRoutes.has(route.name)))
     return undefined;
-  // "/kin" is the chat list, which Home already is.
+  return resetOverHome(linked, current);
+}
+
+function resetOverHome(
+  linked: readonly StackRoute[],
+  current: { readonly routes: readonly StackRoute[] } | undefined,
+) {
+  // Only an explicit chat-list link changes the tab, once the reset has been accepted.
   const pages = linked.filter((route) => route.name !== "KinChats");
   const home = current?.routes.find((route) => route.name === "Home") ?? { name: "Home" };
-  const routes: Array<StackRoute> = [home];
+  const routes: Array<StackRoute> = [
+    pages.length === 0 ? { ...home, params: { ...home.params, kinOpenChats: true } } : home,
+  ];
   for (const route of pages) {
     const held = current?.routes[routes.length];
     const same =
@@ -44,27 +53,19 @@ function sameParams(a: object | undefined, b: object | undefined) {
   return left.length === Object.keys(right).length && left.every(([k, v]) => right[k] === v);
 }
 
-let stacking = false;
+export type KinLinkReader = (path: string) => LinkState | undefined;
 
-/**
- * A notification's paths as one landing: the first lands over Home and the rest push over it, as a
- * record over the chat it was told in. Call it once the navigator is ready, so every path resolves
- * in this one pass and no other link can come between them or inherit the stacking.
- */
-export function openKinLinksTogether(
-  paths: ReadonlyArray<string>,
-  navigate: (path: string) => void,
+/** A push can open a record over its chat. One reset means one decision to discard or stay. */
+export function kinNotificationLanding(
+  paths: readonly string[],
+  read: KinLinkReader,
+  current: { readonly routes: readonly StackRoute[] } | undefined,
 ) {
-  const [first, ...rest] = paths;
-  if (first === undefined) return;
-  navigate(first);
-  stacking = true;
-  try {
-    for (const path of rest) navigate(path);
-  } finally {
-    stacking = false;
+  const routes: StackRoute[] = [];
+  for (const path of paths) {
+    const pages = read(path)?.routes.filter((route) => route.name !== "Home");
+    if (pages?.length !== 1 || !pages[0]!.name.startsWith("Kin")) return undefined;
+    routes.push(pages[0]!);
   }
+  return routes.length === 0 ? undefined : resetOverHome(routes, current);
 }
-
-/** Whether the link being resolved pushes over the one before it in a landing. */
-export const kinLinkStacks = () => stacking;

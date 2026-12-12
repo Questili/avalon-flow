@@ -1,7 +1,7 @@
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
-import { kinOpeningTitle } from "./kinNextCode";
+import { useKinOpeningTitle } from "./kinNextCode";
 
 // Still bars: this shows for a moment while the task arrives, so nothing moves on it.
 const BAR = "rounded-sm bg-muted-foreground/15";
@@ -26,7 +26,7 @@ export function KinTaskLoadingHeader(props: { readonly title: ReactNode }) {
  * never stands in as the page's heading (readers still hear the key).
  */
 export function KinTaskOpeningTitle(props: { readonly itemKey: string }) {
-  const title = kinOpeningTitle(props.itemKey);
+  const title = useKinOpeningTitle(props.itemKey);
   if (title !== null) return title;
   return (
     <>
@@ -55,7 +55,7 @@ export function KinTaskLoadingBars(props: { readonly noun: string }) {
  * in the loaded page's place, so the tap lands somewhere at once and nothing jumps after.
  */
 export function KinTaskOpening(props: { readonly itemKey: string; readonly noun: string }) {
-  const title = kinOpeningTitle(props.itemKey) ?? props.itemKey;
+  const title = useKinOpeningTitle(props.itemKey) ?? props.itemKey;
   return (
     <div
       role="region"

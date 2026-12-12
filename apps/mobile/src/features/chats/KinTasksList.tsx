@@ -281,12 +281,15 @@ export function KinTasksList(
     names,
     kinTasksOnCount(listState.records, names.me),
   );
+  const counts = list.counts();
+  const scopeTotals = kinTasksScopeTotals(unnarrowed, counts);
   // A project's own list is always its project's, so only the rest of the filter is a chip.
   const sheet = kinTaskFilter({
     filter: props.within === undefined ? filter : { ...filter, party: null, project: null },
     overview,
     names,
     shown: listState.total,
+    scope: props.within === undefined ? scopeTotals : null,
     of:
       props.within !== undefined
         ? null
@@ -300,7 +303,6 @@ export function KinTasksList(
   const pulse = useKinAttention({ environmentId, orgId }, within === undefined);
   const facts = kinTasksDealFacts({ ownerLevel, names, now, pulse });
   const answers = useKinAttentionHandle({ environmentId, orgId });
-  const counts = list.counts();
   // The same number the dock's Tasks badge shows (`useKinTasksNeedsYou`).
   const needsYou = kinNeedsYouCount({ counts, dealFacts: facts.length });
   const groupBy = kinTasksGroupBy(filter);
@@ -311,6 +313,7 @@ export function KinTasksList(
       ? kinTasksByMove({
           records,
           moves: list.moves(),
+          held,
           counts,
           needsYou,
           ownerLevel,
@@ -384,7 +387,6 @@ export function KinTasksList(
     return navigation.addListener("focus", clear);
   }, [list, navigation, resumed, search]);
   const steps = useKinTaskSteps({ environmentId, orgId });
-  const scopeTotals = kinTasksScopeTotals(unnarrowed, counts);
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
   const filterMenu = kinWorkFilterMenu({
     overview,

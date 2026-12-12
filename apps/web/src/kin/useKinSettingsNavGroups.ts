@@ -1,8 +1,10 @@
-import type { settingsNavGroups } from "../components/settings/settingsSearch";
+import { useAtomValue } from "@effect/atom-react";
+import type { settingsNavGroups, SettingsSearchItem } from "../components/settings/settingsSearch";
+import { kinClient } from "./kinClient";
 import { kinListShownAt } from "./kinListSwitch";
 import { KIN_CODING_SETTINGS, kinSettingsSearchHidden } from "./kinNoCode";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
-import { kinHostKeptTarget, useKinHost } from "./useKinHost";
+import { kinHostKeptTarget, kinHostTarget, useKinHost } from "./useKinHost";
 import { useKinSectionOn } from "./useKinShell";
 
 type SettingsNavGroups = ReturnType<typeof settingsNavGroups>;
@@ -19,7 +21,17 @@ export function useKinSettingsNavGroups(groups: SettingsNavGroups, pathname: str
 export function useKinSettingsSearchHidden() {
   const kinHost = useKinHost();
   const dealsOn = useKinSectionOn(kinHostKeptTarget(kinHost)?.environmentId ?? null, "deals");
-  return kinSettingsSearchHidden({ host: kinHost._tag === "host", dealsOn });
+  const hidden = kinSettingsSearchHidden({ host: kinHost._tag === "host", dealsOn });
+  // Connections is personal too; each company mail row needs its own owner-level list grant.
+  const environmentId = kinHostTarget(kinHost)?.environmentId ?? null;
+  const bank = useAtomValue(kinClient.bankSendersList.permissionAtom(environmentId));
+  const bills = useAtomValue(kinClient.billSendersList.permissionAtom(environmentId));
+  const rules = useAtomValue(kinClient.mailRulesList.permissionAtom(environmentId));
+  return (item: SettingsSearchItem) =>
+    hidden(item) ||
+    (!bank && item.id === "kin-bank-senders") ||
+    (!bills && item.id === "kin-bill-senders") ||
+    (!rules && item.id === "kin-mail-rules");
 }
 
 export function kinSettingsNavGroups(

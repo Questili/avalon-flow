@@ -47,7 +47,13 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
-        run: echo "ref=${PR_BASE:-$PUSH_BEFORE}" >> "$GITHUB_OUTPUT"
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            base=$(git rev-parse HEAD^1)
+          fi
+          echo "ref=$base" >> "$GITHUB_OUTPUT"
 
       - name: Kin branch checks
         run: node scripts/kin-branch-checks.ts "${{ steps.base.outputs.ref }}"
@@ -153,7 +159,7 @@ jobs:
           while IFS= read -r file; do
             [[ -z "$file" ]] && continue
             case "$file" in
-              ops/kin/host/* | ops/kin/agent/* | scripts/kin-host-setup.test.sh | scripts/kin-install-apt-packages.sh | apps/server/src/kin/fence/* | packages/shared/src/kinAgentFence.ts | packages/shared/src/AgentScope.ts | .github/workflows/kin.yml | .github/actions/setup-ci-deps/*)
+              ops/kin/host/* | ops/kin/agent/* | scripts/kin-host-setup.test.sh | scripts/kin-install-apt-packages.sh | apps/server/src/kin/fence/* | apps/server/src/config.ts | apps/server/src/processRunner.ts | apps/server/vite.config.ts | apps/server/package.json | packages/shared/package.json | pnpm-lock.yaml | packages/shared/src/HostProcess.ts | packages/shared/src/kinAgentFence.ts | packages/shared/src/AgentScope.ts | .github/workflows/kin.yml | .github/actions/setup-ci-deps/*)
                 echo "Host-fence path changed ($file); running host-setup checks."
                 echo "run_fence=true" >> "$GITHUB_OUTPUT"
                 exit 0

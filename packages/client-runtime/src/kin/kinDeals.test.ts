@@ -24,6 +24,7 @@ import {
   KIN_DEALS,
   kinDealEditDraft,
   kinDealEditRequest,
+  kinDealValueRead,
   kinDealQuoteChoices,
   kinDealsHeader,
   kinDealsQuery,
@@ -326,14 +327,9 @@ describe("kinDealEditRequest", () => {
       input: { value: null },
     });
     const unpriced = deal(8, { title: "Unpriced deal" });
-    expect(
-      kinDealEditRequest(
-        unpriced,
-        { ...kinDealEditDraft(unpriced, names), value: "2500" },
-        names,
-        null,
-      ),
-    ).toEqual({
+    const enter = (value: string, home: string | null) =>
+      kinDealEditRequest(unpriced, { ...kinDealEditDraft(unpriced, names), value }, names, home);
+    expect(enter("2500", KIN_DEFAULT_HOME_CURRENCY)).toEqual({
       ok: true,
       input: {
         key: unpriced.key,
@@ -341,6 +337,14 @@ describe("kinDealEditRequest", () => {
         value: { minor: 250_000, currency: KIN_DEFAULT_HOME_CURRENCY },
       },
     });
+    expect(enter("2500", null)).toMatchObject({ ok: false });
+    expect(kinDealValueRead("2500", undefined)).toMatchObject({ bad: true, money: null });
+    expect(enter("2500 EUR", null)).toMatchObject({
+      ok: true,
+      input: { value: { minor: 250_000, currency: "EUR" } },
+    });
+    expect(kinDealValueRead("2500", "JPY").money).toEqual({ minor: 2500, currency: "JPY" });
+    expect(kinDealValueRead("", undefined)).toMatchObject({ bad: false, money: null });
     const linked = kinDealEditRequest(
       held,
       { ...draft, quote: KinRecordKey.make("QT-3") },

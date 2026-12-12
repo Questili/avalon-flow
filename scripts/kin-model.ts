@@ -401,11 +401,6 @@ const LOCK_STALE_MS = 2 * 60 * 1000;
 const LOCK_WAIT_TIMEOUT_MS = 5 * 60 * 1000;
 const LOCK_MAX_ATTEMPTS = Math.ceil(LOCK_WAIT_TIMEOUT_MS / LOCK_POLL_MS);
 
-const waitMs = async (ms: number): Promise<void> => {
-  const result = Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  if (result.async) await result.value;
-};
-
 const isProcessAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -474,7 +469,12 @@ const acquireTlcJar = async (dir: string, jar: string): Promise<string> => {
       NodeFS.rmSync(lockDir, { recursive: true, force: true });
       continue;
     }
-    await waitMs(LOCK_POLL_MS);
+    // Selection runs in a standalone scripts checkout; load the shared timer only for contention.
+    const { scheduleKinBounded } = await import("@t3tools/shared/kinBoundedTimer");
+    // A pending promise alone does not keep the CLI alive while another process downloads TLC.
+    await new Promise<void>((resolve) =>
+      scheduleKinBounded({ delayMs: LOCK_POLL_MS, maxRuns: 1 }, resolve),
+    );
   }
   if (NodeFS.existsSync(jar)) return jar;
   throw new Error(`Timed out waiting for TLC download lock at ${lockDir}.`);

@@ -599,7 +599,8 @@ describe("kinOwedRows", () => {
     });
     expect(kinOwedRows(one, lists, true)[0]).toMatchObject({
       line: "Clinic website · Orbit Dental Care",
-      late: "₹47,200 overdue",
+      amounts: ["₹47,200"],
+      late: "Overdue",
       entry: "INV-7",
     });
     const named = {

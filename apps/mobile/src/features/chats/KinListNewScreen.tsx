@@ -1,4 +1,5 @@
-import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
+import { useKinPreventRemove } from "./kinFormNavigation";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_LIST_NEW as COPY,
   KIN_LIST_NEW_FIELD_TYPES,
@@ -70,7 +71,7 @@ function NewListForm(props: KinWorkTarget) {
     draft.fields.length > 0 ||
     draft.categories.trim() !== "" ||
     draft.amount;
-  usePreventRemove(dirty || saving, ({ data }) => {
+  useKinPreventRemove(dirty || saving, ({ data }) => {
     if (saved.current) return navigation.dispatch(data.action);
     if (saving) return;
     Dialog.alert(m(COPY.discardTitle), undefined, [

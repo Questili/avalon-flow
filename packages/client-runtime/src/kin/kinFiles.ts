@@ -234,6 +234,7 @@ export type KinFilesOutcome =
   | { readonly _tag: "done"; readonly text: string; readonly batchId: string | null }
   | {
       readonly _tag: "wider";
+      readonly canKeepNarrow: boolean;
       readonly text: string;
       readonly gains: KinFilesWider["gains"];
       readonly planId: KinFilePlanId;
@@ -259,6 +260,7 @@ export function kinFilesOutcome(
   if (value._tag === "wider")
     return {
       _tag: "wider",
+      canKeepNarrow: value.canKeepNarrow !== false,
       text: kinFilesWiderText(value.gains, resolve),
       gains: value.gains,
       planId: value.planId,

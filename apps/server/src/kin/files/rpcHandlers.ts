@@ -123,7 +123,9 @@ export const makeKinFilesHandlers = Effect.fn("makeKinFilesHandlers")(function* 
     "kin.files.restore": (input) =>
       call(input.orgId, (_, actor) => DocItems.restore(input.orgId, actor, input.ids)),
     "kin.files.emptyTrash": (input) =>
-      call(input.orgId, (files, actor) => files.emptyTrash(input.orgId, actor, input.count)),
+      call(input.orgId, (files, actor) =>
+        files.emptyTrash(input.orgId, actor, input.count, input.trashRevision),
+      ),
     "kin.files.setAudience": (input) =>
       call(input.orgId, (files, actor) =>
         files.setAudience(input.orgId, actor, input.id, input.audience, input.plan),

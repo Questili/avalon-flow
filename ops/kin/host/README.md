@@ -93,32 +93,15 @@ sudo git -C /root/kin-ops pull --ff-only && sudo /root/kin-ops/ops/kin/host/setu
 
 If `T3CODE_PORT` changes in `~/.t3/service.env` later, re-run the same command so `kin-agent@.service` picks up the new `KIN_MCP_PORT`.
 
-## Memory repo access
+## Memory storage and upgrades
 
-Memory git ignores the system and global git config, so the host's credential helpers and `GIT_SSH_COMMAND` don't reach it. Give it a credential through `~/.t3/service.env`. The whole server and its agents see these variables, but only memory git turns them into `GIT_SSH_COMMAND` or a credential helper. Without one, cloning a private memory repo fails and every wake-up fails with it.
+New hosts need no memory repository, deploy key or GitHub login to run leads. Connect a GitHub account or App separately for work on code repositories. Memory and standing rules use `~/.t3/userdata/statev2.sqlite` and the content it references in `~/.t3/userdata/kin/blobs/`. Back up and restore them together.
 
-**SSH (use this for now).** Add a deploy key with write access to the memory repo only, and keep the private key outside `~/.ssh`:
+**Before upgrading a host that used Git for memory**, stop the server and preserve a separate, protected copy of the full state folder, including the database and each organization's local memory checkout. The database snapshot from `update.sh` alone is not a rollback plan. Check for changes that exist only on GitHub or only in an uncommitted working tree before proceeding.
 
-```bash
-install -d -m 700 ~/.config/kin
-ssh-keygen -t ed25519 -N '' -C kin-memory -f ~/.config/kin/kin-memory-deploy-key
-chmod 600 ~/.config/kin/kin-memory-deploy-key
-```
+On first access, the importer reads local `kin/<encoded-org-id>/memory` snapshots of `main` and `kin/shadow/*`, preferring the commits recorded in SQLite. It also supports plain memory directories, falling back to `memory-read` if the writer directory is absent. It doesn't fetch remote changes or import the full Git history. It records completion in SQLite before retiring the old local checkouts. Copying one back after that won't repeat the import.
 
-Then in `~/.t3/service.env`:
-
-```bash
-KIN_MEMORY_SSH_COMMAND="ssh -i /home/kin/.config/kin/kin-memory-deploy-key -o IdentitiesOnly=yes"
-```
-
-Point `KIN_MEMORY_REPOSITORIES` at the SSH URL (`git@github.com:<owner>/<memory repo>.git`), make sure `~/.ssh/known_hosts` holds GitHub's host key, and restart `kin-server`. Keeping the key out of `~/.ssh` keeps it to the memory repo alone. **Who can read the key.** Anything that runs as `kin`: Avalon Flow's server, and an agent's shell in a turn only the owner and co-owners read that has read no outside text (chats with other people, and turns that read outside text, get no shell). Keep GitHub's own containment as a second wall:
-
-- Protect `main` in the memory repo with a ruleset that requires a pull request and the `memory-check` workflow, with no bypass for this deploy key. The key can then update every ref except `main`, so a branch it pushes is never trusted on its own (see `ops/kin/memory-repo/README.md`, Workflow permissions).
-- Keep the deploy key scoped to the memory repo alone and outside `~/.ssh`: an owner-only turn's shell runs as `kin`, so GitHub's ruleset and `CODEOWNERS` are what protect `main` and guard-rail files.
-
-**HTTPS.** Set `KIN_MEMORY_CREDENTIAL_HELPER` to a git credential helper's name or absolute path, with an `https://` repo URL.
-
-Both values must name a credential, never hold it: the server refuses to start Avalon Flow when the helper is an inline `!` script, or when the SSH command isn't `ssh` with plain arguments (shell syntax, `ProxyCommand`, `LocalCommand`, `-F`, `-J` and options that weaken host-key checks are refused). It appends `-F none -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none`, so `~/.ssh/config` and the agent are ignored and nothing prompts, and it never logs either value.
+Keep the protected copy and any old remote history until you've checked the imported rules and items for each organization and tested recovery from a full backup. If import fails, preserve the original checkout and database together for diagnosis. Don't delete the writer or reset the migration marker. On older installations, check `KIN_MEMORY_REPOSITORIES` before removing it: configured organizations still participate in the startup import of earlier work into Work, and configured GitHub repositories are excluded from watches. The setting doesn't enable Git sync.
 
 ## Link the laptop and phone
 
@@ -281,13 +264,15 @@ KIN_BACKUP_DEST=/mnt/backup/kin
 
 The destination must be a mounted volume of its own: `backup.sh` refuses one on the same filesystem as `~/.t3`, or on `/`, which is what an unmounted mountpoint looks like. The encryption override doesn't skip that check.
 
-The timer does nothing until that file exists. Each run records its outcome in `~/.t3/userdata/kin-backup-status.json`; when the last good backup is over 36 hours old, or there is none, Avalon Flow tells the owner in their Chief of staff chat, once a day. Run one by hand with `systemctl --user start kin-backup` and read the details with `journalctl --user -u kin-backup`.
+The unit skips the backup until `backup.env` exists. To run it by hand, use `systemctl --user start kin-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
 
-**Back up now** in **Settings → Avalon Flow's computer** runs `systemctl --user start --wait kin-backup.service` and waits up to 2 hours. If that wait runs out while the unit is still active, the backup keeps going and `backup.sh` records its own outcome when it finishes. If the unit couldn't start, or ended without `backup.sh` writing a newer record to `~/.t3/userdata/kin-backup-status.json`, Avalon Flow writes a failed record itself and keeps the last good backup time. A failed **Back up now** always posts a notice in the owner's private Chief of staff chat with the reason and the last good backup time, even when a recent good backup exists.
+The server tries to notify the owner of a recorded failure after a manual request. It also checks for a missing or more than 36-hour-old successful backup. Neither check guarantees a notice for every failure. A missing unit can stop the request before it records anything. A skipped run or a failed status write can leave an old result in place even if `systemctl` reports success.
+
+**Verify the run.** Check `journalctl --user -u kin-backup` and `~/.t3/userdata/kin-backup-status.json`. Look for a new `ranAt` for this run, `ok: true` and a matching `lastGoodAt` (times are Unix milliseconds). If the record is missing or stale, treat the run as unverified. Check the destination and test a [restore](restore.md) before relying on it. The nightly script checks the stored files and memory blobs named by the SQLite snapshot against their hashes before replacing a backup. It doesn't verify every legacy attachment or test a restore.
 
 ### Continuous WAL replication (Litestream)
 
-For near-zero RPO on `statev2.sqlite` between nightly backups, install [Litestream](https://litestream.io/) **0.5+** and enable `kin-litestream.service`. Keep nightly `backup.sh` running alongside it: Litestream replicates only `statev2.sqlite`, not attachments, `secrets/`, recipes, or `service.env`.
+For near-zero RPO on `statev2.sqlite` between nightly backups, install [Litestream](https://litestream.io/) **0.5+** and enable `kin-litestream.service`. Keep nightly `backup.sh` running alongside it: Litestream replicates only `statev2.sqlite`, not file or memory blobs, attachments, `secrets/`, recipes, or `service.env`.
 
 1. Install a **Litestream 0.5+** binary system-wide (from the official GitHub release; older 0.3 distro packages use a different config schema).
 2. As root, create `/etc/kin-litestream` readable by `kin` and populate the config and credentials (edit the database path in `litestream.yml` if `kin`'s home is not `/home/kin`):

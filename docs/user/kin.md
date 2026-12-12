@@ -578,26 +578,40 @@ receipts, for whoever sees Money), **From mail** (owners), **Unfiled** and **Tra
 any of them and it opens in place, beside the folder on a wide window or over it on a narrow one;
 **Back** returns to the folder where you were. Names in chats, invoices and tasks open the same way.
 
-Ask an agent to write or change a doc and it edits only the sections that change. Every version
-is kept: open **History** to see what changed and restore an older one: the owner and co-owners
-on any doc, and a project's lead on the non-money docs of projects they lead, for versions they can
-see. When you open a doc, Avalon Flow says what changed since you last opened it. A file's **Versions** shows
-who saved each version, a person or an agent working for someone; **Bring this back** works on any
-earlier version whose copy Files still keeps (for 30 days, or longer while a change names it) and
-saves it as a new version. An agent that saves over a file saves its next version, so nothing is
-lost — unless the agent is in an owner-only turn that read private information, in which case it
-leaves an existing shared file untouched, saves a new **Owners only** file beside it, and keeps
-that file off a shared task's links. A version stays with the people who could open the file when
-it was saved: a teammate who can open it only since then sees the versions after that, not the ones
-before.
+**Written docs.** Ask an agent to change a doc and it edits only the sections that change.
+When you open a doc, Avalon Flow shows what changed since your last visit. Open **History** to
+compare versions. The owner and co-owners can restore an older version as a new one.
+A project lead can restore versions they can see of text docs filed under a project they lead now.
+That excludes money docs, playbooks, **What we sell**, agent characters and docs saved as files.
 
-Everyone on the team sees Files, except what is kept to the owners (marked **Owners only**, which
-holds in Money too), a doc marked private, money files without **Can see Money**, and mail saved
-from a mailbox that isn't theirs. Owners and co-owners can turn **Owners only** on or off from a
-file or folder's item menu (except on docs, Trash, or items Avalon Flow keeps to owners itself);
-turning it off asks you to confirm before opening the item to more people. Mail someone saved from
-their own mailbox is theirs alone; the owner and co-owners don't see it in Files either. A
-teammate's own draft has **Who reads** on it.
+**Before sharing a written doc**, check its history. New readers can see earlier versions too,
+including text you removed. If the old wording is private, share a new doc instead. Pictures can
+have different readers for each version.
+
+**Uploads.** Open **Versions** to see who saved each version. You must be able to open the file now.
+Unless you're the owner or a co-owner, you also have to be on the list of readers saved with that
+version. If an agent reads private information in an owner-only turn, it leaves shared files
+untouched. It saves a new **Owners only** file beside the original and keeps it off shared task links.
+
+**Bring this back** saves an earlier upload as a new version if Files still has a copy. Restore the
+file from **Trash** first if it's there. Once no file uses a copy and no change in the last 30 days
+refers to it, Files can remove it even if you still see the version listed.
+
+**Trash** can permanently delete items after 30 days. Docs already deleted when they moved into
+Files stay in Trash until someone brings them back or deletes them for good.
+
+**Who sees what.** Everyone on the team can open Files. A teammate needs access to the item and
+every folder above it. For example, an unmarked file in a task folder stays hidden from anyone
+who can't see the task. Client and project folders also follow access to the client or project.
+**Can see Clients** alone doesn't decide which files you can open. Private docs and **Owners only**
+items stay with the owners. Teammates need **Can see Money** for money files, and even that
+doesn't override an **Owners only** mark. Only the person who saved mail from their own mailbox
+can see it, even if someone else is the owner or a co-owner.
+
+The owner and co-owners can turn **Owners only** on or off from a file or folder's item menu
+(except on docs, Trash or items Avalon Flow keeps to owners itself). Turning it off asks you to
+confirm before opening the item to more people. A teammate's own draft has **Who reads** on it.
+
 A page someone uploaded is shown as its text, never run; a picture or video shows as itself, as it
 does in a chat; open a PDF or a written doc in place, and download anything else.
 
@@ -714,7 +728,7 @@ If your team's Avalon Flow has its own GitHub App, agents' commits, pushes, pull
 out as that App, so blame and history show what an agent did; each commit carries the agent's name
 (`Kin-Agent: Tech lead`). On repos the App isn't installed on, and without an App, they go out as
 you. When GitHub refuses the App, or you say "do it as me", the agent runs that one command as you
-and says so. Memory commits are by the App too. The App's tokens can't change a repo's settings,
+and says so. The App's tokens can't change a repo's settings,
 but GitHub would let them merge or approve: what stops an agent is its own `gh` and `git`, which run
 in a shell that can also read those tokens. To be sure the App changes no default branch, protect
 the branches from Avalon Flow, as below.
@@ -913,11 +927,11 @@ decisions and lasting facts. Each item is **Only you**, **The team can know**, o
 yes** when an agent thinks the team could know it. Anything about access, money or client terms
 stays with the owner. **Forget** an item and agents stop using it; bring it back from **Forgotten**.
 
-Clearing a chat or deleting a message removes any saved quotes from what your agents remember now.
-Older copies remain in your company's memory repository history and pull requests on GitHub, and in
-the server's backups for 14 days. To wipe the old copies from GitHub, create a fresh memory
-repository from the current files, set it up the same way as the first one so agents can save to it,
-and delete the old repository. Server backups expire separately.
+Avalon Flow keeps memory on your team's server. Clearing a chat or deleting a message hides quotes
+from those messages in memory. To stop agents using a saved fact, choose **Forget** on that item.
+Backups may still contain older copies. If your team used to keep memory on GitHub,
+old commits and pull requests may contain them too. Ask whoever runs your server to check those
+copies separately. Changing the old repository won't update your agents' memory.
 
 Agents use what the team can know in chats with teammates only while **Agents use team memory in
 chats with teammates** is on, at the top of the page. It starts off when your team's Avalon Flow is new, and a change applies from the
@@ -926,19 +940,14 @@ next reply. Nothing under **Only you** reaches a teammate's chat either way.
 ### Standing rules
 
 Standing rules are the one text every agent in your company follows, in every chat and task: how
-to treat clients, what never to promise, who to ask first. They live in your memory repository.
-Edit them in **Settings → Standing rules** on the computer or the phone; on the computer, the
-command palette finds them too. Only the owner sees them, from their own signed-in device; co-owners and
-teammates don't.
+to treat clients, what never to promise, who to ask first. The owner and co-owners can read and
+edit them from a paired device in **Settings → Standing rules** on the computer or phone. On the
+computer, the command palette finds them too. If Avalon Flow asks you to pair again, use a new link.
 
-Your agents follow saved rules from their next turn. If the rules changed since you opened them,
-from another device or in the repository, Avalon Flow keeps your text and shows the current rules with
-it; nothing is overwritten until you save again and confirm. Rules can be up to 256 KiB and can't
-contain passwords or keys. If rules changed outside Avalon Flow grow past that, Avalon Flow can't show them and
-your agents can't work until they're replaced: write shorter ones in their place, or shorten them in
-the repository. Saving them empty withdraws every rule. Where your memory repository takes
-changes by pull request, closing that pull request doesn't withdraw a rule: to withdraw one, change
-it here.
+Agents follow saved rules from their next turn. If someone changed the rules since you opened
+them, Avalon Flow keeps your draft and shows the current rules alongside it. Compare them before
+you save again. Rules can be up to 256 KiB and can't contain passwords or keys. To withdraw a rule,
+remove it here and save. Saving an empty list withdraws every rule.
 
 ### Finding a decision again
 
@@ -970,8 +979,8 @@ on the projects they lead.
 | Clients                                              | All, with what they owe                               | Names, contacts, their projects, the **Prospects** space, and adding clients and the projects they lead, with **Can see Clients**; never what they owe                                                           | Their projects' clients, without **Can see Clients**      |
 | Add a milestone                                      | Yes                                                   | No; they see milestones                                                                                                                                                                                          | On their projects                                         |
 | Add or take people off a project                     | Yes                                                   | No                                                                                                                                                                                                               | On their projects                                         |
-| Files                                                | All, except mail someone saved from their own mailbox | Everything in Files except what is kept to the owners or marked private, money files without **Can see Money**, and mail saved from a mailbox not their own                                                      | As a member                                               |
-| Restore an older version of a doc                    | Yes                                                   | No                                                                                                                                                                                                               | Versions they can see on non-money docs on their projects |
+| Files                                                | All, except mail someone saved from their own mailbox | Items they can open through every folder above them, subject to private, **Owners only**, Money and mailbox restrictions                                                                                         | As a member                                               |
+| Restore an older version of a doc                    | Yes                                                   | No                                                                                                                                                                                                               | Only eligible project text docs and versions they can see |
 | Confirm an email, statement or receipt               | Yes                                                   | No                                                                                                                                                                                                               |                                                           |
 | Settings, Check-ins, Connections, Memory, Team       | Yes                                                   | Their own profile and check-ins, What Avalon Flow checked (their own things), Connections (their own mailbox, and company connections through agents as each allows), and Deals to read with **Can see Clients** |                                                           |
 
@@ -1001,7 +1010,7 @@ logged with each client, each doc as it reads now, and the files entries, commen
 in one zip. Avalon Flow's import makes the clients, contacts, projects and entries
 again; the comments, logged contact, docs and files are there to keep.
 
-It is not a full backup. Not in it: memory, which stays in your memory repository; chats, a task's
+It is not a full backup. Not in it: memory, which stays on your team's server; chats, a task's
 discussion included; people and their access; agents and their characters; check-ins and reminders; connections, social
 accounts and their posts; budgets, bank statements and company details; settings; project repos
 and members; and who holds each entry, how it repeats and its history. Keys, tokens, sign-in

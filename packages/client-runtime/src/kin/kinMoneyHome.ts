@@ -737,6 +737,12 @@ export function kinOwedRows(
 ): ReadonlyArray<KinOwedRowView> {
   const view = kinMoneyView(summary, lists);
   const { owed, toPay } = summary;
+  const fullyOverdue =
+    owed.invoices === owed.overdueInvoices &&
+    owed.total.length === 1 &&
+    owed.overdue.length === 1 &&
+    owed.total[0]!.currency === owed.overdue[0]!.currency &&
+    owed.total[0]!.minor === owed.overdue[0]!.minor;
   const clients: ReadonlyArray<KinOwedRowView> =
     !invoicesOn || owed.invoices === 0
       ? []
@@ -752,7 +758,9 @@ export function kinOwedRows(
             late:
               owed.overdueInvoices === 0 || owed.overdue.length === 0
                 ? null
-                : KIN_MONEY_HOME.overdue(kinTotalsText(owed.overdue)),
+                : fullyOverdue
+                  ? KIN_MONEY.overdue
+                  : KIN_MONEY_HOME.overdue(kinTotalsText(owed.overdue)),
             about:
               summary.about?.owed === undefined
                 ? null

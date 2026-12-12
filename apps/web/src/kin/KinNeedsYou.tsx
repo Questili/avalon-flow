@@ -21,7 +21,6 @@ import {
   kinDismissAllProblem,
   kinNeedsPane,
   kinNeedsYou,
-  type KinNeedsYouOpen,
   type KinNeedsYouRow,
 } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinAskId, KinRecordKey } from "@t3tools/contracts";
@@ -67,7 +66,7 @@ import {
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinHostAt, useKinInbox } from "./useKinHost";
-import { pressKinTask } from "./kinNextCode";
+import { pressKinTask, useKinOpenTaskRow } from "./kinNextCode";
 import { kinListsOf, useKinLists, useKinMoneySummary } from "./useKinMoney";
 import type { useKinMyDueTasks } from "./useKinPlaces";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
@@ -374,10 +373,12 @@ function KinNeedsBlock(
     if (to.type === "record") props.onOpenTask(to.key);
     else if (to.type === "money") props.onOpenMoney(false);
   };
-  const open = (to: KinNeedsYouOpen, look: boolean) => {
-    if (to.type === "task") props.onOpenTask(to.key);
+  const openRow = useKinOpenTaskRow();
+  const open = (row: KinNeedsYouRow) => {
+    const to = row.open;
+    if (to.type === "task") openRow(to.key, row.title, () => props.onOpenTask(to.key));
     else if (to.type === "list") props.onOpenList(to.open);
-    else if (to.type === "money") props.onOpenMoney(look);
+    else if (to.type === "money") props.onOpenMoney(row.id === "attention:money");
     else if (to.type === "ask") setAsk(to.askId);
     else
       void navigate({
@@ -396,13 +397,8 @@ function KinNeedsBlock(
       <li key={row.id}>
         <button
           type="button"
-          onPointerDown={() => {
-            if (row.open.type === "task") pressKinTask(row.open.key, row.title);
-          }}
-          onClick={() => {
-            if (row.open.type === "task") pressKinTask(row.open.key, row.title);
-            open(row.open, row.id === "attention:money");
-          }}
+          onPointerDown={row.open.type === "task" ? pressKinTask : undefined}
+          onClick={() => open(row)}
           className={cn(
             "flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start",
             SPACE_ROW_STATES,

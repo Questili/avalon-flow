@@ -251,6 +251,7 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
             orgPaused: false,
             body: recId,
           }),
+        isOrgPaused: () => isOrgPaused(orgId),
         dedupeStore,
         sink: {
           deliver: Effect.fn("KinRecommend.deliverCard")(function* () {

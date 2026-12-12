@@ -52,7 +52,8 @@ describe("kin backup.sh", () => {
       const { out, said } = onFakeHost(String.raw`
 set -u
 mkdir -p "$HOME/.t3/userdata" "$HOME/backup"
-sqlite3 "$HOME/.t3/userdata/statev2.sqlite" "CREATE TABLE notes (body TEXT);"
+DB="$HOME/.t3/userdata/statev2.sqlite"
+sqlite3 "$DB" "CREATE TABLE kin_sql_migrations (migration_id INTEGER); INSERT INTO kin_sql_migrations VALUES (1);"
 STATUS="$HOME/.t3/userdata/kin-backup-status.json"
 export BACKUP_DEVICE=/dev/backup
 backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
@@ -60,6 +61,11 @@ backup
 good="$(sed -n 's/.*"lastGoodAt":\([0-9]*\).*/\1/p' "$STATUS")"
 sed 's/[0-9]\{13\}/<ms>/g; s/"bytes":[0-9]*/"bytes":<n>/' "$STATUS"
 [ -e "$HOME/backup/kin-$(date +%F)/userdata/kin-backup-status.json" ] || echo "not in the backup"
+mv "$DB" "$DB.good"
+: > "$DB"
+backup
+sqlite3 -readonly "$HOME/backup/kin-$(date +%F)/userdata/statev2.sqlite" "SELECT migration_id FROM kin_sql_migrations;"
+mv "$DB.good" "$DB"
 BACKUP_DEVICE=/dev/data backup
 sed 's/"ranAt":[0-9]*/"ranAt":<ms>/' "$STATUS" | sed "s/$good/<the good run>/; s|$HOME|<home>|g"
 rm "$STATUS"
@@ -69,6 +75,8 @@ sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
         "status 0",
         '{"ranAt":<ms>,"ok":true,"lastGoodAt":<ms>,"bytes":<n>,"error":""}',
         "not in the backup",
+        "status 1",
+        "1",
         "status 1",
         '{"ranAt":<ms>,"ok":false,"lastGoodAt":<the good run>,"bytes":null,"error":"<home>/backup is on /dev/data (/mnt/backup), the same disk as kin\'s data or the root filesystem.\\nMount the backup volume there first."}',
         "status 1",

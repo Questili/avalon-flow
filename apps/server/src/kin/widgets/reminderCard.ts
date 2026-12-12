@@ -117,13 +117,16 @@ export const applyReminderTap = Effect.fn("KinReminderCard.apply")(function* (
   const [run] = yield* sql<{ state: string; dueAt: number | null; snapshot: string }>`SELECT
       state, due_at AS "dueAt", snapshot_json AS snapshot FROM kin_deferral_runs
     WHERE org_id = ${orgId} AND item_id = ${card.itemId} AND on_due = 'remind' ORDER BY item_id`;
-  // A fired or snoozed run is its cards' to settle: a snooze's returning card carries the snooze's
-  // end, not the run's due. A run not yet marked fired is this card's only at this card's due.
+  // A pre-upgrade snooze card only carries its firing time. Match it against the last
+  // snooze in this run, never against the fact that some later run has fired too.
   const current =
     run !== undefined &&
-    (run.state === "reminded" ||
-      run.state === "snoozed" ||
-      (run.dueAt === Date.parse(card.dueAt) && REMINDER_LIVE_STATES.includes(run.state)));
+    REMINDER_LIVE_STATES.includes(run.state) &&
+    (run.dueAt === Date.parse(card.runDueAt ?? card.dueAt) ||
+      (card.runDueAt === undefined &&
+        run.state === "reminded" &&
+        (yield* decodeSnapshot(run.snapshot).pipe(Effect.orElseSucceed(() => null)))
+          ?.snoozedUntil === Date.parse(card.dueAt)));
   const triggerId = deferralTriggerId(card.itemId, "due");
   if (action === "done") {
     if (current && run !== undefined) {

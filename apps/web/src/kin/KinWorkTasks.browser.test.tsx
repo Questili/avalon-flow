@@ -305,6 +305,19 @@ describe("Tasks on the web, by whose move", () => {
     ]);
   });
 
+  it("leads with the first populated group when nothing needs a decision", async () => {
+    setup({
+      ownerLevel: true,
+      records: [bakeryForm],
+      moves: [{ key: bakeryForm.key, group: "waiting" }],
+      counts: { needsYou: 0, waiting: 1, rest: 0, doneRecently: 0 },
+    });
+    await using _screen = await render(<Tasks me={rhea.personId} org="ambermill-clear" />);
+    await expect.element(page.getByText(bakeryForm.title)).toBeVisible();
+    expect(headings()).toEqual(["Waiting on others"]);
+    expect(page.getByText("No tasks need you right now").elements()).toHaveLength(0);
+  });
+
   it("marks a task done once from its row's circle, even on a double click", async () => {
     setup({
       ownerLevel: true,
@@ -369,6 +382,9 @@ describe("Tasks on the web, by whose move", () => {
       .toBeVisible();
     // Mine is theirs; their projects' tasks are under Team.
     expect(headings()).toEqual(["Waiting on you"]);
+    await userEvent.click(page.getByRole("button", { name: "Filter" }));
+    await expect.element(page.getByText("Showing 1 of 3")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
     expect(page.getByRole("button", { name: /^Approve and send/ }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: /^Nudge/ }).elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: /^Team/ }));

@@ -3,6 +3,7 @@ import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { kinNothingShown, kinScopeNote } from "@t3tools/client-runtime/kin/kinViewerScope";
 import type { KinRecordKey } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_ASK_RECORD } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_CURRENCY } from "@t3tools/client-runtime/kin/kinCurrency";
 import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
@@ -91,9 +92,9 @@ function WaitingMoney(props: MoneyProps) {
   const upcoming = state._tag === "ready" ? state.value.upcomingTotal : 0;
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-4">
-      {upcoming === 0 ? null : (
+      {state._tag !== "ready" ? null : (
         <KinWorkSection
-          title={KIN_MONEY.upcoming}
+          title={KIN_MONEY.allDates}
           fold={{ summary: KIN_MONEY.upcomingCount(upcoming), onOpen: props.onDates }}
         >
           {null}
@@ -263,7 +264,7 @@ function MoneyHome(props: MoneyProps) {
               />
             )
           }
-          more={ready === null || empty ? <KinMoneyMoreRow onOpenPage={onOpenPage} /> : null}
+          more={empty ? <KinMoneyMoreRow onOpenPage={onOpenPage} /> : null}
         />
         {empty ? (
           <KinWorkNotice
@@ -390,7 +391,7 @@ export function KinMoneyActions(
       {!records || agent === null ? null : (
         <Button size="sm" variant="ghost" onClick={() => agent.ask("")}>
           <MessageSquareIcon />
-          Ask {agent.name}
+          <span className="max-w-40 truncate max-sm:sr-only">{KIN_ASK_RECORD.ask(agent.name)}</span>
         </Button>
       )}
       {!anything ? null : (

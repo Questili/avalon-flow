@@ -368,13 +368,13 @@ function SetupPage(props: KinWorkTarget) {
                 seq={null}
                 rates={rates}
               />
-              {summary.upcomingTotal === 0 ? null : datesAllowed ? (
+              {datesAllowed ? (
                 <KinFoldSection
-                  title={KIN_MONEY.upcoming}
+                  title={KIN_MONEY.allDates}
                   summary={KIN_MONEY.upcomingCount(summary.upcomingTotal)}
                   onOpen={() => navigation.navigate("KinDates", props)}
                 />
-              ) : (
+              ) : summary.upcomingTotal === 0 ? null : (
                 <KinFoldSection
                   title={KIN_MONEY.upcoming}
                   summary={KIN_MONEY.upcomingCount(summary.upcomingTotal)}

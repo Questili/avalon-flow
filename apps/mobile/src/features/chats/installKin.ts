@@ -1,3 +1,5 @@
+import { kinNotificationLanding, type KinLinkReader } from "./kinLinkLanding";
+import { kinRevocationReset } from "./kinFormNavigation";
 import { installKinNotifications } from "./notifications/installKinNotifications";
 import { installKinNotificationSync } from "./notifications/kinNotificationSync";
 import { CommonActions } from "@react-navigation/native";
@@ -34,20 +36,38 @@ const resetToHome = () =>
  * Kin's app services. Install before upstream's notification router: Kin reads the cold-start
  * notification response before that router consumes it.
  */
-export function installKin(navigate: (href: string) => void): () => void {
+export function installKin(navigate: (href: string) => void, read: KinLinkReader): () => void {
   const disposers = [
     startKinOutbox(),
     startKinWaiting(),
-    installKinNotifications(navigate),
+    installKinNotifications((paths) => {
+      if (paths.length > 1 && kinHome.readKinIsHome()) {
+        const action = kinNotificationLanding(paths, read, rootNavigationRef.getRootState());
+        if (action) return rootNavigationRef.dispatch(action);
+        console.warn(
+          "Kin push: could not open the full destination; opening the first screen only",
+        );
+        if (paths[0]) navigate(paths[0]);
+        return;
+      }
+      for (const path of paths) navigate(path);
+    }),
     installKinNotificationSync(),
     installKinChatOnlyMemory(),
     appAtomRegistry.mount(kinIntroDismissedAtom),
     kinHome.installKinShellReset(resetToHome),
     installKinAccessEnded((ended) => {
-      // Where Kin is home and Home shows a company that ended, it goes back to Home's message.
-      const host = appAtomRegistry.get(kinHostAtom);
-      if (kinHome.readKinIsHome() && (host._tag !== "host" || ended.includes(host.environmentId)))
-        resetToHome();
+      whenRootNavigationReady(() => {
+        const host = appAtomRegistry.get(kinHostAtom);
+        const homeEnded =
+          kinHome.readKinIsHome() && (host._tag !== "host" || ended.includes(host.environmentId));
+        const action = kinRevocationReset(
+          rootNavigationRef.getRootState()?.routes ?? [],
+          ended,
+          homeEnded,
+        );
+        if (action) rootNavigationRef.dispatch(action);
+      });
       // What the phone held of those companies goes with the access, in one pass each.
       void kinEndSessions(ended, "removed");
     }),

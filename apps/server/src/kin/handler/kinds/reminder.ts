@@ -225,6 +225,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     readonly title: string;
     readonly fire: KinTriggerFired;
     readonly fireAt: number;
+    readonly runDueAt: number;
     /** When it was due: earlier than `fireAt` once started again past its due (`wasDue`). */
     readonly dueWas: number;
     readonly now: number;
@@ -263,6 +264,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
       itemId,
       title,
       dueAt: iso(fireAt),
+      ...(input.runDueAt === fireAt ? {} : { runDueAt: iso(input.runDueAt) }),
       status: "due",
     } as const satisfies KinReminderCard;
     const widgetId = KinWidgetId.make(kinReminderWidgetId(orgId, itemId, fireAt));
@@ -643,6 +645,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           title,
           fire,
           fireAt,
+          runDueAt: dueAt,
           dueWas: fireAt === dueAt ? (snapshot.wasDue ?? fireAt) : fireAt,
           now,
           clock,

@@ -10,16 +10,20 @@ import { Toast } from "../../../components/ui/Toast";
  * the folder it names is read whole, and it goes after the usual eight seconds.
  */
 export function KinFilesUndoToast(props: {
+  readonly paused: boolean;
   readonly text: string;
   readonly bottom: number;
   readonly onUndo: (() => void) | null;
   readonly onDismiss: () => void;
 }) {
-  const { onDismiss } = props;
+  const { onDismiss, paused } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Undo stays eight seconds, then the change only lives in the file's versions
   useEffect(
-    () => scheduleKinBounded({ delayMs: KIN_UNDO_MS, maxRuns: 1 }, () => onDismiss()),
-    [onDismiss],
+    () =>
+      paused
+        ? undefined
+        : scheduleKinBounded({ delayMs: KIN_UNDO_MS, maxRuns: 1 }, () => onDismiss()),
+    [onDismiss, paused],
   );
   return (
     <View collapsable={false} className="px-4 pt-2" style={{ paddingBottom: props.bottom }}>

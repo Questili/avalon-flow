@@ -15,6 +15,7 @@ import {
   type KinFileStep,
   type KinFilesActivityInput,
   type KinFilesChangeResult,
+  type KinFilesListResult,
   type KinFilesProblem,
   type KinFilesWhenWider,
   type KinOrgId,
@@ -34,7 +35,7 @@ import * as Stream from "effect/Stream";
 
 import { settledSignals } from "../hashedLive.ts";
 import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
-import { shortHash } from "../shortHash.ts";
+import { sha256Hex, shortHash } from "../shortHash.ts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import type { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { personCanReadChat } from "../chat/memberAccess.ts";
@@ -56,7 +57,7 @@ import { fileOpen } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
-import type { BlobStore } from "../storage/BlobStore.ts";
+import { type BlobStore, matchesStoredFile } from "../storage/BlobStore.ts";
 import { type AgentSaveTarget, saveMimeType } from "./saveTarget.ts";
 import {
   checkName,
@@ -364,12 +365,27 @@ export function build(
       ? undefined
       : ({ bytes: row.bytes, path: path.value, root: roots.blobsDir } satisfies Stored);
   });
+  /** Verify the bytes before a change relies on this copy, not on every ordinary open. */
+  const verifiedCopyOf = Effect.fn("KinFiles.verifiedCopyOf")(function* (
+    orgId: KinOrgId,
+    sha: string | null,
+  ) {
+    if (sha === null) return undefined;
+    const held = yield* copyOf(orgId, sha);
+    return held !== undefined && (yield* matchesStoredFile(held.path, sha, held.bytes))
+      ? held
+      : undefined;
+  });
   /** A file's bytes as it holds them now: a doc's from its version in Docs, else its restore copy. */
   const storedOf = (orgId: KinOrgId, row: Pick<Row, "recordId" | "docVersion" | "sha256">) =>
     row.recordId !== null && row.docVersion !== null
-      ? docStored(roots.attachmentsDir, orgId, row.recordId, row.docVersion).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        )
+      ? docStored(roots.attachmentsDir, orgId, row.recordId, row.docVersion, (file) =>
+          Effect.gen(function* () {
+            if (file.sha256 !== row.sha256) return undefined;
+            const held = yield* verifiedCopyOf(orgId, file.sha256);
+            return held?.bytes === file.bytes ? held : undefined;
+          }),
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
       : copyOf(orgId, row.sha256);
   /** A legacy copy whose file is still in the attachment store restores these bytes already. */
   const keptAlready = Effect.fn("KinFiles.keptAlready")(function* (
@@ -377,14 +393,12 @@ export function build(
     sha256: string,
   ) {
     const held = yield* copyRow(orgId, sha256);
-    return (
-      held !== undefined &&
-      !isBlobCopy(held.attachmentId) &&
-      resolveAttachmentPathById({
-        attachmentsDir: roots.attachmentsDir,
-        attachmentId: held.attachmentId,
-      }) !== null
-    );
+    if (held === undefined || isBlobCopy(held.attachmentId)) return false;
+    const path = resolveAttachmentPathById({
+      attachmentsDir: roots.attachmentsDir,
+      attachmentId: held.attachmentId,
+    });
+    return path !== null && (yield* matchesStoredFile(path, sha256, held.bytes));
   });
   /** Names a blob just put as the company's restore copy of its content, healing a lost legacy one. */
   const recordCopy = Effect.fn("KinFiles.recordCopy")(function* (
@@ -816,9 +830,13 @@ export function build(
       }
     | {
         readonly _tag: "wider";
+        readonly canKeepNarrow: boolean;
         readonly gains: ReadonlyArray<{ personId: KinPersonId; name: string }>;
         readonly planId: string;
       };
+  // Keeping it to the owners can't keep one person's own mail theirs alone.
+  const exposesPrivateMail = ({ before, after }: Outcome) =>
+    before.private !== undefined && reachOf(after).private !== before.private;
   /**
    * The one check every change passes before anything moves: has anything the asker sees changed
    * since; does every node fit (depth, names) and land in the live tree; does any node let in
@@ -860,13 +878,9 @@ export function build(
         exceeds(reachOf(outcome.after), outcome.before) ? [n] : [],
       ),
     );
-    // Keeping it to the owners can't keep one person's own mail theirs alone.
     if (
       proposal.whenWider === "keepNarrow" &&
-      [...wider].some((n) => {
-        const { before, after } = proposal.outcomes[n]!;
-        return before.private !== undefined && reachOf(after).private !== before.private;
-      })
+      [...wider].some((n) => exposesPrivateMail(proposal.outcomes[n]!))
     )
       return yield* invalid(PRIVATE_MAIL);
     if (wider.size === 0 || proposal.whenWider === "keepNarrow")
@@ -971,6 +985,7 @@ export function build(
       VALUES (${orgId}, ${planId}, ${personId}, ${ask.key}, ${seal}, ${now}, ${now + PLAN_MS})`;
     return {
       _tag: "wider",
+      canKeepNarrow: !widening.some(exposesPrivateMail),
       gains: [...named.values()].toSorted(
         (a, b) => a.name.localeCompare(b.name) || a.personId.localeCompare(b.personId),
       ),
@@ -1416,6 +1431,12 @@ export function build(
     const role = `${record.registerId === "clients" ? "client" : "project"}:${record.recordId}`;
     return (yield* roleRow(orgId, role))?.fileId;
   });
+  const trashRevision = (rows: ReadonlyArray<Row>) =>
+    sha256Hex(
+      JSON.stringify(
+        rows.map((row) => [row.fileId, row.trashedAt, row.changedAt, row.name, row.sha256]),
+      ),
+    );
   const listedTrash = Effect.fn("KinFiles.listedTrash")((orgId: KinOrgId, viewer: Viewer) =>
     firstVisible(
       orgId,
@@ -1464,10 +1485,14 @@ export function build(
         (chain) => filed === undefined || chain.some((node) => node.fileId === filed),
       );
       const labels = yield* outsideLabelsFor(orgId, viewer, shown, actor);
-      return {
+      const page: KinFilesListResult = {
         path: [],
+        ...(input.view === "trash" && filed === undefined
+          ? { trashRevision: trashRevision(shown.map((chain) => chain.at(-1)!)) }
+          : {}),
         items: shown.map((chain) => itemOf(chain, now, labels.get(chain.at(-1)!.fileId))),
       };
+      return page;
     }
     const folderChain = yield* seen(orgId, viewer, filed ?? input.folderId ?? root.fileId);
     const folder = folderChain.at(-1)!;
@@ -1698,7 +1723,7 @@ export function build(
           AND o.after_sha = ${next.sha256} AND ${outsideTurn("o")})
       LIMIT 1`;
     if (cleanBefore !== undefined) return false;
-    const before = yield* copyOf(orgId, row.sha256);
+    const before = yield* verifiedCopyOf(orgId, row.sha256);
     const kept = yield* copyOf(orgId, next.sha256);
     if (before === undefined || kept === undefined) return true;
     const stamped = yield* textOf(before, row.mimeType);
@@ -2059,13 +2084,22 @@ export function build(
   });
   /** The kept bytes a copy of this file takes: its restore copy, or a doc's bytes kept now. */
   const keptContent = Effect.fn("KinFiles.keptContent")(function* (orgId: KinOrgId, row: Row) {
-    const held = row.sha256 === null ? undefined : yield* copyRow(orgId, row.sha256);
-    if (row.recordId === null && row.sha256 !== null && held !== undefined)
+    const unavailable = invalid(
+      "Avalon Flow doesn't have that file's bytes, so nothing was copied.",
+    );
+    if (row.sha256 === null) return yield* unavailable;
+    if (row.recordId === null) {
+      const held = yield* verifiedCopyOf(orgId, row.sha256);
+      if (held === undefined) return yield* unavailable;
       return { sha256: row.sha256, bytes: held.bytes };
+    }
     const stored = yield* storedOf(orgId, row);
-    if (stored === undefined)
-      return yield* invalid("Avalon Flow doesn't have that file's bytes, so nothing was copied.");
-    return yield* "data" in stored ? keep(orgId, stored.data) : keepStoreFile(orgId, stored.path);
+    if (stored === undefined) return yield* unavailable;
+    const content = yield* "data" in stored
+      ? keep(orgId, stored.data)
+      : keepStoreFile(orgId, stored.path);
+    if (content.sha256 !== row.sha256) return yield* unavailable;
+    return content;
   });
   /** Makes a copy as planned: each item a plain new row, with the label the plan settled on. */
   const planCopy = Effect.fn("KinFiles.planCopy")(function* (
@@ -2604,14 +2638,17 @@ export function build(
     yield* dropUnusedCopies(orgId);
     return rows.length;
   });
-  /** Only the owner's or a co-owner's own tap, for the count their confirm named. */
+  /** Only the owner's or a co-owner's own tap, for the Trash page their confirm named. */
   const emptyTrash = Effect.fn("KinFiles.emptyTrash")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
     count: number,
+    revision: string | undefined,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
     if (!isOwnTap(actor) || !viewer.all) return yield* refused(OWNERS_ONLY);
+    if (revision === undefined)
+      return yield* invalid("Update Avalon Flow and open Trash again before emptying it.");
     yield* ensureTree(orgId);
     return yield* lockedChange(
       Effect.gen(function* () {
@@ -2620,6 +2657,8 @@ export function build(
           return yield* invalid(
             `Trash holds ${rows.length} now, not ${count}. Look again before emptying it.`,
           );
+        if (trashRevision(rows) !== revision)
+          return yield* invalid("Trash changed. Review the items before emptying it.");
         return { removed: yield* purge(orgId, actor, rows) };
       }),
     );
@@ -2919,7 +2958,7 @@ export function build(
             }
             case "write": {
               if (trashedIn(chain) || row.sha256 !== step.afterSha) return yield* stale;
-              const copy = yield* copyOf(orgId, step.beforeSha);
+              const copy = yield* verifiedCopyOf(orgId, step.beforeSha);
               if (copy === undefined)
                 return yield* invalid(
                   "Avalon Flow kept no copy of what was there, so this can't be undone.",
@@ -3015,7 +3054,7 @@ export function build(
         if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
         if (trashedIn(chain)) return yield* invalid("Bring it back from Trash first.");
         if (row.sha256 === version.afterSha) return yield* invalid("It is that version now.");
-        const copy = yield* copyOf(orgId, version.afterSha);
+        const copy = yield* verifiedCopyOf(orgId, version.afterSha);
         if (copy === undefined)
           return yield* invalid(
             "Avalon Flow no longer keeps a copy of that version, so it can't come back.",
@@ -3165,7 +3204,7 @@ export function build(
     const shown = named === undefined ? undefined : shownSame.get(named.fileId);
     // Bytes Files couldn't bring back are never saved over: the save lands beside them instead.
     const kept = (one: Row) =>
-      copyOf(orgId, one.sha256).pipe(Effect.map((copy) => copy !== undefined));
+      verifiedCopyOf(orgId, one.sha256).pipe(Effect.map((copy) => copy !== undefined));
     const keptOver = shown !== undefined && (yield* kept(shown.at(-1)!)) ? shown : undefined;
     const uncopied = "id" in target && !(yield* kept(row));
     const reach = reachOf(shown ?? chain);

@@ -107,11 +107,19 @@ NAME="kin-$DAY"
 find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.kin-*' -mmin +1440 -exec rm -rf {} +
 STAGE="$(mktemp -d "$DEST/.$NAME.XXXXXX")"
 
-# The database comes from .backup below. The rest is logs or files the server recreates;
+# The database comes from .backup. Exclude logs and files the server recreates;
 # worktrees and caches live outside userdata (apps/server/src/config.ts).
 # The server writes while this reads: tar exits 1 for a file that changed or vanished, which
 # is accepted on the create side only. The extract side stays strict.
 mkdir "$STAGE/$NAME" "$STAGE/$NAME/userdata"
+# Take the database first so every upload it names has already landed on disk.
+snapshot="$STAGE/$NAME/userdata/statev2.sqlite"
+sqlite3 -readonly "$DB" ".backup '$snapshot'"
+[ "$(sqlite3 -readonly "$snapshot" 'SELECT 1 FROM kin_sql_migrations LIMIT 1;')" = 1 ] ||
+  die "backup does not contain an Avalon Flow database."
+[ "$(sqlite3 -readonly "$snapshot" 'PRAGMA quick_check;')" = ok ] ||
+  die "backup failed its integrity check."
+
 {
   tar -C "$USERDATA" --anchored --warning=no-file-changed --warning=no-file-removed \
     --exclude=./statev2.sqlite --exclude=./statev2.sqlite-wal --exclude=./statev2.sqlite-shm \
@@ -123,10 +131,26 @@ mkdir "$STAGE/$NAME" "$STAGE/$NAME/userdata"
     -cf - . || [ $? -eq 1 ]
 } | tar -C "$STAGE/$NAME/userdata" -xpf -
 
-# .backup takes a consistent snapshot of a live WAL database.
-sqlite3 "$DB" ".backup '$STAGE/$NAME/userdata/statev2.sqlite'"
-[ "$(sqlite3 "$STAGE/$NAME/userdata/statev2.sqlite" 'PRAGMA quick_check;')" = ok ] ||
-  die "backup failed its integrity check."
+# Trash expiry or erasure can race the archive. Check the snapshot's content-addressed files
+# and memory against the staged bytes, not the live store, before replacing the last good run.
+refs="$(cd "$STAGE" && pwd)/refs"
+has_blobs=$(sqlite3 -readonly "$snapshot" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='kin_blob_refs';")
+if [ "$has_blobs" = 1 ]; then
+  sqlite3 -readonly "$snapshot" 'SELECT sha256 FROM kin_blob_refs UNION SELECT sha256 FROM kin_memory_slots
+    UNION SELECT sha256 FROM kin_memory_slot_versions;' > "$refs"
+  if [ -s "$refs" ]; then
+    (
+      cd "$STAGE/$NAME/userdata" || exit 1
+      [ ! -L kin ] && [ ! -L kin/blobs ] || exit 1
+      while IFS= read -r hash; do
+        [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || exit 1
+        dir="kin/blobs/${hash:0:2}"
+        [ ! -L "$dir" ] && [ ! -L "$dir/$hash" ] && [ -f "$dir/$hash" ] || exit 1
+        printf '%s  %s/%s\n' "$hash" "$dir" "$hash" || exit 1
+      done < "$refs" | sha256sum -c - >/dev/null
+    ) || die "A file or memory blob in the backup is missing or damaged. Check the live store and retry."
+  fi
+fi
 if [ -f "$BASE/service.env" ]; then
   cp -p "$BASE/service.env" "$STAGE/$NAME/service.env"
 fi

@@ -8182,6 +8182,7 @@
     ]
   ],
   "fc990a5d18b02afa": ["Continue to ", ["provider"]],
+  "0052568cab6b6f56": "Include the currency with the amount, or leave it blank.",
   "aadab1f6c517e860": "Start again",
   "3590667b393218ce": "Start this follow-up again",
   "bc3922648940a472": "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.",
@@ -15112,6 +15113,7 @@
       }
     ]
   ],
+  "9187d57323f15369": ["Nothing was uploaded. Choose up to ", ["max"], " files at a time."],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",

@@ -1,10 +1,6 @@
+import { useKinPreventRemove } from "./kinFormNavigation";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  StackActions,
-  useNavigation,
-  usePreventRemove,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_AMOUNT_SLIP, KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import {
   KIN_MONEY_FORMS,
@@ -125,7 +121,7 @@ const targetOf = (params: { readonly environmentId: string; readonly orgId: stri
 function useFormGuard(typed: boolean, busy: boolean, discardTitle: string) {
   const navigation = useNavigation();
   const saved = useRef(false);
-  usePreventRemove(typed || busy, ({ data }) => {
+  useKinPreventRemove(typed || busy, ({ data }) => {
     if (saved.current) return navigation.dispatch(data.action);
     if (busy) return;
     Dialog.alert(discardTitle, KIN_MONEY_FORMS.discard.detail, [
@@ -807,7 +803,7 @@ function BillFixForm(
   ).categories;
   const saved = useRef(false);
   const typed = JSON.stringify(draft) !== JSON.stringify(opened);
-  usePreventRemove(typed || fix.busy, ({ data }) => {
+  useKinPreventRemove(typed || fix.busy, ({ data }) => {
     if (saved.current) return navigation.dispatch(data.action);
     if (fix.busy) return;
     Dialog.alert(KIN_MONEY_FORMS.discard.expense, KIN_MONEY_FORMS.discard.detail, [

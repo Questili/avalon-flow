@@ -271,8 +271,9 @@ restore_db() {
   MIGRATED="$DB"
   rm -f "$tmp" "$tmp-wal" "$tmp-shm"
   # Copied and checked beside the database first, so a failed copy changes nothing.
-  if ! cp -p "$BACKUP" "$tmp" ||
+  if [ ! -s "$BACKUP" ] || ! cp -p "$BACKUP" "$tmp" ||
     [ "$(wc -c <"$tmp")" != "$(wc -c <"$BACKUP")" ] ||
+    [ "$(sqlite3 -readonly "$tmp" 'SELECT 1 FROM kin_sql_migrations LIMIT 1;' 2>/dev/null)" != 1 ] ||
     [ "$(sqlite3 -readonly "$tmp" 'PRAGMA quick_check;' 2>/dev/null)" != ok ]; then
     rm -f "$tmp" "$tmp-wal" "$tmp-shm"
     say "couldn't copy $BACKUP to $tmp intact, so the database was left as $sha migrated it."
@@ -435,6 +436,14 @@ check_opt_runner_drift() {
   done
 }
 
+stop_server() {
+  if ! systemctl --user stop kin-server; then
+    # On first installation the unit may not exist yet. A bus error is not proof of absence.
+    [ "${1:-}" = first-install ] && [ "$(systemctl --user show -P LoadState kin-server)" = not-found ] || return 1
+  fi
+  [ "$(systemctl --user show -P ActiveState kin-server)" = inactive ]
+}
+
 # Stops kin-litestream before a database swap/rollback and verifies it is no longer running or activating.
 LITESTREAM_WAS_ACTIVE=""
 stop_litestream_if_active() {
@@ -493,7 +502,10 @@ deploy() {
   fi
   wait_for_turns
   # Stopped first, so the backup holds every write the previous build made.
-  systemctl --user stop kin-server 2>/dev/null || true
+  if ! stop_server "${previous:-first-install}"; then
+    say "could not verify kin-server stopped. No backup or switch attempted; check systemctl --user status kin-server."
+    return 1
+  fi
   if ! backup_db "$sha"; then
     systemctl --user start kin-server || true
     say "nothing changed; the server runs ${previous:-nothing} again."
@@ -527,7 +539,10 @@ deploy() {
 
   say "$sha is not healthy: $problem."
   touch "$build/.failed" || true
-  systemctl --user stop kin-server 2>/dev/null || true
+  if ! stop_server; then
+    say "ROLLBACK STOPPED: could not verify kin-server stopped. Left $build and $DB in place. Check systemctl --user status kin-server before recovery. Backup: ${BACKUP:-none}."
+    return 1
+  fi
   systemctl --user reset-failed kin-server 2>/dev/null || true
   if [ -z "$has_previous" ]; then
     # First install: nothing to go back to. Stop the crash loop so a rerun rebuilds.
@@ -543,7 +558,7 @@ deploy() {
       # No link either, so a reboot can't start the previous build on the migrated database.
       restore_previous "$previous" || true
       rm -f "$CURRENT"
-      say "ROLLBACK STOPPED: kin-server is NOT running and its data is intact. Good copy from before the update: $BACKUP. Database $sha migrated: $MIGRATED. Free disk space, then run: bash -c 'source \"\$1\" && user_bus && stop_litestream_if_active && BACKUP=\"\$2\" && restore_db \"\$3\" && switch_to \"\$4\" && systemctl --user start kin-server && { ! systemctl --user is-enabled --quiet kin-litestream 2>/dev/null || systemctl --user start kin-litestream; }' _ '$SELF' '$BACKUP' '$sha' '$previous'"
+      say "ROLLBACK STOPPED: kin-server is NOT running and its data is intact. Good copy from before the update: $BACKUP. Database $sha migrated: $MIGRATED. Free disk space, then run: bash -c 'source \"\$1\" && user_bus && stop_server && stop_litestream_if_active && BACKUP=\"\$2\" && restore_db \"\$3\" && switch_to \"\$4\" && systemctl --user start kin-server && { ! systemctl --user is-enabled --quiet kin-litestream 2>/dev/null || systemctl --user start kin-litestream; }' _ '$SELF' '$BACKUP' '$sha' '$previous'"
       return 1
     fi
   fi

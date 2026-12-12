@@ -1301,68 +1301,23 @@ export function kinListColumns(
   ];
 }
 
-/** How an open list row is marked paid in one tap, matching `KinWorkEntry`'s `finish` rule. */
-export type KinRowPayable =
-  | { readonly kind: "payment"; readonly amount: KinMoney }
-  | { readonly kind: "state"; readonly rev: number; readonly from: KinRecordState };
+export interface KinRowPayable {
+  readonly kind: "state";
+  readonly rev: number;
+  readonly from: KinRecordState;
+}
 
-/**
- * How an open payable entry can be marked paid in one tap, or null for closed, suggested, invoice,
- * quote, credit note, bank register, or zero-balance rows.
- * Invoices are paid only through Record payment (covering TDS and partial payments).
- */
+/** Only a revision-checked state change is safe inline. A stale balance could record a
+ * partial payment while reporting full settlement, so use Record payment for those rows. */
 export function kinRowPayable(
   record: Pick<KinRecord, "state" | "confirmed" | "list" | "balance" | "rev" | "can">,
   def: Pick<KinListDefinition, "list" | "states"> | null,
 ): KinRowPayable | null {
+  if (record.list !== "expenses" || record.balance !== undefined) return null;
   if (kinWorkClosed(record.state) || kinSuggestion(record)) return null;
   if (def !== null && (!def.states.includes("done") || kinIsBankRegister(def))) return null;
-  if (record.list === "invoices" || record.list === "quotes" || record.list === "credit_notes")
-    return null;
-  if (record.balance !== undefined) {
-    return record.balance.minor > 0 ? { kind: "payment", amount: record.balance } : null;
-  }
-  if (record.list === "expenses") {
-    if (record.can !== undefined && !record.can.states.includes("done")) return null;
-    return { kind: "state", rev: record.rev, from: record.state };
-  }
-  return null;
-}
-
-/**
- * Finds the newly recorded payment id on a detail returned by `workPaymentRecord`.
- * Excludes any prior payment ids when known, and among multiple live matches on the same day and
- * amount returns only a strictly newest `recordedAt` (or null if ambiguous, so Undo never voids
- * an earlier payment).
- */
-export function kinRecordedPaymentId(
-  detail: Pick<KinRecordDetail, "payments">,
-  paidOn: string,
-  amount: KinMoney,
-  priorPaymentIds?: ReadonlySet<string>,
-): string | null {
-  const matches = (detail.payments ?? []).filter(
-    (payment) =>
-      payment.voidedAt === null &&
-      payment.paidOn === paidOn &&
-      payment.amount.minor === amount.minor &&
-      payment.amount.currency === amount.currency &&
-      (priorPaymentIds === undefined || !priorPaymentIds.has(payment.paymentId)),
-  );
-  if (matches.length === 0) return null;
-  if (matches.length === 1) return matches[0]!.paymentId;
-  let newest = matches[0]!;
-  let tied = false;
-  for (let i = 1; i < matches.length; i++) {
-    const candidate = matches[i]!;
-    if (candidate.recordedAt > newest.recordedAt) {
-      newest = candidate;
-      tied = false;
-    } else if (candidate.recordedAt === newest.recordedAt) {
-      tied = true;
-    }
-  }
-  return tied ? null : newest.paymentId;
+  if (record.can !== undefined && !record.can.states.includes("done")) return null;
+  return { kind: "state", rev: record.rev, from: record.state };
 }
 
 /** A day phrase, "Due Sun, Nov 8", that wraps as one piece on a narrow row. */

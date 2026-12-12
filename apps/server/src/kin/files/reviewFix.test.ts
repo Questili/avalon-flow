@@ -309,9 +309,12 @@ describe("Files replacing Docs: the review's harms", () => {
           (yield* fileOf("gone")).fileId,
         );
         const count = before.items.length;
-        assert.deepStrictEqual(yield* files.emptyTrash(orgId, tap(rhea), count), {
-          removed: count,
-        });
+        assert.deepStrictEqual(
+          yield* files.emptyTrash(orgId, tap(rhea), count, before.trashRevision),
+          {
+            removed: count,
+          },
+        );
         yield* files.syncDocs(orgId);
         const back = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_files
           WHERE org_id = ${orgId} AND record_id = 'gone'`;

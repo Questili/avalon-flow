@@ -542,6 +542,33 @@ describe("Money's ledger in step with Money", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "restart reverses a removed import once, while copy-only backfill leaves it alone",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const made = yield* invoice("gone-before-sync", 300_00);
+        yield* Numbers.issue(orgId, writer, made.key);
+        yield* pay(made.key, 100_00, "gone-pay");
+        yield* sql`DELETE FROM kin_record_payments WHERE org_id = ${orgId} AND record_id = ${made.recordId}`;
+        yield* sql`DELETE FROM kin_issued_numbers WHERE org_id = ${orgId} AND record_id = ${made.recordId}`;
+        yield* sql`DELETE FROM kin_record_changes WHERE org_id = ${orgId} AND record_id = ${made.recordId}`;
+        yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id = ${made.recordId}`;
+        yield* backfillMoneyLedger(orgId);
+        assert.include((yield* ledgerOf(made.recordId))?.entry, {
+          status: "partial",
+          paidMinor: 100_00,
+        });
+        yield* backfillMoneyLedger(orgId, { reconcile: true });
+        const repaired = yield* ledgerOf(made.recordId);
+        assert.include(repaired?.entry, { status: "void", paidMinor: 0 });
+        assert.lengthOf(repaired!.payments, 2);
+        yield* backfillMoneyLedger(orgId, { reconcile: true });
+        assert.deepStrictEqual(yield* ledgerOf(made.recordId), repaired);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("the host's start brings an entry copied before live writes back in step", () =>
     Effect.gen(function* () {
       yield* seed;

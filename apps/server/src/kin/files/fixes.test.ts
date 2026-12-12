@@ -226,7 +226,12 @@ describe("Files, the first review's fix round", () => {
       const company = yield* roleOf("company");
       const first = yield* upload(owner, company, "First.txt", "1");
       itemOf(yield* files.trash(orgId, owner, [first.id]));
-      yield* files.emptyTrash(orgId, owner, 1);
+      yield* files.emptyTrash(
+        orgId,
+        owner,
+        1,
+        (yield* files.list(orgId, owner, { view: "trash" })).trashRevision,
+      );
       const replacement = yield* upload(owner, company, "Replacement.txt", "2");
       assert.notStrictEqual(replacement.id, first.id);
       assert.deepStrictEqual(yield* files.chips(orgId, owner, [first.id]), [

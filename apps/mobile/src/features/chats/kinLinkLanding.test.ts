@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinLinkLanding, kinLinkStacks, openKinLinksTogether } from "./kinLinkLanding";
+import { kinLinkLanding, kinNotificationLanding } from "./kinLinkLanding";
 
 const KIN = new Set(["KinFile", "KinFiles", "KinChat", "KinChats", "KinCompanyChats", "KinWork"]);
 const file = { name: "KinFile", params: { environmentId: "e", orgId: "o", file: "f1" } };
@@ -37,7 +37,10 @@ describe("a Kin link opened while Kin is Home", () => {
 
   it("opens the chat list link as Home itself, never a list page over it", () => {
     const landed = land(linked({ name: "KinChats" }), { routes: [{ name: "Home", key: "home" }] });
-    expect(landed).toEqual({ index: 0, routes: [{ name: "Home", key: "home" }] });
+    expect(landed).toEqual({
+      index: 0,
+      routes: [{ name: "Home", key: "home", params: { kinOpenChats: true } }],
+    });
   });
 
   it("keeps the screen already showing the same link", () => {
@@ -58,39 +61,28 @@ describe("a Kin link opened while Kin is Home", () => {
 });
 
 describe("a notification's paths", () => {
-  const opened = (paths: ReadonlyArray<string>, fail?: string) => {
-    const seen: Array<[string, boolean]> = [];
-    const navigate = (path: string) => {
-      seen.push([path, kinLinkStacks()]);
-      if (path === fail) throw new Error("no route");
-    };
-    return { seen, run: () => openKinLinksTogether(paths, navigate) };
-  };
-
-  it("land the first over Home and stack the rest on it, and nothing after", () => {
-    const record = opened(["/kin/chat/1", "/kin/task/2", "/kin/task/3"]);
-    record.run();
-    expect(record.seen).toEqual([
-      ["/kin/chat/1", false],
-      ["/kin/task/2", true],
-      ["/kin/task/3", true],
-    ]);
-    // A link opened next (a home link, a coding link, another notification) lands on its own.
-    expect(kinLinkStacks()).toBe(false);
-    const single = opened(["/kin/chat/4"]);
-    single.run();
-    expect(single.seen).toEqual([["/kin/chat/4", false]]);
-    opened([]).run();
-    expect(kinLinkStacks()).toBe(false);
+  it("keeps the entire landing in one guarded action, with the chat below its record", () => {
+    const home = { name: "Home", key: "home" };
+    const chat = { name: "KinChat", params: { chatId: "1" } };
+    const task = { name: "KinWorkItem", params: { task: "W-2" } };
+    const paths = ["/kin/chat/1", "/kin/task/2"];
+    const action = kinNotificationLanding(
+      paths,
+      (path) => linked(path === paths[0] ? chat : task),
+      { routes: [home, { name: "KinRules", key: "dirty" }] },
+    );
+    expect(action).toEqual({ type: "RESET", payload: { index: 2, routes: [home, chat, task] } });
   });
 
-  it("stop stacking when a path fails to open", () => {
-    const record = opened(["/kin/chat/1", "/bad", "/kin/task/3"], "/bad");
-    expect(record.run).toThrow("no route");
-    expect(record.seen).toEqual([
-      ["/kin/chat/1", false],
-      ["/bad", true],
-    ]);
-    expect(kinLinkStacks()).toBe(false);
+  it("does not stack a missing or non-Kin destination", () => {
+    for (const next of [undefined, linked({ name: "Thread" })]) {
+      expect(
+        kinNotificationLanding(
+          ["chat", "other"],
+          (path) => (path === "chat" ? linked({ name: "KinChat" }) : next),
+          undefined,
+        ),
+      ).toBeUndefined();
+    }
   });
 });

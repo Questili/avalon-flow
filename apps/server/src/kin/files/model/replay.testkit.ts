@@ -59,7 +59,13 @@ const execute = (
           : files.label(orgId, actor, id, command.label === "owners" ? "owners" : null, plan),
       );
     case "empty":
-      return files.emptyTrash(orgId, actor, command.count);
+      return files
+        .list(orgId, actor, { view: "trash" })
+        .pipe(
+          Effect.flatMap((page) =>
+            files.emptyTrash(orgId, actor, command.count, page.trashRevision),
+          ),
+        );
     case "undo":
       return confirm((plan) =>
         files.undo(orgId, actor, run.batches.get(command.batch) ?? "missing", plan),

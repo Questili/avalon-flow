@@ -353,7 +353,7 @@ describe("kinTasksByMove", () => {
     expect(kinTaskLine(records[1]!, names, now).urgent).toBe(false);
   });
 
-  it("keeps the host's order and counts, says all clear, and ends with Done", () => {
+  it("keeps host order and counts without an empty group above real tasks", () => {
     const records = [row("D", { owner: meera }), row("E", { owner: zoya })];
     const moves = new Map<string, KinWorkRowMove>([
       ["D", { key: "D", group: "waiting" }],
@@ -372,15 +372,19 @@ describe("kinTasksByMove", () => {
           read: true,
         }),
       ),
-    ).toEqual([
-      "Waiting on you 0",
-      "clear",
-      "Waiting on others 60",
-      "D",
-      "Rest of the team 1",
-      "E",
-      "done",
-    ]);
+    ).toEqual(["Waiting on others 60", "D", "Rest of the team 1", "E", "done"]);
+    const mine = {
+      records: [records[1]!],
+      moves,
+      counts: { ...counts, waiting: 0 },
+      needsYou: 0,
+      ownerLevel: true,
+      names,
+      read: true,
+      mine: true,
+    };
+    expect(groups(kinTasksByMove(mine))).toEqual(["Waiting on you 0", "clear", "done"]);
+    expect(groups(kinTasksByMove({ ...mine, needsYou: 1 }))).toEqual(["Waiting on you 1", "done"]);
     // Nothing read yet, as offline before the first answer: no group, so not all clear either.
     expect(
       kinTasksByMove({
@@ -538,6 +542,33 @@ describe("a ticked row stays in its place while its Undo can be reached", () => 
     ]);
     // The Undo bar went: nothing is held, and the rows leave together.
     expect(kinTasksTickedShown(second.ticked, { pending: {} }, null)).toEqual([]);
+  });
+
+  it("holds the last task's group until Undo goes away, without an all-clear", () => {
+    const { ticked } = kinTasksTick({
+      held: [],
+      items: listed([row("A")]),
+      key: "A",
+      action: { type: "state", state: "done" },
+      notice: null,
+    });
+    const refresh = (held: typeof ticked, other: boolean) => {
+      const items = kinTasksByMove({
+        records: other ? [row("B")] : [],
+        moves: new Map([["B", { key: "B", group: "waiting" }]]),
+        counts: { ...counts, needsYou: 0, waiting: other ? 1 : 0 },
+        needsYou: 0,
+        ownerLevel: true,
+        names,
+        read: true,
+        held,
+      });
+      return kinTasksWithTicked(items, held, done).map((item) => item.key);
+    };
+    expect(refresh(ticked, true)).toEqual(["group:needsYou", "A", "group:waiting", "B"]);
+    expect(refresh([], true)).toEqual(["group:waiting", "B"]);
+    expect(refresh(ticked, false)).toEqual(["group:needsYou", "A"]);
+    expect(refresh([], false)).toEqual(["group:needsYou", "clear"]);
   });
 
   it("puts a row the host still lists as it is, and drops one whose line has gone", () => {
@@ -915,7 +946,14 @@ describe("kinTaskFilter and Mine | Team", () => {
     asOf: now.toISOString(),
   } as unknown as KinWorkSummary;
   const sheet = (filter: KinWorkFilter, shown: number | null = null, of: number | null = null) =>
-    kinTaskFilter({ filter, overview: kinWorkOverview(summary, filter, names), names, shown, of });
+    kinTaskFilter({
+      filter,
+      overview: kinWorkOverview(summary, filter, names),
+      names,
+      shown,
+      of,
+      scope: null,
+    });
 
   it("holds Open or Done, one view at a time that a second tap takes off, and a counted chip", () => {
     const open = sheet(KIN_WORK_DEFAULT_FILTER, 9, 9);

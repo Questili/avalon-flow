@@ -561,7 +561,7 @@ function KinListEntries(
                     saving={inlinePay.busyKey === row.key}
                     onMarkPaid={
                       inlinePay.canMark(row.payable)
-                        ? () => void inlinePay.markPaid(row, now)
+                        ? () => void inlinePay.markPaid(row)
                         : undefined
                     }
                     onOpen={() => props.onOpenKey(row.key)}

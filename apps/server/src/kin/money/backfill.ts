@@ -45,6 +45,25 @@ export const backfillMoneyLedger = Effect.fn("MoneyLedger.backfill")(function* (
     inconsistent: 0,
   };
 
+  // An import undone before dual writes has no record left to visit. Release its number before
+  // copying new entries; sync checks the source again inside the transaction.
+  if (options.reconcile === true) {
+    let afterMissingId = "";
+    let more: boolean;
+    do {
+      const missing = yield* sql<{ id: string }>`SELECT e.source_record_id AS id
+        FROM kin_money_entries e WHERE e.org_id = ${orgId} AND e.source_record_id > ${afterMissingId}
+          AND (e.status <> 'void' OR e.paid_minor <> 0)
+          AND NOT EXISTS (SELECT 1 FROM kin_records r
+            WHERE r.org_id = e.org_id AND r.record_id = e.source_record_id)
+        ORDER BY e.source_record_id LIMIT ${PAGE}`;
+      for (const { id } of missing)
+        yield* sql.withTransaction(syncMoneyRecord(orgId, id, { zone }));
+      more = missing.length === PAGE;
+      if (more) afterMissingId = missing[missing.length - 1]!.id;
+    } while (more);
+  }
+
   let after = "";
   let rows: ReadonlyArray<{ readonly recordId: string }>;
   // Each page starts past the last record read, so the pages end with the records.

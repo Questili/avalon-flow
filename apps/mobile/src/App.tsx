@@ -257,7 +257,7 @@ const appServiceDisposers = [
   installThreadOutboxDelivery(),
   installComposerAttachmentUploads(),
   phoneHome.installShareInbox(startIncomingShareInbox),
-  installKin(linkToAppPath),
+  installKin(linkToAppPath, (path) => getAppStateFromPath(path, linkingConfig)),
   installAgentNotificationNavigation(linkToAppPath),
   phoneHome.installShortcuts(() => installAppShortcuts(linkToAppPath)),
   installAppUpdateChecks(),

@@ -1,9 +1,10 @@
+import { useKinPreventRemove } from "./kinFormNavigation";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { useOpenKinPeopleChat } from "./KinPeoplePickScreen";
 import { KinTimeZonePicker } from "./components/KinTimeZonePicker";
-import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_DAY_LABELS,
@@ -510,7 +511,7 @@ function ProfileForm(props: {
     setProblem(null);
   };
 
-  usePreventRemove(dirty && busy === null, ({ data }) => {
+  useKinPreventRemove(dirty && busy === null, ({ data }) => {
     if (saved.current) return navigation.dispatch(data.action);
     Dialog.alert("Discard changes?", "What you typed will be lost.", [
       { text: "Keep editing", style: "cancel" },

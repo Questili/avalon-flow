@@ -172,6 +172,21 @@ describe("New task on the web", () => {
     await expect.element(page.getByText("No client named “nobody”")).toBeVisible();
   });
 
+  it("guards a route change, keeps the draft on request, and releases navigation after saving", async () => {
+    setup();
+    const leave = () => void screen.router!.navigate({ to: "/kin" });
+    await using screen = await render(<NewTask onAdded={leave} />, { router: "/?open=new" });
+    const title = page.getByLabelText("What needs doing");
+    await userEvent.fill(title, "Keep me across Back");
+    leave();
+    await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.keep }));
+    await expect.element(title).toHaveValue("Keep me across Back");
+    expect(screen.router!.state.location.pathname).toBe("/");
+    await userEvent.click(page.getByRole("button", { name: "Add task" }));
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/kin"));
+    expect(host.created).toHaveLength(1);
+  });
+
   it("closes untouched immediately, asks before discarding typed notes, and saves without asking", async () => {
     setup();
     const closed = vi.fn();

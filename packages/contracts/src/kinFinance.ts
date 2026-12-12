@@ -728,7 +728,7 @@ export const KIN_EXPORT_ROUTE = "/api/kin/export";
 export const KIN_EXPORT_HOLDS =
   "Your clients, contacts, projects, every list with its entries and their payments, each entry's comments (for a task, only those written before its discussion moved into a chat), the contact logged with each client, each doc as it reads now, and the files entries, comments and docs hold, in one zip. Avalon Flow's import makes the clients, contacts, projects and entries again; the comments, logged contact, docs and files are there to keep.";
 export const KIN_EXPORT_LEAVES =
-  "It is not a full backup. Not in it: memory, which stays in your memory repository; chats, a task's discussion included; people and their access; agents and their characters; check-ins and reminders; connections, social accounts and their posts; budgets, bank statements and company details; settings; project repos and members; and who holds each entry, how it repeats and its history. Keys, tokens, sign-in sessions, pairing codes and bank details never leave.";
+  "It is not a full backup. Not in it: memory, which stays on your team's server; chats, a task's discussion included; people and their access; agents and their characters; check-ins and reminders; connections, social accounts and their posts; budgets, bank statements and company details; settings; project repos and members; and who holds each entry, how it repeats and its history. Keys, tokens, sign-in sessions, pairing codes and bank details never leave.";
 export const KinExportLinkInput = Schema.Struct({ orgId: KinOrgId });
 export type KinExportLinkInput = typeof KinExportLinkInput.Type;
 /** A relative link, good for minutes and for the session that asked for it. */

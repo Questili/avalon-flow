@@ -34,6 +34,10 @@ ln -s "$OLD" "$HOME/kin-current"
 source "$SCRIPT"
 REPO="$HOME/t3code"
 SERVER_STATE=active
+SERVER_STOPPED=0
+STOP_ATTEMPT=0
+FAIL_STOP=0
+STUCK_STOP=0
 SERVER_MIGRATES=1
 SERVER_ANSWERS=1
 LITESTREAM_STATE=inactive
@@ -44,7 +48,11 @@ systemctl() {
   echo "systemctl $*" >>"$HOME/calls"
   case "$*" in
     *"-P ActiveState kin-litestream"*) echo "$LITESTREAM_STATE" ;;
-    *"-P ActiveState"*) echo "$SERVER_STATE" ;;
+    *"-P ActiveState kin-server"*) if [ "$SERVER_STOPPED" = 1 ]; then echo inactive; else echo "$SERVER_STATE"; fi ;;
+    *"stop kin-server"*)
+      STOP_ATTEMPT=$((STOP_ATTEMPT+1))
+      if [ "$FAIL_STOP" = "$STOP_ATTEMPT" ]; then return 1; fi
+      if [ "$STUCK_STOP" != "$STOP_ATTEMPT" ]; then SERVER_STOPPED=1; fi ;;
     *"-P NRestarts"*) echo 0 ;;
     "--system cat"*) return 1 ;;
     *"--user cat kin-litestream"*) [ "$LITESTREAM_STATE" != "inactive" ] || [ "$LITESTREAM_ENABLED" = 1 ] ;;
@@ -58,6 +66,7 @@ systemctl() {
         LITESTREAM_STATE="inactive"
       fi ;;
     *"restart kin-server"* | *"start kin-server"*)
+      SERVER_STOPPED=0
       if [ "$(readlink "$CURRENT")" = "$NEW" ] && [ "$SERVER_MIGRATES" = 1 ]; then
         sqlite3 "$DB" "INSERT INTO kin_sql_migrations VALUES (149, 'New'); INSERT INTO notes VALUES ('by the new build');"
       fi ;;
@@ -205,7 +214,7 @@ ls "$HOME/.t3/userdata" | grep -q 'restoring\\|failed-' && echo "leftovers"
 # Then the recovery the last line prints, once the disk has room again, typed into a fresh
 # login shell: no user-bus variables and none of this harness's functions.
 mkdir -p "$HOME/stubs"
-printf '#!/bin/sh\\necho "systemctl $* XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-unset} DBUS_SESSION_BUS_ADDRESS=\${DBUS_SESSION_BUS_ADDRESS:-unset}" >>"$HOME/calls"\\ncase "$*" in *"stop kin-litestream"*) touch "$HOME/litestream-stopped" ;; *"is-active --quiet kin-litestream"*) [ ! -f "$HOME/litestream-stopped" ] ;; esac\\n' >"$HOME/stubs/systemctl"
+printf '#!/bin/sh\\necho "systemctl $* XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-unset} DBUS_SESSION_BUS_ADDRESS=\${DBUS_SESSION_BUS_ADDRESS:-unset}" >>"$HOME/calls"\\ncase "$*" in *"-P ActiveState kin-server"*) echo inactive ;; *"stop kin-litestream"*) touch "$HOME/litestream-stopped" ;; *"is-active --quiet kin-litestream"*) [ ! -f "$HOME/litestream-stopped" ] ;; esac\\n' >"$HOME/stubs/systemctl"
 printf '#!/bin/sh\\nif [ "$1" = -T ]; then exec python3 -c "import os, sys; os.replace(sys.argv[1], sys.argv[2])" "$2" "$3"; fi\\nexec /bin/mv "$@"\\n' >"$HOME/stubs/mv"
 chmod +x "$HOME/stubs/systemctl" "$HOME/stubs/mv"
 recover="$(tail -n1 "$HOME/said")"
@@ -577,6 +586,29 @@ echo "current $(basename "$(readlink "$CURRENT")")"`);
     const failedExplicit = runScenario(`(main --sync-tools); echo "status $?"`);
     expect(failedExplicit.out, failedExplicit.said).toEqual(["status 1"]);
   });
+
+  it.each(["FAIL_STOP", "STUCK_STOP"])(
+    "protects both database copies when kin-server cannot stop (%s)",
+    (fault) => {
+      for (const attempt of [1, 2]) {
+        const { out, said } = onFakeHost(`
+NEW="$(build new 149)"
+SERVER_ANSWERS=0
+${fault}=${attempt}
+${deploy}
+echo "current $(basename "$(readlink "$CURRENT")") at $(heads)"
+echo "backups $(ls "$BACKUP_DIR" 2>/dev/null | wc -l | tr -d ' ')"
+echo "restarts $(awk '/restart kin-server/ {n++} END {print n+0}' "$HOME/calls")"`);
+        expect(out, said).toEqual([
+          "status 1",
+          attempt === 1 ? "current old at 148" : "current new at 149",
+          `backups ${attempt - 1}`,
+          `restarts ${attempt - 1}`,
+        ]);
+        expect(said).toContain("could not verify kin-server stopped");
+      }
+    },
+  );
 
   it("stops kin-litestream before restoring statev2.sqlite on rollback and restarts it after kin-server", () => {
     const { out, said } = onFakeHost(`

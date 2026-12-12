@@ -68,7 +68,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
-import { useKinFormDiscard } from "./KinFormDiscard";
+import { useKinRoutedFormDiscard } from "./KinFormDiscard";
 import { KinPeoplePickerMenu } from "./KinPeoplePicker";
 import { KinPlaceCombobox } from "./KinPlaceCombobox";
 import { KinWorkSection } from "./KinWorkParts";
@@ -108,7 +108,7 @@ export function KinWorkNewDialog(
   const [draft, setDraft] = useState<KinWorkDraft>(props.start);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const discard = useKinFormDiscard(kinFormTyped(start, draft), props.onClose);
+  const discard = useKinRoutedFormDiscard(kinFormTyped(start, draft), props.onClose);
   const titleId = useId();
   const titleCountId = useId();
   const dueId = useId();
@@ -157,8 +157,10 @@ export function KinWorkNewDialog(
     setProblem(null);
     const outcome = await actions.add(checked.input, requestId);
     setBusy(false);
-    if (outcome.ok) props.onAdded(outcome.item.key);
-    else setProblem(outcome.problem);
+    if (outcome.ok) {
+      discard.release();
+      props.onAdded(outcome.item.key);
+    } else setProblem(outcome.problem);
   };
 
   return (

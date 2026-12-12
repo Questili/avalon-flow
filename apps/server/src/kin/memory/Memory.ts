@@ -427,7 +427,10 @@ export class Memory extends Context.Service<
       MemoryFailure
     >;
     readonly rebuildIndex: (orgId: KinOrgId) => Effect.Effect<void, MemoryFailure>;
-    readonly rebuildCache: (orgId: KinOrgId) => Effect.Effect<void, MemoryFailure>;
+    readonly rebuildCache: (
+      orgId: KinOrgId,
+      options?: { readonly forgetPins: true },
+    ) => Effect.Effect<void, MemoryFailure>;
     /** Access to the underlying `ScopedMemoryStore` for writers and maintenance. */
     readonly store?: ScopedMemoryStore.ScopedMemoryStore["Service"];
   }
@@ -648,6 +651,26 @@ const make = Effect.gen(function* () {
     return path.join(path.dirname(paths.read), `memory-read-${name}`);
   };
 
+  const retireCheckouts = Effect.fn("Memory.retireCheckouts")(function* (
+    orgId: KinOrgId,
+    paths: MemoryPaths,
+  ) {
+    // Include retired leads. Chat workspaces share the prefix but are not disposable memory mirrors.
+    const leads = yield* io(
+      orgId,
+      "legacyReadCheckouts",
+      sql<{
+        agentId: KinAgentId;
+      }>`SELECT agent_id AS "agentId" FROM kin_agents WHERE org_id = ${orgId} AND role = 'lead'`,
+    );
+    for (const { agentId } of leads) {
+      const folder = readDirFor(paths, { lead: agentId });
+      if (!/-c[0-9a-f]{16}$/i.test(folder)) yield* discardFolder(orgId, folder);
+    }
+    yield* discardFolder(orgId, paths.writer);
+    yield* discardFolder(orgId, paths.read);
+  });
+
   const leadLevel = (orgId: KinOrgId, lead: KinAgentId) =>
     KinLevels.effectiveLevel({ orgId, agentId: lead }).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -684,51 +707,74 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
   ) {
     if (importedOrgs.has(orgId)) return;
-    const [orgRow] = yield* sql`SELECT 1 FROM kin_orgs WHERE org_id = ${orgId} LIMIT 1`.pipe(
-      Effect.mapError(toPersistenceSqlError("Memory.importOrgCheck")),
-      Effect.mapError(fail(orgId, "importOrgCheck")),
+    // A missing organization must wait for setup. An existing one with no heads can import.
+    const rows = yield* sql<
+      { branch: string; head: string } | { branch: null; head: null }
+    >`SELECT h.branch, h.head FROM kin_orgs o
+      LEFT JOIN kin_memory_heads h ON h.org_id = o.org_id
+        AND (h.branch IN (${MIGRATED_MARKER_BRANCH}, ${mainBranch}) OR h.branch GLOB ${SHADOW_BRANCH_PREFIX + "*"})
+      WHERE o.org_id = ${orgId}`.pipe(
+      Effect.mapError(toPersistenceSqlError("Memory.importReadHeads")),
+      Effect.mapError(fail(orgId, "importReadHeads")),
     );
-    if (orgRow === undefined) return;
-
-    const [marker] = yield* sql<{ head: string }>`SELECT head FROM kin_memory_heads
-      WHERE org_id = ${orgId} AND branch = ${MIGRATED_MARKER_BRANCH} LIMIT 1`.pipe(
-      Effect.mapError(toPersistenceSqlError("Memory.importMarkerCheck")),
-      Effect.mapError(fail(orgId, "importMarkerCheck")),
-    );
-    if (marker !== undefined) {
-      const paths = yield* pathsFor(orgId);
-      yield* discardFolder(orgId, paths.writer);
-      yield* discardFolder(orgId, paths.read);
+    if (rows.length === 0) return;
+    const heads = rows.filter((row) => row.branch !== null);
+    const anchoredHeads = new Map(heads.map((row) => [row.branch, row.head]));
+    const paths = yield* pathsFor(orgId);
+    if (anchoredHeads.has(MIGRATED_MARKER_BRANCH)) {
+      yield* retireCheckouts(orgId, paths);
       importedOrgs.add(orgId);
       return;
     }
 
-    const paths = yield* pathsFor(orgId);
-    const writerStat = yield* fs.lstat(paths.writer).pipe(Effect.orElseSucceed(() => undefined));
-    const readStat = yield* fs.lstat(paths.read).pipe(Effect.orElseSucceed(() => undefined));
-    const hasWriterDir = writerStat?.type === "Directory";
-    const hasReadDir = readStat?.type === "Directory";
+    const isDirectory = Effect.fn("Memory.legacyDirectory")(function* (folder: string) {
+      const info = yield* fs
+        .lstat(folder)
+        .pipe(
+          Effect.catch((error) =>
+            error.reason._tag === "NotFound"
+              ? Effect.undefined
+              : Effect.fail(fail(orgId, "importDirectory")(error)),
+          ),
+        );
+      if (!info) return false;
+      if (info.type !== "Directory")
+        return yield* new MemoryCheckoutInvalid({
+          orgId,
+          operation: "importDirectory",
+          path: folder,
+          reason: "Expected a legacy memory directory",
+        });
+      return true;
+    });
+    const hasWriterDir = yield* isDirectory(paths.writer);
+    const hasReadDir = yield* isDirectory(paths.read);
+    const isGitRepo = hasWriterDir && (yield* isDirectory(path.join(paths.writer, ".git")));
+    if (!isGitRepo && anchoredHeads.size > 0) {
+      // Fresh SQLite hosts have no import marker. Their 64-hex heads can lag slot commits
+      // after an interruption or a company advance. A Git import commits slots and marker together.
+      if (
+        heads.some(({ head }) => head.length !== 64 || !HEX_SHA.test(head)) ||
+        (heads.some(({ head }) => head !== EMPTY_MEMORY_HEAD) &&
+          !(yield* io(orgId, "importCheckSlots", store.hasAnySlots(orgId))))
+      ) {
+        return yield* new MemoryCheckoutInvalid({
+          orgId,
+          operation: "importDirectory",
+          path: paths.writer,
+          reason: "Restore the anchored legacy memory repository before retrying the import",
+        });
+      }
+      importedOrgs.add(orgId);
+      return;
+    }
     if (!hasWriterDir && !hasReadDir) {
       importedOrgs.add(orgId);
       return;
     }
 
-    const gitDirStat = hasWriterDir
-      ? yield* fs.lstat(path.join(paths.writer, ".git")).pipe(Effect.orElseSucceed(() => undefined))
-      : undefined;
-    const isGitRepo = gitDirStat?.type === "Directory";
-
     const branchFiles = new Map<string, ReadonlyMap<string, string>>();
     if (isGitRepo) {
-      const existingHeadRows = yield* sql<{
-        branch: string;
-        head: string;
-      }>`SELECT branch, head FROM kin_memory_heads
-        WHERE org_id = ${orgId} AND branch <> ${MIGRATED_MARKER_BRANCH} AND branch <> ${RULES_AUTHOR_BRANCH}`.pipe(
-        Effect.mapError(toPersistenceSqlError("Memory.importReadHeads")),
-        Effect.mapError(fail(orgId, "importReadHeads")),
-      );
-      const anchoredHeads = new Map(existingHeadRows.map((row) => [row.branch, row.head]));
       const discovered = yield* discoverLegacyGitBranches(
         paths.writer,
         mainBranch,
@@ -738,26 +784,16 @@ const make = Effect.gen(function* () {
         Effect.mapError(fail(orgId, "importDiscoverBranches")),
       );
       for (const [branch, commitSha] of discovered) {
-        if (branch === mainBranch) {
-          const files = yield* readLegacyGitCommitFiles(paths.writer, commitSha, maxBlobBytes).pipe(
-            Effect.provideService(FileSystem.FileSystem, fs),
-            Effect.mapError(fail(orgId, "importReadGitFiles")),
-          );
-          branchFiles.set(branch, files);
-        } else {
-          const files = yield* readLegacyGitCommitFiles(paths.writer, commitSha, maxBlobBytes).pipe(
-            Effect.provideService(FileSystem.FileSystem, fs),
-            Effect.catch((error) =>
-              Effect.logWarning("Kin skipped corrupt legacy shadow memory branch during import", {
-                orgId,
-                branch,
-                commitSha,
-                reason: error.reason,
-              }).pipe(Effect.as(undefined)),
-            ),
-          );
-          if (files !== undefined) branchFiles.set(branch, files);
-        }
+        const files = yield* readLegacyGitCommitFiles(
+          paths.writer,
+          commitSha,
+          maxBlobBytes,
+          branch === mainBranch ? undefined : discovered.get(mainBranch),
+        ).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.mapError(fail(orgId, "importReadGitFiles")),
+        );
+        branchFiles.set(branch, files);
       }
     } else {
       const sourceDir = hasWriterDir ? paths.writer : paths.read;
@@ -765,40 +801,29 @@ const make = Effect.gen(function* () {
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.mapError(fail(orgId, "importReadPlainFiles")),
       );
-      const validated = new Map<string, string>();
       for (const [rel, content] of plainFiles) {
         if (ScopedMarkdownMemory.isMemoryItemPath(rel)) {
-          const parsed = yield* parseFrontMatter(orgId, rel, content).pipe(Effect.result);
-          if (parsed._tag === "Failure") {
-            yield* Effect.logWarning("Kin skipped malformed legacy memory item during import", {
-              orgId,
-              path: rel,
-            });
-            continue;
-          }
+          yield* io(orgId, "importParseItem", parseFrontMatter(orgId, rel, content));
         }
-        validated.set(rel, content);
       }
-      if (Option.isSome(optionalScanner) && validated.size > 0) {
+      if (Option.isSome(optionalScanner) && plainFiles.size > 0) {
         const findings = yield* optionalScanner.value
           .scan({
             orgId,
-            files: [...validated].map(([rel, content]) => ({
+            files: [...plainFiles].map(([rel, content]) => ({
               path: rel,
               content: Buffer.from(content, "utf8"),
             })),
           })
           .pipe(Effect.mapError(fail(orgId, "importSecretScan")));
-        const blockedPaths = new Set(findings.map((finding) => finding.path));
-        for (const blocked of blockedPaths) {
-          validated.delete(blocked);
-          yield* Effect.logWarning("Kin skipped legacy memory file with secret during import", {
+        if (findings.length > 0)
+          return yield* new MemoryCheckoutInvalid({
             orgId,
-            path: blocked,
+            operation: "importSecretScan",
+            reason: "Remove secrets from legacy memory before retrying the import",
           });
-        }
       }
-      if (validated.size > 0) branchFiles.set(mainBranch, validated);
+      if (plainFiles.size > 0) branchFiles.set(mainBranch, plainFiles);
     }
 
     const orderedBranches = [...branchFiles.entries()].toSorted(([a], [b]) =>
@@ -821,18 +846,6 @@ const make = Effect.gen(function* () {
     const { results: importedResults } = yield* store
       .writeBatch(batchItems, {
         admitted,
-        onInvalidItem: (item, error) =>
-          Effect.logWarning(
-            error._tag === "MarkdownInvalidSlotError"
-              ? "Kin skipped invalid legacy memory path during import"
-              : "Kin skipped oversized legacy memory file during import",
-            {
-              orgId,
-              scopeId: item.slot.scopeId,
-              path: item.slot.path,
-              error: error.message,
-            },
-          ),
         afterWritesInTx: Effect.fn("Memory.importAfterWritesInTx")(function* () {
           for (const [branch] of orderedBranches) {
             const scopeId = scopeForBranch(branch, mainBranch);
@@ -858,8 +871,7 @@ const make = Effect.gen(function* () {
     }
 
     // Retire legacy on-disk checkouts after durable commit so old unscrubbed quotes do not linger.
-    if (hasWriterDir) yield* discardFolder(orgId, paths.writer);
-    if (hasReadDir) yield* discardFolder(orgId, paths.read);
+    yield* retireCheckouts(orgId, paths);
     importedOrgs.add(orgId);
   });
 
@@ -950,19 +962,19 @@ const make = Effect.gen(function* () {
     yield* importLegacyCheckoutIfEmpty(orgId);
     const baseSlots = new Map(yield* readScopeFiles(orgId, KIN_SCOPE_COMPANY));
     const leads = yield* liveLeads(orgId);
+    // Raising a lead changes its read view, not pending deferrals. First lead by id wins clashes.
+    const claimed = new Set<string>();
     for (const agentId of leads) {
-      const level = yield* leadLevel(orgId, agentId);
-      if (level !== "L0") continue;
       const shadowSlots = yield* readScopeFiles(orgId, scopeForBranch(shadowBranch(agentId)));
-      for (const [file, entry] of shadowSlots) baseSlots.set(file, entry);
+      for (const [file, entry] of shadowSlots) {
+        if (claimed.has(file)) continue;
+        claimed.add(file);
+        baseSlots.set(file, entry);
+      }
     }
     const snapshot = yield* buildSnapshotFromSlots(orgId, "triggers", baseSlots);
-    const key = snapshotKey(orgId, "triggers");
-    const previous = snapshots.get(key);
-    snapshots.set(key, snapshot);
-    if (previous?.head !== snapshot.head) {
-      yield* syncHooks.syncItems(orgId, snapshot);
-    }
+    // The hook owns successful-head deduplication and the bounded retry of failed syncs.
+    yield* syncHooks.syncItems(orgId, snapshot);
     return snapshot;
   });
 
@@ -1031,7 +1043,6 @@ const make = Effect.gen(function* () {
       Effect.mapError(fail(orgId, "anchor")),
     );
     snapshots.delete(snapshotKey(orgId, mainBranch));
-    snapshots.delete(snapshotKey(orgId, "triggers"));
     return head;
   });
 
@@ -1130,7 +1141,6 @@ const make = Effect.gen(function* () {
       shadowCombinedHeads.set(key, head);
     }
     snapshots.delete(key);
-    snapshots.delete(snapshotKey(orgId, "triggers"));
     yield* refresh.touch(orgId, "memory");
   });
 
@@ -1215,7 +1225,6 @@ const make = Effect.gen(function* () {
         recordCommitLog(orgId, mainBranch, entry);
         yield* propagateMainAdvance(orgId, entry);
         snapshots.delete(snapshotKey(orgId, mainBranch));
-        snapshots.delete(snapshotKey(orgId, "triggers"));
       }
     }
     return nextIndex;
@@ -1399,7 +1408,6 @@ const make = Effect.gen(function* () {
               slotsByHead.delete(key);
               commitLogs.delete(key);
               shadowCombinedHeads.delete(key);
-              snapshots.delete(snapshotKey(orgId, "triggers"));
             }),
           ),
         ),
@@ -1413,7 +1421,6 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             importedOrgs.delete(orgId);
             snapshots.delete(snapshotKey(orgId, mainBranch));
-            snapshots.delete(snapshotKey(orgId, "triggers"));
             yield* importLegacyCheckoutIfEmpty(orgId);
             yield* rebuildIndex(orgId);
           }),
@@ -1681,8 +1688,19 @@ const make = Effect.gen(function* () {
     rebuildIndex: Effect.fn("Memory.rebuildIndexLocked")((orgId) =>
       locked(orgId, rebuildIndex(orgId).pipe(Effect.asVoid)),
     ),
-    rebuildCache: Effect.fn("Memory.rebuildCache")((orgId) =>
-      locked(orgId, load(orgId, true).pipe(Effect.asVoid)),
+    rebuildCache: Effect.fn("Memory.rebuildCache")((orgId, options) =>
+      locked(
+        orgId,
+        Effect.gen(function* () {
+          if (options?.forgetPins) {
+            const prefix = snapshotKey(orgId, "");
+            for (const cache of [snapshots, snapshotsByHead, slotsByHead]) {
+              for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+            }
+          }
+          yield* load(orgId, true);
+        }),
+      ),
     ),
   });
 });

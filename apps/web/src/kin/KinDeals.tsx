@@ -11,7 +11,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinDeals";
 import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
   type KinDealMove,
   type KinDealRow,
   type KinDealStage,
@@ -19,6 +18,7 @@ import {
   type KinPersonId,
   type KinRecordKey,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { ChevronDownIcon, MoreHorizontalIcon, PlusIcon, TrophyIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -315,7 +315,7 @@ export function KinDealNewDialog(
 ) {
   const ownerLevel = useKinOwnerLevel(props.environmentId);
   const named = useKinSectionNamed(props.environmentId);
-  const home = useKinHomeCurrency(props) ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = useKinHomeCurrency(props);
   const send = useKinDealSend(props);
   const [requestId] = useState(randomUUID);
   const [party, setParty] = useState<KinWorkRef | null>(props.party);
@@ -346,7 +346,7 @@ export function KinDealNewDialog(
     stepDay: useId(),
     none: useId(),
   };
-  const read = kinDealValueRead(value, home);
+  const read = kinDealValueRead(value, home, useMessages());
   const { money } = read;
   const moneyBad = read.bad;
   const stepHint = kinDealStepHint(step, noneYet);

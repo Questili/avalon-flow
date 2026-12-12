@@ -1,3 +1,4 @@
+import { kinRevocationReset } from "./kinFormNavigation";
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import {
@@ -160,6 +161,39 @@ describe("Mobile form discard guards", () => {
     env.preventHandler?.({ data: { action: backAction } });
     expect(env.alerts).toHaveLength(0);
     expect(env.dispatched).toEqual([backAction]);
+  });
+
+  it("removes a revoked company's dirty form even over another Home, but still guards ordinary resets", () => {
+    function Harness() {
+      useKinAskBeforeDiscard(true);
+      return null;
+    }
+    const home = { name: "Home", key: "home" };
+    const other = { name: "KinWorkNew", key: "other", params: { environmentId: "a" } };
+    const current = [
+      home,
+      other,
+      { name: "KinWorkHandBack", key: "dirty", params: { environmentId: "b" } },
+      { name: "ThreadAttachment", key: "preview", params: { environmentId: "b" } },
+    ];
+    const join = { name: "KinJoin", key: "join" };
+    const spaced = { name: "KinRules", key: "rules", params: { environmentId: " b " } };
+    expect(kinRevocationReset([home, spaced, join], ["b"], true)?.payload.routes).toEqual([
+      home,
+      join,
+    ]);
+    expect(kinRevocationReset(current, ["c"], false)).toBeUndefined();
+    const reset = kinRevocationReset(current, ["b"], false)!;
+    expect(reset.payload).toEqual({ index: 1, routes: [home, other] });
+    resetEnv();
+    renderToStaticMarkup(<Harness />);
+    env.preventHandler?.({ data: { action: { type: "RESET", payload: reset.payload } } });
+    expect(env.alerts).toHaveLength(1);
+    expect(env.dispatched).toEqual([]);
+    const action = { ...reset };
+    env.preventHandler?.({ data: { action } });
+    expect(env.alerts).toHaveLength(1);
+    expect(env.dispatched[0]).toBe(action);
   });
 
   it("tracks dirty state accurately for mobile connection and brief forms and releases before goBack on save", () => {
