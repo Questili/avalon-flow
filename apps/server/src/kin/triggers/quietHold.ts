@@ -122,8 +122,9 @@ export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
 ) {
   const { zone, own, quiet, workHours, away } = yield* personQuietSettings(orgId, personId);
   const now = at ?? (yield* Clock.currentTimeMillis);
-  if (away !== null && stillAway(away, own, now)) return "away" as const;
+  // Away and off hours still let people and requested replies ring; quiet hours do not.
   if (isInQuietHours(now, zone, quiet)) return "quiet" as const;
+  if (away !== null && stillAway(away, own, now)) return "away" as const;
   if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
   return undefined;
 });

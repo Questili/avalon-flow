@@ -4,6 +4,7 @@ import {
   kinInboxSettledSince,
   type KinInboxState,
 } from "@t3tools/client-runtime/kin/kinInboxModel";
+import { kinSessionEnds } from "@t3tools/client-runtime/kin/kinSessionEnd";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   KIN_PUSH_TOPICS_MAX,
@@ -22,6 +23,7 @@ import { kinCoalesced } from "./kinCoalesced";
 import {
   kinDeliveredTopics,
   kinIncomingSettled,
+  kinNotificationEnvironmentId,
   kinReconcileRemovals,
   kinSettledNotificationIds,
 } from "./kinPushPayload";
@@ -33,7 +35,9 @@ export async function dismissKinNotifications(
   environmentId: EnvironmentId,
   settled: (chatId: KinChatId) => boolean,
 ): Promise<void> {
+  const { sessionId } = kinSessionEnds.namespaceOf(environmentId);
   const presented = await Notifications.getPresentedNotificationsAsync();
+  if (kinSessionEnds.namespaceOf(environmentId).sessionId !== sessionId) return;
   await Promise.all(
     kinSettledNotificationIds(presented, environmentId, settled).map((identifier) =>
       Notifications.dismissNotificationAsync(identifier),
@@ -46,10 +50,26 @@ export async function dismissKinNotifications(
  * counts the host on screen, goes when that host is this one.
  */
 export async function forgetKinNotifications(environmentId: EnvironmentId): Promise<void> {
-  await dismissKinNotifications(environmentId, () => true);
+  try {
+    const last = Notifications.getLastNotificationResponse();
+    if (last && kinNotificationEnvironmentId(last.notification) === environmentId)
+      Notifications.clearLastNotificationResponse();
+  } catch (cause) {
+    warn("Clearing the last Kin notification response failed")(cause);
+  }
   const host = appAtomRegistry.get(kinHostAtom);
-  if (Platform.OS === "ios" && (host._tag !== "host" || host.environmentId === environmentId))
-    await Notifications.setBadgeCountAsync(0);
+  const resetBadge =
+    Platform.OS === "ios" && (host._tag !== "host" || host.environmentId === environmentId);
+  await Promise.all([
+    resetBadge ? Notifications.setBadgeCountAsync(0) : undefined,
+    Notifications.getPresentedNotificationsAsync().then((presented) =>
+      Promise.all(
+        presented
+          .filter((one) => kinNotificationEnvironmentId(one) === environmentId)
+          .map((one) => Notifications.dismissNotificationAsync(one.request.identifier)),
+      ),
+    ),
+  ]);
 }
 
 const ASK_WITHIN_MS = 1_500;
@@ -76,50 +96,61 @@ async function askHost(
  * Before a push is shown in front: whether the Kin host already settled what it is about, as
  * happens when it was held up on its way. Not a Kin push of the current host: false, at once.
  */
-export function kinPushSettledNow(notification: unknown): Promise<boolean> {
+export async function kinPushSettledNow(notification: unknown): Promise<boolean> {
   const host = appAtomRegistry.get(kinHostAtom);
-  if (host._tag !== "host") return Promise.resolve(false);
-  return kinIncomingSettled(notification, host.environmentId, (input) =>
+  if (host._tag !== "host") return false;
+  const { sessionId } = kinSessionEnds.namespaceOf(host.environmentId);
+  const settled = await kinIncomingSettled(notification, host.environmentId, (input) =>
     askHost(host.environmentId, input),
   ).catch(() => false);
+  return (
+    settled ||
+    (kinSessionEnds.namespaceOf(host.environmentId).sessionId !== sessionId &&
+      kinNotificationEnvironmentId(notification) === host.environmentId)
+  );
 }
 
 /**
- * Asks the host once which of its delivered notifications are settled and removes those, healing
+ * Asks the host which of its delivered notifications are settled and removes those, healing
  * a withdrawal the OS never woke the app for. `incoming` are pushes that just arrived, which the
  * tray may not list yet. Nothing delivered from it, nothing to ask.
  */
 async function reconcileWithHost(
   environmentId: EnvironmentId,
   incoming: ReadonlyArray<unknown>,
-): Promise<void> {
+  current: () => boolean,
+): Promise<number | undefined> {
+  let badge: number | undefined;
   const listed = await Notifications.getPresentedNotificationsAsync();
-  const ids = new Set(listed.map((one) => one.request.identifier));
-  const presented = [
-    ...listed,
-    ...incoming.filter(
-      (one) =>
-        !ids.has(String((one as { request?: { identifier?: unknown } }).request?.identifier)),
-    ),
-  ];
   const byOrg = new Map<KinOrgId, Set<KinPushTopic>>();
-  for (const { orgId, topic } of kinDeliveredTopics(presented, environmentId))
+  for (const { orgId, topic } of kinDeliveredTopics([...listed, ...incoming], environmentId))
     byOrg.set(orgId, (byOrg.get(orgId) ?? new Set()).add(topic));
-  for (const [orgId, topics] of byOrg) {
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      kinClient.reconcilePush,
-      { environmentId, input: { orgId, topics: [...topics].slice(0, KIN_PUSH_TOPICS_MAX) } },
-      { reportFailure: false },
-    );
-    if (result._tag !== "Success") continue;
-    await Promise.all(
-      kinReconcileRemovals(presented, { environmentId, orgId }, result.value, Date.now()).map(
-        (identifier) => Notifications.dismissNotificationAsync(identifier),
-      ),
-    );
-    if (Platform.OS === "ios") await Notifications.setBadgeCountAsync(result.value.badge);
+  for (const [orgId, group] of byOrg) {
+    const topics = [...group];
+    for (let offset = 0; offset < topics.length; offset += KIN_PUSH_TOPICS_MAX) {
+      if (!current()) return;
+      const result = await runAtomCommand(
+        appAtomRegistry,
+        kinClient.reconcilePush,
+        {
+          environmentId,
+          input: { orgId, topics: topics.slice(offset, offset + KIN_PUSH_TOPICS_MAX) },
+        },
+        { reportFailure: false },
+      );
+      if (result._tag !== "Success" || !current()) continue;
+      // A newer delivery can replace the same native identifier while the host answers.
+      const presented = await Notifications.getPresentedNotificationsAsync();
+      if (!current()) return;
+      await Promise.all(
+        kinReconcileRemovals(presented, { environmentId, orgId }, result.value, Date.now()).map(
+          (identifier) => Notifications.dismissNotificationAsync(identifier),
+        ),
+      );
+      badge = result.value.badge;
+    }
   }
+  return badge;
 }
 
 /**
@@ -134,26 +165,48 @@ export function installKinNotificationSync(): () => void {
   // Once per coming to the front, when the host first answers; again whenever a push arrives,
   // with that push in the ask, or the inbox settles something. Calls during a check make one more.
   let reconciled = false;
+  let generation = 0;
   const arrivals: Array<unknown> = [];
   const reconcileOnce = kinCoalesced(async () => {
     const incoming = arrivals.splice(0);
     if (environmentId === null) return;
-    await reconcileWithHost(environmentId, incoming).catch(
-      warn("Reconciling Kin notifications failed"),
-    );
+    const started = generation;
+    const before = inbox;
+    const count = await reconcileWithHost(
+      environmentId,
+      incoming,
+      () => generation === started,
+    ).catch(warn("Reconciling Kin notifications failed"));
+    if (typeof count === "number" && generation === started && before === inbox)
+      updateBadge(count, true);
   });
+
+  const updateBadge = (count: number, force = false) => {
+    if (Platform.OS === "ios" && (force || count !== badge)) {
+      badge = count;
+      void Notifications.setBadgeCountAsync(count).catch(warn("Setting the Kin badge failed"));
+    }
+  };
 
   const reconcile = () => {
     if (environmentId === null || inbox === null) return;
     const live = inbox;
-    const count = kinBadgeCount(live);
-    if (Platform.OS === "ios" && count !== badge) {
-      badge = count;
-      void Notifications.setBadgeCountAsync(count).catch(warn("Setting the Kin badge failed"));
-    }
+    updateBadge(kinBadgeCount(live));
     void dismissKinNotifications(environmentId, (chatId) => kinChatSettled(live, chatId)).catch(
       warn("Clearing read Kin notifications failed"),
     );
+  };
+
+  const reset = () => {
+    generation++;
+    unsubscribeInbox?.();
+    unsubscribeInbox = null;
+    environmentId = null;
+    arrivals.length = 0;
+    inbox = null;
+    reconciled = false;
+    // Coming back, the phone may have changed the badge itself (a push), so set it again.
+    badge = null;
   };
 
   const sync = () => {
@@ -161,13 +214,8 @@ export function installKinNotificationSync(): () => void {
     const next =
       host._tag === "host" && AppState.currentState === "active" ? host.environmentId : null;
     if (next === environmentId) return reconcile();
-    unsubscribeInbox?.();
-    unsubscribeInbox = null;
+    reset();
     environmentId = next;
-    inbox = null;
-    reconciled = false;
-    // Coming back, the phone may have changed the badge itself (a push), so set it again.
-    badge = null;
     if (next === null) return;
     unsubscribeInbox = appAtomRegistry.subscribe(
       kinClient.inbox({ environmentId: next, input: {} }),
@@ -186,6 +234,10 @@ export function installKinNotificationSync(): () => void {
     );
   };
 
+  const unsubscribeEnd = kinSessionEnds.onEnd(({ orgId }) => {
+    if (environmentId === orgId) reset();
+    else if (inbox !== null) updateBadge(kinBadgeCount(inbox), true);
+  });
   const unsubscribeHost = appAtomRegistry.subscribe(kinHostAtom, sync, { immediate: true });
   const appState = AppState.addEventListener("change", sync);
   const arrived = Notifications.addNotificationReceivedListener((notification) => {
@@ -193,9 +245,10 @@ export function installKinNotificationSync(): () => void {
     reconcileOnce();
   });
   return () => {
+    reset();
+    unsubscribeEnd();
     unsubscribeHost();
     appState.remove();
     arrived.remove();
-    unsubscribeInbox?.();
   };
 }

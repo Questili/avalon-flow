@@ -17,7 +17,8 @@ export const isTransientPushStatus = (status: number) =>
  * Wraps each single try at a gateway, never the wait between tries: a sender holds a send slot only
  * while it talks to the gateway, so a send waiting to retry leaves its slot to one not yet tried.
  */
-export type PushSlot = <A>(attempt: Effect.Effect<A>) => Effect.Effect<A>;
+export type PushSlot = <A>(attempt: Effect.Effect<A>) => Effect.Effect<A | typeof obsoletePush>;
+export const obsoletePush = { status: -1, reason: "obsolete" } as const;
 export const noSlot: PushSlot = (attempt) => attempt;
 
 /** At most this many more tries after the first, waiting `PUSH_BACKOFF` between them. */

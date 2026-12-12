@@ -160,21 +160,22 @@ export const kinPushToken = (os: KinPushOs, raw: unknown) =>
   os === "ios" ? String(raw).toLowerCase() : String(raw);
 
 /**
- * The one registration both phones send; FCM has no sandbox, so Android says `production`. This
- * build makes the `kin.quiet` channel on Android (`installKinNotifications`), so it says so.
+ * The one registration both phones send; FCM has no sandbox, so Android says `production`. Only
+ * advertise quiet delivery once Android has confirmed a low-importance channel.
  */
 export function kinPushRegisterInput(input: {
   readonly os: KinPushOs;
   readonly orgId: KinOrgId;
   readonly token: string;
   readonly sandbox: boolean;
+  readonly quietChannel?: boolean;
 }): KinPushRegisterDeviceInput {
   return {
     orgId: input.orgId,
     token: input.token,
     platform: input.os,
     apsEnvironment: input.os === "ios" && input.sandbox ? "development" : "production",
-    ...(input.os === "android" ? { quietChannel: true } : {}),
+    ...(input.os === "android" ? { quietChannel: input.quietChannel === true } : {}),
     // This build removes a notification by its topic when the host withdraws it.
     withdraws: true,
   };

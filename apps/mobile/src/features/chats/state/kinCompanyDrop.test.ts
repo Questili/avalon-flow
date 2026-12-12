@@ -16,12 +16,76 @@ vi.mock("./kinOutboxDelivery", () => ({
 vi.mock("./kinWaiting", () => ({
   kinWaiting: { clearEnvironment: step("waiting"), keepPerson: step("waiting-keep") },
 }));
-vi.mock("./kinClient", () => ({ forgetKinCache: step("cache") }));
+vi.mock("./kinClient", () => ({
+  forgetKinCache: step("cache"),
+  kinClient: { inbox: () => "inbox" },
+}));
 vi.mock("../../../state/use-composer-drafts", () => ({
   clearComposerDraftsEnvironment: step("drafts"),
 }));
-vi.mock("../notifications/kinNotificationSync", () => ({
-  forgetKinNotifications: step("notifications"),
+const note = (identifier: string, data: unknown) => ({
+  request: { identifier, content: { data } },
+});
+const chat = (host: string) => ({
+  kin: 1,
+  orgId: "kin-default",
+  chatId: "chat-1",
+  deepLink: `/kin/${host}/kin-default/chats/chat-1`,
+});
+let tray: Array<ReturnType<typeof note>>;
+let lastResponse: { notification: ReturnType<typeof note> } | null;
+let badge: number;
+let active: EnvironmentId;
+let reconciliation: Promise<void> | undefined;
+const askHost = vi.fn();
+vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: askHost }));
+vi.mock("../notifications/kinCoalesced", async (importOriginal) => {
+  const { kinCoalesced } = await importOriginal<typeof import("../notifications/kinCoalesced")>();
+  return {
+    kinCoalesced: (run: () => Promise<void>) =>
+      kinCoalesced(() => {
+        reconciliation = run();
+        return reconciliation;
+      }),
+  };
+});
+const listener = () => ({ remove: () => {} });
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  AppState: { currentState: "active", addEventListener: listener },
+}));
+vi.mock("./useKinHost", () => ({ kinHostAtom: "host" }));
+vi.mock("../../../state/atom-registry", () => ({
+  appAtomRegistry: {
+    get: () => ({ _tag: "host", environmentId: active }),
+    subscribe: (atom: string, receive: (result?: unknown) => void) => {
+      if (atom === "host") receive();
+      else
+        receive({
+          _tag: "Success",
+          value: {
+            live: true,
+            value: { chats: [{ chatId: "chat-1", archivedAt: null, unread: 3 }] },
+          },
+        });
+      return () => {};
+    },
+  },
+}));
+vi.mock("expo-notifications", () => ({
+  addNotificationReceivedListener: listener,
+  getPresentedNotificationsAsync: async () => tray,
+  dismissNotificationAsync: async (id: string) => {
+    tray = tray.filter(({ request }) => request.identifier !== id);
+    await step("notifications")(id);
+  },
+  getLastNotificationResponse: () => lastResponse,
+  clearLastNotificationResponse: () => {
+    lastResponse = null;
+  },
+  setBadgeCountAsync: async (count: number) => {
+    badge = count;
+  },
 }));
 vi.mock("expo-file-system", () => ({
   Paths: { cache: "cache" },
@@ -34,6 +98,8 @@ vi.mock("expo-image", () => ({
 }));
 
 const { KIN_PHONE_SESSION_ADAPTERS, kinEndSessions } = await import("./kinCompanyDrop");
+const { dismissKinNotifications, installKinNotificationSync } =
+  await import("../notifications/kinNotificationSync");
 
 const a = "env-a" as EnvironmentId;
 const b = "env-b" as EnvironmentId;
@@ -41,6 +107,12 @@ const b = "env-b" as EnvironmentId;
 beforeEach(() => {
   done.length = 0;
   faults.clear();
+  active = a;
+  reconciliation = undefined;
+  askHost.mockReset();
+  badge = 8;
+  lastResponse = null;
+  tray = [note(a, chat(a)), note(b, chat(b))];
 });
 
 describe("kinEndSessions", () => {
@@ -101,6 +173,121 @@ describe("kinEndSessions", () => {
       "outbox-identity:env-a:p-ben:true",
       "waiting-keep:env-a:p-ben",
     ]);
+  });
+
+  it.each(["removed", "sign_out", "switch"] as const)(
+    "on %s clears all of the departing host's previews, but reads and lapses keep open topics",
+    async (reason) => {
+      const device = note("device", {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-a/kin-default/people/person-1/devices",
+      });
+      const other = note("other", { ...chat(b), topic: "c:chat-1", version: 2 });
+      const coding = note("coding", { deepLink: "/threads/env-a/123" });
+      const keepOnRead = [
+        device,
+        note("question", { ...chat(a), topic: "q:which", version: 1 }),
+        note("chat", { ...chat(a), topic: "c:chat-1", version: 2 }),
+        note(
+          "bundle",
+          JSON.stringify({
+            kin: 1,
+            orgId: "kin-default",
+            deepLink: "/kin/env-a/kin-default/work",
+            topic: "b:held",
+          }),
+        ),
+        other,
+        coding,
+      ];
+      tray = [note("legacy", chat(a)), ...keepOnRead];
+      lastResponse = { notification: device };
+      await dismissKinNotifications(a, () => true);
+      await kinEndSessions([a], "session_lapsed");
+      expect(tray).toEqual(keepOnRead);
+      expect(lastResponse).toEqual({ notification: device });
+      expect(badge).toBe(8);
+
+      await kinEndSessions(
+        [a],
+        reason === "switch" ? "sign_out" : reason,
+        reason === "switch" ? "p-ben" : undefined,
+      );
+      expect(tray).toEqual([other, coding]);
+      expect(lastResponse).toBeNull();
+      expect(badge).toBe(0);
+    },
+  );
+
+  it("restores a different active company's live badge and keeps its pending tap", async () => {
+    active = b;
+    const dispose = installKinNotificationSync();
+    try {
+      const pending = { notification: note("other", chat(b)) };
+      lastResponse = pending;
+      badge = 8;
+      await kinEndSessions([a], "removed");
+      expect(lastResponse).toBe(pending);
+      expect(badge).toBe(3);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("keeps a newer alert replacing the same tag during reconciliation and checks every page", async () => {
+    const { KIN_PUSH_TOPICS_MAX } = await import("@t3tools/contracts");
+    tray = Array.from({ length: KIN_PUSH_TOPICS_MAX + 1 }, (_, i) =>
+      note(`tag-${i}`, { ...chat(a), topic: `q:${i}`, version: 1 }),
+    );
+    const newer = note("tag-0", { ...chat(a), topic: "q:0", version: 2 });
+    askHost.mockImplementation(async (_, __, { input }: { input: { topics: string[] } }) => {
+      if (input.topics.length > KIN_PUSH_TOPICS_MAX) return { _tag: "Failure" };
+      if (input.topics.includes("q:0")) tray = [newer, ...tray.slice(1)];
+      return {
+        _tag: "Success",
+        value: {
+          badge: 2,
+          unknown: [],
+          remove: input.topics.map((topic) => ({ topic, version: 1 })),
+        },
+      };
+    });
+    const dispose = installKinNotificationSync();
+    try {
+      await reconciliation;
+      expect(tray).toEqual([newer]);
+      expect(badge).toBe(2);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("ignores the old person's late reconciliation after an identity switch", async () => {
+    const started = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<unknown>();
+    askHost.mockImplementation(() => {
+      started.resolve();
+      return answer.promise;
+    });
+    const tag = note("reused", { ...chat(a), topic: "q:which", version: 1 });
+    tray = [tag];
+    const dispose = installKinNotificationSync();
+    try {
+      await started.promise;
+      await kinEndSessions([a], "sign_out", "p-ben");
+      expect(tray).toEqual([]);
+      tray = [tag];
+      answer.resolve({
+        _tag: "Success",
+        value: { badge: 10, unknown: [], remove: [{ topic: "q:which", version: 1 }] },
+      });
+      await reconciliation;
+      expect(tray).toEqual([tag]);
+      expect(badge).toBe(0);
+    } finally {
+      dispose();
+    }
   });
 
   it("keeps everything through a lapse", async () => {

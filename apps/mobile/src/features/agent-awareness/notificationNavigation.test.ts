@@ -3,6 +3,7 @@ import * as Notifications from "expo-notifications";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
+import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
 import { installAgentNotificationNavigation } from "./notificationNavigation";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
@@ -48,6 +49,36 @@ function responseWithData(data: Record<string, unknown>, identifier = "notificat
 afterEach(() => {
   readyQueue.length = 0;
   vi.restoreAllMocks();
+});
+
+it("lists passive notifications without interrupting and hides settled ones entirely", () => {
+  const passive = {
+    date: 1,
+    request: {
+      identifier: "quiet",
+      trigger: null,
+      content: {
+        title: "Update",
+        subtitle: null,
+        body: "On Friday",
+        data: {},
+        sound: null,
+        interruptionLevel: "passive" as const,
+        categoryIdentifier: "kin.message",
+        launchImageName: null,
+        badge: 2,
+        attachments: [],
+        threadIdentifier: null,
+      },
+    },
+  };
+  expect(foregroundNotificationBehavior(passive, null)).toEqual({
+    shouldShowList: true,
+    shouldShowBanner: false,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  });
+  expect(foregroundNotificationBehavior(passive, null, true).shouldShowList).toBe(false);
 });
 
 describe("extractAgentNotificationDeepLink", () => {

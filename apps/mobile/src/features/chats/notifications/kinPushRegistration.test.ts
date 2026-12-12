@@ -160,7 +160,9 @@ describe("kinPushRegisterInput", () => {
     expect(kinPushToken("ios", "ABCDEF0123")).toBe("abcdef0123");
     expect(kinPushToken("android", fcm)).toBe(fcm);
     const ios = kinPushRegisterInput({ os: "ios", orgId, token: "abcdef0123", sandbox: true });
-    const android = kinPushRegisterInput({ os: "android", orgId, token: fcm, sandbox: true });
+    const phone = { os: "android", orgId, token: fcm, sandbox: true } as const;
+    expect(kinPushRegisterInput(phone).quietChannel).toBe(false);
+    const android = kinPushRegisterInput({ ...phone, quietChannel: true });
     expect(ios).toEqual({
       orgId,
       token: "abcdef0123",
