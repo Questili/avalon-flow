@@ -102,6 +102,7 @@ import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
 import { draftModelSelectionApplies } from "./lib/chatThreadActions";
+import { retainedPhotoIds, unsavedPhotoMarkers } from "./kin/kinDraftPhotos";
 import { createDeferredStorage, createMemoryStorage } from "./lib/storage";
 import { getDefaultServerModel } from "./providerModels";
 import {
@@ -2596,19 +2597,8 @@ export function partializeComposerDraftStoreState(
       ...(draft.runtimeMode ? { runtimeMode: draft.runtimeMode } : {}),
       ...(draft.interactionMode ? { interactionMode: draft.interactionMode } : {}),
     };
-    // An image whose data URL storage refused comes back as a file to attach again.
-    const keptImageIds = new Set(draft.persistedAttachments.map(({ id }) => id));
-    const droppedImages = draft.images.filter(({ id }) => !keptImageIds.has(id));
-    if (draft.keepUnsavedImageMarkers === true && droppedImages.length > 0)
-      persistedDraft.files = [
-        ...(persistedDraft.files ?? []),
-        ...droppedImages.map(({ id, name, mimeType, sizeBytes }) => ({
-          id,
-          name,
-          mimeType,
-          sizeBytes,
-        })),
-      ];
+    const markers = unsavedPhotoMarkers(draft);
+    if (markers.length > 0) persistedDraft.files = [...(persistedDraft.files ?? []), ...markers];
     persistedDraftsByThreadKey[threadKey] = persistedDraft;
   }
   const persistedDraftThreadsByThreadKey: DeepMutable<
@@ -2758,18 +2748,11 @@ function verifyPersistedAttachments(
       return state;
     }
     const imageIdSet = new Set(current.images.map((image) => image.id));
-    if (refused && current.keepUnsavedImageMarkers === true) {
-      // Retain unchanged photos unless even those plus the markers did not fit.
-      const old = readStoredComposerDraftState()?.draftsByThreadKey[threadKey]?.attachments ?? [];
-      const stillSaved = old.filter((saved) =>
-        current.persistedAttachments.some(
-          (now) => now.id === saved.id && now.dataUrl === saved.dataUrl,
-        ),
+    if (refused && current.keepUnsavedImageMarkers)
+      persistedIdSet = retainedPhotoIds(
+        current.persistedAttachments,
+        readStoredComposerDraftState()?.draftsByThreadKey[threadKey]?.attachments ?? [],
       );
-      persistedIdSet.clear();
-      if (stillSaved.length < current.persistedAttachments.length)
-        for (const { id } of stillSaved) persistedIdSet.add(id);
-    }
     const persistedAttachments = current.persistedAttachments.filter(
       (attachment) => imageIdSet.has(attachment.id) && persistedIdSet.has(attachment.id),
     );
