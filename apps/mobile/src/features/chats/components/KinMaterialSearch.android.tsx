@@ -14,6 +14,7 @@ import { View } from "react-native";
 import type { AppBarSearch } from "../../../components/ui/AppBar.types";
 import { NativeThemeHost } from "../../../components/ui/NativeThemeHost.android";
 import { ScreenHeaderButton } from "../../../components/ui/ScreenHeaderButton.android";
+import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
 import { useToolbarLayout } from "../../../components/ui/useToolbarLayout";
 import { useScaledTextRole } from "../../settings/appearance/useScaledTextRole";
 
@@ -41,6 +42,7 @@ export function Field({
 }) {
   const gt = useGT();
   const { height, paddingTop, paddingBottom } = useToolbarLayout();
+  const { buttonSize } = useAndroidControlSizing();
   const { value, onChangeText, onClear, onSubmit, placeholder } = search;
   const input = useRef<TextFieldRef>(null);
   const text = useNativeState(value);
@@ -112,10 +114,10 @@ export function Field({
                 {placeholder}
               </Text>
             </TextField.Placeholder>
-            {/* Compose discovers its slots before a new child's props arrive on the first edit. */}
+            {/* A late slot misses the first edit. A zero-sized RN host takes the whole field. */}
             <TextField.TrailingIcon>
               <RNHostView matchContents>
-                <View>
+                <View style={{ width: buttonSize, height: buttonSize }}>
                   {value.length > 0 ? (
                     <ScreenHeaderButton
                       accessibilityLabel={search.clearAccessibilityLabel ?? gt`Clear search`}
