@@ -730,14 +730,27 @@ features:
       - apps/server/src/kin/work/KinRecords.test.ts
 
   - id: shared-list-entry
-    name: Add or update an entry in a team list
+    name: Add an entry in a team list
     tab: tasks
-    web: [lists, "?list"]
-    phone: [tab:tasks, KinLists, KinList, KinListEntryNew, KinEntryEdit]
-    roles: { owner: both, co_owner: both, lead: both, member: both }
+    phone: [tab:tasks, KinLists, KinList, KinListEntryNew]
+    form: true
+    roles: { owner: phone, co_owner: phone, lead: phone, member: phone }
     note: >-
       Only for custom lists shared with the team. The host decides which entries,
       fields and status changes the viewer can see and edit.
+    proof:
+      - apps/mobile/src/features/chats/KinListEntryNew.test.tsx
+      - packages/client-runtime/src/kin/kinLists.test.ts
+      - apps/server/src/kin/work/KinRecords.test.ts
+
+  - id: shared-list-edit
+    name: Change an entry in a team list
+    tab: tasks
+    web: [lists, "?list", "?task"]
+    phone: [tab:tasks, KinLists, KinList, KinWorkItem, KinEntryEdit]
+    form: true
+    depth_reason: Status and choices change on the entry. Text fields open a separate editor to protect unsaved input on Back.
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     proof:
       - packages/client-runtime/src/kin/kinLists.test.ts
       - apps/server/src/kin/work/KinRecords.test.ts

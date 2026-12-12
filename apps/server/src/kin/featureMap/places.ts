@@ -944,16 +944,36 @@ export const KIN_PLACES = [
   },
   {
     "id": "shared-list-entry",
-    "name": "Add or update an entry in a team list",
+    "name": "Add an entry in a team list",
+    "web": [],
+    "phone": [
+      "tab:tasks",
+      "KinLists",
+      "KinList",
+      "KinListEntryNew"
+    ],
+    "roles": {
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
+    },
+    "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
+    "form": true
+  },
+  {
+    "id": "shared-list-edit",
+    "name": "Change an entry in a team list",
     "web": [
       "lists",
-      "?list"
+      "?list",
+      "?task"
     ],
     "phone": [
       "tab:tasks",
       "KinLists",
       "KinList",
-      "KinListEntryNew",
+      "KinWorkItem",
       "KinEntryEdit"
     ],
     "roles": {
@@ -962,8 +982,8 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
-    "form": false
+    "note": "",
+    "form": true
   },
   {
     "id": "entry-edit",
