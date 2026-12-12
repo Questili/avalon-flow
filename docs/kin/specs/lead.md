@@ -645,6 +645,6 @@ The writer saves validated changes, journal additions and any regenerated index 
 
 ### Memory writer operations
 
-The former Git writer, memory pull requests and remote recovery procedure are retired. On a legacy installation, the importer reads the local checkout before retiring it. `Memory.recover(orgId)` rechecks the local migration state and rebuilds the index. It cannot fetch history from GitHub or replace missing blobs.
+The former Git writer, memory pull requests and remote recovery procedure are retired. On a legacy installation, the importer reads the local checkout before retiring it. Stop the runner before calling `Memory.recover(orgId)`. It rechecks the local migration state, removes old read checkouts that active turns can still be using, and rebuilds the index. It cannot fetch history from GitHub or replace missing blobs.
 
 For migration precautions see [Memory storage and upgrades](../../../ops/kin/host/README.md#memory-storage-and-upgrades). For recovery, use a [matched database and userdata backup](../../../ops/kin/host/restore.md).

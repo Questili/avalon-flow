@@ -44,6 +44,9 @@ export function installKin(navigate: (href: string) => void, read: KinLinkReader
       if (paths.length > 1 && kinHome.readKinIsHome()) {
         const action = kinNotificationLanding(paths, read, rootNavigationRef.getRootState());
         if (action) return rootNavigationRef.dispatch(action);
+        console.warn(
+          "Kin push: could not open the full destination; opening the first screen only",
+        );
         if (paths[0]) navigate(paths[0]);
         return;
       }
