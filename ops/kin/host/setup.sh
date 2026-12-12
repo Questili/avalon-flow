@@ -899,8 +899,8 @@ else
   UNIT_CHANGED=1
 fi
 
-# T3's managed policy, KIN_HOST_POLICY in packages/contracts/src/kinHost.ts. Root-owned so kin
-# can't loosen it; the server reads it at start and logs a warning while it isn't in force.
+# The rollback-compatible file loads as KIN_HOST_POLICY on current servers. Root-owned so
+# kin can't loosen it; the server warns at startup when it isn't installed.
 POLICY_FILE=/etc/t3code/policy.json
 if [ -f "$POLICY_FILE" ] && cmp -s "$SCRIPT_DIR/policy.json" "$POLICY_FILE"; then
   say "$POLICY_FILE is current."

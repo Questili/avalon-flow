@@ -669,7 +669,8 @@ function KinDocSelectionMenu(props: {
     if (root === null || scroller === null) return;
     const clear = () => setHeld(null);
     const actions = observeSelectionActions({
-      element: root,
+      element: scroller,
+      restoreAfterScroll: true,
       getActionElement: () => barRef.current,
       onDismiss: clear,
       onSelection: () => {
