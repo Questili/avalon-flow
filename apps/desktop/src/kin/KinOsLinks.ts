@@ -37,7 +37,7 @@ export const make = Effect.fn("KinOsLinks.make")(function* (isDevelopment: boole
   });
 
   return {
-    configure: Effect.gen(function* () {
+    configure: Effect.fn("kin.osLinks.configure")(function* () {
       const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
       const runPromise = Effect.runPromiseWith(
@@ -55,6 +55,6 @@ export const make = Effect.fn("KinOsLinks.make")(function* (isDevelopment: boole
       if (launchLink !== undefined) receive(launchLink);
       for (const url of pendingLinks.splice(0)) receive(url);
       if (pendingReveal) reveal();
-    }).pipe(Effect.withSpan("kin.osLinks.configure")),
+    }),
   };
 });

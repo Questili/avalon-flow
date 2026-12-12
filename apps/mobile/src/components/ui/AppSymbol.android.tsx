@@ -98,6 +98,7 @@ import IconLink from "@tabler/icons-react-native/IconLink";
 import IconMail from "@tabler/icons-react-native/IconMail";
 import IconList from "@tabler/icons-react-native/IconList";
 import IconListNumbers from "@tabler/icons-react-native/IconListNumbers";
+import IconListTree from "@tabler/icons-react-native/IconListTree";
 import IconMenu2 from "@tabler/icons-react-native/IconMenu2";
 import IconMessageCircleQuestion from "@tabler/icons-react-native/IconMessageCircleQuestion";
 import IconMessage from "@tabler/icons-react-native/IconMessage";
@@ -258,6 +259,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   phone: IconPhone,
   "list.bullet": IconList,
   "list.number": IconListNumbers,
+  "list.bullet.indent": IconListTree,
   "line.3.horizontal": IconMenu2,
   "line.3.horizontal.decrease": IconFilter,
   "line.3.horizontal.decrease.circle": IconFilter,
