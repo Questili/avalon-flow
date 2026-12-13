@@ -845,18 +845,20 @@ const registerFields = Effect.fn("KinSpaces.registerFields")(function* (
 });
 
 // Only the creation revision identifies the source: editors can remove or replace any block.
-const registerHome = Effect.fn("KinSpaces.registerHome")(function* (
-  orgId: KinOrgId,
-  space: string,
-) {
+const teamOrigin = Effect.fn("KinSpaces.teamOrigin")(function* (orgId: KinOrgId, space: string) {
   if (!space.startsWith("team-")) return null;
   const starter = yield* parsedAt(orgId, space, TEAM, 1);
   const details = starter?.body?.pages
     .find((page) => page.id === "entry" && page.param === "key")
     ?.blocks.find((block) => block.id === "details");
-  return details?.type === "record" && kinSpaceRegisterId(details.list) !== null
-    ? details.list
-    : null;
+  return {
+    register:
+      details?.type === "record" && kinSpaceRegisterId(details.list) !== null ? details.list : null,
+    kind:
+      starter?.body && !starter.body.composed
+        ? kinSpaceHomeDefaults(space, starter.body).kind
+        : null,
+  };
 });
 
 /**
@@ -2412,8 +2414,9 @@ const homeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   space: string,
   body: KinSpaceBody,
 ) {
-  const { kind } = kinSpaceHomeDefaults(space, body);
-  const register = yield* registerHome(orgId, space);
+  const origin = yield* teamOrigin(orgId, space);
+  const kind = origin ? origin.kind : kinSpaceHomeDefaults(space, body).kind;
+  const register = origin?.register ?? null;
   if (register !== null && !(yield* registerFields(orgId, viewer, register))) return false;
   if (kind === "money") return yield* moneyOpenTo(orgId, viewer);
   if (kind === "projects") return (yield* workFields(orgId, viewer, "projects")) !== null;
@@ -2456,10 +2459,13 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
     if (Option.isNone(found)) continue;
     if (id.startsWith("team-") && found.value.teamRev > 0) {
       const lists = kinSpaceListsRead(found.value.body);
-      const register = yield* registerHome(orgId, id);
+      const origin = yield* teamOrigin(orgId, id);
+      const register = origin?.register ?? null;
       if (register !== null && !(yield* registerFields(orgId, viewer, register))) continue;
       // A copy of Money stays with Money, as the built-in one does when Invoices is off.
-      if (kinSpaceHomeDefaults(id, found.value.body).kind === "money") {
+      if (origin?.kind === "clients" && !clientsAllowed) continue;
+      if (origin?.kind === "projects" && !(yield* workFields(orgId, viewer, "projects"))) continue;
+      if (origin?.kind === "money") {
         if (!(yield* moneyOpenTo(orgId, viewer))) continue;
       } else if (lists.includes("invoices") && !(yield* workFields(orgId, viewer, "invoices")))
         continue;
@@ -2793,11 +2799,7 @@ export const change = Effect.fn("KinSpaces.change")(function* (
   const { orgId } = input;
   const { personId } = yield* personIn([caller.person], orgId);
   const { body } = yield* current(orgId, input.space, personId);
-  const source = yield* registerHome(orgId, input.space);
-  if (
-    source !== null &&
-    !(yield* registerFields(orgId, yield* viewerFor(caller.people, orgId), source))
-  )
+  if (!(yield* homeOpenTo(orgId, yield* viewerFor(caller.people, orgId), input.space, body)))
     return yield* unknownSpace;
   if (!kinSpaceListsRead(body).includes(input.change.list))
     return yield* invalid(`This space doesn't show ${input.change.list}.`);

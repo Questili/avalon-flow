@@ -398,6 +398,35 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("starting over doesn't remove a team Money copy's original access gate", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const copy = "team-ledger1234567890";
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    const made = yield* KinSpaces.shape(caller, {
+      orgId,
+      space: "money",
+      team: true,
+      rev: 0,
+      create: { id: copy, name: "Ledger" },
+    });
+    assert.isTrue(made.ok);
+    const rebuilt = yield* SpaceTools.shape(scope, {
+      space: copy,
+      team: true,
+      rev: 1,
+      blank: true,
+      ops: [],
+    });
+    assert.isTrue(rebuilt.ok);
+    yield* ownChatOf(zoya);
+    assert.isEmpty((yield* SpaceTools.catalogue(scope, { space: copy })).spaces);
+    assert.strictEqual(yield* refused(SpaceTools.read(scope, { space: copy })), "not_found");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a Money layout editor cannot erase owner controls with a blank rebuild", () =>
   Effect.gen(function* () {
     yield* seed;
