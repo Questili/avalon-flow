@@ -831,16 +831,20 @@ const registerFields = Effect.fn("KinSpaces.registerFields")(function* (
   return yield* workFields(orgId, viewer, list);
 });
 
-/** The team list a team space was made over (`registerStarter`), named by its entry page. */
-const registerHome = (space: string, body: KinSpaceBody) => {
+// Only the creation revision identifies the source: editors can remove or replace any block.
+const registerHome = Effect.fn("KinSpaces.registerHome")(function* (
+  orgId: KinOrgId,
+  space: string,
+) {
   if (!space.startsWith("team-")) return null;
-  const details = body.pages
+  const starter = yield* parsedAt(orgId, space, TEAM, 1);
+  const details = starter?.body?.pages
     .find((page) => page.id === "entry" && page.param === "key")
     ?.blocks.find((block) => block.id === "details");
   return details?.type === "record" && kinSpaceRegisterId(details.list) !== null
     ? details.list
     : null;
-};
+});
 
 /**
  * The lists `viewer` may read, each with its fields and their rows, cached per `(viewer, seq)`.
@@ -1280,10 +1284,12 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         };
       }
       // A grant outlives the reader's access to the home; the layout is closed to them with it.
-      const viewer = team ? yield* viewerFor(caller.people, orgId) : null;
+      const viewer =
+        team || space.startsWith("team-") ? yield* viewerFor(caller.people, orgId) : null;
       if (viewer !== null && !(yield* homeOpenTo(orgId, viewer, space, now.body)))
         return yield* notHere;
       const ownerParts =
+        team &&
         viewer !== null &&
         viewer._tag !== "ownerLevel" &&
         kinSpaceHomeDefaults(space, now.body).kind === "money"
@@ -2260,8 +2266,8 @@ const homeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   body: KinSpaceBody,
 ) {
   const { kind } = kinSpaceHomeDefaults(space, body);
-  const register = kind === null ? registerHome(space, body) : null;
-  if (register !== null) return (yield* registerFields(orgId, viewer, register)) !== null;
+  const register = yield* registerHome(orgId, space);
+  if (register !== null && !(yield* registerFields(orgId, viewer, register))) return false;
   if (kind === "money") return yield* moneyOpenTo(orgId, viewer);
   if (kind === "projects") return (yield* workFields(orgId, viewer, "projects")) !== null;
   if (kind !== "clients") return true;
@@ -2303,7 +2309,7 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
     if (Option.isNone(found)) continue;
     if (id.startsWith("team-") && found.value.teamRev > 0) {
       const lists = kinSpaceListsRead(found.value.body);
-      const register = registerHome(id, found.value.body);
+      const register = yield* registerHome(orgId, id);
       if (register !== null && !(yield* registerFields(orgId, viewer, register))) continue;
       // A copy of Money stays with Money, as the built-in one does when Invoices is off.
       if (kinSpaceHomeDefaults(id, found.value.body).kind === "money") {
@@ -2605,6 +2611,12 @@ export const change = Effect.fn("KinSpaces.change")(function* (
   const { orgId } = input;
   const { personId } = yield* personIn([caller.person], orgId);
   const { body } = yield* current(orgId, input.space, personId);
+  const source = yield* registerHome(orgId, input.space);
+  if (
+    source !== null &&
+    !(yield* registerFields(orgId, yield* viewerFor(caller.people, orgId), source))
+  )
+    return yield* unknownSpace;
   if (!kinSpaceListsRead(body).includes(input.change.list))
     return yield* invalid(`This space doesn't show ${input.change.list}.`);
   const ops = yield* Operations.resolve();

@@ -3699,6 +3699,25 @@ describe("a team space over a company's own list", () => {
         );
         assert.strictEqual(offList, "invalid_state");
 
+        const edit = (rev: number) =>
+          KinSpaces.change(changer, {
+            orgId,
+            space,
+            change: {
+              _tag: "edit",
+              list: register,
+              key: lathe.key,
+              rev,
+              values: { severity: "Medium" },
+            },
+          });
+        const saved = yield* edit(lathe.rev);
+        assert.strictEqual(saved.key, lathe.key);
+        assert.strictEqual(
+          yield* reason(edit(saved.rev).pipe(Effect.provideService(CodingAgentCall, "rhea-key"))),
+          "not_allowed",
+        );
+
         // Layout rights are the space's own: Dev is refused, Zoya edits once granted.
         const rename = (name: string, rev: number, to: string) =>
           KinSpaces.shape(caller(name), { ...team, rev, ops: [{ op: "name", name: to }] });
@@ -3773,6 +3792,38 @@ describe("a team space over a company's own list", () => {
         const listed = (yield* KinSpaces.list(who("rhea"), orgId)).spaces.map((one) => one.id);
         assert.include(listed, space);
         for (const [target] of refused) assert.notInclude(listed, target);
+
+        // Removing the entry block cannot detach a space from its original list's access rules.
+        const removed = yield* KinSpaces.shape(caller("zoya"), {
+          ...team,
+          rev: 4,
+          ops: [{ op: "remove", part: "details" }],
+        });
+        assert.isTrue(removed.ok, JSON.stringify(removed));
+        yield* OwnerMoney.updateList(who("rhea"), {
+          orgId,
+          list: defined.list,
+          rev: defined.rev,
+          team: false,
+        });
+        assert.strictEqual(
+          yield* reason(KinSpaces.view(who("dev"), { orgId, space })),
+          "not_found",
+        );
+        const visible = yield* KinSpaces.list(who("dev"), orgId);
+        assert.isFalse(visible.spaces.some((one) => one.id === space));
+        assert.strictEqual(yield* reason(edit(saved.rev)), "not_found");
+        assert.strictEqual(
+          yield* reason(
+            KinSpaces.shape(caller("dev"), {
+              orgId,
+              space,
+              rev: 0,
+              ops: [{ op: "name", name: "Hidden" }],
+            }),
+          ),
+          "not_allowed",
+        );
       }).pipe(Effect.provide(layer)),
   );
 });

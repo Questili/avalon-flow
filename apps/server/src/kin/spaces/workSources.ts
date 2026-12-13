@@ -104,8 +104,6 @@ export interface WorkPage {
   readonly offset: number;
   readonly limit: number;
   readonly openKey?: string | undefined;
-  /** Whether SQL paging excludes `state = 'done'` rows; defaults to `true` for work/projects/custom registers and `false` for invoices. */
-  readonly excludeDone?: boolean | undefined;
 }
 export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   orgId: KinOrgId,
@@ -128,7 +126,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   const due = list === "invoices" && viewer._tag === "ownerLevel" ? invoiceDue(sql) : sql`r.due_at`;
   const visible = list === "projects" ? crmSeenBy(sql, viewer) : seenBy(sql, viewer);
   const where = sql`r.org_id = ${orgId} AND r.register_id = ${registerId} AND ${visible}`;
-  const excludeDone = page !== undefined && (page.excludeDone ?? list !== "invoices");
+  const excludeDone = page !== undefined && list !== "invoices";
   const filter = excludeDone ? sql`${where} AND r.state <> 'done'` : where;
   const writes = (plan !== null || extra.length > 0) && !viewer.keyed;
   const member =
