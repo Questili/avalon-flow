@@ -13,6 +13,7 @@ import {
   type KinOrgsListResult,
   type KinOwnerTimeZoneRead,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -161,12 +162,16 @@ describe("makeKinClient", () => {
           promises: [],
           next: Number(messageId.split("-")[1]) + 1,
         });
+        const refused = KinMessageId.make("refused-0");
+        const refusal = new KinChatError({ reason: "not_allowed", message: "Not available." });
         const { kinClient, registry, count } = yield* setup({
-          "kin.work.chatPromises": ({ orgId, messageId, additional }: KinChatPromisesInput) =>
-            Effect.succeed({
+          "kin.work.chatPromises": ({ orgId, messageId, additional }: KinChatPromisesInput) => {
+            if (messageId === refused) return Effect.fail(refusal);
+            return Effect.succeed({
               ...page(messageId!),
               ...(orgId === org ? { additional: additional?.map(page) } : {}),
-            }),
+            });
+          },
         });
         const ids = Array.from({ length: 25 }, (_, i) => KinMessageId.make("message-" + i));
         const load = (orgId: KinOrgId, messages: readonly KinMessageId[]) =>
@@ -194,6 +199,21 @@ describe("makeKinClient", () => {
         );
         expect(yield* load(org, large)).toEqual(expected(large));
         expect(count("kin.work.chatPromises")).toBe(6);
+
+        const first = KinMessageId.make("legacy-1");
+        const last = KinMessageId.make("legacy-3");
+        const reads = yield* Effect.all(
+          [load(org, [refused, first]), load(otherOrg, [first, refused, last])],
+          { concurrency: "unbounded" },
+        );
+        expect(
+          reads.map((group) =>
+            group.map((exit) => (Exit.isFailure(exit) ? Cause.squash(exit.cause) : exit.value)),
+          ),
+        ).toEqual([
+          [refusal, refusal],
+          [page(first), refusal, page(last)],
+        ]);
       }),
     ),
   );

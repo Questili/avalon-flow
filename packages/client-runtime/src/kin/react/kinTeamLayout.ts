@@ -115,9 +115,10 @@ export function useTeamLayout(
         });
   const editors = (team?.eligible ?? []).flatMap((personId) => {
     const name = view.people.find((person) => person.id === "person:" + personId)?.name;
-    if (!name) return [];
+    const editorRev = team?.editorRev;
+    if (!name || editorRev === undefined) return [];
     const grant = !team?.editors?.includes(personId);
-    const key = JSON.stringify([personId, grant]);
+    const key = JSON.stringify([personId, grant, editorRev]);
     return [
       {
         personId,
@@ -125,7 +126,9 @@ export function useTeamLayout(
         grant,
         confirm: confirm === key,
         choose: () =>
-          confirm === key ? void submit({ editor: { personId, grant } }) : setConfirm(key),
+          confirm === key
+            ? void submit({ editor: { personId, grant, rev: editorRev } })
+            : setConfirm(key),
       },
     ];
   });

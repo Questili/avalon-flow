@@ -426,25 +426,31 @@ export function makeKinClient<R, ER>(
     delay: Effect.yieldNow,
     collectWhile: (entries) => entries.size < KIN_CHAT_PROMISE_BATCH,
     runAll: Effect.fnUntraced(function* (entries) {
-      for (const [first, ...rest] of Object.values(
-        Arr.groupBy(entries, (entry) => entry.request.orgId),
-      )) {
+      for (const group of Object.values(Arr.groupBy(entries, (entry) => entry.request.orgId))) {
+        const [first, ...rest] = group;
         const { environmentId, orgId, messageId } = first.request;
         const read = (id: KinMessageId, additional?: readonly KinMessageId[]) =>
-          chatPromises.run(registry, {
-            environmentId,
-            input: { orgId, messageId: id, result: "open", additional },
-          });
-        const { additional, ...page } = yield* read(
+          Effect.exit(
+            chatPromises.run(registry, {
+              environmentId,
+              input: { orgId, messageId: id, result: "open", additional },
+            }),
+          );
+        const result = yield* read(
           messageId,
           rest.map((e) => e.request.messageId),
         );
+        if (Exit.isFailure(result)) {
+          for (const entry of group) entry.completeUnsafe(result);
+          continue;
+        }
+        const { additional, ...page } = result.value;
         first.completeUnsafe(Exit.succeed(page));
         // Older hosts answer only the primary message.
-        for (const [i, entry] of rest.entries())
-          entry.completeUnsafe(
-            Exit.succeed(additional?.[i] ?? (yield* read(entry.request.messageId))),
-          );
+        for (const [i, entry] of rest.entries()) {
+          const extra = additional?.[i];
+          entry.completeUnsafe(extra ? Exit.succeed(extra) : yield* read(entry.request.messageId));
+        }
       }
     }),
   });

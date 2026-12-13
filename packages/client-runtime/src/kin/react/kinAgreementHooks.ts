@@ -12,7 +12,7 @@ import { kinListSend } from "../kinLists.ts";
 
 import type { KinDealRow, KinRecordDetail } from "@t3tools/contracts";
 import { useState } from "react";
-import { kinDealAgreements } from "../kinPromises.ts";
+import { kinChatPromiseFilters, kinDealAgreements } from "../kinPromises.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkSettled, type KinWorkNames } from "../kinWork.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
@@ -204,10 +204,10 @@ export function makeKinChatAgreements<R, E>(
       setBusy(false);
       setProblem(outcome.ok ? null : outcome.problem);
       if (outcome.ok) setEdit(null);
-      app.registry.refresh(atom);
-      if (messageId === undefined)
-        app.registry.refresh(query({ orgId, messageId: item.messageId, result: "open" }));
-      else app.registry.refresh(query({ orgId, result: "open" }));
+      const refresh = new Set([atom, query({ orgId, messageId: item.messageId, result: "open" })]);
+      for (const filter of kinChatPromiseFilters(item.state, state))
+        refresh.add(query({ orgId, result: filter }));
+      for (const page of refresh) app.registry.refresh(page);
     };
     const rows = (data?.promises ?? []).map((item) => {
       const key = `${item.messageId}:${item.index}`;

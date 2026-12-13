@@ -400,7 +400,12 @@ it.effect(
       const undo = { orgId, ...promises[0]!, state: "mistake" as const };
       yield* ChatPromises.change([other], undo).pipe(Effect.flip);
       yield* ChatPromises.change([person], undo);
-      yield* ChatPromises.change([person], undo).pipe(Effect.flip);
+      assert.include(yield* Effect.flip(ChatPromises.change([person], undo)), {
+        reason: "conflict",
+      });
+      assert.include(yield* Effect.flip(ChatPromises.change([other], undo)), {
+        reason: "not_found",
+      });
       assert.lengthOf((yield* list("mistake")).promises, 1);
       assert.lengthOf((yield* list("both")).promises, 0);
       yield* ChatPromises.change([person], {

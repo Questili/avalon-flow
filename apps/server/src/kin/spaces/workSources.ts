@@ -24,6 +24,7 @@ import {
 } from "../work/recordRows.ts";
 import { listDef, stateLabel, PRESETS } from "../work/registers.ts";
 import {
+  hasLiveTeamSession,
   placesOf,
   notesSeenBy,
   clientsPlaceSeenBy,
@@ -105,12 +106,15 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   const writes = extra.length > 0 && !viewer.keyed;
   const member =
     writes && viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
-  const [stats] = page
-    ? yield* sql<{
-        n: number;
-        private: number;
-      }>`SELECT COUNT(*) AS n,MAX(r.sensitive OR ${inheritedSensitive(sql)}) AS private FROM kin_records r WHERE ${filter} AND ${countedEntry(sql)}`
-    : [];
+  const projectEditor =
+    list === "projects" && member !== undefined && (yield* hasLiveTeamSession(orgId, member));
+  const [stats] =
+    page && page.limit > 0
+      ? yield* sql<{
+          n: number;
+          private: number;
+        }>`SELECT COUNT(*) AS n,MAX(r.sensitive OR ${inheritedSensitive(sql)}) AS private FROM kin_records r WHERE ${filter} AND ${countedEntry(sql)}`
+      : [];
   const select = Effect.fnUntraced(function* (key?: string) {
     const rows = yield* sql<{
       recordId: string;
@@ -154,7 +158,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
           writes &&
           (viewer._tag === "ownerLevel" ||
             (list === "projects"
-              ? member !== undefined && row.owner === `person:${member}` && !row.private
+              ? projectEditor && row.owner === `person:${member}` && !row.private
               : can?.get(row.recordId)?.edit === true)),
         remove: false,
       },
@@ -177,6 +181,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       },
     }));
   });
+  if (page?.limit === 0) return { rows: page.openKey ? yield* select(page.openKey) : [] };
   const rows = yield* select();
   const opened =
     page?.openKey && !rows.some((row) => row.key === page.openKey)
