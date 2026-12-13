@@ -437,7 +437,7 @@ it("announces an unchanged screen at the deadline, not at the 300ms settle", asy
     {
       look: async () => ({
         png,
-        address: "http://localhost:9821/kin/settings?tab=a#private",
+        address: "http://localhost:9821/kin/settings?tab=a#private-fragment",
         title: "Fixture",
       }),
       targetAt: async () => null,
@@ -465,13 +465,13 @@ it("announces an unchanged screen at the deadline, not at the 300ms settle", asy
   const [header, click] = await readLines<Truth>(paths.truth);
   expect(header?.temperament).toMatchObject({ temperament: "hurried", announceWaits: 3000 });
   expect(click).toMatchObject({
-    after: { address: "http://localhost:9821/kin/settings?tab=a#private" },
+    after: { address: "http://localhost:9821/kin/settings?tab=a#private-fragment" },
     changed: false,
     waitAnnouncementMs: 3000,
     screenWaitMs: 3000,
     settleCapped: false,
   });
-  expect(await NodeFSP.readFile(paths.journal, "utf8")).not.toContain("private");
+  expect(await NodeFSP.readFile(paths.journal, "utf8")).not.toContain("private-fragment");
 });
 
 it("keeps the worker's chosen notes, refusing the 16th and overlong or multiline entries", async () => {

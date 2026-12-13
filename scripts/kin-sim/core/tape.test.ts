@@ -71,7 +71,7 @@ it("writes NDJSON without overwriting, loads it atomically and unloads", () => {
     const invalid = NodePath.join(dir, "invalid.ndjson");
     NodeFS.writeFileSync(invalid, "{}\n");
     expect(() => tape.load(invalid)).toThrow();
-    expect(tape.state).toEqual({ path, recording: false, loaded: true });
+    expect(tape.state).toEqual({ path: NodeFS.realpathSync(path), recording: false, loaded: true });
     expect(tape.take("owner", "kin.work.list", {})).toEqual([
       {
         kind: "exit",

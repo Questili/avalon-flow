@@ -781,6 +781,7 @@ describe("KinRefreshHub", () => {
         "work/allDayZone.ts",
         "work/statements/invoiceCredits.ts",
       ],
+      kin_pulse_snoozes: ["pulse/KinPulse.ts", "pulse/holds.ts"],
       // Lists read only rows a company defined (`built_in = 0`). The deals files write the built-in
       // deals row's stages and pipeline flag, and KinRecords a built-in row and the next number,
       // which no list read selects. The bank list's mark moves `workLists` as it is set.
@@ -854,7 +855,8 @@ describe("KinRefreshHub", () => {
       "work/deals.ts",
     ]);
     const watches = NodeFS.readFileSync(NodePath.join(root, "watches/KinWatches.ts"), "utf8");
-    assert.strictEqual(watches.match(/touch\(orgId, "watches"\)/g)?.length, 9);
+    // Reversing a payment can reopen an automatically closed watch, independently of manual restart.
+    assert.strictEqual(watches.match(/touch\(orgId, "watches"\)/g)?.length, 10);
     const routines = NodeFS.readFileSync(NodePath.join(root, "triggers/routines.ts"), "utf8");
     assert.include(routines, "keepAllDayDays(settings.orgId, before, settings.timeZone)");
     for (const topic of ["pulse", "moneyStatements"])
