@@ -116,7 +116,7 @@ const entry: Actions["items"][number] = {
 };
 
 function RegisterAdds({ kit }: { readonly kit: KinSpaceKit }) {
-  return useKinSpaceRegisterAdds(kit).map((add) => (
+  return useKinSpaceRegisterAdds(kit, kit.view.body.pages[0]).map((add) => (
     <button key={add.list} type="button" aria-label={add.title ?? add.list} onClick={add.onPress} />
   ));
 }
@@ -338,6 +338,8 @@ it("opens a team list's own entry form for its add, never a prospect draft", asy
     await render(entry, ["list:leads", "deals"]);
     await act(async () => button(entry.label).click());
     expect(phone.navigate).toHaveBeenLastCalledWith("KinListEntryNew", form);
+    expect(button("Leads")).toBeNull();
+    await render(prospect, ["list:leads"]);
     await act(async () => button("Leads").click());
     expect(phone.navigate).toHaveBeenLastCalledWith("KinListEntryNew", form);
     expect(container.querySelector("input")).toBeNull();
@@ -363,6 +365,7 @@ it("shows fixed register values and submits them only while both permissions hol
   const action = { ...entry, set: { region: "north" } };
   try {
     await render(action, ["list:leads"]);
+    expect(button("Leads")).toBeNull();
     await act(async () => button(entry.label).click());
     expect(container.textContent).toContain("north");
     await fill("Lead", "Sample");

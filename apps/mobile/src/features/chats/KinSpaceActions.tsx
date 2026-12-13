@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
+import { spaceEntryAdds, spaceEntryForm } from "@t3tools/client-runtime/kin/kinSpaceEntry";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -7,12 +8,10 @@ import {
   type KinWorkReadState,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
-  KinListId,
   KinPartyCreateInput,
-  kinSpaceBlocks,
   kinSpaceRegisterId,
   type KinSpaceBlock,
-  type KinSpaceList,
+  type KinSpacePage,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
@@ -49,50 +48,28 @@ const textFields = {
 const isTextField = (name: string): name is keyof typeof textFields =>
   Object.hasOwn(textFields, name);
 
-const isListId = Schema.is(KinListId);
-/** A team list's own id when `list` is one (`list:<id>`), for its canonical new entry form. */
-const registerOf = (list: KinSpaceList) => {
-  const id = kinSpaceRegisterId(list);
-  return id !== null && isListId(id) ? id : null;
-};
-// The entry form asks for every field itself, so only an action that fixes no values opens it.
-const registerForm = (item: Item) =>
-  Object.keys(item.set ?? {}).length === 0 ? registerOf(item.list) : null;
-
-/**
- * The team lists this space reads that the reader may add to, each named by the block showing it.
- * Each opens Lists' own new entry form, which rechecks the list and the reader when it opens.
- */
-export function useKinSpaceRegisterAdds(kit: KinSpaceKit) {
+export function useKinSpaceRegisterAdds(kit: KinSpaceKit, page: KinSpacePage | undefined) {
   const navigation = useNavigation();
   const { target, view } = kit;
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
   const drafting = useContext(DraftContext)?.draft != null;
   if (!canCreate || drafting) return [];
-  const blocks = kinSpaceBlocks(view.body);
-  return view.can.add.flatMap((list) => {
-    const id = registerOf(list);
-    if (id === null) return [];
-    const shown = blocks.find((block) => "source" in block && block.source.list === list);
-    return [
-      {
+  return spaceEntryAdds(page, view, kit.openKey).map(({ list, title }) => ({
+    list,
+    title,
+    onPress: () =>
+      navigation.navigate("KinListEntryNew", {
+        environmentId: target.environmentId,
+        orgId: target.orgId,
         list,
-        title: shown && "title" in shown && shown.title ? shown.title : null,
-        onPress: () =>
-          navigation.navigate("KinListEntryNew", {
-            environmentId: target.environmentId,
-            orgId: target.orgId,
-            list: id,
-          }),
-      },
-    ];
-  });
+      }),
+  }));
 }
 
 // A custom action must run as defined, never as a partial add with its other fields dropped.
 function addForm(view: KinSpaceKit["view"], item: Item) {
   if (item.ask.length === 0 || new Set(item.ask).size !== item.ask.length) return null;
-  if (registerOf(item.list) !== null) {
+  if (kinSpaceRegisterId(item.list) !== null) {
     const { fields } = kinSpaceListView(view, item.list);
     const field = (name: string) =>
       fields.find((one) => one.name === name && one.writes && name !== "state");
@@ -177,7 +154,7 @@ function useDraftState(target: ProviderProps["target"], state: ProviderProps["st
     permission === "refused" ||
     state._tag === "refused" ||
     state._tag === "gone" ||
-    (draft && registerOf(draft.item.list) !== null && !canCreate) ||
+    (draft && kinSpaceRegisterId(draft.item.list) !== null && !canCreate) ||
     (draft &&
       view !== null &&
       (!view.can.add.includes(draft.item.list) || draft.scope !== scope || !form));
@@ -242,8 +219,8 @@ export function KinSpaceActions({
       view.can.add.includes(item.list) &&
       (item.list === "deals"
         ? canAddDeal
-        : registerOf(item.list) !== null
-          ? canAddEntry && (registerForm(item) !== null || controller.granted)
+        : kinSpaceRegisterId(item.list) !== null
+          ? canAddEntry && (spaceEntryForm(item) !== null || controller.granted)
           : controller.granted),
   );
   if (!actions.length) return null;
@@ -255,7 +232,7 @@ export function KinSpaceActions({
           item.ask.length === 1 &&
           item.ask[0] === "title" &&
           Object.keys(item.set ?? {}).length === 0;
-        const entry = registerForm(item);
+        const entry = spaceEntryForm(item);
         if (entry !== null)
           return (
             <Button

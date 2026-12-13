@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { spaceEntryAdds, type SpaceEntryAdd } from "@t3tools/client-runtime/kin/kinSpaceEntry";
 import {
   KIN_LISTS,
   KIN_LISTS_PAGE,
@@ -44,7 +45,6 @@ import { useKinShell } from "../useKinShell";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import type { Kit } from "./kit";
 import { CompactTip } from "./SpaceDeal";
-import { spaceEntryAdds, type SpaceEntryAdd } from "./spaceEntry";
 
 /**
  * The team lists `page` shows that this reader may add entries to (`spaceEntryAdds`), while the
@@ -52,10 +52,10 @@ import { spaceEntryAdds, type SpaceEntryAdd } from "./spaceEntry";
  */
 export function useSpaceEntryAdds(
   page: KinSpacePage | undefined,
-  kit: Pick<Kit, "view" | "target">,
+  kit: Pick<Kit, "view" | "target" | "openKey">,
 ): ReadonlyArray<SpaceEntryAdd> {
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(kit.target.environmentId));
-  return canCreate ? spaceEntryAdds(page, kit.view) : [];
+  return canCreate ? spaceEntryAdds(page, kit.view, kit.openKey) : [];
 }
 
 /** The header's Add entry: one button, or a menu of the page's team lists when it shows several. */

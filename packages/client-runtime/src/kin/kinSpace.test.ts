@@ -7,7 +7,13 @@ import {
 import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinProspectsHome, kinSpaceDay, kinSpaceMorph, kinSpaceMorphs } from "./kinSpace.ts";
+import {
+  kinProspectsHome,
+  kinSpaceFullRecord,
+  kinSpaceDay,
+  kinSpaceMorph,
+  kinSpaceMorphs,
+} from "./kinSpace.ts";
 import { kinSpaceHome } from "./kinSpaceHome.ts";
 
 const fields: ReadonlyArray<KinSpaceField> = [
@@ -178,5 +184,17 @@ describe("kinSpaceHome", () => {
     const customTitle = kinSpaceHome(tasksView({}, "Urgent tasks"), m);
     expect(customTitle.kind).toBe("tasks");
     expect(customTitle.page?.blocks.map((block) => block.id)).toEqual(["entries"]);
+  });
+});
+
+it("opens a custom-list record on its own list, never Tasks or Money", () => {
+  const key = "SITE-7";
+  const row = { key, rev: 1, values: {}, can: { edit: true, remove: false } };
+  const view = { opened: [{ list: "list:site_visits" as const, row }] };
+  expect(kinSpaceFullRecord(view, key)).toEqual({ kind: "register", list: "site_visits", key });
+  expect(kinSpaceFullRecord(view, "SITE-8")).toBeNull();
+  expect(kinSpaceFullRecord({ opened: [{ list: "invoices", row }] }, key)).toEqual({
+    kind: "entry",
+    key,
   });
 });

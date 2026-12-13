@@ -17,12 +17,7 @@ import {
   kinSpaceMorph,
   kinSpaceBlockTitle,
 } from "@t3tools/client-runtime/kin/kinSpace";
-import {
-  KinSpaceId,
-  kinSpaceRegisterId,
-  type KinSpaceBlock,
-  type KinRecordKey,
-} from "@t3tools/contracts";
+import { KinSpaceId, type KinSpaceBlock, type KinRecordKey } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages, useLocale } from "gt-react-native";
 import { Activity, type ComponentRef, useEffect, useRef, useState } from "react";
@@ -303,7 +298,7 @@ function ReadySpace({
     : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
   const deals = useProspectSearch(kit, parts, prospects && seesClients === true && dealsOn);
-  const registerAdds = useKinSpaceRegisterAdds(kit);
+  const adds = useKinSpaceRegisterAdds(kit, layout.page);
   const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
     setRefreshId((id) => id + 1);
@@ -322,11 +317,6 @@ function ReadySpace({
     );
   });
   const record = kinSpaceFullRecord(view, openKey);
-  // A team list's entry opens on its own page, as Lists opens it, never as a task.
-  const entry =
-    openKey && view.opened?.some((one) => one.row.key === openKey && kinSpaceRegisterId(one.list))
-      ? openKey
-      : null;
   const menu: AppBarMenuItem[] = [];
   if (!openKey && layout.choices.length) {
     menu.push({
@@ -394,9 +384,9 @@ function ReadySpace({
           : null;
   const title = tab?.title ?? page?.title ?? view.body.name;
   const addEntry = m(msg("Add entry"));
-  const adds = openKey ? [] : registerAdds;
+  const directAdd = adds.length === 1 && !layout.kind;
   const addMenus: AppBarMenu[] =
-    adds.length > 1
+    adds.length > 0 && !directAdd
       ? [
           {
             title: addEntry,
@@ -410,10 +400,9 @@ function ReadySpace({
           },
         ]
       : [];
-  const addActions: AppBarAction[] =
-    adds.length === 1
-      ? [{ accessibilityLabel: addEntry, icon: "plus", primary: true, onPress: adds[0]!.onPress }]
-      : [];
+  const addActions: AppBarAction[] = directAdd
+    ? [{ accessibilityLabel: addEntry, icon: "plus", primary: true, onPress: adds[0]!.onPress }]
+    : [];
   const menus: AppBarMenu[] = [
     ...addMenus,
     ...(canShape && menu.length
@@ -530,15 +519,7 @@ function ReadySpace({
                       : openRecord("KinWorkItem", { ...target, task: record.key }),
               },
             ]
-          : entry
-            ? [
-                {
-                  accessibilityLabel: m(copy.fullView),
-                  icon: "list.bullet",
-                  onPress: () => openRecord("KinWorkItem", { ...target, task: entry }),
-                },
-              ]
-            : addActions
+          : addActions
       }
       menus={menus}
     >

@@ -3,6 +3,7 @@ import {
   formatKinWhen,
   kinSpaceBlocks,
   kinSpaceIsBuiltin,
+  kinSpaceRegisterId,
   kinSpaceFits,
   kinSpaceLayoutsFor,
   type KinSpaceBlock,
@@ -273,7 +274,11 @@ export const kinSpaceBlockTitle = (block: KinSpaceBlock | KinSpaceContainer) =>
 export function kinSpaceFullRecord(view: Pick<KinSpaceView, "opened">, key: KinRecordKey | null) {
   if (!key) return null;
   const record = view.opened?.find((one) => one.row.key === key);
-  if (!record || !kinSpaceIsBuiltin(record.list) || record.list === "deals") return null;
+  if (!record || record.list === "deals") return null;
+  if (!kinSpaceIsBuiltin(record.list)) {
+    const list = kinSpaceRegisterId(record.list);
+    return list === null ? null : { kind: "register" as const, list, key };
+  }
   const kind = { work: "task", projects: "project", invoices: "entry", clients: "client" } as const;
   return { kind: kind[record.list], key };
 }
