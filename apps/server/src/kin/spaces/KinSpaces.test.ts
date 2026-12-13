@@ -3258,10 +3258,10 @@ describe("homeOnly primary space reads", () => {
     "omits rows, summaries, seq and stamp on starter homes while keeping fields, team, rights, people and history",
     () =>
       Effect.gen(function* () {
-        yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
-        VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
         const { client, project, task } = yield* seedPrimaryRecords;
         const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
 
         // Read starter primary spaces with homeOnly before any full/shape read touches the cache.
         for (const space of ["tasks", "projects", "clients", "money"]) {
