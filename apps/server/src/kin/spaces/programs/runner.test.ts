@@ -21,10 +21,10 @@ const runs = (ctx: Ctx, id: string) =>
     runId: string;
     status: string;
     step: number;
-    cursor: string | null;
+    checkpoint: string | null;
     dueAt: number | null;
   }>`
-    SELECT run_id AS "runId", status, step, cursor, due_at AS "dueAt" FROM kin_process_runs
+    SELECT run_id AS "runId", status, step, checkpoint, due_at AS "dueAt" FROM kin_process_runs
     WHERE org_id = ${ctx.orgId} AND process_id = ${id} ORDER BY created_at, rowid`;
 
 const messages = (ctx: Ctx) =>
@@ -95,7 +95,7 @@ it.effect("runs a button workflow only once on, through decline, approval and a 
       yield* drain(ctx.orgId);
       const [waiting] = yield* runs(ctx, id);
       assert.strictEqual(waiting!.status, "review");
-      assert.isNotNull(waiting!.cursor);
+      assert.isNotNull(waiting!.checkpoint);
       assert.deepStrictEqual(yield* messages(ctx), ["Invented: starting the weekly check."]);
       const first = yield* reviewOf(ctx, id);
       yield* drain(ctx.orgId);
@@ -120,7 +120,7 @@ it.effect("runs a button workflow only once on, through decline, approval and a 
       );
       assert.strictEqual(reasonOf(doubled), "invalid_state");
 
-      // The cursor resumes after the approval: the opening message isn't sent again.
+      // The checkpoint resumes after the approval: the opening message isn't sent again.
       yield* drain(ctx.orgId);
       const made = yield* tasks(ctx, "Invented: weekly follow-up");
       assert.lengthOf(made, 1);
@@ -128,7 +128,7 @@ it.effect("runs a button workflow only once on, through decline, approval and a 
       const paused = (yield* runs(ctx, id))[1]!;
       assert.strictEqual(paused.status, "waiting");
       assert.strictEqual(paused.dueAt, 30 * 60_000);
-      assert.isNotNull(paused.cursor);
+      assert.isNotNull(paused.checkpoint);
       assert.deepStrictEqual(yield* messages(ctx), [
         "Invented: starting the weekly check.",
         "Invented: starting the weekly check.",

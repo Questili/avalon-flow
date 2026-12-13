@@ -321,7 +321,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_process_runs",
-    "created_at cursor due_at event_seq figures org_id outcome process_id question review_rev run_id status step updated_at version",
+    "checkpoint created_at due_at event_seq figures org_id outcome process_id question review_rev run_id status step updated_at version",
   ],
   ["kin_process_versions", "body created_at org_id process_id version"],
   [

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { decide, evaluate, PROCESS_LIMITS, type Cursor, type Decision } from "./decide.ts";
+import { PROCESS_LIMITS } from "./model.ts";
+import { evaluate } from "./values.ts";
+import { decide, type Checkpoint, type Decision } from "./decide.ts";
 import type { Process, Step, Term, Value, Values } from "./model.ts";
 
 const START_BUTTON: Process["start"] = { when: "button" };
@@ -14,9 +16,9 @@ function makeProcess(overrides: Partial<Process> & { readonly steps: readonly St
   };
 }
 
-function roundTrip(cursor: Cursor): Cursor {
-  const serialized = JSON.parse(JSON.stringify(cursor)) as Cursor;
-  expect(serialized).toEqual(cursor);
+function roundTrip(checkpoint: Checkpoint): Checkpoint {
+  const serialized = JSON.parse(JSON.stringify(checkpoint)) as Checkpoint;
+  expect(serialized).toEqual(checkpoint);
   return serialized;
 }
 
@@ -267,7 +269,7 @@ describe("decide", () => {
     expect(() => decide(badCondition, {}, BASE_NOW)).toThrow(/boolean/i);
   });
 
-  it("executes actions, persists JSON-serializable cursor, and resumes with saveAs injection", () => {
+  it("executes actions, persists JSON-serializable checkpoint, and resumes with saveAs injection", () => {
     const process = makeProcess({
       steps: [
         {
@@ -301,7 +303,7 @@ describe("decide", () => {
       saveAs: "taskKey",
     });
 
-    const c1 = roundTrip(d1.cursor);
+    const c1 = roundTrip(d1.checkpoint);
     const d2 = decide(process, fields, BASE_NOW + 1000, {
       ...c1,
       variables: { ...c1.variables, taskKey: "task-99" },
@@ -313,7 +315,7 @@ describe("decide", () => {
       values: { key: "deal-7", other: "task-99" },
     });
 
-    const c2 = roundTrip(d2.cursor);
+    const c2 = roundTrip(d2.checkpoint);
     const d3 = decide(process, fields, BASE_NOW + 2000, c2);
     expect(d3.kind).toBe("action");
     if (d3.kind !== "action") return;
@@ -322,7 +324,7 @@ describe("decide", () => {
       values: { text: "Linked task-99" },
     });
 
-    const c3 = roundTrip(d3.cursor);
+    const c3 = roundTrip(d3.checkpoint);
     const d4 = decide(process, fields, BASE_NOW + 3000, c3);
     expect(d4).toEqual({
       kind: "done",
@@ -374,9 +376,9 @@ describe("decide", () => {
     while (decision.kind === "action") {
       stepNum += 1;
       created.push(decision.effect.values.title ?? null);
-      const saved = roundTrip(decision.cursor);
+      const saved = roundTrip(decision.checkpoint);
       const saveAs = decision.effect.saveAs;
-      const resumed: Cursor =
+      const resumed: Checkpoint =
         saveAs !== undefined
           ? { ...saved, variables: { ...saved.variables, [saveAs]: `T-${stepNum}` } }
           : saved;
@@ -405,14 +407,14 @@ describe("decide", () => {
     expect(d1.at).toBe(BASE_NOW + 5 * 60_000);
 
     // Early resume stays waiting for the same timestamp
-    const c1 = roundTrip(d1.cursor);
+    const c1 = roundTrip(d1.checkpoint);
     const dEarly = decide(process, { state: "open" }, BASE_NOW + 2 * 60_000, c1);
     expect(dEarly.kind).toBe("wait");
     if (dEarly.kind !== "wait") return;
     expect(dEarly.at).toBe(BASE_NOW + 5 * 60_000);
 
     // Resume at target time continues with refreshed fields
-    const c2 = roundTrip(dEarly.cursor);
+    const c2 = roundTrip(dEarly.checkpoint);
     const dReady = decide(process, { state: "escalated" }, BASE_NOW + 5 * 60_000, c2);
     expect(dReady.kind).toBe("action");
     if (dReady.kind !== "action") return;
@@ -443,29 +445,34 @@ describe("decide", () => {
     if (d0.kind !== "wait") return;
     expect(d0.at).toBe(BASE_NOW + 60_000);
 
-    const d1 = decide(process, { state: "pending" }, BASE_NOW + 60_000, roundTrip(d0.cursor));
+    const d1 = decide(process, { state: "pending" }, BASE_NOW + 60_000, roundTrip(d0.checkpoint));
     expect(d1.kind).toBe("wait");
     if (d1.kind !== "wait") return;
     expect(d1.at).toBe(BASE_NOW + 120_000);
 
-    const d2 = decide(process, { state: "approved" }, BASE_NOW + 120_000, roundTrip(d1.cursor));
+    const d2 = decide(process, { state: "approved" }, BASE_NOW + 120_000, roundTrip(d1.checkpoint));
     expect(d2.kind).toBe("action");
     if (d2.kind !== "action") return;
     expect(d2.effect).toEqual({ action: "sendMessage", values: { text: "Approved!" } });
 
     // Timeout at absolute deadline when still false
-    const d2False = decide(process, { state: "pending" }, BASE_NOW + 120_000, roundTrip(d1.cursor));
+    const d2False = decide(
+      process,
+      { state: "pending" },
+      BASE_NOW + 120_000,
+      roundTrip(d1.checkpoint),
+    );
     expect(d2False.kind).toBe("wait");
     if (d2False.kind !== "wait") return;
     expect(d2False.at).toBe(BASE_NOW + 180_000);
 
     expect(() =>
-      decide(process, { state: "pending" }, BASE_NOW + 180_000, roundTrip(d2False.cursor)),
+      decide(process, { state: "pending" }, BASE_NOW + 180_000, roundTrip(d2False.checkpoint)),
     ).toThrow(/timed out/i);
 
     // Strictly past absolute deadline times out even if condition later flipped true
     expect(() =>
-      decide(process, { state: "approved" }, BASE_NOW + 180_001, roundTrip(d2False.cursor)),
+      decide(process, { state: "approved" }, BASE_NOW + 180_001, roundTrip(d2False.checkpoint)),
     ).toThrow(/timed out/i);
   });
 
@@ -505,14 +512,14 @@ describe("decide", () => {
       process,
       { key: "rec-1", rev: 1, state: "draft", amount: 1000 },
       BASE_NOW + 1000,
-      { ...roundTrip(d1.cursor), variables: { targetState: "review" } },
+      { ...roundTrip(d1.checkpoint), variables: { targetState: "review" } },
     );
     expect(allowed.kind).toBe("action");
 
     // Disallowed jump draft -> approved
     expect(() =>
       decide(process, { key: "rec-1", rev: 1, state: "draft", amount: 1000 }, BASE_NOW + 1000, {
-        ...roundTrip(d1.cursor),
+        ...roundTrip(d1.checkpoint),
         variables: { targetState: "approved" },
       }),
     ).toThrow(/transition is not allowed/i);
@@ -520,7 +527,7 @@ describe("decide", () => {
     // Conditional transition review -> approved blocked when amount > 5000
     expect(() =>
       decide(process, { key: "rec-1", rev: 2, state: "review", amount: 9000 }, BASE_NOW + 1000, {
-        ...roundTrip(d1.cursor),
+        ...roundTrip(d1.checkpoint),
         variables: { targetState: "approved" },
       }),
     ).toThrow(/transition is not allowed/i);
@@ -530,7 +537,7 @@ describe("decide", () => {
       process,
       { key: "rec-1", rev: 2, state: "review", amount: 5000 },
       BASE_NOW + 1000,
-      { ...roundTrip(d1.cursor), variables: { targetState: "approved" } },
+      { ...roundTrip(d1.checkpoint), variables: { targetState: "approved" } },
     );
     expect(condAllowed.kind).toBe("action");
 
@@ -550,7 +557,7 @@ describe("decide", () => {
         locked,
         { key: "rec-1", rev: 1, state: "open" },
         BASE_NOW + 1000,
-        roundTrip(lockedFirst.cursor),
+        roundTrip(lockedFirst.checkpoint),
       ),
     ).toThrow(/transition is not allowed/i);
   });
@@ -586,7 +593,7 @@ describe("decide", () => {
     let current = decide(nestedActions, {}, BASE_NOW);
     while (current.kind === "action") {
       titles.push(current.effect.values.title ?? null);
-      current = decide(nestedActions, {}, BASE_NOW + 1000, roundTrip(current.cursor));
+      current = decide(nestedActions, {}, BASE_NOW + 1000, roundTrip(current.checkpoint));
     }
     expect(titles).toEqual(["A-1", "A-2", "B-1", "B-2"]);
     expect(current.kind).toBe("done");
@@ -609,10 +616,12 @@ describe("decide", () => {
     const r1 = decide(heavy, {}, BASE_NOW);
     expect(r1.kind).toBe("action");
     if (r1.kind !== "action") return;
-    const r2 = decide(heavy, {}, BASE_NOW + 1000, roundTrip(r1.cursor));
+    const r2 = decide(heavy, {}, BASE_NOW + 1000, roundTrip(r1.checkpoint));
     expect(r2.kind).toBe("action");
     if (r2.kind !== "action") return;
-    expect(() => decide(heavy, {}, BASE_NOW + 2000, roundTrip(r2.cursor))).toThrow(/step limit/i);
+    expect(() => decide(heavy, {}, BASE_NOW + 2000, roundTrip(r2.checkpoint))).toThrow(
+      /step limit/i,
+    );
   });
 
   it("enforces resource budgets across loops, recursion, string growth, and resumes", () => {
@@ -685,19 +694,19 @@ describe("decide", () => {
       ],
     });
 
-    let cursor: Cursor | undefined;
+    let checkpoint: Checkpoint | undefined;
     for (let i = 0; i < PROCESS_LIMITS.maxActions; i += 1) {
-      const d = decide(manyActions, {}, BASE_NOW + i * 1000, cursor);
+      const d = decide(manyActions, {}, BASE_NOW + i * 1000, checkpoint);
       expect(d.kind).toBe("action");
       if (d.kind !== "action") return;
-      cursor = roundTrip(d.cursor);
+      checkpoint = roundTrip(d.checkpoint);
     }
     expect(() =>
-      decide(manyActions, {}, BASE_NOW + (PROCESS_LIMITS.maxActions + 1) * 1000, cursor),
+      decide(manyActions, {}, BASE_NOW + (PROCESS_LIMITS.maxActions + 1) * 1000, checkpoint),
     ).toThrow(/action limit/i);
   });
 
-  it("rejects invalid inputs, wait bounds, and corrupted cursors safely", () => {
+  it("rejects invalid inputs, wait bounds, and corrupted checkpoints safely", () => {
     const simple = makeProcess({
       steps: [{ action: "sendMessage", with: { text: "ok" } }],
     });
@@ -731,15 +740,15 @@ describe("decide", () => {
       ),
     ).toThrow(/wait timeout limit/i);
 
-    // Corrupted cursor rejected
+    // Corrupted checkpoint rejected
     const d1 = decide(simple, {}, BASE_NOW);
     expect(d1.kind).toBe("action");
     if (d1.kind !== "action") return;
-    const tampered: Cursor = {
-      ...d1.cursor,
-      budget: { ...d1.cursor.budget, steps: -1 },
+    const tampered: Checkpoint = {
+      ...d1.checkpoint,
+      budget: { ...d1.checkpoint.budget, steps: -1 },
     };
-    expect(() => decide(simple, {}, BASE_NOW + 1000, tampered)).toThrow(/cursor/i);
+    expect(() => decide(simple, {}, BASE_NOW + 1000, tampered)).toThrow(/checkpoint/i);
 
     // Forbidden variable name rejected
     const badVar = makeProcess({

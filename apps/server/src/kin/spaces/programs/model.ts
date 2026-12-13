@@ -73,3 +73,21 @@ export interface PendingAction {
   readonly values: Values;
   readonly saveAs?: string;
 }
+
+export const PROCESS_LIMITS = {
+  maxSteps: 500,
+  maxActions: 50,
+  maxWaits: 10_080,
+  maxLoopIterations: 200,
+  maxLoopItems: 100,
+  maxStackDepth: 32,
+  maxRoutineDepth: 16,
+  maxRoutineCalls: 100,
+  maxVariables: 100,
+  maxTermDepth: 32,
+  maxTermNodes: 500,
+  maxStringLength: 16_384,
+  maxNameLength: 128,
+  maxWaitMinutes: 43_200,
+  maxWaitUntilTimeoutMinutes: 10_080,
+} as const;

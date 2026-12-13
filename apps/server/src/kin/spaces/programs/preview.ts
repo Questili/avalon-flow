@@ -1,6 +1,7 @@
 import { iso } from "../../dayText.ts";
 import * as Effect from "effect/Effect";
-import { decide, evaluate, type Cursor } from "./decide.ts";
+import { evaluate } from "./values.ts";
+import { decide, type Checkpoint } from "./decide.ts";
 import { invalid } from "./store.ts";
 import type { Process, Values } from "./model.ts";
 
@@ -8,9 +9,9 @@ export const simulate = (def: Process, fields: Values, now: number) =>
   Effect.try({
     try: () => {
       const steps: string[] = [];
-      let cursor: Cursor | undefined;
+      let checkpoint: Checkpoint | undefined;
       for (let index = 0; index < 64; index++) {
-        const next = decide(def, fields, now, cursor);
+        const next = decide(def, fields, now, checkpoint);
         if (next.kind === "done") {
           const figures = Object.entries(def.figures ?? {}).map(([label, term]) => ({
             label,
@@ -23,7 +24,7 @@ export const simulate = (def: Process, fields: Values, now: number) =>
         const { saveAs, action } = next.effect;
         if (action === "requestApproval" || saveAs)
           return { steps, finished: false, waitingFor: saveAs ?? "review" };
-        cursor = next.cursor;
+        checkpoint = next.checkpoint;
       }
       return { steps, finished: false };
     },

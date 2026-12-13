@@ -5,8 +5,8 @@ import { control, propose } from "./lifecycle.ts";
 import type { Process } from "./model.ts";
 import { cards, removedProcesses } from "./store.ts";
 const runs = (ctx: Ctx, id: string) =>
-  ctx.sql<{ runId: string; status: string; step: number; cursor: string | null }>`
-    SELECT run_id AS "runId", status, step, cursor FROM kin_process_runs
+  ctx.sql<{ runId: string; status: string; step: number; checkpoint: string | null }>`
+    SELECT run_id AS "runId", status, step, checkpoint FROM kin_process_runs
     WHERE org_id = ${ctx.orgId} AND process_id = ${id} ORDER BY created_at, rowid`;
 const stored = (ctx: Ctx, id: string) =>
   ctx.sql<{ status: string; rev: number; version: number }>`SELECT status, rev, version
@@ -132,8 +132,8 @@ it.effect("retries exactly the failed run and step, only while on", () =>
       yield* control(person(ctx), { id, rev: 1, action: "activate", requestId: "on" });
       yield* control(person(ctx), { id, rev: 2, action: "run", requestId: "go" });
       const [queued] = yield* runs(ctx, id);
-      // The runner's failure is out of scope here: a failed step with its cursor kept.
-      yield* ctx.sql`UPDATE kin_process_runs SET status = 'failed', step = 1, cursor = '{"kept":1}',
+      // The runner's failure is out of scope here: a failed step with its checkpoint kept.
+      yield* ctx.sql`UPDATE kin_process_runs SET status = 'failed', step = 1, checkpoint = '{"kept":1}',
         due_at = NULL, outcome = 'Stopped at step 2.'
         WHERE org_id = ${ctx.orgId} AND process_id = ${id}`;
       const token = queued!.runId + ":1";
@@ -158,7 +158,7 @@ it.effect("retries exactly the failed run and step, only while on", () =>
 
       yield* control(person(ctx), { id, rev: 4, action: "retry", run: token, requestId: "r2" });
       assert.deepStrictEqual(yield* runs(ctx, id), [
-        { runId: queued!.runId, status: "queued", step: 1, cursor: '{"kept":1}' },
+        { runId: queued!.runId, status: "queued", step: 1, checkpoint: '{"kept":1}' },
       ]);
       assert.isUndefined((yield* card(ctx, id))?.retry);
       const twice = yield* Effect.flip(

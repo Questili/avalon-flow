@@ -1,6 +1,6 @@
 import { kinSpaceRegisterId } from "@t3tools/contracts";
 
-import { PROCESS_LIMITS } from "./decide.ts";
+import { PROCESS_LIMITS } from "./model.ts";
 import type { Action, Process, Start, Step, Term, Value } from "./model.ts";
 
 const MAX_BYTES = 32_768;

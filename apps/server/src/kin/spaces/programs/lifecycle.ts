@@ -175,7 +175,7 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
       return yield* stale;
     // Stopped runs stay as history; nothing pending survives to run after a restore.
     const stopped =
-      yield* sql`UPDATE kin_process_runs SET status='stopped',question=NULL,cursor=NULL,due_at=NULL,
+      yield* sql`UPDATE kin_process_runs SET status='stopped',question=NULL,checkpoint=NULL,due_at=NULL,
       updated_at=${now},outcome=${action === "stop" ? "Stopped by you" : "Workflow removed"}
       WHERE org_id=${orgId} AND process_id=${id} AND status IN ('queued','waiting','review') RETURNING run_id`;
     if (action === "stop" && !stopped.length) return yield* stale;
@@ -204,7 +204,7 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
         ? yield* sql`UPDATE kin_process_runs SET status='queued',due_at=${now},updated_at=${now},
           outcome='Trying again' WHERE ${where} AND status='failed' RETURNING run_id`
         : yield* sql`UPDATE kin_process_runs SET status=${action === "approve" ? "queued" : "stopped"},
-          cursor=CASE WHEN ${action}='approve' THEN cursor ELSE NULL END, question=NULL,due_at=${action === "approve" ? now : null},updated_at=${now},
+          checkpoint=CASE WHEN ${action}='approve' THEN checkpoint ELSE NULL END, question=NULL,due_at=${action === "approve" ? now : null},updated_at=${now},
           outcome=${action === "approve" ? "Review approved" : "Review declined"}
           WHERE ${where} AND status='review' RETURNING run_id`;
     if (!changed.length) return yield* stale;

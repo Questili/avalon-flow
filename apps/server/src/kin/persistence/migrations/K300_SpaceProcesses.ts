@@ -22,7 +22,7 @@ export default Effect.gen(function* () {
     org_id TEXT NOT NULL, process_id TEXT NOT NULL, version INTEGER NOT NULL, run_id TEXT NOT NULL,
     event_seq INTEGER, review_rev INTEGER, status TEXT NOT NULL CHECK(status IN ('queued','executing','waiting','review','done','stopped','failed','skipped')),
     due_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-    step INTEGER NOT NULL DEFAULT 0, cursor TEXT, question TEXT, outcome TEXT, figures TEXT,
+    step INTEGER NOT NULL DEFAULT 0, checkpoint TEXT, question TEXT, outcome TEXT, figures TEXT,
     PRIMARY KEY(org_id,process_id,run_id),
     FOREIGN KEY(org_id,process_id,version) REFERENCES kin_process_versions(org_id,process_id,version) ON DELETE CASCADE
   )`;
