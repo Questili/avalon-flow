@@ -609,3 +609,27 @@ it("advertises only the shared MCP core, plus allowed native tools", () => {
   assert.include(names, "WebSearch");
   assert.notInclude(names, "WebFetch");
 });
+
+it("rejects an incomplete tool turn before building the next model request", () => {
+  const sample = makeSample(carryCase, caseBase("first_block"));
+  const use = (id: string) => ({ type: "tool_use", id, name: "example", input: {} });
+  const result = (tool_use_id: string) => ({ type: "tool_result", tool_use_id, content: "done" });
+  const start = [
+    { role: "user" as const, content: [txt("start")] },
+    { role: "assistant" as const, content: [use("one"), use("two")] },
+  ];
+  const request = (content: (ReturnType<typeof result> | ReturnType<typeof txt>)[]) =>
+    requestBody(sample, "high", [...start, { role: "user", content }], true);
+  const valid = [result("two"), { ...result("one"), is_error: true }, txt("next")];
+  assert.lengthOf(request(valid).messages, 3);
+  for (const partial of [
+    [],
+    [result("one")],
+    [result("two"), result("two")],
+    [result("one"), result("three")],
+    [txt("next"), result("one"), result("two")],
+  ]) {
+    assert.throws(() => request(partial), /tool_result/);
+  }
+  assert.throws(() => requestBody(sample, "high", start, true), /tool_result/);
+});

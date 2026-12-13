@@ -2607,6 +2607,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         : input;
   }
   const failed = (error: string): Block => ({ ...toolResult(call.id, error), is_error: true });
+  if (!base.codex && call.input === undefined) return failed("Missing tool input. Nothing ran.");
   const proxied = base.kinProxy
     ? yield* Kin.resolveProxyCall({
         testCase,
@@ -3120,12 +3121,13 @@ export const failedEarly = (expect: McpToolUseCase["expect"], run: SampleRun, pa
   ).some((check) => !check.pass && SETTLED.test(check.check));
 
 export const requestBody = (
-  { base, tools }: Sample,
+  { base, tools, testCase }: Sample,
   effort: string,
   messages: ReadonlyArray<ApiMessage>,
   gateway = false,
   session = false,
 ) => {
+  SessionWire.checkToolResults(messages, testCase.id);
   const markedTail = session || base.kinPlacement !== undefined;
   const systemCache = markedTail ? SessionWire.KIN_SESSION_CACHE : { type: "ephemeral" };
   return {
@@ -3444,13 +3446,25 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
       input?.push(...response.raw);
       transcript.push(...response.raw);
     }
-    messages.push({ role: "assistant", content: response.content });
+    // An omitted input gets an error result below, but the wire still requires an input object.
+    const content = response.content.map((block) =>
+      block.type === "tool_use" && block.input === undefined ? { ...block, input: {} } : block,
+    );
+    messages.push({ role: "assistant", content });
     responses.push(response.content);
     const long =
       maxSteps === Infinity ? Kin.longTurnNote(testCase.id, responses.length) : undefined;
     if (long !== undefined) yield* Effect.log(long);
     const texts = response.content.filter(isText).map((block) => block.text);
-    const uses = response.content.filter(isToolUse);
+    const ids = new Set<string>();
+    const uses = response.content.flatMap((block) => {
+      if (block.type !== "tool_use") return [];
+      const use = { input: undefined, ...block };
+      if (!isToolUse(use) || !use.id || ids.has(use.id))
+        throw new Error(`${testCase.id}: invalid tool_use at step ${step}`);
+      ids.add(use.id);
+      return [use];
+    });
     if (firstResponse) {
       recordCalls(uses.map((use) => recordedCall(step, use)));
       finalText = texts.join("\n\n");
@@ -3459,7 +3473,11 @@ export const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
       break;
     }
     recordCalls(ranCalls(sample, step, uses));
-    if (response.stop_reason !== "tool_use") {
+    // Some gateways end a turn with tool blocks. Answer them before any caption or rescue prompt.
+    if (
+      !uses.length ||
+      (response.stop_reason !== "tool_use" && response.stop_reason !== "end_turn")
+    ) {
       stopReason = response.stop_reason ?? "unknown";
       finalText = texts.join("\n\n");
       if (stopReason !== "end_turn" || followUp !== undefined) break;

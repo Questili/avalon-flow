@@ -1159,6 +1159,14 @@ it.effect.each([
 
 it.effect.each([
   { kind: "skip", prompt: pulseQuote },
+  {
+    kind: "send",
+    prompt: personQuote,
+    level: "now",
+    deliveredLevel: "now",
+    held: false,
+    endTurn: true,
+  },
   { kind: "send", prompt: pulseQuote, level: "quiet", deliveredLevel: "quiet", held: false },
   { kind: "send", prompt: pulseQuote, level: "check_in", deliveredLevel: "check_in", held: true },
   {
@@ -1203,7 +1211,7 @@ it.effect.each([
                     new Response(
                       JSON.stringify({
                         content: first ? [use] : [replyBlock("This request should never run.")],
-                        stop_reason: first ? "tool_use" : "end_turn",
+                        stop_reason: first && !("endTurn" in row) ? "tool_use" : "end_turn",
                         usage: { input_tokens: 0, output_tokens: 0 },
                       }),
                     ),
@@ -1228,6 +1236,24 @@ it.effect.each([
         );
       }
     }),
+);
+
+it.effect("answers an absent tool input as a failure without dispatching the action", () =>
+  Effect.gen(function* () {
+    const sample = makeSample(replyCase(pulseQuote), skipBase());
+    const result = yield* answerToolCall(sample, skipConfig, { ...skipUse, input: undefined });
+    assert.deepEqual(result, {
+      type: "tool_result",
+      tool_use_id: skipUse.id,
+      is_error: true,
+      content: "Missing tool input. Nothing ran.",
+    });
+  }).pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make(() => Effect.die("unexpected request")),
+    ),
+  ),
 );
 
 it.effect("refuses the default Kin skip mock while a person waits for words", () =>
