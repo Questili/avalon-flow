@@ -286,6 +286,30 @@ it.effect("each role reads what it may see, and no more", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("computer notices stay out of Needs you without hiding a private reminder failure", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const before = yield* open(rhea, true);
+    for (const [seq, id, message] of [
+      [1, "computer", "kin-reminder-failed:1"],
+      [2, "personal", "kin-run-skipped:2"],
+    ] as const) {
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+        author_role, kind, body, mentions_json, status, created_at)
+        VALUES (${message}, ${orgId}, 'chat-rhea', ${seq}, 'system', 'owner', 'system',
+          'Invented reminder did not run.', '[]', 'posted', ${stamp})`;
+      yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id, reason, created_at)
+        VALUES (${id}, ${orgId}, ${rhea}, 'chat-rhea', ${message}, 'decision', ${stamp})`;
+    }
+    const read = yield* open(rhea, true);
+    assert.notInclude(ids(read), "waiting:computer");
+    assert.include(ids(read), "waiting:personal");
+    assert.strictEqual(read.counts.waiting, before.counts.waiting + 1);
+    assert.strictEqual(read.counts.needsYou, before.counts.needsYou + 1);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("waiting counts only cards still open, in chats the person is still in", () =>
   Effect.gen(function* () {
     yield* seed;

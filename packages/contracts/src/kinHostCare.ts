@@ -8,7 +8,14 @@ import {
 } from "./auth.ts";
 import { IsoDateTime, KinText, KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinFourDigitDay } from "./kinMoney.ts";
-import { KinAgentId, KinChatError, KinMessageId, KinOrgId, KinWidgetId } from "./kinChat.ts";
+import {
+  KinAgentId,
+  KinChatError,
+  KinMessageId,
+  KinOrgId,
+  KinWidgetId,
+  type KinWaitingItem,
+} from "./kinChat.ts";
 
 /**
  * Why an agent's turn could not run, read by the server from the error itself, never from a
@@ -340,10 +347,13 @@ export const KIN_COMPUTER_NOTICE_PREFIXES = [
   "kin-running-spend:",
 ] as const;
 export const kinNoticesOnlyChat = (chat: { readonly chatId: string } | undefined) =>
-  chat?.chatId.startsWith("kin-notices:") === true;
+  chat?.chatId?.startsWith("kin-notices:") === true;
 
 export const kinComputerNoticeId = (id: string | null | undefined) =>
   id != null && KIN_COMPUTER_NOTICE_PREFIXES.some((prefix) => id.startsWith(prefix));
+
+export const kinChatWaiting = (item: KinWaitingItem) =>
+  !kinNoticesOnlyChat(item) && !kinComputerNoticeId(item.messageId);
 
 export const KinComputerNotice = Schema.Struct({
   messageId: KinMessageId,

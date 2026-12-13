@@ -705,6 +705,11 @@ describe("kinListSend refusals", () => {
         AsyncResult.failure(Cause.fail(new KinChatError({ reason, message }))) as never,
     });
 
+  it("distinguishes a temporary failure from a refusal without guessing from the words", async () => {
+    expect(await refused("unavailable", "Unavailable")).toMatchObject({ ok: false, retry: true });
+    expect(await refused("not_allowed", "Unavailable")).toMatchObject({ ok: false, retry: false });
+  });
+
   it.each([
     [
       "not_allowed",

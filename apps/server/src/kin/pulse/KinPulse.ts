@@ -8,7 +8,7 @@ import {
   KinPersonId,
   KinPulseFact,
   type KinPulseHandleAction,
-  type KinPulseHandled,
+  KinPulseHandled,
   type KinPulseScope,
   type KinShell as Shell,
   type KinWakeupId,
@@ -469,8 +469,8 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   readonly excludeOverflow?: boolean | undefined;
   /** What is set aside, without the facts it covers: for an agent asked about one. */
   readonly withAside?: boolean | undefined;
-  /** Personal reminder scope is independent of the owner-level permission to see facts. */
-  readonly personId?: string | undefined;
+  /** Null for a shared turn: the one non-owner reader need not be its only audience. */
+  readonly personId?: string | null | undefined;
   readonly limit?: number | undefined;
   readonly factKeys?: ReadonlySet<string> | undefined;
   /** What a tick already sensed (`lastTick`), instead of sensing again. */
@@ -484,14 +484,15 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
     ? current.filter((fact) => fact.sense !== "sense_overflow")
     : current;
   const personId =
-    input.viewer._tag === "owner"
-      ? input.personId
-      : input.viewer.people.length === 1
-        ? input.viewer.people[0]
-        : undefined;
+    input.personId === null
+      ? undefined
+      : input.viewer._tag === "owner"
+        ? input.personId
+        : input.viewer.people.length === 1
+          ? input.viewer.people[0]
+          : undefined;
   const snoozes = personId === undefined ? undefined : yield* factSnoozes(orgId, personId, at);
-  const holdReader =
-    personId === undefined ? input.viewer : { _tag: "people" as const, people: [personId] };
+  const holdReader = { _tag: "people" as const, people: personId === undefined ? [] : [personId] };
   let holds = holdsFor(input.holds ?? (yield* liveHolds(orgId, at)), holdReader);
   // A demoted owner must not keep reading a now-private record's title via their old snooze.
   if (input.viewer._tag === "people" && holds.some((hold) => hold.forPersonId !== null)) {
@@ -528,7 +529,7 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
   const reader = {
     viewer: input.viewer,
     level: yield* ownerLevelPeople(orgId),
-    personId: input.personId,
+    personId,
   };
   const facts = scoped
     .map((fact) =>
@@ -565,7 +566,7 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
     total: facts.length,
     facts: facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
     ...((input.includeHandled === true || input.withAside === true) && shownHolds.length > 0
-      ? { setAside: shownHolds.map((hold) => asideView(hold, input.viewer, input.personId)) }
+      ? { setAside: shownHolds.map((hold) => asideView(hold, input.viewer, personId)) }
       : {}),
   };
 });
@@ -1178,6 +1179,14 @@ const holdOn = Effect.fn("KinPulse.holdOn")(function* (input: {
   return input.action === "set" ? hold : null;
 });
 
+const sameHandling = Schema.toEquivalence(KinPulseHandled);
+const holdingReader = (by: KinWorkPrincipal, holding: Holding) =>
+  by._tag === "person"
+    ? by.personId
+    : holding._tag === "may" && holding.onWordOf === holding.forPersonId
+      ? (holding.onWordOf ?? undefined)
+      : undefined;
+
 /** Someone has a fact in hand, says it is not a problem, or sets its record aside; `undo` takes it back. */
 export const handle = Effect.fn("KinPulse.handle")(function* (input: {
   readonly orgId: KinOrgId;
@@ -1187,6 +1196,7 @@ export const handle = Effect.fn("KinPulse.handle")(function* (input: {
   readonly factKey: string;
   readonly wakeupId?: KinWakeupId;
   readonly action: KinPulseHandleAction;
+  readonly undoHandled?: KinPulseHandled | undefined;
   readonly until?: number | undefined;
   readonly note?: string | undefined;
   /** Who this caller sets or lifts a record's hold for; absent, it may not. */
@@ -1218,12 +1228,7 @@ export const handle = Effect.fn("KinPulse.handle")(function* (input: {
   const reader = {
     viewer: input.viewer,
     level,
-    personId:
-      input.by._tag === "person"
-        ? input.by.personId
-        : holding._tag === "may" && holding.onWordOf === holding.forPersonId
-          ? (holding.onWordOf ?? undefined)
-          : undefined,
+    personId: holdingReader(input.by, holding),
   };
   const isRecord = fact.subject.kind === "record" && fact.subject.recordId !== undefined;
   if (input.action === "set_aside" && (isRecord || input.orPlain !== true)) {
@@ -1261,35 +1266,54 @@ export const handle = Effect.fn("KinPulse.handle")(function* (input: {
     yield* senseAfresh(orgId);
     return yield* current();
   }
-  if (input.action === "undo") {
-    if (!isRecord && personId !== undefined) {
-      const removed = yield* sql`DELETE FROM kin_pulse_snoozes WHERE org_id = ${orgId}
-        AND person_id = ${personId} AND fact_key = ${fact.key} RETURNING fact_key`;
-      if (removed.length > 0) {
-        yield* senseAfresh(orgId);
-        return yield* current();
-      }
-    }
-    const held = asideOf(raw, yield* liveHolds(orgId, at), holdReader);
-    if (held !== undefined) {
-      if (holding._tag === "refused" || holding.forPersonId !== held.forPersonId)
-        return yield* refusedBy(holding);
-      yield* holdOn({
-        orgId,
-        at,
-        by: input.by,
-        recordKey: held.recordKey,
-        action: "lift",
-        until: null,
-        note: null,
-        holding,
-        sensed,
-      });
-      return yield* current();
-    }
-  }
   const byKind = input.by._tag;
   const byId = input.by._tag === "agent" ? input.by.agentId : input.by.personId;
+  if (input.action === "undo") {
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        // Compare and clear together. A retry after a snooze must not clear the answer it uncovered.
+        const observed = input.undoHandled;
+        if (observed !== undefined) {
+          const shown = yield* current();
+          if (!shown.handled || !sameHandling(shown.handled, observed)) return shown;
+        }
+        if (!isRecord && personId !== undefined) {
+          const removed = yield* sql`DELETE FROM kin_pulse_snoozes WHERE org_id = ${orgId}
+        AND person_id = ${personId} AND fact_key = ${fact.key} RETURNING fact_key`;
+          if (removed.length > 0) {
+            yield* senseAfresh(orgId);
+            return yield* current();
+          }
+        }
+        const held = asideOf(raw, yield* liveHolds(orgId, at), holdReader);
+        if (held !== undefined) {
+          if (holding._tag === "refused" || holding.forPersonId !== held.forPersonId)
+            return yield* refusedBy(holding);
+          yield* holdOn({
+            orgId,
+            at,
+            by: input.by,
+            recordKey: held.recordKey,
+            action: "lift",
+            until: null,
+            note: null,
+            holding,
+            sensed,
+          });
+          return yield* current();
+        }
+
+        // Older callers can't identify the handling, so they can only undo their own.
+        yield* sql`UPDATE kin_pulse_facts SET handled_by_kind = NULL, handled_by_id = NULL,
+            handled_at = NULL, handled_until = NULL, handled_note = NULL
+          WHERE org_id = ${orgId} AND fact_key = ${fact.key}
+          AND (${observed === undefined ? 0 : 1} = 1 OR
+            (handled_by_kind = ${byKind} AND handled_by_id = ${byId}))`;
+        yield* senseAfresh(orgId);
+        return yield* current();
+      }),
+    );
+  }
   const until =
     input.action === "not_a_problem"
       ? null
@@ -1301,35 +1325,29 @@ export const handle = Effect.fn("KinPulse.handle")(function* (input: {
         VALUES (${orgId}, ${fact.key}, ${fact.sense}, ${fact.subject.recordId ?? null},
           ${yield* encodeScope(fact.scope)}, ${at}, ${at})
         ON CONFLICT (org_id, fact_key) DO NOTHING`;
-      if (input.action === "undo")
-        yield* sql`UPDATE kin_pulse_facts SET handled_by_kind = NULL, handled_by_id = NULL,
-            handled_at = NULL, handled_until = NULL, handled_note = NULL
-          WHERE org_id = ${orgId} AND fact_key = ${fact.key}`;
-      else {
-        yield* sql`UPDATE kin_pulse_facts SET handled_by_kind = ${byKind},
+      yield* sql`UPDATE kin_pulse_facts SET handled_by_kind = ${byKind},
             handled_by_id = ${byId}, handled_at = ${at}, handled_until = ${until},
             handled_note = ${input.note ?? null}
           WHERE org_id = ${orgId} AND fact_key = ${fact.key}`;
-        const checks =
-          input.wakeupId !== undefined && input.by._tag === "agent" && input.viewer._tag === "owner"
-            ? yield* checkInHandling({
-                orgId,
-                wakeupId: input.wakeupId,
-                agentId: input.by.agentId,
-                factKey: fact.key,
-              })
-            : [];
-        // Told again once when it is back, as after a hold: a teammate's own is theirs alone.
-        yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId} AND fact_key = ${fact.key}
+      const checks =
+        input.wakeupId !== undefined && input.by._tag === "agent" && input.viewer._tag === "owner"
+          ? yield* checkInHandling({
+              orgId,
+              wakeupId: input.wakeupId,
+              agentId: input.by.agentId,
+              factKey: fact.key,
+            })
+          : [];
+      // Told again once when it is back, as after a hold: a teammate's own is theirs alone.
+      yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId} AND fact_key = ${fact.key}
           ${checks.length === 0 ? sql`` : sql`AND event_id NOT IN ${sql.in(checks.map((row) => row.event_id))}`}
           AND (${input.viewer._tag === "owner" ? 1 : 0} = 1 OR person_id IN ${sql.in(
             input.viewer._tag === "owner" ? [""] : input.viewer.people,
           )})`;
-      }
       yield* senseAfresh(orgId);
     }),
   );
-  if (input.action !== "undo") yield* settleNotices(orgId, [fact.key]);
+  yield* settleNotices(orgId, [fact.key]);
   return yield* current();
 });
 
@@ -1367,7 +1385,7 @@ export const aside = Effect.fn("KinPulse.aside")(function* (input: {
   });
   return hold === null
     ? null
-    : asideView(hold, input.viewer, input.by._tag === "person" ? input.by.personId : undefined);
+    : asideView(hold, input.viewer, holdingReader(input.by, input.holding));
 });
 
 /** When each org's pulse last ran, its change number then, and the minute last checked for pages. */

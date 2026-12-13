@@ -1,9 +1,10 @@
-import type {
-  KinChatSummary,
-  KinOpenRead,
-  KinOrgId,
-  KinPulseScreenRead,
-  KinWaitingItem,
+import {
+  kinChatWaiting,
+  type KinChatSummary,
+  type KinOpenRead,
+  type KinOrgId,
+  type KinPulseScreenRead,
+  type KinWaitingItem,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
@@ -141,7 +142,7 @@ export function kinOpenNeeds(
           open: { type: "money" },
         },
       );
-    else if (item._tag === "waiting")
+    else if (item._tag === "waiting" && kinChatWaiting(item.waiting))
       needs.push(kinNeedsWaitingRow(item.waiting, input.chats, input.agentNames));
   }
   return {
@@ -172,17 +173,33 @@ export function kinOpenAttention(
  * count, until the host's list says where they stand now.
  */
 export function kinOpenShown(read: KinOpenRead, answered: ReadonlySet<string>): KinOpenRead {
-  if (answered.size === 0) return read;
-  const rows = read.rows.filter(
-    (row) => row.item._tag !== "fact" || !answered.has(row.item.fact.key),
-  );
+  // Older hosts counted computer notices in this list. Rows waiting on someone else never counted.
+  if (
+    answered.size === 0 &&
+    !read.rows.some(({ item }) => item._tag === "waiting" && !kinChatWaiting(item.waiting))
+  )
+    return read;
+  let removedWaiting = 0;
+  let removedFacts = 0;
+  const rows = read.rows.filter(({ item }) => {
+    if (item._tag === "waiting" && !kinChatWaiting(item.waiting)) {
+      if (item.waiting.waitsFor === undefined) removedWaiting++;
+      return false;
+    }
+    if (item._tag === "fact" && answered.has(item.fact.key)) {
+      removedFacts++;
+      return false;
+    }
+    return true;
+  });
   if (rows.length === read.rows.length) return read;
   return {
     ...read,
     rows,
     counts: {
       ...read.counts,
-      needsYou: Math.max(0, read.counts.needsYou - (read.rows.length - rows.length)),
+      needsYou: Math.max(0, read.counts.needsYou - removedWaiting - removedFacts),
+      waiting: Math.max(0, read.counts.waiting - removedWaiting),
     },
   };
 }

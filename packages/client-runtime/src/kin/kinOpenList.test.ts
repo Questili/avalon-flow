@@ -130,6 +130,34 @@ const inbox: KinInboxState = {
 };
 
 describe("one list behind every Needs you", () => {
+  it("filters older hosts’ computer notices without hiding personal reminders or inflating the cap", () => {
+    const notices = [
+      card("host", 1, { messageId: KinMessageId.make("kin-reminder-failed:1") }),
+      card("private", 2, { chatId: KinChatId.make("kin-notices:rhea") }),
+    ];
+    const personal = card("reminder", 3, { messageId: KinMessageId.make("kin-run-skipped:2") });
+    expect(kinWaitingBannerView(notices)).toBeNull();
+    expect(kinWaitingBannerView(notices, [{ name: "Zoya", items: [hers] }])).toEqual(
+      kinWaitingBannerView([], [{ name: "Zoya", items: [hers] }]),
+    );
+    expect(kinWaitingBannerView([...notices, personal])?.count).toBe(1);
+    const read = {
+      asOf,
+      counts: { needsYou: 4, waiting: 3 },
+      rows: [
+        ...notices,
+        personal,
+        { ...hers, messageId: KinMessageId.make("kin-host:others") },
+      ].map(waitingRow),
+    };
+    const shown = kinOpenShown(read, new Set());
+    expect(shown.counts).toEqual({ needsYou: 2, waiting: 1 });
+    expect(shown.rows).toEqual([waitingRow(personal)]);
+    const listed = kinOpenNeeds(read, { owed: null, chats: [], agentNames: new Map(), names, now });
+    expect(listed.needs.map((row) => row.id)).toEqual(["waiting:reminder"]);
+    expect(listed.hidden).toBe(1);
+  });
+
   it("gives each surface its filter, and the counts agree with each other", () => {
     // Waiting on you, its banner and the chats it marks: the list's own cards, oldest first.
     const view = selectKinInboxView(kinInboxWithOpen(inbox, orgId, list));

@@ -13,4 +13,5 @@ export default Effect.gen(function* () {
     until_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, person_id, fact_key)
   )`;
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_pulse_snoozes_due ON kin_pulse_snoozes(org_id, until_at)`;
 });

@@ -889,6 +889,10 @@ describe("pulse check-ins", () => {
         holding: { _tag: "may", forPersonId: owner, onWordOf: null },
       });
       assert.deepStrictEqual(yield* checkIn(SLOT), { _tag: "nothing_new" });
+      const brief = (personId?: string) =>
+        buildPulseSection({ orgId, agentId: chief, now: SLOT, wokeFor: [], personId });
+      assert.isUndefined(yield* brief(owner));
+      assert.isDefined(yield* brief());
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
         role, joined_at) VALUES ('other-reader', ${orgId}, ${`chat-${chief}`}, 'person', ${mate}, 'member', ${stamp})`;
       const shared = yield* checkIn(SLOT + DAY);

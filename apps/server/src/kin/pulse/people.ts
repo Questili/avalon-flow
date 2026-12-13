@@ -289,6 +289,7 @@ export const handle = Effect.fn("KinPulsePeople.handle")(function* (
     viewer,
     by: { _tag: "person", personId: person.personId },
     factKey: input.factKey,
+    undoHandled: input.undoHandled,
     // Older clients use dated got_it for Later, including on records.
     action: input.action === "got_it" && input.until !== undefined ? "set_aside" : input.action,
     orPlain: input.action === "got_it",
