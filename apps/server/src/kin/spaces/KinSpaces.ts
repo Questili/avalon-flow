@@ -2053,6 +2053,8 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   if (authoring?.team && !(yield* teamRights(orgId, input.space, person.personId)).edit)
     return yield* notHere;
   const now$ = yield* current(orgId, input.space, audience);
+  if (authoring?.team && now$.archived && !(yield* ownerLevel(orgId, person.personId)))
+    return yield* unknownSpace;
   const { body, rev, from, bodyHash } = now$;
   if (!(yield* homeOpenTo(orgId, viewer, input.space))) return yield* unknownSpace;
   const openedPage =

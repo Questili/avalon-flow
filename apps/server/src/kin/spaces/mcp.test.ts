@@ -412,6 +412,37 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "the Chief cannot read an archived team layout for an editor until the owner restores it",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const made = yield* createDesk(true);
+      if (!made.ok) return assert.fail("Expected a new team Space.");
+      assert.isDefined(made.space);
+      const target = { orgId, space: made.space, team: true } as const;
+      yield* grantEditor(target.space, made.rev);
+      const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const archived = yield* KinSpaces.shape(caller, { ...target, rev: made.rev, archive: true });
+      assert.isTrue(archived.ok);
+      yield* ownChatOf(zoya);
+      assert.strictEqual(
+        yield* refused(SpaceTools.read(scope, { space: target.space })),
+        "not_found",
+      );
+      assert.strictEqual(yield* refused(SpaceTools.read(scope, target)), "not_found");
+      const restored = yield* KinSpaces.shape(caller, {
+        ...target,
+        rev: archived.rev,
+        archive: false,
+      });
+      assert.isTrue(restored.ok);
+      assert.strictEqual((yield* SpaceTools.read(scope, target)).rev, restored.rev);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("starting over doesn't remove a team Money copy's original access gate", () =>
   Effect.gen(function* () {
     yield* seed;
