@@ -1,4 +1,5 @@
 import {
+  kinCharacterSeat,
   KinChatError,
   KinChatId,
   type KinAgentId,
@@ -68,8 +69,8 @@ export const sendPrivate = Effect.fn("KinPrograms.sendPrivate")(function* (input
       }
       // Checked in the send's own transaction: the owner's unshared direct chat with their
       // live Chief, with nobody else in it, and the Chief's live thread to post under.
-      const [chat] = yield* sql<{ chatId: string; threadId: string }>`
-        SELECT c.chat_id AS "chatId", t.thread_id AS "threadId"
+      const [chat] = yield* sql<{ chatId: string; threadId: string; domain: string }>`
+        SELECT l.domain, c.chat_id AS "chatId", t.thread_id AS "threadId"
         FROM kin_leads l
         JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
           AND a.role = 'lead' AND a.retired_at IS NULL AND a.owner_person_id = ${personId}
@@ -84,13 +85,13 @@ export const sendPrivate = Effect.fn("KinPrograms.sendPrivate")(function* (input
         JOIN kin_agent_threads t ON t.org_id = l.org_id AND t.agent_id = l.agent_id
           AND t.ended_at IS NULL AND t.thread_id = ${turnThreadSql(sql, "l", sql`c.chat_id`)}
         WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-          AND l.domain = ${CHIEF_OF_STAFF_DOMAIN}
           AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}
           AND NOT EXISTS (SELECT 1 FROM kin_chat_members o
             WHERE o.org_id = c.org_id AND o.chat_id = c.chat_id AND o.left_at IS NULL
               AND o.member_id NOT IN (p.member_id, m.member_id))
         LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("KinPrograms.sendPrivate")));
-      if (chat === undefined) return yield* notPrivate;
+      if (!chat || kinCharacterSeat(chat.domain) !== CHIEF_OF_STAFF_DOMAIN)
+        return yield* notPrivate;
       // Kin posts for the Chief (`hostPosted`), to the one person in the chat (`forChat`): the
       // chat service still checks membership, the pair, the hourly notice limit and the words.
       const sent = yield* chats.send(

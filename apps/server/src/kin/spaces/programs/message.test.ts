@@ -102,6 +102,10 @@ it.effect("posts once as the Chief in the owner's private chat, without a turn",
           authorKind: "agent",
         },
       ]);
+      yield* ctx.sql`UPDATE kin_leads SET domain = 'finance' WHERE agent_id = ${chief}`;
+      const other = yield* Effect.flip(ctx.send("run-1:step-3", "Done."));
+      assert.include(other.message, "no longer private");
+      yield* ctx.sql`UPDATE kin_leads SET domain = 'chief' WHERE agent_id = ${chief}`;
       const next = yield* ctx.send("run-1:step-3", "Done.");
       assert.notStrictEqual(next, first);
       assert.lengthOf(yield* ctx.rows(ctx.chat), 2);
