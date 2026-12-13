@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 import { KinSpaceSlot, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
+import { kinSpaceCommandsOf } from "./state/kinSpaceCommands";
 import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
 
 type Children = { readonly children?: ReactNode };
@@ -212,13 +213,7 @@ function Slots({ allowed, rows }: { allowed: boolean; rows?: KinSpaceKit["send"]
       )}
       {results ??
         slots.map((block) => (
-          <KinSpaceSlot
-            key={block.id}
-            kit={kit}
-            block={block}
-            renderCommand={() => null}
-            renderNative={() => null}
-          />
+          <KinSpaceSlot key={block.id} kit={kit} block={block} renderNative={() => null} />
         ))}
     </>
   );
@@ -383,7 +378,6 @@ function TabbedSpace() {
               key={block.id}
               kit={kit}
               block={block}
-              renderCommand={(command) => <span>{command}</span>}
               renderNative={(part) => <span>{part ?? block.slot}</span>}
             />
           ),
@@ -525,11 +519,9 @@ it("retries only the missing prospect page, re-reads on cursor drift and clears 
   }
 });
 
-it("dispatches command slots before native slots across nested tabs in a blank team space without passing layout titles", async () => {
+it("moves command slots to the bar's add across nested tabs in a blank team space without passing layout titles", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const renderCommand = vi.fn((command: KinSpaceCommand) => (
-    <span>{KIN_SPACE_COMMANDS[command]}</span>
-  ));
+  const placed = vi.fn((_: readonly KinSpaceCommand[]) => {});
   const renderNative = vi.fn(() => <span>native</span>);
 
   function BlankTeamSpace() {
@@ -601,19 +593,18 @@ it("dispatches command slots before native slots across nested tabs in a blank t
     };
     const { layout, tabs } = useKinSpaceTabs(kit);
     const parts = visibleParts(layout.page?.blocks ?? []);
+    const commands = kinSpaceCommandsOf(parts);
+    placed(commands);
     return (
       <>
         {tabs}
+        {commands.map((command) => (
+          <span key={command}>{KIN_SPACE_COMMANDS[command]}</span>
+        ))}
         {parts.map(
           (block) =>
             block.type === "slot" && (
-              <KinSpaceSlot
-                key={block.id}
-                kit={kit}
-                block={block}
-                renderCommand={renderCommand}
-                renderNative={renderNative}
-              />
+              <KinSpaceSlot key={block.id} kit={kit} block={block} renderNative={renderNative} />
             ),
         )}
       </>
@@ -625,20 +616,16 @@ it("dispatches command slots before native slots across nested tabs in a blank t
   try {
     await act(async () => root.render(<BlankTeamSpace />));
     expect(renderNative).not.toHaveBeenCalled();
-    expect(renderCommand.mock.calls.map(([command]) => command)).toEqual([
-      "newTask",
-      "newProspect",
-      "newDeal",
-    ]);
+    expect(placed).toHaveBeenLastCalledWith(["newTask", "newProspect", "newDeal"]);
+    expect(container.textContent).toContain("New prospect");
     expect(container.textContent).not.toContain("Misleading");
     expect(container.textContent).not.toContain("Hidden");
     const financeTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
       (tab) => tab.textContent === "Finance",
     );
     if (!financeTab) throw new Error("Missing Finance tab");
-    renderCommand.mockClear();
     await act(async () => financeTab.click());
-    expect(renderCommand.mock.calls.map(([command]) => command)).toEqual([
+    expect(placed).toHaveBeenLastCalledWith([
       "newInvoice",
       "newExpense",
       "addBills",

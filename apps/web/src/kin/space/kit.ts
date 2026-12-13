@@ -47,6 +47,8 @@ export interface Kit {
   readonly reshape: (op: KinSpaceOp | null) => void;
   readonly edit: (list: KinSpaceList, row: KinSpaceRow, values: KinSpaceValues) => Promise<boolean>;
   readonly send: Send;
+  readonly dealFilters?: boolean;
+  readonly inlineSearch?: boolean;
   readonly form?: "new" | "invoice" | "expense" | undefined;
   readonly openKey: KinRecordKey | null;
   readonly open: (page: string, key: KinRecordKey) => void;

@@ -139,7 +139,9 @@ it("uses the matching whole-block summary, keeps currencies separate and never c
   const hidden = space({
     summaries: [{ id: block.id, count: 2, unseen: true, sums: [{ amount: 0, currency: "EUR" }] }],
   });
-  expect(text(<KinSpaceFigureBlock block={block} kit={hidden} />)).toContain("pipelineNone");
+  const hiddenTotal = text(<KinSpaceFigureBlock block={block} kit={hidden} />);
+  expect(hiddenTotal).toContain("TotalNone");
+  expect(hiddenTotal).not.toContain(block.id);
   const denied = space({ lists: [], summaries: kit.view.summaries });
   expect(text(<KinSpaceFigureBlock block={block} kit={denied} />)).not.toContain("€");
 });
@@ -215,4 +217,57 @@ it("scopes a direct read to its record and list, respects privacy and shows only
   expect(gone).toContain("in this space.");
   expect(gone).not.toContain("Direct");
   expect(gone).not.toContain("Open details");
+});
+
+it("offers a team list entry's writable fields as editors, keeps its title and never a stuck status", () => {
+  const fields: KinSpaceView["lists"][number]["fields"] = [
+    { name: "title", kind: "text", label: "Release", writes: true },
+    {
+      name: "state",
+      kind: "choice",
+      label: "Status",
+      writes: true,
+      options: [
+        { id: "open", name: "Planned" },
+        { id: "done", name: "Shipped" },
+      ],
+    },
+    { name: "days", kind: "number", label: "Days", writes: true },
+    { name: "notes", kind: "text", label: "Notes", writes: false },
+  ];
+  const record: RecordBlock = {
+    type: "record",
+    id: "release",
+    list: "list:releases",
+    fields: ["title", "state", "days", "notes"],
+  };
+  const row = (states: ReadonlyArray<string>) => ({
+    key: "R-1",
+    rev: 1,
+    can: { edit: true, remove: false, states },
+    values: { title: "Spring launch", state: "open", days: 4, notes: "Proofed" },
+  });
+  const kitFor = (states: ReadonlyArray<string>, mayChange: boolean) => ({
+    ...space({ lists: [{ list: "list:releases", fields, rows: [row(states)], more: 0 }] }),
+    param: "R-1",
+    mayChange,
+  });
+  const html = (kit: KinSpaceKit) =>
+    renderToStaticMarkup(<KinSpaceRecordBlock block={record} kit={kit} />);
+  const open = html(kitFor(["done"], true));
+  expect(open).toContain("Spring launch");
+  expect(open).toMatch(/<button[^>]*>Release<\/button>/);
+  expect(open).toMatch(/<button[^>]*>Status<\/button>/);
+  expect(open).toMatch(/<button[^>]*>Days<\/button>/);
+  expect(open).not.toMatch(/<button[^>]*>Notes<\/button>/);
+  expect(text(<KinSpaceRecordBlock block={record} kit={kitFor(["done"], true)} />)).toContain(
+    "NotesProofed",
+  );
+  const stuck = html(kitFor([], true));
+  expect(stuck).not.toMatch(/<button[^>]*>Status<\/button>/);
+  expect(stuck).toMatch(/<button[^>]*>Days<\/button>/);
+  expect(text(<KinSpaceRecordBlock block={record} kit={kitFor([], true)} />)).toContain(
+    "StatusPlanned",
+  );
+  expect(html(kitFor(["done"], false))).not.toContain("<button");
 });

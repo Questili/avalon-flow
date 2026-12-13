@@ -21,7 +21,6 @@ import {
   kinSpaceListsRead,
   kinSpaceIsNativeSlot,
   KIN_SPACE_SLOT_PART,
-  type KinSpaceCommand,
   type KinSpaceNativeSlot,
   type KinDealState,
   type KinDealsResult,
@@ -49,7 +48,8 @@ import { useKinDeals } from "./state/useKinDeals";
 import { useKinRates } from "./state/useKinMoney";
 import { useKinWorkDirectory } from "./state/useKinWork";
 
-export function useKinSpaceTabs(kit: KinSpaceKit) {
+/** `onSelect` runs on a tab change, so a search or filter for one tab isn't carried to the next. */
+export function useKinSpaceTabs(kit: KinSpaceKit, onSelect?: () => void) {
   const { view, m } = kit;
   const [selected, select] = useState<string>();
   const layout = kinSpaceHome(view, m, selected);
@@ -65,7 +65,10 @@ export function useKinSpaceTabs(kit: KinSpaceKit) {
               accessibilityLabel={title}
               accessibilityState={{ selected: active }}
               className="min-h-12 min-w-12 max-w-full justify-center active:opacity-70"
-              onPress={() => select(id)}
+              onPress={() => {
+                if (!active) onSelect?.();
+                select(id);
+              }}
             >
               <Chip label={title} selected={active} wrap />
             </Pressable>
@@ -90,14 +93,12 @@ type SlotProps = {
 export function KinSpaceSlot({
   block,
   kit,
-  renderCommand,
   renderNative,
 }: SlotProps & {
-  readonly renderCommand: (command: KinSpaceCommand) => ReactNode;
   readonly renderNative: (part: (typeof KIN_SPACE_SLOT_PART)[KinSpaceNativeSlot]) => ReactNode;
 }) {
-  if (block.hidden) return null;
-  if (kinSpaceIsCommand(block.slot)) return renderCommand(block.slot);
+  // A command is an entry of the bar's add, never a button in the page.
+  if (block.hidden || kinSpaceIsCommand(block.slot)) return null;
   if (kinSpaceIsNativeSlot(block.slot)) return renderNative(KIN_SPACE_SLOT_PART[block.slot]);
   switch (block.slot) {
     case "dealFilters":

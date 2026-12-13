@@ -39,6 +39,7 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinChatsList } from "./KinChatsScreen";
+import { kinDockBadges } from "./kinBar";
 import {
   kinBarDuringDraft,
   kinHomeEnded,
@@ -167,6 +168,7 @@ function KinHomeWithWork(props: {
       tabs={dock.tabs}
       layouts={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.layout]))}
       titles={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.title]))}
+      spaceNeedsYou={bar.spaceNeedsYou}
       known={dock.known && bar.known}
       workTarget={props.workTarget}
       hostOlder={props.hostOlder}
@@ -180,6 +182,7 @@ function KinHomeTabs(props: {
   readonly tabs: ReadonlyArray<KinDockTab>;
   readonly titles?: Readonly<Record<string, string>>;
   readonly layouts?: Readonly<Record<string, "starter" | "customized" | undefined>>;
+  readonly spaceNeedsYou?: Readonly<Record<string, number>>;
   /** The host has said which places these are; a cached or not-yet-known dock moves nobody. */
   readonly known: boolean;
   readonly workTarget: KinWorkTarget | null;
@@ -357,6 +360,7 @@ function KinHomeTabs(props: {
         <KinBadgedDock
           {...workTarget}
           {...(props.titles === undefined ? {} : { titles: props.titles })}
+          {...(props.spaceNeedsYou === undefined ? {} : { spaceNeedsYou: props.spaceNeedsYou })}
           tabs={tabs}
           selectedTab={tab}
           onSelect={select}
@@ -368,19 +372,28 @@ function KinHomeTabs(props: {
 }
 
 /**
- * The dock, with unread messages counted on Chats, and on Tasks what Needs you holds: the same
- * number as that heading (`useKinTasksNeedsYou`).
+ * The dock, with unread messages counted on Chats, what Needs you holds on Tasks
+ * (`useKinTasksNeedsYou`), and per-Space pending reviews (`needsYou`) on pinned Spaces.
  */
-function KinBadgedDock(props: KinWorkTarget & KinDockProps) {
+function KinBadgedDock(
+  props: KinWorkTarget &
+    KinDockProps & {
+      readonly spaceNeedsYou?: Readonly<Record<string, number>>;
+    },
+) {
   const count = useKinTasksNeedsYou({ environmentId: props.environmentId, orgId: props.orgId });
-  const badge = count === null ? null : kinAttentionBadge(count);
+  const badges = kinDockBadges({
+    base: props.badges,
+    tasksNeedsYou: count,
+    spaceNeedsYou: props.spaceNeedsYou,
+  });
   return (
     <KinDock
       tabs={props.tabs}
       selectedTab={props.selectedTab}
       onSelect={props.onSelect}
       {...(props.titles === undefined ? {} : { titles: props.titles })}
-      badges={{ ...props.badges, ...(badge === null ? {} : { tasks: badge }) }}
+      badges={badges}
     />
   );
 }

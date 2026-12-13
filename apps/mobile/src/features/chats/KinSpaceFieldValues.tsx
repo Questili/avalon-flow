@@ -54,8 +54,12 @@ export function KinSpaceFieldValues({
       {fields.map((field) => {
         const value = kinSpaceValueKey(row.values[field.name]) ?? "";
         const shown = field.options?.find((option) => option.id === value)?.name ?? value;
-        const taskField = list === "work" && (field.name === "title" || field.name === "state");
-        if (!field.writes || !row.can.edit)
+        // A task's or team list entry's own title and status can't be cleared.
+        const taskField =
+          (list === "work" || list.startsWith("list:")) &&
+          (field.name === "title" || field.name === "state");
+        const stuck = field.name === "state" && row.can.states?.length === 0;
+        if (!field.writes || !row.can.edit || stuck)
           return (
             <View key={field.name} className="gap-1 px-4 py-2">
               <Text textRole="footnote" className="text-foreground-muted">
@@ -85,7 +89,11 @@ export function KinSpaceFieldValues({
                 <Text>{field.label}</Text>
                 <View className="gap-1">
                   {field.options
-                    .filter((option) => kinSpaceCanChoose(list, field.name, option.id))
+                    .filter(
+                      (option) =>
+                        (row.can.states !== undefined && option.id === value) ||
+                        kinSpaceCanChoose(list, field.name, option.id, row),
+                    )
                     .map((option) => (
                       <Pressable
                         key={option.id}
@@ -118,6 +126,7 @@ export function KinSpaceFieldValues({
                 {...(taskField
                   ? { hint: kinWorkTitleCount(draft.value) ?? undefined }
                   : { maxLength: 500 })}
+                {...(field.kind === "number" ? { keyboard: "numbers" as const } : {})}
                 onChangeText={(text) => setDraft({ ...draft, value: text })}
               />
             )}

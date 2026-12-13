@@ -24,12 +24,9 @@ import type {
   KinSpacePage,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Textarea } from "../../components/ui/textarea";
 import { randomUUID } from "../../lib/utils";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -44,7 +41,6 @@ import { useKinOwnerLevel, useKinPlaceReach } from "../useKinOwnerLevel";
 import { useKinShell } from "../useKinShell";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import type { Kit } from "./kit";
-import { CompactTip } from "./SpaceDeal";
 
 /**
  * The team lists `page` shows that this reader may add entries to (`spaceEntryAdds`), while the
@@ -56,63 +52,6 @@ export function useSpaceEntryAdds(
 ): ReadonlyArray<SpaceEntryAdd> {
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(kit.target.environmentId));
   return canCreate ? spaceEntryAdds(page, kit.view, kit.openKey) : [];
-}
-
-/** The header's Add entry: one button, or a menu of the page's team lists when it shows several. */
-export function SpaceEntryAddButton(props: {
-  readonly kit: Kit;
-  readonly adds: ReadonlyArray<SpaceEntryAdd>;
-  readonly primary: boolean;
-}) {
-  const gt = useGT();
-  const [adding, setAdding] = useState<SpaceEntryAdd | null>(null);
-  const label = gt`Add entry`;
-  const only = props.adds.length === 1 ? props.adds[0]! : null;
-  if (props.adds.length === 0) return null;
-  const variant = props.primary ? "default" : "outline";
-  return (
-    <>
-      {only ? (
-        <CompactTip label={label} compact={!props.primary}>
-          <Button
-            size="sm"
-            variant={variant}
-            aria-label={props.primary ? undefined : label}
-            onClick={() => setAdding(only)}
-          >
-            <PlusIcon />
-            <span className={props.primary ? undefined : "max-sm:hidden"}>{label}</span>
-          </Button>
-        </CompactTip>
-      ) : (
-        <Menu>
-          <MenuTrigger render={<Button size="sm" variant={variant} />}>
-            <PlusIcon />
-            <span className="max-sm:hidden">{label}</span>
-            <ChevronDownIcon />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            {props.adds.map((add) => (
-              <MenuItem key={add.list} onClick={() => setAdding(add)}>
-                {add.title ?? add.list}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      )}
-      {adding ? (
-        <SpaceEntryNewDialog
-          kit={props.kit}
-          list={adding.list}
-          onClose={() => setAdding(null)}
-          onAdded={(key) => {
-            setAdding(null);
-            if (adding.opens !== null) props.kit.open(adding.opens, key);
-          }}
-        />
-      ) : null}
-    </>
-  );
 }
 
 /**

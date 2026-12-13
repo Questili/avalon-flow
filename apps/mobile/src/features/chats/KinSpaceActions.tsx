@@ -17,7 +17,6 @@ import {
 } from "react";
 import { View } from "react-native";
 
-import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
@@ -27,16 +26,16 @@ import { KinListPickRow } from "./components/KinListPickRow";
 import { useKinTab } from "./components/KinTab";
 import { KinWorkTextField, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
+import type { KinSpaceAdd } from "./state/kinSpaceCommands";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
-type Block = Extract<KinSpaceBlock, { type: "actions" }>;
-type Item = Block["items"][number];
+type Item = Extract<KinSpaceBlock, { type: "actions" }>["items"][number];
 
 export function useKinSpaceRegisterAdds(kit: KinSpaceKit, page: KinSpacePage | undefined) {
   const navigation = useNavigation();
   const { target, view } = kit;
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
-  const drafting = useContext(DraftContext)?.draft != null;
+  const drafting = useKinSpaceDrafting();
   if (!canCreate || drafting) return [];
   return spaceEntryAdds(page, view, kit.openKey).map(({ list, title }) => ({
     list,
@@ -124,61 +123,49 @@ export function KinSpaceSwitcher({ children }: { readonly children: ReactNode })
   return useContext(DraftContext)?.draft ? null : children;
 }
 
-export function KinSpaceActions({
-  kit,
-  block,
-}: {
-  readonly kit: KinSpaceKit;
-  readonly block: Block;
-}) {
+/** Whether an add is being filled in on the page; the bar's add waits until it is saved or cancelled. */
+export const useKinSpaceDrafting = () => useContext(DraftContext)?.draft != null;
+
+/** The page's own add actions, as entries of the bar's add; an ask opens its draft on the page. */
+export function useKinSpaceActionAdds(
+  kit: KinSpaceKit,
+  parts: readonly KinSpaceBlock[],
+): KinSpaceAdd[] {
   const navigation = useNavigation();
   const { target, view } = kit;
   const controller = useContext(DraftContext);
   const canAddDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(target.environmentId));
   const canAddEntry = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
-  if (!controller || controller.draft) return null;
-  const actions = block.items.filter(
-    (item) =>
-      view.can.add.includes(item.list) &&
-      (item.list === "deals"
-        ? canAddDeal
-        : kinSpaceRegisterId(item.list) !== null
-          ? canAddEntry && (spaceEntryForm(item) !== null || controller.granted)
-          : controller.granted),
-  );
-  if (!actions.length) return null;
-  return (
-    <View className="flex-row flex-wrap items-center gap-2">
-      {actions.map((item, index) => {
-        const plan = spaceAddPlan(view, item);
-        if (plan._tag === "refused")
-          return (
-            <Text key={item.id} textRole="footnote" className="text-foreground-muted">
-              {item.label}: {kit.m(plan.why)}
-            </Text>
-          );
-        return (
-          <Button
-            key={item.id}
-            label={item.label}
-            icon="plus"
-            tone={index === 0 ? "primary" : "outline"}
-            onPress={() =>
-              plan._tag === "entry"
-                ? navigation.navigate("KinListEntryNew", {
-                    environmentId: target.environmentId,
-                    orgId: target.orgId,
-                    list: plan.list,
-                  })
-                : plan._tag === "deal"
-                  ? navigation.navigate("KinDealNew", target)
-                  : controller.start(item)
-            }
-          />
-        );
-      })}
-    </View>
-  );
+  if (!controller || controller.draft) return [];
+  const items = parts.flatMap((part) => (part.type === "actions" ? part.items : []));
+  return items
+    .filter(
+      (item) =>
+        view.can.add.includes(item.list) &&
+        (item.list === "deals"
+          ? canAddDeal
+          : kinSpaceRegisterId(item.list) !== null
+            ? canAddEntry && (spaceEntryForm(item) !== null || controller.granted)
+            : controller.granted),
+    )
+    .map((item): KinSpaceAdd => {
+      const plan = spaceAddPlan(view, item);
+      const add = { id: "action:" + item.id, title: item.label, icon: "plus" as const };
+      if (plan._tag === "refused") return { ...add, why: kit.m(plan.why), onPress: () => {} };
+      return {
+        ...add,
+        onPress: () =>
+          plan._tag === "entry"
+            ? navigation.navigate("KinListEntryNew", {
+                environmentId: target.environmentId,
+                orgId: target.orgId,
+                list: plan.list,
+              })
+            : plan._tag === "deal"
+              ? navigation.navigate("KinDealNew", target)
+              : controller.start(item),
+      };
+    });
 }
 
 export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {

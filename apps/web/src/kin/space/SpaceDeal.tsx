@@ -31,6 +31,7 @@ import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { useKinWorkChoices, useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { BlockHeader } from "./BlockHeader";
 import { reads, type Kit } from "./kit";
+import { useSpaceAdd } from "./SpaceAdds";
 
 /** The page that draws a whole deal (`slot: "deal"`), where a deal opens in the space. */
 export const dealPageOf = (body: KinSpaceBody) =>
@@ -176,8 +177,6 @@ export function SpaceNewDeal(props: {
   readonly label: string;
   readonly primary: boolean;
   readonly disabled?: boolean;
-  /** At phone width only its plus, so the header keeps the page's name. */
-  readonly compact: boolean;
   /** The space's page a deal opens on; none keeps the space as it is. */
   readonly opens: string | null;
 }) {
@@ -185,22 +184,27 @@ export function SpaceNewDeal(props: {
   const [open, setOpen] = useState(false);
   const directory = useKinWorkDirectory(kit.target, open);
   const choices = useKinWorkChoices(kit.target, open);
+  // Every new deal is the one form, however the layout places it.
+  const lifted = useSpaceAdd({
+    label: props.label,
+    icon: TrendingUpIcon,
+    disabled: props.disabled,
+    run: () => setOpen(true),
+    same: "deal",
+  });
   return (
     <>
-      <CompactTip label={props.label} compact={props.compact}>
+      {lifted ? null : (
         <Button
           size="sm"
           disabled={props.disabled}
           variant={props.primary ? "default" : "outline"}
-          aria-label={props.compact ? props.label : undefined}
           onClick={() => setOpen(true)}
         >
-          {/* At phone width a deal's own mark, so it isn't a second plus beside the first. */}
-          {props.compact ? <TrendingUpIcon className="sm:hidden" /> : null}
-          <PlusIcon className={props.compact ? "max-sm:hidden" : undefined} />
-          <span className={props.compact ? "max-sm:hidden" : undefined}>{props.label}</span>
+          <PlusIcon />
+          {props.label}
         </Button>
-      </CompactTip>
+      )}
       <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpen(false)}>
         {open ? (
           <KinDealNewDialog

@@ -9,6 +9,7 @@ import { cn } from "../../lib/utils";
 import { BlockHeader } from "./BlockHeader";
 import { FigureBlock } from "./FigureBlock";
 import type { Kit } from "./kit";
+import { spaceBlockShows, useSpaceAddsOn } from "./SpaceAdds";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./surfaces";
 
 /** Columns for a row of n parts: they share the width evenly, two to a line on a phone. */
@@ -35,20 +36,43 @@ export function ContainerBlock(props: {
   readonly Child: React.ComponentType<{ readonly block: KinSpaceBlock; readonly kit: Kit }>;
 }) {
   const { block, kit } = props;
-  const shown = block.blocks.filter((child) => child.hidden !== true);
+  const lifting = useSpaceAddsOn();
+  const visible = block.blocks.filter((child) => child.hidden !== true);
+  // On a home the header carries the adds: they stay mounted for what they open, out of the frame.
+  const shown = lifting ? visible.filter(spaceBlockShows) : visible;
+  const lifted = lifting
+    ? visible
+        .filter((child) => !spaceBlockShows(child))
+        .map((child) => <props.Child key={child.id} block={child} kit={kit} />)
+    : null;
+  if (lifting && shown.length === 0 && visible.length > 0) return <>{lifted}</>;
   const row = block.direction === "row";
   const native =
     row && shown.some((child) => child.type === "slot" && kinSpaceIsNativeSlot(child.slot));
   const strip = row && shown.length > 1 && shown.every((child) => child.type === "figure");
+  const chips =
+    strip && shown.length <= 4 && shown.every((child) => child.type === "figure" && !child.groupBy);
   const commands = kinSpaceCommandRow(block);
   return (
     <section className="flex min-w-0 flex-col gap-3" data-kin-block={block.id}>
       {block.title === undefined ? null : <BlockHeader block={block} kit={kit} />}
       {shown.length === 0 ? null : strip ? (
-        <div className={cn("overflow-hidden rounded-xl", SPACE_RAISED)}>
+        <div
+          className={cn(
+            "overflow-hidden rounded-xl",
+            SPACE_RAISED,
+            chips &&
+              "max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent dark:max-sm:bg-transparent max-sm:shadow-none",
+          )}
+        >
           {/* Tiles wrap as the width allows; each draws its top and start hairline, and the
               outer ones are pulled under the frame's edge. */}
-          <div className="-ms-px -mt-px flex flex-wrap">
+          <div
+            className={cn(
+              "-ms-px -mt-px flex flex-wrap",
+              chips && "max-sm:m-0 max-sm:flex-nowrap max-sm:gap-2",
+            )}
+          >
             {shown.map((child) =>
               child.type === "figure" ? (
                 <div
@@ -56,10 +80,12 @@ export function ContainerBlock(props: {
                   className={cn(
                     "min-w-0 border-s border-t",
                     SPACE_HAIRLINE,
+                    chips &&
+                      "max-sm:w-max max-sm:min-w-max max-sm:grow-0 max-sm:basis-auto max-sm:overflow-hidden max-sm:rounded-full max-sm:border max-sm:bg-card",
                     child.groupBy === undefined ? "grow basis-40" : "grow-4 basis-88",
                   )}
                 >
-                  <FigureBlock block={child} kit={kit} framed={false} />
+                  <FigureBlock block={child} kit={kit} framed={false} compact={chips} />
                 </div>
               ) : null,
             )}
@@ -96,6 +122,7 @@ export function ContainerBlock(props: {
           ))}
         </div>
       )}
+      {lifted}
     </section>
   );
 }

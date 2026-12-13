@@ -18,6 +18,8 @@ export const KIN_SPACE_PROCESS_COPY = {
   draft: msg("Not on yet"),
   active: msg("On"),
   paused: msg("Paused"),
+  details: msg("Workflow steps"),
+  hideSteps: msg("Hide steps"),
   latest: msg("Last time"),
   askChief: msg("Ask your Chief in chat to set up or change a workflow."),
   turnOn: msg("Turn on"),

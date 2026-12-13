@@ -27,7 +27,7 @@ import { useKinSectionOn } from "./state/useKinShell";
 
 type List = KinSpaceView["lists"][number];
 
-function figureValues(kit: KinSpaceKit, block: KinSpaceFigure, list: List) {
+export function figureValues(kit: KinSpaceKit, block: KinSpaceFigure, list: List) {
   const { source, agg, groupBy } = block;
   const name = agg.op === "sum" ? agg.field : undefined;
   const field = list.fields.find((one) => one.name === name);
@@ -152,11 +152,12 @@ export function KinSpaceRecordBlock({
   const custom = list.fields.filter((field) => field.name.startsWith("xSpace"));
   const [first, ...rest] = block.fields.filter((name) => !name.startsWith("xSpace"));
   const editable = kit.mayChange && row.can.edit;
+  // A task's or team list entry's fields its host marks as writable, in the layout's order.
   const taskFields =
-    block.list === "work" && editable
+    (block.list === "work" || block.list.startsWith("list:")) && editable
       ? block.fields.flatMap((name) => {
           const field = fields.get(name);
-          return (name === "title" || name === "state") && field?.writes ? [field] : [];
+          return !name.startsWith("xSpace") && field?.writes ? [field] : [];
         })
       : [];
   const controls = [...taskFields, ...custom];

@@ -3,6 +3,7 @@ import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { cn } from "../../lib/utils";
 import {
   amountColumn,
+  bandsShown,
   fieldOf,
   GroupLabel,
   nameOf,
@@ -34,6 +35,7 @@ export function ListTable(props: Drawn) {
         ? null
         : props.sum(all);
   const firstShown = groups.findIndex((group) => group.rows.length > 0);
+  const banded = block.groupBy !== undefined && bandsShown(groups);
   const cellFold = (name: string, index: number) =>
     index === 0
       ? amount === undefined
@@ -54,6 +56,8 @@ export function ListTable(props: Drawn) {
                 scope="col"
                 className={cn(
                   "sticky top-0 z-10 h-9 px-4 text-start font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border",
+                  // The name takes what the other columns leave; they keep to their values.
+                  name === columns[0] ? "w-full" : "whitespace-nowrap",
                   SPACE_FILL,
                   numeric(name) && "text-end",
                 )}
@@ -66,7 +70,7 @@ export function ListTable(props: Drawn) {
         {groups.map((group, at) =>
           group.rows.length === 0 ? null : (
             <tbody key={group.value ?? ""} className="max-sm:block">
-              {block.groupBy === undefined ? null : (
+              {!banded ? null : (
                 <tr
                   className={cn(
                     "max-sm:flex",
@@ -125,7 +129,8 @@ export function ListTable(props: Drawn) {
                         <td
                           key={name}
                           className={cn(
-                            "h-11 max-w-72 px-4 max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
+                            "h-11 px-4 max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
+                            index === 0 ? "min-w-48" : "max-w-72",
                             index === 0 ? "text-foreground" : "text-muted-foreground",
                             numeric(name) && "text-end",
                             cellFold(name, index),
@@ -133,13 +138,11 @@ export function ListTable(props: Drawn) {
                         >
                           {index === 0 ? (
                             open === undefined ? (
-                              <span className="block truncate font-medium">
-                                {nameOf(props, row)}
-                              </span>
+                              <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>
                             ) : (
                               <button
                                 type="button"
-                                className="block max-w-full truncate text-start font-medium outline-none focus-visible:underline"
+                                className="line-clamp-2 max-w-full text-start font-medium outline-none focus-visible:underline"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   open();

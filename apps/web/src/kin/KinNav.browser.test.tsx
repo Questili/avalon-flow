@@ -20,25 +20,31 @@ const hostWith = (connected: boolean): KinHost => ({
   },
 });
 
+type Listed = {
+  id: string;
+  name: string;
+  dock: boolean;
+  rev: number;
+  mine: boolean;
+  customized?: true;
+  shared?: true;
+  archived?: true;
+  icon?: string;
+  needsYou?: number;
+};
+
 const fixture = vi.hoisted(() => ({
-  spaces: [
-    { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
-    { id: "money", name: "Money", dock: true, rev: 0, mine: false, customized: true },
-    { id: "clients", name: "Clients", dock: true, rev: 0, mine: false },
-  ] as ReadonlyArray<{
-    id: string;
-    name: string;
-    dock: boolean;
-    rev: number;
-    mine: boolean;
-    customized?: true;
-  }>,
+  spaces: [] as ReadonlyArray<Listed>,
+  bar: undefined as unknown,
+  chief: false,
   owner: null as unknown,
+  ask: vi.fn(async (): Promise<string | null> => null),
 }));
 
-vi.mock(import("./useKinSpace"), async (importOriginal) => ({
+vi.mock(import("./kinNavSpaces"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinSpaces: () => fixture.spaces as never,
+  useKinNavDirectory: () => ({ spaces: fixture.spaces, bar: fixture.bar }) as never,
+  useKinNewSpaceAsk: () => (fixture.chief ? fixture.ask : null),
 }));
 vi.mock(import("./useKinAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -62,7 +68,7 @@ vi.mock(import("./kinPlacesAtom"), async (importOriginal) => {
     kinOwnerLevelHereAtom: (() => owner) as never,
   };
 });
-// Scheduled is read by this session, so the nav has a page to fold under More.
+// Scheduled is read by this session, so the nav has a utility under its divider.
 vi.mock(import("./useKinScheduled"), async (importOriginal) => {
   const real = await importOriginal();
   const allowed = Atom.make(true);
@@ -87,17 +93,25 @@ import { registerKinListCommands } from "./kinListSwitch";
 import { KinNav } from "./KinNav";
 import { kinHostAtom } from "./useKinHost";
 
-const DEFAULT_SPACES = [
+const DEFAULT_SPACES: ReadonlyArray<Listed> = [
   { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
-  { id: "money", name: "Money", dock: true, rev: 0, mine: false, customized: true as const },
+  { id: "money", name: "Money", dock: true, rev: 0, mine: false, customized: true },
   { id: "clients", name: "Clients", dock: true, rev: 0, mine: false },
 ];
 
 const setup = (
   connected: boolean,
-  options?: { spaces?: typeof fixture.spaces; seesClients?: boolean },
+  options?: {
+    spaces?: ReadonlyArray<Listed>;
+    bar?: unknown;
+    chief?: boolean;
+    seesClients?: boolean;
+  },
 ) => {
   fixture.spaces = options?.spaces ?? DEFAULT_SPACES;
+  fixture.bar = options?.bar;
+  fixture.chief = options?.chief ?? false;
+  fixture.ask.mockClear();
   appAtomRegistry.set(fixture.owner as Atom.Writable<boolean>, options?.seesClients ?? true);
   appAtomRegistry.set(kinHostAtom as Atom.Writable<KinHost>, hostWith(connected));
 };
@@ -105,7 +119,7 @@ const setup = (
 const placesPath = (place: string) => `/kin/${target.environmentId}/${target.orgId}/${place}`;
 
 describe("KinNav in a narrow window", () => {
-  it("is the sidebar sheet's places, and ⌘1 to ⌘5 still reach them while it is closed", async () => {
+  it("is the sidebar sheet's places, and ⌘1 to ⌘5 reach them in the phone's order while it is closed", async () => {
     setup(true);
     await page.viewport(390, 844);
     await using screen = await render(
@@ -136,7 +150,7 @@ describe("KinNav in a narrow window", () => {
       [...nav.element().querySelectorAll("[data-kin-destination]")].map((link) =>
         link.getAttribute("data-kin-destination"),
       ),
-    ).toEqual(["chats", "tasks", "money", "clients", "files"]);
+    ).toEqual(["chats", "files", "tasks", "money", "clients"]);
     await expect.element(nav.getByLabelText("2 unread")).toBeVisible();
     await expect.element(nav.getByLabelText("3 need you")).toBeVisible();
 
@@ -144,6 +158,7 @@ describe("KinNav in a narrow window", () => {
     await vi.waitFor(() => expect(pathname()).toBe(placesPath("space/tasks")));
     await vi.waitFor(() => expect(sheetShown()).toBe(false));
 
+    // The fifth place is Files, though the sidebar draws it second.
     await userEvent.keyboard("{Meta>}{Control>}5{/Control}{/Meta}");
     await vi.waitFor(() => expect(pathname()).toBe(placesPath("files")));
     await vi.waitFor(() => expect(sheetShown()).toBe(false));
@@ -220,7 +235,7 @@ describe("KinNav in a narrow window", () => {
   });
 });
 
-describe("KinNav's More", () => {
+describe("KinNav's Spaces", () => {
   const draw = (place: string) =>
     render(
       <AppAtomRegistryProvider>
@@ -232,56 +247,129 @@ describe("KinNav's More", () => {
       </AppAtomRegistryProvider>,
       { router: placesPath(place) },
     );
+  const SPACES: ReadonlyArray<Listed> = [
+    ...DEFAULT_SPACES,
+    { id: "projects", name: "Projects", dock: true, rev: 0, mine: false },
+    { id: "prospects", name: "Prospects", dock: false, rev: 0, mine: false },
+    {
+      id: "proof-studio",
+      name: "Proof studio",
+      dock: true,
+      rev: 2,
+      mine: false,
+      shared: true,
+      icon: "stamp",
+      needsYou: 2,
+    },
+    { id: "studio-desk", name: "Studio desk", dock: true, rev: 1, mine: true, icon: "wrench" },
+    { id: "old-desk", name: "Old desk", dock: false, rev: 4, mine: false, archived: true },
+  ];
+  const spaces = () => page.getByRole("group", { name: "Spaces" });
 
-  it("folds the less used pages away until it is opened, and folds them again", async () => {
-    setup(true);
+  it("lists every Space in one section, pinned ones first, then the utilities", async () => {
+    setup(true, {
+      spaces: SPACES,
+      bar: {
+        team: { rev: 1, tabs: ["clients"] },
+        personal: { rev: 3, tabs: ["space:proof-studio", "space:money"] },
+      },
+    });
+    await page.viewport(1280, 800);
+    await using screen = await draw("space/proof-studio");
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    await expect.element(spaces()).toBeVisible();
+    const links = () => [...spaces().element().querySelectorAll("a")];
+    // The person's own bar wins over the team's; the rest keep their default order.
+    expect(links().map((link) => link.querySelector("span")?.textContent)).toEqual([
+      "Proof studio",
+      "Money",
+      "Tasks",
+      "Clients",
+      "Projects",
+      "Prospects",
+      "Studio desk",
+    ]);
+    expect(
+      [...nav.element().querySelectorAll("[data-kin-destination]")]
+        .filter((link) => !spaces().element().contains(link))
+        .map((link) => link.getAttribute("data-kin-destination")),
+    ).toEqual(["chats", "files"]);
+    const studio = nav.getByRole("link", { name: /Proof studio/ });
+    await expect.element(studio).toHaveAttribute("aria-current", "page");
+    await expect.element(studio).toHaveAttribute("href", placesPath("space/proof-studio"));
+    await expect.element(studio).toHaveAccessibleName(/shared with the team/);
+    await expect.element(nav.getByLabelText("2 need you")).toBeVisible();
+    await expect.element(nav.getByLabelText("3 need you")).toBeVisible();
+    await expect
+      .element(nav.getByRole("link", { name: "Studio desk" }))
+      .not.toHaveAccessibleName(/shared/);
+    await expect
+      .element(nav.getByRole("link", { name: "Prospects" }))
+      .toHaveAttribute("href", placesPath("space/prospects"));
+    // Distinct icons: the starters' own, and the one each custom Space picked.
+    const icons = links().map((link) => link.querySelector("svg")?.getAttribute("class"));
+    expect(new Set(icons).size).toBe(icons.length);
+    expect(icons.at(-1)).toContain("lucide-wrench");
+    // Utilities sit under the divider, never folded away.
+    const scheduled = nav.getByRole("link", { name: "Scheduled" });
+    await expect.element(scheduled).toBeVisible();
+    expect(spaces().element().contains(scheduled.element())).toBe(false);
+    expect(nav.element().querySelector('[data-slot="separator"]')).not.toBeNull();
+
+    // Shown in this order, ⌘5 still opens the fifth place, Files, and ⌘2 Tasks.
+    using _commands = {
+      [Symbol.dispose]: registerKinListCommands(screen.router!, appAtomRegistry),
+    };
+    await userEvent.keyboard("{Meta>}{Control>}5{/Control}{/Meta}");
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(placesPath("files")),
+    );
+    await userEvent.keyboard("{Meta>}{Control>}2{/Control}{/Meta}");
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(placesPath("space/tasks")),
+    );
+  });
+
+  it("keeps archived Spaces one quiet click away, and open while one is on screen", async () => {
+    setup(true, { spaces: SPACES });
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
-    const more = nav.getByRole("button", { name: "More" });
-    await expect.element(more).toHaveAttribute("aria-expanded", "false");
-    await expect.element(nav.getByRole("link", { name: "Scheduled" })).not.toBeInTheDocument();
-    await userEvent.click(more);
-    await expect.element(more).toHaveAttribute("aria-expanded", "true");
-    expect(nav.element().querySelectorAll("[data-kin-space]")).toHaveLength(3);
+    const archived = nav.getByRole("button", { name: "Archived" });
+    await expect.element(archived).toHaveAttribute("aria-expanded", "false");
+    await expect.element(nav.getByRole("link", { name: "Old desk" })).not.toBeInTheDocument();
+    await userEvent.click(archived);
     await expect
-      .element(nav.getByRole("link", { name: /Tasks/ }))
-      .toHaveAttribute("href", placesPath("space/tasks"));
-    await expect
-      .element(nav.getByRole("link", { name: "Money" }))
-      .toHaveAttribute("href", placesPath("space/money"));
-    await expect
-      .element(nav.getByRole("link", { name: "Clients" }))
-      .toHaveAttribute("href", placesPath("space/clients"));
-    await expect.element(nav.getByRole("link", { name: "Scheduled" })).toBeVisible();
-    await userEvent.click(more);
-    await expect.element(nav.getByRole("link", { name: "Scheduled" })).not.toBeInTheDocument();
+      .element(nav.getByRole("link", { name: "Old desk" }))
+      .toHaveAttribute("href", placesPath("space/old-desk"));
+    await userEvent.click(archived);
+    await expect.element(nav.getByRole("link", { name: "Old desk" })).not.toBeInTheDocument();
 
-    await screen.router!.navigate({ to: placesPath("scheduled") });
-    await expect.element(more).toHaveAttribute("aria-expanded", "true");
+    await screen.router!.navigate({ to: placesPath("space/old-desk") });
+    await expect.element(archived).toHaveAttribute("aria-expanded", "true");
     await expect
-      .element(nav.getByRole("link", { name: "Scheduled" }))
+      .element(nav.getByRole("link", { name: "Old desk" }))
       .toHaveAttribute("aria-current", "page");
-    await userEvent.click(more);
-    await expect.element(more).toHaveAttribute("aria-expanded", "false");
-    await screen.router!.navigate({ to: placesPath("chats") });
-    await expect.element(more).toHaveAttribute("aria-expanded", "false");
-    screen.router!.history.back();
+    await screen.router!.navigate({ to: placesPath("scheduled") });
+    await expect.element(archived).toHaveAttribute("aria-expanded", "false");
     await expect
       .element(nav.getByRole("link", { name: "Scheduled" }))
       .toHaveAttribute("aria-current", "page");
   });
 
-  it("stays open on one of its own pages, showing that page as current", async () => {
-    setup(true);
+  it("asks the person's Chief of staff for a new Space from the +, and has no + without one", async () => {
+    setup(true, { chief: true });
     await page.viewport(1280, 800);
-    await using screen = await draw("scheduled");
-    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
-    await expect
-      .element(nav.getByRole("button", { name: "More" }))
-      .toHaveAttribute("aria-expanded", "true");
-    await expect
-      .element(nav.getByRole("link", { name: "Scheduled" }))
-      .toHaveAttribute("aria-current", "page");
+    {
+      await using screen = await draw("tasks");
+      await userEvent.click(
+        screen.getByRole("button", { name: "Ask your Chief of staff for a new Space" }),
+      );
+      await vi.waitFor(() => expect(fixture.ask).toHaveBeenCalledOnce());
+    }
+    setup(true);
+    await using screen = await draw("tasks");
+    await expect.element(screen.getByRole("group", { name: "Spaces" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /new Space/ })).not.toBeInTheDocument();
   });
 });

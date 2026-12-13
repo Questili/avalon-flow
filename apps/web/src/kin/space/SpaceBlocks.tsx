@@ -7,7 +7,6 @@ import {
   type KinSpaceNativeSlot,
   KinRecordKey,
   type KinSpaceSlot,
-  type KinSpaceActions,
   type KinSpaceBlock,
   type KinSpacePage,
 } from "@t3tools/contracts";
@@ -15,7 +14,7 @@ import {
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinLazy, KinLazy } from "../KinLazy";
 import { useKinHostAt } from "../useKinHost";
-import { ActionsBlock, actionItems } from "./ActionsBlock";
+import { ActionsBlock } from "./ActionsBlock";
 import { BlockHeader } from "./BlockHeader";
 import { ChartBlock } from "./ChartBlock";
 import { ContainerBlock } from "./ContainerBlock";
@@ -23,6 +22,7 @@ import { FigureBlock } from "./FigureBlock";
 import type { Kit } from "./kit";
 import { ListBlock } from "./ListBlock";
 import { RecordBlock } from "./RecordBlock";
+import { SpaceAddPlace, spaceBlockShows, useSpaceAddsOn } from "./SpaceAdds";
 import { SpaceClosedDeals, SpaceDeal } from "./SpaceDeal";
 import { SpaceDealConcerns, SpaceDealFigures, SpaceDealFilters } from "./SpaceDealFigures";
 import { SpaceNote, SpaceRowSkeletons } from "./surfaces";
@@ -101,15 +101,21 @@ function SpaceBlock(props: { readonly block: KinSpaceBlock; readonly kit: Kit })
     case "figure":
       return <FigureBlock block={block} kit={kit} />;
     case "actions":
-      return <ActionsBlock block={block} kit={kit} />;
+      return (
+        <SpaceAddPlace block={block.id}>
+          <ActionsBlock block={block} kit={kit} />
+        </SpaceAddPlace>
+      );
     case "record":
       return <RecordBlock block={block} kit={kit} />;
     case "slot":
       if (kinSpaceIsCommand(block.slot))
         return (
-          <KinLazy fallback={null}>
-            <SpaceCommand block={block} kit={kit} command={block.slot} />
-          </KinLazy>
+          <SpaceAddPlace block={block.id}>
+            <KinLazy fallback={null}>
+              <SpaceCommand block={block} kit={kit} command={block.slot} />
+            </KinLazy>
+          </SpaceAddPlace>
         );
       if (kinSpaceIsNativeSlot(block.slot))
         return <NativeSlot block={block} kit={kit} slot={block.slot} />;
@@ -138,29 +144,18 @@ function NotDrawn(props: { readonly block: KinSpaceBlock; readonly kit: Kit }) {
   );
 }
 
-/** The page's leading actions, which the page's header carries instead of its body. */
-export function leadingActions(page: KinSpacePage | undefined, kit: Omit<Kit, "param">) {
-  const first = page?.blocks.find((block) => block.hidden !== true);
-  return first?.type === "actions" && actionItems(first, { ...kit, param: undefined }).length > 0
-    ? (first as KinSpaceActions)
-    : null;
-}
-
 /** A page's blocks: one column, or a main and a side column on a wide screen. */
-export function SpaceBlocks(props: {
-  readonly page: KinSpacePage;
-  readonly kit: Kit;
-  /** A block drawn elsewhere, such as actions lifted into the header. */
-  readonly skip?: string | null;
-}) {
-  const blocks = props.page.blocks.filter((block) => block.id !== props.skip);
+export function SpaceBlocks(props: { readonly page: KinSpacePage; readonly kit: Kit }) {
+  const { blocks } = props.page;
+  const lifting = useSpaceAddsOn();
   const main = blocks.filter((block) => block.column !== "side");
   const side = blocks.filter((block) => block.column === "side");
   const draw = (block: KinSpaceBlock) => (
     <SpaceBlock key={block.id} block={block} kit={props.kit} />
   );
-  return side.length === 0 ? (
-    <>{main.map(draw)}</>
+  // A side column of nothing but adds, carried by the header, leaves the page one column.
+  return side.length === 0 || (lifting && !side.some(spaceBlockShows)) ? (
+    <>{blocks.map(draw)}</>
   ) : (
     <div className="flex flex-col gap-6 sm:gap-8 lg:flex-row lg:items-start">
       <div className="flex min-w-0 flex-col gap-6 sm:gap-8 lg:flex-[3]">{main.map(draw)}</div>

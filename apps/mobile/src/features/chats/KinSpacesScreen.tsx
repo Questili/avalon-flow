@@ -2,7 +2,10 @@ import { KinSpaceWorkHome, type KinSpaceWorkHomeProps } from "./KinSpaceWorkHome
 import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
 import { KinSpaceFrame, KinSpaceMoneySlot, useKinSpaceMoneyHome } from "./KinSpaceMoneyHome";
 import { KinTeamLayout } from "./KinTeamLayout";
-import { visibleParts } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
+import {
+  kinSpaceFigureRow,
+  visibleParts,
+} from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, type StaticScreenProps, useNavigation } from "@react-navigation/native";
@@ -18,9 +21,13 @@ import {
   kinSpaceBlockTitle,
 } from "@t3tools/client-runtime/kin/kinSpace";
 import {
+  useKinSpaceFocus,
+  SpaceFocusContext,
+  type SpaceFocus,
+} from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import {
   KinSpaceId,
   kinSpaceCommandRow,
-  kinSpaceIsCommand,
   type KinSpaceBlock,
   type KinRecordKey,
 } from "@t3tools/contracts";
@@ -33,8 +40,9 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { IconButton } from "../../components/ui/IconButton";
 import { RefreshControl } from "../../components/ui/RefreshControl";
-import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { useNowMinuteMs } from "../../lib/clock";
+import { useDebouncedValue } from "../../state/queries";
 import { useKinListPull } from "./components/useKinListPull";
 import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
 import { KinScrollView } from "./components/KinScrollView";
@@ -43,20 +51,28 @@ import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinDealScreen } from "./KinDealScreen";
 import {
-  KinSpaceActions,
   KinSpaceSwitcher,
   KinSpaceDraftProvider,
   KinSpaceAddDraft,
+  useKinSpaceActionAdds,
+  useKinSpaceDrafting,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
 import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { KinSpaceRows } from "./KinSpaceRows";
-import { KinSpaceCommandSlot } from "./KinSpaceCommands";
+import { useKinSpaceCommandAdds } from "./KinSpaceCommands";
 import { KinSpaceSlot, DealFilters, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
 import { KinSpaceChartBlock } from "./KinSpaceChartBlock";
+import { KinSpaceFigures } from "./KinSpaceFigures";
 import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
 import { keyParam, targetOf } from "./KinWorkFormScreens";
 import { kinClient } from "./state/kinClient";
+import {
+  kinSpaceAddBar,
+  kinSpaceCommandsOf,
+  kinSpaceIsCommandPart,
+  type KinSpaceAdd,
+} from "./state/kinSpaceCommands";
 import { useKinSeesClients } from "./state/kinChatOnly";
 import { useKinSectionOn } from "./state/useKinShell";
 import {
@@ -158,68 +174,96 @@ function Space(props: SpaceProps) {
   const m = useMessages();
   const gt = useGT();
   const [owner, narrowTo] = useState(() => kinSpaceOwnerOf(params.who));
-  const narrow = owner === null ? undefined : { owner };
+  const controls = useKinSpaceFocus();
+  // Typing waits for a pause before asking the host; a chip or toggle applies at once.
+  const typed = useDebouncedValue(controls.focus, 250);
+  const focus =
+    !controls.focus?.query || controls.focus.query === typed?.query
+      ? controls.focus
+      : typed?.list === controls.focus.list
+        ? typed
+        : undefined;
+  const narrow =
+    owner === null && !focus
+      ? undefined
+      : { ...(owner === null ? {} : { owner }), ...(focus ? { focus } : {}) };
   const open = params.page && openKey ? { page: params.page, key: openKey } : undefined;
   const state = useKinSpace(target, params.space, open, narrow);
   const send = useKinSpaceSend(target, params.space, narrow);
   const { refresh } = state;
+  const fresh = state._tag === "ready" && !state.stale ? state.value : null;
+  // A narrowed read is a new read: keep the page, and the search being typed, while it loads.
+  const [held, hold] = useState(fresh);
+  if (fresh !== null && fresh !== held) hold(fresh);
+  const shown = fresh ?? (state._tag === "loading" ? held : null);
+  const narrowed = owner !== null || controls.focus !== undefined;
   return (
-    <KinSpaceDraftProvider target={target} state={state}>
-      {state._tag === "ready" && !state.stale ? (
-        <ReadySpace
-          key={state.value.me}
-          {...props}
-          view={state.value}
-          refresh={refresh}
-          send={send}
-          owner={owner}
-          narrowTo={narrowTo}
-        />
-      ) : (
-        <KinWorkFrame
-          title={tab?.title ?? gt`Spaces`}
-          {...(dock ? {} : { onBack: () => navigation.goBack() })}
-        >
-          {tab?.header}
-          {state._tag === "loading" ? (
-            <KinWorkLoading label={gt`Loading space`} />
-          ) : (
-            <>
-              {state._tag === "ready" ? (
-                <Button
-                  tone="secondary"
-                  label={m(copy.loadFailed) + " · " + m(KIN_RETRY)}
-                  onPress={refresh}
-                />
-              ) : state._tag === "failed" ? (
-                <KinLoadFailed title={m(copy.loadFailed)} cause={state.cause} onRetry={refresh} />
-              ) : state._tag === "refused" ? (
-                <EmptyState
-                  variant="plain"
-                  title={m(copy.noAccessTitle)}
-                  detail={m(copy.noAccessDetail)}
-                />
-              ) : (
-                <EmptyState
-                  variant="plain"
-                  title={m(copy.gone)}
-                  detail={gt`Go back to Chats to open another space.`}
-                />
-              )}
-              {owner !== null ? (
-                <Button tone="secondary" label={gt`Clear filter`} onPress={() => narrowTo(null)} />
-              ) : null}
-            </>
-          )}
-        </KinWorkFrame>
-      )}
-    </KinSpaceDraftProvider>
+    <SpaceFocusContext.Provider value={{ ...controls, focus }}>
+      <KinSpaceDraftProvider target={target} state={state}>
+        {shown !== null ? (
+          <ReadySpace
+            key={shown.me}
+            {...props}
+            view={shown}
+            refresh={refresh}
+            send={send}
+            owner={owner}
+            narrowTo={narrowTo}
+            focus={controls}
+          />
+        ) : (
+          <KinWorkFrame
+            title={tab?.title ?? gt`Spaces`}
+            {...(dock ? {} : { onBack: () => navigation.goBack() })}
+          >
+            {tab?.header}
+            {state._tag === "loading" ? (
+              <KinWorkLoading label={gt`Loading space`} />
+            ) : (
+              <>
+                {state._tag === "ready" ? (
+                  <Button
+                    tone="secondary"
+                    label={m(copy.loadFailed) + " · " + m(KIN_RETRY)}
+                    onPress={refresh}
+                  />
+                ) : state._tag === "failed" ? (
+                  <KinLoadFailed title={m(copy.loadFailed)} cause={state.cause} onRetry={refresh} />
+                ) : state._tag === "refused" ? (
+                  <EmptyState
+                    variant="plain"
+                    title={m(copy.noAccessTitle)}
+                    detail={m(copy.noAccessDetail)}
+                  />
+                ) : (
+                  <EmptyState
+                    variant="plain"
+                    title={m(copy.gone)}
+                    detail={gt`Go back to Chats to open another space.`}
+                  />
+                )}
+                {narrowed ? (
+                  <Button
+                    tone="secondary"
+                    label={gt`Clear filter`}
+                    onPress={() => {
+                      narrowTo(null);
+                      controls.clear();
+                    }}
+                  />
+                ) : null}
+              </>
+            )}
+          </KinWorkFrame>
+        )}
+      </KinSpaceDraftProvider>
+    </SpaceFocusContext.Provider>
   );
 }
 
 type ReadyProps = SpaceProps &
   Pick<KinSpaceKit, "view" | "send" | "owner" | "narrowTo"> &
-  Pick<ReturnType<typeof useKinSpace>, "refresh">;
+  Pick<ReturnType<typeof useKinSpace>, "refresh"> & { readonly focus: SpaceFocus };
 function ReadySpace({
   filter,
   view,
@@ -231,6 +275,7 @@ function ReadySpace({
   send,
   tab,
   refresh,
+  focus,
 }: ReadyProps) {
   const dock = useKinTab();
   const m = useMessages();
@@ -303,13 +348,27 @@ function ReadySpace({
       );
     },
   };
-  const { layout, tabs, activeKit } = useKinSpaceTabs(kit);
+  const { layout, tabs, activeKit } = useKinSpaceTabs(kit, focus.clear);
   const page = openKey
     ? view.body.pages.find((p) => p.id === params.page && p.param === "key")
     : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
   const deals = useProspectSearch(activeKit, parts, prospects && seesClients === true && dealsOn);
-  const adds = useKinSpaceRegisterAdds(kit, layout.page);
+  const addEntry = m(msg("Add entry"));
+  const drafting = useKinSpaceDrafting();
+  const actionAdds = useKinSpaceActionAdds(kit, parts);
+  const entryAdds = useKinSpaceRegisterAdds(kit, layout.page).map((add): KinSpaceAdd => ({
+    id: "entry:" + add.list,
+    title: add.title ?? addEntry,
+    icon: "plus",
+    onPress: add.onPress,
+  }));
+  const commandAdds = useKinSpaceCommandAdds(kit, drafting ? [] : kinSpaceCommandsOf(parts));
+  const addBar = kinSpaceAddBar(
+    [...actionAdds, ...entryAdds, ...commandAdds],
+    m(HOME_COPY.add),
+    !layout.kind,
+  );
   const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
     setRefreshId((id) => id + 1);
@@ -318,6 +377,7 @@ function ReadySpace({
   });
   // Omit empty tiles when the corresponding list already explains the empty state.
   const content = parts.filter((part) => {
+    if (kinSpaceIsCommandPart(part) || part.type === "actions") return false;
     if (part.type !== "figure" || !view.summaries?.some((s) => s.id === part.id && s.count === 0))
       return true;
     return !parts.some(
@@ -342,8 +402,11 @@ function ReadySpace({
       })),
     });
   }
-  for (const part of parts) {
-    if (part.type !== "figure" && part.type !== "list") continue;
+  const shaped = parts.flatMap((part) =>
+    part.type === "container" && kinSpaceFigureRow(part) ? part.blocks : [part],
+  );
+  for (const part of shaped) {
+    if (part.hidden || (part.type !== "figure" && part.type !== "list")) continue;
     const fields = fieldsOf(kit, part.source.list);
     if (!fields.length) continue;
     const items: AppBarMenuItem[] = [];
@@ -394,32 +457,30 @@ function ReadySpace({
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
   const title = tab?.title ?? (!openKey && tabs ? view.body.name : (page?.title ?? view.body.name));
-  const addEntry = m(msg("Add entry"));
-  const directAdd = adds.length === 1 && !layout.kind;
-  const addMenus: AppBarMenu[] =
-    adds.length > 0 && !directAdd
-      ? [
-          {
-            title: addEntry,
-            icon: "plus",
-            primary: true,
-            items: adds.map((add) => ({
-              id: add.list,
-              title: add.title ?? addEntry,
-              onPress: add.onPress,
-            })),
-          },
-        ]
-      : [];
-  const addActions: AppBarAction[] = directAdd
-    ? [{ accessibilityLabel: addEntry, icon: "plus", primary: true, onPress: adds[0]!.onPress }]
-    : [];
-  const menus: AppBarMenu[] = [
-    ...addMenus,
+  const menus = [
+    ...addBar.menus,
     ...(canShape && menu.length
       ? [{ title: m(copy.yours), icon: "ellipsis" as const, items: menu }]
       : []),
   ];
+  // The page's lists narrow in place; a Space without one, or with Deals' own search, has no toggle.
+  const search: AppBarAction[] =
+    !openKey && !deals.search && content.some((part) => part.type === "list")
+      ? [
+          {
+            accessibilityLabel: focus.searchOpen ? gt`Close search` : gt`Search`,
+            icon: "magnifyingglass",
+            selected: focus.searchOpen,
+            onPress: focus.toggleSearch,
+          },
+        ]
+      : [];
+  // Workflows that wait on this reader stay first; the rest follow the page's own work.
+  const reviews = openKey ? undefined : view.processes?.filter((one) => one.review);
+  const running = openKey ? undefined : view.processes?.filter((one) => !one.review);
+  const processes = (shown: typeof view.processes) => (
+    <KinSpaceProcesses processes={shown} send={send} canAct={allowed} requests={processRequests} />
+  );
   const top = (
     <>
       <KinSpaceSwitcher>
@@ -453,14 +514,7 @@ function ReadySpace({
         </View>
       ) : null}
       <KinSpaceAddDraft kit={kit} />
-      {openKey ? null : (
-        <KinSpaceProcesses
-          processes={view.processes}
-          send={send}
-          canAct={allowed}
-          requests={processRequests}
-        />
-      )}
+      {processes(reviews)}
     </>
   );
   const blocks = content.map((block) => {
@@ -482,7 +536,7 @@ function ReadySpace({
   };
   const narrowed = filter && (filter.party || filter.project || filter.person || filter.view);
   const empty =
-    parts.length === 0 && !(openKey === null && view.processes?.length) ? (
+    content.length === 0 && !(openKey === null && view.processes?.length) ? (
       <EmptyState
         variant="plain"
         title={m(openKey ? copy.notOpen : copy.nothing)}
@@ -513,6 +567,7 @@ function ReadySpace({
             {blocks}
           </>
         }
+        footer={processes(running)}
         onRefresh={refresh}
       />
     );
@@ -523,6 +578,7 @@ function ReadySpace({
         {top}
         {!layout.money.length ? empty : null}
         {blocks}
+        {processes(running)}
       </MoneyFrame>
     );
   }
@@ -536,12 +592,13 @@ function ReadySpace({
       pull={pull}
       {...(deals.search ? { search: deals.search } : {})}
       showTop={problem}
-      actions={
-        record
+      actions={[
+        ...search,
+        ...(record
           ? [
               {
                 accessibilityLabel: m(copy.fullView),
-                icon: "list.bullet",
+                icon: "list.bullet" as const,
                 onPress: () =>
                   record.kind === "client"
                     ? openRecord("KinClient", { ...target, party: record.key })
@@ -550,8 +607,9 @@ function ReadySpace({
                       : openRecord("KinWorkItem", { ...target, task: record.key }),
               },
             ]
-          : addActions
-      }
+          : []),
+        ...addBar.actions,
+      ]}
       menus={menus}
     >
       {deals.results}
@@ -562,6 +620,7 @@ function ReadySpace({
         ) : null}
         {empty}
         {blocks}
+        {processes(running)}
       </Activity>
     </KinSpaceFrame>
   );
@@ -656,24 +715,13 @@ function Part({
 }) {
   switch (block.type) {
     case "container":
-      return (
-        <View className="gap-3">
-          {block.title ? (
-            <Text accessibilityRole="header" textRole="headline" className="text-foreground">
-              {block.title}
-            </Text>
-          ) : null}
-          {kinSpaceCommandRow(block) ? (
-            <View className="flex-row flex-wrap gap-2">
-              {block.blocks.map((child) =>
-                !child.hidden && child.type === "slot" && kinSpaceIsCommand(child.slot) ? (
-                  <KinSpaceCommandSlot key={child.id} kit={kit} command={child.slot} />
-                ) : null,
-              )}
-            </View>
-          ) : null}
-        </View>
-      );
+      if (kinSpaceCommandRow(block)) return null;
+      if (kinSpaceFigureRow(block)) return <KinSpaceFigures kit={kit} block={block} />;
+      return block.title ? (
+        <Text accessibilityRole="header" textRole="headline" className="text-foreground">
+          {block.title}
+        </Text>
+      ) : null;
     case "figure":
       return <KinSpaceFigureBlock kit={kit} block={block} />;
     case "record":
@@ -681,13 +729,12 @@ function Part({
     case "list":
       return <KinSpaceRows kit={kit} block={block} />;
     case "actions":
-      return <KinSpaceActions kit={kit} block={block} />;
+      return null;
     case "slot":
       return (
         <KinSpaceSlot
           kit={kit}
           block={block}
-          renderCommand={(command) => <KinSpaceCommandSlot kit={kit} command={command} />}
           renderNative={(kind) =>
             kind === "tasks" || kind === "clients" || kind === "projects" ? (
               <KinSpaceWorkHome inline kit={kit} kind={kind} title={block.title} {...filter} />

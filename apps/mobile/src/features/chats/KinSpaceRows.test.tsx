@@ -1,5 +1,9 @@
 import { kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
+  SpaceFocusContext,
+  type SpaceFocus,
+} from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
+import {
   EnvironmentId,
   KinAgentId,
   KinOrgId,
@@ -13,12 +17,18 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 import { KinSpaceRows } from "./KinSpaceRows";
+import type { KinSpaceRowLook } from "./kinSpaceRowLook";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
 type Props = {
   readonly children?: ReactNode;
   readonly onPress?: () => void;
   readonly accessibilityLabel?: string;
+};
+type RowProps = {
+  readonly look: KinSpaceRowLook;
+  readonly onPress: (() => void) | undefined;
+  readonly onAct: ((action: { type: "state"; state: "done" | "open" }) => void) | null;
 };
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -35,8 +45,30 @@ vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
-vi.mock("./components/KinWorkPieces", () => ({ KinWorkPrivateMark: () => null }));
 vi.mock("./state/useKinShell", () => ({ useKinSectionOn: () => true }));
+vi.mock("./KinSpaceListParts", () => ({
+  KinSpaceFocusBar: () => null,
+  KinSpaceListTrailing: () => null,
+  KinSpaceRowItem: ({ look, onPress, onAct }: RowProps) => (
+    <div>
+      {look.row.tick === null || onAct === null ? null : (
+        <button
+          type="button"
+          aria-label={`${look.row.tick}: ${look.row.title}`}
+          onClick={() =>
+            onAct({ type: "state", state: look.row.tick === "done" ? "done" : "open" })
+          }
+        />
+      )}
+      <button type="button" aria-label={look.row.accessibilityLabel} onClick={onPress}>
+        {look.row.title}
+        {look.line.lead?.text}
+        {look.aside.join("")}
+        {look.amount}
+      </button>
+    </div>
+  ),
+}));
 
 const block: KinSpaceListBlock = {
   id: "pipeline",
@@ -142,7 +174,9 @@ it("pages the sorted block, preserves whole-group totals and drops in-flight row
     await act(async () => root.render(<KinSpaceRows block={block} kit={kit} />));
     expect(container.textContent).toContain("Everyone");
     expect(container.textContent).not.toContain("Unsorted");
-    expect(container.textContent).toContain("New (2)67");
+    // One stage is one group: the title keeps the count and no band repeats it.
+    expect(container.textContent).toContain("Pipeline (2)67");
+    expect(container.textContent).not.toContain("New (2)");
     await press("Show more");
     const owner = { _tag: "agent" as const, agentId: KinAgentId.make("agent-1") };
     await act(async () => root.render(<KinSpaceRows block={block} kit={{ ...kit, owner }} />));
@@ -163,6 +197,174 @@ it("pages the sorted block, preserves whole-group totals and drops in-flight row
       ),
     );
     expect(container.textContent).not.toMatch(/Narrowed|Next|67/);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+const DAY = 86_400_000;
+const NOW = Date.parse("2026-12-14T12:00:00.000Z");
+const tasks: KinSpaceListBlock = {
+  id: "tasks",
+  type: "list",
+  layout: "rows",
+  title: "Tasks",
+  source: { list: "work" },
+  columns: ["title", "owner", "due"],
+};
+const task = (
+  key: string,
+  owner: string,
+  state: string,
+  due: string | null,
+  proof?: string,
+): KinSpaceRow => ({
+  key,
+  rev: 1,
+  can: { edit: true, remove: false },
+  values: { title: key, owner, state, due, ...(proof ? { xSpaceProof: proof } : {}) },
+});
+const work = (rows: ReadonlyArray<KinSpaceRow>, nextCursor?: string): KinSpaceView => ({
+  ...view,
+  space: "studio",
+  me: "person:me",
+  people: [
+    { id: "person:me", name: "Rhea" },
+    { id: "person:zoya", name: "Zoya" },
+  ],
+  body: { name: "Studio", version: 1, pages: [{ id: "home", blocks: [tasks] }] },
+  summaries: [],
+  lists: [
+    {
+      list: "work",
+      fields: [
+        { name: "title", label: "Task", kind: "text", writes: true },
+        {
+          name: "state",
+          label: "Status",
+          kind: "choice",
+          writes: true,
+          options: ["open", "doing", "waiting", "done"].map((id) => ({ id, name: id })),
+        },
+        { name: "owner", label: "Owner", kind: "person", writes: false },
+        { name: "due", label: "Due", kind: "date", writes: false },
+        {
+          name: "xSpaceProof",
+          label: "Proof",
+          kind: "choice",
+          writes: false,
+          options: [{ id: "asked", name: "Changes asked" }],
+        },
+      ],
+      rows,
+      more: nextCursor === undefined ? 0 : 1,
+      ...(nextCursor === undefined ? {} : { nextCursor, total: rows.length + 1 }),
+    },
+  ],
+});
+
+it("groups tasks by whose move, ticks one through the space and starts its pages again when the focus changes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const yesterday = new Date(NOW - DAY).toISOString();
+  const shown = work([
+    task("Review proof", "person:me", "open", yesterday, "asked"),
+    task("Training deck", "person:zoya", "waiting", null),
+    task("Booking screens", "person:zoya", "open", null),
+  ]);
+  const change = vi.fn<KinSpaceKit["send"]["change"]>().mockResolvedValue({
+    ok: true,
+    value: { key: "Review proof", rev: 2 } as never,
+  });
+  const rows = vi.fn<Read>().mockResolvedValue({
+    ok: true,
+    value: {
+      rows: [task("Page two", "person:zoya", "doing", null)],
+      total: 2,
+      seq: 3,
+      stamp: "same",
+      nextCursor: null,
+      asOf: "2026-01-01T00:00:00.000Z",
+    },
+  });
+  const focus: SpaceFocus = {
+    focus: undefined,
+    searchOpen: false,
+    toggleSearch: vi.fn(),
+    search: vi.fn(),
+    mine: vi.fn(),
+    filter: vi.fn(),
+    clear: vi.fn(),
+    active: () => false,
+    select: vi.fn(),
+  };
+  const kit = (space: KinSpaceView): KinSpaceKit => ({
+    view: space,
+    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
+    text: (field, value) => kinSpaceValueText(space, field, value, { day: String, locale: "en" }),
+    amount: String,
+    m: mFallback,
+    now: NOW,
+    param: undefined,
+    openKey: null,
+    owner: null,
+    settling: false,
+    mayChange: true,
+    narrowTo: vi.fn(),
+    reshape: vi.fn(),
+    open: vi.fn(),
+    send: { rows, change, shape: vi.fn() },
+  });
+  const draw = (space: KinSpaceView, held: SpaceFocus) =>
+    act(async () =>
+      root.render(
+        <SpaceFocusContext.Provider value={held}>
+          <KinSpaceRows block={tasks} kit={kit(space)} />
+        </SpaceFocusContext.Provider>,
+      ),
+    );
+  const press = (label: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
+    });
+  try {
+    await draw(shown, focus);
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("Tasks (3)");
+    expect(text.indexOf("Waiting on you (1)")).toBeLessThan(text.indexOf("Waiting on others (1)"));
+    expect(text.indexOf("Waiting on others (1)")).toBeLessThan(text.indexOf("Coming up (1)"));
+    expect(text).toContain("Review proofLateChanges asked");
+    await press("done: Review proof");
+    expect(change).toHaveBeenCalledWith({
+      _tag: "edit",
+      list: "work",
+      key: "Review proof",
+      rev: 1,
+      values: { state: "done" },
+    });
+    await press("Undo: Review proof");
+    expect(change).toHaveBeenLastCalledWith({
+      _tag: "edit",
+      list: "work",
+      key: "Review proof",
+      rev: 2,
+      values: { state: "open" },
+    });
+
+    await draw(work([task("Mine first", "person:me", "doing", null)], "c1"), focus);
+    // Only one group: no band, and the title says how many.
+    expect(container.textContent).not.toContain("Waiting on you");
+    await press("Show more");
+    expect(rows).toHaveBeenLastCalledWith({ part: "tasks", cursor: "c1" });
+    expect(container.textContent).toContain("Page two");
+    await draw(work([task("Mine first", "person:me", "doing", null)], "c1"), {
+      ...focus,
+      focus: { list: "work", mine: true },
+    });
+    expect(container.textContent).not.toContain("Page two");
+    expect(container.textContent).toContain("Mine first");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

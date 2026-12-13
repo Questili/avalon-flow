@@ -231,6 +231,15 @@ function stepKinChat(step: 1 | -1) {
   row.scrollIntoView({ block: "nearest" });
 }
 
+// The places' order on the phone's dock and in the palette, which the digits follow.
+const KIN_DESTINATION_ORDER: ReadonlyArray<string> = [
+  "chats",
+  "tasks",
+  "money",
+  "clients",
+  "files",
+] satisfies ReadonlyArray<KinDestination>;
+
 /**
  * Whether a form or Settings is open over the page: New and the chat steps would leave it from
  * behind, past the form's own discard prompt.
@@ -267,7 +276,8 @@ export function registerKinListCommands(
   const stopDestinations = registerCommands(
     {},
     {
-      // Over Kin, ⌘1 to ⌘5 (Ctrl elsewhere) open the destinations in the order the nav shows them.
+      // Over Kin, ⌘1 to ⌘5 (Ctrl elsewhere) open the destinations in the phone's and palette's
+      // order, wherever the sidebar draws them (Files sits above the Spaces there).
       // Over threads the digits stay T3's thread jumps; capture runs ahead of the hidden thread list's.
       capture: true,
       when: () => kinListShownAt(router.state.location.pathname) === "kin",
@@ -275,9 +285,13 @@ export function registerKinListCommands(
         const mod = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
         if (!mod || event.altKey || event.shiftKey || !/^Digit[1-5]$/.test(event.code))
           return false;
-        const shown = [...document.querySelectorAll<HTMLElement>("[data-kin-destination]")].filter(
-          (element) => element.offsetParent !== null,
-        );
+        const rank = (element: HTMLElement) => {
+          const position = KIN_DESTINATION_ORDER.indexOf(element.dataset.kinDestination ?? "");
+          return position < 0 ? KIN_DESTINATION_ORDER.length : position;
+        };
+        const shown = [...document.querySelectorAll<HTMLElement>("[data-kin-destination]")]
+          .filter((element) => element.offsetParent !== null)
+          .toSorted((a, b) => rank(a) - rank(b));
         const index = Number(event.code.slice(5)) - 1;
         const kept = kinHostKeptTarget(registry.get(kinHostAtom));
         const places = kept === null ? [] : registry.get(kinPlacesAtom(kept)).destinations;

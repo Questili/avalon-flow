@@ -137,7 +137,7 @@ import {
 import { kinTaskReminders } from "@t3tools/client-runtime/kin/kinAttention";
 import { KinAttentionHandled, KinAttentionItem } from "./KinAttention";
 import { KinAvatar } from "./KinAvatar";
-import { KinWorkStateIcon } from "./KinWorkStateIcon";
+import { KIN_TASK_LEAD_TONE, KIN_TASK_ROW_OPEN, KinTaskTick } from "./KinTaskRowParts";
 import { KinTaskRowChat, useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinPagedList } from "./KinPagedList";
 import { kinClient } from "./kinClient";
@@ -792,14 +792,6 @@ export function KinTasksUndoToast(props: {
   return null;
 }
 
-const TICK_LABEL = { done: KIN_WORK_COPY.done, reopen: KIN_WORK_COPY.reopen } as const;
-
-const LEAD_TONE = {
-  late: "text-destructive-foreground",
-  soon: "text-warning-foreground",
-  working: "text-update-foreground",
-} as const;
-
 /**
  * One task in Tasks: the circle that marks it done, the title on at most two lines, who has it
  * and one coloured word, and its one step with that step's buttons, each reachable by Tab.
@@ -831,29 +823,13 @@ function KinTaskRow(props: {
   const tail = line.lead !== null || line.rest !== "";
   return (
     <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
-      {tick === null || onAct === null ? (
-        <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
-          <KinWorkStateIcon state={row.state} />
-        </span>
-      ) : (
-        <span className="pt-1.5">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            disabled={props.saving}
-            aria-label={`${TICK_LABEL[tick]}: ${row.title}`}
-            title={TICK_LABEL[tick]}
-            // The second click of a double click would land on the flipped circle and undo it.
-            onClick={(event) =>
-              event.detail > 1
-                ? undefined
-                : onAct({ type: "state", state: tick === "done" ? "done" : "open" })
-            }
-          >
-            <KinWorkStateIcon state={row.state} />
-          </Button>
-        </span>
-      )}
+      <KinTaskTick
+        state={row.state}
+        tick={tick}
+        title={row.title}
+        saving={props.saving}
+        onTick={(state) => onAct?.({ type: "state", state })}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 pb-1">
         <button
           type="button"
@@ -865,7 +841,7 @@ function KinTaskRow(props: {
           data-kin-row={row.key}
           onPointerDown={pressKinTask}
           onClick={() => openRow(row.key, row.title, props.onOpen)}
-          className="flex min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
+          className={KIN_TASK_ROW_OPEN}
         >
           <span
             className={cn(
@@ -909,7 +885,7 @@ function KinTaskRow(props: {
                   <span aria-hidden>· </span>
                 )}
                 {line.lead === null ? null : (
-                  <span className={cn("font-medium", LEAD_TONE[line.lead.tone])}>
+                  <span className={cn("font-medium", KIN_TASK_LEAD_TONE[line.lead.tone])}>
                     {line.lead.text}
                   </span>
                 )}
@@ -1355,29 +1331,13 @@ export function KinWorkRow(props: {
   const discussion = row.discussion?.chatId == null ? undefined : row.discussion;
   return (
     <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
-      {tick === null || onAct === null ? (
-        <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
-          <KinWorkStateIcon state={row.state} />
-        </span>
-      ) : (
-        <span className="pt-1.5">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            disabled={props.saving}
-            aria-label={`${TICK_LABEL[tick]}: ${row.title}`}
-            title={TICK_LABEL[tick]}
-            // The second click of a double click would land on the flipped circle and undo it.
-            onClick={(event) =>
-              event.detail > 1
-                ? undefined
-                : onAct({ type: "state", state: tick === "done" ? "done" : "open" })
-            }
-          >
-            <KinWorkStateIcon state={row.state} />
-          </Button>
-        </span>
-      )}
+      <KinTaskTick
+        state={row.state}
+        tick={tick}
+        title={row.title}
+        saving={props.saving}
+        onTick={(state) => onAct?.({ type: "state", state })}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <button
           type="button"

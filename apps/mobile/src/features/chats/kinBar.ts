@@ -1,3 +1,4 @@
+import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import {
   kinPrimaryLayout,
@@ -12,14 +13,275 @@ import {
   kinSectionOn,
   kinSectionRenamed,
 } from "@t3tools/client-runtime/kin/kinShell";
-import type { KinShell, KinSpaceBar } from "@t3tools/contracts";
+import {
+  kinSpaceIcon,
+  type KinShell,
+  type KinSpaceBar,
+  type KinSpaceIcon,
+} from "@t3tools/contracts";
+
+import type { AppSymbolName } from "../../components/ui/AppSymbol";
+
+export type KinBarTab = Exclude<KinDockTab, "chats" | "files">;
+
+export type KinBarSpace = KinNavigationSpace & {
+  readonly icon?: KinSpaceIcon;
+  readonly needsYou?: number;
+};
 
 type Choice = {
-  id: Exclude<KinDockTab, "chats" | "files">;
+  id: KinBarTab;
   title?: string;
   team: boolean;
   layout?: "starter" | "customized";
 };
+
+export const KIN_SPACE_SYMBOL: Readonly<Record<KinSpaceIcon, AppSymbolName>> = {
+  tasks: "checkmark.circle",
+  money: "banknote",
+  clients: "person.2",
+  projects: "square.split.2x1",
+  prospects: "target",
+  stamp: { ios: "checkmark.seal", android: "check" },
+  wrench: "wrench.and.screwdriver",
+  calendar: "calendar.badge.clock",
+  clipboard: { ios: "list.clipboard", android: "content_paste" },
+  layers: "square.grid.2x2",
+  briefcase: { ios: "briefcase", android: "folder" },
+  heart: "star",
+  package: "cube",
+  flag: "flag",
+};
+
+export function kinSpaceIdOfTab(tab: string): string | null {
+  const primary = kinPrimarySpace(tab);
+  if (primary !== null) return primary;
+  if (tab.startsWith("space:") && tab.length > "space:".length) {
+    return tab.slice("space:".length);
+  }
+  return null;
+}
+
+export function kinBarChoiceSymbol(tab: string, icon?: KinSpaceIcon): AppSymbolName {
+  const spaceId = kinSpaceIdOfTab(tab);
+  if (spaceId !== null) return KIN_SPACE_SYMBOL[kinSpaceIcon(spaceId, icon)];
+  if (tab === "deals") return KIN_SPACE_SYMBOL.prospects;
+  return "list.bullet";
+}
+
+export function kinBarMiddleTabs(tabs: readonly KinDockTab[]): readonly KinBarTab[] {
+  return tabs.filter((tab): tab is KinBarTab => tab !== "chats" && tab !== "files");
+}
+
+export type KinBarPinResult =
+  | { readonly kind: "save"; readonly tabs: readonly KinBarTab[] }
+  | { readonly kind: "full"; readonly current: readonly KinBarTab[] };
+
+/** Toggle a personal bottom-bar pin while keeping existing tab order and the 3-slot cap. */
+export function kinBarTogglePin(input: {
+  readonly current: readonly KinBarTab[];
+  readonly tab: KinBarTab;
+  readonly replace?: KinBarTab;
+}): KinBarPinResult {
+  const { current, tab, replace } = input;
+  if (current.includes(tab)) {
+    return { kind: "save", tabs: current.filter((id) => id !== tab) };
+  }
+  if (current.length < 3) {
+    return { kind: "save", tabs: [...current, tab] };
+  }
+  if (replace !== undefined && current.includes(replace)) {
+    return { kind: "save", tabs: current.map((id) => (id === replace ? tab : id)) };
+  }
+  return { kind: "full", current };
+}
+
+export type KinBarPersonalAction =
+  | { readonly kind: "toggle"; readonly tab: KinBarTab }
+  | { readonly kind: "replace"; readonly replace: KinBarTab; readonly add: KinBarTab }
+  | { readonly kind: "reset" };
+
+export type KinBarPersonalMutation =
+  | {
+      readonly kind: "save";
+      readonly scope: "personal";
+      readonly rev: number;
+      readonly tabs: readonly KinBarTab[] | null;
+    }
+  | { readonly kind: "full"; readonly current: readonly KinBarTab[] }
+  | { readonly kind: "noop" };
+
+/** Compute a personal bottom-bar mutation without ever touching team defaults. */
+export function kinBarPersonalMutation(input: {
+  readonly bar: KinSpaceBar | null;
+  readonly current: readonly KinBarTab[];
+  readonly action: KinBarPersonalAction;
+}): KinBarPersonalMutation {
+  const { bar, current, action } = input;
+  if (bar === null) return { kind: "noop" };
+  if (action.kind === "reset") {
+    return { kind: "save", scope: "personal", rev: bar.personal.rev, tabs: null };
+  }
+  const next =
+    action.kind === "toggle"
+      ? kinBarTogglePin({ current, tab: action.tab })
+      : kinBarTogglePin({ current, tab: action.add, replace: action.replace });
+  if (next.kind === "full") return next;
+  return { kind: "save", scope: "personal", rev: bar.personal.rev, tabs: next.tabs };
+}
+
+/** Keep a pending full-bar replacement target open only while live state still needs it. */
+export function kinActiveReplaceTarget<T extends { readonly id: KinBarTab }>(input: {
+  readonly target: T | null;
+  readonly canPin: boolean;
+  readonly choices: readonly { readonly id: KinBarTab }[];
+  readonly pinned: readonly KinBarTab[];
+}): T | null {
+  const { target, canPin, choices, pinned } = input;
+  if (target === null || !canPin) return null;
+  if (pinned.includes(target.id)) return null;
+  return choices.some((choice) => choice.id === target.id) ? target : null;
+}
+
+/** Guard state for All spaces: loading until answered, unavailable without Work access. */
+export function kinAllSpacesAccessState(input: {
+  readonly answered: boolean;
+  readonly status: "loading" | "unavailable" | "ready";
+  readonly work: boolean;
+  readonly bar: KinSpaceBar | null;
+}):
+  | { readonly kind: "loading" }
+  | { readonly kind: "unavailable" }
+  | { readonly kind: "ready"; readonly canPin: boolean; readonly personalCustomized: boolean } {
+  if (!input.answered || input.status === "loading") return { kind: "loading" };
+  if (!input.work) return { kind: "unavailable" };
+  return {
+    kind: "ready",
+    canPin: input.bar !== null,
+    personalCustomized: input.bar !== null && input.bar.personal.tabs !== null,
+  };
+}
+
+export function kinBarSpaceNeedsYou(
+  spaces: readonly KinBarSpace[],
+): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const space of spaces) {
+    if (space.archived || !space.needsYou || space.needsYou <= 0) continue;
+    const tab = kinPrimarySpace(space.id) ?? `space:${space.id}`;
+    counts[tab] = space.needsYou;
+  }
+  return counts;
+}
+
+export function kinDockBadges(input: {
+  readonly base?: Partial<Readonly<Record<KinDockTab, string>>>;
+  readonly tasksNeedsYou: number | null;
+  readonly spaceNeedsYou?: Readonly<Record<string, number>>;
+}): Partial<Readonly<Record<KinDockTab, string>>> {
+  const next: Partial<Record<KinDockTab, string>> = { ...input.base };
+  for (const [tab, count] of Object.entries(input.spaceNeedsYou ?? {})) {
+    if (tab === "tasks") continue;
+    const badge = kinAttentionBadge(count);
+    if (badge !== null) next[tab as KinDockTab] = badge;
+  }
+  const tasksSpace = input.spaceNeedsYou?.tasks ?? 0;
+  const tasksTotal = input.tasksNeedsYou === null ? tasksSpace : input.tasksNeedsYou + tasksSpace;
+  const tasksBadge = kinAttentionBadge(tasksTotal);
+  if (tasksBadge !== null) next.tasks = tasksBadge;
+  return next;
+}
+
+export interface KinAllSpaceRow {
+  readonly id: KinBarTab;
+  readonly spaceId: string;
+  readonly title: string;
+  readonly icon: KinSpaceIcon;
+  readonly symbol: AppSymbolName;
+  readonly shared: boolean;
+  readonly needsYou: number;
+  readonly badge: string | null;
+  readonly pinned: boolean;
+  readonly layout?: "starter" | "customized";
+}
+
+export interface KinAllOtherRow {
+  readonly id: KinBarTab;
+  readonly title: string;
+  readonly symbol: AppSymbolName;
+  readonly pinned: boolean;
+}
+
+export interface KinArchivedSpaceRow {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: KinSpaceIcon;
+  readonly symbol: AppSymbolName;
+  readonly shared: boolean;
+}
+
+/** One Spaces list for All spaces: pinned spaces first in bar order, then the rest, with icons and badges. */
+export function kinAllSpacesModel(input: {
+  readonly choices: readonly (Omit<Choice, "title"> & { readonly title: string })[];
+  readonly spaces: readonly KinBarSpace[];
+  readonly tabs: readonly KinDockTab[];
+  readonly tasksNeedsYou?: number | null;
+}) {
+  const pinned = kinBarMiddleTabs(input.tabs);
+  const pinnedRank = new Map<KinBarTab, number>(pinned.map((tab, index) => [tab, index]));
+  const bySpaceId = new Map(input.spaces.map((space) => [space.id, space]));
+  const pinnedSpaces: Array<{ readonly rank: number; readonly row: KinAllSpaceRow }> = [];
+  const unpinnedSpaces: KinAllSpaceRow[] = [];
+  const other: KinAllOtherRow[] = [];
+
+  for (const choice of input.choices) {
+    const spaceId = kinSpaceIdOfTab(choice.id);
+    const rank = pinnedRank.get(choice.id);
+    const isPinned = rank !== undefined;
+    if (spaceId === null) {
+      other.push({
+        id: choice.id,
+        title: choice.title,
+        symbol: kinBarChoiceSymbol(choice.id),
+        pinned: isPinned,
+      });
+      continue;
+    }
+    const matched = bySpaceId.get(spaceId);
+    const icon = kinSpaceIcon(spaceId, matched?.icon);
+    const spaceNeeds = matched?.needsYou ?? 0;
+    const needsYou = choice.id === "tasks" ? (input.tasksNeedsYou ?? 0) + spaceNeeds : spaceNeeds;
+    const row: KinAllSpaceRow = {
+      id: choice.id,
+      spaceId,
+      title: choice.title,
+      icon,
+      symbol: KIN_SPACE_SYMBOL[icon],
+      shared: matched?.shared === true,
+      needsYou,
+      badge: kinAttentionBadge(needsYou),
+      pinned: isPinned,
+      ...(choice.layout === undefined ? {} : { layout: choice.layout }),
+    };
+    if (rank !== undefined) pinnedSpaces.push({ rank, row });
+    else unpinnedSpaces.push(row);
+  }
+  pinnedSpaces.sort((a, b) => a.rank - b.rank);
+  const spaces = [...pinnedSpaces.map((entry) => entry.row), ...unpinnedSpaces];
+  const archived: KinArchivedSpaceRow[] = input.spaces
+    .filter((space) => space.archived === true)
+    .map((space) => {
+      const icon = kinSpaceIcon(space.id, space.icon);
+      return {
+        id: space.id,
+        name: space.name,
+        icon,
+        symbol: KIN_SPACE_SYMBOL[icon],
+        shared: space.shared === true,
+      };
+    });
+  return { spaces, other, archived, pinned, full: pinned.length >= 3 };
+}
 
 /**
  * Older bars could pin both the full view and its Space, Deals once Prospects exists, or Clients
@@ -47,7 +309,7 @@ export function kinBarLayout(input: {
   shell: KinShell | null | undefined;
   seesClients: boolean;
   bar: KinSpaceBar | undefined;
-  spaces: readonly KinNavigationSpace[];
+  spaces: readonly KinBarSpace[];
   lists: readonly { list: string; name: string }[];
 }) {
   const { destinations, shell, bar, seesClients } = input;

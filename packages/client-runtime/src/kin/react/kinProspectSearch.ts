@@ -3,6 +3,7 @@ import {
   kinProspectMatches,
   kinSpaceCommandRow,
   type KinSpaceBlock,
+  type KinSpaceContainer,
   kinSpaceSourceRows,
   type KinSpaceRowsInput,
   type KinSpaceRowsResult,
@@ -16,6 +17,13 @@ import { KIN_SPACE_COPY } from "../kinSpace.ts";
 import type { KinListOutcome } from "../kinLists.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 
+/** A row of two to four numbers, which `visibleParts` keeps whole: one strip of figures. */
+export const kinSpaceFigureRow = (block: KinSpaceContainer) =>
+  block.direction === "row" &&
+  block.blocks.length >= 2 &&
+  block.blocks.length <= 4 &&
+  block.blocks.every((child) => child.type === "figure");
+
 export function visibleParts(blocks: readonly KinSpaceBlock[]) {
   const stack = [...blocks].reverse();
   const parts: KinSpaceBlock[] = [];
@@ -23,7 +31,7 @@ export function visibleParts(blocks: readonly KinSpaceBlock[]) {
     const block = stack.pop();
     if (!block || block.hidden) continue;
     if (block.type === "container") {
-      if (kinSpaceCommandRow(block)) {
+      if (kinSpaceCommandRow(block) || kinSpaceFigureRow(block)) {
         parts.push(block);
         continue;
       }

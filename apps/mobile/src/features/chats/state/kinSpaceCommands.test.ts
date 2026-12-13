@@ -11,6 +11,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { KinMoneyAccess } from "../KinWorkMoney";
 import {
+  kinSpaceAddBar,
+  kinSpaceCommandsOf,
   kinAddBillsCommand,
   kinBillsReaderTarget,
   kinMoneyFormCommand,
@@ -225,5 +227,51 @@ describe("kinSpaceCommands", () => {
       icon: "photo",
       action: { _tag: "openBills", ...target, agentId },
     });
+  });
+
+  it("gathers every placed command into one add: a button for one, a labelled menu otherwise", () => {
+    const parts = [
+      { type: "slot" as const, id: "a", slot: "newTask" },
+      {
+        type: "container" as const,
+        id: "row",
+        direction: "row" as const,
+        blocks: [
+          { type: "slot" as const, id: "b", slot: "newInvoice" },
+          { type: "slot" as const, id: "c", slot: "newTask" },
+          { type: "slot" as const, id: "d", slot: "addBills", hidden: true },
+        ],
+      },
+      { type: "slot" as const, id: "e", slot: "dealFilters" },
+    ];
+    expect(kinSpaceCommandsOf(parts)).toEqual(["newTask", "newInvoice"]);
+
+    const onPress = () => {};
+    const task = { id: "newTask", title: "New task", onPress };
+    expect(kinSpaceAddBar([], "Add", true)).toEqual({ actions: [], menus: [] });
+    expect(kinSpaceAddBar([{ ...task, disabled: true }], "Add", true)).toEqual({
+      actions: [
+        { accessibilityLabel: "New task", icon: "plus", primary: true, disabled: true, onPress },
+      ],
+      menus: [],
+    });
+    // Beside a home's own add, or when the one add is refused, it stays a menu that says why.
+    for (const bar of [
+      kinSpaceAddBar([task], "Add", false),
+      kinSpaceAddBar([{ ...task, why: "Not here" }], "Add", true),
+    ]) {
+      expect(bar.actions).toEqual([]);
+      expect(bar.menus).toHaveLength(1);
+      expect(bar.menus[0]).toMatchObject({ title: "Add", icon: "plus", primary: true });
+    }
+    const menu = kinSpaceAddBar(
+      [task, { id: "x", title: "Lead", why: "Can't run", onPress }],
+      "Add",
+      true,
+    ).menus[0];
+    expect(menu?.items).toEqual([
+      { id: "newTask", title: "New task", onPress },
+      { id: "x", title: "Lead", subtitle: "Can't run", disabled: true, onPress },
+    ]);
   });
 });

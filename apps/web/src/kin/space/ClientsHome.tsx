@@ -39,12 +39,13 @@ import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, DownloadIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, DownloadIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { toastManager } from "../../components/ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -84,6 +85,7 @@ import {
   useKinWorkDirectory,
 } from "../useKinWork";
 import type { Kit } from "./kit";
+import { SpaceHomeAdds, SpaceHomeTool, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
 import { SpaceRowSkeletons } from "./surfaces";
 import { WORK_HOME_PAGE } from "./WorkHome";
 
@@ -287,6 +289,52 @@ export function ClientsHome({
   // Import takes the pane over; the list stays mounted under it so its filters and words return.
   const importing =
     dialog === "import" && ownerLevel && hostClients && !placeRefused && sectionOff === null;
+  // In a Space the header carries Search, Export and the adds, while the list is on screen.
+  const lifted = useSpaceAddsOn();
+  const toolbar = !importing && (!opening || beside);
+  const search = (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label={KIN_WORK_HOME.search}
+      onClick={() => setDialog("search")}
+    >
+      <SearchIcon />
+    </Button>
+  );
+  const headerAdds: ReadonlyArray<SpaceAdd> = [
+    ...(addClient === null
+      ? []
+      : [
+          {
+            label: addLabel,
+            run: () => addClient(ownerLevel ? "client" : "prospect"),
+            same: ownerLevel ? "newClient" : "newProspect",
+          },
+          ...(ownerLevel && prospects
+            ? [
+                {
+                  label: KIN_WORK_FORM_COPY.party.prospectTitle,
+                  run: () => addClient("prospect"),
+                  same: "newProspect",
+                },
+              ]
+            : []),
+        ]),
+    ...(addProject === null
+      ? []
+      : [{ label: KIN_PROJECTS.add, run: addProject, same: "newProject" }]),
+    ...(addClient !== null && ownerLevel
+      ? [
+          {
+            label: KIN_IMPORT.entry,
+            icon: UploadIcon,
+            run: () => setDialog("import"),
+            same: "importClients",
+          },
+        ]
+      : []),
+  ].map((add) => ({ ...add, disabled: !connected }));
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -330,16 +378,36 @@ export function ClientsHome({
                       : "hidden"
               }
             >
-              {hostClients && !placeRefused && sectionOff === null ? (
+              {!hostClients || placeRefused || sectionOff !== null ? null : lifted ? (
+                toolbar ? (
+                  <>
+                    <SpaceHomeTool>
+                      {search}
+                      {ownerLevel ? (
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={KIN_MARKETING.exportThisList}
+                                disabled={exporter.state === "busy"}
+                                onClick={() => void exportClients()}
+                              />
+                            }
+                          >
+                            <DownloadIcon />
+                          </TooltipTrigger>
+                          <TooltipPopup>{KIN_MARKETING.exportThisList}</TooltipPopup>
+                        </Tooltip>
+                      ) : null}
+                    </SpaceHomeTool>
+                    <SpaceHomeAdds adds={headerAdds} />
+                  </>
+                ) : null
+              ) : (
                 <div className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-end gap-1 px-4 pt-3 pb-1">
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={KIN_WORK_HOME.search}
-                    onClick={() => setDialog("search")}
-                  >
-                    <SearchIcon />
-                  </Button>
+                  {search}
                   {ownerLevel ? (
                     <Button
                       size="sm"
@@ -395,7 +463,7 @@ export function ClientsHome({
                     </Button>
                   ) : null}
                 </div>
-              ) : null}
+              )}
               <KinLazy
                 fallback={
                   <div className="mx-auto w-full max-w-5xl p-4">

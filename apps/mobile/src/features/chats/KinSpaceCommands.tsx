@@ -4,9 +4,8 @@ import { useKinHostAt } from "./state/useKinHost";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_SPACE_COMMANDS, type KinSpaceCommand } from "@t3tools/contracts";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
-import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useKinTasksAdd } from "./KinTasksList";
 import { useKinProjectsAdd } from "./KinWorkLists";
@@ -17,229 +16,175 @@ import {
   kinAddBillsCommand,
   kinBillsReaderTarget,
   kinMoneyFormCommand,
-  type MoneyFormCommand,
   kinImportClientsCommand,
   kinNewClientCommand,
   kinNewDealCommand,
   kinNewProspectCommand,
+  type KinSpaceAdd,
   type KinSpaceCommandSpec,
 } from "./state/kinSpaceCommands";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 import { useKinBillReader } from "./state/useKinBills";
 import { useKinOpenBillsChat } from "./state/useKinOpenChat";
 import { useKinSectionNamed, useKinSectionOn } from "./state/useKinShell";
-import type { KinWorkTarget } from "./state/useKinWork";
 
 const NO_TASK_NARROW = { party: null, project: null } as const;
 
 /**
- * Individually composable Space command slots. Each command mounts only its own permission gates
- * and opens its canonical form or callback directly, never using layout text as the label.
+ * The commands a page places, as entries of the bar's add. Each keeps its own gates and opens its
+ * canonical form or callback; a layout supplies neither the label nor any arguments.
  */
-export function KinSpaceCommandSlot({
-  kit,
-  command,
-}: {
-  readonly kit: KinSpaceKit;
-  readonly command: KinSpaceCommand;
-}) {
-  switch (command) {
-    case "newTask":
-      return <NewTaskCommand target={kit.target} />;
-    case "newProject":
-      return <NewProjectCommand target={kit.target} />;
-    case "newClient":
-      return <NewClientCommand kit={kit} />;
-    case "newProspect":
-      return <NewProspectCommand target={kit.target} />;
-    case "newDeal":
-      return <NewDealCommand target={kit.target} />;
-    case "importClients":
-      return <ImportClientsCommand kit={kit} />;
-    case "newInvoice":
-    case "newExpense":
-    case "newReceipt":
-    case "exchangeRates":
-      return <MoneyForm kit={kit} command={command} />;
-    case "addBills":
-      return <AddBillsCommand kit={kit} />;
-  }
-}
-
-function CommandNavigateButton({ spec }: { readonly spec: KinSpaceCommandSpec | null }) {
+export function useKinSpaceCommandAdds(
+  kit: KinSpaceKit,
+  commands: readonly KinSpaceCommand[],
+): KinSpaceAdd[] {
   const navigation = useNavigation();
-  if (spec === null || spec.action._tag !== "navigate") return null;
-  const { action } = spec;
-  const open = () => {
-    switch (action.screen) {
-      case "KinClientForm":
-        navigation.navigate("KinClientForm", action.params);
-        return;
-      case "KinDealNew":
-        navigation.navigate("KinDealNew", action.params);
-        return;
-      case "KinImport":
-        navigation.navigate("KinImport", action.params);
-        return;
-      case "KinInvoiceNew":
-        navigation.navigate("KinInvoiceNew", action.params);
-        return;
-      case "KinExpenseNew":
-        navigation.navigate("KinExpenseNew", action.params);
-        return;
-      case "KinReceiptNew":
-        navigation.navigate("KinReceiptNew", action.params);
-        return;
-      case "KinRates":
-        navigation.navigate("KinRates", action.params);
-        return;
+  const { target, view } = kit;
+  const { environmentId } = target;
+  const placed = commands.length ? environmentId : null;
+  const clientsOn = useKinSectionOn(placed, "clients");
+  const dealsOn = useKinSectionOn(placed, "deals");
+  const seesClients = useKinSeesClients(placed);
+  const ownerLevel = useKinIsOwnerLevel(environmentId);
+  const named = useKinSectionNamed(environmentId);
+  const connected = kinHostLink(useKinHostAt(environmentId)) === "connected";
+  const newTask = useKinTasksAdd(target, NO_TASK_NARROW);
+  const newProject = useKinProjectsAdd(target);
+  const canCreateClient = useAtomValue(kinClient.workClientCreate.permissionAtom(environmentId));
+  const canAddDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(environmentId));
+  const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
+  const access = useKinMoneyAccess(target);
+  const moneyPermitted = {
+    newInvoice: useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId)),
+    newExpense: useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId)),
+    newReceipt: useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId)),
+    exchangeRates: useAtomValue(kinClient.companyRead.permissionAtom(environmentId)),
+  };
+  const canBills = useAtomValue(kinClient.billsAdd.permissionAtom(environmentId));
+  const viewOwnerLevel = view.ownerLevel;
+  const reader = useKinBillReader(
+    commands.includes("addBills")
+      ? kinBillsReaderTarget({ target, access, viewOwnerLevel, canBills })
+      : null,
+  );
+  const openBills = useKinOpenBillsChat();
+  // A menu closes on its tap, and the entry stays greyed until the chat opens or fails.
+  const [opening, setOpening] = useState(false);
+  const pressBills = (action: Extract<KinSpaceCommandSpec["action"], { _tag: "openBills" }>) => {
+    if (opening) return;
+    setOpening(true);
+    void openBills(action.environmentId, action.orgId, action.agentId)
+      .catch(() => kit.m(KIN_SPACE_COPY.drawFailed))
+      .then((problem) => {
+        setOpening(false);
+        if (problem !== null) Dialog.alert(problem);
+      });
+  };
+
+  const fromSpec = (spec: KinSpaceCommandSpec | null): KinSpaceAdd | null => {
+    if (spec === null) return null;
+    const { action } = spec;
+    const add = { id: spec.command, title: spec.label, icon: spec.icon };
+    switch (action._tag) {
+      case "openBills":
+        return {
+          ...add,
+          disabled: opening,
+          onPress: () => pressBills(action),
+        };
+      case "navigate":
+        return {
+          ...add,
+          onPress: () => {
+            switch (action.screen) {
+              case "KinClientForm":
+                return navigation.navigate("KinClientForm", action.params);
+              case "KinDealNew":
+                return navigation.navigate("KinDealNew", action.params);
+              case "KinImport":
+                return navigation.navigate("KinImport", action.params);
+              case "KinInvoiceNew":
+                return navigation.navigate("KinInvoiceNew", action.params);
+              case "KinExpenseNew":
+                return navigation.navigate("KinExpenseNew", action.params);
+              case "KinReceiptNew":
+                return navigation.navigate("KinReceiptNew", action.params);
+              case "KinRates":
+                return navigation.navigate("KinRates", action.params);
+            }
+          },
+        };
     }
   };
-  return <Button tone="secondary" icon={spec.icon} label={spec.label} onPress={open} />;
-}
 
-function NewTaskCommand({ target }: { readonly target: KinWorkTarget }) {
-  const action = useKinTasksAdd(target, NO_TASK_NARROW);
-  if (action === null) return null;
-  return (
-    <Button
-      tone="secondary"
-      icon={action.icon}
-      label={KIN_SPACE_COMMANDS.newTask}
-      disabled={action.disabled === true}
-      onPress={action.onPress}
-    />
-  );
-}
-
-function NewProjectCommand({ target }: { readonly target: KinWorkTarget }) {
-  const clientsOn = useKinSectionOn(target.environmentId, "clients");
-  const action = useKinProjectsAdd(target);
-  const connected = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
-  if (!clientsOn || action === null) return null;
-  return (
-    <Button
-      tone="secondary"
-      icon="plus"
-      label={KIN_SPACE_COMMANDS.newProject}
-      disabled={!connected}
-      onPress={action.onPress}
-    />
-  );
-}
-
-function NewClientCommand({ kit }: { readonly kit: KinSpaceKit }) {
-  const { environmentId } = kit.target;
-  const spec = kinNewClientCommand({
-    target: kit.target,
-    clientsOn: useKinSectionOn(environmentId, "clients"),
-    ownerLevel: useKinIsOwnerLevel(environmentId),
-    viewOwnerLevel: kit.view.ownerLevel,
-    canCreate: useAtomValue(kinClient.workClientCreate.permissionAtom(environmentId)),
-    named: useKinSectionNamed(environmentId),
-  });
-  return <CommandNavigateButton spec={spec} />;
-}
-
-function NewProspectCommand({ target }: { readonly target: KinWorkTarget }) {
-  const { environmentId } = target;
-  const spec = kinNewProspectCommand({
-    target,
-    clientsOn: useKinSectionOn(environmentId, "clients"),
-    seesClients: useKinSeesClients(environmentId),
-    canCreate: useAtomValue(kinClient.workClientCreate.permissionAtom(environmentId)),
-  });
-  return <CommandNavigateButton spec={spec} />;
-}
-
-function NewDealCommand({ target }: { readonly target: KinWorkTarget }) {
-  const { environmentId } = target;
-  const clientsOn = useKinSectionOn(environmentId, "clients");
-  const spec = kinNewDealCommand({
-    target,
-    dealsOn: useKinSectionOn(environmentId, "deals") && clientsOn,
-    seesClients: useKinSeesClients(environmentId),
-    canAddDeal: useAtomValue(kinClient.workDealCreate.permissionAtom(environmentId)),
-  });
-  return <CommandNavigateButton spec={spec} />;
-}
-
-function ImportClientsCommand({ kit }: { readonly kit: KinSpaceKit }) {
-  const { environmentId } = kit.target;
-  const spec = kinImportClientsCommand({
-    target: kit.target,
-    clientsOn: useKinSectionOn(environmentId, "clients"),
-    ownerLevel: useKinIsOwnerLevel(environmentId),
-    viewOwnerLevel: kit.view.ownerLevel,
-    canImport: useAtomValue(kinClient.importApply.permissionAtom(environmentId)),
-    named: useKinSectionNamed(environmentId),
-  });
-  return <CommandNavigateButton spec={spec} />;
-}
-
-function MoneyForm({
-  kit,
-  command,
-}: {
-  readonly kit: KinSpaceKit;
-  readonly command: MoneyFormCommand;
-}) {
-  const permission = {
-    newInvoice: kinClient.workNewInvoice,
-    newExpense: kinClient.workNewExpense,
-    newReceipt: kinClient.makeReceipt,
-    exchangeRates: kinClient.companyRead,
-  }[command];
-  const spec = kinMoneyFormCommand({
-    command,
-    target: kit.target,
-    access: useKinMoneyAccess(kit.target),
-    viewOwnerLevel: kit.view.ownerLevel,
-    permitted: useAtomValue(permission.permissionAtom(kit.target.environmentId)),
-  });
-  return <CommandNavigateButton spec={spec} />;
-}
-
-function AddBillsCommand({ kit }: { readonly kit: KinSpaceKit }) {
-  const access = useKinMoneyAccess(kit.target);
-  const canBills = useAtomValue(kinClient.billsAdd.permissionAtom(kit.target.environmentId));
-  const readerTarget = kinBillsReaderTarget({
-    target: kit.target,
-    access,
-    viewOwnerLevel: kit.view.ownerLevel,
-    canBills,
-  });
-  const reader = useKinBillReader(readerTarget);
-  const openBills = useKinOpenBillsChat();
-  const openingRef = useRef(false);
-  const [opening, setOpening] = useState(false);
-  const spec = kinAddBillsCommand({
-    target: kit.target,
-    access,
-    viewOwnerLevel: kit.view.ownerLevel,
-    canBills,
-    reader,
-  });
-  if (spec === null || spec.action._tag !== "openBills") return null;
-  const { action } = spec;
-  const open = async () => {
-    if (openingRef.current) return;
-    openingRef.current = true;
-    setOpening(true);
-    const problem = await openBills(action.environmentId, action.orgId, action.agentId).catch(() =>
-      kit.m(KIN_SPACE_COPY.drawFailed),
-    );
-    openingRef.current = false;
-    setOpening(false);
-    if (problem !== null) Dialog.alert(problem);
+  const one = (command: KinSpaceCommand): KinSpaceAdd | null => {
+    switch (command) {
+      case "newTask":
+        return newTask === null
+          ? null
+          : {
+              id: command,
+              title: KIN_SPACE_COMMANDS.newTask,
+              icon: newTask.icon,
+              disabled: newTask.disabled === true,
+              onPress: newTask.onPress,
+            };
+      case "newProject":
+        return !clientsOn || newProject === null
+          ? null
+          : {
+              id: command,
+              title: KIN_SPACE_COMMANDS.newProject,
+              icon: "plus",
+              disabled: !connected,
+              onPress: newProject.onPress,
+            };
+      case "newClient":
+        return fromSpec(
+          kinNewClientCommand({
+            target,
+            clientsOn,
+            ownerLevel,
+            viewOwnerLevel,
+            canCreate: canCreateClient,
+            named,
+          }),
+        );
+      case "newProspect":
+        return fromSpec(
+          kinNewProspectCommand({ target, clientsOn, seesClients, canCreate: canCreateClient }),
+        );
+      case "newDeal":
+        return fromSpec(
+          kinNewDealCommand({ target, dealsOn: dealsOn && clientsOn, seesClients, canAddDeal }),
+        );
+      case "importClients":
+        return fromSpec(
+          kinImportClientsCommand({
+            target,
+            clientsOn,
+            ownerLevel,
+            viewOwnerLevel,
+            canImport,
+            named,
+          }),
+        );
+      case "newInvoice":
+      case "newExpense":
+      case "newReceipt":
+      case "exchangeRates":
+        return fromSpec(
+          kinMoneyFormCommand({
+            command,
+            target,
+            access,
+            viewOwnerLevel,
+            permitted: moneyPermitted[command],
+          }),
+        );
+      case "addBills":
+        return fromSpec(kinAddBillsCommand({ target, access, viewOwnerLevel, canBills, reader }));
+    }
   };
-  return (
-    <Button
-      tone="secondary"
-      icon={spec.icon}
-      label={spec.label}
-      loading={opening}
-      onPress={() => void open()}
-    />
-  );
+  return commands.flatMap((command) => one(command) ?? []);
 }

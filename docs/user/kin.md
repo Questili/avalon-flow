@@ -19,10 +19,12 @@ To search without leaving Chats, pull down at the top of the list. Tap the searc
 to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
 default** and save to follow the team again. Chat-only accounts have no bottom bar.
 
-On the web and desktop, **Chats**, **Tasks**, **Money**, **Clients** and **Files** sit at the top of the
-sidebar. In a narrow window, open it from the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux)
-open them. Open **Spaces & more** for other work areas, or use the command palette. See
-[Spaces](#spaces).
+On the web and desktop, **Chats** and **Files** sit at the top of the sidebar, and every Space you can
+open is listed under **Spaces**: Tasks, Money, Clients and your other work areas, the ones pinned to
+your bar first. **Scheduled** and **Lists** sit below them. In a narrow window, open the sidebar from
+the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux) open Chats, Tasks, Money,
+Clients and Files. The **+** beside Spaces opens your chat with your Chief of staff, where you can
+ask for a new Space. Archived Spaces stay under **Archived**. See [Spaces](#spaces).
 **Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
 the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
 where you were. What you see in each depends on your place in the team; see

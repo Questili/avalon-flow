@@ -10755,7 +10755,6 @@
   ],
   "ad83b97b10a0e223": "Ouvrir le PDF",
   "00121305065a85ae": "This didn't load.",
-  "1eacfc52330c9965": "Plus",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
   "80fefb82a874d4c4": "Allow alerts",
   "8156362c166eb2a4": ["Loading ", ["place"]],
@@ -25480,7 +25479,6 @@
   "b3741712e07f454c": "Quick dates",
   "45d7bdfd6ff6a8f5": "Discuss",
   "63898d44d28e89d0": "Your override",
-  "8c82a9f2db760d2b": "Spaces & more",
   "1b185d218cbf434e": "Add step",
   "da21e541123e2773": "Closed results",
   "9f5890209fc41839": "Open details in",
@@ -25539,5 +25537,15 @@
   "11ab479d1f5f88f5": "It leaves this Space and any waiting runs stop. Its history is kept, and your Chief can bring it back.",
   "d9e1765307098ba6": "Started",
   "2aca26cba1dbc9e8": "Trying that step again",
-  "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back."
+  "cecfc74c9afcfc51": "Workflow removed. Ask your Chief to bring it back.",
+  "c33e2667518bac9c": "Section",
+  "e1251b537e0c3a45": "Entries",
+  "fb5e5ebe2f328082": "Workflow steps",
+  "420e32fb4d99d8f8": "Hide steps",
+  "2eb78950760d2f9e": "Spaces",
+  "90f7653ef56157aa": ", shared with the team",
+  "9598e6fad6b4a943": "Ask your Chief of staff for a new Space",
+  "5992146e254c41ed": "I'd like a new Space for ",
+  "08525b0892c3e829": "More ways to add",
+  "5fca58d0700744a3": ["Add to ", ["list"]]
 }

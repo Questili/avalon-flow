@@ -1,4 +1,5 @@
 import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
+import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
   kinSpaceCurrencyOf,
   kinSpaceFits,
@@ -6,6 +7,7 @@ import {
   kinSpaceSourceRows,
   type KinSpaceBlock,
   type KinSpaceFigure,
+  type KinSpaceLayout,
   type KinSpaceListBlock,
   type KinSpaceRow,
   type KinSpaceRowsResult,
@@ -13,13 +15,16 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { BlockHeader } from "./BlockHeader";
+import { BlockHeader, drawnLayout, readerViews } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
 import { useUnreadWords } from "./UnreadNote";
 import { ListBoard } from "./ListBoard";
+import { ListCalendar } from "./ListCalendar";
 import { applySpaceRowsDelta, type Drawn } from "./listParts";
 import { ListRows } from "./ListRows";
 import { ListTable } from "./ListTable";
+import { ListTaskRows, taskShape } from "./ListTaskRows";
+import { ListTools } from "./ListTools";
 import { SpaceNote } from "./surfaces";
 
 const SPACE_PAGE_SIZE = 50;
@@ -85,14 +90,28 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       ? ""
       : `${serverSummary.count}:${(serverSummary.groups ?? []).map((g) => `${g.value ?? ""}=${g.count}`).join(",")}`;
   const layout = block.layout;
+  const saved = drawnLayout(block);
+  const views = readerViews(block, fields);
+  // The reader's own view, held only here: browsing writes nothing, and a new saved layout wins.
+  const [picked, setPicked] = useState<{ view: KinSpaceLayout; over: string } | null>(null);
+  const shown =
+    picked !== null && picked.over === saved && views.includes(picked.view) ? picked.view : saved;
+  // A board pages by lane only as saved, where the host groups it; any other view pages flat.
+  const savedBoard = layout === "board" && shown === "board";
   const hasRowsRpc = typeof kit.send.rows === "function";
-  const canPageBoard = canRead && more > 0 && hasRowsRpc && layout === "board";
-  const canPageList = canRead && more > 0 && hasRowsRpc && layout !== "board";
+  const canPageBoard = canRead && more > 0 && hasRowsRpc && savedBoard;
+  const canPageList = canRead && more > 0 && hasRowsRpc && !savedBoard;
+  const focus = useSpaceFocus();
+  // The host narrows this list to the reader's Mine, search or filter; only its own pages say so.
+  const focused =
+    focus?.focus !== undefined && focus.focus.list === block.source.list
+      ? JSON.stringify(focus.focus)
+      : "";
   const needsInitialFetch =
-    (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined;
+    (block.source.where?.length ?? 0) > 0 || block.source.sort !== undefined || focused !== "";
   // A list narrowed to someone's deals is read again from the top, never mixed with everyone's.
   const narrowedTo = kit.owner !== null ? JSON.stringify(kit.owner) : "";
-  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}:${narrowedTo}`;
+  const scopeKey = `${list}:${block.id}:${JSON.stringify(block.source)}:${kit.param ?? ""}:${narrowedTo}:${focused}`;
   const refreshKey = `${kit.view.rev}:${kit.view.seq ?? 0}:${kit.view.stamp ?? ""}:${list}:${more}:${rows.length}:${rows[0]?.key ?? ""}:${rows[0]?.rev ?? 0}:${summarySig}`;
   const [paged, setPaged] = useState<PagedState | null>(null);
   // Bumped when a page answer can't be shown, so the held range is read again.
@@ -365,8 +384,12 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
       : kinSpaceSourceRows(block.source, fields, rows, context);
   const totalCount = serverSummary?.count ?? activePaged?.total ?? kept.length;
   const groupBy =
-    layout === "board" ? (block.groupBy ?? fields.find(kinSpaceFits.group)?.name) : block.groupBy;
-  const groups = kinSpaceGroups(block.source, fields, kept, groupBy, context);
+    shown === "board" ? (block.groupBy ?? fields.find(kinSpaceFits.group)?.name) : block.groupBy;
+  // A calendar files the rows by day itself.
+  const groups =
+    shown === "calendar"
+      ? [{ value: null, rows: kept }]
+      : kinSpaceGroups(block.source, fields, kept, groupBy, context);
   const currency =
     serverSummary?.currency !== undefined
       ? serverSummary.currency
@@ -383,8 +406,9 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
             zeroIn: currency,
           })
         : sumText(kit, block.total, kept);
+  // The host counts groups as the block is saved; a view grouped otherwise counts its own rows.
   const groupSummaryByValue =
-    serverSummary?.groups === undefined
+    serverSummary?.groups === undefined || groupBy !== block.groupBy || shown === "calendar"
       ? undefined
       : new Map(serverSummary.groups.map((one) => [one.value, one] as const));
   const drawn: Drawn = {
@@ -397,6 +421,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
     totalText,
     paging: canPageBoard,
     refreshKey,
+    complete: nextCursor === null && (activePaged !== null || more === 0),
     ...(groupSummaryByValue === undefined
       ? {}
       : {
@@ -412,27 +437,38 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
           },
         }),
   };
+  const tasks = shown === "rows" ? taskShape(drawn) : null;
   return (
     <section
-      className="group/block flex min-w-0 flex-col gap-3"
+      className="group/block @container/block flex min-w-0 flex-col gap-3"
       data-kin-block={block.id}
-      data-kin-layout={layout}
+      data-kin-layout={shown}
     >
       <BlockHeader
         block={block}
         kit={kit}
         count={totalCount}
         total={totalShownAbove(kit, block) ? null : totalText}
+        tools={
+          <ListTools
+            block={block}
+            kit={kit}
+            focus={focus}
+            view={{ views, shown, pick: (view) => setPicked({ view, over: saved }) }}
+          />
+        }
       />
       {totalCount === 0 && kept.length === 0 ? (
         <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
-      ) : layout === "board" ? (
+      ) : shown === "board" ? (
         // A new choice of whose deals is other lanes: the board starts again, never keeps a page.
         <ListBoard key={scopeKey} {...drawn} />
-      ) : layout === "table" ? (
+      ) : shown === "table" ? (
         <ListTable {...drawn} />
-      ) : layout === "calendar" ? (
-        <SpaceNote>{kit.m(KIN_SPACE_COPY.notHere)}</SpaceNote>
+      ) : shown === "calendar" ? (
+        <ListCalendar {...drawn} />
+      ) : tasks !== null ? (
+        <ListTaskRows {...drawn} shape={tasks} />
       ) : (
         <ListRows {...drawn} />
       )}

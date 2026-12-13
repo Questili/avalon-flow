@@ -10,7 +10,7 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinDockNativeTab, kinDockNativeTitles } from "../components/kinDockTitles";
-import { kinBarLayout } from "../kinBar";
+import { kinBarLayout, kinBarSpaceNeedsYou, type KinBarSpace } from "../kinBar";
 import { kinPlacesAtom } from "./kinChatOnly";
 import { kinClient, kinReads } from "./kinClient";
 import type { KinWorkTarget } from "./useKinWork";
@@ -32,6 +32,7 @@ const family = Atom.family((key: string) => {
     const work = places.answered && places.destinations.includes("tasks");
     const result = work ? get(directory(target)) : null;
     const snapshot = result ? AsyncResult.getOrElse(result, () => null) : null;
+    const spaces: readonly KinBarSpace[] = work ? (snapshot?.spaces ?? []) : [];
     const lists =
       work && kinListSections(me?.shell).some((section) => section.on)
         ? get(kinReads.lists(target, false))
@@ -41,7 +42,7 @@ const family = Atom.family((key: string) => {
       shell: me?.shell,
       seesClients: me != null && kinSeesClients(me),
       bar: snapshot?.bar,
-      spaces: snapshot?.spaces ?? [],
+      spaces,
       lists: lists ? (AsyncResult.getOrElse(lists, () => null)?.lists ?? []) : [],
     });
     const loading =
@@ -49,6 +50,10 @@ const family = Atom.family((key: string) => {
     const status = loading ? "loading" : snapshot?.bar === undefined ? "unavailable" : "ready";
     return {
       ...layout,
+      work,
+      spaces,
+      spaceNeedsYou: kinBarSpaceNeedsYou(spaces),
+      refreshing: result !== null && AsyncResult.isWaiting(result),
       answered: places.answered && (allowed === "granted" || allowed === "refused"),
       known: !loading && result?._tag !== "Failure" && lists?._tag !== "Failure",
       status,
@@ -69,6 +74,9 @@ export function useKinBar(target: KinWorkTarget) {
     title: choice.title ?? labels[kinDockNativeTab(choice.id)] ?? choice.id,
   }));
   const run = useAtomCommand(kinClient.spacesSetBar, { reportFailure: false });
+  const refresh = () => {
+    appAtomRegistry.refresh(directory(target));
+  };
   const save = async (
     scope: KinSpaceSetBarInput["scope"],
     rev: number,
@@ -81,5 +89,5 @@ export function useKinBar(target: KinWorkTarget) {
     appAtomRegistry.refresh(directory(target));
     return result._tag === "Success";
   };
-  return { ...model, choices, save };
+  return { ...model, choices, save, refresh };
 }

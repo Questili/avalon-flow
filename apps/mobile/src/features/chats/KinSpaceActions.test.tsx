@@ -13,9 +13,9 @@ import { expect, it, vi } from "vite-plus/test";
 import type { KinListPickRow } from "./components/KinListPickRow";
 import type { KinWorkTextField } from "./components/KinWorkPieces";
 import {
-  KinSpaceActions,
   KinSpaceDraftProvider,
   KinSpaceAddDraft,
+  useKinSpaceActionAdds,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
@@ -114,6 +114,17 @@ const entry: Actions["items"][number] = {
   list: "list:leads",
   ask: ["title"],
 };
+
+// The bar's add menu, as a list: a refused add is greyed with its reason, not pressable.
+function ActionAdds({ kit, block }: { readonly kit: KinSpaceKit; readonly block: Actions }) {
+  return useKinSpaceActionAdds(kit, [block]).map((add) =>
+    add.why === undefined ? (
+      <button key={add.id} type="button" aria-label={add.title} onClick={add.onPress} />
+    ) : (
+      <span key={add.id}>{add.why}</span>
+    ),
+  );
+}
 
 function RegisterAdds({ kit }: { readonly kit: KinSpaceKit }) {
   return useKinSpaceRegisterAdds(kit, kit.view.body.pages[0]).map((add) => (
@@ -224,7 +235,7 @@ function mount() {
           {phase === "loading" ? null : (
             <>
               <KinSpaceAddDraft kit={kit} />
-              {phase === "removed" ? null : <KinSpaceActions kit={kit} block={block} />}
+              {phase === "removed" ? null : <ActionAdds kit={kit} block={block} />}
               <RegisterAdds kit={kit} />
             </>
           )}

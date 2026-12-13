@@ -12,7 +12,7 @@ import {
 import type { KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -68,6 +68,7 @@ function ProcessRow(props: {
 }) {
   const { process, requests } = props;
   const m = useMessages();
+  const [expanded, setExpanded] = useState(process.status === "draft");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<typeof copy.started | typeof copy.retrying | null>(null);
@@ -121,9 +122,22 @@ function ProcessRow(props: {
           {m(kinSpaceProcessStatus(process))}
         </Text>
       </View>
-      <Text textRole="footnote" className="text-foreground-muted">
-        {process.summary}
-      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${m(expanded ? copy.hideSteps : copy.details)}: ${process.name}`}
+        accessibilityState={{ expanded }}
+        className="min-h-[44px] justify-center active:opacity-60"
+        onPress={() => setExpanded(!expanded)}
+      >
+        <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+          {m(expanded ? copy.hideSteps : copy.details)}
+        </Text>
+      </Pressable>
+      {expanded ? (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {process.summary}
+        </Text>
+      ) : null}
       {process.latest ? (
         <Text textRole="footnote" className="text-foreground">
           <Text textRole="footnote" className="text-foreground-muted">
@@ -174,8 +188,8 @@ function ProcessRow(props: {
           {buttons.map((button) => (
             <Button
               key={button.action}
-              size="compact"
               tone={button.primary ? "primary" : "secondary"}
+              accessibilityLabel={`${m(button.label)}: ${process.name}`}
               label={m(button.label)}
               disabled={busy}
               onPress={() => ask(button)}

@@ -7,9 +7,12 @@ import type {
   kinSpaceGroups,
 } from "@t3tools/contracts";
 
+import { cn } from "../../lib/utils";
+import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
 import { KinWorkPrivateMark } from "../KinWorkParts";
 import { groupName, type Kit } from "./kit";
-import { PersonValue, choiceTone, ToneDot } from "./values";
+import { SPACE_HAIRLINE, SPACE_WELL } from "./surfaces";
+import { Amount, PersonValue, choiceTone, ToneDot } from "./values";
 
 /** A list block as one of its shapes draws it. */
 export interface Drawn {
@@ -30,6 +33,12 @@ export interface Drawn {
   readonly paging?: boolean;
   /** Changes when the host's rows moved, so paged board lanes refresh their loaded cards in place. */
   readonly refreshKey?: string;
+  /** Every matching row is loaded, so counts taken from the rows themselves are whole. */
+  readonly complete?: boolean;
+  /** Group names this shape gives itself (a calendar's days), in place of the field's values. */
+  readonly groupLabel?: (value: string | null) => { readonly text: string; readonly late: boolean };
+  /** Every group keeps its heading, even a lone one: a calendar's day is said nowhere else. */
+  readonly everyBand?: boolean;
 }
 
 export const fieldOf = (props: Drawn, name: string | undefined) =>
@@ -106,6 +115,18 @@ export function RowName(props: {
 /** A group's name as its kind draws it: a person with their initials, a choice with its shade. */
 export function GroupLabel(props: { readonly drawn: Drawn; readonly value: string | null }) {
   const { drawn, value } = props;
+  const own = drawn.groupLabel?.(value);
+  if (own !== undefined)
+    return (
+      <span
+        className={cn(
+          "truncate font-semibold",
+          own.late ? KIN_TASK_LEAD_TONE.late : "text-foreground",
+        )}
+      >
+        {own.text}
+      </span>
+    );
   const field = fieldOf(drawn, drawn.block.groupBy);
   const name = groupName(drawn.kit, field, value);
   if (field?.kind === "person" && value !== null)
@@ -117,3 +138,32 @@ export function GroupLabel(props: { readonly drawn: Drawn; readonly value: strin
     </span>
   );
 }
+
+/** A group's heading over its rows: its name, how many, and its total where it has one. */
+export function GroupBand(props: {
+  readonly label: React.ReactNode;
+  readonly count: number | null;
+  readonly sum: string | null;
+}) {
+  return (
+    <h3
+      className={cn(
+        "flex min-h-9 items-center gap-2 border-b px-4 text-xs",
+        SPACE_WELL,
+        SPACE_HAIRLINE,
+      )}
+    >
+      {props.label}
+      {props.count === null ? null : (
+        <span className="tabular-nums text-foreground/70">{props.count}</span>
+      )}
+      {props.sum === null || props.sum === "" ? null : (
+        <Amount text={props.sum} className="ms-auto font-semibold text-foreground" />
+      )}
+    </h3>
+  );
+}
+
+/** Whether more than one group has rows; a lone group's heading would only repeat the list's. */
+export const bandsShown = (groups: Drawn["groups"]) =>
+  groups.filter((group) => group.rows.length > 0).length > 1;

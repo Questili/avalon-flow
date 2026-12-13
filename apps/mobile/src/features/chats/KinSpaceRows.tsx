@@ -1,22 +1,37 @@
-import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
+import { KIN_WORK_COPY, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
+import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
+  kinSpaceFits,
   kinSpaceGroups,
   kinSpaceSourceRows,
-  type KinSpaceListBlock,
   type KinSpaceBlockSummary,
+  type KinSpaceLayout,
+  type KinSpaceListBlock,
   type KinSpaceRow,
   type KinSpaceView,
 } from "@t3tools/contracts";
+import { msg } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
-import { KinWorkPrivateMark } from "./components/KinWorkPieces";
-import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
+import {
+  KinSpaceFocusBar,
+  KinSpaceListTrailing,
+  KinSpaceRowItem,
+  type Narrowing,
+} from "./KinSpaceListParts";
+import {
+  KIN_SPACE_MOVE_TITLE,
+  kinSpaceMoveGroups,
+  kinSpaceRowLook,
+  type KinSpaceRowLook,
+} from "./kinSpaceRowLook";
 import {
   groupName,
   summaryOf,
@@ -137,25 +152,82 @@ function usePages({ block, kit }: Props, list: List) {
 const counted = (heading: string, count: number | undefined) =>
   count === undefined ? heading : `${heading} (${count})`;
 
-function Rows({ kit, block, list }: Props & { readonly list: List }) {
+/** The field a phone layout groups by: the block's own for its layout, else the first that fits. */
+function groupFor(
+  block: KinSpaceListBlock,
+  layout: KinSpaceLayout,
+  fields: List["fields"],
+): string | undefined {
+  if (layout === "calendar") {
+    if (block.layout === "calendar") return block.dateField;
+    return (
+      block.columns.find((name) =>
+        fields.some((field) => field.name === name && kinSpaceFits.date(field)),
+      ) ?? fields.find(kinSpaceFits.date)?.name
+    );
+  }
+  if (layout === block.layout) return block.groupBy;
+  if (layout === "board") return block.groupBy ?? fields.find(kinSpaceFits.group)?.name;
+  return undefined;
+}
+
+interface Group {
+  readonly key: string;
+  readonly title: string | null;
+  readonly count: number | undefined;
+  readonly total: string | null;
+  readonly rows: ReadonlyArray<KinSpaceRow>;
+}
+
+function Rows({
+  kit,
+  block,
+  list,
+  focus,
+  held,
+  layout,
+  onLayout,
+}: Props &
+  Narrowing & {
+    readonly list: List;
+    readonly layout: KinSpaceLayout;
+    readonly onLayout: (layout: KinSpaceLayout) => void;
+  }) {
   const { page, context, loading, more, problem } = usePages({ kit, block }, list);
-  const grows = useKinTextGrows();
+  const [saving, setSaving] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{
+    readonly key: KinSpaceRow["key"];
+    readonly rev: number;
+    readonly title: string;
+  } | null>(null);
   const summary = summaryOf(kit, block.id);
   const count = summary?.count ?? page?.total;
+  const name = block.source.list;
   const fields = new Map(list.fields.map((field) => [field.name, field]));
-  const title = block.columns[0] ?? "title";
-  const amount =
-    block.total ??
-    block.columns.slice(1).findLast((name) => {
-      const kind = fields.get(name)?.kind;
-      return kind === "money" || kind === "number";
-    });
-  const details = block.columns
-    .slice(1)
-    .filter((name) => name !== block.groupBy && name !== amount);
+  const groupBy = groupFor(block, layout, list.fields);
+  const byMove = groupBy === undefined && name === "work" && fields.get("state")?.kind === "choice";
   const rows = page?.rows ?? [];
-  const groups = kinSpaceGroups(block.source, list.fields, rows, block.groupBy, context);
-  const totals = new Map(summary?.groups?.map((group) => [group.value, group]));
+  const complete = page?.nextCursor === null;
+  const looks = new Map<string, KinSpaceRowLook>(
+    rows.map((row) => [
+      row.key,
+      kinSpaceRowLook(row, {
+        list: name,
+        block,
+        fields,
+        text: kit.text,
+        me: kit.view.me,
+        now: kit.now,
+        zone: kit.view.zone,
+        groupedBy: groupBy,
+      }),
+    ]),
+  );
+  const look = (row: KinSpaceRow) => looks.get(row.key)!;
+  const totals = new Map(
+    groupBy === block.groupBy ? summary?.groups?.map((group) => [group.value, group]) : [],
+  );
   const sum = (
     whole: Pick<KinSpaceBlockSummary, "count" | "sums" | "unseen"> | undefined,
     visible: ReadonlyArray<KinSpaceRow>,
@@ -168,94 +240,142 @@ function Rows({ kit, block, list }: Props & { readonly list: List }) {
             ...(whole.unseen ? { unseen: true } : {}),
             zeroIn: summary?.currency ?? null,
           })
-        : page?.nextCursor === null
+        : complete
           ? sumText(kit, block.total, visible)
           : null;
+  const groups: ReadonlyArray<Group> = byMove
+    ? kinSpaceMoveGroups(rows, look, block.source.sort !== undefined).map(({ move, rows }) => ({
+        key: move,
+        title: KIN_SPACE_MOVE_TITLE[move],
+        count: complete ? rows.length : undefined,
+        total: sum(undefined, rows),
+        rows,
+      }))
+    : kinSpaceGroups(block.source, list.fields, rows, groupBy, context).map((group) => {
+        const whole = totals.get(group.value);
+        return {
+          key: group.value ?? "",
+          title: groupBy === undefined ? null : groupName(kit, fields.get(groupBy), group.value),
+          count: whole?.count ?? (complete ? group.rows.length : undefined),
+          total: sum(whole, group.rows),
+          rows: group.rows,
+        };
+      });
+  const shown = groups.filter((group) => group.rows.length > 0);
+  // One group says nothing its title doesn't: no band, and the count stays on the title.
+  const banded = shown.length > 1 || layout === "calendar";
   const total = sum(summary, rows);
   const opens = block.opens;
+  const ticks = kit.mayChange !== false;
+  const setState = (key: KinSpaceRow["key"], rev: number, state: "done" | "open") =>
+    kit.send
+      .change({ _tag: "edit", list: name, key, rev, values: { state } })
+      .catch((error: unknown) => ({
+        ok: false as const,
+        problem: kinFailureText(error, kit.m(msg("The request failed.")), {}, kit.m),
+      }));
+  const act = async (row: KinSpaceRow, action: KinWorkAction) => {
+    if (action.type !== "state" || saving !== null) return;
+    if (action.state !== "done" && action.state !== "open") return;
+    setSaving(row.key);
+    setFailed(null);
+    setUndo(null);
+    const out = await setState(row.key, row.rev, action.state);
+    setSaving(null);
+    if (!out.ok) return setFailed(out.problem);
+    // A list of open work drops what was just finished: the way back stays under it.
+    if (action.state === "done")
+      setUndo({ key: row.key, rev: out.value.rev, title: look(row).row.title });
+  };
+  const reopen = async (done: NonNullable<typeof undo>) => {
+    setUndo(null);
+    const out = await setState(done.key, done.rev, "open");
+    if (!out.ok) setFailed(out.problem);
+  };
+  const doneName =
+    fields.get("state")?.options?.find((one) => one.id === "done")?.name ?? KIN_WORK_COPY.done;
   return (
-    <ListSection title={counted(kinSpaceBlockTitle(block), count === 0 ? undefined : count)}>
+    <ListSection
+      title={counted(kinSpaceBlockTitle(block), banded || count === 0 ? undefined : count)}
+      trailing={
+        <KinSpaceListTrailing
+          kit={kit}
+          block={block}
+          list={list}
+          focus={focus}
+          held={held}
+          layout={layout}
+          onLayout={onLayout}
+        />
+      }
+    >
       {total ? (
         <Text textRole="body" className="px-4 pt-3 font-t3-medium tabular-nums">
           {total}
         </Text>
       ) : null}
-      {groups.map((group) => {
-        if (!group.rows.length) return null;
-        const whole = totals.get(group.value);
-        const groupTotal = sum(whole, group.rows);
-        return (
-          <View key={group.value ?? ""}>
-            {block.groupBy === undefined ? null : (
-              <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-subtle px-4 py-2">
-                <Text accessibilityRole="header" textRole="footnote" className="font-t3-medium">
-                  {counted(
-                    groupName(kit, fields.get(block.groupBy), group.value),
-                    whole?.count ?? (page?.nextCursor === null ? group.rows.length : undefined),
-                  )}
+      {shown.map((group) => (
+        <View key={group.key}>
+          {!banded || group.title === null ? null : (
+            <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-subtle px-4 py-2">
+              <Text accessibilityRole="header" textRole="footnote" className="font-t3-medium">
+                {counted(group.title, group.count)}
+              </Text>
+              {group.total ? (
+                <Text textRole="footnote" className="font-t3-medium tabular-nums">
+                  {group.total}
                 </Text>
-                {groupTotal ? (
-                  <Text textRole="footnote" className="font-t3-medium tabular-nums">
-                    {groupTotal}
-                  </Text>
-                ) : null}
-              </View>
-            )}
-            {group.rows.map((row) => {
-              const cell = (name: string) => kit.text(fields.get(name), row.values[name]);
-              const name = cell(title) ?? row.key;
-              const value = amount === undefined ? null : cell(amount);
-              const line = details.map(cell).filter(Boolean).join(" · ");
-              const content = (
-                <View className="min-h-12 justify-center gap-1 border-b border-border-subtle px-4 py-3">
-                  <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    <View className="min-w-0 grow basis-36 flex-row items-center gap-2">
-                      <Text
-                        textRole="body"
-                        className="min-w-0 shrink"
-                        numberOfLines={kinLines(2, grows)}
-                      >
-                        {name}
-                      </Text>
-                      {row.sensitive ? <KinWorkPrivateMark label="" /> : null}
-                    </View>
-                    {value ? (
-                      <Text textRole="body" className="font-t3-medium tabular-nums">
-                        {value}
-                      </Text>
-                    ) : null}
-                  </View>
-                  {line ? (
-                    <Text textRole="footnote" className="text-foreground-muted">
-                      {line}
-                    </Text>
-                  ) : null}
-                </View>
-              );
-              return opens === undefined ? (
-                <View key={row.key}>{content}</View>
-              ) : (
-                <Pressable
-                  key={row.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={[
-                    name,
-                    row.sensitive && kit.m(KIN_SPACE_COPY.privateMark),
-                    value,
-                    line,
-                  ]
-                    .filter(Boolean)
-                    .join(". ")}
-                  onPress={() => kit.open(opens, row.key)}
-                  className="active:opacity-60"
-                >
-                  {content}
-                </Pressable>
-              );
-            })}
-          </View>
-        );
-      })}
+              ) : null}
+            </View>
+          )}
+          {group.rows.map((row, index) => {
+            const shape = look(row);
+            return (
+              <KinSpaceRowItem
+                key={row.key}
+                look={shape}
+                sensitive={row.sensitive === true}
+                privateLabel={kit.m(KIN_SPACE_COPY.privateMark)}
+                saving={saving === row.key}
+                first={index === 0}
+                onPress={opens === undefined ? undefined : () => kit.open(opens, row.key)}
+                onAct={
+                  ticks && shape.row.tick !== null
+                    ? (action: KinWorkAction) => void act(row, action)
+                    : null
+                }
+              />
+            );
+          })}
+        </View>
+      ))}
+      {undo === null ? null : (
+        <View className="flex-row items-center justify-between gap-3 px-4 py-2">
+          <Text
+            textRole="footnote"
+            numberOfLines={1}
+            className="min-w-0 shrink text-foreground-muted"
+          >
+            {`${undo.title}: ${doneName}`}
+          </Text>
+          <Button
+            tone="text"
+            size="compact"
+            label={KIN_WORK_COPY.undo}
+            accessibilityLabel={`${KIN_WORK_COPY.undo}: ${undo.title}`}
+            onPress={() => void reopen(undo)}
+          />
+        </View>
+      )}
+      {failed === null ? null : (
+        <Text
+          accessibilityRole="alert"
+          textRole="footnote"
+          className="px-4 py-3 text-danger-foreground"
+        >
+          {failed}
+        </Text>
+      )}
       {loading ? (
         <AppActivityIndicator className="py-4" />
       ) : problem !== null ? (
@@ -268,9 +388,19 @@ function Rows({ kit, block, list }: Props & { readonly list: List }) {
       ) : page?.nextCursor != null ? (
         <Button tone="text" fullWidth label={kit.m(KIN_SPACE_COPY.showMore)} onPress={more} />
       ) : rows.length === 0 ? (
-        <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
-          {kit.m(KIN_SPACE_COPY.nothing)}
-        </Text>
+        <View className="px-4 py-3">
+          <Text textRole="footnote" className="text-foreground-muted">
+            {kit.m(KIN_SPACE_COPY.nothing)}
+          </Text>
+          {held === undefined || focus === null ? null : (
+            <Button
+              tone="text"
+              fullWidth
+              label={kit.m(KIN_SPACE_COPY.clear)}
+              onPress={focus.clear}
+            />
+          )}
+        </View>
       ) : null}
     </ListSection>
   );
@@ -279,6 +409,8 @@ function Rows({ kit, block, list }: Props & { readonly list: List }) {
 export function KinSpaceRows({ kit, block }: Props) {
   const { view, target } = kit;
   const dealsOn = useKinSectionOn(target.environmentId, "deals");
+  const focus = useSpaceFocus();
+  const [layout, setLayout] = useState<KinSpaceLayout>(block.layout);
   const list = view.lists.find((one) => one.list === block.source.list);
   if (list === undefined) {
     return (
@@ -293,6 +425,8 @@ export function KinSpaceRows({ kit, block }: Props) {
       </ListSection>
     );
   }
+  const held = focus?.focus?.list === block.source.list ? focus.focus : undefined;
+  // A new focus is a new list on the host: its pages start again from the first.
   const scope = JSON.stringify([
     target.environmentId,
     target.orgId,
@@ -304,6 +438,21 @@ export function KinSpaceRows({ kit, block }: Props) {
     block.source,
     kit.param,
     kit.owner,
+    held ?? null,
   ]);
-  return <Rows key={scope} kit={kit} block={block} list={list} />;
+  return (
+    <View className="gap-3">
+      <KinSpaceFocusBar kit={kit} list={list} focus={focus} held={held} />
+      <Rows
+        key={scope}
+        kit={kit}
+        block={block}
+        list={list}
+        focus={focus}
+        held={held}
+        layout={layout}
+        onLayout={setLayout}
+      />
+    </View>
+  );
 }

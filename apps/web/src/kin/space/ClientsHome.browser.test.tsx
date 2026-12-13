@@ -645,6 +645,91 @@ describe("ClientsHome", () => {
     expect(pages.element().scrollWidth).toBeLessThanOrEqual(pages.element().clientWidth);
   });
 
+  it("in a team Space, the header carries Search, Export and the adds once, beside a Team label", async () => {
+    const environmentId = EnvironmentId.make("env-clients-header");
+    const orgId = KinOrgId.make("org-clients-header");
+    const space: KinSpaceView = {
+      space: "team-client-desk",
+      body: {
+        name: "Client desk",
+        version: 1,
+        pages: [
+          // A command for the same form the home offers: the header shows it once.
+          { id: "home", blocks: [{ type: "slot", id: "add-client", slot: "newClient" }] },
+          {
+            id: "entry",
+            param: "key",
+            blocks: [{ type: "record", id: "details", list: "clients", fields: ["name"] }],
+          },
+        ],
+      },
+      from: "starter",
+      rev: 0,
+      history: [],
+      can: { add: ["clients"] },
+      me: zoya,
+      people: [],
+      lists: [],
+    };
+    using _clients = vi
+      .spyOn(kinClient.workClients, "run")
+      .mockImplementation(() =>
+        Effect.succeed({ parties: [], total: 0, nextCursor: null, seq: 1, asOf: "2026-12-13" }),
+      );
+    using _history = vi
+      .spyOn(kinClient.workHistory, "run")
+      .mockImplementation(() => Effect.succeed({ items: [], nextCursor: null, seq: 1 }));
+    await page.viewport(1280, 800);
+    await LazyClientsHome.load();
+    const registry = makeRegistry({ environmentId, orgId, space });
+    using _dispose = { [Symbol.dispose]: () => registry.dispose() };
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <div className="flex h-dvh flex-col">
+            <KinSpacePage
+              environmentId={environmentId}
+              orgId={orgId}
+              space={space.space}
+              opensIn="side"
+              openPage={null}
+              openKey={null}
+              onOpen={() => {}}
+              owner={null}
+              onOwner={() => {}}
+            />
+          </div>
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+    const header = screen.container.querySelector("header")!;
+    const inHeader = (name: string) =>
+      vi.waitFor(() =>
+        expect(page.getByRole("button", { name, exact: true }).element().closest("header")).toBe(
+          header,
+        ),
+      );
+    await expect.element(screen.getByText("Team", { exact: true })).toBeVisible();
+    await inHeader("Search your work");
+    await inHeader("Export this list");
+    await inHeader("New client");
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector('[data-kin-command="newClient"]')).not.toBeNull(),
+    );
+    expect(page.getByRole("button", { name: "Add", exact: true }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Search", exact: true }).elements()).toHaveLength(0);
+
+    await userEvent.click(page.getByRole("button", { name: "More ways to add" }));
+    await expect.element(page.getByRole("menuitem", { name: "New project" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Import a file" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "New client" }).elements()).toHaveLength(0);
+    await userEvent.keyboard("{Escape}");
+    const newClient = page.getByRole("button", { name: "New client", exact: true });
+    expect(newClient.elements()).toHaveLength(1);
+    // No host link in this harness: the header's add waits greyed, as the home's own did.
+    await expect.element(newClient).toBeDisabled();
+  });
+
   it("identifies only client openKeys for inline detail", () => {
     const view = { opened: undefined } as unknown as Kit["view"];
     const kit = (openKey: string | null) =>

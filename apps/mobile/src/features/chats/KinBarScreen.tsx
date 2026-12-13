@@ -2,8 +2,9 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import type { KinSpaceSetBarInput } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -17,7 +18,7 @@ import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinPreventRemove } from "./kinFormNavigation";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
-import { kinBarOrder } from "./kinBar";
+import { kinBarChoiceSymbol, kinBarOrder, kinSpaceIdOfTab } from "./kinBar";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -42,7 +43,7 @@ export function KinBarScreen({ route }: StaticScreenProps<KinBarParams>) {
 function KinBarEditor(target: KinWorkTarget) {
   const gt = useGT();
   const navigation = useNavigation();
-  const { choices, defaults, bar, owner, status, save, collapse } = useKinBar(target);
+  const { choices, defaults, bar, owner, status, save, collapse, spaces } = useKinBar(target);
   const [scope, setScope] = useState<Scope>("personal");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -87,9 +88,18 @@ function KinBarEditor(target: KinWorkTarget) {
   const selected = draft === null ? saved.tabs : draft.tabs;
   const eligible = choices.filter((choice) => !team || choice.team);
   const order = selected ?? (team ? null : bar.team.tabs) ?? defaults;
-  const tabs = kinBarOrder(order, collapse).filter((id) =>
-    eligible.some((choice) => choice.id === id),
-  );
+  const tabs = kinBarOrder(order, collapse)
+    .filter((id) => eligible.some((choice) => choice.id === id))
+    .slice(0, 3);
+  const spaceById = new Map(spaces.map((space) => [space.id, space]));
+  const iconOf = (id: string): AppSymbolName => {
+    const spaceId = kinSpaceIdOfTab(id);
+    return kinBarChoiceSymbol(id, spaceId === null ? undefined : spaceById.get(spaceId)?.icon);
+  };
+  const sharedOf = (id: string): boolean => {
+    const spaceId = kinSpaceIdOfTab(id);
+    return spaceId !== null && spaceById.get(spaceId)?.shared === true;
+  };
   const remaining = eligible.filter((choice) => !tabs.includes(choice.id));
   const full = tabs.length >= 3;
   const stale =
@@ -190,6 +200,8 @@ function KinBarEditor(target: KinWorkTarget) {
         {tabs.map((id, index) => (
           <BarTab
             key={id}
+            icon={iconOf(id)}
+            shared={sharedOf(id)}
             title={eligible.find((choice) => choice.id === id)?.title ?? gt`Unavailable tab`}
             index={index}
             tabs={tabs}
@@ -245,12 +257,16 @@ function KinBarEditor(target: KinWorkTarget) {
 }
 
 function BarTab({
+  icon,
+  shared,
   title,
   index,
   tabs,
   disabled,
   onChange,
 }: {
+  readonly icon: AppSymbolName;
+  readonly shared: boolean;
   readonly title: string;
   readonly index: number;
   readonly tabs: readonly string[];
@@ -266,10 +282,36 @@ function BarTab({
     onChange(next);
   };
   return (
-    <View className="min-h-14 flex-row flex-wrap items-center justify-end px-2 py-1">
-      <AppText textRole="body" className={grows ? "w-full px-2 pt-2" : "min-w-[120px] flex-1 px-2"}>
-        {title}
-      </AppText>
+    <View className="min-h-14 flex-row flex-wrap items-center justify-end pr-2 pl-4 py-1">
+      <View
+        className={
+          grows
+            ? "w-full flex-row items-center gap-3 pt-2 pr-2"
+            : "min-w-[120px] flex-1 flex-row items-center gap-3 pr-2"
+        }
+      >
+        <View className="size-6 items-center justify-center">
+          <SymbolView
+            name={icon}
+            size={Platform.OS === "android" ? 24 : 22}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+            weight="regular"
+          />
+        </View>
+        <AppText textRole="body" className="min-w-0 shrink text-foreground">
+          {title}
+        </AppText>
+        {shared ? (
+          <SymbolView
+            name="person.2"
+            size={14}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+            accessibilityLabel={gt`Shared with team`}
+          />
+        ) : null}
+      </View>
       <View className="max-w-full flex-row flex-wrap">
         <IconButton
           icon="arrow.up"

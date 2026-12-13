@@ -1,12 +1,16 @@
 import { kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
 import {
   KIN_SPACE_COMMANDS,
+  kinSpaceCommandRow,
+  kinSpaceIsCommand,
   type EnvironmentId,
   type KinAgentId,
   type KinOrgId,
+  type KinSpaceBlock,
   type KinSpaceCommand,
 } from "@t3tools/contracts";
 
+import type { AppBarAction, AppBarMenu } from "../../../components/ui/AppBar.types";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import type { KinMoneyAccess } from "../KinWorkMoney";
 
@@ -216,5 +220,79 @@ export function kinAddBillsCommand(input: {
       orgId: input.target.orgId,
       agentId: input.reader.agentId,
     },
+  };
+}
+
+/** One way to add from a Space page, gathered into the bar's single add. */
+export interface KinSpaceAdd {
+  readonly id: string;
+  readonly title: string;
+  readonly icon?: AppSymbolName;
+  readonly disabled?: boolean;
+  /** Why it can't run; the add stays listed, greyed, so the reason is still read out. */
+  readonly why?: string;
+  readonly onPress: () => void;
+}
+
+/** The commands a page places, once each in page order, whether alone or in a command row. */
+export function kinSpaceCommandsOf(parts: readonly KinSpaceBlock[]): KinSpaceCommand[] {
+  const out = new Set<KinSpaceCommand>();
+  for (const part of parts) {
+    if (part.hidden) continue;
+    if (part.type === "slot" && kinSpaceIsCommand(part.slot)) out.add(part.slot);
+    if (part.type === "container" && kinSpaceCommandRow(part))
+      for (const child of part.blocks)
+        if (!child.hidden && child.type === "slot" && kinSpaceIsCommand(child.slot))
+          out.add(child.slot);
+  }
+  return [...out];
+}
+
+/** A page's command row draws nothing in the body: its commands are in the bar's add. */
+export const kinSpaceIsCommandPart = (part: KinSpaceBlock) =>
+  (part.type === "slot" && kinSpaceIsCommand(part.slot)) ||
+  (part.type === "container" && kinSpaceCommandRow(part));
+
+/**
+ * The bar's one add: a plain button for a single runnable add, otherwise one menu labelled
+ * `label`. `direct: false` keeps even one add in a menu, beside a home's own add button.
+ */
+export function kinSpaceAddBar(
+  adds: readonly KinSpaceAdd[],
+  label: string,
+  direct: boolean,
+): { readonly actions: AppBarAction[]; readonly menus: AppBarMenu[] } {
+  const [only] = adds;
+  if (!only) return { actions: [], menus: [] };
+  if (direct && adds.length === 1 && only.why === undefined)
+    return {
+      actions: [
+        {
+          accessibilityLabel: only.title,
+          icon: "plus",
+          primary: true,
+          ...(only.disabled ? { disabled: true } : {}),
+          onPress: only.onPress,
+        },
+      ],
+      menus: [],
+    };
+  return {
+    actions: [],
+    menus: [
+      {
+        title: label,
+        icon: "plus",
+        primary: true,
+        items: adds.map((add) => ({
+          id: add.id,
+          title: add.title,
+          ...(typeof add.icon === "string" ? { icon: add.icon } : {}),
+          ...(add.why === undefined ? {} : { subtitle: add.why }),
+          ...(add.disabled || add.why !== undefined ? { disabled: true } : {}),
+          onPress: add.onPress,
+        })),
+      },
+    ],
   };
 }

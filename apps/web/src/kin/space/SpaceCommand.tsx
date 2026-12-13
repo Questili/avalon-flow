@@ -14,8 +14,8 @@ import { KIN_CLIENTS, KIN_PROJECTS } from "@t3tools/client-runtime/kin/kinWorkCl
 import { KIN_WORK_FORM_COPY } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinSpaceCommand, KinSpaceSlot } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { PlusIcon, UploadIcon, XIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { PlusIcon, UploadIcon, XIcon, type LucideIcon } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { kinClient } from "../kinClient";
@@ -40,6 +40,7 @@ import {
   type KinWorkTarget,
 } from "../useKinWork";
 import type { Kit } from "./kit";
+import { useSpaceAdd, useSpaceAddsLifted } from "./SpaceAdds";
 import { dealPageOf, SpaceNewDeal } from "./SpaceDeal";
 import { SpaceSurface } from "./surfaces";
 import { WORK_HOME_PAGE } from "./WorkHome";
@@ -95,16 +96,30 @@ export function SpaceCommand(props: {
   );
 }
 
-/** A command's button: outlined, so the page's own main action stays the one filled button. */
+/**
+ * A command's button. On a Space's home the header's add button carries it instead; elsewhere it
+ * is outlined, so the page's own main action stays the one filled button.
+ */
 export function SpaceCommandButton(props: {
   readonly label: string;
-  readonly icon?: ReactNode;
+  readonly icon?: LucideIcon;
   readonly disabled?: boolean;
   readonly onClick: () => void;
+  /** The command, so the same form placed twice is offered once. */
+  readonly same: string;
 }) {
+  const Icon = props.icon ?? PlusIcon;
+  const lifted = useSpaceAdd({
+    label: props.label,
+    icon: props.icon,
+    disabled: props.disabled,
+    run: props.onClick,
+    same: props.same,
+  });
+  if (lifted) return null;
   return (
     <Button size="sm" variant="outline" disabled={props.disabled} onClick={props.onClick}>
-      {props.icon ?? <PlusIcon />}
+      <Icon />
       {props.label}
     </Button>
   );
@@ -157,6 +172,7 @@ function NewTask(props: { readonly kit: Kit }) {
     <>
       <SpaceCommandButton
         label={KIN_WORK_NEW}
+        same="newTask"
         disabled={!connected}
         onClick={() => setOpen(true)}
       />
@@ -203,6 +219,7 @@ function NewProject(props: { readonly kit: Kit }) {
     <>
       <SpaceCommandButton
         label={KIN_PROJECTS.add}
+        same="newProject"
         disabled={!connected}
         onClick={() => setOpen(true)}
       />
@@ -247,7 +264,12 @@ function NewClient(props: { readonly kit: Kit; readonly start: "client" | "prosp
   };
   return (
     <>
-      <SpaceCommandButton label={label} disabled={!connected} onClick={() => setOpen(true)} />
+      <SpaceCommandButton
+        label={label}
+        same={start === "client" ? "newClient" : "newProspect"}
+        disabled={!connected}
+        onClick={() => setOpen(true)}
+      />
       <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpen(false)}>
         {open ? (
           <KinClientDialog
@@ -278,7 +300,6 @@ function NewDeal(props: { readonly kit: Kit }) {
       label={KIN_DEALS.newDeal}
       disabled={!connected}
       primary={false}
-      compact={false}
       // A deal opens over any Space, so one with no deal page of its own still shows it.
       opens={dealPageOf(kit.view.body) ?? KIN_SPACE_DEAL_PAGE}
     />
@@ -296,12 +317,14 @@ function ImportClients(props: { readonly kit: Kit }) {
   const dealsOn = useKinSectionOn(target.environmentId, "deals");
   const directory = useKinWorkDirectory(target, open);
   const canImport = useAtomValue(kinClient.importApply.permissionAtom(target.environmentId));
+  const { lifted } = useSpaceAddsLifted();
   if (!gate.open || !gate.ownerLevel || !canImport) return null;
   if (!open)
     return (
       <SpaceCommandButton
         label={KIN_IMPORT.entry}
-        icon={<UploadIcon />}
+        same="importClients"
+        icon={UploadIcon}
         disabled={!connected}
         onClick={() => setOpen(true)}
       />
@@ -310,6 +333,8 @@ function ImportClients(props: { readonly kit: Kit }) {
     <SpaceSurface
       className="flex w-full min-w-0 flex-col overflow-hidden"
       data-kin-command-panel=""
+      // Opened from the header's add button, it is drawn where the layout puts the command.
+      ref={lifted ? (node) => node?.scrollIntoView({ block: "nearest" }) : undefined}
       role="region"
       aria-label={KIN_IMPORT.entry}
     >

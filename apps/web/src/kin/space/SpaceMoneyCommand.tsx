@@ -47,7 +47,8 @@ function Allowed(props: {
     return adds.bills ? (
       <SpaceCommandButton
         label={KIN_BILLS.add}
-        icon={<ScanLineIcon />}
+        same={command}
+        icon={ScanLineIcon}
         disabled={!connected}
         onClick={() => void adds.addBills()}
       />
@@ -69,7 +70,8 @@ function Allowed(props: {
     <>
       <SpaceCommandButton
         label={label}
-        {...(command === "exchangeRates" ? { icon: <ArrowRightLeftIcon /> } : {})}
+        same={command}
+        {...(command === "exchangeRates" ? { icon: ArrowRightLeftIcon } : {})}
         disabled={!connected}
         onClick={() => setOpen(true)}
       />

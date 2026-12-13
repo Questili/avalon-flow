@@ -215,7 +215,12 @@ function FieldEditor(props: {
               <SelectItem value="">{kit.m(KIN_SPACE_COPY.none)}</SelectItem>
             ) : null}
             {items
-              .filter((item) => kinSpaceCanChoose(props.list, field.name, item.value))
+              .filter(
+                (item) =>
+                  // Under a move rule the current status stays listed, so the picker shows it.
+                  (row.can.states !== undefined && item.value === value) ||
+                  kinSpaceCanChoose(props.list, field.name, item.value, row),
+              )
               .map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
@@ -311,7 +316,9 @@ export function RecordProperties(props: {
       {fields.map((field) => {
         const name = field.name;
         const id = `${row.key}-${name}`;
-        const editable = field.writes && row.can.edit;
+        // A status with no move left out of it reads as its value, not as a picker of one.
+        const editable =
+          field.writes && row.can.edit && !(name === "state" && row.can.states?.length === 0);
         return (
           <div key={name} className="contents">
             <dt className="flex min-h-9 items-center text-xs font-medium text-muted-foreground wrap-anywhere">

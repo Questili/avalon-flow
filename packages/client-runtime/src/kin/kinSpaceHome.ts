@@ -12,6 +12,7 @@ import {
   type KinSpaceShapeInput,
   type KinSpaceView,
 } from "@t3tools/contracts";
+import { kinSpaceBlockTitle } from "./kinSpace.ts";
 import { KIN_MONEY_BLOCKS } from "./kinMoney.ts";
 
 export const HOME_COPY = {
@@ -48,7 +49,7 @@ function blockName(block: KinSpaceBlock, m: M) {
     return KIN_SPACE_NATIVE_SLOTS[block.slot];
   if (block.type === "slot" && block.slot === "dealFilters") return m(msg("Deal filters"));
   if (block.type === "container" && block.id === "figures") return m(msg("Pipeline totals"));
-  return block.id.replaceAll("-", " ");
+  return kinSpaceBlockTitle(block);
 }
 
 export function kinSpaceHome(view: KinSpaceView, m: M, selected?: string) {

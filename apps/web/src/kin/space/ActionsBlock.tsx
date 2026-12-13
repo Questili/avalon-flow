@@ -20,70 +20,59 @@ import { kinClient } from "../kinClient";
 import { toastKinDone } from "../kinUndoToast";
 import { KinEntryPick } from "../KinWorkEntryEdit";
 import type { Kit } from "./kit";
-import { CompactTip, dealPageOf, SpaceNewDeal } from "./SpaceDeal";
+import { SpaceAddPlace, useSpaceAdd, useSpaceAddsLifted } from "./SpaceAdds";
+import { dealPageOf, SpaceNewDeal } from "./SpaceDeal";
 import { SpaceEntryNewDialog } from "./SpaceEntryNew";
 
 type Item = KinSpaceActions["items"][number];
 
 /** The items this reader may start; none means the block draws nothing. */
-export const actionItems = (block: KinSpaceActions, kit: Kit) =>
+const actionItems = (block: KinSpaceActions, kit: Kit) =>
   block.items.filter((item) => kit.view.can.add.includes(item.list));
 
 /**
- * What a person may start from a space. The first item is the page's one filled button; each asks
- * for its fields in a small form beside it, then runs through the host's runner. Leading a page,
- * the block sits in the page's header, where every other screen keeps its main action.
+ * What a person may start from a space. On a Space's home the header's add button carries every
+ * item, in page order; on a record's page the first item is the one filled button. Each asks for
+ * its fields in a small form, then runs through the host's runner.
  */
-export function ActionsBlock(props: {
-  readonly block: KinSpaceActions;
-  readonly kit: Kit;
-  readonly inHeader?: boolean;
-}) {
+export function ActionsBlock(props: { readonly block: KinSpaceActions; readonly kit: Kit }) {
   const { block, kit } = props;
+  const { lifted, recordOpen } = useSpaceAddsLifted();
   const canEntry = useAtomValue(kinClient.workCreate.permissionAtom(kit.target.environmentId));
   const canChange = useAtomValue(kinClient.spaceChange.permissionAtom(kit.target.environmentId));
   const canDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(kit.target.environmentId));
   const items = actionItems(block, kit).filter((item) => {
     if (item.list === "deals") return canDeal;
     if (kinSpaceRegisterId(item.list) === null) return canChange;
-    if (props.inHeader && kit.openKey) return false;
+    // Lists' entry adds wait while a record is open beside the home, as the header's always have.
+    if (recordOpen) return false;
     return canEntry && (spaceEntryForm(item) !== null || canChange);
   });
   if (items.length === 0) return null;
-  return (
-    <section
-      className={
-        props.inHeader === true
-          ? "flex shrink-0 items-center gap-2"
-          : "flex flex-wrap items-center gap-2"
-      }
-      data-kin-block={block.id}
-    >
-      {items.map((item, index) => {
-        const plan = spaceAddPlan(kit.view, item);
-        const compact = props.inHeader === true && index > 0;
-        return plan._tag === "entry" ? (
-          <EntryItem
-            key={item.id}
-            kit={kit}
-            item={item}
-            list={plan.list}
-            primary={index === 0}
-            compact={compact}
-          />
+  const drawn = items.map((item, index) => {
+    const plan = spaceAddPlan(kit.view, item);
+    return (
+      <SpaceAddPlace key={item.id} block={block.id} index={index}>
+        {plan._tag === "entry" ? (
+          <EntryItem kit={kit} item={item} list={plan.list} primary={index === 0} />
         ) : plan._tag === "deal" ? (
           <SpaceNewDeal
-            key={item.id}
             kit={kit}
             label={item.label}
             primary={index === 0}
-            compact={compact}
             opens={dealPageOf(kit.view.body)}
           />
         ) : (
-          <ActionItem key={item.id} kit={kit} item={item} primary={index === 0} compact={compact} />
-        );
-      })}
+          <ActionItem kit={kit} item={item} primary={index === 0} />
+        )}
+      </SpaceAddPlace>
+    );
+  });
+  // Lifted, each item keeps only what it opens; the header draws the buttons.
+  if (lifted) return <>{drawn}</>;
+  return (
+    <section className="flex flex-wrap items-center gap-2" data-kin-block={block.id}>
+      {drawn}
     </section>
   );
 }
@@ -93,23 +82,26 @@ function EntryItem(props: {
   readonly item: Item;
   readonly list: KinListId;
   readonly primary: boolean;
-  readonly compact: boolean;
 }) {
   const { kit, item } = props;
   const [open, setOpen] = useState(false);
+  const lifted = useSpaceAdd({
+    label: item.label,
+    run: () => setOpen(true),
+    same: `entry:${props.list}`,
+  });
   return (
     <>
-      <CompactTip label={item.label} compact={props.compact}>
+      {lifted ? null : (
         <Button
           size="sm"
           variant={props.primary ? "default" : "outline"}
-          aria-label={props.compact ? item.label : undefined}
           onClick={() => setOpen(true)}
         >
           <PlusIcon />
-          <span className={props.compact ? "max-sm:hidden" : undefined}>{item.label}</span>
+          {item.label}
         </Button>
-      </CompactTip>
+      )}
       {open ? (
         <SpaceEntryNewDialog
           kit={kit}
@@ -126,31 +118,22 @@ function EntryItem(props: {
   );
 }
 
-function ActionItem(props: {
-  readonly kit: Kit;
-  readonly item: Item;
-  readonly primary: boolean;
-  /** At phone width only its plus, so the header keeps the page's name. */
-  readonly compact: boolean;
-}) {
+function ActionItem(props: { readonly kit: Kit; readonly item: Item; readonly primary: boolean }) {
   const [open, setOpen] = useState(false);
+  const { anchor } = useSpaceAddsLifted();
+  // Lifted, its small form opens under the header's add button instead of its own.
+  const lifted = useSpaceAdd({ label: props.item.label, run: () => setOpen(true) });
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <CompactTip label={props.item.label} compact={props.compact}>
+      {lifted ? null : (
         <PopoverTrigger
-          render={
-            <Button
-              size="sm"
-              variant={props.primary ? "default" : "outline"}
-              aria-label={props.compact ? props.item.label : undefined}
-            />
-          }
+          render={<Button size="sm" variant={props.primary ? "default" : "outline"} />}
         >
           <PlusIcon />
-          <span className={props.compact ? "max-sm:hidden" : undefined}>{props.item.label}</span>
+          {props.item.label}
         </PopoverTrigger>
-      </CompactTip>
-      <PopoverPopup align="end" width="md">
+      )}
+      <PopoverPopup align="end" width="md" {...(lifted && anchor ? { anchor } : {})}>
         <AskForm kit={props.kit} item={props.item} onDone={() => setOpen(false)} />
       </PopoverPopup>
     </Popover>
