@@ -241,6 +241,7 @@ it("grades a flow only after an unchanged reviewed post and a delivered figure",
   assert.isUndefined(result.error);
   const { review } = decodeReview(result.mock);
   assert.notInclude(JSON.stringify(result.mock), "kin-figure:");
+  assert.notProperty(result.mock, "pictures");
   const post = { ...preview, review };
   for (const changed of [
     { title: "Other" },
