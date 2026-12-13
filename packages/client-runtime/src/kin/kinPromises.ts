@@ -6,6 +6,8 @@ import { kinCivilDay, KIN_DAY_MS } from "./kinDays.ts";
 import { kinWorkRow, type KinWorkNames, type KinWorkRowView } from "./kinWork.ts";
 import type {
   KinChatId,
+  KinChatPromise,
+  KinChatPromisesInput,
   KinDealPage,
   KinMessageId,
   KinPartyPage,
@@ -17,6 +19,12 @@ import type {
  * Promises both ways (obligations): the "Promised" mark, where one was made, a deal's Promises,
  * and a client's Contract dates line. Web and phone draw these words; the host decides the facts.
  */
+
+export function kinChatPromiseFilters(from: KinChatPromise["state"], to: KinChatPromise["state"]) {
+  const filters = new Set<KinChatPromisesInput["result"]>([from, to]);
+  if (filters.has("done") || filters.has("dropped")) filters.add("both");
+  return filters;
+}
 
 export const KIN_PROMISES = {
   mark: "Promised",

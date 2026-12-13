@@ -316,6 +316,23 @@ describe("a task's Discuss card", () => {
     clearKinDraft(draftKey);
   });
 
+  it("a host that ignores a direct pick never gets a retry that would invite the teammate", async () => {
+    await setup({ _tag: "solo", agentChatId: null, agentId: null, task: {} });
+    const solo = { chatId: null, unread: 0, lastMessage: null, members: [member(rhea, "Rhea")] };
+    await using screen = await render(card({ discussion: solo }), {
+      router: "/kin/env-1/org-1/tasks",
+    });
+    await userEvent.click(page.getByRole("button", { name: "A teammate" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /Priya/ }));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "This company's Avalon Flow is older than this app. Ask its owner to update its computer.",
+      );
+    expect(at(screen)).toBe("/kin/env-1/org-1/tasks");
+    expect(host.calls).toEqual([{ orgId, key, direct: { personId: priya } }]);
+  });
+
   it("an agent holding the reader's task is the direct chat, not a task group", async () => {
     await setup({ _tag: "solo", agentChatId: "chat-agent", agentId: "milo", task: { key, title } });
     const milo = { principal: { _tag: "agent" as const, agentId: "milo" }, name: "Milo" };
