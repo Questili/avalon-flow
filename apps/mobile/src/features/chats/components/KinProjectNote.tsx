@@ -100,7 +100,6 @@ export function KinProjectNoteSection(props: {
         ) : (
           <>
             <View className="items-start">
-              {" "}
               <Button
                 tone="text"
                 size="compact"
