@@ -11,13 +11,16 @@ let interposer: Interposer | undefined;
 export function installKinSimProtocol(install: Interposer): void {
   if (typeof __T3CODE_BUILD_CHANNEL__ !== "undefined")
     throw new Error("The bundled server cannot install a simulator");
-  const sourceEntry = new URL("../bin.ts", import.meta.url);
+  const sourceEntries = [
+    new URL("../bin.ts", import.meta.url),
+    new URL("../../scripts/kin-verify-server.ts", import.meta.url),
+  ];
   const preload = new URL("../../../../scripts/kin-sim/core/preload.ts", import.meta.url);
   const entry = process.argv[1];
   const name = process.env.KIN_SIM_INSTANCE;
   if (
     entry === undefined ||
-    NodeURL.pathToFileURL(entry).href !== sourceEntry.href ||
+    !sourceEntries.some((source) => NodeURL.pathToFileURL(entry).href === source.href) ||
     !name ||
     process.env.T3CODE_DEV_INSTANCE !== `kin-verify-${name}` ||
     NodeUtil.getCallSites(2, { sourceMap: false })[1]?.scriptName !== preload.href ||
