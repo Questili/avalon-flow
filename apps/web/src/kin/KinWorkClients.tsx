@@ -177,6 +177,7 @@ type ClientsListProps = KinWorkTarget & {
   readonly selected?: KinRecordKey | null;
   /** Where it starts instead of the viewer's own start, such as a campaign's prospects. */
   readonly start?: KinClientsFilter;
+  readonly header?: React.ReactNode;
 };
 
 /**
@@ -287,6 +288,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
       onEndReachedThreshold={0.5}
       ListHeaderComponent={
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
+          {props.header}
           {listShown === "rows" && (props.stale || state.stale) ? (
             <KinWorkStaleLine
               environmentId={props.environmentId}
@@ -553,17 +555,25 @@ export function KinWorkProjectsTab(
     readonly selected?: KinRecordKey | null;
     /** Where it starts: one client's projects, when its page opened it. */
     readonly party?: KinWorkRef | null;
+    readonly header?: React.ReactNode;
+    /**
+     * A member without Clients, reading the projects they lead, are on or hold a task in: nothing
+     * opens a client or tells of its last contact.
+     */
+    readonly projectOnly?: boolean;
   },
 ) {
   const shell = useKinShell(props.environmentId);
   const now = new Date(useNowMinuteMs());
   const scope = useKinViewerScope(props.environmentId);
+  const opensClients = props.projectOnly !== true;
   const { state, list } = useKinProjectsList(
     props,
     props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
     "open",
     true,
-    props.party ?? null,
+    opensClients ? (props.party ?? null) : null,
+    !opensClients,
   );
   const { filter } = state;
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
@@ -574,10 +584,14 @@ export function KinWorkProjectsTab(
         type: "group",
         id: `group:${group.id}`,
         title: group.title,
-        party: group.party,
+        party: opensClients ? group.party : null,
         count: kinProjectsGroupCount(group, state.more),
       },
-      ...group.rows.map((row): ProjectsItem => ({ type: "project", id: row.key, row })),
+      ...group.rows.map((row): ProjectsItem => ({
+        type: "project",
+        id: row.key,
+        row: !opensClients && row.risk?.opensClient ? { ...row, risk: null } : row,
+      })),
     ],
   );
   const nothing = kinProjectsNothing(filter, scope);
@@ -595,6 +609,7 @@ export function KinWorkProjectsTab(
       onEndReachedThreshold={0.5}
       ListHeaderComponent={
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
+          {props.header}
           {listShown === "rows" && (props.stale || state.stale) ? (
             <KinWorkStaleLine environmentId={props.environmentId} onRetry={list.refresh} />
           ) : null}

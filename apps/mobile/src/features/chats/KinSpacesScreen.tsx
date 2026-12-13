@@ -1,4 +1,6 @@
-import { KinPrimarySpaceSwitch } from "./KinPrimarySpaceSwitch";
+import { KinSpaceWorkHome, type KinSpaceWorkHomeProps } from "./KinSpaceWorkHome";
+import { HOME_COPY, kinSpaceHome } from "@t3tools/client-runtime/kin/kinSpaceHome";
+import { useKinSpaceMoneyHome } from "./KinSpaceMoneyHome";
 import { KinTeamLayout } from "./KinTeamLayout";
 import { visibleParts } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -18,15 +20,19 @@ import {
 import { KinSpaceId, type KinSpaceBlock, type KinRecordKey } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages, useLocale } from "gt-react-native";
-import { Activity, useState } from "react";
+import { Activity, type ComponentRef, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { IconButton } from "../../components/ui/IconButton";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useKinListPull } from "./components/useKinListPull";
-import { useKinTab } from "./components/KinTab";
+import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
+import { KinScrollView } from "./components/KinScrollView";
+import { KinWorkSearch } from "./KinWorkSearch";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinDealScreen } from "./KinDealScreen";
@@ -107,7 +113,29 @@ export function KinSpacesScreen({ route }: StaticScreenProps<Params>) {
   return <Space key={JSON.stringify(params)} target={target} params={params} openKey={key} />;
 }
 
+type WorkFilter = Pick<KinSpaceWorkHomeProps, "party" | "project" | "person" | "view">;
+export function KinPushedSpace({
+  target,
+  space,
+  filter,
+}: {
+  target: KinWorkTarget;
+  space: string;
+  filter: WorkFilter;
+}) {
+  return (
+    <Space
+      key={JSON.stringify([target.environmentId, target.orgId, space])}
+      target={target}
+      params={{ ...target, space }}
+      openKey={null}
+      filter={filter}
+    />
+  );
+}
+
 type SpaceProps = {
+  readonly filter?: WorkFilter;
   readonly tab?: Tab;
   readonly target: KinWorkTarget;
   readonly params: Params;
@@ -143,9 +171,6 @@ function Space(props: SpaceProps) {
           {...(dock ? {} : { onBack: () => navigation.goBack() })}
         >
           {tab?.header}
-          {openKey === null ? (
-            <KinPrimarySpaceSwitch target={target} space={params.space} full />
-          ) : null}
           {state._tag === "loading" ? (
             <KinWorkLoading label={gt`Loading space`} />
           ) : (
@@ -186,6 +211,7 @@ type ReadyProps = SpaceProps &
   Pick<KinSpaceKit, "view" | "send" | "owner" | "narrowTo"> &
   Pick<ReturnType<typeof useKinSpace>, "refresh">;
 function ReadySpace({
+  filter,
   view,
   target,
   openKey,
@@ -213,7 +239,8 @@ function ReadySpace({
   const [problem, setProblem] = useState<string | null>(null);
   const [entryRev] = useState(view.rev);
   const [saving, setSaving] = useState(false);
-  const [receipt, setReceipt] = useState<{ rev: number; text: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ rev: number; text: string; undo: boolean } | null>(null);
+  const [dismissedRev, dismiss] = useState<number | null>(null);
 
   const busy = saving || (receipt !== null && receipt.rev > view.rev);
   const save = async (change: Parameters<typeof send.shape>[0]) => {
@@ -226,7 +253,11 @@ function ReadySpace({
     if (!out) return setProblem(m(copy.drawFailed));
     if (!out.ok) return setProblem(out.problem);
     if (!out.value.ok) return setProblem(out.value.errors[0]?.message ?? m(copy.drawFailed));
-    setReceipt({ rev: out.value.rev, text: m(change.undo ? copy.undone : copy.changed) });
+    setReceipt({
+      rev: out.value.rev,
+      text: m(change.undo ? copy.undone : copy.changed),
+      undo: change.undo === true,
+    });
   };
   const day = (iso: string) => kinSpaceDay(iso, { zone: view.zone ?? names.zone, locale, now });
   const kit: KinSpaceKit = {
@@ -260,9 +291,10 @@ function ReadySpace({
       );
     },
   };
+  const layout = kinSpaceHome(view, m);
   const page = openKey
     ? view.body.pages.find((p) => p.id === params.page && p.param === "key")
-    : view.body.pages.find((p) => p.param === undefined);
+    : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
   const deals = useProspectSearch(kit, parts, prospects && seesClients === true && dealsOn);
   const [refreshId, setRefreshId] = useState(0);
@@ -284,6 +316,19 @@ function ReadySpace({
   });
   const record = kinSpaceFullRecord(view, openKey);
   const menu: AppBarMenuItem[] = [];
+  if (!openKey && layout.choices.length) {
+    menu.push({
+      id: "sections",
+      title: m(HOME_COPY.sections),
+      inline: true,
+      items: layout.choices.map((choice) => ({
+        id: choice.id,
+        title: m(choice.shown ? HOME_COPY.remove : HOME_COPY.add) + " " + choice.label,
+        disabled: busy,
+        onPress: () => void save(choice.change),
+      })),
+    });
+  }
   for (const part of parts) {
     if (part.type !== "figure" && part.type !== "list") continue;
     const fields = fieldsOf(kit, part.source.list);
@@ -327,16 +372,111 @@ function ReadySpace({
     });
   }
   const last = view.history[0];
-  const receiptText =
-    receipt?.rev === view.rev
-      ? receipt.text
-      : last?.agent && last.rev === view.rev && last.rev > entryRev
-        ? gt`${{ name: last.by }} changed your layout.`
-        : null;
+  const shownReceipt =
+    dismissedRev === view.rev
+      ? null
+      : receipt?.rev === view.rev
+        ? receipt
+        : last?.agent && last.rev === view.rev && last.rev > entryRev
+          ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
+          : null;
+  const title = tab?.title ?? page?.title ?? view.body.name;
+  const menus =
+    canShape && menu.length
+      ? [{ title: m(copy.yours), icon: "ellipsis" as const, items: menu }]
+      : [];
+  const top = (
+    <>
+      <KinSpaceSwitcher>{tab?.header}</KinSpaceSwitcher>
+      {problem ? (
+        <Text accessibilityRole="alert" className="text-danger-foreground">
+          {problem}
+        </Text>
+      ) : null}
+      {shownReceipt && canShape ? (
+        <View className="flex-row items-center gap-2">
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-center justify-between gap-2">
+            <Text className="shrink text-foreground-muted">{shownReceipt.text}</Text>
+            {shownReceipt.undo ? null : (
+              <Button
+                tone="text"
+                size="compact"
+                label={m(copy.undoLayout)}
+                disabled={busy}
+                onPress={() => void save({ undo: true })}
+              />
+            )}
+          </View>
+          <IconButton
+            icon="xmark"
+            accessibilityLabel={m(copy.close)}
+            onPress={() => dismiss(view.rev)}
+          />
+        </View>
+      ) : null}
+      <KinSpaceProspectDraft kit={kit} />
+    </>
+  );
+  const blocks = content.map((block) => {
+    const paged = block.type === "list" || (block.type === "slot" && block.slot === "closedDeals");
+    return <Part key={paged ? `${refreshId}:${block.id}` : block.id} kit={kit} block={block} />;
+  });
+  const bar = {
+    title,
+    menus,
+    showTop: problem,
+    ...(dock ? {} : { onBack: () => navigation.goBack() }),
+  };
+  const narrowed = filter && (filter.party || filter.project || filter.person || filter.view);
+  const empty =
+    parts.length === 0 ? (
+      <EmptyState
+        variant="plain"
+        title={m(openKey ? copy.notOpen : copy.nothing)}
+        detail={
+          openKey
+            ? gt`Go back and choose another record.`
+            : canShape && layout.choices.length
+              ? m(HOME_COPY.empty)
+              : m(copy.askAgent)
+        }
+      />
+    ) : null;
+  const work = layout.kind;
+  if (!openKey && work && work !== "money") {
+    const hideList = !layout.work && !narrowed;
+    return (
+      <KinSpaceWorkHome
+        kit={kit}
+        kind={work}
+        hideList={hideList}
+        {...filter}
+        title={title}
+        menus={menus}
+        header={
+          <>
+            {top}
+            {hideList ? empty : null}
+            {blocks}
+          </>
+        }
+        onRefresh={refresh}
+      />
+    );
+  }
+  if (!openKey && layout.kind === "money") {
+    return (
+      <MoneyFrame kit={kit} parts={layout.money} refresh={refresh} bar={bar}>
+        {top}
+        {!layout.money.length ? empty : null}
+        {blocks}
+      </MoneyFrame>
+    );
+  }
   return (
     <KinWorkFrame
       form
-      title={tab?.title ?? page?.title ?? view.body.name}
+      title={title}
       {...(dock ? {} : { onBack: () => navigation.goBack() })}
       pull={pull}
       {...(deals.search ? { search: deals.search } : {})}
@@ -357,56 +497,96 @@ function ReadySpace({
             ]
           : []
       }
-      menus={
-        canShape && menu.length ? [{ title: m(copy.yours), icon: "ellipsis", items: menu }] : []
-      }
+      menus={menus}
     >
       {deals.results}
       <Activity mode={deals.results ? "hidden" : "visible"}>
-        <KinSpaceSwitcher>
-          {tab?.header}
-          {openKey === null ? (
-            <KinPrimarySpaceSwitch target={target} space={params.space} full />
-          ) : null}
-        </KinSpaceSwitcher>
-        {problem ? (
-          <Text accessibilityRole="alert" className="text-danger-foreground">
-            {problem}
-          </Text>
-        ) : null}
-        {receiptText && canShape ? (
-          <View className="flex-row flex-wrap items-center justify-between gap-2">
-            <Text className="shrink text-foreground-muted">{receiptText}</Text>
-            <Button
-              tone="text"
-              size="compact"
-              label={m(copy.undoLayout)}
-              disabled={busy}
-              onPress={() => void save({ undo: true })}
-            />
-          </View>
-        ) : null}
-        <KinSpaceProspectDraft kit={kit} />
+        {top}
         {owner && !parts.some((b) => b.type === "slot" && b.slot === "dealFilters") ? (
           <DealFilters kit={kit} />
         ) : null}
-        {parts.length === 0 ? (
-          <EmptyState
-            variant="plain"
-            title={m(openKey ? copy.notOpen : copy.nothing)}
-            detail={openKey ? gt`Go back and choose another record.` : m(copy.askAgent)}
-          />
-        ) : null}
-        {content.map((block) => {
-          // A fresh first page invalidates the expanded pages' offsets, not the prospect draft.
-          const paged =
-            block.type === "list" || (block.type === "slot" && block.slot === "closedDeals");
-          return (
-            <Part key={paged ? `${refreshId}:${block.id}` : block.id} kit={kit} block={block} />
-          );
-        })}
+        {empty}
+        {blocks}
       </Activity>
     </KinWorkFrame>
+  );
+}
+
+function MoneyFrame({
+  kit,
+  parts,
+  refresh,
+  bar,
+  children,
+}: Parameters<typeof useKinSpaceMoneyHome>[0] & {
+  refresh: () => void;
+  bar: Omit<React.ComponentProps<typeof KinWorkFrame>, "children">;
+  children: React.ReactNode;
+}) {
+  const money = useKinSpaceMoneyHome({ kit, parts });
+  const tab = useKinTab();
+  const scroll = useRef<ComponentRef<typeof KinScrollView>>(null);
+  const { showTop } = bar;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the native scroll view so a layout problem, drawn at the top, isn't left out of sight
+  useEffect(() => {
+    if (showTop) scroll.current?.scrollTo({ y: 0, animated: true });
+  }, [showTop]);
+  const menus = [...money.menus, ...(bar.menus ?? [])];
+  const onRefresh = () => {
+    refresh();
+    money.pull.onRefresh();
+  };
+  if (!money.searchable) {
+    return (
+      <KinWorkFrame
+        {...bar}
+        form
+        menus={menus}
+        pull={{ refreshing: money.pull.refreshing, onRefresh }}
+      >
+        {children}
+        {money.body}
+      </KinWorkFrame>
+    );
+  }
+  // Money's own page searches from its bar; the same search, behind the same gate, here.
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <KinWorkSearch
+        {...kit.target}
+        inline={{
+          header: {
+            title: bar.title,
+            ...(bar.onBack ? { onBack: bar.onBack } : {}),
+            actions: kinTabActions(tab, []),
+            menus,
+          },
+          refreshing: money.pull.refreshing,
+          onRefresh,
+          bottomClearance: tab?.bottomClearance ?? 0,
+        }}
+      >
+        <KinScrollView
+          ref={scroll}
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl refreshing={money.pull.refreshing} onRefresh={onRefresh} />
+          }
+          contentContainerStyle={{
+            paddingTop: 8,
+            paddingBottom: kinTabFoot(tab?.bottomClearance ?? 0),
+            gap: 16,
+          }}
+        >
+          <View className="gap-4 px-4">
+            {children}
+            {money.body}
+          </View>
+        </KinScrollView>
+      </KinWorkSearch>
+    </View>
   );
 }
 

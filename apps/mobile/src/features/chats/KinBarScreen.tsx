@@ -42,7 +42,7 @@ export function KinBarScreen({ route }: StaticScreenProps<KinBarParams>) {
 function KinBarEditor(target: KinWorkTarget) {
   const gt = useGT();
   const navigation = useNavigation();
-  const { choices, defaults, bar, owner, status, save } = useKinBar(target);
+  const { choices, defaults, bar, owner, status, save, collapse } = useKinBar(target);
   const [scope, setScope] = useState<Scope>("personal");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -87,7 +87,9 @@ function KinBarEditor(target: KinWorkTarget) {
   const selected = draft === null ? saved.tabs : draft.tabs;
   const eligible = choices.filter((choice) => !team || choice.team);
   const order = selected ?? (team ? null : bar.team.tabs) ?? defaults;
-  const tabs = kinBarOrder(order).filter((id) => eligible.some((choice) => choice.id === id));
+  const tabs = kinBarOrder(order, collapse).filter((id) =>
+    eligible.some((choice) => choice.id === id),
+  );
   const remaining = eligible.filter((choice) => !tabs.includes(choice.id));
   const full = tabs.length >= 3;
   const stale =

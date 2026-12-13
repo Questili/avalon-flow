@@ -1,3 +1,4 @@
+import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import {
   kinInboxAttention,
   NO_KIN_LIST_ATTENTION,
@@ -11,6 +12,7 @@ import {
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
+import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
   type EnvironmentId,
@@ -21,6 +23,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
+import { connectionAtomRuntime } from "../connection/runtime";
 import { resolveShortcutCommand } from "../keybindings";
 import { registerCommands } from "../shortcuts/dispatcher";
 import { environmentPresentations } from "../state/presentation";
@@ -31,7 +34,7 @@ import { toggleKinDeveloperPanel } from "./kinDeveloperState";
 import { KIN_PLACE_PATH, KIN_SPACE_PATH } from "./kinPlaces";
 import type { KinWorkTarget } from "./useKinWork";
 import { hasSavedKinHost, kinHostAtom, kinHostKeptTarget } from "./useKinHost";
-import { kinPlacesAtom } from "./kinPlacesAtom";
+import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";
 import { startKinStrayThreadLanding } from "./kinStrayThread";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 
@@ -293,9 +296,15 @@ export function registerKinListCommands(
                       input: { orgId: target.orgId },
                     }),
                   );
+                  const seesClients =
+                    registry.get(kinOwnerLevelHereAtom(target.environmentId)) ||
+                    kinSeesClients(
+                      registry.get(kinAccessMeAtom(connectionAtomRuntime, target.environmentId)),
+                    );
                   const layout = kinPrimaryLayout(
                     AsyncResult.getOrElse(read, () => null)?.spaces ?? [],
                     destination,
+                    seesClients,
                   );
                   void router.navigate(kinDestinationLink(destination, target, true, null, layout));
                 }
@@ -380,7 +389,7 @@ export function kinDestinationLink(
   from: string | null = null,
   layout: ReturnType<typeof kinPrimaryLayout> = null,
 ) {
-  if (layout?.customized)
+  if (layout !== null && kinPrimarySpace(destination) !== null)
     return { to: KIN_SPACE_PATH, params: { ...target, space: destination } } as const;
   if (destination !== "chats") return { to: KIN_PLACE_PATH[destination], params: target } as const;
   // A wide window shows the list beside the chat, so from elsewhere Chats comes back to the chat

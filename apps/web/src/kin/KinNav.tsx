@@ -45,6 +45,7 @@ import {
 import { useKinTasksNeedsYou } from "./useKinAttention";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
+import { useKinSeesClients } from "./useKinOwnerLevel";
 import { useKinDestinations } from "./useKinPlaces";
 import { kinListsOf, useKinLists, useKinListsReach } from "./useKinMoney";
 import { useKinShell } from "./useKinShell";
@@ -98,6 +99,7 @@ function KinNavList(props: KinWorkTarget) {
   const { isMobile, setOpenMobile } = useSidebar();
   const current = kinListShownAt(pathname) === "kin" ? kinDestinationAt(pathname) : null;
   const spaces = useKinSpaces(props);
+  const seesClients = useKinSeesClients(props.environmentId);
   const more = useKinNavMore(props, {
     spaces: spaces.filter((space) => space.archived || !kinPrimarySpace(space.id)),
     money: entries.some((entry) => entry.destination === "money"),
@@ -121,7 +123,7 @@ function KinNavList(props: KinWorkTarget) {
           {entries.map(({ destination, badge }) => {
             const Icon = ICON[destination];
             const active = current === destination;
-            const layout = kinPrimaryLayout(spaces, destination);
+            const layout = kinPrimaryLayout(spaces, destination, seesClients);
             return (
               <SidebarMenuItem key={destination}>
                 <SidebarMenuButton

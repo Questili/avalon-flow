@@ -62,7 +62,7 @@ function Places(target: KinWorkTarget) {
           {more.map(({ id, title, layout }) => {
             const body = kinHomeTabBody({
               tab: id,
-              customized: layout === "customized",
+              space: layout !== undefined,
               accessEnded: false,
               work: true,
             });

@@ -21,11 +21,22 @@ type Choice = {
   layout?: "starter" | "customized";
 };
 
-/** Older bars could pin both the full view and its Space. Keep the first position. */
-export function kinBarOrder(order: readonly string[]) {
+/**
+ * Older bars could pin both the full view and its Space, Deals once Prospects exists, or Clients
+ * once a project-only viewer has the Projects Space. Keep the first position.
+ */
+export function kinBarOrder(
+  order: readonly string[],
+  collapse: { readonly deals: boolean; readonly clients: boolean },
+) {
   return [
     ...new Set(
-      order.map((tab) => (tab.startsWith("space:") ? (kinPrimarySpace(tab.slice(6)) ?? tab) : tab)),
+      order.map((tab) => {
+        const canonical = tab.startsWith("space:") ? (kinPrimarySpace(tab.slice(6)) ?? tab) : tab;
+        if (canonical === "deals" && collapse.deals) return "space:prospects";
+        if (canonical === "clients" && collapse.clients) return "space:projects";
+        return canonical;
+      }),
     ),
   ];
 }
@@ -43,10 +54,20 @@ export function kinBarLayout(input: {
   const choices: Choice[] = [];
   const defaults: KinDockTab[] = [];
   const work = destinations.includes("tasks");
+  let collapseDeals = false;
+  let collapseClients = false;
   if (work) {
+    collapseClients =
+      !seesClients &&
+      destinations.includes("clients") &&
+      input.spaces.some((space) => space.id === "projects" && !space.archived);
     for (const id of destinations) {
       if (id === "chats" || id === "files") continue;
-      const layout = id === "clients" && !seesClients ? null : kinPrimaryLayout(input.spaces, id);
+      if (id === "clients" && collapseClients) {
+        if (kinPlaceInDock(shell, id)) defaults.push("space:projects");
+        continue;
+      }
+      const layout = kinPrimaryLayout(input.spaces, id, seesClients);
       const title = layout?.customized
         ? layout.name
         : id === "clients" && kinSectionRenamed(shell)
@@ -61,7 +82,11 @@ export function kinBarLayout(input: {
       if (id === "tasks" || kinPlaceInDock(shell, id)) defaults.push(id);
     }
     const clients = seesClients && destinations.includes("clients");
-    if (clients && kinSectionOn(shell, "deals")) choices.push({ id: "deals", team: true });
+    const hasProspects =
+      clients && input.spaces.some((space) => space.id === "prospects" && !space.archived);
+    const dealsOn = kinSectionOn(shell, "deals");
+    collapseDeals = hasProspects && dealsOn;
+    if (clients && dealsOn && !hasProspects) choices.push({ id: "deals", team: true });
     for (const space of input.spaces) {
       if (space.archived || kinPrimarySpace(space.id)) continue;
       if (space.id === "prospects" && !clients) continue;
@@ -80,13 +105,14 @@ export function kinBarLayout(input: {
       if (section.dock && defaults.length < 3) defaults.push(section.id);
     }
   }
+  const collapse = { deals: collapseDeals, clients: collapseClients };
   const selected = bar?.personal.tabs ?? bar?.team.tabs ?? defaults;
   const offered = new Map<string, Choice>(choices.map((choice) => [choice.id, choice]));
   const tabs: KinDockTab[] = ["chats"];
-  for (const id of kinBarOrder(selected)) {
+  for (const id of kinBarOrder(selected, collapse)) {
     const choice = offered.get(id);
     if (choice && tabs.length < 4 && !tabs.includes(choice.id)) tabs.push(choice.id);
   }
   if (work && destinations.includes("files")) tabs.push("files");
-  return { tabs, defaults, choices };
+  return { tabs, defaults, choices, collapse };
 }

@@ -1,3 +1,8 @@
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { useKinHostAt } from "./useKinHost";
+import { useAtomValue } from "@effect/atom-react";
+import { HOME_COPY, kinSpaceHome } from "@t3tools/client-runtime/kin/kinSpaceHome";
+import { kinLazy, KinLazy } from "./KinLazy";
 import { TeamLayout } from "./space/TeamLayout";
 import {
   KIN_SPACE_COPY,
@@ -15,7 +20,7 @@ import type {
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { Link } from "@tanstack/react-router";
-import { kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
+
 import { PanelsTopLeftIcon, LayoutPanelTopIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -23,10 +28,17 @@ import { RenderErrorBoundary } from "../components/RenderErrorBoundary";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { Button } from "../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+  MenuGroup,
+  MenuGroupLabel,
+} from "../components/ui/menu";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
-import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { toastKinDone, toastKinUndo } from "./kinUndoToast";
@@ -34,15 +46,31 @@ import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { ActionsBlock } from "./space/ActionsBlock";
 import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
 import { leadingActions, SpaceBlocks } from "./space/SpaceBlocks";
-import { useKinDestinations } from "./useKinPlaces";
-import { KIN_PLACE_PATH, KIN_SPACE_DEAL_PAGE, kinRecordPlace } from "./kinPlaces";
+
+import { KIN_SPACE_DEAL_PAGE, kinRecordPlace } from "./kinPlaces";
 import { CompactTip } from "./space/SpaceDeal";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS } from "./space/surfaces";
 import { useKinSpace, useKinSpaceSend } from "./useKinSpace";
 import type { KinWorkTarget } from "./useKinWork";
 
+const WorkHome = kinLazy(() =>
+  import("./space/WorkHome").then(({ WorkHome }) => ({ default: WorkHome })),
+);
+const ClientsHome = kinLazy(() =>
+  import("./space/ClientsHome").then(({ ClientsHome }) => ({ default: ClientsHome })),
+);
+const SpaceMoneyActions = kinLazy(() =>
+  import("./space/SpaceMoneyHome").then(({ SpaceMoneyActions }) => ({
+    default: SpaceMoneyActions,
+  })),
+);
+const SpaceMoneyHome = kinLazy(() =>
+  import("./space/SpaceMoneyHome").then(({ SpaceMoneyHome }) => ({ default: SpaceMoneyHome })),
+);
+
 type Opening = {
+  readonly form?: "new" | "invoice" | "expense" | undefined;
   readonly opensIn: KinChatOpensIn;
   readonly openPage: string | null;
   readonly openKey: KinRecordKey | null;
@@ -59,15 +87,18 @@ type Opening = {
 export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: string }) {
   const m = useMessages();
   const target = { environmentId: props.environmentId, orgId: props.orgId };
+  const [drawn, setDrawn] = useState<KinSpaceView | null>(null);
+  const inline =
+    (props.openPage === "task" || props.openPage === "project" || props.openPage === "client") &&
+    !drawn?.body.pages.some((page) => page.param === "key" && page.id === props.openPage);
   const open =
-    props.openPage !== null && props.openKey !== null
+    !inline && props.openPage !== null && props.openKey !== null
       ? { page: props.openPage, key: props.openKey }
       : undefined;
   const narrow = props.owner === null ? {} : { owner: props.owner };
   const state = useKinSpace(target, props.space, open, narrow);
   const send = useKinSpaceSend(target, props.space, narrow);
   // Opening a record or narrowing reads the space again; what was drawn stays until it comes.
-  const [drawn, setDrawn] = useState<KinSpaceView | null>(null);
   if (state._tag === "ready" && state.value !== drawn) setDrawn(state.value);
   const view = state._tag === "ready" ? state.value : state._tag === "loading" ? drawn : null;
   // The host knows no one by the name the address narrows to: that is no choice at all.
@@ -82,17 +113,7 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
   }, [nobody, onOwner]);
   const reload = () => {
     retryKinAccess(props.environmentId);
-    appAtomRegistry.refresh(
-      kinClient.spaceLive({
-        environmentId: props.environmentId,
-        input: {
-          orgId: props.orgId,
-          space: props.space,
-          ...(open === undefined ? {} : { openPage: open.page, openKey: open.key }),
-          ...(props.owner === null ? {} : { narrow: { owner: props.owner } }),
-        },
-      }),
-    );
+    state.refresh();
   };
   if (view !== null)
     return (
@@ -173,8 +194,7 @@ function SpaceHeader(props: {
   readonly children?: React.ReactNode;
 }) {
   const m = useMessages();
-  const { destinations } = useKinDestinations(props.target);
-  const place = kinPrimarySpace(props.space);
+
   const record = props.record;
   const { environmentId, orgId } = props.target;
   return (
@@ -188,32 +208,28 @@ function SpaceHeader(props: {
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {props.loading === true && !place ? (
+      {props.loading === true ? (
         <div className="ms-auto flex shrink-0 items-center gap-2" aria-hidden>
           <Skeleton className="h-8 w-28 sm:h-7" />
           <Skeleton className="h-8 w-8 sm:h-7 sm:w-28" />
         </div>
       ) : (
         <div className="ms-auto flex shrink-0 items-center gap-2">
-          {record || (place && destinations.includes(place)) ? (
+          {record ? (
             <Button
               size="sm"
               variant="ghost"
               aria-label={m(KIN_SPACE_COPY.fullView)}
               render={
-                record ? (
-                  <Link
-                    {...kinRecordPlace(record)}
-                    params={{ environmentId, orgId }}
-                    state={
-                      record.kind === "task" || record.kind === "entry"
-                        ? { kinTasks: 1 }
-                        : { kinRecordPushed: true }
-                    }
-                  />
-                ) : (
-                  <Link to={KIN_PLACE_PATH[place!]} params={{ environmentId, orgId }} />
-                )
+                <Link
+                  {...kinRecordPlace(record)}
+                  params={{ environmentId, orgId }}
+                  state={
+                    record.kind === "task" || record.kind === "entry"
+                      ? { kinTasks: 1 }
+                      : { kinRecordPushed: true }
+                  }
+                />
               }
             >
               <PanelsTopLeftIcon />
@@ -259,9 +275,26 @@ function ReadySpace(
 ) {
   const kit = useKit(props.view, props.send, props);
   const main = props.opensIn === "main";
+  const connected = kinHostLink(useKinHostAt(props.environmentId)) === "connected";
   const { body } = props.view;
-  const home = body.pages.find((page) => page.param === undefined) ?? body.pages[0];
+  const layout = kinSpaceHome(props.view, kit.m);
+  const home = layout.page;
   const lead = leadingActions(home, kit);
+  const newTask = props.form === "new" && layout.kind === "tasks";
+  const newMoney =
+    layout.kind === "money" && (props.form === "invoice" || props.form === "expense")
+      ? props.form
+      : null;
+  const work = layout.kind;
+  const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(props.environmentId));
+  const homeKit = { ...kit, param: undefined, close: () => props.onOpen(null) };
+  const extras = home?.blocks.some((block) => block !== lead) ? (
+    <SpaceBlocks page={home} kit={{ ...homeKit, openKey: null }} skip={lead?.id ?? null} />
+  ) : !lead && !layout.work && !layout.money.length ? (
+    <p className="text-sm text-muted-foreground">
+      {kit.m(canShape && layout.choices.length ? HOME_COPY.empty : KIN_SPACE_COPY.nothing)}
+    </p>
+  ) : null;
   const opened =
     props.openKey === null
       ? undefined
@@ -285,14 +318,57 @@ function ReadySpace(
         {lead === null ? null : (
           <ActionsBlock block={lead} kit={{ ...kit, param: undefined }} inHeader />
         )}
-        <SpaceLayoutMenu view={props.view} send={props.send} />
+        {layout.kind === "money" && !props.openKey ? (
+          <KinLazy fallback={null}>
+            <SpaceMoneyActions kit={homeKit} dialog={newMoney} onDialog={homeKit.close} />
+          </KinLazy>
+        ) : null}
+        {canShape ? <SpaceLayoutMenu view={props.view} send={props.send} /> : null}
       </SpaceHeader>
       <div className="flex min-h-0 flex-1">
-        <SpaceCanvas hidden={opened !== undefined} main={main}>
-          {home === undefined ? null : (
-            <SpaceBlocks page={home} kit={{ ...kit, param: undefined }} skip={lead?.id ?? null} />
+        <div
+          className={cn(
+            "min-h-0 min-w-0 flex-1 flex-col",
+            opened ? (main ? "hidden" : "hidden lg:flex") : "flex",
+            SPACE_CANVAS,
           )}
-        </SpaceCanvas>
+        >
+          <KinLazy
+            fallback={
+              <SpaceCanvas>
+                <SpaceSkeleton />
+              </SpaceCanvas>
+            }
+          >
+            {work === "tasks" || work === "projects" ? (
+              <WorkHome
+                connected={connected}
+                main={main}
+                hideList={!layout.work}
+                kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
+                kind={work}
+                {...(newTask ? { dialog: "new" as const, onDialog: homeKit.close } : {})}
+              >
+                {extras}
+              </WorkHome>
+            ) : work === "clients" ? (
+              <ClientsHome
+                connected={connected}
+                main={main}
+                hideList={!layout.work}
+                kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
+              >
+                {extras}
+              </ClientsHome>
+            ) : layout.money.length ? (
+              <SpaceMoneyHome kit={homeKit} parts={layout.money}>
+                {extras}
+              </SpaceMoneyHome>
+            ) : (
+              <SpaceCanvas>{extras}</SpaceCanvas>
+            )}
+          </KinLazy>
+        </div>
         {opened === undefined || props.openKey === null ? null : (
           <aside
             aria-label={kinSpaceBlockTitle({ ...opened, type: "container" })}
@@ -387,20 +463,37 @@ function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Se
   const { view, send } = props;
   useAgentReceipt(view, send);
   const [team, setTeam] = useState(false);
-  const shape = (change: { readonly undo: true } | { readonly restore: 0 }) =>
-    void send.shape(change).then((out) => {
-      const problem = shapeProblem(out);
-      if (problem !== null || !out.ok || !out.value.ok) {
-        toastKinDone("", problem);
-        return;
-      }
-      toastKinUndo({
-        title: m("restore" in change ? KIN_SPACE_COPY.backToStarter : KIN_SPACE_COPY.undone),
-        timeout: UNDO_FOR,
-        undone: m(KIN_SPACE_COPY.undone),
-        undo: async () => shapeProblem(await send.shape({ undo: true })),
-      });
-    });
+  const choices = kinSpaceHome(view, m).choices;
+  const [saving, setSaving] = useState(false);
+  const shape = (change: Parameters<Send["shape"]>[0]) => {
+    if (saving) return;
+    setSaving(true);
+    void send
+      .shape({ ...change, rev: view.rev })
+      .then((out) => {
+        const problem = shapeProblem(out);
+        if (problem !== null || !out.ok || !out.value.ok) {
+          toastKinDone("", problem);
+          return;
+        }
+        toastKinUndo({
+          title: m(
+            change.restore === 0
+              ? KIN_SPACE_COPY.backToStarter
+              : change.undo
+                ? KIN_SPACE_COPY.undone
+                : KIN_SPACE_COPY.changed,
+          ),
+          timeout: UNDO_FOR,
+          undone: m(KIN_SPACE_COPY.undone),
+          undo: change.undo
+            ? null
+            : async () => shapeProblem(await send.shape({ undo: true, rev: out.value.rev })),
+        });
+      })
+      .catch(() => toastKinDone("", m(KIN_SPACE_COPY.drawFailed)))
+      .finally(() => setSaving(false));
+  };
   const label = m(view.from === "mine" ? KIN_SPACE_COPY.yours : KIN_SPACE_COPY.starter);
   return (
     <>
@@ -416,10 +509,25 @@ function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Se
           />
         </CompactTip>
         <MenuPopup align="end">
-          <MenuItem disabled={view.rev === 0} onClick={() => shape({ undo: true })}>
+          {choices.length > 0 && (
+            <MenuGroup>
+              <MenuGroupLabel>{m(HOME_COPY.sections)}</MenuGroupLabel>
+
+              {choices.map((choice) => (
+                <MenuItem key={choice.id} disabled={saving} onClick={() => shape(choice.change)}>
+                  {m(choice.shown ? HOME_COPY.remove : HOME_COPY.add)} {choice.label}
+                </MenuItem>
+              ))}
+              <MenuSeparator />
+            </MenuGroup>
+          )}
+          <MenuItem disabled={saving || view.rev === 0} onClick={() => shape({ undo: true })}>
             {m(KIN_SPACE_COPY.undoLayout)}
           </MenuItem>
-          <MenuItem disabled={view.from === "starter"} onClick={() => shape({ restore: 0 })}>
+          <MenuItem
+            disabled={saving || view.from === "starter"}
+            onClick={() => shape({ restore: 0 })}
+          >
             {m(KIN_SPACE_COPY.reset)}
           </MenuItem>
           {view.team?.edit && (

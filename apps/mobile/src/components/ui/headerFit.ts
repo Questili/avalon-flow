@@ -51,7 +51,8 @@ export function headerButtonRoom(input: {
     input.inset -
     (input.leading + input.trailing) * HEADER_BUTTON -
     headerTitleRoom(input.fontScale, input.title);
-  return Math.max(0, Math.min(Math.floor(free / HEADER_BUTTON), input.width >= 600 ? 6 : 4));
+  const limit = (input.width >= 600 ? 6 : 4) - input.trailing;
+  return Math.max(0, Math.min(Math.floor(free / HEADER_BUTTON), limit));
 }
 
 export function iosHeaderRoom(
@@ -65,7 +66,7 @@ export function iosHeaderRoom(
     fontScale: screen.fontScale,
     title: bar.title,
     leading: bar.onClose || bar.onBack || bar.onBackToList || sidebar ? 1 : 0,
-    trailing: bar.confirm || inspector ? 1 : 0,
+    trailing: (bar.trailing ? 1 : 0) + (bar.confirm ? 1 : 0) + (inspector ? 1 : 0),
     inset: 32,
   });
 }
@@ -77,21 +78,27 @@ export type HeaderEntry<Action, Menu> =
 const symbolName = (icon: AppSymbolName, platform: "ios" | "android") =>
   typeof icon === "string" ? icon : icon[platform];
 
+const isGenericMoreTitle = (title: string | undefined, moreTitle: string | undefined) =>
+  title === undefined ||
+  title === "More" ||
+  title === "More actions" ||
+  (moreTitle !== undefined && title === moreTitle);
+
 /**
- * What a bar shows as its room shrinks, the same on both platforms. Primary search, the add button
- * and Settings always stay. Then, while there is room: optional search, the page's menus (filter, sort,
- * view), its other actions, each in the bar's order. The rest goes, in that order, into the one
- * overflow: the page's own More menu when it has one (an `ellipsis` menu), else a new one.
+ * Keeps primary search, add and Settings, then fills room with optional search, menus and actions.
+ * Anything left goes into one overflow: the page's generic More menu (`ellipsis`), or a new More
+ * menu with any topic-named `ellipsis` menu (such as "Your layout") nested as its own submenu.
  */
 export function fitHeader<
   Action extends Pick<AppBarAction, "primary" | "overflowOnly">,
-  Menu extends Pick<AppBarMenu, "icon" | "primary">,
+  Menu extends Pick<AppBarMenu, "icon" | "primary"> & { readonly title?: string },
 >(input: {
   readonly search?: Action | undefined;
   readonly actions: ReadonlyArray<Action>;
   readonly menus: ReadonlyArray<Menu>;
   readonly room: number;
   readonly platform: "ios" | "android";
+  readonly moreTitle?: string | undefined;
 }) {
   const more = input.menus.find((menu) => symbolName(menu.icon, input.platform) === "ellipsis");
   const menus = input.menus.filter((menu) => menu !== more);
@@ -111,11 +118,22 @@ export function fitHeader<
   const pinned = input.search?.primary ? 1 : 0;
   const overflow = more !== undefined || forced.length > 0 || rest.length > Math.max(pinned, free);
   const shown = overflow ? rest.slice(0, Math.max(pinned, free - 1)) : rest;
+  const folded = rest.slice(shown.length);
+  const nestMore =
+    more !== undefined && folded.length > 0 && !isGenericMoreTitle(more.title, input.moreTitle);
   return {
     shown,
     primaryMenus,
     primaryActions,
-    overflow: overflow ? { more, folded: rest.slice(shown.length), forced } : null,
+    overflow: overflow
+      ? nestMore
+        ? {
+            more: undefined,
+            folded: [...folded, { kind: "menu" as const, item: more }],
+            forced,
+          }
+        : { more, folded, forced }
+      : null,
   };
 }
 

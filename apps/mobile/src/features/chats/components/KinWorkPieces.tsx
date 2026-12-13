@@ -57,7 +57,7 @@ import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { KinScrollView } from "./KinScrollView";
 import { KIN_TICK_COLUMN, KinTick } from "./KinTick";
-import { kinTabActions, useKinTab } from "./KinTab";
+import { kinTabActions, useKinTab, kinTabFoot } from "./KinTab";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { environmentCatalog } from "../../../connection/catalog";
 import { cn } from "../../../lib/cn";
@@ -75,6 +75,46 @@ import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
 import { kinLines, useKinTextGrows, useKinTimeStacks } from "./kinTextGrows";
 
 type Bar = React.ComponentProps<typeof AppBar>;
+
+/** Every state that isn't the list, inside the scroll view that clears the floating bar. */
+export function KinWorkMessage(props: {
+  readonly title: string;
+  readonly menus?: Bar["menus"];
+  readonly onBack?: (() => void) | undefined;
+  readonly header?: React.ReactNode | undefined;
+  readonly footer?: React.ReactNode | undefined;
+  readonly children: React.ReactNode;
+}) {
+  const navigation = useNavigation();
+  const tab = useKinTab();
+  const menus = (props.menus ?? []).filter((menu) => menu.items.length > 0);
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={props.title}
+        {...(menus.length > 0 ? { menus } : {})}
+        {...(tab
+          ? { actions: kinTabActions(tab, []) }
+          : { onBack: props.onBack ?? (() => navigation.goBack()) })}
+      />
+      <ScreenContent surface="screen">
+        <KinScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{
+            padding: 16,
+            paddingBottom: kinTabFoot(tab?.bottomClearance ?? 0),
+            gap: 20,
+          }}
+        >
+          {props.header}
+          {props.children}
+          {props.footer}
+        </KinScrollView>
+      </ScreenContent>
+    </View>
+  );
+}
 
 /**
  * Scrolls the screen so a node sits above the keyboard and anything pinned over it; null where

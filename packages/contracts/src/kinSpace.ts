@@ -394,12 +394,44 @@ const FieldEdit = Schema.Union([
   Schema.TaggedStruct("retire", { name: KinSpaceFieldName, retired: Schema.Boolean }),
 ]);
 
+/** Pieces of a built-in space's home that the clients draw themselves and a person may hide. */
+export const KIN_SPACE_HOME_PARTS = [
+  "tasks",
+  "projects",
+  "clients",
+  "ledgers",
+  "owed",
+  "look",
+  "bank",
+  "recent",
+  "partners",
+  "folds",
+  "entries",
+] as const;
+export const KinSpaceHomePart = Schema.Literals(KIN_SPACE_HOME_PARTS);
+export type KinSpaceHomePart = typeof KinSpaceHomePart.Type;
+/** Money's parts only the owner level shows or hides on the team's layout. */
+export const KIN_SPACE_MONEY_OWNER_PARTS = [
+  "bank",
+  "recent",
+  "partners",
+] as const satisfies ReadonlyArray<KinSpaceHomePart>;
+const HiddenParts = Schema.Array(KinSpaceHomePart).check(
+  Schema.isUnique(),
+  Schema.isMaxLength(KIN_SPACE_HOME_PARTS.length),
+);
+
 export const KinSpaceBody = Schema.Struct({
   name: Label,
   version: Schema.Literal(1),
   pages: Schema.Array(KinSpacePage).check(Schema.isMinLength(1)),
   /** Left out of the dock; it still opens by its address, and `dock` true brings it back. */
   dock: Schema.optional(Schema.Literal(false)),
+  /**
+   * Home parts left out, set only by a person on screen, never by a model op. Left out, the
+   * starter's defaults apply; an empty array shows every part.
+   */
+  hiddenParts: Schema.optional(HiddenParts),
 });
 export type KinSpaceBody = typeof KinSpaceBody.Type;
 
@@ -531,6 +563,8 @@ export const KinSpaceView = Schema.Struct({
   can: Schema.Struct({ add: Schema.Array(KinSpaceList) }),
   /** The reader, as a person field holds them. */
   me: Schema.String,
+  /** Whether the reader is at the owner level; older hosts leave it out. */
+  ownerLevel: Schema.optional(Schema.Boolean),
   people: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
   /** Per list the definition reads that this person may read: its fields and first page of rows. */
   lists: Schema.Array(
@@ -578,6 +612,11 @@ export const KinSpaceInput = Schema.Struct({
    * no list rows, summaries, history or `seq`. A host that predates it sends the whole view.
    */
   fieldsOnly: Schema.optional(Schema.Literal(true)),
+  /**
+   * Primary Space screen subscription: omit list rows, summaries, `seq` and `stamp` when the home
+   * page has no visible generic blocks beyond hidden starter entries and no layout page is open.
+   */
+  homeOnly: Schema.optional(Schema.Literal(true)),
 });
 export type KinSpaceInput = typeof KinSpaceInput.Type;
 
@@ -744,6 +783,8 @@ export const KinSpaceShapeInput = Schema.Struct({
   /** The revision the change was made over; left out, the latest. */
   rev: Schema.optional(NonNegativeInt),
   ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
+  /** The whole set of home parts to hide, sent with `rev`; empty shows them all. */
+  hiddenParts: Schema.optional(HiddenParts),
   /** Back to before the last change. */
   undo: Schema.optional(Schema.Literal(true)),
   /** Back to an earlier revision; 0 is the starter layout. */
@@ -855,6 +896,128 @@ export const KIN_SPACE_RPC_SCOPES = {
   "kin.spaces.shape": AuthKinChatScope,
   "kin.spaces.catalogue": AuthKinChatScope,
 } as const;
+
+export type KinSpaceHomeKind = "tasks" | "projects" | "clients" | "money";
+
+const HOME_STARTER_ENTRIES = {
+  tasks: {
+    list: "work",
+    title: "Tasks",
+    columns: ["title", "owner", "state", "due"],
+    where: { field: "state", op: "not", value: "done" },
+  },
+  projects: {
+    list: "projects",
+    title: "Projects",
+    columns: ["title", "owner", "state", "due"],
+    where: { field: "state", op: "not", value: "done" },
+  },
+  clients: {
+    list: "clients",
+    title: "Clients",
+    columns: ["title", "owner", "updated"],
+    where: { field: "kind", op: "is", value: "client" },
+  },
+  money: {
+    list: "invoices",
+    title: "Invoices",
+    columns: ["title", "state", "due", "amount"],
+    where: null,
+  },
+} as const;
+const HOME_STARTER_VIEWS = ["rows", "table", "board"] as const;
+
+/** One definition for the shipped list and for recognizing saved, unmodified copies. */
+export function kinSpaceStarterEntries(kind: KinSpaceHomeKind): KinSpaceListBlock {
+  const { list, title, columns, where } = HOME_STARTER_ENTRIES[kind];
+  return {
+    type: "list",
+    id: "entries",
+    title,
+    columns,
+    source: { list, ...(where ? { where: [where] } : {}), sort: { field: "updated", dir: "desc" } },
+    layout: "rows",
+    views: HOME_STARTER_VIEWS,
+    opens: "entry",
+  };
+}
+
+// A team copy has a new id. Its record page, not its editable title, identifies the source.
+function homeKind(space: string, body: KinSpaceBody): KinSpaceHomeKind | null {
+  if (space === "tasks" || space === "projects" || space === "clients" || space === "money")
+    return space;
+  if (!space.startsWith("team-")) return null;
+  const entry = body.pages.find((page) => page.id === "entry" && page.param === "key");
+  const details = entry?.blocks.find((block) => block.type === "record" && block.id === "details");
+  if (details?.type !== "record") return null;
+  switch (details.list) {
+    case "work":
+      return "tasks";
+    case "projects":
+      return "projects";
+    case "clients":
+      return "clients";
+    case "invoices":
+      return "money";
+    default:
+      return null;
+  }
+}
+
+export function kinSpaceIsStarterEntries(
+  kind: KinSpaceHomeKind,
+  block: KinSpaceBlock | undefined,
+): boolean {
+  if (block === undefined || block.type !== "list") return false;
+  const starter = HOME_STARTER_ENTRIES[kind];
+  const where = block.source.where ?? [];
+  const defaultWhere =
+    starter.where === null
+      ? where.length === 0
+      : where.length === 1 &&
+        where[0]?.field === starter.where.field &&
+        where[0].op === starter.where.op &&
+        where[0].value === starter.where.value;
+  return (
+    block.id === "entries" &&
+    block.hidden === undefined &&
+    block.layout === "rows" &&
+    block.title === starter.title &&
+    block.groupBy === undefined &&
+    block.total === undefined &&
+    block.column === undefined &&
+    block.opens === "entry" &&
+    block.columns.length === starter.columns.length &&
+    block.columns.every((col, index) => col === starter.columns[index]) &&
+    block.views !== undefined &&
+    block.views.length === HOME_STARTER_VIEWS.length &&
+    block.views.every((view, index) => view === HOME_STARTER_VIEWS[index]) &&
+    block.source.list === starter.list &&
+    block.source.params === undefined &&
+    block.source.sort?.field === "updated" &&
+    block.source.sort.dir === "desc" &&
+    defaultWhere
+  );
+}
+
+/** Built-in home kind and effective hidden home parts, shared by screens and the host. */
+export function kinSpaceHomeDefaults(
+  space: string,
+  body: KinSpaceBody,
+): {
+  readonly kind: KinSpaceHomeKind | null;
+  readonly hidden: Set<KinSpaceHomePart>;
+} {
+  const kind = homeKind(space, body);
+  const page = body.pages.find((one) => !one.param);
+  const entries = kind ? page?.blocks.find((block) => block.id === "entries") : undefined;
+  // A saved table, board, filtered, retitled or custom-column view is additional content, not a second default list.
+  const plain = kind !== null && kinSpaceIsStarterEntries(kind, entries);
+  return {
+    kind,
+    hidden: new Set<KinSpaceHomePart>(body.hiddenParts ?? (plain ? ["entries"] : [])),
+  };
+}
 
 /** Every block of a definition, depth first, page by page. */
 export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock> {

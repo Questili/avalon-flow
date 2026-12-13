@@ -1,0 +1,290 @@
+import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import {
+  KIN_MONEY,
+  type KinListOpen,
+  type KinMoneyBlock,
+} from "@t3tools/client-runtime/kin/kinMoney";
+import {
+  KIN_WORK_LOAD_FAILED,
+  kinWorkOffline,
+  kinWorkOnlyOwner,
+} from "@t3tools/client-runtime/kin/kinWork";
+import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
+import type { KinRecordKey } from "@t3tools/contracts";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
+import { useState, type ReactNode } from "react";
+import { SearchIcon } from "lucide-react";
+import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
+import { Button } from "../../components/ui/button";
+import { KinLazy } from "../KinLazy";
+import { KinSearchDialog } from "../kinPlacePanels";
+import { openKinSettings } from "../kinSettingsAddress";
+
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { retryKinAccess } from "../kinClient";
+import { KinMoneyActions, KinMoneyHome, KinMoneyNotice, useKinMoneyAccess } from "../KinWorkMoney";
+import { KinLoadFailed } from "../KinWorkParts";
+import {
+  KIN_PLACE_PATH,
+  kinRecordPlace,
+  kinSearchOf,
+  kinSearchHitPlace,
+  type KinPlaceDialog,
+  type KinRecordWhere,
+} from "../kinPlaces";
+import { useKinLists } from "../useKinMoney";
+import {
+  kinWorkLiveAtom,
+  useKinWork,
+  useKinWorkDirectory,
+  type KinWorkTarget,
+} from "../useKinWork";
+import type { Kit } from "./kit";
+import { SpaceRowSkeletons } from "./surfaces";
+
+/**
+ * Where Money's home was scrolled when one of its rows opened a page, per company and space. A module value,
+ * because the Space unmounts while Money's page is open and Back mounts it fresh.
+ */
+const scrolled = new Map<string, number>();
+
+const noop = () => {};
+
+const FALLBACK_SCROLL =
+  "@container min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both";
+const FALLBACK_PAGE = "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pt-4 @4xl:gap-6 lg:px-6";
+
+/**
+ * Money's own pages, opened from a Space: the same addresses Money's page opens. Each is pushed one
+ * step over the Space, so its Back (and closing it) comes back here, not to Money's page.
+ */
+function useMoneyOpens(target: KinWorkTarget, replaceForm = false) {
+  const navigate = useNavigate();
+  const params = { environmentId: target.environmentId, orgId: target.orgId };
+  const page = (record: KinRecordWhere) =>
+    void navigate({
+      to: KIN_PLACE_PATH.money,
+      params,
+      search: kinSearchOf(record),
+      state: { kinDepth: 1 },
+    });
+  return {
+    page,
+    // The filter behind a figure rides in the history state, which Money's page starts the list with.
+    list: (open: KinListOpen) =>
+      void navigate({
+        to: KIN_PLACE_PATH.money,
+        params,
+        search: kinSearchOf({ list: open.list }),
+        state: { kinDepth: 1, kinMoneyList: open },
+      }),
+    entry: (key: KinRecordKey) =>
+      void navigate({
+        ...kinRecordPlace({ kind: "entry", key }),
+        params,
+        replace: replaceForm,
+        state: { kinTasks: 1 },
+      }),
+  };
+}
+
+function SpaceMoneyShell(props: { readonly extras?: ReactNode; readonly children: ReactNode }) {
+  const hasExtras = props.extras !== undefined && props.extras !== null && props.extras !== false;
+  return (
+    <div className={FALLBACK_SCROLL}>
+      <div className={FALLBACK_PAGE}>
+        {hasExtras ? <div className="flex flex-col gap-6">{props.extras}</div> : null}
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Money's home as a Space's content: the same blocks and rows as Money's page, opening the same
+ * pages. It scrolls by itself, so it goes in a flex column below the Space's header. `parts` are the
+ * blocks shown; `children` are the Space's other blocks, drawn above the ledger tabs.
+ */
+export function SpaceMoneyHome(props: {
+  readonly kit: Kit;
+  readonly parts: ReadonlyArray<KinMoneyBlock>;
+  readonly children?: ReactNode;
+}) {
+  const gt = useGT();
+  const { target } = props.kit;
+  // Work's own stream, as Money's page has it: who may read Work, and whether it fell behind.
+  const work = useKinWork(target);
+  const access = useKinMoneyAccess(target, { waitForMe: true });
+  const retryAccess = () => {
+    retryKinAccess(target.environmentId);
+    appAtomRegistry.refresh(
+      kinTeamAccessAtom(connectionAtomRuntime, target.environmentId, target.orgId),
+    );
+    appAtomRegistry.refresh(kinWorkLiveAtom(target));
+  };
+  if (work._tag === "refused" || access._tag === "workRefused")
+    return <KinMoneyNotice notice={kinWorkOnlyOwner("money")}>{props.children}</KinMoneyNotice>;
+  if (access._tag === "sectionOff")
+    return <KinMoneyNotice notice={access.notice}>{props.children}</KinMoneyNotice>;
+  if (access._tag === "refused")
+    return <KinMoneyNotice notice={KIN_MONEY.onlyOwner}>{props.children}</KinMoneyNotice>;
+  if (work._tag === "offline")
+    return <KinMoneyNotice notice={kinWorkOffline("money")}>{props.children}</KinMoneyNotice>;
+  if (work._tag === "failed" || access._tag === "failed") {
+    return (
+      <SpaceMoneyShell extras={props.children}>
+        <KinLoadFailed
+          what={KIN_WORK_LOAD_FAILED}
+          cause={access._tag === "failed" ? access.cause : null}
+          onRetry={retryAccess}
+          className="w-full"
+        />
+      </SpaceMoneyShell>
+    );
+  }
+  if (work._tag === "loading" || access._tag === "pending") {
+    return (
+      <SpaceMoneyShell extras={props.children}>
+        <div role="status" aria-label={gt`Loading Money`}>
+          <SpaceRowSkeletons />
+        </div>
+      </SpaceMoneyShell>
+    );
+  }
+  return (
+    <SpaceMoneyReady kit={props.kit} parts={props.parts} stale={work.stale}>
+      {props.children}
+    </SpaceMoneyReady>
+  );
+}
+
+function SpaceMoneyReady(props: {
+  readonly kit: Kit;
+  readonly parts: ReadonlyArray<KinMoneyBlock>;
+  readonly stale: boolean;
+  readonly children?: ReactNode;
+}) {
+  const { target } = props.kit;
+  const opens = useMoneyOpens(target);
+  const directory = useKinWorkDirectory(target, true);
+  const lists = useKinLists(target, { enabled: true, money: true });
+  const where = `${target.environmentId}:${target.orgId}:${props.kit.view.space}`;
+  return (
+    <KinMoneyHome
+      {...target}
+      stale={props.stale}
+      names={directory.names}
+      parts={props.parts}
+      lists={lists}
+      onOpenList={opens.list}
+      onOpenKey={opens.entry}
+      onOpenPage={(money, figure) =>
+        opens.page(figure === undefined ? { money } : { money, figure })
+      }
+      onDates={() => opens.page({ dates: true })}
+      onRefresh={() => {
+        retryKinAccess(target.environmentId);
+        appAtomRegistry.refresh(
+          kinTeamAccessAtom(connectionAtomRuntime, target.environmentId, target.orgId),
+        );
+        appAtomRegistry.refresh(kinWorkLiveAtom(target));
+        lists.refresh();
+      }}
+      scroll={{
+        remember: (top) => {
+          if (top === null) scrolled.delete(where);
+          else scrolled.set(where, top);
+        },
+        take: () => {
+          const top = scrolled.get(where) ?? null;
+          scrolled.delete(where);
+          return top;
+        },
+      }}
+    >
+      {props.children}
+    </KinMoneyHome>
+  );
+}
+
+/**
+ * Money's ways in for the Space's header, as on Money's page: set-up, Ask its agent and Add, with
+ * the forms they open. A saved invoice or expense opens on Money's page.
+ */
+export function SpaceMoneyActions(props: {
+  readonly kit: Kit;
+  readonly dialog?: KinPlaceDialog | null;
+  readonly onDialog?: (next: KinPlaceDialog | null) => void;
+}) {
+  const { target } = props.kit;
+  const work = useKinWork(target);
+  const access = useKinMoneyAccess(target, { waitForMe: true });
+  if (work._tag !== "ready" || access._tag !== "allowed") return null;
+  return (
+    <SpaceMoneyActionsReady
+      kit={props.kit}
+      live={work.live}
+      stale={work.stale}
+      dialog={props.dialog ?? null}
+      onDialog={props.onDialog ?? noop}
+    />
+  );
+}
+
+function SpaceMoneyActionsReady(props: {
+  readonly kit: Kit;
+  readonly live: KinWorkLive;
+  readonly stale: boolean;
+  readonly dialog: KinPlaceDialog | null;
+  readonly onDialog: (next: KinPlaceDialog | null) => void;
+}) {
+  const { target } = props.kit;
+  const opens = useMoneyOpens(target, props.dialog !== null);
+  const lists = useKinLists(target, { enabled: true, money: true });
+  const navigate = useNavigate();
+  const router = useRouter();
+  const [searching, setSearching] = useState(false);
+  return (
+    <>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={KIN_WORK_HOME.search}
+        onClick={() => setSearching(true)}
+      >
+        <SearchIcon />
+      </Button>
+      {searching ? (
+        <KinLazy fallback={null} onDismiss={() => setSearching(false)}>
+          <KinSearchDialog
+            {...target}
+            initialText=""
+            onClose={() => setSearching(false)}
+            onOpen={(hit) => {
+              setSearching(false);
+              const place = kinSearchHitPlace(hit);
+              if (place === null) openKinSettings(router.history, "memory", hit.title);
+              else
+                void navigate({
+                  ...place,
+                  params: { environmentId: target.environmentId, orgId: target.orgId },
+                  state: { kinRecordPushed: true },
+                });
+            }}
+          />
+        </KinLazy>
+      ) : null}
+      <KinMoneyActions
+        {...target}
+        live={props.live}
+        stale={props.stale}
+        lists={lists}
+        onOpenKey={opens.entry}
+        dialog={props.dialog}
+        onDialog={props.onDialog}
+      />
+    </>
+  );
+}

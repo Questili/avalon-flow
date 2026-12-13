@@ -1,14 +1,18 @@
-import { KinPrimarySpaceSwitch } from "./KinPrimarySpaceSwitch";
 import { useMessages } from "gt-react-native";
 import { KIN_MARKETING, kinContactListOfClients } from "@t3tools/client-runtime/kin/kinMarketing";
 import type { KinMarketing } from "@t3tools/contracts";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
-import { useKinClientsStart, useKinSeesClients, useKinViewerScope } from "./state/kinChatOnly";
+import {
+  useKinClientsStart,
+  useKinOpensClients,
+  useKinSeesClients,
+  useKinViewerScope,
+} from "./state/kinChatOnly";
 import { useKinSectionOn } from "./state/useKinShell";
 import { KIN_MORE_FAILED, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import {
   KIN_CLIENTS as KIN_CLIENTS_WORDS,
   KIN_MINE,
@@ -38,6 +42,7 @@ import {
   type KinProjectsFilter,
   type KinProjectRowView,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { KIN_WORK_FORM_COPY } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
@@ -47,13 +52,13 @@ import {
   type KinWorkLive,
 } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { kinWorkOffline, type KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
-import type { EnvironmentId, KinPersonId, KinRecordKey } from "@t3tools/contracts";
+import type { EnvironmentId, KinPersonId, KinRecordKey, KinSpaceId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppBar } from "./components/KinAppBar";
-import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -66,14 +71,16 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
-import { useKinBottomInset } from "./components/KinScrollView";
+import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { useKinListPull } from "./components/useKinListPull";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkPrivateMark, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
-import { KinSpaceTab } from "./KinSpacesScreen";
-import { useKinProspectsShown, useKinSpaces } from "./state/useKinSpaces";
+import { kinHomeTabAtom } from "./state/kinHomeTab";
+import { kinBarAtom } from "./state/useKinBar";
+import { useKinProspectsHome, useKinProspectsShown, useKinSpaces } from "./state/useKinSpaces";
+import { useKinWorkLink } from "./state/kinWorkLink";
 import {
   refreshKinWorkLive,
   useKinClientsList,
@@ -242,9 +249,15 @@ function NamedList(props: {
   readonly subtitle?: string | undefined;
   /** What the list shows, as one menu in the bar. */
   readonly menu: AppBarMenu;
+  readonly extraMenus?: ReadonlyArray<AppBarMenu> | undefined;
   readonly stale: boolean;
   /** Pinned above the rows: which of Clients, Deals and Projects shows, and whose. */
-  readonly header: React.ReactNode;
+  readonly header: React.ReactNode | null;
+  /** Scrolls above the rows inside the single LegendList, e.g. Space blocks or tab headers. */
+  readonly listHeader?: React.ReactNode | undefined;
+  /** Scrolls below the rows inside the single LegendList, e.g. Space blocks after the home slot. */
+  readonly listFooter?: React.ReactNode | undefined;
+  readonly onBack?: (() => void) | undefined;
   readonly items: ReadonlyArray<ListItem>;
   readonly shown: number;
   readonly state: {
@@ -263,6 +276,7 @@ function NamedList(props: {
   readonly onSearch: (text: string) => void;
   readonly nothing: React.ReactNode;
   readonly add: { readonly label: string; readonly onPress: () => void } | null;
+  readonly addMenu?: AppBarMenu | null | undefined;
   /** Beside Add: Clients' Import a file, for the owner level. */
   readonly bring?: AppBarAction | null;
   /** Beside the filter: Clients' Export list. */
@@ -305,9 +319,13 @@ function NamedList(props: {
                 },
               ]),
         ])}
-        menus={[props.menu]}
+        menus={[
+          props.menu,
+          ...(props.addMenu === undefined || props.addMenu === null ? [] : [props.addMenu]),
+          ...(props.extraMenus ?? []).filter((menu) => menu.items.length > 0),
+        ]}
         {...kinTabBar(tab, {
-          onBack: () => navigation.goBack(),
+          onBack: props.onBack ?? (() => navigation.goBack()),
           search: {
             compactToolbar: false,
             placement: "top",
@@ -320,7 +338,7 @@ function NamedList(props: {
         })}
       />
       <ScreenContent surface="screen">
-        <KinListPinned>{props.header}</KinListPinned>
+        {props.header == null ? null : <KinListPinned>{props.header}</KinListPinned>}
         <LegendList<ListItem>
           renderScrollComponent={NativeScrollView}
           {...pull}
@@ -340,13 +358,20 @@ function NamedList(props: {
           onEndReached={() => void list.loadMore()}
           onEndReachedThreshold={0.5}
           ListHeaderComponent={
-            shown === "rows" && props.stale ? (
-              <View className="px-4 pt-2">
-                <KinWorkStaleNotice
-                  environmentId={props.environmentId}
-                  onRetry={list.refresh}
-                  readAt={state.readAt}
-                />
+            props.listHeader != null || (shown === "rows" && props.stale) ? (
+              <View className="gap-3">
+                {props.listHeader == null ? null : (
+                  <View className="gap-5 px-4 pt-3">{props.listHeader}</View>
+                )}
+                {shown === "rows" && props.stale ? (
+                  <View className="px-4 pt-2">
+                    <KinWorkStaleNotice
+                      environmentId={props.environmentId}
+                      onRetry={list.refresh}
+                      readAt={state.readAt}
+                    />
+                  </View>
+                ) : null}
               </View>
             ) : null
           }
@@ -372,29 +397,34 @@ function NamedList(props: {
             </View>
           }
           ListFooterComponent={
-            !state.more ? (
-              props.end === undefined || props.end === null ? null : (
-                <Text textRole="footnote" className="px-5 py-4 text-foreground-muted">
-                  {props.end}
-                </Text>
-              )
-            ) : (
-              <View className="items-start gap-2 px-5 py-4">
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {state.moreFailed
-                    ? m(KIN_MORE_FAILED)
-                    : `Showing ${props.shown} of ${state.total ?? props.shown}`}
-                </Text>
-                <Button
-                  tone="secondary"
-                  size="compact"
-                  label={state.moreFailed ? m(KIN_RETRY) : "Show more"}
-                  loading={state.loadingMore}
-                  disabled={state.loadingMore}
-                  onPress={() => void list.loadMore()}
-                />
-              </View>
-            )
+            <>
+              {!state.more ? (
+                props.end === undefined || props.end === null ? null : (
+                  <Text textRole="footnote" className="px-5 py-4 text-foreground-muted">
+                    {props.end}
+                  </Text>
+                )
+              ) : (
+                <View className="items-start gap-2 px-5 py-4">
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {state.moreFailed
+                      ? m(KIN_MORE_FAILED)
+                      : `Showing ${props.shown} of ${state.total ?? props.shown}`}
+                  </Text>
+                  <Button
+                    tone="secondary"
+                    size="compact"
+                    label={state.moreFailed ? m(KIN_RETRY) : "Show more"}
+                    loading={state.loadingMore}
+                    disabled={state.loadingMore}
+                    onPress={() => void list.loadMore()}
+                  />
+                </View>
+              )}
+              {props.listFooter == null ? null : (
+                <View className="gap-5 px-4 pt-4">{props.listFooter}</View>
+              )}
+            </>
           }
           renderItem={({ item }) =>
             item.type === "group" ? (
@@ -558,32 +588,74 @@ function showMenu(
   };
 }
 
-/** Clients, or their projects grouped under them, one segment at a time. */
-export function KinClientsList(
-  props: ListProps & {
-    readonly projects: boolean;
-    readonly searchDeals?: boolean;
-    /** Projects start narrowed to this client, as its page's "All N projects" asks. */
-    readonly party?: KinWorkRef | null;
-  },
-) {
+function ClientsLoading(props: {
+  readonly environmentId: EnvironmentId;
+  readonly title: string;
+  readonly menu: AppBarMenu;
+  readonly extraMenus?: ReadonlyArray<AppBarMenu> | undefined;
+  readonly header: React.ReactNode | null;
+  readonly listHeader?: React.ReactNode | undefined;
+  readonly listFooter?: React.ReactNode | undefined;
+  readonly onBack?: (() => void) | undefined;
+  readonly onRefresh: () => void;
+}) {
+  const named = useKinSectionNamed(props.environmentId);
+  const navigation = useNavigation();
+  const tab = useKinTab();
+  const extraMenus = (props.extraMenus ?? []).filter((menu) => menu.items.length > 0);
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={props.title}
+        menus={[props.menu, ...extraMenus]}
+        {...(tab
+          ? { actions: kinTabActions(tab, []) }
+          : { onBack: props.onBack ?? (() => navigation.goBack()) })}
+      />
+      <ScreenContent surface="screen">
+        {props.header == null ? null : <KinListPinned>{props.header}</KinListPinned>}
+        <KinScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{
+            padding: 16,
+            paddingBottom: kinTabFoot(tab?.bottomClearance ?? 0),
+            gap: 20,
+          }}
+        >
+          {props.listHeader}
+          <KinLoading
+            label={named("Loading clients")}
+            onRetry={props.onRefresh}
+            skeleton={<KinWorkRowSkeletons />}
+          />
+          {props.listFooter}
+        </KinScrollView>
+      </ScreenContent>
+    </View>
+  );
+}
+
+type SpaceChromeProps = {
+  readonly title?: string | undefined;
+  readonly extraMenus?: ReadonlyArray<AppBarMenu> | undefined;
+  readonly listHeader?: React.ReactNode | undefined;
+  readonly listFooter?: React.ReactNode | undefined;
+  readonly onRefresh?: (() => void) | undefined;
+  readonly onBack?: (() => void) | undefined;
+};
+
+type ClientsShowing = ReturnType<typeof useClientsShowing>;
+
+/**
+ * The clients list's Show filter, side and export, kept once for Work's Clients tab and the
+ * Clients space. While Projects or Deals shows, the side doesn't touch what Clients keeps.
+ */
+function useClientsShowing(props: ListProps, tab: KinClientsTab) {
   const named = useKinSectionNamed(props.environmentId);
   const { me } = props.directory.names;
-  const remembered = kinClientsTabAtom(JSON.stringify([props.environmentId, props.orgId, me]));
-  const [asked, setTab] = useState<KinClientsTab>(() =>
-    props.projects ? "projects" : appAtomRegistry.get(remembered),
-  );
   const start = useKinClientsStart(props.environmentId);
   const seesClients = useKinSeesClients(props.environmentId) === true;
-  // Deals are for someone with Clients on, while the company runs deals; the segment they last
-  // chose may no longer be theirs.
-  const dealsOn = useKinSectionOn(props.environmentId, "deals");
-  const seesDeals = seesClients && dealsOn;
-  const prospectSpace = useKinSpaces(props).find((space) => space.id === "prospects");
-  // The old Deals segment and the Prospects space are the same destination. A host
-  // without that space still needs Deals so someone can make the first one.
-  const sales = seesClients && prospectSpace !== undefined;
-  const tab = kinClientsTabShown(asked, seesDeals || sales);
   const chosen = kinClientsChosenAtom(kinClientsChosenKey(props.environmentId, me));
   const [held] = useState(() => appAtomRegistry.get(chosen));
   const [showing, setShown] = useState<Showing>(() => ({
@@ -600,6 +672,8 @@ export function KinClientsList(
   };
   const marketing = useKinMarketing(props);
   const prospects = useKinProspectsShown(props);
+  const prospectsHome = useKinProspectsHome(props);
+  const prospectsElsewhere = prospectsHome === true;
   const exporter = useKinExportList(props);
   // Whatever changes, the side shown is kept with it.
   const clientsOf = (shown: KinMineSide) =>
@@ -616,35 +690,87 @@ export function KinClientsList(
     );
   // Export sits beside the filter, not inside it: it acts on the list, it doesn't narrow it.
   const exportFor = (shown: KinMineSide): AppBarAction | null =>
-    tab === "clients"
+    tab === "clients" && seesClients
       ? {
           accessibilityLabel: KIN_MARKETING.exportList,
           icon: "square.and.arrow.up",
           onPress: () =>
             void exporter.run(
               kinContactListOfClients(
-                kinClientsQuery(props.orgId, { ...clientsOf(shown), text: "" }),
+                kinClientsQuery(
+                  props.orgId,
+                  { ...clientsOf(shown), text: "" },
+                  { prospectsElsewhere },
+                ),
               ),
             ),
         }
       : null;
+  const onSide = (next: KinMineSide) => {
+    setSide(next);
+    setShowing({ ...showing, clients: { ...showing.clients, lookedAfter: lookedAfterOf(next) } });
+  };
+  return {
+    named,
+    me,
+    seesClients,
+    held,
+    showing,
+    setShowing,
+    side,
+    onSide,
+    prospectsHome,
+    prospectsElsewhere,
+    menuFor,
+    exportFor,
+  };
+}
+
+/** Clients, or their projects grouped under them, one segment at a time. */
+export function KinClientsList(
+  props: ListProps & {
+    readonly projects: boolean;
+    readonly searchDeals?: boolean;
+    /** Projects start narrowed to this client, as its page's "All N projects" asks. */
+    readonly party?: KinWorkRef | null;
+    readonly renderProspects?: (props: {
+      readonly space: KinSpaceId;
+      readonly title: string;
+      readonly header: React.ReactNode;
+    }) => React.ReactNode;
+  },
+) {
+  const named = useKinSectionNamed(props.environmentId);
+  const { me } = props.directory.names;
+  const remembered = kinClientsTabAtom(JSON.stringify([props.environmentId, props.orgId, me]));
+  const [asked, setTab] = useState<KinClientsTab>(() =>
+    props.projects ? "projects" : appAtomRegistry.get(remembered),
+  );
+  const seesClients = useKinSeesClients(props.environmentId) === true;
+  // Deals are for someone with Clients on, while the company runs deals; the segment they last
+  // chose may no longer be theirs.
+  const dealsOn = useKinSectionOn(props.environmentId, "deals");
+  const seesDeals = seesClients && dealsOn;
+  const prospectSpace = useKinSpaces(props).find((space) => space.id === "prospects");
+  // The old Deals segment and the Prospects space are the same destination. A host
+  // without that space still needs Deals so someone can make the first one.
+  const sales = seesClients && prospectSpace !== undefined && props.renderProspects !== undefined;
+  const tab = kinClientsTabShown(asked, seesDeals || sales);
+  const clients = useClientsShowing(props, tab);
   const options = kinClientsTabs(seesDeals || sales).map((one) => ({
     value: one.id,
     label: one.id === "deals" && sales ? prospectSpace.name : named(one.label),
   }));
   const header = (
-    <>
-      {!props.projects && <KinPrimarySpaceSwitch target={props} space="clients" />}
-      <KinSegmentedControl
-        options={options}
-        selected={tab}
-        onSelect={(next) => {
-          appAtomRegistry.set(remembered, next);
-          setTab(next);
-        }}
-        role="tab"
-      />
-    </>
+    <KinSegmentedControl
+      options={options}
+      selected={tab}
+      onSelect={(next) => {
+        appAtomRegistry.set(remembered, next);
+        setTab(next);
+      }}
+      role="tab"
+    />
   );
   if (props.searchDeals && seesDeals)
     return (
@@ -656,15 +782,17 @@ export function KinClientsList(
         header={null}
       />
     );
-  if (tab === "deals" && sales)
-    return (
-      <KinSpaceTab
-        space={prospectSpace.id}
-        target={{ environmentId: props.environmentId, orgId: props.orgId }}
-        title={named(KIN_CLIENTS_WORDS.title)}
-        header={header}
-      />
-    );
+  if (
+    tab === "deals" &&
+    sales &&
+    prospectSpace !== undefined &&
+    props.renderProspects !== undefined
+  )
+    return props.renderProspects({
+      space: prospectSpace.id,
+      title: named(KIN_CLIENTS_WORDS.title),
+      header,
+    });
   if (tab === "deals")
     return (
       <KinDealsView
@@ -678,20 +806,100 @@ export function KinClientsList(
   if (tab === "projects")
     return (
       <ProjectsView
-        key={`projects:${showing.view}`}
+        key={`projects:${clients.showing.view}:${seesClients ? "clients" : "member"}`}
         {...props}
-        menu={menuFor("mine")}
+        menu={clients.menuFor("mine")}
         header={header}
-        view={showing.view}
-        party={props.party ?? null}
+        view={clients.showing.view}
+        party={seesClients ? (props.party ?? null) : null}
+        projectOnly={!seesClients}
       />
     );
-  const key = `clients:${showing.clients.show}:${showing.clients.cameFrom ?? ""}:${showing.clients.tag ?? ""}`;
-  const clients = {
+  return <ClientsSides {...props} header={header} clients={clients} />;
+}
+
+/** Standalone Clients home for Spaces: full filters, Mine/Everyone, export, import and create, with a jump to Projects Space. */
+export function KinClientsHome(props: ListProps & SpaceChromeProps) {
+  const navigation = useNavigation();
+  const tab = useKinTab();
+  const clients = useClientsShowing(props, "clients");
+  const projectsSpace = useKinSpaces(props).find(
+    (space) => space.id === "projects" && !space.archived,
+  );
+  const openProjects = () => {
+    if (tab !== null && appAtomRegistry.get(kinBarAtom(props)).tabs.includes("space:projects")) {
+      appAtomRegistry.set(kinHomeTabAtom, { tab: "space:projects" });
+      return;
+    }
+    if (projectsSpace !== undefined) {
+      navigation.dispatch(
+        StackActions.push("KinSpace", {
+          environmentId: String(props.environmentId),
+          orgId: String(props.orgId),
+          space: "projects",
+        }),
+      );
+      return;
+    }
+    navigation.dispatch(
+      StackActions.push("KinWork", {
+        environmentId: String(props.environmentId),
+        orgId: String(props.orgId),
+        show: "projects",
+      }),
+    );
+  };
+  const header = (
+    <KinSegmentedControl
+      options={kinClientsTabs(false).map((one) => ({
+        value: one.id,
+        label:
+          one.id === "projects" && projectsSpace ? projectsSpace.name : clients.named(one.label),
+      }))}
+      selected="clients"
+      onSelect={(next) => {
+        if (next === "projects") openProjects();
+      }}
+      role="tab"
+    />
+  );
+  return <ClientsSides {...props} header={header} clients={clients} />;
+}
+
+/** The clients themselves, both sides, once the host has said whether prospects live elsewhere. */
+function ClientsSides({
+  clients: shown,
+  ...props
+}: ListProps &
+  SpaceChromeProps & {
+    readonly header: React.ReactNode | null;
+    readonly clients: ClientsShowing;
+  }) {
+  const { showing, held, me } = shown;
+  if (shown.prospectsHome === null && !props.stale) {
+    return (
+      <ClientsLoading
+        environmentId={props.environmentId}
+        title={props.title ?? shown.named(KIN_CLIENTS_WORDS.title)}
+        menu={shown.menuFor("mine")}
+        extraMenus={props.extraMenus}
+        header={props.header}
+        listHeader={props.listHeader}
+        listFooter={props.listFooter}
+        onBack={props.onBack}
+        onRefresh={() => {
+          refreshKinWorkLive(props);
+          props.onRefresh?.();
+        }}
+      />
+    );
+  }
+  const key = `clients:${shown.prospectsElsewhere ? "elsewhere" : "here"}:${showing.clients.show}:${showing.clients.cameFrom ?? ""}:${showing.clients.tag ?? ""}`;
+  const clients: ClientsProps = {
     ...props,
-    header,
-    menuFor,
-    exportFor,
+    menuFor: shown.menuFor,
+    exportFor: shown.exportFor,
+    prospectsElsewhere: shown.prospectsElsewhere,
     showing: {
       show: showing.clients.show,
       lookedAfter: "anyone",
@@ -699,13 +907,10 @@ export function KinClientsList(
       ...(showing.clients.tag == null ? {} : { tag: showing.clients.tag }),
       text: "",
     } satisfies KinClientsFilter,
-    side,
+    side: shown.side,
     remembered: held === null ? null : kinClientsSide(held.lookedAfter, me),
-    onSide: (next: KinMineSide) => {
-      setSide(next);
-      setShowing({ ...showing, clients: { ...showing.clients, lookedAfter: lookedAfterOf(next) } });
-    },
-    canAdd: seesClients,
+    onSide: shown.onSide,
+    canAdd: shown.seesClients,
   };
   return me === null ? (
     <ClientsEveryone key={key} {...clients} />
@@ -714,14 +919,48 @@ export function KinClientsList(
   );
 }
 
-type ViewProps = ListProps & {
-  readonly menu: AppBarMenu;
-  readonly header: React.ReactNode;
-};
+/** Standalone Projects home for Spaces: Open/Done/Dropped views, grouped by client, plus project-only members. */
+export function KinProjectsHome(
+  props: ListProps &
+    SpaceChromeProps & {
+      readonly party?: KinWorkRef | null | undefined;
+      readonly projectOnly?: boolean | undefined;
+    },
+) {
+  const named = useKinSectionNamed(props.environmentId);
+  const [view, setView] = useState<KinProjectsFilter["view"]>("open");
+  const menu = showMenu(
+    "projects",
+    { clients: { show: "open", lookedAfter: "anyone" }, view },
+    (next) => setView(next.view),
+    false,
+    { tags: [], cameFrom: [] },
+    named,
+    false,
+  );
+  return (
+    <ProjectsView
+      key={`projects:${view}:${props.projectOnly ? "member" : "clients"}:${props.party?.key ?? ""}`}
+      {...props}
+      title={props.title ?? KIN_PROJECTS.title}
+      menu={menu}
+      header={null}
+      view={view}
+      party={props.projectOnly ? null : (props.party ?? null)}
+    />
+  );
+}
+
+type ViewProps = ListProps &
+  SpaceChromeProps & {
+    readonly menu: AppBarMenu;
+    readonly header: React.ReactNode | null;
+  };
 
 type ClientsProps = Omit<ViewProps, "menu"> & {
   readonly menuFor: (shown: KinMineSide) => AppBarMenu;
   readonly exportFor: (shown: KinMineSide) => AppBarAction | null;
+  readonly prospectsElsewhere: boolean;
   /** Which clients, whoever looks after them. */
   readonly showing: KinClientsFilter;
   readonly side: KinMineSide | null;
@@ -736,11 +975,17 @@ type ClientsList = ReturnType<typeof useKinClientsList>;
 /** Both sides read at once, so each shows its count and the switch moves without a wait. */
 function ClientsBoth(props: ClientsProps & { readonly me: KinPersonId }) {
   const seq = props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS);
-  const mine = useKinClientsList(props, seq, {
-    ...props.showing,
-    lookedAfter: { _tag: "person", personId: props.me },
-  });
-  const everyone = useKinClientsList(props, seq, props.showing);
+  const elsewhere = { prospectsElsewhere: props.prospectsElsewhere };
+  const mine = useKinClientsList(
+    props,
+    seq,
+    {
+      ...props.showing,
+      lookedAfter: { _tag: "person", personId: props.me },
+    },
+    elsewhere,
+  );
+  const everyone = useKinClientsList(props, seq, props.showing, elsewhere);
   return <ClientsView {...props} mine={mine} everyone={everyone} />;
 }
 
@@ -750,8 +995,92 @@ function ClientsEveryone(props: ClientsProps) {
     props,
     props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
     props.showing,
+    { prospectsElsewhere: props.prospectsElsewhere },
   );
   return <ClientsView {...props} mine={null} everyone={everyone} />;
+}
+
+/** Projects' New project, for a viewer who may create one and reaches clients. */
+export function useKinProjectsAdd(target: KinWorkTarget) {
+  const navigation = useNavigation();
+  const { environmentId, orgId } = target;
+  const canCreate = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
+  const reachesClients = useKinOpensClients(environmentId);
+  return canCreate && reachesClients
+    ? {
+        label: KIN_PROJECTS.add,
+        onPress: () => navigation.navigate("KinProjectForm", { environmentId, orgId }),
+      }
+    : null;
+}
+
+/**
+ * Clients' Add: one button, or a menu once a prospect or project is offered beside the client.
+ * `addProspect` is what an empty list offers.
+ */
+export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
+  const KIN_CLIENTS = useKinSectionWords(target.environmentId, KIN_CLIENTS_WORDS);
+  const named = useKinSectionNamed(target.environmentId);
+  const navigation = useNavigation();
+  const { environmentId, orgId } = target;
+  const scope = useKinViewerScope(environmentId);
+  const prospects = useKinProspectsShown(target);
+  const canCreateClient = useAtomValue(kinClient.workClientCreate.permissionAtom(environmentId));
+  const project = useKinProjectsAdd(target);
+  const canAddClient = canAdd && canCreateClient;
+  const addItems: ReadonlyArray<Extract<AppBarMenuItem, { readonly onPress: () => void }>> = [
+    ...(canAddClient
+      ? [
+          {
+            id: "client",
+            title: scope.all ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect,
+            onPress: () =>
+              navigation.navigate("KinClientForm", {
+                environmentId,
+                orgId,
+                ...(scope.all ? {} : { prospect: true }),
+              }),
+          },
+          ...(scope.all && prospects
+            ? [
+                {
+                  id: "prospect",
+                  title: named(KIN_WORK_FORM_COPY.party.prospectTitle),
+                  onPress: () =>
+                    navigation.navigate("KinClientForm", {
+                      environmentId,
+                      orgId,
+                      prospect: true,
+                    }),
+                },
+              ]
+            : []),
+        ]
+      : []),
+    ...(project === null
+      ? []
+      : [{ id: "project", title: project.label, onPress: project.onPress }]),
+  ];
+  const onlyAdd = addItems.length === 1 ? addItems[0]! : null;
+  const add = onlyAdd === null ? null : { label: onlyAdd.title, onPress: onlyAdd.onPress };
+  const addMenu: AppBarMenu | null =
+    addItems.length > 1
+      ? { title: KIN_WORK_HOME.add, icon: "plus" as const, primary: true, items: addItems }
+      : null;
+  // A company without prospects is offered a client; a teammate only ever adds a prospect.
+  const addProspect = !canAddClient
+    ? null
+    : !prospects && scope.all
+      ? {
+          label: KIN_CLIENTS.add,
+          onPress: () => navigation.navigate("KinClientForm", { environmentId, orgId }),
+        }
+      : {
+          label: KIN_CLIENTS.addProspect,
+          onPress: () =>
+            navigation.navigate("KinClientForm", { environmentId, orgId, prospect: true }),
+        };
+  return { add, addMenu, addProspect };
 }
 
 const clientsCount = (list: ClientsList | null) =>
@@ -763,6 +1092,7 @@ function ClientsView(
   const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
   const named = useKinSectionNamed(props.environmentId);
   const navigation = useNavigation();
+  const openRecord = useKinWorkLink();
   const { environmentId, orgId } = props;
   const scope = useKinViewerScope(environmentId);
   const now = new Date(useNowMinuteMs());
@@ -789,41 +1119,31 @@ function ClientsView(
     prospects,
     m,
   );
-  const add = props.canAdd
-    ? {
-        label: scope.all ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect,
-        onPress: () => navigation.navigate("KinClientForm", { environmentId, orgId }),
-      }
-    : null;
-  // A company without prospects is offered a client; a teammate only ever adds a prospect.
-  const addProspect =
-    add === null || (!prospects && scope.all)
-      ? add
-      : {
-          label: KIN_CLIENTS.addProspect,
-          onPress: () =>
-            navigation.navigate("KinClientForm", { environmentId, orgId, prospect: true }),
-        };
+  const { add, addMenu, addProspect } = useKinClientsAdd(props, props.canAdd);
   const openClient = (to: KinRecordKey) =>
-    navigation.navigate("KinClient", { environmentId, orgId, party: to });
+    openRecord("KinClient", { environmentId, orgId, party: to });
   // The owner level's, as the host has it: the host applies the same gate to the call.
   const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
   return (
     <NamedList
       environmentId={environmentId}
-      title={KIN_CLIENTS.title}
+      title={props.title ?? KIN_CLIENTS.title}
       menu={kinScopeMenu(
         props.menuFor(opens ?? "mine"),
         props.mine === null ? null : opens,
         counts,
         props.onSide,
       )}
+      extraMenus={props.extraMenus}
       subtitle={
         props.mine === null
           ? undefined
           : kinMineChoices(counts).find((one) => one.value === opens)?.label
       }
       header={props.header}
+      listHeader={props.listHeader}
+      listFooter={props.listFooter}
+      onBack={props.onBack}
       stale={props.stale || state.stale}
       items={state.records.map((row) => ({
         type: "row" as const,
@@ -839,6 +1159,7 @@ function ClientsView(
           refreshKinWorkLive(props);
           props.mine?.list.refresh();
           props.everyone.list.refresh();
+          props.onRefresh?.();
         },
       }}
       extra={state}
@@ -866,6 +1187,7 @@ function ClientsView(
         />
       }
       add={add}
+      addMenu={addMenu}
       bring={
         canImport
           ? {
@@ -884,25 +1206,32 @@ function ClientsView(
   );
 }
 
-function ProjectsView(
-  props: ViewProps & {
-    readonly view: KinProjectsFilter["view"];
-    readonly party: KinWorkRef | null;
-  },
-) {
-  const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
-  const navigation = useNavigation();
-  const { environmentId, orgId } = props;
-  const canAdd = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
-  const scope = useKinViewerScope(environmentId);
-  const now = new Date(useNowMinuteMs());
+type ProjectsViewProps = ViewProps & {
+  readonly view: KinProjectsFilter["view"];
+  readonly party: KinWorkRef | null;
+  readonly projectOnly?: boolean | undefined;
+};
+
+/**
+ * Projects under their client. A project-only member reads theirs without Clients, so nothing here
+ * opens a client or tells of its last contact.
+ */
+function ProjectsView(props: ProjectsViewProps) {
+  const opensClients = props.projectOnly !== true;
   const { state, list } = useKinProjectsList(
     props,
     props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
     props.view,
     true,
-    props.party,
+    opensClients ? props.party : null,
+    !opensClients,
   );
+  const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
+  const openRecord = useKinWorkLink();
+  const { environmentId, orgId } = props;
+  const add = useKinProjectsAdd(props);
+  const scope = useKinViewerScope(environmentId);
+  const now = new Date(useNowMinuteMs());
   const { filter } = state;
   const { party } = filter;
   const m = useMessages();
@@ -912,36 +1241,58 @@ function ProjectsView(
         type: "group",
         id: `group:${group.id}`,
         title: group.title,
-        party: group.party,
+        party: opensClients ? group.party : null,
         count: kinProjectsGroupCount(group, state.more),
       },
-      ...group.rows.map((row): ListItem => ({ type: "row", id: row.key, row })),
+      ...group.rows.map((row): ListItem => ({
+        type: "row",
+        id: row.key,
+        row: !opensClients && row.risk?.opensClient ? { ...row, risk: null } : row,
+      })),
     ],
   );
+  const partyChip =
+    party === undefined ? null : (
+      <View className="flex-row">
+        <Chip
+          label={party.title}
+          selected
+          trailingIcon="xmark"
+          accessibilityLabel={`Showing ${party.title}. ${KIN_WORK_HOME.clearFilter}`}
+          onPress={() => list.setFilter({ view: filter.view, text: filter.text })}
+        />
+      </View>
+    );
+  const nothing = kinProjectsNothing(filter, scope);
   return (
     <NamedList
       end={kinProjectsEnd(filter, state.records.length, state.more)}
       environmentId={environmentId}
-      title={KIN_CLIENTS.title}
+      title={props.title ?? KIN_CLIENTS.title}
       menu={props.menu}
+      extraMenus={props.extraMenus}
       header={
-        party === undefined ? (
+        props.header == null ? null : partyChip === null ? (
           props.header
         ) : (
           <View className="gap-3">
             {props.header}
-            <View className="flex-row">
-              <Chip
-                label={party.title}
-                selected
-                trailingIcon="xmark"
-                accessibilityLabel={`Showing ${party.title}. ${KIN_WORK_HOME.clearFilter}`}
-                onPress={() => list.setFilter({ view: filter.view, text: filter.text })}
-              />
-            </View>
+            {partyChip}
           </View>
         )
       }
+      listHeader={
+        props.header == null && (props.listHeader != null || partyChip !== null) ? (
+          <>
+            {props.listHeader}
+            {partyChip}
+          </>
+        ) : (
+          props.listHeader
+        )
+      }
+      listFooter={props.listFooter}
+      onBack={props.onBack}
       stale={props.stale || state.stale}
       items={items}
       shown={state.records.length}
@@ -952,33 +1303,42 @@ function ProjectsView(
         refresh: () => {
           refreshKinWorkLive(props);
           list.refresh();
+          props.onRefresh?.();
         },
       }}
       extra={state}
       search={{ text: filter.text, placeholder: KIN_PROJECTS.search }}
       onSearch={(text) => list.setFilter({ ...filter, text })}
       nothing={
-        <Text textRole="body" className="px-1 text-foreground-muted">
-          {kinProjectsNothing(filter, scope).title}
-        </Text>
+        props.header == null ? (
+          <EmptyState
+            variant="plain"
+            title={nothing.title}
+            detail={nothing.detail}
+            {...(nothing.offerNew && add !== null
+              ? { action: <Button tone="primary" label={add.label} onPress={add.onPress} /> }
+              : {})}
+          />
+        ) : (
+          <Text textRole="body" className="px-1 text-foreground-muted">
+            {nothing.title}
+          </Text>
+        )
       }
-      add={
-        canAdd
-          ? {
-              label: KIN_PROJECTS.add,
-              onPress: () => navigation.navigate("KinProjectForm", { environmentId, orgId }),
-            }
-          : null
-      }
+      add={add}
       loading="Loading projects"
       loadFailed={KIN_PROJECTS.loadFailed}
-      onOpen={(project) => navigation.navigate("KinProject", { environmentId, orgId, project })}
+      onOpen={(project) => openRecord("KinProject", { environmentId, orgId, project })}
       onOpenRisk={(risk) =>
         risk.opensClient
-          ? navigation.navigate("KinClient", { environmentId, orgId, party: risk.key })
-          : navigation.navigate("KinWorkItem", { environmentId, orgId, task: risk.key })
+          ? opensClients
+            ? openRecord("KinClient", { environmentId, orgId, party: risk.key })
+            : undefined
+          : openRecord("KinWorkItem", { environmentId, orgId, task: risk.key })
       }
-      onOpenClient={(party) => navigation.navigate("KinClient", { environmentId, orgId, party })}
+      onOpenClient={(party) =>
+        opensClients ? openRecord("KinClient", { environmentId, orgId, party }) : undefined
+      }
     />
   );
 }

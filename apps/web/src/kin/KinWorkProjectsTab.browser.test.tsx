@@ -9,29 +9,32 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-const state = vi.hoisted(() => ({ projects: [] as Array<unknown> }));
+const state = vi.hoisted(() => ({ projects: [] as Array<unknown>, reads: [] as Array<unknown[]> }));
 
 vi.mock(import("./useKinWork"), async (importOriginal) => {
   const { KIN_PROJECTS_DEFAULT_FILTER } =
     await import("@t3tools/client-runtime/kin/kinWorkClients");
   return {
     ...(await importOriginal()),
-    useKinProjectsList: (() => ({
-      state: {
-        filter: KIN_PROJECTS_DEFAULT_FILTER,
-        records: state.projects,
-        total: state.projects.length,
-        more: false,
-        seq: 1,
-        loading: false,
-        failed: null,
-        refreshing: false,
-        loadingMore: false,
-        moreFailed: false,
-        stale: false,
-      },
-      list: { setFilter: () => {}, refresh: () => {}, loadMore: async () => {} },
-    })) as never,
+    useKinProjectsList: ((...args: unknown[]) => {
+      state.reads.push(args);
+      return {
+        state: {
+          filter: KIN_PROJECTS_DEFAULT_FILTER,
+          records: state.projects,
+          total: state.projects.length,
+          more: false,
+          seq: 1,
+          loading: false,
+          failed: null,
+          refreshing: false,
+          loadingMore: false,
+          moreFailed: false,
+          stale: false,
+        },
+        list: { setFilter: () => {}, refresh: () => {}, loadMore: async () => {} },
+      };
+    }) as never,
   };
 });
 
@@ -68,7 +71,12 @@ const project = (key: string, name: string, party: readonly [string, string] | n
 
 function setup(projects: ReadonlyArray<KinProjectRow>) {
   state.projects = [...projects];
+  state.reads = [];
 }
+
+const directory = {
+  names: { people: new Map([[meera, "Meera"]]), agents: new Map(), me: null, zone: null },
+} as never;
 
 describe("the Projects tab", () => {
   it("lists projects under their client, then those not for a client, and a row opens its project", async () => {
@@ -121,5 +129,39 @@ describe("the Projects tab", () => {
     expect(onOpenProject).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: /^Office move/ }));
     expect(onOpenProject).toHaveBeenCalledWith("P-3");
+  });
+
+  it("reads a project-only member's projects without Clients, opening no client and telling no contact", async () => {
+    setup([
+      {
+        ...project("P-1", "Shopfront refresh", ["C-1", "Pinecrest"]),
+        health: "at_risk",
+        risk: { kind: "contact", key: "C-1", lastContactAt: null },
+      },
+    ]);
+    const onOpenClient = vi.fn();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinWorkProjectsTab
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={KinOrgId.make("org-1")}
+          live={{ seq: 1, lists: {}, unnamed: 0, unlisted: 0 } as never}
+          stale={false}
+          directory={directory}
+          party={{ key: KinRecordKey.make("C-1"), title: "Pinecrest" }}
+          projectOnly
+          onOpenClient={onOpenClient}
+          onOpenProject={() => {}}
+          onOpenTask={() => {}}
+          onAdd={null}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByRole("heading", { level: 2 })).toHaveTextContent("Pinecrest");
+    expect(state.reads.at(-1)?.slice(4)).toEqual([null, true]);
+    expect(page.getByRole("button", { name: "Pinecrest" }).elements()).toHaveLength(0);
+    expect(page.getByText("No personal contact logged.").elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: /^Shopfront refresh/ }));
+    expect(onOpenClient).not.toHaveBeenCalled();
   });
 });

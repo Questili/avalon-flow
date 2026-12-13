@@ -1,4 +1,3 @@
-import { KinPrimarySpaceSwitch } from "./KinPrimarySpaceSwitch";
 import { kinChatAgreementResult } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
 import { KinChatPromises } from "./KinChatPromises";
 import { KIN_CLOSED_RESULTS } from "@t3tools/client-runtime/kin/kinWork";
@@ -8,7 +7,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
-import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { kinOwnerLevelAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_MORE_FAILED, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -87,7 +86,7 @@ import { LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "./components/KinAppBar";
-import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -154,6 +153,36 @@ const kinTaskLists = createKinListKeeper<KinWorkList, KinWorkListState>(Date.now
 /** What the Tasks search finds besides tasks, which the list itself already narrows to; deals are asked beside them. */
 const ELSEWHERE = ["clients", "contacts", "projects", "docs"] as const;
 
+/** New task, carrying the list's client or project; null where this viewer can't add one. */
+export function useKinTasksAdd(
+  target: KinWorkTarget,
+  narrowed: Pick<KinWorkFilter, "party" | "project">,
+): AppBarAction | null {
+  const navigation = useNavigation();
+  const { environmentId, orgId } = target;
+  const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
+  const link = kinHostLink(useKinHostAt(environmentId));
+  if (!canAdd) return null;
+  return {
+    accessibilityLabel: KIN_WORK_NEW,
+    icon: "plus",
+    primary: true,
+    // Nothing can be saved without the host, so it waits greyed.
+    disabled: link !== "connected",
+    onPress: () =>
+      navigation.navigate("KinWorkNew", {
+        environmentId,
+        orgId,
+        ...(narrowed.party === null
+          ? {}
+          : { party: narrowed.party.key, partyName: narrowed.party.title }),
+        ...(narrowed.project === null
+          ? {}
+          : { project: narrowed.project.key, projectName: narrowed.project.title }),
+      }),
+  };
+}
+
 /** Tasks, a screenful at a time: grouped by whose move, by one of its fields, or one project's. */
 export function KinTasksList(
   props: KinWorkTarget & {
@@ -175,6 +204,13 @@ export function KinTasksList(
       /** Optional handle to scroll this list to a section in its header. */
       readonly listRef?: React.RefObject<LegendListRef | null>;
     };
+    /** Rendered inside a Space: omits the legacy view switch and carries the Space's chrome. */
+    readonly space?: {
+      readonly header?: React.ReactNode | undefined;
+      readonly footer?: React.ReactNode | undefined;
+      readonly menus?: ReadonlyArray<AppBarMenu> | undefined;
+      readonly onRefresh?: (() => void) | undefined;
+    };
   },
 ) {
   const navigation = useNavigation();
@@ -186,7 +222,6 @@ export function KinTasksList(
   const openHit = useKinOpenHit(props);
   const { environmentId, orgId, live } = props;
   const { names } = props.directory;
-  const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const canAnswer = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const canNudge = useAtomValue(kinClient.workNudge.permissionAtom(environmentId));
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
@@ -479,20 +514,8 @@ export function KinTasksList(
     listState.more,
     hostEdits,
   );
-  const add =
-    canAdd && within?.adds !== false
-      ? () =>
-          navigation.navigate("KinWorkNew", {
-            environmentId,
-            orgId,
-            ...(filter.party === null
-              ? {}
-              : { party: filter.party.key, partyName: filter.party.title }),
-            ...(filter.project === null
-              ? {}
-              : { project: filter.project.key, projectName: filter.project.title }),
-          })
-      : null;
+  const newTask = useKinTasksAdd(props, filter);
+  const add = within?.adds === false ? null : newTask;
   // The whole company's tasks also find clients, projects and docs, and say what needs you.
   const everywhere = within === undefined;
   const canSearch = useAtomValue(kinClient.search.permissionAtom(environmentId));
@@ -506,6 +529,7 @@ export function KinTasksList(
     refreshKinWorkLive({ environmentId, orgId });
     list.refresh();
     if (elsewhere) search.retry();
+    props.space?.onRefresh?.();
   };
   const pull = useKinListPull(
     listState.loading || listState.refreshing || (elsewhere && found.loading),
@@ -538,6 +562,13 @@ export function KinTasksList(
     onChange: (next) => list.setFilter(next),
   });
   const chatResult = within === undefined ? kinChatAgreementResult(filter) : null;
+  const barMenus = kinTasksBarMenus({
+    filterMenu,
+    taskMenus,
+    withinMenus: within?.bar.menus,
+    inWithin: within !== undefined,
+    spaceMenus: props.space?.menus,
+  });
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -547,36 +578,10 @@ export function KinTasksList(
           onPress: refresh,
         }}
         actions={kinTabActions(tab, [
-          ...(add === null
-            ? []
-            : [
-                {
-                  accessibilityLabel: KIN_WORK_NEW,
-                  icon: "plus" as const,
-                  primary: true,
-                  // Nothing can be saved without the host, so it waits greyed.
-                  disabled: link !== "connected",
-                  onPress: add,
-                },
-              ]),
+          ...(add === null ? [] : [add]),
           ...(within?.bar.actions ?? []),
         ])}
-        menus={
-          within || taskMenus.length === 0
-            ? [filterMenu, ...(within?.bar.menus ?? [])]
-            : taskMenus.map((menu) => ({
-                ...menu,
-                items: [
-                  {
-                    id: "filter",
-                    title: filterMenu.title,
-                    icon: filterMenu.icon,
-                    items: filterMenu.items,
-                  },
-                  ...menu.items,
-                ],
-              }))
-        }
+        menus={barMenus}
         {...kinTabBar(tab, {
           onBack: props.onBack ?? (() => navigation.goBack()),
           search: {
@@ -622,7 +627,11 @@ export function KinTasksList(
               className="gap-3 pt-2"
               style={{ paddingBottom: Platform.OS === "android" ? 8 : 0 }}
             >
-              {within ? within.header : <KinPrimarySpaceSwitch target={props} space="tasks" />}
+              {within ? (
+                within.header
+              ) : props.space?.header ? (
+                <View className="gap-5 px-4 pt-2">{props.space.header}</View>
+              ) : null}
               {reminders === null ? null : (
                 <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
                   <KinAttentionHandled {...reminders} handler={answers} />
@@ -750,7 +759,11 @@ export function KinTasksList(
                     title={nothing.title}
                     detail={nothing.detail}
                     {...(nothing.offerNew && add !== null
-                      ? { action: <Button tone="primary" label={KIN_WORK_NEW} onPress={add} /> }
+                      ? {
+                          action: (
+                            <Button tone="primary" label={KIN_WORK_NEW} onPress={add.onPress} />
+                          ),
+                        }
                       : {})}
                   />
                 )}
@@ -781,7 +794,9 @@ export function KinTasksList(
                     size="compact"
                     label={KIN_TASKS.searchAll(filter.text.trim())}
                     onPress={() =>
-                      navigation.navigate("KinSearch", { ...base, text: filter.text.trim() })
+                      navigation.dispatch(
+                        StackActions.push("KinSearch", { ...base, text: filter.text.trim() }),
+                      )
                     }
                   />
                   <Text textRole="footnote" className="text-foreground-muted">
@@ -815,6 +830,9 @@ export function KinTasksList(
                   />
                 </View>
               ) : null}
+              {props.space?.footer ? (
+                <View className="gap-5 px-4 pt-5">{props.space.footer}</View>
+              ) : null}
             </>
           }
           renderItem={({ item }) => {
@@ -825,7 +843,7 @@ export function KinTasksList(
                     item={item}
                     onFold={() => setDelegatedOpen((open) => !open)}
                     onOpenProject={(project) =>
-                      navigation.navigate("KinProject", { ...base, project: project.key })
+                      openRecord("KinProject", { ...base, project: project.key })
                     }
                   />
                 );
@@ -907,7 +925,7 @@ export function KinTasksList(
                     }
                     onOpenCard={() =>
                       shown !== null && shown.kind !== "nudge" && shown.kind !== "told"
-                        ? navigation.navigate("KinChat", {
+                        ? openRecord("KinChat", {
                             ...base,
                             chatId: shown.card.chatId,
                             message: shown.card.messageId,
@@ -1080,6 +1098,47 @@ function KinTasksDoneRow(props: { readonly count: number; readonly onPress: () =
       </ListSection>
     </View>
   );
+}
+
+export function kinTasksBarMenus(input: {
+  readonly filterMenu: AppBarMenu;
+  readonly taskMenus: ReadonlyArray<AppBarMenu>;
+  readonly withinMenus?: ReadonlyArray<AppBarMenu> | undefined;
+  readonly inWithin: boolean;
+  readonly spaceMenus?: ReadonlyArray<AppBarMenu> | undefined;
+}): ReadonlyArray<AppBarMenu> {
+  if (input.inWithin) return [input.filterMenu, ...(input.withinMenus ?? [])];
+  const spaceMenus = (input.spaceMenus ?? []).filter((menu) => menu.items.length > 0);
+  if (input.taskMenus.length === 0) return [input.filterMenu, ...spaceMenus];
+  const spaceOverflow = spaceMenus.find((menu) => menu.icon === "ellipsis");
+  const extraSpaceMenus = spaceMenus.filter((menu) => menu !== spaceOverflow);
+  return [
+    ...input.taskMenus.map((menu, index) => ({
+      ...menu,
+      items: [
+        {
+          id: "filter",
+          title: input.filterMenu.title,
+          icon:
+            typeof input.filterMenu.icon === "string"
+              ? input.filterMenu.icon
+              : input.filterMenu.icon.ios,
+          items: input.filterMenu.items,
+        },
+        ...menu.items,
+        ...(index === 0 && spaceOverflow !== undefined
+          ? [
+              {
+                id: `space:${spaceOverflow.title}`,
+                title: spaceOverflow.title,
+                items: spaceOverflow.items,
+              },
+            ]
+          : []),
+      ],
+    })),
+    ...extraSpaceMenus,
+  ];
 }
 
 /**

@@ -19,8 +19,17 @@ export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/space/$sp
   // linked to and Back closes the record.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { readonly page?: string; readonly open?: KinRecordKey; readonly who?: string } =>
-    validatedSearch(search, ["page", "open", "who"], {
+  ): {
+    readonly page?: string;
+    readonly open?: KinRecordKey;
+    readonly who?: string;
+    readonly form?: "new" | "invoice" | "expense";
+  } =>
+    validatedSearch(search, ["page", "open", "who", "form"], {
+      ...(!search.open &&
+      (search.form === "new" || search.form === "invoice" || search.form === "expense")
+        ? { form: search.form }
+        : {}),
       ...(isKey(search.open) &&
       typeof search.page === "string" &&
       /^[a-z][a-z0-9-]{0,39}$/.test(search.page)
@@ -47,7 +56,7 @@ export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/space/$sp
 
 function KinSpaceRoute() {
   const { environmentId, orgId, space } = Route.useParams();
-  const { page, open, who } = Route.useSearch();
+  const { page, open, who, form } = Route.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
   const pushed = useLocation({ select: (location) => location.state.kinDialogPushed === true });
@@ -61,6 +70,7 @@ function KinSpaceRoute() {
       orgId={KinOrgId.make(orgId)}
       space={space}
       opensIn={opensIn}
+      form={form}
       openPage={page ?? null}
       openKey={open ?? null}
       owner={kinSpaceOwnerOf(who)}
@@ -86,8 +96,11 @@ function KinSpaceRoute() {
           to: "/kin/$environmentId/$orgId/space/$space",
           params: { ...params, space },
           search: to === null ? kept : { ...kept, page: to.page, open: to.key },
-          replace: to === null || open !== undefined,
-          state: { kinDialogPushed: to !== null && (open === undefined || pushed) },
+          replace: to === null || open !== undefined || form !== undefined,
+          state: (state) => ({
+            ...state,
+            kinDialogPushed: to !== null && ((open === undefined && form === undefined) || pushed),
+          }),
         });
       }}
     />

@@ -4,12 +4,15 @@ import {
   KinOrgId,
   KinPersonId,
   KinRecordKey,
+  type KinAccessMeResult,
   type KinCash,
   type KinListDefinition,
   type KinMoneySummary,
   type KinNamedFigure,
   type KinRecord,
 } from "@t3tools/contracts";
+import { RegistryProvider } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -20,11 +23,17 @@ const host = vi.hoisted(() => ({
   cash: { _tag: "loading" } as unknown,
   /** Whether each `useKinCash` asked the host, render by render. */
   cashOn: [] as Array<boolean>,
+  /** Whether each `useKinOutlook` asked the host, render by render. */
+  outlookOn: [] as Array<boolean>,
   summaryStale: false,
   summaryRefused: false,
   summaryLoading: false,
+  summaryFailed: false,
+  summaryRefreshes: 0,
   ownerLevel: true,
   reach: null as { readonly money: boolean; readonly clients: boolean } | null,
+  directoryOrgs: [] as Array<KinOrgId>,
+  teamAccess: new Map<string, KinAccessMeResult>(),
   agent: false,
   /** The one invoice owed, when the host says there is only one. */
   only: null as unknown,
@@ -37,20 +46,24 @@ vi.mock(import("./useKinMoney"), async (importOriginal) => {
     useKinMoneySummary: (() => ({
       state: host.summaryRefused
         ? { _tag: "refused" }
-        : host.summaryLoading
-          ? { _tag: "loading" }
-          : {
-              _tag: "ready",
-              value:
-                host.only === null
-                  ? summary
-                  : {
-                      ...summary,
-                      owed: { ...summary.owed, invoices: 1, overdueInvoices: 1, only: host.only },
-                    },
-              stale: host.summaryStale,
-            },
-      refresh: () => {},
+        : host.summaryFailed
+          ? { _tag: "failed", cause: null }
+          : host.summaryLoading
+            ? { _tag: "loading" }
+            : {
+                _tag: "ready",
+                value:
+                  host.only === null
+                    ? summary
+                    : {
+                        ...summary,
+                        owed: { ...summary.owed, invoices: 1, overdueInvoices: 1, only: host.only },
+                      },
+                stale: host.summaryStale,
+              },
+      refresh: () => {
+        host.summaryRefreshes += 1;
+      },
     })) as never,
     useKinLists: (() => ({
       state: { _tag: "ready", value: { lists: [expenses, invoices] }, stale: false },
@@ -98,7 +111,10 @@ vi.mock(import("./useKinMoneyAnswers"), async (importOriginal) => ({
     host.cashOn.push(enabled);
     return { state: host.cash, refresh: () => {} };
   }) as never,
-  useKinOutlook: (() => ({ state: { _tag: "loading" }, refresh: () => {} })) as never,
+  useKinOutlook: ((_target: unknown, enabled: boolean) => {
+    host.outlookOn.push(enabled);
+    return { state: { _tag: "loading" }, refresh: () => {} };
+  }) as never,
 }));
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -172,14 +188,19 @@ vi.mock(import("./useKinAttention"), async (importOriginal) => ({
   })) as never,
 }));
 
+import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { KIN_BANK, KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
+import { KIN_MONEY_BLOCKS, type KinMoneyBlock } from "@t3tools/client-runtime/kin/kinMoney";
+import { kinDirectoryOrgsAtom } from "@t3tools/client-runtime/kin/kinRefresh";
 import { useState } from "react";
 
 import "~/index.css";
 import { render } from "../../test/render";
+import { connectionAtomRuntime } from "../connection/runtime";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import type { KinRecordWhere } from "./kinPlaces";
 import { KinPlaceView } from "./KinPlaceView";
+import { KinMoneyHome } from "./KinWorkMoney";
 
 // Tidewater Freight, invented: owner Rhea, partner Ishan Varde, bank and amounts invented too.
 const rhea = KinPersonId.make("tidewater-rhea");
@@ -337,9 +358,14 @@ function setup(over: Partial<typeof host> = {}) {
   host.summaryStale = false;
   host.summaryRefused = false;
   host.summaryLoading = false;
+  host.summaryFailed = false;
+  host.summaryRefreshes = 0;
   host.ownerLevel = true;
   host.cashOn = [];
+  host.outlookOn = [];
   host.reach = null;
+  host.directoryOrgs = [];
+  host.teamAccess = new Map();
   host.agent = false;
   host.only = null;
   Object.assign(host, over);
@@ -642,5 +668,164 @@ describe("Money's Expenses row", () => {
     await expect.element(page.getByText(/^EXP-7 · /)).toBeVisible();
     await back();
     expect(host.opened.at(-1)).toEqual({ place: "money", next: null });
+  });
+});
+
+describe("customized Money Space and secondary orgs", () => {
+  const mountHome = (options: {
+    readonly orgId?: KinOrgId;
+    readonly parts?: ReadonlyArray<KinMoneyBlock>;
+    readonly onRefresh?: () => void;
+  }) => {
+    const orgId = options.orgId ?? target.orgId;
+    const teamMe = host.teamAccess.get(orgId);
+    const initialValues = [
+      Atom.initialValue(kinDirectoryOrgsAtom(target.environmentId), host.directoryOrgs),
+      ...(teamMe === undefined
+        ? []
+        : [
+            Atom.initialValue(
+              kinTeamAccessAtom(connectionAtomRuntime, target.environmentId, orgId),
+              AsyncResult.success(teamMe),
+            ),
+          ]),
+    ];
+    return render(
+      <RegistryProvider initialValues={initialValues}>
+        <div className="flex h-dvh flex-col">
+          <KinMoneyHome
+            environmentId={target.environmentId}
+            orgId={orgId}
+            stale={false}
+            names={names()}
+            parts={options.parts ?? KIN_MONEY_BLOCKS}
+            lists={{
+              state: { _tag: "ready", value: { lists: [expenses, invoices] }, stale: false },
+              refresh: () => {},
+            }}
+            onOpenList={() => {}}
+            onOpenKey={() => {}}
+            onOpenPage={() => {}}
+            onDates={() => {}}
+            {...(options.onRefresh === undefined ? {} : { onRefresh: options.onRefresh })}
+            scroll={{ remember: () => {}, take: () => null }}
+          />
+        </div>
+      </RegistryProvider>,
+    );
+  };
+
+  it("uses the secondary org's access rather than the primary org's ownerLevel", async () => {
+    const secondary = KinOrgId.make("harbour-branch");
+    setup({
+      ownerLevel: true,
+      directoryOrgs: [target.orgId],
+      teamAccess: new Map([
+        [
+          secondary,
+          {
+            personId: rhea,
+            access: "member",
+            places: { clients: true, docs: true, money: true },
+          } as KinAccessMeResult,
+        ],
+      ]),
+    });
+    await page.viewport(1280, 900);
+    {
+      await using screen = await mountHome({ orgId: secondary });
+      await expect.element(page.getByText("Clients owe you")).toBeVisible();
+      await expect.element(page.getByText("Only figures shared with the team.")).toBeVisible();
+      expect(screen.container.textContent).not.toContain("In the bank");
+      expect(screen.container.textContent).not.toContain("Ishan Varde is owed");
+      expect(screen.container.textContent).not.toContain("Next 30 days");
+      expect(host.cashOn).not.toContain(true);
+      expect(host.outlookOn).not.toContain(true);
+    }
+
+    setup({
+      ownerLevel: false,
+      reach: { money: true, clients: true },
+      directoryOrgs: [target.orgId],
+      teamAccess: new Map([
+        [
+          secondary,
+          {
+            personId: rhea,
+            access: "co_owner",
+            places: { clients: true, docs: true, money: true },
+          } as KinAccessMeResult,
+        ],
+      ]),
+    });
+    {
+      await using _screen = await mountHome({ orgId: secondary });
+      await expect.element(bank().getByText("₹4,82,310.50")).toBeVisible();
+      await expect.element(page.getByText("Ishan Varde is owed")).toBeVisible();
+      await expect.element(page.getByText("Next 30 days")).toBeVisible();
+      expect(host.cashOn).toContain(true);
+      expect(host.outlookOn).toContain(true);
+    }
+  });
+
+  it("keeps Retry visible when Owed is hidden and the summary fails", async () => {
+    let extraRefreshes = 0;
+    setup({ summaryFailed: true });
+    await page.viewport(1280, 900);
+    await using screen = await mountHome({
+      parts: ["bank", "folds"],
+      onRefresh: () => {
+        extraRefreshes += 1;
+      },
+    });
+    await expect.element(bank().getByText("₹4,82,310.50")).toBeVisible();
+    await expect.element(page.getByText("Couldn't load Money.")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Owed");
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(host.summaryRefreshes).toBe(1);
+    expect(extraRefreshes).toBe(1);
+  });
+
+  it("hides the empty right column at wide widths so left blocks take full width", async () => {
+    const assertRightHidden = (container: HTMLElement) => {
+      const slot = container.querySelector("[data-kin-money-slot]") as HTMLElement;
+      const leftColumn = slot.parentElement as HTMLElement;
+      const row = leftColumn.parentElement as HTMLElement;
+      const rightColumn = row.children[1] as HTMLElement;
+      expect(getComputedStyle(rightColumn).display).toBe("none");
+      expect(leftColumn.getBoundingClientRect().width).toBeCloseTo(
+        row.getBoundingClientRect().width,
+        0,
+      );
+    };
+    setup();
+    await page.viewport(1280, 900);
+    {
+      await using screen = await mountHome({ parts: ["ledgers", "owed", "look"] });
+      await expect.element(page.getByText("Clients owe you")).toBeVisible();
+      assertRightHidden(screen.container);
+    }
+    setup({ ownerLevel: false, reach: { money: true, clients: true } });
+    {
+      await using screen = await mountHome({ parts: ["owed", "bank", "recent", "partners"] });
+      await expect.element(page.getByText("Clients owe you")).toBeVisible();
+      assertRightHidden(screen.container);
+    }
+  });
+
+  it("shows partial loading only when summary-backed sections are waiting with Owed hidden", async () => {
+    setup({ summaryLoading: true });
+    await page.viewport(1280, 900);
+    {
+      await using _screen = await mountHome({ parts: ["bank", "folds"] });
+      await expect.element(bank().getByText("₹4,82,310.50")).toBeVisible();
+      await expect.element(page.getByRole("status", { name: "Loading…" })).toBeVisible();
+    }
+    setup({ summaryLoading: true });
+    {
+      await using _screen = await mountHome({ parts: ["bank", "recent"] });
+      await expect.element(bank().getByText("₹4,82,310.50")).toBeVisible();
+      expect(page.getByRole("status", { name: "Loading…" }).elements()).toHaveLength(0);
+    }
   });
 });

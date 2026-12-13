@@ -40,6 +40,19 @@ export function useKinOpenPlace(target: KinWorkTarget) {
       if ((navigation.getState()?.index ?? 0) > 0) navigation.dispatch(StackActions.popToTop());
       return;
     }
+    if (!narrow && place !== "files") {
+      const { choices } = appAtomRegistry.get(kinBarAtom(target));
+      if (choices.some((choice) => choice.id === place && choice.layout)) {
+        navigation.dispatch(
+          StackActions.push("KinSpace", {
+            environmentId: String(target.environmentId),
+            orgId: String(target.orgId),
+            space: place,
+          }),
+        );
+        return;
+      }
+    }
     navigation.dispatch(
       StackActions.push("KinWork", {
         environmentId: String(target.environmentId),

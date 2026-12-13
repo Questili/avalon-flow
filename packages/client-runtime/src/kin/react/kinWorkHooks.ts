@@ -441,6 +441,11 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     active = true,
     /** Where it starts: one client's projects, when its page opened it. */
     party: KinWorkRef | null = null,
+    /**
+     * For a member without Clients: the projects they lead, are on or hold a task in, which the
+     * host reads without the Clients place.
+     */
+    forTask = false,
   ) {
     const initial = { ...KIN_PROJECTS_DEFAULT_FILTER, view, ...(party === null ? {} : { party }) };
     return useKinPagedList<KinProjectsFilter, KinProjectRow>(
@@ -456,7 +461,11 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
             mapPage(
               await runKinCommand(registry, kinClient.workProjects, {
                 environmentId,
-                input: { ...kinProjectsQuery(orgId, filter), ...page },
+                input: {
+                  ...kinProjectsQuery(orgId, filter),
+                  ...(forTask ? { forTask: true as const } : {}),
+                  ...page,
+                },
               }),
               (value) => ({ ...value, rows: value.projects }),
             ),
@@ -464,7 +473,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       seq,
       {
         keeper: projectLists,
-        key: JSON.stringify([environmentId, orgId, view, party?.key ?? null]),
+        key: JSON.stringify([environmentId, orgId, view, party?.key ?? null, forTask]),
         viewer: useKinViewer(app.runtime, environmentId),
       },
       active,

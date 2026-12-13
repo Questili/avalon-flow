@@ -1,7 +1,14 @@
-import type { KinSpaceBody, KinSpaceField } from "@t3tools/contracts";
+import {
+  kinSpaceStarterEntries,
+  type KinSpaceBody,
+  type KinSpaceField,
+  type KinSpaceView,
+} from "@t3tools/contracts";
+import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kinProspectsHome, kinSpaceDay, kinSpaceMorph, kinSpaceMorphs } from "./kinSpace.ts";
+import { kinSpaceHome } from "./kinSpaceHome.ts";
 
 const fields: ReadonlyArray<KinSpaceField> = [
   { name: "title", label: "Deal", kind: "text", writes: false },
@@ -83,5 +90,93 @@ describe("kinSpaceDay", () => {
         now,
       }),
     ).toBe("15 Jan 2027");
+  });
+});
+
+describe("kinSpaceHome", () => {
+  const m = mFallback;
+  const tasksView = (
+    overrides: Partial<KinSpaceBody> = {},
+    entryTitle = "Tasks",
+  ): KinSpaceView => ({
+    space: "tasks",
+    body: {
+      name: "Tasks",
+      version: 1,
+      pages: [
+        {
+          id: "home",
+          blocks: [
+            {
+              type: "list",
+              id: "entries",
+              title: entryTitle,
+              source: {
+                list: "work",
+                where: [{ field: "state", op: "not", value: "done" }],
+                sort: { field: "updated", dir: "desc" },
+              },
+              layout: "rows",
+              views: ["rows", "table", "board"],
+              columns: ["title", "owner", "state", "due"],
+              opens: "entry",
+            },
+          ],
+        },
+        {
+          id: "entry",
+          param: "key",
+          blocks: [{ type: "record", id: "details", list: "work", fields: ["title"] }],
+        },
+      ],
+      ...overrides,
+    },
+    from: "starter",
+    rev: 0,
+    history: [],
+    can: { add: [] },
+    me: "person:rhea",
+    people: [],
+    lists: [],
+  });
+
+  it("offers only readable Money sections and preserves hidden owner parts on edits", () => {
+    const view: KinSpaceView = {
+      ...tasksView({
+        pages: [{ id: "home", blocks: [kinSpaceStarterEntries("money")] }],
+        hiddenParts: ["recent"],
+      }),
+      space: "money",
+      ownerLevel: false,
+    };
+    const layout = kinSpaceHome(view, m);
+    expect(layout.page?.blocks).toEqual([]);
+    expect(layout.money).toEqual(["ledgers", "owed", "look", "folds"]);
+    expect(layout.choices.map((choice) => choice.id)).toEqual(
+      layout.money.map((id) => "home:" + id),
+    );
+    expect(layout.choices[0]?.change.hiddenParts).toEqual(["recent", "ledgers"]);
+    const owner = kinSpaceHome(
+      { ...view, ownerLevel: true, lists: [{ list: "invoices", fields: [], rows: [], more: 0 }] },
+      m,
+    );
+    expect(owner.money).toContain("bank");
+    expect(owner.page?.blocks.map((block) => block.id)).toEqual(["entries"]);
+    expect(kinSpaceHome(tasksView(), m).choices).toEqual([]);
+  });
+
+  it("exposes kind, hides starter entries by default, respects hiddenParts: [] and keeps custom titles visible", () => {
+    const starter = kinSpaceHome(tasksView(), m);
+    expect(starter.kind).toBe("tasks");
+    expect(starter.work).toBe("tasks");
+    expect(starter.page?.blocks).toEqual([]);
+
+    const shownAll = kinSpaceHome(tasksView({ hiddenParts: [] }), m);
+    expect(shownAll.kind).toBe("tasks");
+    expect(shownAll.page?.blocks.map((block) => block.id)).toEqual(["entries"]);
+
+    const customTitle = kinSpaceHome(tasksView({}, "Urgent tasks"), m);
+    expect(customTitle.kind).toBe("tasks");
+    expect(customTitle.page?.blocks.map((block) => block.id)).toEqual(["entries"]);
   });
 });

@@ -1,9 +1,24 @@
-import { KinPrimarySpaceSwitch } from "./KinPrimarySpaceSwitch";
+import { kinAccessMeAtom, kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
-import { kinWorkOffline } from "@t3tools/client-runtime/kin/kinWork";
+import { kinPlaceReach } from "@t3tools/client-runtime/kin/kinJoin";
+import { kinDirectoryOrgsAtom } from "@t3tools/client-runtime/kin/kinRefresh";
+import { kinSectionOffNotice, kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
+import {
+  KIN_WORK_LOAD_FAILED,
+  kinWorkFailuresOf,
+  kinWorkOffline,
+  kinWorkOnlyOwner,
+  kinWorkRefused,
+} from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { kinNothingShown, kinScopeNote } from "@t3tools/client-runtime/kin/kinViewerScope";
+import {
+  kinNothingShown,
+  kinScopeNote,
+  kinViewerScope,
+  type KinViewerScope,
+} from "@t3tools/client-runtime/kin/kinViewerScope";
 import { useNavigation } from "@react-navigation/native";
 import {
   KIN_DATES,
@@ -25,19 +40,29 @@ import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { Fragment } from "react";
-import type { KinMoneySummary } from "@t3tools/contracts";
+import {
+  kinOwnerLevel,
+  type KinAccessMeResult,
+  type KinListDefinition,
+  type KinMoneySummary,
+  type KinRecordKey,
+  type KinShell,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { KinWorkSearch } from "./KinWorkSearch";
 import * as Dialog from "../../components/ui/Dialog";
-import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
 import { RefreshControl } from "../../components/ui/RefreshControl";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useKinMoneyFacts } from "./KinAttention";
 import { KinGoals } from "./KinGoals";
 import {
@@ -56,23 +81,17 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { kinTabActions, useKinTab, kinTabFoot } from "./components/KinTab";
 import { KinFoldSection, KinWorkStaleNotice } from "./components/KinWorkPieces";
-import { kinClient } from "./state/kinClient";
+import { kinClient, retryKinAccess } from "./state/kinClient";
 import { useKinBillReader } from "./state/useKinBills";
 import { useKinOpenBillsChat } from "./state/useKinOpenChat";
 import { KinChooseCountry } from "./components/KinCountryFirst";
-import { useKinIsOwnerLevel, useKinPlaceReach, useKinViewerScope } from "./state/kinChatOnly";
-import {
-  kinListsOf,
-  useKinAskAgent,
-  useKinCountryNeeded,
-  useKinLists,
-  useKinMoneySummary,
-} from "./state/useKinMoney";
+import { kinListsOf, useKinAskAgent, useKinLists, useKinMoneySummary } from "./state/useKinMoney";
 import { useKinHostAt } from "./state/useKinHost";
 import { refreshKinWorkLive, type KinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
-import { KinLoadFailedRow } from "./components/KinLoadFailed";
+import { KinLoadFailed, KinLoadFailedRow } from "./components/KinLoadFailed";
+import { KinLoading } from "./components/KinScreenState";
+import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
-import { useKinSectionOn, useKinShell } from "./state/useKinShell";
 
 type Shared = KinWorkTarget & {
   readonly live: KinWorkLive;
@@ -91,39 +110,106 @@ export function useKinOpenList(target: KinWorkTarget) {
     });
 }
 
-/** Money's page, with its ways to add and to hand over to an agent in the bar. */
-function AreaFrame(props: {
-  readonly target: KinWorkTarget;
-  readonly stale: boolean;
-  readonly onRefresh: () => void;
-  readonly refreshing: boolean;
-  /** While the company's country is not chosen, only a goal is offered: nothing that records money. */
-  readonly waiting?: boolean;
-  /** When the figures shown were read, said while Kin isn't answering. */
-  readonly readAt?: number | null;
-  readonly children: React.ReactNode;
-}) {
+const noTeamAccessAtom: Atom.Atom<AsyncResult.AsyncResult<KinAccessMeResult, unknown>> = Atom.make(
+  AsyncResult.initial(),
+);
+
+export type KinMoneyAccess =
+  | { readonly _tag: "workRefused" }
+  | {
+      readonly _tag: "sectionOff";
+      readonly notice: { readonly title: string; readonly detail: string };
+    }
+  | { readonly _tag: "refused" }
+  | { readonly _tag: "failed"; readonly cause: unknown }
+  | { readonly _tag: "pending" }
+  | {
+      readonly _tag: "allowed";
+      readonly ownerLevel: boolean;
+      readonly shell: KinShell | undefined;
+      readonly countryNeeded: boolean;
+      readonly scope: KinViewerScope;
+    };
+
+/**
+ * Decides whether Money may read or show controls without issuing Money RPCs.
+ * Reads the target org's own live access answer so direct links and other teams never reuse
+ * another company's shell or permissions.
+ */
+export function useKinMoneyAccess(target: KinWorkTarget): KinMoneyAccess {
+  const workAllowed = useAtomValue(kinClient.workRead.permissionStateAtom(target.environmentId));
+  const envMe = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, target.environmentId));
+  const firstOrg = useAtomValue(kinDirectoryOrgsAtom(target.environmentId))[0];
+  const otherOrg = firstOrg !== undefined && firstOrg !== target.orgId;
+  const needsTeam = envMe === null || otherOrg;
+  const teamResult = useAtomValue(
+    needsTeam
+      ? kinTeamAccessAtom(connectionAtomRuntime, target.environmentId, target.orgId)
+      : noTeamAccessAtom,
+  );
+  const teamMe = AsyncResult.getOrElse(teamResult, () => null);
+  const me = teamMe ?? (otherOrg ? null : envMe);
+  const shell = me?.shell;
+  const ownerLevel = kinOwnerLevel(me?.access);
+  const reach = kinPlaceReach(me);
+  if (workAllowed === "refused") return { _tag: "workRefused" };
+  const sectionOff = kinSectionOffNotice(shell, "money", ownerLevel);
+  if (sectionOff !== null) return { _tag: "sectionOff", notice: sectionOff };
+  if (me?.refused?.money === true || (!ownerLevel && reach !== null && !reach.money))
+    return { _tag: "refused" };
+  if (me === null && needsTeam && teamResult._tag === "Failure" && !teamResult.waiting) {
+    if (kinWorkFailuresOf(teamResult.cause).some(kinWorkRefused)) return { _tag: "refused" };
+    return { _tag: "failed", cause: teamResult.cause };
+  }
+  if (me === null) return { _tag: "pending" };
+  if (!ownerLevel && reach === null) {
+    // Hosts older than `places` expose Money only to owner-level viewers.
+    return { _tag: "refused" };
+  }
+  return {
+    _tag: "allowed",
+    ownerLevel,
+    shell,
+    countryNeeded: me.countryNeeded === true,
+    scope: kinViewerScope(me),
+  };
+}
+
+/**
+ * Money's ways in, as bar menus: Add (the day's four) and set-up. While the country waits,
+ * when Money is turned off, or when the viewer may not open Money, returns no menus.
+ */
+export function useKinMoneyMenus(
+  target: KinWorkTarget,
+  waiting: boolean,
+): ReadonlyArray<AppBarMenu> {
   const navigation = useNavigation();
-  const tab = useKinTab();
   const m = useMessages();
   const gt = useGT();
-  const agent = useKinAskAgent(props.target, "money");
-  const canReceipt = useAtomValue(kinClient.makeReceipt.permissionAtom(props.target.environmentId));
+  const access = useKinMoneyAccess(target);
+  const active = !waiting && access._tag === "allowed";
+  const agent = useKinAskAgent(target, "money");
+  const ownerLevel = active && access.ownerLevel;
+  const canReceipt =
+    useAtomValue(kinClient.makeReceipt.permissionAtom(target.environmentId)) && ownerLevel;
   // Invoices and quotes off: no way to make one.
-  const invoicesOn = useKinSectionOn(props.target.environmentId, "invoices");
+  const invoicesOn = active && kinSectionOn(access.shell, "invoices");
   const canInvoice =
-    useAtomValue(kinClient.workNewInvoice.permissionAtom(props.target.environmentId)) && invoicesOn;
-  const canExpense = useAtomValue(
-    kinClient.workNewExpense.permissionAtom(props.target.environmentId),
-  );
-  const canBills = useAtomValue(kinClient.billsAdd.permissionAtom(props.target.environmentId));
-  const canRates = useAtomValue(kinClient.companyRead.permissionAtom(props.target.environmentId));
-  const ownerLevel = useKinIsOwnerLevel(props.target.environmentId);
-  const reader = useKinBillReader(props.target);
+    useAtomValue(kinClient.workNewInvoice.permissionAtom(target.environmentId)) &&
+    invoicesOn &&
+    ownerLevel;
+  const canExpense =
+    useAtomValue(kinClient.workNewExpense.permissionAtom(target.environmentId)) && ownerLevel;
+  const canBills =
+    useAtomValue(kinClient.billsAdd.permissionAtom(target.environmentId)) && ownerLevel;
+  const canRates =
+    useAtomValue(kinClient.companyRead.permissionAtom(target.environmentId)) && ownerLevel;
+  const reader = useKinBillReader(active ? target : null);
   const openBills = useKinOpenBillsChat();
+  if (!active) return [];
   const base = {
-    environmentId: String(props.target.environmentId),
-    orgId: String(props.target.orgId),
+    environmentId: String(target.environmentId),
+    orgId: String(target.orgId),
   };
   // The day's four; goals, budgets, subscriptions and quotes are added in their own sections.
   const daily: ReadonlyArray<AppBarMenuItem> = [
@@ -167,11 +253,9 @@ function AreaFrame(props: {
             subtitle: gt`Photos or PDFs in an agent chat`,
             icon: "photo" as const,
             onPress: () =>
-              void openBills(props.target.environmentId, props.target.orgId, reader.agentId).then(
-                (problem) => {
-                  if (problem !== null) Dialog.alert(problem);
-                },
-              ),
+              void openBills(target.environmentId, target.orgId, reader.agentId).then((problem) => {
+                if (problem !== null) Dialog.alert(problem);
+              }),
           },
         ]
       : []),
@@ -187,44 +271,77 @@ function AreaFrame(props: {
         ]
       : []),
   ];
-  // While the country waits, nothing that records money; a goal is set in its own section.
-  const addItems = props.waiting === true ? [] : daily;
+  const addItems = daily;
   // Set once, so behind its own quiet menu: bank alerts and statements (the owner level's), rates.
-  const setupItems: ReadonlyArray<AppBarMenuItem> =
-    props.waiting === true
+  const setupItems: ReadonlyArray<AppBarMenuItem> = [
+    ...(ownerLevel
+      ? [
+          {
+            id: "bank-alerts",
+            title: KIN_BANK_SENDERS.title,
+            icon: "envelope" as const,
+            onPress: () => navigation.navigate("KinCompany", base),
+          },
+          ...(agent === null
+            ? []
+            : [
+                {
+                  id: "statement",
+                  title: KIN_BANK.upload,
+                  icon: "arrow.up.doc" as const,
+                  onPress: () => agent.ask(KIN_BANK.uploadMessage),
+                },
+              ]),
+        ]
+      : []),
+    ...(canRates
+      ? [
+          {
+            id: "rates",
+            title: KIN_CURRENCY.rates,
+            icon: "arrow.left.arrow.right" as const,
+            onPress: () => navigation.navigate("KinRates", base),
+          },
+        ]
+      : []),
+  ];
+  return [
+    ...(addItems.length === 0
+      ? []
+      : [{ title: KIN_WORK_HOME.add, icon: "plus" as const, primary: true, items: addItems }]),
+    ...(setupItems.length === 0
       ? []
       : [
-          ...(ownerLevel
-            ? [
-                {
-                  id: "bank-alerts",
-                  title: KIN_BANK_SENDERS.title,
-                  icon: "envelope" as const,
-                  onPress: () => navigation.navigate("KinCompany", base),
-                },
-                ...(agent === null
-                  ? []
-                  : [
-                      {
-                        id: "statement",
-                        title: KIN_BANK.upload,
-                        icon: "arrow.up.doc" as const,
-                        onPress: () => agent.ask(KIN_BANK.uploadMessage),
-                      },
-                    ]),
-              ]
-            : []),
-          ...(canRates
-            ? [
-                {
-                  id: "rates",
-                  title: KIN_CURRENCY.rates,
-                  icon: "arrow.left.arrow.right" as const,
-                  onPress: () => navigation.navigate("KinRates", base),
-                },
-              ]
-            : []),
-        ];
+          {
+            title: m(KIN_MONEY_HOME_COPY.setup),
+            icon: "slider.horizontal.3" as const,
+            items: setupItems,
+          },
+        ]),
+  ];
+}
+
+type AreaFrameProps = {
+  readonly target: KinWorkTarget;
+  readonly stale: boolean;
+  readonly onRefresh: () => void;
+  readonly refreshing: boolean;
+  /** While the company's country is not chosen, only a goal is offered: nothing that records money. */
+  readonly waiting?: boolean;
+  /** False while Money is off, refused, loading, failed, or waiting on country setup. */
+  readonly menusAllowed?: boolean;
+  /** When the figures shown were read, said while Kin isn't answering. */
+  readonly readAt?: number | null;
+};
+
+/** Money's page, with its ways to add and to hand over to an agent in the bar. */
+function AreaFrame(props: AreaFrameProps & { readonly children: React.ReactNode }) {
+  const navigation = useNavigation();
+  const tab = useKinTab();
+  const menus = useKinMoneyMenus(
+    props.target,
+    props.waiting === true || props.menusAllowed === false,
+  );
   // The counts may be what failed, so they are read again with the area's own figures.
   const refresh = () => {
     refreshKinWorkLive(props.target);
@@ -239,27 +356,7 @@ function AreaFrame(props: {
             title: KIN_WORK_HOME.places.money,
             ...(tab === null ? { onBack: () => navigation.goBack() } : {}),
             actions: kinTabActions(tab, []),
-            menus: [
-              ...(addItems.length === 0
-                ? []
-                : [
-                    {
-                      title: KIN_WORK_HOME.add,
-                      icon: "plus" as const,
-                      primary: true,
-                      items: addItems,
-                    },
-                  ]),
-              ...(setupItems.length === 0
-                ? []
-                : [
-                    {
-                      title: m(KIN_MONEY_HOME_COPY.setup),
-                      icon: "slider.horizontal.3" as const,
-                      items: setupItems,
-                    },
-                  ]),
-            ],
+            menus,
           },
           refreshing: props.refreshing,
           onRefresh: refresh,
@@ -277,7 +374,6 @@ function AreaFrame(props: {
             gap: 16,
           }}
         >
-          <KinPrimarySpaceSwitch target={props.target} space="money" />
           {props.stale ? (
             <View className="px-4">
               <KinWorkStaleNotice
@@ -357,44 +453,29 @@ export function KinDateRowLine(props: {
 
 /** Money: who owes us, what came in and went out, the year so far, and what is coming up. */
 export function KinMoneyArea(props: Shared) {
-  const navigation = useNavigation();
-  const target = { environmentId: props.environmentId, orgId: props.orgId };
-  const invoicesOn = useKinSectionOn(props.environmentId, "invoices");
-  const shell = useKinShell(props.environmentId);
-  const seq = props.stale ? null : props.live.seq;
-  const datesAllowed = useAtomValue(kinClient.workDates.permissionAtom(target.environmentId));
-  // Only a viewer who can't open Dates is drawn the coming-up rows themselves.
-  const money = useKinMoneySummary(target, {
-    enabled: true,
-    use: datesAllowed ? "screen" : "rows",
+  const home = useKinMoneyHome({
+    target: { environmentId: props.environmentId, orgId: props.orgId },
+    stale: props.stale,
+    seq: props.stale ? null : props.live.seq,
+    names: props.directory.names,
+    parts: KIN_MONEY_BLOCKS,
   });
-  const lists = useKinLists(target, { enabled: true, money: true });
-  const agent = useKinAskAgent(target);
-  const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(target.environmentId));
+  return <AreaFrame {...home.frame}>{home.body}</AreaFrame>;
+}
+
+function WaitingMoneyBody(props: {
+  readonly target: KinWorkTarget;
+  readonly ownerLevel: boolean;
+  readonly summary: KinMoneySummary | null;
+  readonly datesAllowed: boolean;
+  readonly names: KinWorkDirectory["names"];
+  readonly seq: number | null;
+}) {
+  const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
-  const openList = useKinOpenList(target);
-  const openPage = useKinOpenMoneyPage(target);
-  const { names } = props.directory;
-  const facts = useKinMoneyFacts(target, names);
-  const scope = useKinViewerScope(props.environmentId);
-  const countryNeeded = useKinCountryNeeded(target);
-  const ownerLevel = useKinIsOwnerLevel(props.environmentId);
-  const reach = useKinPlaceReach(props.environmentId);
-  const scopeNote = kinScopeNote("money", scope);
-  const { state } = money;
-  const link = kinHostLink(useKinHostAt(props.environmentId));
-  const stale = props.stale || (state._tag === "ready" && state.stale);
-  const frame = {
-    target,
-    stale,
-    onRefresh: () => {
-      money.refresh();
-      lists.refresh();
-    },
-    refreshing: state._tag === "ready" && (money.waiting || lists.waiting),
-  };
-  const upcoming = (summary: KinMoneySummary) =>
-    datesAllowed ? (
+  const { target, summary } = props;
+  const upcoming =
+    summary === null ? null : props.datesAllowed ? (
       <KinFoldSection
         title={KIN_MONEY.allDates}
         summary={KIN_MONEY.upcomingCount(summary.upcomingTotal)}
@@ -406,7 +487,7 @@ export function KinMoneyArea(props: Shared) {
         title={KIN_MONEY.upcoming}
         summary={KIN_MONEY.upcomingCount(summary.upcomingTotal)}
       >
-        {kinDatesAgenda(summary.upcoming, names, now).flatMap((day) =>
+        {kinDatesAgenda(summary.upcoming, props.names, now).flatMap((day) =>
           day.rows.map((row) => (
             <KinDateRowLine
               key={row.id}
@@ -417,101 +498,160 @@ export function KinMoneyArea(props: Shared) {
         )}
       </KinFoldSection>
     );
-  // No figures and nothing that records money; Dates and Goals stay. A teammate kept out of
-  // Money sees Money's own refusal, as before.
-  if (countryNeeded && (ownerLevel || reach?.money === true)) {
-    return (
-      <AreaFrame {...frame} waiting>
-        {ownerLevel ? (
-          <EmptyState
-            variant="plain"
-            {...KIN_MONEY.countryFirst}
-            action={<KinChooseCountry target={target} />}
-          />
-        ) : (
-          <EmptyState variant="plain" {...KIN_MONEY.countryFirstMember} />
-        )}
-        <View className="gap-2">
-          {state._tag === "ready" ? upcoming(state.value) : null}
-          <KinGoals {...target} seq={seq} />
-        </View>
-      </AreaFrame>
+  return (
+    <>
+      {props.ownerLevel ? (
+        <EmptyState
+          variant="plain"
+          {...KIN_MONEY.countryFirst}
+          action={<KinChooseCountry target={target} />}
+        />
+      ) : (
+        <EmptyState variant="plain" {...KIN_MONEY.countryFirstMember} />
+      )}
+      <View className="gap-2">
+        {upcoming}
+        <KinGoals {...target} seq={props.seq} />
+      </View>
+    </>
+  );
+}
+
+function MoneyPendingBody(props: {
+  readonly target: KinWorkTarget;
+  readonly ownerLevel: boolean;
+  readonly state:
+    | { readonly _tag: "loading" }
+    | { readonly _tag: "failed"; readonly cause: unknown }
+    | { readonly _tag: "gone" };
+  readonly parts: ReadonlyArray<KinMoneyBlock>;
+  readonly onRetry: () => void;
+}) {
+  const openList = useKinOpenList(props.target);
+  const openPage = useKinOpenMoneyPage(props.target);
+  const { target, ownerLevel, parts, state } = props;
+  const hasOwed = parts.includes("owed");
+  const summaryWaiting = parts.some(
+    (block) => block === "look" || block === "ledgers" || block === "folds",
+  );
+  const hasVisiblePending =
+    ownerLevel &&
+    parts.some((block) => block === "bank" || block === "recent" || block === "partners");
+  const showFallbackStatus =
+    !hasOwed &&
+    (state._tag !== "loading" || (parts.length > 0 && (summaryWaiting || !hasVisiblePending)));
+  const statusRow =
+    state._tag === "loading" ? (
+      <Text textRole="body" className="bg-grouped-card px-4 py-3 text-foreground-muted">
+        {KIN_MONEY_HOME.loading}
+      </Text>
+    ) : (
+      <KinLoadFailedRow
+        title={KIN_MONEY.loadFailed}
+        cause={state._tag === "failed" ? state.cause : null}
+        onRetry={props.onRetry}
+      />
     );
-  }
-  if (state._tag !== "ready") {
-    const unreachable = kinWorkReadUnreachable(state, link);
-    if (unreachable || state._tag === "refused")
-      return (
-        <AreaFrame {...frame} stale={props.stale && !unreachable}>
-          <EmptyState
-            variant="plain"
-            {...(unreachable ? kinWorkOffline("money") : KIN_MONEY.onlyOwner)}
-          />
-        </AreaFrame>
-      );
-    // The same layout while it loads or after a failure: each part says so in its own place.
-    return (
-      <AreaFrame {...frame}>
-        <ListSection title={KIN_MONEY_HOME.owed}>
-          {state._tag === "loading" ? (
-            <Text textRole="body" className="bg-grouped-card px-4 py-3 text-foreground-muted">
-              {KIN_MONEY_HOME.loading}
-            </Text>
-          ) : (
-            <KinLoadFailedRow
-              title={KIN_MONEY.loadFailed}
-              cause={state._tag === "failed" ? state.cause : null}
-              onRetry={money.refresh}
-            />
-          )}
-        </ListSection>
-        <KinMoneyBank {...target} onOpen={() => openPage("bank")} />
-        <KinMoneyRecent {...target} onOpenList={openList} />
-        <KinMoneySetupRow {...target} />
-      </AreaFrame>
-    );
-  }
-  const summary = state.value;
-  const view = kinMoneyView(summary, kinListsOf(lists), shell);
   const blocks: Record<KinMoneyBlock, React.ReactNode> = {
-    bank: (
+    owed: <ListSection title={KIN_MONEY_HOME.owed}>{statusRow}</ListSection>,
+    bank: ownerLevel ? (
+      <KinMoneyBank {...target} ownerLevel={ownerLevel} onOpen={() => openPage("bank")} />
+    ) : null,
+    recent: ownerLevel ? (
+      <KinMoneyRecent {...target} ownerLevel={ownerLevel} onOpenList={openList} />
+    ) : null,
+    partners: ownerLevel ? <KinMoneyPartners {...target} ownerLevel={ownerLevel} /> : null,
+    folds: <KinMoneySetupRow {...target} />,
+    ledgers: null,
+    look: null,
+  };
+  return (
+    <>
+      {showFallbackStatus ? <ListSection>{statusRow}</ListSection> : null}
+      {parts.map((block) => (
+        <Fragment key={block}>{blocks[block]}</Fragment>
+      ))}
+    </>
+  );
+}
+
+function MoneyLookBlock(props: {
+  readonly target: KinWorkTarget;
+  readonly names: KinWorkDirectory["names"];
+  readonly summary: KinMoneySummary;
+  readonly suggested: ReturnType<typeof kinMoneyView>["suggested"];
+  readonly onOpenEntry: (key: KinRecordKey) => void;
+}) {
+  const facts = useKinMoneyFacts(props.target, props.names);
+  return (
+    <KinMoneyLook
+      {...props.target}
+      summary={props.summary}
+      facts={facts}
+      suggested={props.suggested}
+      onOpenEntry={props.onOpenEntry}
+    />
+  );
+}
+
+function MoneyReadyBody(props: {
+  readonly target: KinWorkTarget;
+  readonly ownerLevel: boolean;
+  readonly scope: KinViewerScope;
+  readonly summary: KinMoneySummary;
+  readonly lists: ReadonlyArray<KinListDefinition>;
+  readonly shell: KinShell | undefined;
+  readonly names: KinWorkDirectory["names"];
+  readonly parts: ReadonlyArray<KinMoneyBlock>;
+}) {
+  const navigation = useNavigation();
+  const { target, ownerLevel, scope, summary, lists, shell, parts } = props;
+  const invoicesOn = kinSectionOn(shell, "invoices");
+  const agent = useKinAskAgent(target);
+  const canAddLead =
+    useAtomValue(kinClient.leadCreate.permissionAtom(target.environmentId)) && ownerLevel;
+  const openList = useKinOpenList(target);
+  const openPage = useKinOpenMoneyPage(target);
+  const scopeNote = kinScopeNote("money", scope);
+  const view = kinMoneyView(summary, lists, shell);
+  const openEntry = (task: KinRecordKey) => navigation.navigate("KinWorkItem", { ...target, task });
+  const blocks: Record<KinMoneyBlock, React.ReactNode> = {
+    bank: ownerLevel ? (
       <KinMoneyBank
         {...target}
+        ownerLevel={ownerLevel}
         quiet={view.empty && agent === null && canAddLead}
         onOpen={() => openPage("bank")}
       />
-    ),
-    recent: <KinMoneyRecent {...target} onOpenList={openList} />,
+    ) : null,
+    recent: ownerLevel ? (
+      <KinMoneyRecent {...target} ownerLevel={ownerLevel} onOpenList={openList} />
+    ) : null,
     owed: view.empty ? null : (
       <KinMoneyOwed
         summary={summary}
-        lists={kinListsOf(lists)}
+        lists={lists}
         invoicesOn={invoicesOn}
         onOpenList={openList}
-        onOpenEntry={(task) => navigation.navigate("KinWorkItem", { ...target, task })}
+        onOpenEntry={openEntry}
       />
     ),
-    partners: <KinMoneyPartners {...target} />,
+    partners: ownerLevel ? <KinMoneyPartners {...target} ownerLevel={ownerLevel} /> : null,
     folds: view.empty ? (
       <KinMoneySetupRow {...target} />
     ) : (
-      <KinMoneyFolds {...target} summary={summary} />
+      <KinMoneyFolds {...target} ownerLevel={ownerLevel} summary={summary} />
     ),
     ledgers: view.empty ? null : (
-      <KinMoneyLedgers
-        {...target}
-        lists={kinListsOf(lists)}
-        invoicesOn={invoicesOn}
-        onOpenList={openList}
-      />
+      <KinMoneyLedgers {...target} lists={lists} invoicesOn={invoicesOn} onOpenList={openList} />
     ),
     look: view.empty ? null : (
-      <KinMoneyLook
-        {...target}
+      <MoneyLookBlock
+        target={target}
+        names={props.names}
         summary={summary}
-        facts={facts}
         suggested={view.suggested}
-        onOpenEntry={(task) => navigation.navigate("KinWorkItem", { ...target, task })}
+        onOpenEntry={openEntry}
       />
     ),
   };
@@ -525,13 +665,13 @@ export function KinMoneyArea(props: Shared) {
       />
     ) : null;
   return (
-    <AreaFrame {...frame} readAt={Date.parse(summary.asOf)} stale={stale}>
+    <>
       {scopeNote === null ? null : (
         <Text textRole="body" className="px-2 text-foreground-muted">
           {scopeNote}
         </Text>
       )}
-      {KIN_MONEY_BLOCKS.map((block) => (
+      {parts.map((block) => (
         <Fragment key={block}>{blocks[block]}</Fragment>
       ))}
       {view.empty ? (
@@ -541,6 +681,177 @@ export function KinMoneyArea(props: Shared) {
           {...(first === null ? {} : { action: first })}
         />
       ) : null}
-    </AreaFrame>
+    </>
   );
+}
+
+/**
+ * Money's home as its frame's state and its body, drawn by Money's own page and by a Space alike.
+ * `parts` are the blocks shown, in order; loading, refusal and the country step are the page's.
+ */
+export function useKinMoneyHome(input: {
+  readonly target: KinWorkTarget;
+  /** False while Work itself isn't ready yet; suppresses all Money reads and controls. */
+  readonly enabled?: boolean;
+  /** Work's own stream fell behind; the summary's own staleness is added here. */
+  readonly stale: boolean;
+  readonly seq: number | null;
+  readonly names: KinWorkDirectory["names"];
+  readonly parts: ReadonlyArray<KinMoneyBlock>;
+}): { readonly frame: AreaFrameProps; readonly body: React.ReactNode } {
+  const m = useMessages();
+  const { target, seq } = input;
+  const access = useKinMoneyAccess(target);
+  const allowed = input.enabled !== false && access._tag === "allowed";
+  const datesAllowed = useAtomValue(kinClient.workDates.permissionAtom(target.environmentId));
+  // Only a viewer who can't open Dates is drawn the coming-up rows themselves.
+  const money = useKinMoneySummary(target, {
+    enabled: allowed,
+    use: datesAllowed ? "screen" : "rows",
+  });
+  const lists = useKinLists(target, { enabled: allowed, money: true });
+  const link = kinHostLink(useKinHostAt(target.environmentId));
+  const refreshAccess = () => {
+    retryKinAccess(target.environmentId);
+    appAtomRegistry.refresh(
+      kinTeamAccessAtom(connectionAtomRuntime, target.environmentId, target.orgId),
+    );
+  };
+  if (access._tag === "workRefused") {
+    return {
+      frame: {
+        target,
+        stale: false,
+        onRefresh: refreshAccess,
+        refreshing: false,
+        menusAllowed: false,
+      },
+      body: <EmptyState variant="plain" {...kinWorkOnlyOwner("money")} />,
+    };
+  }
+  if (access._tag === "sectionOff") {
+    return {
+      frame: {
+        target,
+        stale: false,
+        onRefresh: refreshAccess,
+        refreshing: false,
+        menusAllowed: false,
+      },
+      body: <EmptyState variant="plain" {...access.notice} />,
+    };
+  }
+  if (access._tag === "refused") {
+    return {
+      frame: {
+        target,
+        stale: false,
+        onRefresh: refreshAccess,
+        refreshing: false,
+        menusAllowed: false,
+      },
+      body: <EmptyState variant="plain" {...KIN_MONEY.onlyOwner} />,
+    };
+  }
+  if (access._tag === "failed") {
+    return {
+      frame: {
+        target,
+        stale: false,
+        onRefresh: refreshAccess,
+        refreshing: false,
+        menusAllowed: false,
+      },
+      body: (
+        <KinLoadFailed title={KIN_WORK_LOAD_FAILED} cause={access.cause} onRetry={refreshAccess} />
+      ),
+    };
+  }
+  if (!allowed) {
+    return {
+      frame: {
+        target,
+        stale: false,
+        onRefresh: refreshAccess,
+        refreshing: false,
+        menusAllowed: false,
+      },
+      body: (
+        <KinLoading
+          label={m(KIN_READ_COPY.loading)}
+          onRetry={refreshAccess}
+          skeleton={<KinMoneyHeroSkeleton />}
+        />
+      ),
+    };
+  }
+  const { state } = money;
+  const stale = input.stale || (state._tag === "ready" && state.stale);
+  const frame = {
+    target,
+    stale,
+    onRefresh: () => {
+      money.refresh();
+      lists.refresh();
+    },
+    refreshing: state._tag === "ready" && (money.waiting || lists.waiting),
+  };
+  // No figures and nothing that records money; Dates and Goals stay.
+  if (access.countryNeeded) {
+    return {
+      frame: { ...frame, waiting: true, menusAllowed: false },
+      body: (
+        <WaitingMoneyBody
+          target={target}
+          ownerLevel={access.ownerLevel}
+          summary={state._tag === "ready" ? state.value : null}
+          datesAllowed={datesAllowed}
+          names={input.names}
+          seq={seq}
+        />
+      ),
+    };
+  }
+  if (state._tag !== "ready") {
+    const unreachable = kinWorkReadUnreachable(state, link);
+    if (unreachable || state._tag === "refused")
+      return {
+        frame: { ...frame, stale: input.stale && !unreachable, menusAllowed: false },
+        body: (
+          <EmptyState
+            variant="plain"
+            {...(unreachable ? kinWorkOffline("money") : KIN_MONEY.onlyOwner)}
+          />
+        ),
+      };
+    // The same layout while it loads or after a failure: each part says so in its own place.
+    return {
+      frame: { ...frame, menusAllowed: false },
+      body: (
+        <MoneyPendingBody
+          target={target}
+          ownerLevel={access.ownerLevel}
+          state={state}
+          parts={input.parts}
+          onRetry={money.refresh}
+        />
+      ),
+    };
+  }
+  const summary = state.value;
+  return {
+    frame: { ...frame, readAt: Date.parse(summary.asOf), stale, menusAllowed: true },
+    body: (
+      <MoneyReadyBody
+        target={target}
+        ownerLevel={access.ownerLevel}
+        scope={access.scope}
+        summary={summary}
+        lists={kinListsOf(lists)}
+        shell={access.shell}
+        names={input.names}
+        parts={input.parts}
+      />
+    ),
+  };
 }

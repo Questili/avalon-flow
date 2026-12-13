@@ -29,7 +29,7 @@ export function kinMountedTabs<Id extends string>(
  */
 export function kinHomeTabBody(input: {
   readonly tab: string;
-  readonly customized?: boolean;
+  readonly space?: boolean;
   readonly accessEnded: boolean;
   readonly work: boolean;
 }) {
@@ -37,7 +37,7 @@ export function kinHomeTabBody(input: {
   if (input.accessEnded) return { _tag: "accessEnded" } as const;
   if (!input.work) return { _tag: "chats" } as const;
   const primary = kinPrimarySpace(tab);
-  if (primary && input.customized) return { _tag: "space", space: primary } as const;
+  if (primary && input.space) return { _tag: "space", space: primary } as const;
   if (primary || tab === "files")
     return { _tag: "place", place: primary ?? "files", searchDeals: false } as const;
   if (tab === "deals") return { _tag: "place", place: "clients", searchDeals: true } as const;
