@@ -1,5 +1,5 @@
 import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { KIN_DEAL_STAGES } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
 import { TEAM_FIELDS_COPY as fieldsCopy } from "@t3tools/client-runtime/kin/react/kinTeamFields";
@@ -22,7 +22,11 @@ export function KinTeamLayout({ kit, close }: { kit: KinSpaceKit; close: () => v
   const navigation = useNavigation();
   const shell = useKinShell(kit.target.environmentId);
   const lists = useKinLists(kit.target, { enabled: kinTeamLayoutCreates(view) });
-  const edit = useTeamLayout(view, send.shape, close, m, uuidv4, kinListsOf(lists), shell);
+  const finish = (space?: string) => {
+    close();
+    if (space) navigation.dispatch(StackActions.push("KinSpace", { ...kit.target, space }));
+  };
+  const edit = useTeamLayout(view, send.shape, finish, m, uuidv4, kinListsOf(lists), shell);
   const dialog = edit.dialog;
   if (dialog)
     return (

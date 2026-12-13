@@ -45,7 +45,7 @@ import {
   KinSpaceActions,
   KinSpaceSwitcher,
   KinSpaceDraftProvider,
-  KinSpaceProspectDraft,
+  KinSpaceAddDraft,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
 import { KinSpaceRows } from "./KinSpaceRows";
@@ -449,7 +449,7 @@ function ReadySpace({
           />
         </View>
       ) : null}
-      <KinSpaceProspectDraft kit={kit} />
+      <KinSpaceAddDraft kit={kit} />
     </>
   );
   const blocks = content.map((block) => {

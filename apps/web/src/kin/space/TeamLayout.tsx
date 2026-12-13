@@ -44,7 +44,15 @@ export function TeamLayout({
   const router = useRouter();
   const shell = useKinShell(target.environmentId);
   const lists = useKinLists(target, { enabled: kinTeamLayoutCreates(view) });
-  const edit = useTeamLayout(view, send.shape, close, m, randomUUID, kinListsOf(lists), shell);
+  const finish = (space?: string) => {
+    close();
+    if (space)
+      void router.navigate({
+        to: "/kin/$environmentId/$orgId/space/$space",
+        params: { environmentId: target.environmentId, orgId: target.orgId, space },
+      });
+  };
+  const edit = useTeamLayout(view, send.shape, finish, m, randomUUID, kinListsOf(lists), shell);
   const dialog = edit.dialog;
   if (dialog)
     return (

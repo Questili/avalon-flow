@@ -63,7 +63,7 @@ export const kinSpaceSourceLists = (
 export function useTeamLayout(
   view: KinSpaceView,
   shape: (change: Change) => Promise<KinListOutcome<KinSpaceShapeResult>>,
-  close: () => void,
+  close: (created?: string) => void,
   m: M,
   newId: () => string,
   lists: ReadonlyArray<KinListDefinition>,
@@ -98,7 +98,7 @@ export function useTeamLayout(
     setBusy(false);
     if (!out.ok) return setProblem(out.problem);
     if (!out.value.ok) return setProblem(out.value.errors[0]?.message ?? failure);
-    close();
+    close(change.create?.id);
   };
   const fields = useTeamFields(
     view,

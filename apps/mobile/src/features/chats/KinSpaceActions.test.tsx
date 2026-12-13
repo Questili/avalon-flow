@@ -10,11 +10,12 @@ import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
+import type { KinListPickRow } from "./components/KinListPickRow";
 import type { KinWorkTextField } from "./components/KinWorkPieces";
 import {
   KinSpaceActions,
   KinSpaceDraftProvider,
-  KinSpaceProspectDraft,
+  KinSpaceAddDraft,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
@@ -38,6 +39,8 @@ vi.mock("../../lib/uuid", () => {
 });
 type Children = { readonly children: ReactNode };
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
   View: ({ children }: Children) => <div>{children}</div>,
   Pressable: ({
     children,
@@ -62,11 +65,14 @@ vi.mock("../../components/ui/AppText", () => ({
 vi.mock("../../components/ui/ListSection", () => ({
   ListSection: ({ children }: Children) => <section>{children}</section>,
 }));
-vi.mock("../../components/ui/ListRowLayout", () => ({
-  ListRowLayout: ({ detail }: { detail: string }) => <div>{detail}</div>,
-}));
 vi.mock("../../components/ui/Notice", () => ({
   Notice: ({ message }: { message: string }) => <p role="alert">{message}</p>,
+}));
+vi.mock("./components/KinListPickRow", () => ({
+  KinListPickRow: ({ choices, onPick }: ComponentProps<typeof KinListPickRow>) =>
+    choices.map(({ value, label }) => (
+      <button key={value} aria-label={label} type="button" onClick={() => onPick(value)} />
+    )),
 }));
 vi.mock("./components/KinWorkPieces", () => ({
   useKinAskBeforeDiscard: () => () => {},
@@ -158,6 +164,21 @@ function mount() {
         lists: [
           { list: "deals", fields: [], rows: [], more: 0 },
           {
+            list: "list:leads",
+            fields: [
+              { name: "title", label: "Lead", kind: "text", writes: true },
+              {
+                name: "region",
+                label: "Region",
+                kind: "choice",
+                writes: true,
+                options: [{ id: "north", name: "North" }],
+              },
+            ],
+            rows: [],
+            more: 0,
+          },
+          {
             list: "clients",
             rows: [],
             more: 0,
@@ -195,7 +216,7 @@ function mount() {
         >
           {phase === "loading" ? null : (
             <>
-              <KinSpaceProspectDraft kit={kit} />
+              <KinSpaceAddDraft kit={kit} />
               {phase === "removed" ? null : <KinSpaceActions kit={kit} block={block} />}
               <RegisterAdds kit={kit} />
             </>
@@ -332,6 +353,44 @@ it("opens a team list's own entry form for its add, never a prospect draft", asy
     expect(button(entry.label)).toBeNull();
     expect(button("Leads")).toBeNull();
     expect(change).not.toHaveBeenCalled();
+  } finally {
+    await close();
+  }
+});
+
+it("shows fixed register values and submits them only while both permissions hold", async () => {
+  const { render, button, change, fill, container, close } = mount();
+  const action = { ...entry, set: { region: "north" } };
+  try {
+    await render(action, ["list:leads"]);
+    await act(async () => button(entry.label).click());
+    expect(container.textContent).toContain("north");
+    await fill("Lead", "Sample");
+    phone.entry = false;
+    await render(action, ["list:leads"]);
+    expect(container.querySelector("input")).toBeNull();
+    expect(change).not.toHaveBeenCalled();
+    phone.entry = true;
+    await render(action, ["list:leads"]);
+    await act(async () => button(entry.label).click());
+    await fill("Lead", "Sample");
+    change.mockResolvedValueOnce({ ok: true, value: { key: "LEA-1", rev: 1 } });
+    await act(async () => button(entry.label).click());
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(change.mock.calls[0]![0]).toMatchObject({
+      list: "list:leads",
+      values: { title: "Sample", region: "north" },
+    });
+    await render({ ...entry, ask: ["region"], set: { title: "Inquiry" } }, ["list:leads"]);
+    await act(async () => button(entry.label).click());
+    await act(async () => button("North").click());
+    change.mockResolvedValueOnce({ ok: true, value: { key: "LEA-2", rev: 1 } });
+    await act(async () => button(entry.label).click());
+    expect(change.mock.calls[1]![0]).toMatchObject({
+      list: "list:leads",
+      values: { title: "Inquiry", region: "north" },
+    });
+    expect(phone.navigate).not.toHaveBeenCalled();
   } finally {
     await close();
   }

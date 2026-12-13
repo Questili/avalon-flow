@@ -32,6 +32,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { uuidv4 } from "../../lib/uuid";
+import { KinListPickRow } from "./components/KinListPickRow";
 import { useKinTab } from "./components/KinTab";
 import { KinWorkTextField, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
@@ -89,17 +90,51 @@ export function useKinSpaceRegisterAdds(kit: KinSpaceKit) {
 }
 
 // A custom action must run as defined, never as a partial add with its other fields dropped.
-function prospectForm(view: KinSpaceKit["view"], item: Item) {
+function addForm(view: KinSpaceKit["view"], item: Item) {
+  if (item.ask.length === 0 || new Set(item.ask).size !== item.ask.length) return null;
+  if (registerOf(item.list) !== null) {
+    const { fields } = kinSpaceListView(view, item.list);
+    const field = (name: string) =>
+      fields.find((one) => one.name === name && one.writes && name !== "state");
+    if (!item.ask.includes("title") && !item.set?.title) return null;
+    const ask = [];
+    for (const name of item.ask) {
+      const held = field(name);
+      if (!held || Object.hasOwn(item.set ?? {}, name)) return null;
+      ask.push({
+        name,
+        label: held.label,
+        options: held.options,
+        multiline: held.multiline === true,
+        max: name === "title" ? KIN_WORK_FORM_LIMITS.name : KIN_WORK_FORM_LIMITS.notes,
+        valid: (value: string) =>
+          held.kind !== "choice" || held.options?.some((option) => option.id === value) === true,
+      });
+    }
+    const fixed = [];
+    for (const [name, value] of Object.entries(item.set ?? {})) {
+      const held = field(name);
+      if (!held || (held.kind === "choice" && !held.options?.some((option) => option.id === value)))
+        return null;
+      fixed.push({ field: held, value });
+    }
+    return { ask, fixed };
+  }
   if (item.list !== "clients" || item.set?.kind !== "prospect") return null;
   const { fields } = kinSpaceListView(view, item.list);
   const field = (name: string) => fields.find((one) => one.name === name && one.writes);
-  if (item.ask.length === 0 || new Set(item.ask).size !== item.ask.length) return null;
   if (!item.ask.includes("title") && !item.set.title) return null;
   const ask = [];
   for (const name of item.ask) {
     const held = field(name);
     if (!isTextField(name) || held?.kind !== "text" || Object.hasOwn(item.set, name)) return null;
-    ask.push({ name, label: held.label, multiline: held.multiline === true, ...textFields[name] });
+    ask.push({
+      name,
+      label: held.label,
+      options: undefined,
+      multiline: held.multiline === true,
+      ...textFields[name],
+    });
   }
   const fixed = [];
   for (const [name, value] of Object.entries(item.set)) {
@@ -136,12 +171,16 @@ function useDraftState(target: ProviderProps["target"], state: ProviderProps["st
   const permission = useAtomValue(kinClient.spaceChange.permissionStateAtom(target.environmentId));
   const view = state._tag === "ready" ? state.value : null;
   const scope = view && JSON.stringify([target.environmentId, target.orgId, view.space, view.me]);
-  const form = draft && view && prospectForm(view, draft.item);
+  const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
+  const form = draft && view && addForm(view, draft.item);
   const revoked =
     permission === "refused" ||
     state._tag === "refused" ||
     state._tag === "gone" ||
-    (view !== null && (!view.can.add.includes("clients") || draft?.scope !== scope || !form));
+    (draft && registerOf(draft.item.list) !== null && !canCreate) ||
+    (draft &&
+      view !== null &&
+      (!view.can.add.includes(draft.item.list) || draft.scope !== scope || !form));
   if (draft && revoked) setDraft(null);
   useKinAskBeforeDiscard(
     draft !== null && Object.values(draft.fields).some((value) => value.trim() !== ""),
@@ -204,7 +243,7 @@ export function KinSpaceActions({
       (item.list === "deals"
         ? canAddDeal
         : registerOf(item.list) !== null
-          ? canAddEntry
+          ? canAddEntry && (registerForm(item) !== null || controller.granted)
           : controller.granted),
   );
   if (!actions.length) return null;
@@ -233,7 +272,7 @@ export function KinSpaceActions({
               }
             />
           );
-        if (!deal && !prospectForm(view, item))
+        if (!deal && !addForm(view, item))
           return (
             <Text key={item.id} textRole="footnote" className="text-foreground-muted">
               {item.label}:{" "}
@@ -256,7 +295,7 @@ export function KinSpaceActions({
   );
 }
 
-export function KinSpaceProspectDraft({ kit }: { readonly kit: KinSpaceKit }) {
+export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
   const controller = useContext(DraftContext);
   const pending = useRef<string | null>(null);
   if (!controller?.draft || !controller.form) return null;
@@ -299,20 +338,32 @@ export function KinSpaceProspectDraft({ kit }: { readonly kit: KinSpaceKit }) {
             detail={kit.text(field, value) ?? value}
           />
         ))}
-        {form.ask.map(({ name, label, multiline, max }, index) => (
-          <KinWorkTextField
-            key={name}
-            label={label}
-            value={draft[name] ?? ""}
-            disabled={saving}
-            maxLength={max}
-            autoFocus={index === 0}
-            multiline={multiline}
-            onChangeText={(value) => {
-              update({ fields: { [name]: value }, problem: null });
-            }}
-          />
-        ))}
+        {form.ask.map(({ name, label, multiline, max, options }, index) =>
+          options ? (
+            <KinListPickRow
+              key={name}
+              label={label}
+              current={draft[name] ?? null}
+              shown={options.find((option) => option.id === draft[name])?.name ?? null}
+              choices={options.map((option) => ({ value: option.id, label: option.name }))}
+              disabled={saving}
+              onPick={(value) => update({ fields: { [name]: value ?? "" }, problem: null })}
+            />
+          ) : (
+            <KinWorkTextField
+              key={name}
+              label={label}
+              value={draft[name] ?? ""}
+              disabled={saving}
+              maxLength={max}
+              autoFocus={index === 0}
+              multiline={multiline}
+              onChangeText={(value) => {
+                update({ fields: { [name]: value }, problem: null });
+              }}
+            />
+          ),
+        )}
       </ListSection>
       {problem ? <Notice tone="danger" message={problem} /> : null}
       <View className="flex-row flex-wrap justify-end gap-2">
