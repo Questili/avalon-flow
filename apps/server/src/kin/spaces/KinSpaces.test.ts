@@ -3662,8 +3662,10 @@ describe("a team space over a company's own list", () => {
           assert.sameMembers(Object.keys(member.rows), [lathe.key, press.key], name);
           assert.strictEqual(member.rows[lathe.key]?.[member.tag], "LTH-01", name);
           assert.notInclude(JSON.stringify(member.view), "Repair cost", name);
+          assert.notInclude(JSON.stringify(member.view), rhea.cost!, name);
           assert.notInclude(JSON.stringify(member.view), "125000", name);
         }
+        assert.include(JSON.stringify((yield* read("rhea")).view.body), rhea.cost!);
         const block = kinSpaceBlocks(rhea.view.body).find(
           (one) => one.type === "list" && kinSpaceListOf(one) === register,
         );

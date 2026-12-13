@@ -1808,6 +1808,26 @@ function isHomeOnly(space: string, body: KinSpaceBody): boolean {
   return visible.length === 1 && kinSpaceIsStarterEntries(kind, visible[0]);
 }
 
+// The creator may see fields that other readers must not learn about, even by key.
+// Project the response only: the shared revision still belongs to everyone.
+function visibleRegisterRecords(
+  body: KinSpaceBody,
+  lists: ReadonlyArray<LoadedList>,
+): KinSpaceBody {
+  const project = (block: KinSpaceBlock): KinSpaceBlock => {
+    if (block.type === "container") return { ...block, blocks: block.blocks.map(project) };
+    if (block.type !== "record" || !isSpaceRegister(block.list)) return block;
+    const list = lists.find((one) => one.list === block.list);
+    const visible = new Set(list?.fields.map((field) => field.name));
+    const fields = block.fields.filter((name) => visible.has(name));
+    return { ...block, fields: fields.length ? fields : ["title"] };
+  };
+  return {
+    ...body,
+    pages: body.pages.map((page) => ({ ...page, blocks: page.blocks.map(project) })),
+  };
+}
+
 /** Full view build including whether any counted row is confidential across all pages. */
 export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -1964,7 +1984,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
             },
           }
         : {}),
-      body,
+      body: walked.some(isSpaceRegister) ? visibleRegisterRecords(body, lists) : body,
       from,
       rev,
       ...(fieldsOnly
