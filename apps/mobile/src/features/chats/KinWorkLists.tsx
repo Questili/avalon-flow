@@ -696,7 +696,7 @@ function useClientsShowing(props: ListProps, tab: KinClientsTab) {
       prospects,
     );
   // Export sits beside the filter, not inside it: it acts on the list, it doesn't narrow it.
-  const exportFor = (shown: KinMineSide): AppBarAction | null =>
+  const exportFor = (shown: KinMineSide | null): AppBarAction | null =>
     tab === "clients" && seesClients
       ? {
           accessibilityLabel: KIN_MARKETING.exportList,
@@ -706,7 +706,7 @@ function useClientsShowing(props: ListProps, tab: KinClientsTab) {
               kinContactListOfClients(
                 kinClientsQuery(
                   props.orgId,
-                  { ...clientsOf(shown), text: "" },
+                  { ...(shown === null ? (held ?? start) : clientsOf(shown)), text: "" },
                   { prospectsElsewhere },
                 ),
               ),
@@ -1036,6 +1036,15 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
   const canCreateClient = useAtomValue(kinClient.workClientCreate.permissionAtom(environmentId));
   const project = useKinProjectsAdd(target);
   const canAddClient = canAdd && canCreateClient;
+  const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
+  const bring: AppBarAction | null =
+    canAdd && canImport
+      ? {
+          accessibilityLabel: KIN_IMPORT.entry,
+          icon: "tray.and.arrow.down",
+          onPress: () => navigation.navigate("KinImport", { environmentId, orgId }),
+        }
+      : null;
   const addItems: ReadonlyArray<Extract<AppBarMenuItem, { readonly onPress: () => void }>> = [
     ...(canAddClient
       ? [
@@ -1088,7 +1097,15 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
           onPress: () =>
             navigation.navigate("KinClientForm", { environmentId, orgId, prospect: true }),
         };
-  return { add, addMenu, addProspect };
+  return { add, addMenu, addProspect, bring };
+}
+
+/** Keep the last chosen scope for Export even when the directory itself isn't on the page. */
+export function useKinUnlistedClients(props: ListProps) {
+  const clients = useClientsShowing(props, "clients");
+  const { add, addMenu, bring } = useKinClientsAdd(props, clients.seesClients);
+  const share = clients.prospectsHome === null ? null : clients.exportFor(null);
+  return { add, addMenu, bring, share };
 }
 
 const clientsCount = (list: ClientsList | null) =>
@@ -1099,7 +1116,6 @@ function ClientsView(
 ) {
   const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
   const named = useKinSectionNamed(props.environmentId);
-  const navigation = useNavigation();
   const openRecord = useKinWorkLink();
   const { environmentId, orgId } = props;
   const scope = useKinViewerScope(environmentId);
@@ -1127,11 +1143,9 @@ function ClientsView(
     prospects,
     m,
   );
-  const { add, addMenu, addProspect } = useKinClientsAdd(props, props.canAdd);
+  const { add, addMenu, addProspect, bring } = useKinClientsAdd(props, props.canAdd);
   const openClient = (to: KinRecordKey) =>
     openRecord("KinClient", { environmentId, orgId, party: to });
-  // The owner level's, as the host has it: the host applies the same gate to the call.
-  const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
   return (
     <NamedList
       inline={props.inline}
@@ -1197,15 +1211,7 @@ function ClientsView(
       }
       add={add}
       addMenu={addMenu}
-      bring={
-        canImport
-          ? {
-              accessibilityLabel: KIN_IMPORT.entry,
-              icon: "tray.and.arrow.down" as const,
-              onPress: () => navigation.navigate("KinImport", { environmentId, orgId }),
-            }
-          : null
-      }
+      bring={bring}
       share={props.exportFor(opens ?? "mine")}
       loading={named("Loading clients")}
       loadFailed={KIN_CLIENTS.loadFailed}

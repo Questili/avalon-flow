@@ -19,7 +19,7 @@ import type {
   KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 
 import { PanelsTopLeftIcon, LayoutPanelTopIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -295,6 +295,11 @@ function ReadySpace(
       ? props.form
       : null;
   const work = layout.kind;
+  const narrowed = useLocation({
+    select: ({ state }) =>
+      (work === "tasks" && !!state.kinTasksNarrow) ||
+      (work === "projects" && !!state.kinProjectsParty),
+  });
   const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(props.environmentId));
   const homeKit = {
     ...kit,
@@ -312,7 +317,7 @@ function ReadySpace(
   };
   const extras = home?.blocks.some((block) => block !== lead) ? (
     <SpaceBlocks page={home} kit={{ ...homeKit, openKey: null }} skip={lead?.id ?? null} />
-  ) : !lead && !layout.work && !layout.money.length ? (
+  ) : !lead && !layout.work && !narrowed && !layout.money.length ? (
     <p className="text-sm text-muted-foreground">
       {kit.m(canShape && layout.choices.length ? HOME_COPY.empty : KIN_SPACE_COPY.nothing)}
     </p>
@@ -405,7 +410,7 @@ function ReadySpace(
               <WorkHome
                 connected={connected}
                 main={main}
-                hideList={!layout.work}
+                hideList={!layout.work && !narrowed}
                 kit={{ ...homeKit, openKey: opened ? null : props.openKey }}
                 kind={work}
                 {...(newTask ? { dialog: "new" as const, onDialog: homeKit.close } : {})}

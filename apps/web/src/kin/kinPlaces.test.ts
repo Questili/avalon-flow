@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KIN_PLACE_PATH,
   kinPlaceOfWork,
+  kinPlaceHome,
   kinRecordOf,
   KIN_SPACE_PATH,
   kinDealAddress,
@@ -18,6 +19,18 @@ import {
 
 const key = KinRecordKey.make("T-12");
 const party = KinRecordKey.make("C-3");
+
+it("does not replace a Clients link with Projects while the chat-only viewer is loading", () => {
+  const spaces = [
+    { id: "clients", name: "Clients" },
+    { id: "projects", name: "Projects" },
+  ];
+  expect(kinPlaceHome(spaces, "clients", "clients", null)).toBeUndefined();
+  expect(kinPlaceHome(spaces, "clients", "clients", true)).toBe("clients");
+  expect(kinPlaceHome(spaces, "clients", "clients", false)).toBe("projects");
+  expect(kinPlaceHome(spaces, "clients", "projects", null)).toBe("projects");
+  expect(kinPlaceHome([], "clients", "clients", null)).toBeNull();
+});
 
 describe("kinPlaceOfWork", () => {
   it.each([

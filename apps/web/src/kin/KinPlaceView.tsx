@@ -8,11 +8,7 @@ import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions"
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_MONEY, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
-import {
-  kinPlaceInPlace,
-  kinPrimaryLayout,
-  kinPrimarySpace,
-} from "@t3tools/client-runtime/kin/kinNavigation";
+import { kinPlaceInPlace, kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
 import {
   KIN_UNAVAILABLE_LINK,
@@ -95,7 +91,7 @@ import {
   KIN_WORK_FORM_COPY,
   type KinClientDraftKind,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { useKinOwnerLevel, useKinSeesClients } from "./useKinOwnerLevel";
+import { useKinOwnerLevel, useKinSeesClients, useKinSeesClientsKnown } from "./useKinOwnerLevel";
 import { KinWorkNotice, KinWorkRowSkeletons, KinLoadFailed } from "./KinWorkParts";
 import { KinWorkTaskList } from "./KinWorkTasks";
 import { kinClient, retryKinAccess } from "./kinClient";
@@ -104,6 +100,7 @@ import {
   KIN_PLACE_PATH,
   kinFilesKept,
   kinPlaceNamed,
+  kinPlaceHome,
   KIN_PROSPECTS_SPACE,
   KIN_SPACE_DEAL_PAGE,
   KIN_SPACE_PATH,
@@ -271,7 +268,7 @@ export function KinPlacesRoute() {
   const pushedDepth = depth > 0 || (record === null && search.task === undefined) ? depth + 1 : 0;
   const target = { environmentId: environmentId as EnvironmentId, orgId: KinOrgId.make(orgId) };
   const spaces = useKinSpaceDirectory(target);
-  const crm = useKinSeesClients(target.environmentId);
+  const crm = useKinSeesClientsKnown(target.environmentId);
   const hasSpace = (id: string) => spaces?.some((space) => space.id === id && !space.archived);
   const form =
     place === "tasks" && search.open === "new"
@@ -287,13 +284,8 @@ export function KinPlacesRoute() {
     !search.invalidLink &&
     !location.state.kinInvalidLink;
   if (home) {
-    if (!spaces) return <SpaceRowSkeletons />;
-    const destination =
-      place === "clients" && (tab === "projects" || !crm) && hasSpace("projects")
-        ? "projects"
-        : kinPrimaryLayout(spaces, place, crm)
-          ? place
-          : null;
+    const destination = kinPlaceHome(spaces, place, tab, crm);
+    if (destination === undefined) return <SpaceRowSkeletons />;
     if (destination) {
       const person = search.person;
       return (
