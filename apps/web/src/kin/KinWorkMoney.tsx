@@ -29,6 +29,7 @@ import {
   type KinOrgId,
   type KinRecordKey,
   type KinShell,
+  type KinSpaceSlot,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -107,6 +108,7 @@ type HomeProps = KinWorkTarget & {
   readonly names: KinWorkDirectory["names"];
   /** The blocks shown; each column keeps their order. */
   readonly parts: ReadonlyArray<KinMoneyBlock>;
+  readonly block?: KinSpaceSlot | undefined;
   /** Drawn above the ledger tabs, inside the same scroll, such as a Space's other blocks. */
   readonly children?: ReactNode;
   readonly lists: KinListsHandle;
@@ -226,7 +228,7 @@ export function KinWorkMoney(props: MoneyProps) {
 
 /** Money's home in a flex column: it scrolls by itself, below whatever header is above it. */
 export function KinMoneyHome(props: HomeProps) {
-  const access = useKinMoneyAccess(props);
+  const access = useKinMoneyAccess(props, { waitForMe: props.block !== undefined });
   if (access._tag === "workRefused")
     return <KinMoneyNotice notice={kinWorkOnlyOwner("money")}>{props.children}</KinMoneyNotice>;
   if (access._tag === "sectionOff")
@@ -275,6 +277,8 @@ export function KinMoneyHome(props: HomeProps) {
     />
   );
   if (access.countryNeeded === false) return home;
+  if (props.block)
+    return <KinCountryFirst environmentId={props.environmentId}>{home}</KinCountryFirst>;
   return (
     <KinCountryFirst environmentId={props.environmentId} waiting={<WaitingMoney {...props} />}>
       {home}
@@ -319,7 +323,12 @@ const LEFT: ReadonlySet<KinMoneyBlock> = new Set(["owed", "look"]);
 function Columns(props: {
   readonly parts: ReadonlyArray<KinMoneyBlock>;
   readonly blocks: Record<Exclude<KinMoneyBlock, "ledgers">, ReactNode>;
+  readonly inline: boolean;
 }) {
+  if (props.inline) {
+    const part = props.parts[0];
+    return part && part !== "ledgers" ? props.blocks[part] : null;
+  }
   // A part with nothing to show leaves an empty slot; `empty:hidden` keeps it out of the gaps.
   const slot = (block: KinMoneyBlock) =>
     block === "ledgers" ? null : (
@@ -357,7 +366,7 @@ function MoneyHome(
   const invoicesOn = kinSectionOn(shell, "invoices");
   const canAddLead =
     useAtomValue(kinClient.leadCreate.permissionAtom(props.environmentId)) && ownerLevel;
-  const facts = useKinMoneyFacts(props, props.names);
+  const inline = props.block !== undefined;
   const scopeNote = kinScopeNote("money", scope);
   const scroller = useRef<HTMLDivElement | null>(null);
   // A Space's other blocks stay whatever Money shows below them.
@@ -371,7 +380,7 @@ function MoneyHome(
     props.onRefresh?.();
   };
   const leaving = () => {
-    props.scroll.remember(scroller.current?.scrollTop ?? null);
+    if (!inline) props.scroll.remember(scroller.current?.scrollTop ?? null);
   };
   const onOpenPage: KinOpenMoneyPage = (page, figure) => {
     leaving();
@@ -391,7 +400,7 @@ function MoneyHome(
   const empty = view?.empty === true;
   // Before anything is tracked, one sentence says what Money will show, and the way to start.
   const first =
-    !empty || !scope.all ? null : agent !== null ? (
+    inline || !empty || !scope.all ? null : agent !== null ? (
       <Button onClick={() => agent.ask(KIN_MONEY.askMessage)}>
         <MessageSquareIcon />
         {KIN_MONEY.ask}
@@ -414,15 +423,16 @@ function MoneyHome(
   return (
     <div
       ref={(node) => {
+        if (inline) return;
         scroller.current = node;
         // Back from a page this home opened lands where it was left.
         const top = node === null ? null : props.scroll.take();
         if (node !== null && top !== null) node.scrollTop = top;
       }}
-      data-kin-money-home=""
-      className={SCROLLS}
+      data-kin-money-home={inline ? undefined : ""}
+      className={inline ? "contents" : SCROLLS}
     >
-      <div className={PAGE}>
+      <div className={inline ? "contents" : PAGE}>
         {props.stale || (state._tag === "ready" && state.stale) ? (
           <KinWorkStaleLine
             environmentId={props.environmentId}
@@ -442,16 +452,25 @@ function MoneyHome(
         )}
         {!hasOwed && summaryFailed ? <KinMoneySummaryStatus failed={onRetry} /> : null}
         <Columns
+          inline={inline}
           parts={props.parts}
           blocks={{
-            bank: ownerLevel ? <KinMoneyBank {...props} onOpen={() => onOpenPage("bank")} /> : null,
+            bank: ownerLevel ? (
+              <KinMoneyBank
+                {...props}
+                slot={props.block?.slot}
+                unreadOnly={props.block?.when === "bankUnread"}
+                title={props.block?.title}
+                onOpen={() => onOpenPage("bank")}
+              />
+            ) : null,
             look:
               !hasOwed && summaryLoading ? (
                 <KinMoneySummaryStatus failed={null} />
               ) : ready === null || view === null || empty ? null : (
-                <KinMoneyLook
+                <MoneyLook
+                  target={props}
                   summary={ready}
-                  facts={facts}
                   suggested={view.suggested}
                   onOpenPage={onOpenPage}
                   onOpenKey={props.onOpenKey}
@@ -489,7 +508,7 @@ function MoneyHome(
               ),
           }}
         />
-        {empty ? (
+        {empty && (!inline || hasOwed || hasLook || props.parts.includes("ledgers")) ? (
           <KinWorkNotice
             {...(kinNothingShown("money", scope) ?? KIN_MONEY.none)}
             {...(first === null ? {} : { action: first })}
@@ -500,8 +519,17 @@ function MoneyHome(
   );
 }
 
+function MoneyLook({
+  target,
+  ...props
+}: Omit<React.ComponentProps<typeof KinMoneyLook>, "facts"> & { readonly target: HomeProps }) {
+  const facts = useKinMoneyFacts(target, target.names);
+  return <KinMoneyLook {...props} facts={facts} />;
+}
+
 export type KinMoneyActionsProps = KinWorkTarget & {
   readonly live?: KinWorkLive;
+  readonly inline?: boolean;
   readonly stale?: boolean;
   readonly lists: KinListsHandle;
   /** Where a new invoice or expense opens once saved. */
@@ -518,7 +546,7 @@ export type KinMoneyActionsProps = KinWorkTarget & {
  * Money refuses or when Money is turned off gets none and issues no Money reads.
  */
 export function KinMoneyActions(props: KinMoneyActionsProps) {
-  const access = useKinMoneyAccess(props);
+  const access = useKinMoneyAccess(props, { waitForMe: props.inline === true });
   if (access._tag !== "allowed") return null;
   return (
     <MoneyActions
@@ -544,7 +572,8 @@ function MoneyActions(
   const statementAgent = useKinAskAgent(props, "money");
   const { ownerLevel, shell } = props;
   // Bank figures and statements are the owner level's; a teammate never asks for them.
-  const cash = useKinCash(props, ownerLevel).state;
+  const bankSetup = ownerLevel && !props.inline;
+  const cash = useKinCash(props, bankSetup).state;
   const envNeeded = useKinCountryNeeded(props);
   const waiting = props.countryNeeded ?? envNeeded;
   const canReceipt =
@@ -559,7 +588,7 @@ function MoneyActions(
   const canRates =
     useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId)) && ownerLevel;
   const canAlerts =
-    useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId)) && ownerLevel;
+    useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId)) && bankSetup;
   const reader = useKinBillReader(props);
   const openBills = useKinOpenBillsChat();
   // Bills are added in the chat with the agent that reads them.
@@ -598,7 +627,7 @@ function MoneyActions(
   const anything = records && (canReceipt || canInvoice || canExpense || canBills);
   const statement =
     records &&
-    ownerLevel &&
+    bankSetup &&
     statementAgent !== null &&
     cash._tag !== "refused" &&
     cash._tag !== "gone"

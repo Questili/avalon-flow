@@ -1,4 +1,8 @@
-import { useProspectMatches } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
+import { kinSpaceHome } from "@t3tools/client-runtime/kin/kinSpaceHome";
+import {
+  useProspectMatches,
+  visibleParts,
+} from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -13,13 +17,17 @@ import {
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   KIN_DEALS_CAP,
+  kinSpaceListsRead,
+  kinSpaceIsNativeSlot,
+  KIN_SPACE_SLOT_PART,
+  type KinSpaceNativeSlot,
   type KinDealState,
   type KinDealsResult,
   type KinSpaceBlock,
 } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
-import { useState } from "react";
-import { View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import type { AppBarSearch } from "../../components/ui/AppBar.types";
@@ -39,13 +47,53 @@ import { useKinDeals } from "./state/useKinDeals";
 import { useKinRates } from "./state/useKinMoney";
 import { useKinWorkDirectory } from "./state/useKinWork";
 
+export function useKinSpaceTabs(kit: KinSpaceKit) {
+  const { view, m } = kit;
+  const [selected, select] = useState<string>();
+  const layout = kinSpaceHome(view, m, selected);
+  const tabs =
+    layout.tabs.length < 2 ? null : (
+      <View className="flex-row flex-wrap gap-x-2 gap-y-1">
+        {layout.tabs.map(({ id, title }) => {
+          const active = layout.page?.id === id;
+          return (
+            <Pressable
+              key={id}
+              accessibilityRole="tab"
+              accessibilityLabel={title}
+              accessibilityState={{ selected: active }}
+              className="min-h-12 min-w-12 max-w-full justify-center active:opacity-70"
+              onPress={() => select(id)}
+            >
+              <Chip label={title} selected={active} wrap />
+            </Pressable>
+          );
+        })}
+      </View>
+    );
+  if (!tabs || kit.openKey || !layout.page) return { layout, tabs, activeKit: kit };
+  // Page-level search and Add only see this tab. Layout changes still address the full Space.
+  const blocks = visibleParts(layout.page.blocks).filter((block) => block.type !== "container");
+  const body = { ...view.body, pages: [{ ...layout.page, blocks }] };
+  const lists = kinSpaceListsRead(body);
+  const can = { ...view.can, add: view.can.add.filter((list) => lists.includes(list)) };
+  return { layout, tabs, activeKit: { ...kit, view: { ...view, body, can } } };
+}
+
 type SlotProps = {
   readonly kit: KinSpaceKit;
   readonly block: Extract<KinSpaceBlock, { type: "slot" }>;
 };
 
-export function KinSpaceSlot({ block, kit }: SlotProps) {
+export function KinSpaceSlot({
+  block,
+  kit,
+  renderNative,
+}: SlotProps & {
+  readonly renderNative: (part: (typeof KIN_SPACE_SLOT_PART)[KinSpaceNativeSlot]) => ReactNode;
+}) {
   if (block.hidden) return null;
+  if (kinSpaceIsNativeSlot(block.slot)) return renderNative(KIN_SPACE_SLOT_PART[block.slot]);
   switch (block.slot) {
     case "dealFilters":
       return reads(kit, "deals") ? <DealFilters kit={kit} /> : null;

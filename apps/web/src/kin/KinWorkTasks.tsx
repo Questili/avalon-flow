@@ -90,7 +90,6 @@ import {
   type KinWorkLive,
 } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { KinRecordKey, type KinRecord } from "@t3tools/contracts";
-import { LegendList } from "@legendapp/list/react";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -140,6 +139,7 @@ import { KinAttentionHandled, KinAttentionItem } from "./KinAttention";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { KinTaskRowChat, useKinOpenTaskChat } from "./KinTaskDiscuss";
+import { KinPagedList } from "./KinPagedList";
 import { kinClient } from "./kinClient";
 import { pressKinTask, useKinOpenTaskRow } from "./kinNextCode";
 import { useNowMinuteMs } from "./useKinClock";
@@ -198,6 +198,7 @@ export function KinWorkTaskList(
     /** On a project's page the list is only that project's, under the project's own summary. */
     readonly within?: "project";
     readonly header?: React.ReactNode;
+    readonly inline?: boolean;
     /** Opens the one search box over every Space with these words; this list stays as it is. */
     readonly onSearchAll?: (text: string) => void;
   },
@@ -404,14 +405,13 @@ export function KinWorkTaskList(
   const chatResult = within === undefined ? kinChatAgreementResult(filter) : null;
   return (
     <>
-      <LegendList<KinTasksItem<KinRecord>>
+      <KinPagedList<KinTasksItem<KinRecord>>
+        inline={props.inline === true}
         data={items}
         keyExtractor={(item) => item.key}
         getItemType={(item) => item.type}
         extraData={[listState, changed, steps.status, steps.nudged, needsYou, answers.busy]}
-        recycleItems
         onEndReached={() => void list.loadMore()}
-        onEndReachedThreshold={0.5}
         ListHeaderComponent={
           <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
             {props.header}
@@ -730,8 +730,6 @@ export function KinWorkTaskList(
             }
           }
         }}
-        estimatedItemSize={60}
-        drawDistance={640}
         className={cn(
           "min-h-0 flex-1 overscroll-contain pb-6",
           // Rows stay up while they are read again; dimming says they may be about to change.

@@ -1,4 +1,13 @@
-import type { KinRecordKey, KinSpaceOp, KinWorkPrincipal } from "@t3tools/contracts";
+import {
+  KIN_SPACE_MONEY_OWNER_PARTS,
+  KIN_SPACE_SLOT_PART,
+  kinSpaceIsNativeSlot,
+  type KinSpaceBlock,
+  type KinRecordKey,
+  type KinSpaceOp,
+  type KinWorkPrincipal,
+} from "@t3tools/contracts";
+import type { KinMoneyBlock } from "@t3tools/client-runtime/kin/kinMoney";
 import type { useMessages } from "gt-react-native";
 import type { KinSpaceDisplay } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import type { useKinSpaceSend } from "./useKinSpaces";
@@ -27,4 +36,23 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   readonly open: (page: string, key: KinRecordKey) => void;
   readonly owner: KinWorkPrincipal | null;
   readonly narrowTo: (owner: KinWorkPrincipal | null) => void;
+}
+
+/** Only visible, authorized slots subscribe to Money. A null part is its actions, not a figure. */
+export function kinSpaceMoneyParts(
+  parts: readonly KinSpaceBlock[],
+  ownerLevel: boolean | undefined,
+) {
+  const slots = new Map<string, KinMoneyBlock | null>();
+  for (const block of parts) {
+    if (block.type !== "slot" || block.hidden || !kinSpaceIsNativeSlot(block.slot)) continue;
+    const part =
+      block.slot === "bankAlerts" || block.slot === "bankStatement"
+        ? "bank"
+        : KIN_SPACE_SLOT_PART[block.slot];
+    if (part === "tasks" || part === "projects" || part === "clients") continue;
+    if (ownerLevel === false && KIN_SPACE_MONEY_OWNER_PARTS.some((id) => id === part)) continue;
+    slots.set(block.id, part);
+  }
+  return slots;
 }

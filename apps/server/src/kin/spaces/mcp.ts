@@ -4,7 +4,9 @@ import {
   KinOrgId,
   KinSpaceBody,
   KinSpaceChangeNote,
+  KinSpaceCustomField,
   KinSpaceId,
+  KinSpaceShapeInput,
   KinSpaceOpInput,
   KinSpaceProblem,
   formatKinMoney,
@@ -34,9 +36,11 @@ import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
+import { chiefRequest } from "./chief.ts";
+import { shortHash } from "../shortHash.ts";
 
 /**
- * A person's own agent shapes their spaces with three tools over the same functions their screen
+ * The Chief shapes personal and shared layouts with the same services each screen
  * calls: what they can build with, what their page shows as text, and small changes by id.
  */
 
@@ -77,8 +81,10 @@ export const SpaceCatalogueInput = Schema.Struct({
     description: "Only this space in spaces; the rest of the catalogue is the same for each.",
   }),
 });
+const team = Schema.optional(Schema.Literal(true));
 export const SpaceReadInput = Schema.Struct({
-  space: KinSpaceId.annotate({ description: "The space's id, such as prospects." }),
+  team,
+  space: KinSpaceId,
   behind: Schema.optional(Schema.String).annotate({
     description: "A list, figure or chart part's id: also list the records behind its number.",
   }),
@@ -92,7 +98,8 @@ export const SpaceReadResult = Schema.Struct({
   space: Schema.String,
   /** Their definition's revision; space_shape takes it as rev. */
   rev: Schema.Number,
-  from: Schema.Literals(["mine", "starter"]),
+  from: Schema.Literals(["mine", "starter", "team"]),
+  fields: Schema.optional(Schema.Array(KinSpaceCustomField)),
   definition: ModelBody,
   ...Outline,
   history: Schema.Array(KinSpaceChangeNote),
@@ -113,25 +120,20 @@ export const SpaceReadResult = Schema.Struct({
 
 export const SpaceShapeInput = Schema.Struct({
   space: KinSpaceId,
-  rev: Schema.optional(NonNegativeInt).annotate({
-    description: "The rev from space_read or the last space_shape.",
-  }),
-  ops: Schema.optional(Schema.Array(KinSpaceOpInput)).annotate({
-    description: "Small changes by id, applied in order, all or none.",
-  }),
-  undo: Schema.optional(Schema.Literal(true)).annotate({
-    description: "Take back the last change.",
-  }),
-  restore: Schema.optional(NonNegativeInt).annotate({
-    description: "Go back to that rev from the history; 0 is the starter layout.",
-  }),
-  why: Schema.optional(Schema.String).annotate({
-    description: 'A few words the person sees in their receipt, such as "Pipeline as a table".',
-  }),
+  team,
+  create: Schema.optional(KinSpaceBody.fields.name.check(Schema.isMaxLength(60))),
+  blank: Schema.optional(Schema.Literal(true)),
+  field: KinSpaceShapeInput.fields.field,
+  rev: Schema.optional(NonNegativeInt),
+  ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
+  undo: Schema.optional(Schema.Literal(true)),
+  restore: Schema.optional(NonNegativeInt),
+  why: Schema.optional(Schema.String),
 });
 export const SpaceShapeResult = Schema.Union([
   Schema.Struct({
     ok: Schema.Literal(true),
+    space: Schema.optional(KinSpaceId),
     rev: Schema.Number,
     rebasedFrom: Schema.optional(Schema.Number),
     /** What the person's screen says, with an Undo beside it. */
@@ -173,8 +175,8 @@ const readViewerOf = Effect.fn("KinSpaceTools.readViewer")(function* (
 const marked = (lead: Lead, hasSensitive: boolean) =>
   hasSensitive ? sensitiveShown({ orgId: lead.orgId, wakeupId: lead.wakeupId }) : Effect.void;
 
-const outlineOf = (view: KinSpaceView, now: number) => {
-  const { text, parts, warnings } = kinSpaceOutline(view, now);
+const outlineOf = (view: KinSpaceView, now: number, shared = false) => {
+  const { text, parts, warnings } = kinSpaceOutline(view, now, shared);
   return { outline: text, parts, warnings };
 };
 
@@ -198,15 +200,30 @@ const runCatalogue = Effect.fnUntraced(function* (
     : { ...all, spaces: all.spaces.filter((one) => one.id === input.space) };
 });
 
+const chiefOnly = new KinChatError({
+  reason: "not_allowed",
+  message: "Ask the Chief of Staff in a direct chat to build a Space or edit the team layout.",
+});
+const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {
   yield* admitted(lead, "space_read", input);
-  const { orgId, people } = yield* personOf(lead);
+  const { orgId, people, personId } = yield* personOf(lead);
+  const chief = yield* chiefRequest(lead, personId);
+  if (input.team && !chief) return yield* chiefOnly;
+  if (input.team && input.behind) return yield* invalid("Read records from your personal view.");
   const viewer = yield* readViewerOf(lead, people);
   const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
     people,
     { orgId, space: input.space },
     viewer,
     true,
+    chief
+      ? {
+          team: input.team === true,
+          ...(input.historyBefore === undefined ? {} : { before: input.historyBefore }),
+        }
+      : undefined,
   );
   yield* marked(lead, hasSensitive);
   const now = yield* Clock.currentTimeMillis;
@@ -220,7 +237,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
         );
   if (input.behind !== undefined && behindPart === null) return yield* notData(input.behind);
   const history =
-    input.historyBefore === undefined
+    chief || input.historyBefore === undefined
       ? { notes: view.history, next: view.historyBefore }
       : yield* KinSpaces.history(people, {
           orgId,
@@ -237,9 +254,10 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
   return {
     space: view.space,
     rev: view.rev,
-    from: view.from,
+    from: input.team ? ("team" as const) : view.from,
+    ...(input.team && view.team?.fields ? { fields: view.team.fields } : {}),
     definition: Struct.omit(view.body, ["hiddenParts"]),
-    ...outlineOf(view, now),
+    ...outlineOf(view, now, input.team),
     history: history.notes,
     ...(history.next === undefined ? {} : { historyBefore: history.next }),
     ...(behindPart === undefined || behindPart === null
@@ -263,6 +281,32 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
   yield* admitted(lead, "space_shape", input);
   const { orgId, personId, person, people } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
+  const chief = yield* chiefRequest(lead, personId);
+  if ((input.create !== undefined || input.team || input.blank || input.field) && !chief)
+    return yield* chiefOnly;
+  if (input.field && !input.team)
+    return yield* invalid("Fields and steps belong to the team layout.");
+  if ((input.space === "new") !== (input.create !== undefined))
+    return yield* invalid('For a new Space use space:"new" and create with its name.');
+  if (
+    input.create !== undefined &&
+    (input.rev !== undefined ||
+      input.undo ||
+      input.restore !== undefined ||
+      input.field ||
+      input.blank)
+  )
+    return yield* invalid("Create with a name and optional ops only.");
+  if (
+    input.blank &&
+    (input.rev === undefined || input.undo || input.restore !== undefined || input.field)
+  )
+    return yield* invalid("Rebuild with the current rev and optional ops only.");
+  const space =
+    input.create === undefined
+      ? input.space
+      : (input.team ? "team-" : "mine-") +
+        shortHash([orgId, personId, lead.wakeupId, input.create].join("\0"), 20);
   const why = input.why?.trim();
   const result = yield* KinSpaces.shape(
     {
@@ -277,23 +321,36 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     },
     {
       orgId,
-      space: input.space,
-      ...(input.rev === undefined ? {} : { rev: input.rev }),
-      ...(input.ops === undefined ? {} : { ops: input.ops }),
+      space,
+      ...(input.team ? { team: true as const } : {}),
+      ...(input.field ? { field: input.field } : {}),
+      ...(input.create !== undefined
+        ? { rev: 0 }
+        : input.rev === undefined
+          ? {}
+          : { rev: input.rev }),
+      ...(input.ops || input.create || input.blank ? { ops: input.ops ?? [] } : {}),
       ...(input.undo === undefined ? {} : { undo: input.undo }),
       ...(input.restore === undefined ? {} : { restore: input.restore }),
       ...(why === undefined || why === "" ? {} : { why }),
     },
+    chief
+      ? {
+          ...(input.create === undefined ? {} : { create: input.create }),
+          ...(input.blank ? { blank: true } : {}),
+        }
+      : undefined,
   );
   if (!result.ok) return result;
   const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
     people,
-    { orgId, space: input.space },
+    { orgId, space },
     viewer,
     true,
+    chief ? { team: input.team === true } : undefined,
   );
   yield* marked(lead, hasSensitive);
-  return { ...result, ...outlineOf(view, yield* Clock.currentTimeMillis) };
+  return { ...result, space, ...outlineOf(view, yield* Clock.currentTimeMillis, input.team) };
 });
 
 export const catalogue = leadTool("KinSpaceTools.catalogue", runCatalogue);
@@ -329,7 +386,7 @@ const shared = {
 export const spaceCatalogueTool = Tool.make("space_catalogue", {
   ...shared,
   description:
-    "What the person asking can build their own spaces (pages such as prospects) from: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
+    "Parts for building Spaces from scratch or changing them in chat: each block kind and what it takes, the lists they may read with each field's name, label and type, and what a block may run for them. A list or field that isn't here doesn't exist for them. Read-only.",
   parameters: SpaceCatalogueInput,
   success: KinSpaceCatalogue,
 }).annotate(McpSchema.EnabledWhen, enabled);
@@ -337,14 +394,14 @@ export const spaceCatalogueTool = Tool.make("space_catalogue", {
 export const spaceReadTool = Tool.make("space_read", {
   ...shared,
   description:
-    "Read the asking person's own layout of a space (prospects): an outline of exactly what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the same as parts, the definition with its rev, and their latest layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
+    "Read a Space (personal unless team:true): an outline of exactly what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the same as parts, the definition with its rev, and their latest layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
   parameters: SpaceReadInput,
   success: SpaceReadResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Change how a space looks for the person asking, when they ask. Only their own layout changes: never a record, and never who sees what (that is Settings → Team). Send small ops by part id with the rev from space_read: {"op":"set","part":"pipeline","props":{"layout":"table","groupBy":null}} (named props are replaced, null clears one, the source stays unless named); {"op":"add","into":"home","after":"start","part":{"id":"mine","type":"list",...}}; {"op":"move","part":"id","into":"home","after":"other-id"}; {"op":"remove","part":"id"}; also page.add, page.set, page.move, page.remove, record.set, name and dock. space_catalogue says what each part takes. All apply or none: on ok false each error gives a code, the allowed values and often a fix to send back as it is. undo true takes back the last change; restore N goes back to rev N (0 is the starter layout). why is a few words the person sees in their receipt. It answers with the new outline.`,
+  description: `Build Spaces in a Chief of Staff DM. Start from scratch with space:"new", create:"Name" and ops on the empty home page. Use returned space id. Personal by default. Only if explicitly asked for team use team:true on read and write (owners create; owners/editors edit). Edit at space_read’s rev. blank:true replaces all parts; only by explicit request. Use space_catalogue for slots, sources and fields. Example ops: [{"op":"add","into":"home","part":{"id":"alerts","type":"slot","slot":"bankAlerts"}}]. Hide with set props:{hidden:true}, not remove. Also move, page.add (tabs), record.set, name, dock. Send team field changes separately. For new record types use list_define and wait for approval before binding the source. undo:true or restore:N. On ok:false nothing changed. Never changes records, grants access, sets up connections or approves actions. Say where to open it in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

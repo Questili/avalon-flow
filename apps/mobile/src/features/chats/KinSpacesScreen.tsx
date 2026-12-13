@@ -1,6 +1,6 @@
 import { KinSpaceWorkHome, type KinSpaceWorkHomeProps } from "./KinSpaceWorkHome";
-import { HOME_COPY, kinSpaceHome } from "@t3tools/client-runtime/kin/kinSpaceHome";
-import { useKinSpaceMoneyHome } from "./KinSpaceMoneyHome";
+import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
+import { KinSpaceFrame, KinSpaceMoneySlot, useKinSpaceMoneyHome } from "./KinSpaceMoneyHome";
 import { KinTeamLayout } from "./KinTeamLayout";
 import { visibleParts } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -49,7 +49,8 @@ import {
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
 import { KinSpaceRows } from "./KinSpaceRows";
-import { KinSpaceSlot, DealFilters, useProspectSearch } from "./KinSpaceSlots";
+import { KinSpaceSlot, DealFilters, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
+import { KinSpaceChartBlock } from "./KinSpaceChartBlock";
 import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
 import { keyParam, targetOf } from "./KinWorkFormScreens";
 import { kinClient } from "./state/kinClient";
@@ -239,7 +240,7 @@ function ReadySpace({
   const allowed = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
   const canShape = allowed && (params.settings === true || openKey === null);
   const [editingTeam, setEditingTeam] = useState(false);
-  const prospects = params.space === "prospects" && openKey === null;
+  const prospects = openKey === null && view.lists.some((list) => list.list === "deals");
   const seesClients = useKinSeesClients(prospects ? target.environmentId : null);
   const dealsOn = useKinSectionOn(prospects ? target.environmentId : null, "deals");
   const [problem, setProblem] = useState<string | null>(null);
@@ -297,13 +298,13 @@ function ReadySpace({
       );
     },
   };
-  const layout = kinSpaceHome(view, m);
+  const { layout, tabs, activeKit } = useKinSpaceTabs(kit);
   const page = openKey
     ? view.body.pages.find((p) => p.id === params.page && p.param === "key")
     : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
-  const deals = useProspectSearch(kit, parts, prospects && seesClients === true && dealsOn);
-  const registerAdds = useKinSpaceRegisterAdds(kit);
+  const deals = useProspectSearch(activeKit, parts, prospects && seesClients === true && dealsOn);
+  const registerAdds = useKinSpaceRegisterAdds(activeKit);
   const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
     setRefreshId((id) => id + 1);
@@ -392,7 +393,7 @@ function ReadySpace({
         : last?.agent && last.rev === view.rev && last.rev > entryRev
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
-  const title = tab?.title ?? page?.title ?? view.body.name;
+  const title = tab?.title ?? (!openKey && tabs ? view.body.name : (page?.title ?? view.body.name));
   const addEntry = m(msg("Add entry"));
   const adds = openKey ? [] : registerAdds;
   const addMenus: AppBarMenu[] =
@@ -422,7 +423,10 @@ function ReadySpace({
   ];
   const top = (
     <>
-      <KinSpaceSwitcher>{tab?.header}</KinSpaceSwitcher>
+      <KinSpaceSwitcher>
+        {tab?.header}
+        {openKey ? null : tabs}
+      </KinSpaceSwitcher>
       {problem ? (
         <Text accessibilityRole="alert" className="text-danger-foreground">
           {problem}
@@ -454,7 +458,14 @@ function ReadySpace({
   );
   const blocks = content.map((block) => {
     const paged = block.type === "list" || (block.type === "slot" && block.slot === "closedDeals");
-    return <Part key={paged ? `${refreshId}:${block.id}` : block.id} kit={kit} block={block} />;
+    return (
+      <Part
+        key={paged ? `${refreshId}:${block.id}` : block.id}
+        kit={kit}
+        block={block}
+        filter={filter}
+      />
+    );
   });
   const bar = {
     title,
@@ -509,7 +520,9 @@ function ReadySpace({
     );
   }
   return (
-    <KinWorkFrame
+    <KinSpaceFrame
+      kit={kit}
+      parts={content}
       form
       title={title}
       {...(dock ? {} : { onBack: () => navigation.goBack() })}
@@ -551,7 +564,7 @@ function ReadySpace({
         {empty}
         {blocks}
       </Activity>
-    </KinWorkFrame>
+    </KinSpaceFrame>
   );
 }
 
@@ -633,7 +646,15 @@ function MoneyFrame({
   );
 }
 
-function Part({ kit, block }: { readonly kit: KinSpaceKit; readonly block: KinSpaceBlock }) {
+function Part({
+  kit,
+  block,
+  filter,
+}: {
+  readonly kit: KinSpaceKit;
+  readonly block: KinSpaceBlock;
+  readonly filter?: WorkFilter | undefined;
+}) {
   switch (block.type) {
     case "container":
       return (
@@ -650,8 +671,20 @@ function Part({ kit, block }: { readonly kit: KinSpaceKit; readonly block: KinSp
     case "actions":
       return <KinSpaceActions kit={kit} block={block} />;
     case "slot":
-      return <KinSpaceSlot kit={kit} block={block} />;
+      return (
+        <KinSpaceSlot
+          kit={kit}
+          block={block}
+          renderNative={(kind) =>
+            kind === "tasks" || kind === "clients" || kind === "projects" ? (
+              <KinSpaceWorkHome inline kit={kit} kind={kind} title={block.title} {...filter} />
+            ) : (
+              <KinSpaceMoneySlot block={block} />
+            )
+          }
+        />
+      );
     case "chart":
-      return <Text className="text-foreground-muted">{kit.m(copy.notHere)}</Text>;
+      return <KinSpaceChartBlock kit={kit} block={block} />;
   }
 }

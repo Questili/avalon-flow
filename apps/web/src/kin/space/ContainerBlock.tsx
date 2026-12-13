@@ -1,4 +1,8 @@
-import type { KinSpaceBlock, KinSpaceContainer } from "@t3tools/contracts";
+import {
+  kinSpaceIsNativeSlot,
+  type KinSpaceBlock,
+  type KinSpaceContainer,
+} from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
 import { BlockHeader } from "./BlockHeader";
@@ -32,6 +36,8 @@ export function ContainerBlock(props: {
   const { block, kit } = props;
   const shown = block.blocks.filter((child) => child.hidden !== true);
   const row = block.direction === "row";
+  const native =
+    row && shown.some((child) => child.type === "slot" && kinSpaceIsNativeSlot(child.slot));
   const strip = row && shown.length > 1 && shown.every((child) => child.type === "figure");
   return (
     <section className="flex min-w-0 flex-col gap-3" data-kin-block={block.id}>
@@ -58,9 +64,16 @@ export function ContainerBlock(props: {
           </div>
         </div>
       ) : row ? (
-        <div className={cn("grid items-stretch gap-3", columnsFor(shown.length))}>
+        <div
+          className={cn(
+            "grid items-stretch gap-3",
+            native
+              ? "grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]"
+              : columnsFor(shown.length),
+          )}
+        >
           {shown.map((child) => (
-            <div key={child.id} className={cn("min-w-0", LAST_ODD)}>
+            <div key={child.id} className={cn("min-w-0", !native && LAST_ODD)}>
               <props.Child block={child} kit={kit} />
             </div>
           ))}

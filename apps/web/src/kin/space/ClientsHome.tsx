@@ -125,12 +125,14 @@ export function ClientsHome({
   main,
   connected,
   hideList = false,
+  inline = false,
 }: {
   readonly kit: Kit;
   readonly children?: ReactNode;
   readonly connected: boolean;
   readonly main: boolean;
   readonly hideList?: boolean;
+  readonly inline?: boolean;
 }) {
   const { target } = kit;
   const { environmentId, orgId } = target;
@@ -281,7 +283,7 @@ export function ClientsHome({
     if (failed !== null) toastManager.add({ type: "error", title: failed });
   };
 
-  const compactToolbar = opening && beside;
+  const compactToolbar = inline || (opening && beside);
   // Import takes the pane over; the list stays mounted under it so its filters and words return.
   const importing =
     dialog === "import" && ownerLevel && hostClients && !placeRefused && sectionOff === null;
@@ -418,6 +420,7 @@ export function ClientsHome({
                   </div>
                 ) : (
                   <KinWorkClientsList
+                    inline={inline}
                     {...target}
                     live={state.live}
                     stale={state.stale}

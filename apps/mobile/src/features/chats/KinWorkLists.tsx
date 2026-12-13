@@ -58,6 +58,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppBar } from "./components/KinAppBar";
+import { KinSpaceInlineBar, KinSpaceInlineContent, KinSpaceInlineList } from "./KinSpaceInline";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -244,6 +245,7 @@ type ListItem =
 
 /** Clients or projects as a list: only the rows in view mount, and more load at the foot. */
 function NamedList(props: {
+  readonly inline?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly title: string;
   readonly subtitle?: string | undefined;
@@ -299,13 +301,17 @@ function NamedList(props: {
   const { state, list, add, items } = props;
   const pull = useKinListPull(state.loading || state.refreshing, list.refresh);
   const shown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
+  const inline = props.inline;
+  const Bar = inline ? KinSpaceInlineBar : AppBar;
+  const Content = inline ? KinSpaceInlineContent : ScreenContent;
+  const List = inline ? KinSpaceInlineList<ListItem> : LegendList<ListItem>;
   return (
-    <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
+    <View collapsable={false} className={inline ? "-mx-4" : "flex-1 bg-screen"}>
+      <Bar
         title={props.title}
         subtitle={props.subtitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: list.refresh }}
-        actions={kinTabActions(tab, [
+        actions={kinTabActions(inline ? null : tab, [
           ...(props.bring === undefined || props.bring === null ? [] : [props.bring]),
           ...(props.share === undefined || props.share === null ? [] : [props.share]),
           ...(add === null
@@ -337,9 +343,9 @@ function NamedList(props: {
           },
         })}
       />
-      <ScreenContent surface="screen">
+      <Content surface="screen">
         {props.header == null ? null : <KinListPinned>{props.header}</KinListPinned>}
-        <LegendList<ListItem>
+        <List
           renderScrollComponent={NativeScrollView}
           {...pull}
           className="flex-1"
@@ -350,7 +356,7 @@ function NamedList(props: {
             paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item: ListItem) => item.id}
           getItemType={(item) => item.type}
           extraData={props.extra}
           estimatedItemSize={72}
@@ -426,7 +432,7 @@ function NamedList(props: {
               )}
             </>
           }
-          renderItem={({ item }) =>
+          renderItem={({ item }: { item: ListItem }) =>
             item.type === "group" ? (
               <KinProjectsGroupHeading item={item} onOpen={props.onOpenClient} />
             ) : (
@@ -438,7 +444,7 @@ function NamedList(props: {
             )
           }
         />
-      </ScreenContent>
+      </Content>
     </View>
   );
 }
@@ -637,6 +643,7 @@ function ClientsLoading(props: {
 }
 
 type SpaceChromeProps = {
+  readonly inline?: boolean | undefined;
   readonly title?: string | undefined;
   readonly extraMenus?: ReadonlyArray<AppBarMenu> | undefined;
   readonly listHeader?: React.ReactNode | undefined;
@@ -863,7 +870,7 @@ export function KinClientsHome(props: ListProps & SpaceChromeProps) {
       role="tab"
     />
   );
-  return <ClientsSides {...props} header={header} clients={clients} />;
+  return <ClientsSides {...props} header={props.inline ? null : header} clients={clients} />;
 }
 
 /** The clients themselves, both sides, once the host has said whether prospects live elsewhere. */
@@ -877,6 +884,7 @@ function ClientsSides({
   }) {
   const { showing, held, me } = shown;
   if (shown.prospectsHome === null && !props.stale) {
+    if (props.inline) return <KinWorkRowSkeletons />;
     return (
       <ClientsLoading
         environmentId={props.environmentId}
@@ -1126,6 +1134,7 @@ function ClientsView(
   const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
   return (
     <NamedList
+      inline={props.inline}
       environmentId={environmentId}
       title={props.title ?? KIN_CLIENTS.title}
       menu={kinScopeMenu(
@@ -1266,6 +1275,7 @@ function ProjectsView(props: ProjectsViewProps) {
   const nothing = kinProjectsNothing(filter, scope);
   return (
     <NamedList
+      inline={props.inline}
       end={kinProjectsEnd(filter, state.records.length, state.more)}
       environmentId={environmentId}
       title={props.title ?? KIN_CLIENTS.title}

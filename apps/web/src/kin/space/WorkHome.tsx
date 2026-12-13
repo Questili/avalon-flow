@@ -95,6 +95,7 @@ export function WorkHome(props: {
   readonly children?: React.ReactNode;
   /** The Space draws its own list in `children`: keep the actions, dialogs and records, not the list. */
   readonly hideList?: boolean;
+  readonly inline?: boolean;
   /** New or Search, when the address holds it; otherwise WorkHome keeps it. */
   readonly dialog?: WorkHomeDialog | null;
   readonly onDialog?: (dialog: WorkHomeDialog | null) => void;
@@ -239,6 +240,7 @@ export function WorkHome(props: {
       </div>
     ) : kind === "tasks" ? (
       <KinWorkTaskList
+        inline={props.inline === true}
         key={JSON.stringify([narrow.party?.key, narrow.project?.key, narrow.owner, narrow.view])}
         {...target}
         live={state.live}
@@ -259,6 +261,7 @@ export function WorkHome(props: {
       />
     ) : (
       <KinWorkProjectsTab
+        inline={props.inline === true}
         key={party?.key ?? "all"}
         projectOnly={!seesClients}
         party={seesClients ? party : null}

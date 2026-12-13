@@ -1,13 +1,22 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
+  kinSpaceIsNativeSlot,
+  KIN_SPACE_NATIVE_SLOTS,
+  KIN_SPACE_SLOT_PART,
+  type KinSpaceNativeSlot,
   KinRecordKey,
+  type KinSpaceSlot,
   type KinSpaceActions,
   type KinSpaceBlock,
   type KinSpacePage,
 } from "@t3tools/contracts";
 
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { kinLazy, KinLazy } from "../KinLazy";
+import { useKinHostAt } from "../useKinHost";
 import { ActionsBlock, actionItems } from "./ActionsBlock";
 import { BlockHeader } from "./BlockHeader";
+import { ChartBlock } from "./ChartBlock";
 import { ContainerBlock } from "./ContainerBlock";
 import { FigureBlock } from "./FigureBlock";
 import type { Kit } from "./kit";
@@ -15,7 +24,66 @@ import { ListBlock } from "./ListBlock";
 import { RecordBlock } from "./RecordBlock";
 import { SpaceClosedDeals, SpaceDeal } from "./SpaceDeal";
 import { SpaceDealConcerns, SpaceDealFigures, SpaceDealFilters } from "./SpaceDealFigures";
-import { SpaceNote } from "./surfaces";
+import { SpaceNote, SpaceRowSkeletons } from "./surfaces";
+
+export const WorkHome = kinLazy(() =>
+  import("./WorkHome").then(({ WorkHome }) => ({ default: WorkHome })),
+);
+export const ClientsHome = kinLazy(() =>
+  import("./ClientsHome").then(({ ClientsHome }) => ({ default: ClientsHome })),
+);
+export const SpaceMoneyHome = kinLazy(() =>
+  import("./SpaceMoneyHome").then(({ SpaceMoneyHome }) => ({ default: SpaceMoneyHome })),
+);
+
+function NativeSlot({
+  block,
+  kit,
+  slot,
+}: {
+  readonly block: KinSpaceSlot;
+  readonly kit: Kit;
+  readonly slot: KinSpaceNativeSlot;
+}) {
+  const connected = kinHostLink(useKinHostAt(kit.target.environmentId)) === "connected";
+  // The Space, not each individual list, opens the record in its own pane.
+  const listKit = { ...kit, openKey: null };
+  const part =
+    slot === "bankAlerts" || slot === "bankStatement" ? "bank" : KIN_SPACE_SLOT_PART[slot];
+  return (
+    <section
+      className="@container flex min-w-0 flex-col gap-2 empty:hidden"
+      data-kin-block={block.id}
+    >
+      <KinLazy fallback={<SpaceRowSkeletons />}>
+        {part === "tasks" || part === "projects" || part === "clients" ? (
+          <>
+            <BlockHeader
+              kit={kit}
+              block={{ ...block, title: block.title ?? KIN_SPACE_NATIVE_SLOTS[slot] }}
+            />
+            {part === "clients" ? (
+              <ClientsHome kit={listKit} connected={connected} main inline />
+            ) : (
+              <WorkHome
+                kit={listKit}
+                connected={connected}
+                main
+                inline
+                kind={part}
+                {...(part === "tasks" && kit.form === "new" && kit.close
+                  ? { dialog: "new" as const, onDialog: kit.close }
+                  : {})}
+              />
+            )}
+          </>
+        ) : (
+          <SpaceMoneyHome block={block} kit={kit} parts={part ? [part] : []} />
+        )}
+      </KinLazy>
+    </section>
+  );
+}
 
 /** One block, by its kind; a kind this client doesn't draw says to update. */
 function SpaceBlock(props: { readonly block: KinSpaceBlock; readonly kit: Kit }) {
@@ -33,6 +101,8 @@ function SpaceBlock(props: { readonly block: KinSpaceBlock; readonly kit: Kit })
     case "record":
       return <RecordBlock block={block} kit={kit} />;
     case "slot":
+      if (kinSpaceIsNativeSlot(block.slot))
+        return <NativeSlot block={block} kit={kit} slot={block.slot} />;
       // A page's whole deal; on a page without a record it has nothing to draw.
       if (block.slot === "deal")
         return kit.param === undefined ? null : (
@@ -44,7 +114,7 @@ function SpaceBlock(props: { readonly block: KinSpaceBlock; readonly kit: Kit })
       if (block.slot === "dealConcerns") return <SpaceDealConcerns block={block} kit={kit} />;
       return <NotDrawn block={block} kit={kit} />;
     case "chart":
-      return <NotDrawn block={block} kit={kit} />;
+      return <ChartBlock block={block} kit={kit} />;
   }
 }
 

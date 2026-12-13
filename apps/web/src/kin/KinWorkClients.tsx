@@ -88,7 +88,6 @@ import type {
   KinRecordKey,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { LegendList } from "@legendapp/list/react";
 import {
   CalendarIcon,
   ChevronRightIcon,
@@ -142,6 +141,7 @@ import { SpaceCount, SpaceRowSkeletons, spaceSegment } from "./space/surfaces";
 import { KinPromiseFrom } from "./KinPromises";
 import { useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinWorkRow } from "./KinWorkTasks";
+import { KinPagedList } from "./KinPagedList";
 import { kinClient } from "./kinClient";
 import { KinClientDeals } from "./KinDeals";
 import { kinSectionNamedWords, kinSectionOn } from "@t3tools/client-runtime/kin/kinShell";
@@ -178,6 +178,7 @@ type ClientsListProps = KinWorkTarget & {
   /** Where it starts instead of the viewer's own start, such as a campaign's prospects. */
   readonly start?: KinClientsFilter;
   readonly header?: React.ReactNode;
+  readonly inline?: boolean;
 };
 
 /**
@@ -277,15 +278,14 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
             : (someone.find((one) => one.key === value)?.who ?? "anyone"),
     });
   return (
-    <LegendList<KinPartyRow>
+    <KinPagedList<KinPartyRow>
+      inline={props.inline === true}
       data={state.records}
       keyExtractor={(row) => row.recordId}
       extraData={state}
-      recycleItems
       onEndReached={() => {
         if (state.more) void list.loadMore();
       }}
-      onEndReachedThreshold={0.5}
       ListHeaderComponent={
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
           {props.header}
@@ -501,8 +501,6 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
           </div>
         );
       }}
-      estimatedItemSize={60}
-      drawDistance={640}
       className={cn("min-h-0 flex-1 overscroll-contain pb-6", state.refreshing && "opacity-70")}
     />
   );
@@ -556,6 +554,7 @@ export function KinWorkProjectsTab(
     /** Where it starts: one client's projects, when its page opened it. */
     readonly party?: KinWorkRef | null;
     readonly header?: React.ReactNode;
+    readonly inline?: boolean;
     /**
      * A member without Clients, reading the projects they lead, are on or hold a task in: nothing
      * opens a client or tells of its last contact.
@@ -598,15 +597,14 @@ export function KinWorkProjectsTab(
   const end =
     listShown === "rows" ? kinProjectsEnd(filter, state.records.length, state.more) : null;
   return (
-    <LegendList<ProjectsItem>
+    <KinPagedList<ProjectsItem>
+      inline={props.inline === true}
       data={items}
       keyExtractor={(item) => item.id}
       extraData={state}
-      recycleItems
       onEndReached={() => {
         if (state.more) void list.loadMore();
       }}
-      onEndReachedThreshold={0.5}
       ListHeaderComponent={
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 pt-2 pb-1">
           {props.header}
@@ -722,7 +720,6 @@ export function KinWorkProjectsTab(
         )
       }
       estimatedItemSize={56}
-      drawDistance={640}
       className={cn("min-h-0 flex-1 overscroll-contain pb-6", state.refreshing && "opacity-70")}
     />
   );

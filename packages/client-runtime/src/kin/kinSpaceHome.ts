@@ -1,6 +1,8 @@
 import { msg, type M } from "gt-i18n";
 import {
   KIN_SPACE_MONEY_OWNER_PARTS,
+  KIN_SPACE_NATIVE_SLOTS,
+  kinSpaceIsNativeSlot,
   kinSpaceHomeDefaults,
   type KinSpaceBlock,
   type KinSpaceHomePart,
@@ -38,14 +40,23 @@ type Choice = {
 function blockName(block: KinSpaceBlock, m: M) {
   if (block.title) return block.title;
   if (block.type === "actions") return block.items.map((item) => item.label).join(" / ");
+  if (block.type === "slot" && kinSpaceIsNativeSlot(block.slot))
+    return KIN_SPACE_NATIVE_SLOTS[block.slot];
   if (block.type === "slot" && block.slot === "dealFilters") return m(msg("Deal filters"));
   if (block.type === "container" && block.id === "figures") return m(msg("Pipeline totals"));
   return block.id.replaceAll("-", " ");
 }
 
-export function kinSpaceHome(view: KinSpaceView, m: M) {
-  const page = view.body.pages.find((one) => !one.param);
-  const { kind, hidden } = kinSpaceHomeDefaults(view.space, view.body);
+export function kinSpaceHome(view: KinSpaceView, m: M, selected?: string) {
+  const homes = view.body.pages.filter((one) => !one.param);
+  const page = homes.find((one) => one.id === selected) ?? homes[0];
+  const tabs = homes.map(({ id, title }) => ({
+    id,
+    title: title ?? (id === "home" ? view.body.name : id.replaceAll("-", " ")),
+  }));
+  const defaults = kinSpaceHomeDefaults(view.space, view.body);
+  const kind = view.body.composed ? null : defaults.kind;
+  const hidden = defaults.hidden;
   const blocks = page?.blocks ?? [];
   const entries = kind && blocks.find((block) => block.id === "entries");
   const invoicesOff = kind === "money" && !view.lists.some((list) => list.list === "invoices");
@@ -78,6 +89,7 @@ export function kinSpaceHome(view: KinSpaceView, m: M) {
   const money = kind === "money" ? available.filter((id) => !hidden.has(id)) : [];
   return {
     kind,
+    tabs,
     work: kind && kind !== "money" && !hidden.has(kind) ? kind : null,
     money,
     choices: view.team?.archived

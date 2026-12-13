@@ -86,6 +86,7 @@ import { LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "./components/KinAppBar";
+import { KinSpaceInlineBar, KinSpaceInlineContent, KinSpaceInlineList } from "./KinSpaceInline";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -206,6 +207,7 @@ export function KinTasksList(
     };
     /** Rendered inside a Space: omits the legacy view switch and carries the Space's chrome. */
     readonly space?: {
+      readonly inline?: boolean | undefined;
       readonly header?: React.ReactNode | undefined;
       readonly footer?: React.ReactNode | undefined;
       readonly menus?: ReadonlyArray<AppBarMenu> | undefined;
@@ -569,15 +571,21 @@ export function KinTasksList(
     inWithin: within !== undefined,
     spaceMenus: props.space?.menus,
   });
+  const inline = props.space?.inline;
+  const Bar = inline ? KinSpaceInlineBar : AppBar;
+  const Content = inline ? KinSpaceInlineContent : ScreenContent;
+  const List = inline
+    ? KinSpaceInlineList<KinTasksItem<KinRecord>>
+    : AnimatedLegendList<KinTasksItem<KinRecord>>;
   return (
-    <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
+    <View collapsable={false} className={inline ? "-mx-4" : "flex-1 bg-screen"}>
+      <Bar
         title={props.title}
         refresh={{
           accessibilityLabel: gt({ context: "button: reload the list" })`Refresh`,
           onPress: refresh,
         }}
-        actions={kinTabActions(tab, [
+        actions={kinTabActions(inline ? null : tab, [
           ...(add === null ? [] : [add]),
           ...(within?.bar.actions ?? []),
         ])}
@@ -598,9 +606,9 @@ export function KinTasksList(
           },
         })}
       />
-      <ScreenContent surface="screen">
+      <Content surface="screen">
         {/* Hundreds of tasks stay cheap: only the rows in view mount. */}
-        <AnimatedLegendList<KinTasksItem<KinRecord>>
+        <List
           ref={within?.listRef}
           itemLayoutAnimation={TASK_LAYOUT}
           renderScrollComponent={NativeScrollView}
@@ -614,7 +622,7 @@ export function KinTasksList(
             paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
-          keyExtractor={(item) => item.key}
+          keyExtractor={(item: KinTasksItem<KinRecord>) => item.key}
           extraData={[listState, changed, found, steps.status, needsYou, answers.busy, chatsLive]}
           estimatedItemSize={76}
           recycleItems
@@ -835,7 +843,7 @@ export function KinTasksList(
               ) : null}
             </>
           }
-          renderItem={({ item }) => {
+          renderItem={({ item }: { item: KinTasksItem<KinRecord> }) => {
             switch (item.type) {
               case "heading":
                 return (
@@ -959,12 +967,12 @@ export function KinTasksList(
             }
           }}
         />
-      </ScreenContent>
+      </Content>
       {left === null || (notice !== null && notice.undo !== null) ? null : (
         <KinTasksUndoToast
           key={`left:${viewer}:${left.record.key}:${left.record.rev}`}
           text={left.text}
-          bottom={(tab?.bottomClearance ?? bottomInset) + 12}
+          bottom={inline ? null : (tab?.bottomClearance ?? bottomInset) + 12}
           onUndo={left.undo === null ? null : undoLeave}
           onDismiss={forgetLeft}
         />
@@ -973,7 +981,7 @@ export function KinTasksList(
         <KinTasksUndoToast
           key={feedback.key}
           text={feedback.text}
-          bottom={(tab?.bottomClearance ?? bottomInset) + 12}
+          bottom={inline ? null : (tab?.bottomClearance ?? bottomInset) + 12}
           onUndo={canChange ? feedback.undo : null}
           onDismiss={feedback.dismiss}
         />

@@ -10,7 +10,11 @@ import {
   kinWorkOnlyOwner,
 } from "@t3tools/client-runtime/kin/kinWork";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
-import type { KinRecordKey } from "@t3tools/contracts";
+import {
+  KIN_SPACE_MONEY_OWNER_PARTS,
+  type KinRecordKey,
+  type KinSpaceSlot,
+} from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
@@ -41,6 +45,7 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "../useKinWork";
+import { BlockHeader } from "./BlockHeader";
 import type { Kit } from "./kit";
 import { SpaceRowSkeletons } from "./surfaces";
 
@@ -90,7 +95,12 @@ function useMoneyOpens(target: KinWorkTarget, replaceForm = false) {
   };
 }
 
-function SpaceMoneyShell(props: { readonly extras?: ReactNode; readonly children: ReactNode }) {
+function SpaceMoneyShell(props: {
+  readonly inline: boolean;
+  readonly extras?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  if (props.inline) return props.children;
   const hasExtras = props.extras !== undefined && props.extras !== null && props.extras !== false;
   return (
     <div className={FALLBACK_SCROLL}>
@@ -110,6 +120,7 @@ function SpaceMoneyShell(props: { readonly extras?: ReactNode; readonly children
 export function SpaceMoneyHome(props: {
   readonly kit: Kit;
   readonly parts: ReadonlyArray<KinMoneyBlock>;
+  readonly block?: KinSpaceSlot | undefined;
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
@@ -117,6 +128,18 @@ export function SpaceMoneyHome(props: {
   // Work's own stream, as Money's page has it: who may read Work, and whether it fell behind.
   const work = useKinWork(target);
   const access = useKinMoneyAccess(target, { waitForMe: true });
+  const { block, kit } = props;
+  const part = props.parts[0];
+  if (
+    block &&
+    (work._tag === "refused" ||
+      access._tag === "workRefused" ||
+      access._tag === "sectionOff" ||
+      access._tag === "refused" ||
+      ((kit.view.ownerLevel === false || (access._tag === "allowed" && !access.ownerLevel)) &&
+        KIN_SPACE_MONEY_OWNER_PARTS.some((id) => id === part)))
+  )
+    return null;
   const retryAccess = () => {
     retryKinAccess(target.environmentId);
     appAtomRegistry.refresh(
@@ -134,7 +157,7 @@ export function SpaceMoneyHome(props: {
     return <KinMoneyNotice notice={kinWorkOffline("money")}>{props.children}</KinMoneyNotice>;
   if (work._tag === "failed" || access._tag === "failed") {
     return (
-      <SpaceMoneyShell extras={props.children}>
+      <SpaceMoneyShell inline={block !== undefined} extras={props.children}>
         <KinLoadFailed
           what={KIN_WORK_LOAD_FAILED}
           cause={access._tag === "failed" ? access.cause : null}
@@ -146,23 +169,42 @@ export function SpaceMoneyHome(props: {
   }
   if (work._tag === "loading" || access._tag === "pending") {
     return (
-      <SpaceMoneyShell extras={props.children}>
+      <SpaceMoneyShell inline={block !== undefined} extras={props.children}>
         <div role="status" aria-label={gt`Loading Money`}>
           <SpaceRowSkeletons />
         </div>
       </SpaceMoneyShell>
     );
   }
-  return (
-    <SpaceMoneyReady kit={props.kit} parts={props.parts} stale={work.stale}>
-      {props.children}
-    </SpaceMoneyReady>
+  const content =
+    block?.slot === "moneyActions" ? (
+      <div className="flex flex-wrap items-center gap-2">
+        <SpaceMoneyActionsReady
+          kit={kit}
+          live={work.live}
+          stale={work.stale}
+          inline
+          dialog={kit.form === "invoice" || kit.form === "expense" ? kit.form : null}
+          onDialog={kit.close ?? noop}
+        />
+      </div>
+    ) : (
+      <SpaceMoneyReady {...props} stale={work.stale} />
+    );
+  return block?.title && part !== "bank" ? (
+    <>
+      <BlockHeader block={block} kit={kit} />
+      {content}
+    </>
+  ) : (
+    content
   );
 }
 
 function SpaceMoneyReady(props: {
   readonly kit: Kit;
   readonly parts: ReadonlyArray<KinMoneyBlock>;
+  readonly block?: KinSpaceSlot | undefined;
   readonly stale: boolean;
   readonly children?: ReactNode;
 }) {
@@ -177,6 +219,7 @@ function SpaceMoneyReady(props: {
       stale={props.stale}
       names={directory.names}
       parts={props.parts}
+      block={props.block}
       lists={lists}
       onOpenList={opens.list}
       onOpenKey={opens.entry}
@@ -236,6 +279,7 @@ export function SpaceMoneyActions(props: {
 function SpaceMoneyActionsReady(props: {
   readonly kit: Kit;
   readonly live: KinWorkLive;
+  readonly inline?: boolean;
   readonly stale: boolean;
   readonly dialog: KinPlaceDialog | null;
   readonly onDialog: (next: KinPlaceDialog | null) => void;
@@ -279,6 +323,7 @@ function SpaceMoneyActionsReady(props: {
       <KinMoneyActions
         {...target}
         live={props.live}
+        inline={props.inline === true}
         stale={props.stale}
         lists={lists}
         onOpenKey={opens.entry}

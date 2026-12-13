@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { KIN_WORK_PAGE } from "@t3tools/client-runtime/kin/kinWorkList";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinSpaceAmount, kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -11,6 +12,7 @@ import {
   KinPersonId,
   KinRecordId,
   KinRecordKey,
+  type AuthSessionState,
   type KinContactListInput,
   type KinPartiesInput,
   type KinPartyPage,
@@ -29,11 +31,15 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { environmentSession } from "../../state/session";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { KinSpacePage } from "../KinSpacePage";
 import { kinClient } from "../kinClient";
 import { kinPlacesAtom } from "../kinPlacesAtom";
+import { kinRouteHostAtom } from "../useKinHost";
 import { kinWorkLiveAtom } from "../useKinWork";
 import { ClientsHome, clientsHomeInlineKey } from "./ClientsHome";
+import { ClientsHome as LazyClientsHome } from "./SpaceBlocks";
 import type { Kit } from "./kit";
 
 const zoya = KinPersonId.make("person-zoya");
@@ -89,6 +95,7 @@ function makeRegistry(input: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly detail?: KinPartyPage;
+  readonly space?: KinSpaceView;
 }) {
   const { environmentId, orgId } = input;
   const target = { environmentId, orgId };
@@ -178,6 +185,37 @@ function makeRegistry(input: {
       kinClient.importRuns({ environmentId, input: { orgId } }),
       AsyncResult.success({ runs: [] }),
     ),
+    ...(input.space === undefined
+      ? []
+      : [
+          Atom.initialValue(
+            environmentSession.sessionStateAtom(environmentId),
+            AsyncResult.success<AuthSessionState>({
+              authenticated: true,
+              scopes: ["kin:chat"],
+              auth: {
+                policy: "loopback-browser",
+                bootstrapMethods: [],
+                sessionMethods: [],
+                sessionCookieName: "test-session",
+              },
+            }),
+          ),
+          Atom.initialValue(kinRouteHostAtom(environmentId), {
+            _tag: "host",
+            environmentId,
+            connected: true,
+            probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId, personId: zoya }] } },
+          }),
+          Atom.initialValue(kinClient.spaceShape.permissionAtom(environmentId), true),
+          Atom.initialValue(
+            kinClient.spaceLive({
+              environmentId,
+              input: { orgId, space: input.space.space, homeOnly: true },
+            }),
+            AsyncResult.success(input.space),
+          ),
+        ]),
     ...(input.detail === undefined
       ? []
       : [
@@ -507,6 +545,104 @@ describe("ClientsHome", () => {
     expect(onClose).toHaveBeenCalledOnce();
     await expect.element(page.getByTestId("own-empty")).toBeVisible();
     expect(clientsSpy).not.toHaveBeenCalled();
+  });
+
+  it("pages an embedded directory on demand and comes back to the loaded rows after closing a client", async () => {
+    const environmentId = EnvironmentId.make("env-portfolio");
+    const orgId = KinOrgId.make("org-portfolio");
+    const first = row("C-1", "Invented Brightwater Clinics");
+    const next = row("C-2", "Invented Harbour Paper Co");
+    const rows = [
+      first,
+      ...Array.from({ length: KIN_WORK_PAGE - 1 }, (_, i) => row(`C-${i + 3}`, `Account ${i + 3}`)),
+    ];
+    const longTitle = "Quarterly sales plans and forecasts for the coming year";
+    const space: KinSpaceView = {
+      space: "portfolio",
+      body: {
+        name: "Portfolio",
+        version: 1,
+        composed: true,
+        pages: [
+          {
+            id: "work",
+            title: "Relationships",
+            blocks: [
+              { type: "slot", id: "contacts", slot: "clientDirectory", title: "Accounts" },
+              { type: "container", id: "after", title: "Milestones", blocks: [] },
+            ],
+          },
+          {
+            id: "plan",
+            title: longTitle,
+            blocks: [{ type: "container", id: "targets", title: "Revenue targets", blocks: [] }],
+          },
+          { id: "detail", param: "key", title: "Record only", blocks: [] },
+        ],
+      },
+      from: "mine",
+      rev: 1,
+      history: [],
+      can: { add: [] },
+      me: zoya,
+      people: [],
+      lists: [],
+    };
+    using _clients = vi.spyOn(kinClient.workClients, "run").mockImplementation((_reg, call) =>
+      Effect.succeed({
+        parties: call.input.cursor ? [next] : rows,
+        total: rows.length + 1,
+        nextCursor: call.input.cursor ? null : "more",
+        seq: 1,
+        asOf: "2026-12-13",
+      }),
+    );
+    using _history = vi
+      .spyOn(kinClient.workHistory, "run")
+      .mockImplementation(() => Effect.succeed({ items: [], nextCursor: null, seq: 1 }));
+    await LazyClientsHome.load();
+    const registry = makeRegistry({ environmentId, orgId, detail: partyPage(next), space });
+    using _dispose = { [Symbol.dispose]: () => registry.dispose() };
+    function Portfolio() {
+      const [open, setOpen] = useState<{ page: string; key: KinRecordKey } | null>(null);
+      return (
+        <KinSpacePage
+          environmentId={environmentId}
+          orgId={orgId}
+          space={space.space}
+          opensIn="main"
+          openPage={open?.page ?? null}
+          openKey={open?.key ?? null}
+          onOpen={setOpen}
+          owner={null}
+          onOwner={() => {}}
+        />
+      );
+    }
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <ToastProvider>
+          <div className="flex h-dvh flex-col">
+            <Portfolio />
+          </div>
+        </ToastProvider>
+      </RegistryContext.Provider>,
+    );
+    await expect.element(screen.getByText(first.name)).toBeVisible();
+    expect(screen.getByText(next.name).elements()).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Invented Harbour Paper Co/ }));
+    await expect.element(screen.getByRole("heading", { name: next.name })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to Clients" }));
+    await expect.element(screen.getByText(next.name)).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Milestones" })).toBeVisible();
+    await page.viewport(320, 844);
+    const pages = screen.getByRole("navigation", { name: "Sections" });
+    expect(pages.getByText("Record only").elements()).toHaveLength(0);
+    await userEvent.click(pages.getByRole("button", { name: longTitle }));
+    await expect.element(screen.getByRole("heading", { name: "Revenue targets" })).toBeVisible();
+    expect(screen.getByText("Milestones").elements()).toHaveLength(0);
+    expect(pages.element().scrollWidth).toBeLessThanOrEqual(pages.element().clientWidth);
   });
 
   it("identifies only client openKeys for inline detail", () => {

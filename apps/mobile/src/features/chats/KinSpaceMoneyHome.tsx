@@ -7,16 +7,26 @@ import {
   kinWorkOnlyOwner,
 } from "@t3tools/client-runtime/kin/kinWork";
 
+import { createContext, use, type ComponentProps } from "react";
+import { View } from "react-native";
+import { type KinSpaceBlock, type KinSpaceSlot } from "@t3tools/contracts";
+import { AppText as Text } from "../../components/ui/AppText";
+import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton } from "./components/KinSkeletons";
-import { KinWorkStaleNotice } from "./components/KinWorkPieces";
-import { useKinMoneyAccess, useKinMoneyHome, useKinMoneyMenus } from "./KinWorkMoney";
+import { KinWorkFrame, KinWorkStaleNotice } from "./components/KinWorkPieces";
+import {
+  KinMoneyReadyPart,
+  useKinMoneyAccess,
+  useKinMoneyHome,
+  useKinMoneyMenus,
+} from "./KinWorkMoney";
 import { retryKinAccess } from "./state/kinClient";
-import type { KinSpaceKit } from "./state/kinSpaceKit";
+import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
 import { refreshKinWorkLive, useKinWork, useKinWorkDirectory } from "./state/useKinWork";
 
 /**
@@ -27,6 +37,7 @@ import { refreshKinWorkLive, useKinWork, useKinWorkDirectory } from "./state/use
  */
 export function useKinSpaceMoneyHome(props: {
   readonly kit: KinSpaceKit;
+  readonly inline?: { readonly actions: boolean; readonly showEmpty: boolean };
   /** The Money blocks this layout shows, in order. The Space owns choosing them. */
   readonly parts: ReadonlyArray<KinMoneyBlock>;
 }) {
@@ -37,7 +48,12 @@ export function useKinSpaceMoneyHome(props: {
   const ready = work._tag === "ready";
   const allowed = ready && access._tag === "allowed";
   const directory = useKinWorkDirectory(target, ready);
-  const { frame, body } = useKinMoneyHome({
+  const {
+    frame,
+    body,
+    ready: moneyReady,
+  } = useKinMoneyHome({
+    inline: props.inline,
     target,
     enabled: allowed,
     stale: ready && work.stale,
@@ -45,7 +61,11 @@ export function useKinSpaceMoneyHome(props: {
     names: directory.names,
     parts: props.parts,
   });
-  const menus = useKinMoneyMenus(target, !allowed || frame.menusAllowed !== true);
+  const menus = useKinMoneyMenus(
+    target,
+    !allowed || frame.menusAllowed !== true || props.inline?.actions === false,
+    props.inline === undefined,
+  );
   const refreshAccess = () => {
     retryKinAccess(target.environmentId);
     appAtomRegistry.refresh(
@@ -60,6 +80,20 @@ export function useKinSpaceMoneyHome(props: {
         frame.onRefresh();
       }
     : refreshAccess;
+  if (
+    props.inline &&
+    (work._tag === "refused" ||
+      access._tag === "workRefused" ||
+      access._tag === "sectionOff" ||
+      access._tag === "refused")
+  ) {
+    return {
+      menus: [],
+      searchable: false,
+      pull: { refreshing: false, onRefresh: refreshAccess },
+      body: null,
+    };
+  }
   if (work._tag === "refused" || access._tag === "workRefused") {
     return {
       menus: [],
@@ -121,6 +155,7 @@ export function useKinSpaceMoneyHome(props: {
     };
   }
   return {
+    ready: moneyReady,
     menus,
     searchable: true,
     pull: { refreshing: frame.refreshing, onRefresh },
@@ -137,4 +172,86 @@ export function useKinSpaceMoneyHome(props: {
       </>
     ),
   };
+}
+
+type MoneyParts = ReadonlyMap<string, KinMoneyBlock | null>;
+const SpaceMoney = createContext<{
+  readonly first: string;
+  readonly slots: MoneyParts;
+  readonly money: ReturnType<typeof useKinSpaceMoneyHome>;
+} | null>(null);
+
+type FrameProps = ComponentProps<typeof KinWorkFrame> & { readonly kit: KinSpaceKit };
+
+/** Subscribe once per Space, even when several Money sections are mixed into its page. */
+export function KinSpaceFrame({
+  kit,
+  parts,
+  ...frame
+}: FrameProps & { readonly parts: readonly KinSpaceBlock[] }) {
+  const slots = kinSpaceMoneyParts(parts, kit.view.ownerLevel);
+  const first = slots.keys().next().value;
+  return first === undefined ? (
+    <KinWorkFrame {...frame} />
+  ) : (
+    <MoneySlotsFrame {...frame} kit={kit} slots={slots} first={first} />
+  );
+}
+
+function MoneySlotsFrame({
+  kit,
+  slots,
+  first,
+  ...frame
+}: FrameProps & { first: string; slots: MoneyParts }) {
+  const parts = [...slots.values()];
+  const money = useKinSpaceMoneyHome({
+    kit,
+    parts: [],
+    inline: {
+      actions: parts.includes(null),
+      showEmpty: parts.some((part) => part === "owed" || part === "look" || part === "ledgers"),
+    },
+  });
+  return (
+    <SpaceMoney value={{ first, money, slots }}>
+      <KinWorkFrame
+        {...frame}
+        pull={{
+          refreshing: money.pull.refreshing || frame.pull?.refreshing === true,
+          onRefresh: () => {
+            frame.pull?.onRefresh();
+            money.pull.onRefresh();
+          },
+        }}
+      />
+    </SpaceMoney>
+  );
+}
+
+export function KinSpaceMoneySlot({ block }: { block: KinSpaceSlot }) {
+  const scope = use(SpaceMoney);
+  const part = scope?.slots.get(block.id);
+  if (!scope || part === undefined) return null;
+  const { money, first } = scope;
+  const ready = money.ready;
+  return (
+    <>
+      {first === block.id ? money.body : null}
+      {!ready ? null : part !== null ? (
+        <KinMoneyReadyPart {...ready} block={block} part={part} />
+      ) : money.menus.length === 0 ? null : (
+        <View className="gap-2">
+          {block.title && (
+            <Text accessibilityRole="header" textRole="headline">
+              {block.title}
+            </Text>
+          )}
+          <View className="flex-row flex-wrap gap-x-2">
+            <KinSpaceInlineMenus menus={money.menus} />
+          </View>
+        </View>
+      )}
+    </>
+  );
 }

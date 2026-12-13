@@ -47,6 +47,7 @@ import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
+import { setEditor } from "./editors.ts";
 import * as SpaceTools from "./mcp.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
@@ -188,6 +189,257 @@ const refused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.flip,
     Effect.map((error) => (isChatError(error) ? error.reason : String(error))),
   );
+
+const cashDesk = {
+  space: "new",
+  create: "Cash desk",
+  ops: [
+    {
+      op: "add",
+      into: "home",
+      after: "start",
+      part: { id: "setup", type: "slot", slot: "bankAlerts" },
+    },
+  ],
+} as const;
+
+const chiefRequest = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_leads SET domain = 'chief-of-staff' WHERE agent_id = ${lead}`;
+  yield* sql`UPDATE kin_messages SET body = 'Create a Cash desk space with bank alerts.'
+    WHERE message_id = 'ask'`;
+});
+
+const decodeShape = Schema.decodeSync(SpaceTools.SpaceShapeInput);
+const decodeResult = Schema.decodeSync(SpaceTools.SpaceShapeResult);
+const createDesk = (team = false) =>
+  SpaceTools.shape(scope, decodeShape(team ? { ...cashDesk, team } : cashDesk)).pipe(
+    Effect.map(decodeResult),
+  );
+
+it.effect("the Chief builds a personal space atomically and can undo a slot removal", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    yield* chiefRequest;
+    const invalid = yield* SpaceTools.shape(scope, {
+      ...cashDesk,
+      ops: [
+        ...cashDesk.ops,
+        { op: "add", into: "home", part: { id: "bad", type: "slot", slot: "unknownSlot" } },
+      ],
+    });
+    assert.isFalse(invalid.ok);
+    assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId}`);
+
+    const made = yield* createDesk();
+    assert.isTrue(made.ok);
+    if (!made.ok) return;
+    assert.isDefined(made.space);
+    assert.notStrictEqual(made.space, "new");
+    assert.include(made.outline, "Cash desk");
+    assert.include(made.outline, "setup");
+    const target = { space: made.space };
+    const first = yield* SpaceTools.read(scope, target);
+    assert.strictEqual(first.rev, made.rev);
+    assert.deepStrictEqual(first.definition.pages[0]!.blocks, [cashDesk.ops[0].part]);
+    const mixed = yield* SpaceTools.shape(scope, {
+      ...target,
+      rev: first.rev,
+      ops: [
+        {
+          op: "add",
+          into: "home",
+          after: "start",
+          part: { id: "total", type: "figure", source: { list: "deals" }, agg: { op: "count" } },
+        },
+      ],
+    });
+    assert.isTrue(mixed.ok);
+    const order = SpaceTools.read(scope, target).pipe(
+      Effect.map((read) => read.definition.pages[0]!.blocks.map((block) => block.id)),
+    );
+    assert.deepStrictEqual(yield* order, ["total", "setup"]);
+    const removed = yield* SpaceTools.shape(scope, {
+      ...target,
+      rev: mixed.rev,
+      ops: [{ op: "remove", part: "setup" }],
+    });
+    assert.isTrue(removed.ok);
+    assert.deepStrictEqual(yield* order, ["total"]);
+    assert.isTrue((yield* SpaceTools.shape(scope, { ...target, rev: removed.rev, undo: true })).ok);
+    assert.deepStrictEqual(yield* order, ["total", "setup"]);
+    assert.strictEqual((yield* SpaceTools.catalogue(scope, target)).spaces[0]?.id, made.space);
+    yield* ownChatOf(zoya);
+    assert.isEmpty((yield* SpaceTools.catalogue(scope, target)).spaces);
+    assert.isTrue(isChatError(yield* SpaceTools.read(scope, target).pipe(Effect.flip)));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the Chief edits the team layout independently of the owner's copy and respects editor grants",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const made = yield* createDesk(true);
+      assert.isTrue(made.ok);
+      if (!made.ok) return;
+      assert.isDefined(made.space);
+      const mine = { space: made.space };
+      const team = { ...mine, team: true } as const;
+      const personal = yield* SpaceTools.shape(scope, {
+        ...mine,
+        ops: [{ op: "name", name: "My cash desk" }],
+      });
+      assert.isTrue(personal.ok);
+      const shared = yield* SpaceTools.read(scope, team);
+      assert.strictEqual(shared.rev, made.rev);
+      assert.strictEqual(shared.from, "team");
+      assert.include(shared.outline, "the team layout");
+      assert.strictEqual(shared.definition.name, "Cash desk");
+      const queue = {
+        op: "add",
+        into: "home",
+        part: { id: "tasks", type: "slot", slot: "taskQueue" } as const,
+      };
+      const changed = yield* SpaceTools.shape(scope, {
+        ...team,
+        rev: shared.rev,
+        ops: [{ op: "name", name: "Team cash desk" }, queue],
+      });
+      assert.isTrue(changed.ok);
+      assert.strictEqual((yield* SpaceTools.read(scope, mine)).definition.name, "My cash desk");
+      const updated = yield* SpaceTools.read(scope, team);
+      assert.strictEqual(updated.definition.name, "Team cash desk");
+      assert.deepStrictEqual(updated.definition.pages[0]!.blocks, [
+        cashDesk.ops[0].part,
+        queue.part,
+      ]);
+      yield* ownChatOf(zoya);
+      const member = yield* SpaceTools.read(scope, mine);
+      assert.strictEqual(member.definition.name, "Team cash desk");
+      assert.notInclude(JSON.stringify(member), "bankAlerts");
+      assert.isTrue(isChatError(yield* SpaceTools.read(scope, team).pipe(Effect.flip)));
+      yield* setEditor(orgId, made.space, rhea, zoya, true);
+      const editor = yield* SpaceTools.read(scope, team);
+      assert.strictEqual(editor.rev, changed.rev);
+      assert.deepStrictEqual(editor.definition.pages[0]!.blocks, [queue.part]);
+      assert.notInclude(JSON.stringify(editor), "bankAlerts");
+      const create = { space: "new", team: true, create: "Task desk", ops: [queue] } as const;
+      assert.isTrue(isChatError(yield* SpaceTools.shape(scope, create).pipe(Effect.flip)));
+      const remove = yield* SpaceTools.shape(scope, {
+        ...team,
+        rev: editor.rev,
+        ops: [{ op: "remove", part: "setup" }],
+      }).pipe(Effect.catchIf(isChatError, () => Effect.succeed({ ok: false })));
+      assert.isFalse(remove.ok);
+      assert.strictEqual((yield* SpaceTools.read(scope, team)).rev, changed.rev);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a Chief can rebuild the five starters from empty pages without copying any records",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const records = sql`SELECT key, rev FROM kin_records WHERE org_id=${orgId} ORDER BY key`;
+      const before = yield* records;
+      for (const source of ["tasks", "clients", "projects", "prospects", "money"]) {
+        const { definition } = yield* SpaceTools.read(scope, { space: source });
+        const ops = definition.pages.flatMap(({ id, blocks, ...rest }) => [
+          ...(id === "home" ? [] : [{ op: "page.add", page: { id, ...rest } }]),
+          ...blocks.map((part) => ({ op: "add", into: id, part })),
+        ]);
+        const made = yield* SpaceTools.shape(
+          scope,
+          decodeShape({ space: "new", create: "My " + source, ops }),
+        );
+        if (!made.ok) return assert.fail(JSON.stringify(made.errors));
+        const rebuilt = yield* SpaceTools.read(scope, { space: made.space });
+        assert.deepStrictEqual(rebuilt.definition.pages, definition.pages);
+        if (source !== "prospects") {
+          const home = yield* KinSpaces.view([owner], { orgId, space: made.space, homeOnly: true });
+          assert.isUndefined(home.seq);
+          assert.isTrue(home.lists.every((list) => list.rows.length === 0));
+        }
+        if (source === "money") {
+          assert.include(rebuilt.outline, "moneyBank");
+          assert.include(rebuilt.outline, "bankAlerts");
+          assert.include(rebuilt.outline, "bankStatement");
+        }
+      }
+      assert.deepStrictEqual(yield* records, before);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a blank rebuild replaces the native home, refuses stale edits, and Undo restores the same record view",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const money = { space: "money" };
+      const first = yield* SpaceTools.read(scope, money);
+      const rebuild = { ...money, rev: first.rev, blank: true, ops: cashDesk.ops } as const;
+      const changed = yield* SpaceTools.shape(scope, rebuild);
+      assert.isTrue(changed.ok);
+      const current = yield* KinSpaces.view([owner], { orgId, ...money });
+      assert.isTrue(current.body.composed);
+      assert.deepStrictEqual(current.body.pages, [{ id: "home", blocks: [cashDesk.ops[0].part] }]);
+      assert.isEmpty(current.lists);
+      assert.isFalse((yield* SpaceTools.shape(scope, { ...rebuild, ops: [] })).ok);
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { ...money, rev: changed.rev, undo: true })).ok,
+      );
+      assert.deepStrictEqual((yield* SpaceTools.read(scope, money)).definition, first.definition);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a Money layout editor cannot erase owner controls with a blank rebuild", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_people SET sees_money=1 WHERE person_id=${zoya}`;
+    yield* scopesNamed(orgId);
+    yield* setEditor(orgId, "money", rhea, zoya, true);
+    yield* ownChatOf(zoya);
+    const team = { space: "money", team: true } as const;
+    const before = yield* SpaceTools.read(scope, team);
+    assert.isFalse(before.outline.includes("bankAlerts"));
+    assert.strictEqual(
+      yield* refused(SpaceTools.shape(scope, { ...team, rev: before.rev, blank: true, ops: [] })),
+      "not_allowed",
+    );
+    assert.strictEqual((yield* SpaceTools.read(scope, team)).rev, before.rev);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("neither another lead in a DM nor the Chief in a group can create a space", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    yield* chiefRequest;
+    yield* sql`UPDATE kin_leads SET domain = 'general' WHERE agent_id = ${lead}`;
+    assert.isTrue(isChatError(yield* createDesk().pipe(Effect.flip)));
+    assert.isTrue(
+      isChatError(
+        yield* SpaceTools.shape(scope, { space: "money", ops: cashDesk.ops }).pipe(Effect.flip),
+      ),
+    );
+    yield* chiefRequest;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('own-chat-zoya', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+    yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
+    yield* recordAudience(turn, yield* turnAudience(turn));
+    assert.strictEqual(yield* chatAsker(turn), rhea);
+    assert.isTrue(isChatError(yield* createDesk().pipe(Effect.flip)));
+    assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId}`);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "the space tools work in a group chat for the one person who asked, changing only their own page",
@@ -755,6 +1007,7 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seed;
+      yield* chiefRequest;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           status, event_ids, audience)
         VALUES ('set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["set-event"]', 'owner_only')`;
@@ -786,6 +1039,7 @@ it.effect(
         yield* recordAudience(turn, yield* turnAudience(turn));
         assert.strictEqual(yield* chatAsker(turn), rhea, subject.type);
         assert.isUndefined(yield* toolRefusal(turn, "space_shape", { space }), subject.type);
+        assert.isTrue(isChatError(yield* createDesk().pipe(Effect.flip)), subject.type);
       }
     }).pipe(Effect.provide(layer)),
 );

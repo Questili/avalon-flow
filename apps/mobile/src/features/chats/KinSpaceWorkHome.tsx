@@ -37,6 +37,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
+import { KinSpaceInlineContent } from "./KinSpaceInline";
 import { KinTasksList, useKinTasksAdd } from "./KinTasksList";
 import {
   KinClientsHome,
@@ -61,6 +62,7 @@ export type KinSpaceWorkHomeKind = "tasks" | "clients" | "projects";
 export interface KinSpaceWorkHomeProps {
   readonly kit: KinSpaceKit;
   readonly kind: KinSpaceWorkHomeKind;
+  readonly inline?: boolean;
   /** Overrides the AppBar title (e.g. `tab?.title ?? page?.title ?? view.body.name`). */
   readonly title?: string | undefined;
   /** Space layout menu(s), merged into the single AppBar without duplicating overflow menus. */
@@ -86,10 +88,11 @@ export function kinSpaceWorkHomeTitle(input: {
   readonly kind: KinSpaceWorkHomeKind;
   readonly shell: KinShell | null | undefined;
   readonly view: Pick<KinSpaceKit["view"], "from" | "body">;
+  readonly inline?: boolean | undefined;
   readonly title?: string | undefined;
 }): string {
   if (input.title !== undefined) return input.title;
-  if (input.view.from !== "starter" && input.view.body.name.trim() !== "")
+  if (!input.inline && input.view.from !== "starter" && input.view.body.name.trim() !== "")
     return input.view.body.name;
   return input.kind === "projects"
     ? KIN_PROJECTS.title
@@ -118,8 +121,7 @@ export function kinSpaceTasksInitial(input: {
 
 /**
  * Full canonical Tasks, Clients, or Projects home rendered inside a Space.
- * Owns the single AppBar and virtualized list so Space chrome and extra blocks scroll cleanly
- * without nested lists or links back to legacy `KinWork`.
+ * A legacy home owns the bar and virtualized list; a slot shares its Space’s scroll and controls.
  */
 export function KinSpaceWorkHome(props: KinSpaceWorkHomeProps) {
   return props.hideList ? <WorkHomeUnlisted {...props} /> : <WorkHomeListed {...props} />;
@@ -193,7 +195,14 @@ function WorkHomeListed(props: KinSpaceWorkHomeProps) {
   const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
   const ownerLevel = kinOwnerLevel(me?.access);
   const opensClients = kinSeesClients(me);
-  const title = kinSpaceWorkHomeTitle({ kind, shell, view, title: props.title });
+  const title = kinSpaceWorkHomeTitle({
+    kind,
+    shell,
+    view,
+    title: props.title,
+    inline: props.inline,
+  });
+  const Message = props.inline ? KinSpaceInlineContent : KinWorkMessage;
   const retry = () => {
     retryKinAccess(environmentId);
     appAtomRegistry.refresh(kinWorkLiveAtom(target));
@@ -208,25 +217,32 @@ function WorkHomeListed(props: KinSpaceWorkHomeProps) {
   };
 
   const sectionOff = kind === "tasks" ? null : kinSectionOffNotice(shell, "clients", ownerLevel);
+  if (
+    props.inline &&
+    (state._tag === "refused" ||
+      sectionOff !== null ||
+      (kind === "clients" && me !== null && !opensClients))
+  )
+    return null;
   if (sectionOff !== null) {
     return (
-      <KinWorkMessage {...messageProps}>
+      <Message {...messageProps}>
         <EmptyState variant="plain" {...sectionOff} />
-      </KinWorkMessage>
+      </Message>
     );
   }
   if (ready && kind !== "tasks" && !hostClients) {
     return (
-      <KinWorkMessage {...messageProps}>
+      <Message {...messageProps}>
         <EmptyState variant="plain" {...KIN_CLIENTS_OLDER_HOST} />
-      </KinWorkMessage>
+      </Message>
     );
   }
   if (kind === "clients" && me !== null && !opensClients) {
     return (
-      <KinWorkMessage {...messageProps}>
+      <Message {...messageProps}>
         <EmptyState variant="plain" {...kinSectionNamedWords(shell, kinWorkOnlyOwner("clients"))} />
-      </KinWorkMessage>
+      </Message>
     );
   }
 
@@ -242,6 +258,7 @@ function WorkHomeListed(props: KinSpaceWorkHomeProps) {
           choices={hostClients && clientsOn ? choices : null}
           onBack={props.onBack}
           space={{
+            inline: props.inline,
             header: props.header,
             footer: props.footer,
             menus: props.menus,
@@ -251,13 +268,14 @@ function WorkHomeListed(props: KinSpaceWorkHomeProps) {
         />
       );
     }
-    if (me !== null || state.stale) {
+    if (me !== null || (state.stale && !props.inline)) {
       if (kind === "clients") {
         return (
           <KinClientsHome
             key={me?.personId ?? "pending"}
             {...shared}
             title={title}
+            inline={props.inline}
             extraMenus={props.menus}
             listHeader={props.header}
             listFooter={props.footer}
@@ -273,6 +291,7 @@ function WorkHomeListed(props: KinSpaceWorkHomeProps) {
           title={title}
           party={opensClients ? (props.party ?? null) : null}
           projectOnly={!opensClients}
+          inline={props.inline}
           extraMenus={props.menus}
           listHeader={props.header}
           listFooter={props.footer}
@@ -285,7 +304,7 @@ function WorkHomeListed(props: KinSpaceWorkHomeProps) {
 
   const place = kind === "tasks" ? "tasks" : "clients";
   return (
-    <KinWorkMessage {...messageProps}>
+    <Message {...messageProps}>
       {state._tag === "refused" ? (
         <EmptyState variant="plain" {...kinSectionNamedWords(shell, kinWorkOnlyOwner(place))} />
       ) : state._tag === "offline" ? (
@@ -299,6 +318,6 @@ function WorkHomeListed(props: KinSpaceWorkHomeProps) {
           skeleton={<KinWorkRowSkeletons />}
         />
       )}
-    </KinWorkMessage>
+    </Message>
   );
 }

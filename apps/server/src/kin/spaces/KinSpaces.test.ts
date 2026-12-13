@@ -3802,6 +3802,69 @@ describe("a team space over a company's own list", () => {
           ops: [{ op: "remove", part: "details" }],
         });
         assert.isTrue(removed.ok, JSON.stringify(removed));
+
+        // A shared layout may use money in more than the entry's record fields.
+        const source = { list: register };
+        const add = {
+          ...source,
+          op: "record.add",
+          ask: ["title"],
+          id: "basic",
+          label: "Add",
+        } as const;
+        const cost = rhea.cost!;
+        const table = { type: "list", source, layout: "table", columns: [rhea.tag, cost] };
+        const blocks = [
+          { ...table, id: "assets" },
+          { id: "spend", type: "figure", source, agg: { op: "sum", field: cost } },
+          { ...table, id: "ranked", source: { ...source, sort: { field: cost } } },
+          {
+            id: "add",
+            type: "actions",
+            items: [
+              add,
+              { ...add, id: "priced", label: "Quote", ask: ["title", cost] },
+              { ...add, id: "free", label: "Free", set: { [cost]: "0" } },
+            ],
+          },
+        ];
+        const shaped = yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: 5,
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: { id: "maintenance", type: "container", blocks },
+            },
+          ],
+        });
+        assert.isTrue(shaped.ok, JSON.stringify(shaped));
+        const limited = (yield* read("dev")).view;
+        const parts = kinSpaceBlocks(limited.body);
+        assert.notInclude(JSON.stringify(limited), cost);
+        assert.deepInclude(
+          parts.find((part) => part.id === "assets"),
+          { columns: [rhea.tag] },
+        );
+        assert.deepInclude(
+          parts.find((part) => part.id === "add"),
+          { items: [add] },
+        );
+        assert.deepStrictEqual(
+          limited.summaries?.map((summary) => summary.id),
+          ["entries", "assets"],
+        );
+        const finance = (yield* read("mira")).view;
+        assert.include(JSON.stringify(finance.body), cost);
+        assert.deepStrictEqual(
+          finance.summaries?.map((summary) => summary.id),
+          ["entries", "assets", "spend", "ranked"],
+        );
+        const ranked = { orgId, space, part: "ranked" };
+        assert.deepInclude(yield* KinSpaces.rows(who("dev"), ranked), { rows: [], total: 0 });
+        assert.strictEqual((yield* KinSpaces.rows(who("mira"), ranked)).total, 2);
+
         yield* OwnerMoney.updateList(who("rhea"), {
           orgId,
           list: defined.list,

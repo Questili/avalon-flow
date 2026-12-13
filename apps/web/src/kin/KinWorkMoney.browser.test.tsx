@@ -10,6 +10,7 @@ import {
   type KinMoneySummary,
   type KinNamedFigure,
   type KinRecord,
+  type KinSpaceView,
 } from "@t3tools/contracts";
 import { RegistryProvider } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -201,6 +202,9 @@ import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import type { KinRecordWhere } from "./kinPlaces";
 import { KinPlaceView } from "./KinPlaceView";
 import { KinMoneyHome } from "./KinWorkMoney";
+import { kinClient } from "./kinClient";
+import { useKit, type Send } from "./space/kit";
+import { SpaceBlocks, SpaceMoneyHome } from "./space/SpaceBlocks";
 
 // Tidewater Freight, invented: owner Rhea, partner Ishan Varde, bank and amounts invented too.
 const rhea = KinPersonId.make("tidewater-rhea");
@@ -668,6 +672,130 @@ describe("Money's Expenses row", () => {
     await expect.element(page.getByText(/^EXP-7 · /)).toBeVisible();
     await back();
     expect(host.opened.at(-1)).toEqual({ place: "money", next: null });
+  });
+});
+
+function CollectionSpace({
+  alerts,
+  statement,
+}: {
+  readonly alerts: boolean;
+  readonly statement: boolean;
+}) {
+  const home = {
+    id: "home",
+    blocks: [
+      { type: "slot", id: "balance", slot: "moneyBank", title: "Reserve" },
+      {
+        type: "container",
+        id: "controls",
+        title: "Reconcile",
+        direction: "row",
+        blocks: [
+          {
+            type: "slot",
+            id: "upload",
+            slot: "bankStatement",
+            title: "Upload proof",
+            hidden: !statement,
+          },
+          {
+            type: "slot",
+            id: "alerts",
+            slot: "bankAlerts",
+            title: "Connect alerts",
+            hidden: !alerts,
+          },
+        ],
+      },
+      { type: "slot", id: "due", slot: "moneyOwed" },
+      { type: "slot", id: "quick", slot: "moneyActions" },
+    ],
+  } as const;
+  const view: KinSpaceView = {
+    space: "collections",
+    body: { name: "Collections", version: 1, pages: [home] },
+    from: "mine",
+    rev: 1,
+    history: [],
+    can: { add: [] },
+    me: rhea,
+    people: [],
+    lists: [],
+  };
+  const kit = useKit(view, {} as Send, {
+    ...target,
+    openKey: null,
+    onOpen: () => {},
+    owner: null,
+    onOwner: () => {},
+  });
+  return <SpaceBlocks page={home} kit={{ ...kit, param: undefined }} />;
+}
+
+describe("bank controls in a composed Space", () => {
+  function collection(owner: boolean, alerts: boolean, statement: boolean) {
+    const me = {
+      personId: rhea,
+      access: owner ? "owner" : "member",
+      places: { clients: true, docs: true, money: true },
+    } as KinAccessMeResult;
+    return (
+      <RegistryProvider
+        initialValues={[
+          Atom.initialValue(
+            kinClient.workRead.permissionStateAtom(target.environmentId),
+            "granted" as const,
+          ),
+          Atom.initialValue(kinClient.bankSendersAdd.permissionAtom(target.environmentId), true),
+          Atom.initialValue(kinClient.bankSendersList.permissionAtom(target.environmentId), true),
+          Atom.initialValue(kinClient.companyRead.permissionAtom(target.environmentId), true),
+          Atom.initialValue(
+            kinTeamAccessAtom(connectionAtomRuntime, target.environmentId, target.orgId),
+            AsyncResult.success(me),
+          ),
+        ]}
+      >
+        <CollectionSpace alerts={alerts} statement={statement} />
+      </RegistryProvider>
+    );
+  }
+
+  it("can remove each setup action independently without losing the balance or the other action", async () => {
+    setup({
+      agent: true,
+      cash: ready(cash([], { accounts: [], recent: [], bankKnown: { through: null } })),
+    });
+    await page.viewport(320, 844);
+    await SpaceMoneyHome.load();
+    await using screen = await render(collection(true, false, true));
+    const reserve = page.getByRole("region", { name: "Reserve" });
+    await expect.element(reserve.getByText("Not read yet")).toBeVisible();
+    expect(reserve.getByRole("button").elements()).toHaveLength(0);
+    expect(page.getByText("Connect alerts").elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Upload proof" }));
+    expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
+    await screen.rerender(collection(true, true, false));
+    expect(page.getByText("Upload proof").elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Money set-up" }));
+    await expect.element(page.getByRole("menuitem", { name: "Exchange rates" })).toBeVisible();
+    expect(page.getByRole("menuitem").elements()).toHaveLength(1);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByRole("button", { name: "Connect alerts" }));
+    expect(screen.router?.history.location.search).toContain("at=kin-bank-senders");
+  });
+
+  it("keeps shared amounts but never reads bank data for a teammate, even under an owner environment", async () => {
+    setup({ agent: true });
+    await page.viewport(1280, 900);
+    await SpaceMoneyHome.load();
+    await using _screen = await render(collection(false, true, true));
+    await expect.element(page.getByText("Clients owe you")).toBeVisible();
+    expect(page.getByText("Reserve").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Money set-up" }).elements()).toHaveLength(0);
+    expect(page.getByText("Upload proof").elements()).toHaveLength(0);
+    expect(page.getByText("Connect alerts").elements()).toHaveLength(0);
+    expect(host.cashOn).not.toContain(true);
   });
 });
 
