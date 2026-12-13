@@ -509,6 +509,20 @@ Tasks, Projects, Money, Clients and Prospects are starting Spaces. **Chats** and
 **Files** stay fixed. A Space changes how you work with the same records. It never
 changes permissions, who can delegate, who gets notified or what agents can do.
 
+To build a Space from scratch, message your **Chief of Staff** directly. For example:
+
+> Make me a Space called Cash desk. On the first tab show amounts due and a button
+> to set up bank alerts. On the second, put a chart of tasks by status above my queue.
+
+Open **All spaces** to find it. Ask for changes in the same chat: “Move bank setup
+to its own tab” or “Hide the chart.” Adding a setup button doesn’t turn alerts on,
+and removing it doesn’t turn them off.
+
+Changes are personal unless you ask for a team Space. Owners can create team Spaces.
+Owners and their chosen editors can change a team layout without replacing anyone’s
+personal view. If you need a new kind of record, ask the Chief to propose a list first.
+Once the owner approves it and shares it with the team, use that list in your Space.
+
 In **Settings → Appearance → Open details in**, choose **Side panel** to keep the
 list or chat beside a record, or **Main view** to give the record more room.
 This is your own preference. Narrow screens show one view at a time.
