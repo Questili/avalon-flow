@@ -75,12 +75,16 @@ export type PictureInputs = {
 export type PictureRequest = {
   readonly html: string;
   readonly size: KinPictureSize;
+  readonly review?: { readonly width: 320 | 728; readonly tap?: number };
   /** Run after the picture takes its place in line, so pictures waiting hold no files. */
   readonly inputs: Effect.Effect<PictureInputs, KinChatError>;
   /** The folder of Kin's pinned fonts, when this host has them. */
   readonly fonts?: string | undefined;
 };
 type Loaded = Omit<PictureRequest, "inputs"> & PictureInputs;
+const viewport = (request: Loaded) =>
+  request.review ? { width: request.review.width, height: 800 } : KIN_PICTURE_SIZES[request.size];
+
 export type PictureBrand = Omit<KinVisualBrand, "logo"> & {
   readonly logo: { readonly mimeType: string; readonly bytes: Uint8Array } | null;
 };
@@ -99,6 +103,8 @@ export type PictureDrawn =
 
 type Shot =
   | { readonly _tag: "shot"; readonly png: Uint8Array }
+  | { readonly _tag: "overflow" }
+  | { readonly _tag: "untappable" }
   | { readonly _tag: "slow" }
   | { readonly _tag: "crashed" };
 
@@ -312,7 +318,7 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
         Effect.tryPromise({
           catch: browserError("page"),
           try: async () => {
-            const size = KIN_PICTURE_SIZES[request.size];
+            const size = viewport(request);
             const tab = context.pages()[0] ?? (await context.newPage());
             // The policy stops most outside loads before the network; the browser's own log names them.
             const log = await context.newCDPSession(tab);
@@ -332,7 +338,7 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
               ),
               [],
               {
-                picture: true,
+                picture: !request.review,
                 brand:
                   brand === undefined
                     ? undefined
@@ -343,10 +349,27 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
             // The page's own limit is the caller's; these only stop Playwright waiting forever.
             await tab.goto(`${ORIGIN}/`, { waitUntil: "load", timeout: limits.pageMs * 2 });
             await tab.evaluate(settleScript(limits.stillMs));
+            if (request.review?.tap !== undefined) {
+              const tapped = await tab
+                .locator('button, [role="button"], input, select, summary')
+                .nth(request.review.tap - 1)
+                .click({ timeout: 1500 })
+                .then(
+                  () => true,
+                  () => false,
+                );
+              if (!tapped) return "untappable" as const;
+              await tab.evaluate(settleScript(limits.stillMs));
+            }
+            const bounds = request.review
+              ? (await log.send("Page.getLayoutMetrics")).cssContentSize
+              : size;
+            if (request.review && (bounds.width > size.width + 1 || bounds.height > 2000))
+              return null;
             return new Uint8Array(
               await tab.screenshot({
                 type: "png",
-                clip: { x: 0, y: 0, width: size.width, height: size.height },
+                clip: { x: 0, y: 0, width: size.width, height: bounds.height },
                 animations: "disabled",
                 timeout: limits.pageMs * 2,
               }),
@@ -386,7 +409,7 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
             Effect.gen(function* () {
               const scratch = yield* fs.realPath(made);
               const launch = yield* launcherFor(executable.path, scratch, held);
-              const size = KIN_PICTURE_SIZES[request.size];
+              const size = viewport(request);
               const blocked: Array<string> = [];
               // Only the group spawned here is ever signalled, never a pid read from the scratch.
               const spawned = spawnedFor(launch.launcher);
@@ -410,7 +433,7 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
                       `--js-flags=--max-old-space-size=${limits.heapMb}`,
                     ],
                     viewport: size,
-                    deviceScaleFactor: KIN_PICTURE_SCALE,
+                    deviceScaleFactor: request.review ? 1 : KIN_PICTURE_SCALE,
                     colorScheme: "light",
                     reducedMotion: "reduce",
                     acceptDownloads: false,
@@ -425,7 +448,13 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
                 Effect.onError(() => stop),
               );
               const shot = yield* shoot(context, request, blocked).pipe(
-                Effect.map((png): Shot => ({ _tag: "shot", png })),
+                Effect.map((png): Shot =>
+                  png === "untappable"
+                    ? { _tag: "untappable" }
+                    : png === null
+                      ? { _tag: "overflow" }
+                      : { _tag: "shot", png },
+                ),
                 Effect.timeoutOption(limits.pageMs),
                 Effect.map(Option.getOrElse((): Shot => ({ _tag: "slow" }))),
                 Effect.catchTags({
@@ -443,6 +472,18 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
                 return {
                   _tag: "refused",
                   reason: PICTURE_SENTENCES.outside(blocked[0]!),
+                } satisfies PictureDrawn;
+              if (shot._tag === "untappable")
+                return {
+                  _tag: "refused",
+                  reason:
+                    "That control can’t be tapped at this width. Choose a visible, enabled control by its position or repair the layout.",
+                } satisfies PictureDrawn;
+              if (shot._tag === "overflow")
+                return {
+                  _tag: "refused",
+                  reason:
+                    "The picture overflows its frame. Fit the width and keep it under 2000px tall. Review again.",
                 } satisfies PictureDrawn;
               if (shot._tag === "slow")
                 return {

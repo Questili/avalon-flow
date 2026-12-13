@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import { ServerConfig } from "../../config.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
@@ -461,6 +462,7 @@ it.live(
       const nativeSaves: KinSchedules.SaveInput[] = [];
       const nativeCancels: string[] = [];
       const toolkit = registration.pipe(
+        Layer.provide(ServerConfig.layerTest(root, { prefix: "kin-lead-tools-" })),
         Layer.provideMerge(Lead.layer),
         Layer.provide(recordingSchedules(nativeSaves, nativeCancels)),
         Layer.provideMerge(writer),

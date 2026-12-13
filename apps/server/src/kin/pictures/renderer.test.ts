@@ -14,6 +14,7 @@ import { chromium } from "playwright-core";
 
 import { ServerConfig } from "../../config.ts";
 import { PreviewBrowser } from "../../preview/PreviewBrowser.ts";
+import { reviewVisual } from "./visualReview.ts";
 import { hostilePage } from "../visualSeal.testkit.ts";
 import {
   KinPictureRenderer,
@@ -358,4 +359,45 @@ it.live("the seal test's hostile page, drawn as a picture, reaches nothing", (ct
     yield* Effect.promise(() => tab.setContent(page));
     yield* Deferred.await(canary.tcp);
   }).pipe(Effect.scoped),
+);
+
+it.live("reviews both widths and the tapped state, refusing changed or overflowing drafts", (ctx) =>
+  Effect.gen(function* () {
+    const input = {
+      title: "Work",
+      tap: 2,
+      html: plain(
+        '<button hidden>Back</button><button onclick="this.textContent=123456">Show</button>',
+      ),
+    };
+    const preview = yield* withRenderer({}, (render) =>
+      Effect.gen(function* () {
+        const result = yield* reviewVisual("w", input);
+        assert.isNotNull(result);
+        if (!result) return;
+        assert.lengthOf(result.pictures, 4);
+        assert.deepStrictEqual(
+          result.pictures.map((png) => Buffer.from(png, "base64").readUInt32BE(16)),
+          [320, 320, 728, 728],
+        );
+        assert.notEqual(result.pictures[0], result.pictures[1]);
+        const ready = { ...input, review: result.review };
+        assert.isNull(yield* reviewVisual("w", ready));
+        assert.isTrue(
+          yield* Effect.isFailure(reviewVisual("w", { ...ready, html: plain("changed") })),
+        );
+        assert.isTrue(yield* Effect.isFailure(reviewVisual("another", ready)));
+        const hidden = yield* Effect.flip(reviewVisual("w", { ...input, tap: 1 }));
+        assert.include(hidden.message, "can’t be tapped");
+        const overflow = yield* Effect.flip(
+          reviewVisual("w", {
+            title: "Table",
+            html: '<table width="700"><tr><td>Work</td></tr></table>',
+          }),
+        );
+        assert.include(overflow.message, "overflows");
+      }).pipe(Effect.provideService(KinPictureRenderer, { render })),
+    );
+    if (Option.isNone(preview)) return ctx.skip(skipped);
+  }),
 );
