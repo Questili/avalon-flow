@@ -5,6 +5,7 @@ import {
   KinSpaceBody,
   KinSpaceChangeNote,
   KinSpaceCustomField,
+  KinSpaceIcon,
   KinSpaceId,
   KinSpaceShapeInput,
   KinSpaceOpInput,
@@ -129,7 +130,13 @@ export const SpaceShapeInput = Schema.Struct({
   space: KinSpaceId,
   team,
   create: Schema.optional(KinSpaceBody.fields.name.check(Schema.isMaxLength(60))),
+  icon: Schema.optional(KinSpaceIcon).annotate({
+    description: "Icon on create or rebuild.",
+  }),
   blank: Schema.optional(Schema.Literal(true)),
+  controlsOnly: Schema.optional(Schema.Literal(true)).annotate({
+    description: "True only on explicit request for a button-only page (no lists or figures).",
+  }),
   field: KinSpaceShapeInput.fields.field,
   rev: Schema.optional(NonNegativeInt),
   ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
@@ -341,12 +348,24 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
       warnings: [],
     };
   }
-  if ((input.create !== undefined || input.team || input.blank || input.field) && !chief)
+  if (
+    (input.create !== undefined ||
+      input.team ||
+      input.blank ||
+      input.field ||
+      input.icon !== undefined ||
+      input.controlsOnly) &&
+    !chief
+  )
     return yield* chiefOnly;
   if (input.field && !input.team)
     return yield* invalid("Fields and steps belong to the team layout.");
   if ((input.space === "new") !== (input.create !== undefined))
     return yield* invalid('For a new Space use space:"new" and create with its name.');
+  if (input.icon !== undefined && input.create === undefined && !input.blank)
+    return yield* invalid("Set icon only when creating or rebuilding a Space.");
+  if (input.controlsOnly && input.create === undefined && !input.blank && input.ops === undefined)
+    return yield* invalid("controlsOnly applies when creating, rebuilding, or changing parts.");
   if (
     input.create !== undefined &&
     (input.rev !== undefined ||
@@ -355,12 +374,14 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
       input.field ||
       input.blank)
   )
-    return yield* invalid("Create with a name and optional ops only.");
+    return yield* invalid("Create with a name, optional icon, controlsOnly and ops only.");
   if (
     input.blank &&
     (input.rev === undefined || input.undo || input.restore !== undefined || input.field)
   )
-    return yield* invalid("Rebuild with the current rev and optional ops only.");
+    return yield* invalid(
+      "Rebuild with the current rev and optional icon, controlsOnly and ops only.",
+    );
   const space =
     input.create === undefined
       ? input.space
@@ -398,6 +419,8 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
       ? {
           ...(input.create === undefined ? {} : { create: input.create }),
           ...(input.blank ? { blank: true } : {}),
+          ...(input.icon === undefined ? {} : { icon: input.icon }),
+          ...(input.controlsOnly ? { controlsOnly: true } : {}),
         }
       : undefined,
   );
@@ -461,7 +484,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Build Spaces in a Chief of Staff DM. Start from scratch with space:"new", create:"Name" and ops on the empty home page. Use returned space id. Personal by default. Only if explicitly asked for team use team:true on read and write (owners create; owners/editors edit). Edit at space_read’s rev. blank:true replaces all parts; only by explicit request. See space_catalogue for slots, fields and workflow (preview or draft; owner activates). Example ops: [{"op":"add","into":"home","part":{"id":"alerts","type":"slot","slot":"bankAlerts"}}]. Hide with set props:{hidden:true}, not remove. Also move, page.add (tabs), record.set, name, dock. Send team field changes separately. For new record types use list_define and wait for approval before binding the source. undo:true or restore:N. On ok:false nothing changed. Never changes records, grants access, sets up connections or approves actions. Say where to open it in All spaces.`,
+  description: `Build Spaces in a Chief of Staff DM. Start from scratch with space:"new", create:"Name", optional icon, and ops on the empty home page. Use returned space id. Personal by default. Only if explicitly asked for team use team:true on read and write (owners create; owners/editors edit). Edit at space_read’s rev. blank:true replaces all parts; only by explicit request. Layout: work lists/figures before commands; main add first (max 3 secondary), only for shown work; human-readable titles (no raw ids); button-only only if explicitly asked (controlsOnly:true). See space_catalogue for slots, fields and workflow (preview or draft; owner activates). Example ops: [{"op":"add","into":"home","part":{"id":"alerts","type":"slot","slot":"bankAlerts"}}]. Hide with set props:{hidden:true}, not remove. Also move, page.add (tabs), record.set, name, dock. Send team field changes separately. For new record types use list_define and wait for approval before binding the source. undo:true or restore:N. On ok:false nothing changed. Never changes records, grants access, sets up connections or approves actions. Say where to open it in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

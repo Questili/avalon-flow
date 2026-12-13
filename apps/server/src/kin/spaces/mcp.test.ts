@@ -252,6 +252,7 @@ it.effect(
           space: "new",
           team: true,
           create: "Intake",
+          controlsOnly: true,
           ops: [
             {
               op: "add",
@@ -1581,5 +1582,254 @@ it.effect(
       assert.strictEqual(restored?.status, "draft");
       assert.strictEqual((yield* read).rev, 0);
       assert.isEmpty(yield* sql`SELECT 1 FROM kin_process_runs`);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "Chief space_shape enforces layout quality without mutating on refusal and saves icon on create or rebuild",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      yield* chiefRequest;
+
+      // Command-only page without controlsOnly:true is refused with no DB write.
+      const buttonOnly = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Studio desk",
+            ops: [
+              { op: "add", into: "home", part: { id: "inv", type: "slot", slot: "newInvoice" } },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(buttonOnly.ok);
+      if (!buttonOnly.ok)
+        assert.isTrue(buttonOnly.errors.some((one) => one.allowed?.includes("controlsOnly:true")));
+      assert.isEmpty(yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId}`);
+
+      // Same button-only page succeeds with controlsOnly:true and persists optional icon.
+      const allowedButtons = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Studio desk",
+            icon: "wrench",
+            controlsOnly: true,
+            ops: [
+              { op: "add", into: "home", part: { id: "inv", type: "slot", slot: "newInvoice" } },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(allowedButtons.ok);
+      if (!allowedButtons.ok || !allowedButtons.space) return;
+      assert.strictEqual(
+        (yield* SpaceTools.read(scope, { space: allowedButtons.space })).definition.icon,
+        "wrench",
+      );
+
+      // Bad work Space (commands before list, unrelated add, id-like title) is refused atomically.
+      const badWork = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Proof studio",
+            icon: "stamp",
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "bar",
+                  type: "container",
+                  direction: "row",
+                  blocks: [
+                    { id: "add-inv", type: "slot", slot: "newInvoice" },
+                    { id: "add-task", type: "slot", slot: "newTask" },
+                  ],
+                },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "proof-list",
+                  type: "list",
+                  title: "proof_tasks",
+                  source: { list: "work" },
+                  columns: ["title", "state"],
+                  layout: "rows",
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(badWork.ok);
+      if (!badWork.ok) {
+        assert.isTrue(badWork.errors.some((one) => one.part === "bar"));
+        assert.isTrue(badWork.errors.some((one) => one.part === "add-inv"));
+        assert.isTrue(badWork.errors.some((one) => one.part === "proof-list"));
+      }
+      const savedIds = yield* sql<{
+        id: string;
+      }>`SELECT DISTINCT space_id AS id FROM kin_space_shapes WHERE org_id = ${orgId}`;
+      assert.deepStrictEqual(
+        savedIds.map((one) => one.id),
+        [allowedButtons.space],
+      );
+
+      // Fixed Space (figures and work first, related main add, human-readable titles, icon) saves cleanly.
+      const goodWork = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: "new",
+            create: "Proof studio",
+            icon: "stamp",
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "open-count",
+                  type: "figure",
+                  title: "Open proofs",
+                  source: { list: "work" },
+                  agg: { op: "count" },
+                },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "proof-list",
+                  type: "list",
+                  title: "Proofs",
+                  source: { list: "work" },
+                  columns: ["title", "state"],
+                  layout: "rows",
+                },
+              },
+              {
+                op: "add",
+                into: "home",
+                part: { id: "add-task", type: "slot", slot: "newTask" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(goodWork.ok);
+      if (!goodWork.ok || !goodWork.space) return;
+      const proofSpace = goodWork.space;
+      const readGood = yield* SpaceTools.read(scope, { space: proofSpace });
+      assert.strictEqual(readGood.definition.icon, "stamp");
+
+      // Adding an unrelated add to an existing Space is refused and does not bump rev.
+      const badAdd = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: proofSpace,
+            rev: readGood.rev,
+            ops: [
+              { op: "add", into: "home", part: { id: "extra", type: "slot", slot: "newInvoice" } },
+            ],
+          }),
+        ),
+      );
+      assert.isFalse(badAdd.ok);
+      assert.strictEqual((yield* SpaceTools.read(scope, { space: proofSpace })).rev, readGood.rev);
+
+      // Setting icon outside create/rebuild is refused; blank rebuild updates icon or keeps it when omitted.
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(
+            scope,
+            decodeShape({
+              space: proofSpace,
+              rev: readGood.rev,
+              icon: "flag",
+              ops: [{ op: "name", name: "Proofs" }],
+            }),
+          ),
+        ),
+        "invalid_state",
+      );
+      const rebuiltWithIcon = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: proofSpace,
+            rev: readGood.rev,
+            blank: true,
+            icon: "flag",
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: { id: "queue", type: "slot", slot: "taskQueue", title: "Task queue" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(rebuiltWithIcon.ok);
+      assert.strictEqual(
+        (yield* SpaceTools.read(scope, { space: proofSpace })).definition.icon,
+        "flag",
+      );
+      const rebuiltKeepIcon = decodeResult(
+        yield* SpaceTools.shape(
+          scope,
+          decodeShape({
+            space: proofSpace,
+            rev: rebuiltWithIcon.rev,
+            blank: true,
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: { id: "queue", type: "slot", slot: "taskQueue", title: "Task queue" },
+              },
+            ],
+          }),
+        ),
+      );
+      assert.isTrue(rebuiltKeepIcon.ok);
+      assert.strictEqual(
+        (yield* SpaceTools.read(scope, { space: proofSpace })).definition.icon,
+        "flag",
+      );
+
+      // controlsOnly without create/blank/ops or icon from a non-Chief lead is refused.
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(
+            scope,
+            decodeShape({
+              space: proofSpace,
+              rev: rebuiltKeepIcon.rev,
+              undo: true,
+              controlsOnly: true,
+            }),
+          ),
+        ),
+        "invalid_state",
+      );
+      yield* sql`UPDATE kin_leads SET domain = 'general' WHERE agent_id = ${lead}`;
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, decodeShape({ space: proofSpace, controlsOnly: true, ops: [] })),
+        ),
+        "not_allowed",
+      );
     }).pipe(Effect.provide(layer)),
 );

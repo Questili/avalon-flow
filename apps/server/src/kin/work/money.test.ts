@@ -1903,6 +1903,312 @@ describe("a list proposed again", () => {
         assert.lengthOf(yield* cards(), 3);
       }).pipe(Effect.provide(layer)),
   );
+
+  it.effect(
+    "list_define validates allowed status moves, shows them plainly to the owner, and enforces them after approval",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const detail = (proposal: string) =>
+          sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+            WHERE widget_id = ${cardOf(`kin-list:${proposal}`)}`.pipe(
+            Effect.map(([row]) =>
+              (JSON.parse(row!.state) as { detail: string }).detail.split("\n"),
+            ),
+          );
+
+        const asked = yield* turn(
+          1,
+          "Track leave requests with an approval flow for the whole team",
+        );
+        const badCases: ReadonlyArray<
+          readonly [string, Omit<typeof LeadMoney.DefineInput.Type, "sourceEventId">, string]
+        > = [
+          ["empty moves", { name: "Leave", states: ["open", "done"], moves: [] }, "can't be empty"],
+          [
+            "unknown from status",
+            {
+              name: "Leave",
+              states: ["open", "done"],
+              moves: [{ from: "doing", to: "done" }],
+            },
+            "Move from doing isn't one of this list's statuses",
+          ],
+          [
+            "unknown to status",
+            {
+              name: "Leave",
+              states: ["open", "done"],
+              moves: [{ from: "open", to: "waiting" }],
+            },
+            "Move to waiting isn't one of this list's statuses",
+          ],
+          [
+            "self move",
+            {
+              name: "Leave",
+              states: ["open", "done"],
+              moves: [
+                { from: "open", to: "open" },
+                { from: "open", to: "done" },
+              ],
+            },
+            "to itself",
+          ],
+          [
+            "duplicate move",
+            {
+              name: "Leave",
+              states: ["open", "doing", "done"],
+              moves: [
+                { from: "open", to: "doing" },
+                { from: "open", to: "doing" },
+                { from: "doing", to: "done" },
+              ],
+            },
+            "Duplicate status move",
+          ],
+          [
+            "inaccessible status",
+            {
+              name: "Leave",
+              states: ["open", "doing", "waiting", "done"],
+              moves: [
+                { from: "open", to: "doing" },
+                { from: "doing", to: "done" },
+              ],
+            },
+            "can't be reached from Open",
+          ],
+          [
+            "stuck dead-end open status",
+            {
+              name: "Leave",
+              states: ["open", "doing", "waiting", "done"],
+              moves: [
+                { from: "open", to: "doing" },
+                { from: "doing", to: "done" },
+                { from: "open", to: "waiting" },
+              ],
+            },
+            "would be stuck",
+          ],
+          [
+            "stuck open cycle with no exit to closed",
+            {
+              name: "Leave",
+              states: ["open", "doing", "waiting", "done"],
+              moves: [
+                { from: "open", to: "done" },
+                { from: "open", to: "doing" },
+                { from: "doing", to: "waiting" },
+                { from: "waiting", to: "doing" },
+              ],
+            },
+            "would be stuck",
+          ],
+          [
+            "stuck sink when list has no closed statuses",
+            {
+              name: "Rotations",
+              states: ["open", "doing"],
+              moves: [{ from: "open", to: "doing" }],
+            },
+            "would be stuck with no next status",
+          ],
+          [
+            "preset template refuses moves",
+            {
+              template: "dates",
+              moves: [
+                { from: "open", to: "doing" },
+                { from: "doing", to: "waiting" },
+                { from: "waiting", to: "done" },
+                { from: "open", to: "dropped" },
+              ],
+            },
+            "status moves are fixed",
+          ],
+          [
+            "built-in list refuses moves",
+            {
+              name: "Work",
+              states: ["open", "doing", "done"],
+              moves: [
+                { from: "open", to: "doing" },
+                { from: "doing", to: "done" },
+              ],
+            },
+            "already",
+          ],
+        ];
+        for (const [label, input, expected] of badCases) {
+          const err = yield* Effect.flip(
+            LeadMoney.define(scope, { sourceEventId: asked, ...input }),
+          );
+          assert.include(err, { reason: "invalid_state" }, label);
+          assert.include(err.message, expected, label);
+        }
+
+        // Valid custom team list with a reversible review step and terminal close states.
+        const leaveMoves = [
+          { from: "open", to: "doing" },
+          { from: "doing", to: "open" },
+          { from: "doing", to: "done" },
+          { from: "open", to: "dropped" },
+          { from: "doing", to: "dropped" },
+        ] as const;
+        const proposed = yield* LeadMoney.define(scope, {
+          sourceEventId: asked,
+          name: "Leave requests",
+          noun: "leave request",
+          team: true,
+          states: ["open", "doing", "done", "dropped"],
+          stateNames: {
+            open: "Requested",
+            doing: "In review",
+            done: "Approved",
+            dropped: "Cancelled",
+          },
+          fields: [{ label: "Days", type: "number" }],
+          moves: leaveMoves,
+        });
+        assert.strictEqual(proposed.status, "proposed");
+        assert.deepStrictEqual(proposed.moves, [
+          "open -> doing",
+          "doing -> open",
+          "doing -> done",
+          "open -> dropped",
+          "doing -> dropped",
+        ]);
+        assert.isUndefined(yield* listDef(orgId, "leave_requests"));
+
+        // The owner's confirmation card explains the constraint in plain labels, without code ids.
+        const cardLines = yield* detail(proposed.proposal!);
+        assert.includeMembers(cardLines, [
+          "The whole team will see and add entries.",
+          "Only these status moves are allowed (starts as Requested):",
+          "Requested → In review, Cancelled",
+          "In review → Requested, Approved, Cancelled",
+        ]);
+
+        // Unapproved carry-out is refused.
+        const premature = yield* Effect.flip(
+          LeadMoney.define(scope, { sourceEventId: asked, proposal: proposed.proposal! }),
+        );
+        assert.include(premature, { reason: "not_allowed" });
+
+        // Owner says yes -> list is created with moves stored.
+        const yes = yield* turn(2, "Yes, create it");
+        const defined = yield* LeadMoney.define(scope, {
+          sourceEventId: yes,
+          proposal: proposed.proposal!,
+        });
+        assert.strictEqual(defined.status, "defined");
+        assert.deepStrictEqual(defined.moves, proposed.moves);
+        const stored = yield* listDef(orgId, "leave_requests");
+        assert.strictEqual(stored?.team, true);
+        assert.deepStrictEqual(stored?.moves, leaveMoves);
+
+        // Extending an existing list refuses moves, and extending fields preserves stored moves.
+        const extTurn = yield* turn(3, "Add a Reason field to Leave requests");
+        const badExt = yield* Effect.flip(
+          LeadMoney.define(scope, {
+            sourceEventId: extTurn,
+            list: "leave_requests",
+            moves: [{ from: "open", to: "done" }],
+          }),
+        );
+        assert.include(badExt, { reason: "invalid_state" });
+        assert.include(badExt.message, "extending an existing list");
+
+        const extProposed = yield* LeadMoney.define(scope, {
+          sourceEventId: extTurn,
+          list: "leave_requests",
+          fields: [{ label: "Reason", type: "text" }],
+        });
+        const extYes = yield* turn(4, "Yes");
+        yield* LeadMoney.define(scope, { sourceEventId: extYes, proposal: extProposed.proposal! });
+        assert.deepStrictEqual((yield* listDef(orgId, "leave_requests"))?.moves, leaveMoves);
+
+        // Enforced across both agent tools (LeadWork) and owner RPCs (OwnerWork).
+        const workTurn = yield* turn(5, "Log a leave request");
+        const badCreate = yield* Effect.flip(
+          LeadWork.create(scope, {
+            sourceEventId: workTurn,
+            records: [{ list: "leave_requests", title: "Skip flow", state: "done" }],
+          }),
+        );
+        assert.include(badCreate, { reason: "invalid_state" });
+        assert.include(badCreate.message, "Requested (open)");
+
+        const created = yield* LeadWork.create(scope, {
+          sourceEventId: workTurn,
+          records: [{ list: "leave_requests", title: "Annual break" }],
+        });
+        const key = created.records[0]!.key;
+        // Agent cannot jump open -> done directly.
+        const badJump = yield* Effect.flip(
+          LeadWork.update(scope, { sourceEventId: workTurn, key, state: "done" }),
+        );
+        assert.include(badJump, { reason: "invalid_state" });
+        assert.include(badJump.message, "In review (doing)");
+
+        // Allowed moves work: open -> doing -> open -> doing -> done.
+        yield* LeadWork.update(scope, { sourceEventId: workTurn, key, state: "doing" });
+        yield* LeadWork.update(scope, { sourceEventId: workTurn, key, state: "open" });
+        const inReview = yield* LeadWork.update(scope, {
+          sourceEventId: workTurn,
+          key,
+          state: "doing",
+        });
+        // Owner RPC also enforces the rule (can move doing -> done, cannot jump out of terminal done).
+        const approved = yield* OwnerWork.update(people, {
+          orgId,
+          key: KinRecordKey.make(key),
+          rev: inReview.rev,
+          state: "done",
+        });
+        assert.strictEqual(approved.state, "done");
+        const badReopen = yield* Effect.flip(
+          OwnerWork.update(people, {
+            orgId,
+            key: KinRecordKey.make(key),
+            rev: approved.rev,
+            state: "open",
+          }),
+        );
+        assert.strictEqual(badReopen.reason, "invalid_state");
+        assert.include(badReopen.message, "no next status");
+
+        // Card-tap approval (defineProposed) also persists moves on a non-closed cyclic list.
+        const rotTurn = yield* turn(6, "Track on-call rotations");
+        const rotProposed = yield* LeadMoney.define(scope, {
+          sourceEventId: rotTurn,
+          name: "Rotations",
+          team: true,
+          states: ["open", "doing", "waiting"],
+          moves: [
+            { from: "open", to: "doing" },
+            { from: "doing", to: "waiting" },
+            { from: "waiting", to: "open" },
+          ],
+        });
+        const [proposalRow] = yield* sql<{ json: string }>`SELECT definition_json AS json
+          FROM kin_list_proposals WHERE org_id = ${orgId} AND proposal_id = ${rotProposed.proposal!}`;
+        const tapWhy = yield* defineProposed({
+          orgId,
+          agentId: lead,
+          proposalId: rotProposed.proposal!,
+          definition: proposalRow!.json,
+          now: NOW,
+          by: ownerId,
+        });
+        assert.isUndefined(tapWhy);
+        assert.lengthOf((yield* listDef(orgId, "rotations"))?.moves ?? [], 3);
+      }).pipe(Effect.provide(layer)),
+  );
 });
 
 describe("who asked", () => {

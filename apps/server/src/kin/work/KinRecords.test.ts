@@ -10439,3 +10439,287 @@ it.effect(
       );
     }).pipe(Effect.provide(AsksKit.layer)),
 );
+
+it.effect(
+  "custom list allowed moves enforce in KinRecords while preserving auth, suggestions, reversal, built-ins and no-policy lists",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn("owner", "owner_only");
+      const records = yield* KinRecords.KinRecords;
+      const ownerWriter: KinRecords.Writer = {
+        actor: { _tag: "person", personId: ownerId },
+        via: "owner",
+        askedBy: ownerId,
+      };
+      const mateWriter: KinRecords.Writer = {
+        actor: { _tag: "person", personId: mateId },
+        via: "owner",
+        teammate: true,
+      };
+      const agentWriter: KinRecords.Writer = {
+        actor: { _tag: "agent", agentId: lead },
+        via: "lead",
+        wakeupId: "wake",
+        askedBy: ownerId,
+      };
+      const ownerPrincipal: KinWorkPrincipal = { _tag: "person", personId: ownerId };
+      const matePrincipal: KinWorkPrincipal = { _tag: "person", personId: mateId };
+
+      // 1. Custom team list with strict one-way moves (open -> doing -> done|dropped).
+      const gatedProposal = yield* proposalFor(orgId, {
+        name: "Approvals",
+        noun: "approval",
+        team: true,
+        states: ["open", "doing", "done", "dropped"],
+        stateNames: { open: "Draft", doing: "Review", done: "Approved", dropped: "Rejected" },
+        moves: [
+          { from: "open", to: "doing" },
+          { from: "doing", to: "done" },
+          { from: "doing", to: "dropped" },
+        ],
+      });
+      yield* defineList(orgId, gatedProposal, 1_000, ownerId);
+
+      // 2. Non-team custom list with moves (to prove authorization refuses before move checks).
+      const privateProposal = yield* proposalFor(orgId, {
+        name: "Board items",
+        noun: "board item",
+        team: false,
+        states: ["open", "doing", "done"],
+        moves: [
+          { from: "open", to: "doing" },
+          { from: "doing", to: "done" },
+        ],
+      });
+      yield* defineList(orgId, privateProposal, 1_000, ownerId);
+
+      // 3. Reversible custom team list (includes doing -> open for agent-change undo).
+      const reversibleProposal = yield* proposalFor(orgId, {
+        name: "Triage",
+        noun: "triage item",
+        team: true,
+        states: ["open", "doing", "done"],
+        moves: [
+          { from: "open", to: "doing" },
+          { from: "doing", to: "open" },
+          { from: "doing", to: "done" },
+          { from: "done", to: "open" },
+        ],
+      });
+      yield* defineList(orgId, reversibleProposal, 1_000, ownerId);
+
+      // 4. Custom team list with NO moves policy (stays unchanged).
+      const freeProposal = yield* proposalFor(orgId, {
+        name: "Ideas",
+        noun: "idea",
+        team: true,
+        states: ["open", "doing", "done", "dropped"],
+      });
+      yield* defineList(orgId, freeProposal, 1_000, ownerId);
+
+      // No bypass via generic creates (owner, teammate, agent).
+      for (const [label, writer, holder] of [
+        ["owner", ownerWriter, ownerPrincipal],
+        ["teammate", mateWriter, matePrincipal],
+        ["agent", agentWriter, ownerPrincipal],
+      ] as const) {
+        const err = yield* Effect.flip(
+          records.create(orgId, writer, {
+            list: "approvals",
+            originKey: `bad-create-${label}`,
+            title: `Skip start ${label}`,
+            state: "done",
+            owner: holder,
+          }),
+        );
+        assert.strictEqual(err.reason, "invalid_state", label);
+        assert.include(err.message, "Draft (open)", label);
+      }
+
+      // Authorization runs before move validation on non-team lists and owner-only fields.
+      const unauthCreate = yield* Effect.flip(
+        records.create(orgId, mateWriter, {
+          list: "board_items",
+          originKey: "mate-private-create",
+          title: "Private item",
+          state: "done",
+          owner: matePrincipal,
+        }),
+      );
+      assert.strictEqual(unauthCreate.reason, "not_allowed");
+      const { row: privateRow } = yield* records.create(orgId, ownerWriter, {
+        list: "board_items",
+        originKey: "owner-private-create",
+        title: "Board resolution",
+        owner: ownerPrincipal,
+      });
+      const unauthUpdate = yield* Effect.flip(
+        records.update(orgId, mateWriter, privateRow.key, { state: "done" }),
+      );
+      assert.strictEqual(unauthUpdate.reason, "not_found");
+
+      // Normal team entry: created in open, follows moves, refuses skips/reversals/terminal exits.
+      const { row: item } = yield* records.create(orgId, mateWriter, {
+        list: "approvals",
+        originKey: "mate-apr-1",
+        title: "Vendor contract",
+        owner: matePrincipal,
+      });
+      assert.strictEqual(item.state, "open");
+
+      // Teammate setting owner-only field still gets not_allowed first.
+      const ownerOnlyField = yield* Effect.flip(
+        records.update(orgId, mateWriter, item.key, { sensitive: true, state: "done" }),
+      );
+      assert.strictEqual(ownerOnlyField.reason, "not_allowed");
+
+      // Non-state updates remain allowed.
+      const retitled = yield* records.update(orgId, mateWriter, item.key, {
+        title: "Vendor contract v2",
+        state: "open",
+      });
+      assert.strictEqual(retitled.title, "Vendor contract v2");
+
+      // Disallowed skip open -> done and disallowed open -> dropped on kept entry refused.
+      for (const [label, writer] of [
+        ["teammate", mateWriter],
+        ["owner", ownerWriter],
+        ["agent", agentWriter],
+      ] as const) {
+        const skip = yield* Effect.flip(records.update(orgId, writer, item.key, { state: "done" }));
+        assert.strictEqual(skip.reason, "invalid_state", `${label} skip`);
+        assert.include(skip.message, "Review (doing)", `${label} skip`);
+        const badDrop = yield* Effect.flip(
+          records.update(orgId, writer, item.key, { state: "dropped" }),
+        );
+        assert.strictEqual(badDrop.reason, "invalid_state", `${label} drop`);
+      }
+
+      // Allowed transition open -> doing.
+      const inReview = yield* records.update(orgId, mateWriter, item.key, { state: "doing" });
+      assert.strictEqual(inReview.state, "doing");
+
+      // One-way move: generic doing -> open refused, while explicit reversal / undoing succeeds.
+      const genericBack = yield* Effect.flip(
+        records.update(orgId, ownerWriter, item.key, { state: "open" }),
+      );
+      assert.strictEqual(genericBack.reason, "invalid_state");
+
+      const undoneDefault = yield* records.update(
+        orgId,
+        { ...ownerWriter, undoing: { asker: lead } },
+        item.key,
+        { state: "open" },
+      );
+      assert.strictEqual(undoneDefault.state, "open");
+
+      yield* records.update(orgId, agentWriter, item.key, { state: "doing" });
+      const [oneWay] = yield* agentChanges(KIN_OWNER_LEVEL, orgId, lead);
+      assert.strictEqual(oneWay?.key, item.key);
+      assert.strictEqual(oneWay?.undo, true);
+      yield* ownerLevelUndoAgentChange({ orgId, agentId: lead, seq: oneWay!.seq, by: ownerId });
+      assert.strictEqual((yield* records.get(orgId, item.key))?.state, "open");
+
+      // Complete flow: open -> doing -> done; terminal done refuses leaving.
+      yield* records.update(orgId, mateWriter, item.key, { state: "doing" });
+      const doneRow = yield* records.update(orgId, ownerWriter, item.key, { state: "done" });
+      assert.strictEqual(doneRow.state, "done");
+      const leaveDone = yield* Effect.flip(
+        records.update(orgId, ownerWriter, item.key, { state: "doing" }),
+      );
+      assert.strictEqual(leaveDone.reason, "invalid_state");
+      assert.include(leaveDone.message, "no next status");
+
+      // Suggestions preserved: cannot advance past moves, can decline/restore/keep.
+      const { row: suggestion } = yield* records.create(orgId, ownerWriter, {
+        list: "approvals",
+        originKey: "suggested-apr-1",
+        title: "Suggested approval",
+        confirmed: false,
+        owner: ownerPrincipal,
+      });
+      assert.strictEqual(suggestion.confirmed, 0);
+      assert.strictEqual(suggestion.state, "open");
+
+      // Suggestion cannot bypass moves to done, nor simultaneously keep+drop when open->dropped disallowed.
+      assert.strictEqual(
+        (yield* Effect.flip(records.update(orgId, ownerWriter, suggestion.key, { state: "done" })))
+          .reason,
+        "invalid_state",
+      );
+      assert.strictEqual(
+        (yield* Effect.flip(
+          records.update(orgId, ownerWriter, suggestion.key, {
+            confirmed: true,
+            state: "dropped",
+          }),
+        )).reason,
+        "invalid_state",
+      );
+
+      // Owner can decline an unconfirmed suggestion (open -> dropped) and undo decline back to open.
+      const declined = yield* OwnerWork.decline([owner], {
+        orgId,
+        key: KinRecordKey.make(suggestion.key),
+        rev: suggestion.rev,
+      });
+      assert.strictEqual(declined.state, "dropped");
+      assert.strictEqual(declined.confirmed, false);
+
+      const restored = yield* records.update(orgId, ownerWriter, suggestion.key, { state: "open" });
+      assert.strictEqual(restored.state, "open");
+      assert.strictEqual(restored.confirmed, 0);
+
+      // Owner keeps the suggestion (stays open, now confirmed=1), after which open -> dropped is blocked.
+      const kept = yield* OwnerWork.confirm([owner], {
+        orgId,
+        key: KinRecordKey.make(suggestion.key),
+        rev: restored.rev,
+      });
+      assert.strictEqual(kept.confirmed, true);
+      assert.strictEqual(
+        (yield* Effect.flip(
+          records.update(orgId, ownerWriter, suggestion.key, { state: "dropped" }),
+        )).reason,
+        "invalid_state",
+      );
+
+      // Reversible policy works with real agent-change Undo (ownerLevelUndoAgentChange).
+      const { row: triage } = yield* records.create(orgId, ownerWriter, {
+        list: "triage",
+        originKey: "triage-1",
+        title: "Customer ticket",
+        owner: ownerPrincipal,
+      });
+      yield* records.update(orgId, agentWriter, triage.key, { state: "doing" });
+      const [change] = yield* agentChanges(KIN_OWNER_LEVEL, orgId, lead);
+      assert.strictEqual(change?.key, triage.key);
+      assert.strictEqual(change?.undo, true);
+      yield* ownerLevelUndoAgentChange({ orgId, agentId: lead, seq: change!.seq, by: ownerId });
+      assert.strictEqual((yield* records.get(orgId, triage.key))?.state, "open");
+
+      // Built-in Work and no-policy custom list remain unchanged.
+      const { row: task } = yield* records.create(orgId, ownerWriter, {
+        list: "work",
+        originKey: "work-free",
+        title: "Ordinary task",
+        state: "done",
+        owner: ownerPrincipal,
+      });
+      assert.strictEqual(task.state, "done");
+      const reopenedTask = yield* records.update(orgId, ownerWriter, task.key, { state: "open" });
+      assert.strictEqual(reopenedTask.state, "open");
+
+      const { row: idea } = yield* records.create(orgId, mateWriter, {
+        list: "ideas",
+        originKey: "idea-free",
+        title: "Unconstrained idea",
+        state: "done",
+        owner: matePrincipal,
+      });
+      assert.strictEqual(idea.state, "done");
+      const ideaMoved = yield* records.update(orgId, mateWriter, idea.key, { state: "open" });
+      assert.strictEqual(ideaMoved.state, "open");
+    }).pipe(Effect.provide(layer)),
+);

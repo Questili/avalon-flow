@@ -39,8 +39,6 @@ const PROSPECTS: KinSpaceBody = {
             },
           ],
         },
-        // One person’s deals, their own prospects and the prospects on those deals.
-        { type: "slot", id: "deal-filters", slot: "dealFilters" },
         {
           type: "container",
           id: "figures",
@@ -63,6 +61,8 @@ const PROSPECTS: KinSpaceBody = {
             },
           ],
         },
+        // One person’s deals, their own prospects and the prospects on those deals.
+        { type: "slot", id: "deal-filters", slot: "dealFilters" },
         {
           type: "list",
           id: "pipeline",

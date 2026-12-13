@@ -73,6 +73,7 @@ import { bankMatches } from "./bankMatches.ts";
 import { dayIn, monthOf, shiftMonth } from "./money.ts";
 import { findBankList } from "./statements/bankList.ts";
 import { checkedFrom, dealFor, dealLink, fromsOf, theirsHolder } from "./promises.ts";
+import { allowedNextStates } from "./listMoves.ts";
 import { isBankRegister, isBuiltIn, listDef, listEntryFor, unknownList } from "./registers.ts";
 import { type AssignNotice, movedNotices, tellOnTasks, toldWhenBack } from "./assignNotices.ts";
 import { teamAgent as theTeamAgent } from "../lead/LeadAccess.ts";
@@ -334,7 +335,7 @@ const cansOf = Effect.fn("KinWork.cansOf")(function* (
   }
   const known = entries.flatMap((entry) => {
     const def = defs.get(entry.registerId);
-    return def === undefined ? [] : [{ ...entry, states: def.states }];
+    return def === undefined ? [] : [{ ...entry, states: allowedNextStates(def, entry.state) }];
   });
   if (viewer.teammate) {
     const cans = yield* teamCan(orgId, viewer.person.personId, known).pipe(workFailure);
@@ -348,7 +349,7 @@ const cansOf = Effect.fn("KinWork.cansOf")(function* (
       const edits = workEdits(entry);
       const open = !isClosed(entry.state);
       const can: KinRecordCan = {
-        states: edits ? entry.states.filter((state) => state !== entry.state) : [],
+        states: edits ? entry.states : [],
         edit: edits,
         party: edits,
         project: edits,

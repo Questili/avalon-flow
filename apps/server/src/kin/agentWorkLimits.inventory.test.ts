@@ -171,6 +171,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/unconfirmedFacts.ts": "SHOWN_MAX",
   "work/workPrompt.ts": "CHANGED_CAP",
   "shell/listSections.ts": "PEOPLE_PER_STATEMENT",
+  // Screen layout: one primary add and three more, not a cap on agent calls or changes.
+  "spaces/layoutQuality.ts": "MAX_COMMANDS_PER_PAGE",
   "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
   // Hard parser, deterministic execution and field bounds; no model calls or discretionary agent activity.
   "spaces/programs/model.ts": "PROCESS_LIMITS",

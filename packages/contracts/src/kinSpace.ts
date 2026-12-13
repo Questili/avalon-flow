@@ -498,7 +498,39 @@ const HiddenParts = Schema.Array(KinSpaceHomePart).check(
   Schema.isMaxLength(KIN_SPACE_HOME_PARTS.length),
 );
 
+export const KIN_SPACE_ICONS = [
+  "tasks",
+  "money",
+  "clients",
+  "projects",
+  "prospects",
+  "stamp",
+  "wrench",
+  "calendar",
+  "clipboard",
+  "layers",
+  "briefcase",
+  "heart",
+  "package",
+  "flag",
+] as const;
+export const KinSpaceIcon = Schema.Literals(KIN_SPACE_ICONS);
+export type KinSpaceIcon = typeof KinSpaceIcon.Type;
+export function kinSpaceIcon(id: string, icon?: KinSpaceIcon): KinSpaceIcon {
+  switch (id) {
+    case "tasks":
+    case "money":
+    case "projects":
+    case "clients":
+    case "prospects":
+      return id;
+    default:
+      return icon ?? "layers";
+  }
+}
+
 export const KinSpaceBody = Schema.Struct({
+  icon: Schema.optional(KinSpaceIcon),
   name: Label,
   version: Schema.Literal(1),
   /** All content is explicit. Removing the final slot must not bring a built-in home back. */
@@ -527,8 +559,16 @@ export const KinSpaceValues = Schema.Record(Schema.String, KinSpaceValue);
 export type KinSpaceValues = typeof KinSpaceValues.Type;
 
 /** Dropping a task has its own confirmation. Keep its label for reading, not as a quick edit. */
-export const kinSpaceCanChoose = (list: KinSpaceList, field: string, value: string | null) =>
-  list !== "work" || field !== "state" || (value !== "dropped" && !!value);
+export function kinSpaceCanChoose(
+  list: KinSpaceList,
+  field: string,
+  value: string | null,
+  row?: KinSpaceRow,
+) {
+  if (field !== "state") return true;
+  if (list === "work") return !!value && value !== "dropped";
+  return !row?.can.states || (!!value && row.can.states.includes(value));
+}
 
 export const KinSpaceRow = Schema.Struct({
   key: KinRecordKey,
@@ -537,7 +577,11 @@ export const KinSpaceRow = Schema.Struct({
   /** Private: shown only to the owner level and whoever looks after it. */
   sensitive: Schema.optional(Schema.Literal(true)),
   /** What this reader may do to it, as the host's own checks would answer. */
-  can: Schema.Struct({ edit: Schema.Boolean, remove: Schema.Boolean }),
+  can: Schema.Struct({
+    edit: Schema.Boolean,
+    remove: Schema.Boolean,
+    states: Schema.optional(Schema.Array(Schema.String)),
+  }),
 });
 export type KinSpaceRow = typeof KinSpaceRow.Type;
 
@@ -699,7 +743,17 @@ export type KinSpaceView = typeof KinSpaceView.Type;
  * What one reader narrowed the space to for now, never stored in the definition: the deals one
  * person or agent looks after, their prospects and those linked to their visible deals.
  */
-export const KinSpaceNarrow = Schema.Struct({ owner: Schema.optional(KinWorkPrincipal) });
+export const KinSpaceFocus = Schema.Struct({
+  list: KinSpaceList,
+  mine: Schema.optional(Schema.Boolean),
+  query: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  where: Schema.optional(Schema.Array(KinSpaceWhere).check(Schema.isMaxLength(16))),
+});
+export type KinSpaceFocus = typeof KinSpaceFocus.Type;
+export const KinSpaceNarrow = Schema.Struct({
+  owner: Schema.optional(KinWorkPrincipal),
+  focus: Schema.optional(KinSpaceFocus),
+});
 export type KinSpaceNarrow = typeof KinSpaceNarrow.Type;
 
 export const KinSpaceInput = Schema.Struct({
@@ -791,6 +845,8 @@ export const KinSpaceListResult = Schema.Struct({
   spaces: Schema.Array(
     Schema.Struct({
       id: KinSpaceId,
+      icon: Schema.optional(KinSpaceIcon),
+      needsYou: Schema.optional(NonNegativeInt),
       name: Schema.String,
       rev: NonNegativeInt,
       /** Whether it is their own copy, rather than the starter one. */

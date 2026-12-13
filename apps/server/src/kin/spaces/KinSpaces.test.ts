@@ -48,6 +48,13 @@ import * as Work from "../work/ownerWork.ts";
 import { defineList, presetDefinition, proposalFor } from "../work/registers.ts";
 import { KIN_OWNER_LEVEL, keyedViewer, viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
+import { propose } from "./programs/lifecycle.ts";
+import type { Process } from "./programs/model.ts";
+import {
+  actor as workflowActor,
+  drain as drainWorkflow,
+  run as runWorkflow,
+} from "./programs/workflow.testkit.ts";
 
 // Invented company, people, prospects and deals only.
 const orgId = KinOrgId.make("org");
@@ -4278,6 +4285,966 @@ describe("a team space over a company's own list", () => {
           ),
           "not_allowed",
         );
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("KinSpaceNarrow.focus and pending workflow reviews", () => {
+  it.effect(
+    "narrows paged work beyond the first 50 by case-insensitive key, title, mine and state across pages without narrowing figures",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* Work.create([owner], { orgId, clientRequestId: "work", title: "First" });
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`WITH RECURSIVE many(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM many WHERE n<5000)
+          INSERT INTO kin_records (org_id,record_id,register_id,key,title,state,owner_kind,owner_id,side,category,sensitive,confirmed,notes,fields_json,rev,created_by_kind,created_by_id,origin_key,created_at,updated_at)
+          SELECT ${orgId}, 'work-'||n, 'work', 'W-'||(n+1),'Example '||n,CASE WHEN n%2=0 THEN 'done' ELSE 'open' END,
+            'person','rhea','ours','task',0,1,'','{}',1,'person','rhea','example-'||n,n,n FROM many`;
+        // Row well past the first 50 open rows (first 50 have updated_at >= 4901).
+        yield* sql`UPDATE kin_records SET title = 'Invented Deep Beacon Audit'
+          WHERE org_id = ${orgId} AND key = 'W-1002'`;
+        // 60 waiting Horizon Batch rows for rhea (55 past first 50 + 5 inside first 50).
+        yield* sql`UPDATE kin_records
+          SET state = 'waiting', title = 'Invented Horizon Batch ' || record_id
+          WHERE org_id = ${orgId} AND register_id = 'work' AND state = 'open'
+            AND ((updated_at BETWEEN 11 AND 119) OR (updated_at BETWEEN 4991 AND 4999))`;
+        // 5 doing rows for rhea matching the query (must be excluded by state = waiting).
+        yield* sql`UPDATE kin_records
+          SET state = 'doing', title = 'Invented Horizon Batch ' || record_id
+          WHERE org_id = ${orgId} AND register_id = 'work' AND state = 'open'
+            AND updated_at BETWEEN 201 AND 209`;
+        // 5 waiting rows for dev matching the query (excluded by rhea's mine, matched by dev's mine).
+        yield* sql`UPDATE kin_records
+          SET owner_id = 'dev', state = 'waiting', title = 'Invented Horizon Batch ' || record_id
+          WHERE org_id = ${orgId} AND register_id = 'work' AND state = 'open'
+            AND updated_at BETWEEN 301 AND 309`;
+        // 5 waiting rows for rhea with a non-matching title (excluded by query).
+        yield* sql`UPDATE kin_records
+          SET state = 'waiting', title = 'Invented Other Ledger ' || record_id
+          WHERE org_id = ${orgId} AND register_id = 'work' AND state = 'open'
+            AND updated_at BETWEEN 401 AND 409`;
+
+        const base = { orgId, space: "tasks" } as const;
+        const unfiltered = yield* KinSpaces.view(who("rhea"), base);
+        assert.lengthOf(unfiltered.lists[0]!.rows, 50);
+        assert.strictEqual(unfiltered.lists[0]?.total, 2501);
+        assert.strictEqual(unfiltered.summaries?.find((s) => s.id === "entries")?.count, 2501);
+        assert.isFalse(unfiltered.lists[0]!.rows.some((row) => row.key === "W-1002"));
+
+        // Match a row past the first 50 by case-insensitive key and title in both view and rows.
+        for (const query of ["w-1002", "DEEP BEACON"]) {
+          const narrow = { focus: { list: "work" as const, query } };
+          const view = yield* KinSpaces.view(who("rhea"), { ...base, narrow });
+          assert.deepStrictEqual(
+            view.lists[0]!.rows.map((row) => row.key),
+            ["W-1002"],
+            query,
+          );
+          assert.strictEqual(view.lists[0]?.total, 1, query);
+          assert.strictEqual(view.lists[0]?.more, 0, query);
+          assert.isNull(view.lists[0]?.nextCursor, query);
+          assert.strictEqual(view.summaries?.find((s) => s.id === "entries")?.count, 1, query);
+
+          const page = yield* KinSpaces.rows(who("rhea"), { ...base, part: "entries", narrow });
+          assert.deepStrictEqual(
+            page.rows.map((row) => row.key),
+            ["W-1002"],
+            query,
+          );
+          assert.strictEqual(page.total, 1, query);
+          assert.isNull(page.nextCursor, query);
+        }
+
+        const byName = { focus: { list: "work" as const, query: "DeV" } };
+        const named = yield* KinSpaces.view(who("rhea"), { ...base, narrow: byName });
+        const namedPage = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: byName,
+        });
+        assert.strictEqual(namedPage.total, 5);
+        assert.deepStrictEqual(named.lists[0]?.rows, namedPage.rows);
+        assert.isTrue(namedPage.rows.every((row) => row.values.owner === "person:dev"));
+
+        // Combine mine, state where, and case-insensitive query across multiple pages.
+        const combined = {
+          focus: {
+            list: "work" as const,
+            mine: true,
+            query: "HORIZON BATCH",
+            where: [{ field: "state", op: "is" as const, value: "waiting" }],
+          },
+        };
+        const rheaView = yield* KinSpaces.view(who("rhea"), { ...base, narrow: combined });
+        assert.lengthOf(rheaView.lists[0]!.rows, 50);
+        assert.strictEqual(rheaView.lists[0]?.total, 60);
+        assert.strictEqual(rheaView.lists[0]?.more, 10);
+        assert.strictEqual(rheaView.lists[0]?.nextCursor, "o:50");
+        assert.strictEqual(rheaView.summaries?.find((s) => s.id === "entries")?.count, 60);
+
+        const rheaPage1 = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: combined,
+        });
+        assert.deepStrictEqual(rheaPage1.rows, rheaView.lists[0]!.rows);
+        assert.strictEqual(rheaPage1.total, 60);
+        assert.strictEqual(rheaPage1.nextCursor, "o:50");
+
+        const rheaPage2 = yield* KinSpaces.rows(who("rhea"), {
+          ...base,
+          part: "entries",
+          narrow: combined,
+          cursor: "o:50",
+        });
+        assert.lengthOf(rheaPage2.rows, 10);
+        assert.strictEqual(rheaPage2.total, 60);
+        assert.isNull(rheaPage2.nextCursor);
+
+        const allMatched = [...rheaPage1.rows, ...rheaPage2.rows];
+        const matchedKeys = new Set(allMatched.map((row) => row.key));
+        assert.strictEqual(matchedKeys.size, 60);
+        assert.isTrue(matchedKeys.has("W-5000"));
+        assert.isTrue(matchedKeys.has("W-12"));
+        assert.isFalse(matchedKeys.has("W-202"));
+        assert.isFalse(matchedKeys.has("W-302"));
+        assert.isFalse(matchedKeys.has("W-402"));
+        assert.isTrue(
+          allMatched.every(
+            (row) =>
+              row.values.owner === "person:rhea" &&
+              row.values.state === "waiting" &&
+              typeof row.values.title === "string" &&
+              row.values.title.includes("Horizon Batch"),
+          ),
+        );
+
+        // Dropping mine includes dev's 5 waiting Horizon Batch tasks.
+        const allOwners = {
+          focus: {
+            list: "work" as const,
+            query: "HORIZON BATCH",
+            where: [{ field: "state", op: "is" as const, value: "waiting" }],
+          },
+        };
+        assert.strictEqual(
+          (yield* KinSpaces.view(who("rhea"), { ...base, narrow: allOwners })).lists[0]?.total,
+          65,
+        );
+        assert.strictEqual(
+          (yield* KinSpaces.rows(who("rhea"), { ...base, part: "entries", narrow: allOwners }))
+            .total,
+          65,
+        );
+
+        // Another reader (dev) with the same combined focus sees only their own 5 tasks.
+        const devView = yield* KinSpaces.view(who("dev"), { ...base, narrow: combined });
+        assert.lengthOf(devView.lists[0]!.rows, 5);
+        assert.strictEqual(devView.lists[0]?.total, 5);
+        assert.strictEqual(devView.lists[0]?.more, 0);
+        assert.isNull(devView.lists[0]?.nextCursor);
+        assert.strictEqual(devView.summaries?.find((s) => s.id === "entries")?.count, 5);
+        assert.isTrue(devView.lists[0]!.rows.every((row) => row.values.owner === "person:dev"));
+
+        const devRows = yield* KinSpaces.rows(who("dev"), {
+          ...base,
+          part: "entries",
+          narrow: combined,
+        });
+        assert.deepStrictEqual(devRows.rows, devView.lists[0]!.rows);
+        assert.strictEqual(devRows.total, 5);
+        assert.isNull(devRows.nextCursor);
+
+        // Unfiltered reads immediately after remain untouched.
+        const afterUnfiltered = yield* KinSpaces.view(who("rhea"), base);
+        assert.strictEqual(afterUnfiltered.lists[0]?.total, 2501);
+        assert.lengthOf(afterUnfiltered.lists[0]!.rows, 50);
+        assert.strictEqual(
+          (yield* KinSpaces.rows(who("rhea"), { ...base, part: "entries" })).total,
+          2501,
+        );
+
+        // A figure on the same work list retains its original count under focus.
+        const shaped = yield* KinSpaces.shape(caller("rhea"), {
+          ...base,
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                id: "open-count",
+                type: "figure",
+                source: { list: "work", where: [{ field: "state", op: "not", value: "done" }] },
+                agg: { op: "count" },
+              },
+            },
+          ],
+        });
+        assert.isTrue(shaped.ok);
+        const withFigure = yield* KinSpaces.view(who("rhea"), {
+          ...base,
+          narrow: { focus: { list: "work", query: "DEEP BEACON" } },
+        });
+        assert.strictEqual(withFigure.lists[0]?.total, 1);
+        assert.strictEqual(withFigure.summaries?.find((s) => s.id === "entries")?.count, 1);
+        assert.strictEqual(withFigure.summaries?.find((s) => s.id === "open-count")?.count, 2501);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "isolates cached CRM lists from unfiltered and other-reader focus reads without narrowing figures on the same list",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const space = { orgId, space: "prospects" } as const;
+        const titlesOf = (view: KinSpaceView, list: "deals" | "clients") =>
+          view.lists
+            .find((one) => one.list === list)!
+            .rows.map((row) => row.values.title)
+            .sort();
+        const summaryOf = (view: KinSpaceView, id: string) =>
+          view.summaries?.find((one) => one.id === id);
+
+        // Warm the persistent viewer cache with an unfiltered read.
+        const unfiltered = yield* KinSpaces.view(who("rhea"), space);
+        assert.isAtLeast(KinSpaces.cachedViewerCount(sql, orgId), 1);
+        assert.deepStrictEqual(titlesOf(unfiltered, "deals"), [
+          "Invented bakery app",
+          "Invented loyalty cards",
+          "Invented studio site",
+        ]);
+        assert.strictEqual(summaryOf(unfiltered, "pipeline")?.count, 3);
+        assert.strictEqual(summaryOf(unfiltered, "open-value")?.count, 3);
+        assert.deepStrictEqual(summaryOf(unfiltered, "open-value")?.sums, [
+          { amount: 630_000, currency: "EUR" },
+        ]);
+
+        // Focused read does not reuse unfiltered cache entries and leaves the same-list figure intact.
+        const mineFocus = { focus: { list: "deals" as const, mine: true } };
+        const rheaMine = yield* KinSpaces.view(who("rhea"), { ...space, narrow: mineFocus });
+        assert.deepStrictEqual(titlesOf(rheaMine, "deals"), ["Invented bakery app"]);
+        assert.strictEqual(rheaMine.lists.find((one) => one.list === "deals")?.total, 1);
+        assert.strictEqual(summaryOf(rheaMine, "pipeline")?.count, 1);
+        assert.deepStrictEqual(summaryOf(rheaMine, "pipeline")?.sums, [
+          { amount: 500_000, currency: "EUR" },
+        ]);
+        assert.strictEqual(summaryOf(rheaMine, "open-value")?.count, 3);
+        assert.deepStrictEqual(summaryOf(rheaMine, "open-value")?.sums, [
+          { amount: 630_000, currency: "EUR" },
+        ]);
+        assert.strictEqual(rheaMine.lists.find((one) => one.list === "clients")?.total, 2);
+        assert.strictEqual(summaryOf(rheaMine, "prospect-count")?.count, 2);
+        assert.notStrictEqual(rheaMine.stamp, unfiltered.stamp);
+
+        // Passing the unfiltered stamp with focus returns the focused rows, never an empty delta.
+        const rheaMineRows = yield* KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "pipeline",
+          narrow: mineFocus,
+          sinceSeq: unfiltered.seq,
+          sinceStamp: unfiltered.stamp,
+          window: 50,
+        });
+        assert.isUndefined(rheaMineRows.delta);
+        assert.strictEqual(rheaMineRows.total, 1);
+        assert.strictEqual(rheaMineRows.stamp, rheaMine.stamp);
+        assert.deepStrictEqual(
+          rheaMineRows.rows.map((row) => row.values.title),
+          ["Invented bakery app"],
+        );
+
+        // A second focus on the same warm cache returns its own rows, not the prior focus's.
+        const studioFocus = { focus: { list: "deals" as const, query: "STUDIO" } };
+        const rheaStudio = yield* KinSpaces.view(who("rhea"), { ...space, narrow: studioFocus });
+        assert.deepStrictEqual(titlesOf(rheaStudio, "deals"), ["Invented studio site"]);
+        assert.strictEqual(summaryOf(rheaStudio, "pipeline")?.count, 1);
+        assert.strictEqual(summaryOf(rheaStudio, "open-value")?.count, 3);
+        assert.deepStrictEqual(summaryOf(rheaStudio, "open-value")?.sums, [
+          { amount: 630_000, currency: "EUR" },
+        ]);
+        const rheaStudioRows = yield* KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "pipeline",
+          narrow: studioFocus,
+        });
+        assert.deepStrictEqual(
+          rheaStudioRows.rows.map((row) => row.values.title),
+          ["Invented studio site"],
+        );
+        assert.strictEqual(rheaStudioRows.total, 1);
+
+        // Returning to unfiltered reads after focused reads never reuses focused cache entries or deltas.
+        const afterUnfiltered = yield* KinSpaces.view(who("rhea"), space);
+        assert.deepStrictEqual(titlesOf(afterUnfiltered, "deals"), [
+          "Invented bakery app",
+          "Invented loyalty cards",
+          "Invented studio site",
+        ]);
+        assert.strictEqual(summaryOf(afterUnfiltered, "pipeline")?.count, 3);
+        const afterUnfilteredRows = yield* KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "pipeline",
+          sinceSeq: rheaMineRows.seq,
+          sinceStamp: rheaMineRows.stamp,
+          window: 50,
+        });
+        assert.isUndefined(afterUnfilteredRows.delta);
+        assert.strictEqual(afterUnfilteredRows.total, 3);
+        assert.strictEqual(afterUnfilteredRows.stamp, unfiltered.stamp);
+
+        // Other readers get their own scoped focus results and untouched figures.
+        const zoyaMine = yield* KinSpaces.view(who("zoya"), { ...space, narrow: mineFocus });
+        assert.deepStrictEqual(titlesOf(zoyaMine, "deals"), [
+          "Invented loyalty cards",
+          "Invented studio site",
+        ]);
+        assert.strictEqual(summaryOf(zoyaMine, "pipeline")?.count, 2);
+        assert.strictEqual(summaryOf(zoyaMine, "open-value")?.count, 3);
+        assert.deepStrictEqual(summaryOf(zoyaMine, "open-value")?.sums, [
+          { amount: 130_000, currency: "EUR" },
+        ]);
+
+        const zoyaStudio = yield* KinSpaces.view(who("zoya"), { ...space, narrow: studioFocus });
+        assert.deepStrictEqual(titlesOf(zoyaStudio, "deals"), ["Invented studio site"]);
+        assert.strictEqual(summaryOf(zoyaStudio, "pipeline")?.count, 1);
+        assert.deepStrictEqual(summaryOf(zoyaStudio, "pipeline")?.sums, [
+          { amount: 100_000, currency: "EUR" },
+        ]);
+        assert.strictEqual(summaryOf(zoyaStudio, "open-value")?.count, 3);
+        assert.deepStrictEqual(summaryOf(zoyaStudio, "open-value")?.sums, [
+          { amount: 130_000, currency: "EUR" },
+        ]);
+
+        const meeraMine = yield* KinSpaces.view(who("meera"), { ...space, narrow: mineFocus });
+        assert.deepStrictEqual(titlesOf(meeraMine, "deals"), []);
+        assert.strictEqual(summaryOf(meeraMine, "pipeline")?.count, 0);
+        assert.strictEqual(summaryOf(meeraMine, "open-value")?.count, 3);
+        assert.deepStrictEqual(summaryOf(meeraMine, "open-value")?.sums, [
+          { amount: 630_000, currency: "EUR" },
+        ]);
+
+        const devStudio = yield* KinSpaces.view(who("dev"), { ...space, narrow: studioFocus });
+        assert.isUndefined(devStudio.lists.find((one) => one.list === "deals"));
+        const devRows = yield* KinSpaces.rows(who("dev"), {
+          ...space,
+          part: "pipeline",
+          narrow: studioFocus,
+        });
+        assert.deepStrictEqual(devRows.rows, []);
+        assert.strictEqual(devRows.total, 0);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "counts needsYou on KinSpaces.list per active current-version pending workflow review for its owner only, cleared on approval",
+    () =>
+      runWorkflow((ctx) =>
+        Effect.gen(function* () {
+          yield* ctx.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+            VALUES ('meera', ${ctx.orgId}, 'meera', 'Meera', ${at}, 'co_owner'),
+              ('dev', ${ctx.orgId}, 'dev', 'Dev', ${at}, NULL)`;
+          yield* scopesNamed(ctx.orgId);
+
+          const ownerPeople = [
+            { _tag: "person" as const, orgId: ctx.orgId, personId: ctx.personId },
+          ];
+          const coOwnerPeople = [
+            { _tag: "person" as const, orgId: ctx.orgId, personId: id("meera") },
+          ];
+          const devPeople = [{ _tag: "person" as const, orgId: ctx.orgId, personId: id("dev") }];
+          const ownerCaller = KinSpaces.personCaller(ownerPeople, ctx.orgId, "kin.spaces.shape");
+          if (isChatError(ownerCaller)) return yield* ownerCaller;
+
+          const reviewFlow = (name: string): Process => ({
+            name,
+            start: { when: "button" },
+            steps: [
+              { action: "requestApproval", with: { question: `Approve ${name}?` } },
+              { action: "createTask", with: { title: `Invented: ${name}` } },
+            ],
+          });
+          const needsYouFor = (
+            people: ReadonlyArray<{
+              readonly _tag: "person";
+              readonly orgId: KinOrgId;
+              readonly personId: KinPersonId;
+            }>,
+            space = "tasks",
+          ) =>
+            KinSpaces.list(people, ctx.orgId).pipe(
+              Effect.map((res) => res.spaces.find((one) => one.id === space)?.needsYou),
+            );
+          const act = (processAction: NonNullable<KinSpaceShapeInput["processAction"]>) =>
+            KinSpaces.shape(ownerCaller, {
+              orgId: ctx.orgId,
+              space: "tasks",
+              processAction,
+            });
+          const pendingRunOf = (flowId: string) =>
+            KinSpaces.view(ownerPeople, { orgId: ctx.orgId, space: "tasks" }).pipe(
+              Effect.map((view) => view.processes?.find((one) => one.id === flowId)?.review?.run),
+            );
+
+          const first = yield* propose(workflowActor(ctx), "wake-needs-you-1", {
+            draft: reviewFlow("Invented first review"),
+          });
+          const second = yield* propose(workflowActor(ctx), "wake-needs-you-2", {
+            draft: reviewFlow("Invented second review"),
+          });
+          const firstId = first.workflow.id!;
+          const secondId = second.workflow.id!;
+
+          // Draft workflows never surface needsYou.
+          assert.isUndefined(yield* needsYouFor(ownerPeople));
+
+          // Activate and run the first workflow through the real runner until it enters review.
+          assert.isTrue(
+            (yield* act({ id: firstId, rev: first.rev, action: "activate", requestId: "act-1" }))
+              .ok,
+          );
+          assert.isTrue(
+            (yield* act({ id: firstId, rev: 2, action: "run", requestId: "run-1" })).ok,
+          );
+          yield* drainWorkflow(ctx.orgId);
+
+          const review1 = yield* pendingRunOf(firstId);
+          assert.isDefined(review1);
+          assert.strictEqual(yield* needsYouFor(ownerPeople), 1);
+          const ownerListed = yield* KinSpaces.list(ownerPeople, ctx.orgId);
+          assert.isTrue(
+            ownerListed.spaces
+              .filter((one) => one.id !== "tasks")
+              .every((one) => one.needsYou === undefined),
+          );
+          // Bound strictly to the workflow's owner: neither a co-owner nor a member sees it.
+          assert.isUndefined(yield* needsYouFor(coOwnerPeople));
+          assert.isUndefined(yield* needsYouFor(devPeople));
+
+          // A second active workflow entering review increments the space's count to 2.
+          assert.isTrue(
+            (yield* act({ id: secondId, rev: second.rev, action: "activate", requestId: "act-2" }))
+              .ok,
+          );
+          assert.isTrue(
+            (yield* act({ id: secondId, rev: 2, action: "run", requestId: "run-2" })).ok,
+          );
+          yield* drainWorkflow(ctx.orgId);
+          assert.isDefined(yield* pendingRunOf(secondId));
+          assert.strictEqual(yield* needsYouFor(ownerPeople), 2);
+          assert.isUndefined(yield* needsYouFor(coOwnerPeople));
+
+          // Pausing the second workflow drops its pending review from needsYou (only active count).
+          assert.isTrue(
+            (yield* act({ id: secondId, rev: 2, action: "pause", requestId: "pause-2" })).ok,
+          );
+          assert.strictEqual(yield* needsYouFor(ownerPeople), 1);
+
+          // Approving the first review clears needsYou immediately.
+          assert.isTrue(
+            (yield* act({
+              id: firstId,
+              rev: 2,
+              action: "approve",
+              run: review1!,
+              requestId: "approve-1",
+            })).ok,
+          );
+          assert.isUndefined(yield* needsYouFor(ownerPeople));
+          yield* drainWorkflow(ctx.orgId);
+          assert.isUndefined(yield* needsYouFor(ownerPeople));
+
+          // Advancing to version 2 via real services counts the new current-version review and clears on approval.
+          assert.isTrue(
+            (yield* act({ id: firstId, rev: 2, action: "pause", requestId: "pause-1" })).ok,
+          );
+          const v2 = yield* propose(workflowActor(ctx), "wake-needs-you-1-v2", {
+            id: firstId,
+            rev: 3,
+            draft: reviewFlow("Invented first review v2"),
+          });
+          assert.strictEqual(v2.workflow.version, 2);
+          assert.isTrue(
+            (yield* act({ id: firstId, rev: v2.rev, action: "activate", requestId: "act-1-v2" }))
+              .ok,
+          );
+          assert.isTrue(
+            (yield* act({ id: firstId, rev: v2.rev + 1, action: "run", requestId: "run-1-v2" })).ok,
+          );
+          yield* drainWorkflow(ctx.orgId);
+          const reviewV2 = yield* pendingRunOf(firstId);
+          assert.isDefined(reviewV2);
+          assert.strictEqual(yield* needsYouFor(ownerPeople), 1);
+          assert.isUndefined(yield* needsYouFor(coOwnerPeople));
+
+          assert.isTrue(
+            (yield* act({
+              id: firstId,
+              rev: v2.rev + 1,
+              action: "approve",
+              run: reviewV2!,
+              requestId: "approve-1-v2",
+            })).ok,
+          );
+          assert.isUndefined(yield* needsYouFor(ownerPeople));
+        }),
+      ),
+  );
+});
+
+describe("work task client link display in spaces", () => {
+  it.effect(
+    "batches authorized client links on all pages and never leaks sensitive, unreached, narrowed or disabled clients",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('nina', ${orgId}, 'nina', 'Nina', ${at}, NULL)`;
+        yield* scopesNamed(orgId);
+
+        const person = (name: string) => ({ _tag: "person" as const, personId: id(name) });
+        const harbor = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Harbor Co",
+          clientRequestId: "ws-harbor",
+        });
+        const cedar = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Cedar Labs",
+          clientRequestId: "ws-cedar",
+        });
+        const privateClient = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Private Client",
+          sensitive: true,
+          clientRequestId: "ws-private",
+        });
+        const ownersScopedClient = yield* Clients.createParty([owner], {
+          orgId,
+          name: "Invented Owners Scope Co",
+          clientRequestId: "ws-owners-scope",
+        });
+
+        const ledProject = yield* Clients.createProject([owner], {
+          orgId,
+          name: "Invented Harbor Build",
+          party: harbor.key,
+          owner: person("dev"),
+          members: [person("zoya"), person("mira")],
+          clientRequestId: "ws-led-project",
+        });
+        const sideProject = yield* Clients.createProject([owner], {
+          orgId,
+          name: "Invented Side Project",
+          party: harbor.key,
+          owner: person("rhea"),
+          members: [person("dev"), person("zoya"), person("mira")],
+          clientRequestId: "ws-side-project",
+        });
+        const stealthProject = yield* Clients.createProject([owner], {
+          orgId,
+          name: "Invented Stealth Project",
+          party: harbor.key,
+          owner: person("dev"),
+          sensitive: true,
+          clientRequestId: "ws-stealth-project",
+        });
+        const privateLedProject = yield* Clients.createProject([owner], {
+          orgId,
+          name: "Invented Private Project",
+          party: privateClient.key,
+          owner: person("dev"),
+          clientRequestId: "ws-private-led-project",
+        });
+
+        const records = yield* KinRecords.KinRecords;
+        // Put page-2 tasks at older timestamps so 55 filler tasks push them past page 1 (limit 50).
+        const page2ClientTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-page2-cedar",
+          title: "Page two cedar proof",
+          partyId: cedar.recordId,
+          owner: person("zoya"),
+          team: true,
+        })).row;
+        const page2PrivateTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-page2-private",
+          title: "Page two private brief",
+          partyId: privateClient.recordId,
+          owner: person("zoya"),
+          team: true,
+        })).row;
+        yield* sql`UPDATE kin_records SET updated_at = 100
+          WHERE org_id = ${orgId} AND record_id = ${page2ClientTask.recordId}`;
+        yield* sql`UPDATE kin_records SET updated_at = 90
+          WHERE org_id = ${orgId} AND record_id = ${page2PrivateTask.recordId}`;
+
+        // Seed 52 filler tasks so page 1 is full (50) and page 2 holds the older linked tasks.
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            for (let i = 1; i <= 52; i += 1) {
+              yield* sql`INSERT INTO kin_records
+                (org_id, record_id, register_id, key, title, state, owner_kind, owner_id, side, category,
+                 sensitive, team_shared, confirmed, notes, fields_json, rev, created_by_kind, created_by_id,
+                 origin_key, created_at, updated_at, party_id)
+                VALUES (${orgId}, ${`ws-fill-${i}`}, 'work', ${`W-${500 + i}`},
+                  ${`Invented filler task ${i}`}, 'open', 'person', 'rhea', 'ours', 'task',
+                  0, 1, 1, '', '{}', 1, 'person', 'rhea', ${`ws-fill-${i}`},
+                  ${1_000 + i}, ${1_000 + i}, ${i % 2 === 0 ? harbor.recordId : null})`;
+            }
+          }),
+        );
+        yield* scopesNamed(orgId);
+        yield* sql`UPDATE kin_records SET scope_id = 'owners'
+          WHERE org_id = ${orgId} AND record_id = ${ownersScopedClient.recordId}`;
+
+        const ledTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-led-task",
+          title: "Led harbor proof",
+          partyId: harbor.recordId,
+          projectId: ledProject.recordId,
+          owner: person("zoya"),
+          team: true,
+        })).row;
+        const memberPlainTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-member-plain",
+          title: "Side harbor proof",
+          partyId: harbor.recordId,
+          projectId: sideProject.recordId,
+          owner: person("dev"),
+          team: true,
+        })).row;
+        const stealthTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-stealth-task",
+          title: "Stealth harbor proof",
+          partyId: harbor.recordId,
+          projectId: stealthProject.recordId,
+          owner: person("dev"),
+          team: true,
+        })).row;
+        const privateLedTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-private-led",
+          title: "Private led proof",
+          partyId: privateClient.recordId,
+          projectId: privateLedProject.recordId,
+          owner: person("dev"),
+          team: true,
+        })).row;
+        const unlinkedTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-unlinked",
+          title: "Unlinked proof",
+          owner: person("zoya"),
+          team: true,
+        })).row;
+        const ninaTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-nina-task",
+          title: "Nina harbor proof",
+          partyId: harbor.recordId,
+          owner: person("nina"),
+        })).row;
+        const ownersScopeTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+          originKey: "ws-owners-scope-task",
+          title: "Scoped client proof",
+          partyId: ownersScopedClient.recordId,
+          owner: person("zoya"),
+          team: true,
+        })).row;
+
+        // Place page-1 test tasks above all fillers so they land on page 1 together.
+        const page1Ids = [
+          ledTask.recordId,
+          memberPlainTask.recordId,
+          stealthTask.recordId,
+          privateLedTask.recordId,
+          unlinkedTask.recordId,
+          ninaTask.recordId,
+          ownersScopeTask.recordId,
+        ];
+        for (let i = 0; i < page1Ids.length; i += 1) {
+          yield* sql`UPDATE kin_records SET updated_at = ${10_000 + i}
+            WHERE org_id = ${orgId} AND record_id = ${page1Ids[i]!}`;
+        }
+
+        const harborLink = { key: harbor.key, title: "Invented Harbor Co" };
+        const cedarLink = { key: cedar.key, title: "Invented Cedar Labs" };
+        const privateLink = { key: privateClient.key, title: "Invented Private Client" };
+
+        // 1. Paged starter Tasks space: owner sees party field and client links across page 1, page 2, and opened page-2 row.
+        const ownerPage1 = yield* KinSpaces.viewWithMeta(
+          who("rhea"),
+          { orgId, space: "tasks" },
+          KIN_OWNER_LEVEL,
+        );
+        const ownerWork = ownerPage1.view.lists.find((one) => one.list === "work")!;
+        assert.deepInclude(ownerWork.fields, {
+          name: "party",
+          label: "Client",
+          kind: "link",
+          to: "clients",
+          writes: false,
+        });
+        assert.lengthOf(ownerWork.rows, 50);
+        assert.strictEqual(ownerWork.nextCursor, "o:50");
+        assert.isTrue(ownerPage1.hasSensitive);
+        assert.deepStrictEqual(
+          ownerWork.rows.find((r) => r.key === ledTask.key)?.values.party,
+          harborLink,
+        );
+        assert.isNull(ownerWork.rows.find((r) => r.key === unlinkedTask.key)?.values.party);
+        const ownerPrivateRow = ownerWork.rows.find((r) => r.key === privateLedTask.key)!;
+        assert.deepStrictEqual(ownerPrivateRow.values.party, privateLink);
+        assert.isTrue(ownerPrivateRow.sensitive);
+
+        const ownerPage2 = yield* KinSpaces.rows(who("rhea"), {
+          orgId,
+          space: "tasks",
+          part: "entries",
+          cursor: "o:50",
+        });
+        assert.deepStrictEqual(
+          ownerPage2.rows.find((r) => r.key === page2ClientTask.key)?.values.party,
+          cedarLink,
+        );
+        const ownerPage2Private = ownerPage2.rows.find((r) => r.key === page2PrivateTask.key)!;
+        assert.deepStrictEqual(ownerPage2Private.values.party, privateLink);
+        assert.isTrue(ownerPage2Private.sensitive);
+
+        // Opened record past page 1 (both full and fieldsOnly) also carries party.
+        const openedPage2 = yield* KinSpaces.view(who("rhea"), {
+          orgId,
+          space: "tasks",
+          openPage: "entry",
+          openKey: page2ClientTask.key,
+          fieldsOnly: true,
+        });
+        assert.deepStrictEqual(openedPage2.opened?.[0]?.row.values.party, cedarLink);
+
+        // Focused read matching a page-2 task preserves party.
+        const focusedCedar = yield* KinSpaces.view(who("rhea"), {
+          orgId,
+          space: "tasks",
+          narrow: { focus: { list: "work", query: "Page two cedar proof" } },
+        });
+        assert.deepStrictEqual(focusedCedar.lists[0]?.rows[0]?.values.party, cedarLink);
+
+        // 2. Generic unpaged Proof studio-style space (figure + list over work, columns without party):
+        // owner gets party on all pages, outline redacts private-client rows, and hasSensitive stays true.
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("rhea"), {
+            orgId,
+            space: "tasks",
+            rev: 0,
+            ops: [
+              {
+                op: "add",
+                into: "home",
+                part: {
+                  id: "open-proofs",
+                  type: "figure",
+                  title: "Open proofs",
+                  source: { list: "work" },
+                  agg: { op: "count" },
+                },
+              },
+              {
+                op: "set",
+                part: "entries",
+                props: { title: "Proofs", columns: ["title", "state", "party"] },
+              },
+            ],
+          })).ok,
+        );
+        const studioMeta = yield* KinSpaces.viewWithMeta(
+          who("rhea"),
+          { orgId, space: "tasks" },
+          KIN_OWNER_LEVEL,
+          true,
+        );
+        assert.isTrue(studioMeta.hasSensitive);
+        const outline = kinSpaceOutline(studioMeta.view, Date.parse(at));
+        assert.notInclude(outline.text, "Invented Private Client");
+        const studioPage2 = yield* KinSpaces.rows(who("rhea"), {
+          orgId,
+          space: "tasks",
+          part: "entries",
+          cursor: "o:50",
+        });
+        assert.deepStrictEqual(
+          studioPage2.rows.find((r) => r.key === page2ClientTask.key)?.values.party,
+          cedarLink,
+        );
+
+        // Even when the only sensitive-client task sits past page 1, stats.private marks hasSensitive.
+        yield* sql`UPDATE kin_records SET party_id = NULL
+          WHERE org_id = ${orgId} AND record_id = ${privateLedTask.recordId}`;
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("rhea"), {
+            orgId,
+            space: "tasks",
+            rev: 1,
+            restore: 0,
+          })).ok,
+        );
+        const page2OnlySensitive = yield* KinSpaces.viewWithMeta(
+          who("rhea"),
+          { orgId, space: "tasks" },
+          KIN_OWNER_LEVEL,
+        );
+        assert.isFalse(
+          page2OnlySensitive.view.lists[0]!.rows.some((r) => r.key === page2PrivateTask.key),
+        );
+        assert.isTrue(page2OnlySensitive.hasSensitive);
+        yield* sql`UPDATE kin_records SET party_id = ${privateClient.recordId}
+          WHERE org_id = ${orgId} AND record_id = ${privateLedTask.recordId}`;
+
+        // 3. Teammate with sees_clients = 1 (zoya): sees non-sensitive clients across pages, never privateClient.
+        const zoyaMeta = yield* KinSpaces.viewWithMeta(
+          who("zoya"),
+          { orgId, space: "tasks" },
+          viewerOfPeople([id("zoya")]),
+        );
+        const zoyaRows = zoyaMeta.view.lists[0]!.rows;
+        assert.isFalse(zoyaMeta.hasSensitive);
+        assert.deepStrictEqual(
+          zoyaRows.find((r) => r.key === ledTask.key)?.values.party,
+          harborLink,
+        );
+        assert.isNull(zoyaRows.find((r) => r.key === privateLedTask.key)?.values.party);
+        assert.isNull(zoyaRows.find((r) => r.key === ownersScopeTask.key)?.values.party);
+        assert.isUndefined(zoyaRows.find((r) => r.key === privateLedTask.key)?.sensitive);
+        const zoyaPage2 = yield* KinSpaces.rows(who("zoya"), {
+          orgId,
+          space: "tasks",
+          part: "entries",
+          cursor: "o:50",
+        });
+        assert.deepStrictEqual(
+          zoyaPage2.rows.find((r) => r.key === page2ClientTask.key)?.values.party,
+          cedarLink,
+        );
+        assert.isNull(zoyaPage2.rows.find((r) => r.key === page2PrivateTask.key)?.values.party);
+        assert.notInclude(JSON.stringify(zoyaMeta.view), "Invented Private Client");
+        assert.notInclude(JSON.stringify(zoyaMeta.view), privateClient.key);
+        assert.notInclude(JSON.stringify(zoyaMeta.view), "Invented Owners Scope Co");
+        assert.notInclude(JSON.stringify(zoyaMeta.view), ownersScopedClient.key);
+        assert.notInclude(JSON.stringify(zoyaPage2), "Invented Private Client");
+        assert.notInclude(JSON.stringify(zoyaPage2), privateClient.key);
+
+        // 4. Project lead without sees_clients (dev): sees client ONLY on non-sensitive led project tasks,
+        // never on sideProject tasks for the SAME client on the same page, never via stealthProject, never privateClient.
+        const devView = yield* KinSpaces.view(who("dev"), { orgId, space: "tasks" });
+        const devRows = devView.lists[0]!.rows;
+        assert.isTrue(devView.lists[0]!.fields.some((f) => f.name === "party"));
+        assert.deepStrictEqual(
+          devRows.find((r) => r.key === ledTask.key)?.values.party,
+          harborLink,
+        );
+        assert.isNull(devRows.find((r) => r.key === memberPlainTask.key)?.values.party);
+        assert.isNull(devRows.find((r) => r.key === stealthTask.key)?.values.party);
+        assert.isNull(devRows.find((r) => r.key === privateLedTask.key)?.values.party);
+        assert.notInclude(JSON.stringify(devView), "Invented Private Client");
+        assert.notInclude(JSON.stringify(devView), privateClient.key);
+
+        // 5. Teammate without sees_clients and leading no projects (nina): party field and values omitted entirely.
+        const ninaView = yield* KinSpaces.view(who("nina"), { orgId, space: "tasks" });
+        assert.isFalse(ninaView.lists[0]!.fields.some((f) => f.name === "party"));
+        const ninaRow = ninaView.lists[0]!.rows.find((r) => r.key === ninaTask.key)!;
+        assert.isFalse("party" in ninaRow.values);
+        assert.notInclude(JSON.stringify(ninaView), "Invented Harbor Co");
+        assert.notInclude(JSON.stringify(ninaView), harbor.key);
+
+        // 6. Narrowed / shared-turn viewers:
+        // [zoya, mira] (both sees_clients = 1) see harbor, never privateClient.
+        const sharedClients = yield* KinSpaces.viewWithMeta(
+          who("zoya"),
+          { orgId, space: "tasks" },
+          viewerOfPeople([id("zoya"), id("mira")]),
+        );
+        assert.isFalse(sharedClients.hasSensitive);
+        assert.deepStrictEqual(
+          sharedClients.view.lists[0]!.rows.find((r) => r.key === ledTask.key)?.values.party,
+          harborLink,
+        );
+        assert.isNull(
+          sharedClients.view.lists[0]!.rows.find((r) => r.key === privateLedTask.key)?.values.party,
+        );
+        assert.notInclude(JSON.stringify(sharedClients.view), "Invented Private Client");
+
+        // [zoya, dev] (dev lacks sees_clients even though dev leads ledProject): party omitted everywhere.
+        const sharedNarrowed = yield* KinSpaces.viewWithMeta(
+          who("zoya"),
+          { orgId, space: "tasks" },
+          viewerOfPeople([id("zoya"), id("dev")]),
+        );
+        assert.isFalse(sharedNarrowed.view.lists[0]!.fields.some((f) => f.name === "party"));
+        assert.isFalse(
+          "party" in sharedNarrowed.view.lists[0]!.rows.find((r) => r.key === ledTask.key)!.values,
+        );
+        assert.notInclude(JSON.stringify(sharedNarrowed.view), "Invented Harbor Co");
+        assert.notInclude(JSON.stringify(sharedNarrowed.view), harbor.key);
+
+        // 7. Keyed owner viewer: sees non-sensitive clients, withholds tasks linked to sensitive clients, and stays unmarked.
+        const keyedOwner = yield* KinSpaces.viewWithMeta(
+          who("rhea"),
+          { orgId, space: "tasks" },
+          keyedViewer(KIN_OWNER_LEVEL),
+        );
+        assert.isFalse(keyedOwner.hasSensitive);
+        assert.deepStrictEqual(
+          keyedOwner.view.lists[0]!.rows.find((r) => r.key === ledTask.key)?.values.party,
+          harborLink,
+        );
+        assert.isUndefined(
+          keyedOwner.view.lists[0]!.rows.find((r) => r.key === privateLedTask.key),
+        );
+        assert.notInclude(JSON.stringify(keyedOwner.view), "Invented Private Client");
+        assert.notInclude(JSON.stringify(keyedOwner.view), privateClient.key);
+
+        // 8. Editing party via KinSpaces.change remains refused.
+        yield* Effect.flip(
+          KinSpaces.change(caller("rhea"), {
+            orgId,
+            space: "tasks",
+            change: {
+              _tag: "edit",
+              list: "work",
+              key: ledTask.key,
+              rev: ledTask.rev,
+              values: { party: cedar.key },
+            },
+          }),
+        );
+
+        // 9. Turning the Clients section off hides party field and values for everyone (including owner and lead).
+        const shell = yield* KinShell.KinShell;
+        const { rev } = yield* shell.get(orgId);
+        yield* shell.set(orgId, id("rhea"), rev, [{ id: "clients", on: false }]);
+
+        for (const name of ["rhea", "zoya", "dev"]) {
+          const offView = yield* KinSpaces.view(who(name), { orgId, space: "tasks" });
+          assert.isFalse(
+            offView.lists[0]!.fields.some((f) => f.name === "party"),
+            name,
+          );
+          assert.isTrue(
+            offView.lists[0]!.rows.every((r) => !("party" in r.values)),
+            name,
+          );
+          assert.notInclude(JSON.stringify(offView), "Invented Harbor Co", name);
+          assert.notInclude(JSON.stringify(offView), "Invented Private Client", name);
+          const offPage2 = yield* KinSpaces.rows(who(name), {
+            orgId,
+            space: "tasks",
+            part: "entries",
+            cursor: "o:50",
+          });
+          assert.isTrue(
+            offPage2.rows.every((r) => !("party" in r.values)),
+            `${name} page 2`,
+          );
+          assert.notInclude(JSON.stringify(offPage2), "Invented Cedar Labs", name);
+        }
       }).pipe(Effect.provide(layer)),
   );
 });

@@ -172,6 +172,7 @@ import {
   unknownList,
   verifyRefs,
 } from "./registers.ts";
+import { checkInitialState, checkStateMove } from "./listMoves.ts";
 import { contactEmailsOk, contactFields } from "./contactDetails.ts";
 import { BANK_CREDIT_ORIGIN, bankStates, findBankList } from "./statements/bankList.ts";
 import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
@@ -267,6 +268,8 @@ export type Writer = {
    * anew, and an agent holding it other than `asker` hears it is open again.
    */
   readonly undoing?: { readonly asker: string };
+  /** Explicit undo of a prior change; never set by generic client or agent writes. */
+  readonly reversal?: true;
   /**
    * An agent's write: the last moment a person addressed its turn (`addressedAt`). It changes no
    * field a person changed at or after then, bar the trigger's own changes (`woke`, by seq) and,
@@ -2301,6 +2304,10 @@ const make = Effect.gen(function* () {
       });
       if (refused !== undefined) return yield* refused;
     }
+    if (def.builtIn === null) {
+      const badStart = checkInitialState(def, state);
+      if (badStart !== undefined) return yield* badStart;
+    }
     if (
       list === "work" &&
       projectId !== null &&
@@ -2586,7 +2593,12 @@ const make = Effect.gen(function* () {
     if (repeat === undefined) return;
     const def = yield* resolveList(orgId, row.registerId);
     // The next one is owed, so it starts in a state that is not closed; a list with none has no next.
-    const state = (["open", "waiting", "doing"] as const).find((one) => def.states.includes(one));
+    const state =
+      def.moves !== undefined
+        ? isClosed(def.defaultState)
+          ? undefined
+          : def.defaultState
+        : (["open", "waiting", "doing"] as const).find((one) => def.states.includes(one));
     if (state === undefined) return;
     const zone = yield* ownerZone(orgId).pipe(provideSql);
     const next = nextDates(
@@ -3493,6 +3505,16 @@ const make = Effect.gen(function* () {
               reason: "invalid_state",
               message: `${row.key} still owes on ${unpaid.length} unpaid ${unpaid.length === 1 ? "invoice" : "invoices"}: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}. Record their payments or void them first.`,
             });
+          }
+        }
+        if (def.builtIn === null && state !== row.state) {
+          const suggestionDrop =
+            isSuggestion(row) &&
+            !keeping &&
+            (state === "dropped" || (row.state === "dropped" && state === def.defaultState));
+          if (!suggestionDrop && writer.undoing === undefined && writer.reversal !== true) {
+            const badMove = checkStateMove(def, row.key, row.state, state);
+            if (badMove !== undefined) return yield* badMove;
           }
         }
         if (state !== row.state) {

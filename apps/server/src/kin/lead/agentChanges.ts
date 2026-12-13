@@ -139,7 +139,8 @@ export const ownerLevelUndoAgentChange = Effect.fn("KinAgentChanges.undo")(funct
       },
     );
   const before = yield* records.get(input.orgId, row.key);
-  yield* records.update(input.orgId, writer, row.key, patch);
+  // Only this verified inverse, never an ordinary edit, may undo a one-way move.
+  yield* records.update(input.orgId, { ...writer, reversal: true }, row.key, patch);
   yield* tellMoved(
     { _tag: "person", orgId: input.orgId, personId: input.by },
     before,

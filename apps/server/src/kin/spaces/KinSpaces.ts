@@ -1,3 +1,4 @@
+import { chiefLayoutProblems } from "./layoutQuality.ts";
 import * as Processes from "./programs/store.ts";
 import { control, propose } from "./programs/lifecycle.ts";
 import * as NodeUtil from "node:util";
@@ -14,6 +15,7 @@ import {
   KIN_SPACE_NATIVE_SLOTS,
   kinSpaceIsHomeSlot,
   type KinSpaceSlotName,
+  type KinSpaceIcon,
   KIN_SPACE_COMMANDS,
   KinChatError,
   KinDealStageId,
@@ -48,6 +50,7 @@ import {
   type KinSpaceChangeNote,
   type KinSpaceContext,
   type KinSpaceField,
+  KinSpaceFocus,
   type KinSpaceInput,
   type KinSpaceList,
   type KinSpaceMissingCount,
@@ -112,7 +115,7 @@ import {
   KIN_OWNER_LEVEL,
   type KinViewer,
 } from "../work/teamView.ts";
-import { toolNamesOf } from "../work/toolNames.ts";
+import { toolNamesOf, type ToolNames } from "../work/toolNames.ts";
 import * as Bar from "./bar.ts";
 import { chiefRequest } from "./chief.ts";
 import {
@@ -143,6 +146,7 @@ const BodyJson = Schema.fromJsonString(
   }),
 );
 const encodeCustom = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(KinSpaceCustomField)));
+const encodeFocus = Schema.encodeEffect(Schema.fromJsonString(KinSpaceFocus));
 const encodeBody = Schema.encodeEffect(BodyJson);
 const decodeBody = Schema.decodeUnknownOption(BodyJson);
 
@@ -890,7 +894,10 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   const base = custom.length
     ? viewHash(token$.stamp + (yield* encodeCustom(custom)))
     : token$.stamp;
-  const stamp = narrowedTo === undefined ? base : viewHash(`${base}:${narrowedTo}`);
+  const scopeStamp = narrowedTo === undefined ? base : viewHash(`${base}:${narrowedTo}`);
+  const stamp = narrow.focus
+    ? viewHash(scopeStamp + (yield* encodeFocus(narrow.focus)))
+    : scopeStamp;
   const hasWork = scopeLists.some((list) => list !== "clients" && list !== "deals");
   // Task/project scopes can move independently of record revisions. Never reuse a prior audience's rows.
   const onlyKey = page?.limit === 0 ? page.openKey : undefined;
@@ -1222,7 +1229,12 @@ const refused = (rev: number, errors: ReadonlyArray<KinSpaceProblem>) =>
 export const shape = Effect.fn("KinSpaces.shape")(function* (
   caller: SpaceCaller,
   input: KinSpaceShapeInput,
-  authoring?: { readonly create?: string; readonly blank?: boolean },
+  authoring?: {
+    readonly create?: string;
+    readonly blank?: boolean;
+    readonly icon?: KinSpaceIcon;
+    readonly controlsOnly?: boolean;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
@@ -1559,7 +1571,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               : applied.errors,
           );
         if (input.rev !== undefined && input.rev < now.rev) rebasedFrom = input.rev;
-        let nextBody = applied.body;
+        const icon = authoring?.icon ?? now.body.icon;
+        let nextBody = icon ? { ...applied.body, icon } : applied.body;
         if (authoring && !nextBody.pages.some((page) => !page.param))
           return refused(now.rev, [
             { code: "bad_value", message: "Keep a home page without a record parameter." },
@@ -1658,7 +1671,10 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       }
       // A private Space has no inherited revision. Resetting it clears its layout, not its identity.
       if (next.body === null && space.startsWith("mine-")) {
-        const body = blankSpace(now.body.name);
+        const body = {
+          ...blankSpace(now.body.name),
+          ...(now.body.icon ? { icon: now.body.icon } : {}),
+        };
         next = { ...next, body, json: yield* encodeBody(body) };
       }
       const landedBody =
@@ -1688,6 +1704,17 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           const old = new Set(nativeSlots(composeHome(space, now.body)));
           if (slots.some((slot) => !offered.has(slot) && !old.has(slot))) return yield* notHere;
         }
+      }
+      if (authoring && input.ops && landedBody) {
+        const quality = chiefLayoutProblems({
+          before: authoring.blank ? blankSpace(now.body.name) : composeHome(space, now.body),
+          after: landedBody,
+          ops: input.ops,
+          creating: creating !== undefined,
+          blank: authoring.blank === true,
+          controlsOnly: authoring.controlsOnly === true,
+        });
+        if (quality.length) return refused(now.rev, quality);
       }
       if (ownerParts !== null && !landedBody?.composed && landedBody !== undefined) {
         const after = kinSpaceHomeDefaults(space, landedBody).hidden;
@@ -1822,6 +1849,59 @@ export const history = Effect.fn("KinSpaces.historyPage")(function* (
   return yield* historyOf(input.orgId, input.space, person.personId, input.before);
 }, settled);
 
+// Filter only projected values. Never reuse the filtered array or its keys for an
+// unfiltered read, and never filter the 50-row transport page instead of the source.
+function focusedList(
+  list: LoadedList,
+  focus: KinSpaceFocus | undefined,
+  context: KinSpaceContext,
+  names?: ToolNames,
+): LoadedList {
+  if (!focus || focus.list !== list.list) return list;
+  const query = focus.query?.trim().toLowerCase();
+  const fields = new Map(list.fields.map((field) => [field.name, field]));
+  const valid = focus.where?.every(({ field }) => fields.has(field)) ?? true;
+  const rows = valid
+    ? kinSpaceSourceRows(
+        { list: list.list, where: focus.where },
+        list.fields,
+        list.rows,
+        context,
+      ).filter((row) => {
+        if (focus.mine && kinSpaceValueKey(row.values.owner) !== context.me) return false;
+        if (!query || row.key.toLowerCase().includes(query)) return true;
+        return list.fields.some((field) => {
+          const value = row.values[field.name];
+          const key = kinSpaceValueKey(value);
+          if (!key) return false;
+          if (field.kind === "person") {
+            const name = key.startsWith("person:")
+              ? names?.people.get(key.slice(7))
+              : key.startsWith("agent:")
+                ? names?.agents.get(key.slice(6))
+                : undefined;
+            return name?.toLowerCase().includes(query) === true;
+          }
+          if (
+            value &&
+            typeof value === "object" &&
+            "title" in value &&
+            value.title.toLowerCase().includes(query)
+          )
+            return true;
+          const text = field.options?.find((option) => option.id === key)?.name ?? key;
+          return text.toLowerCase().includes(query);
+        });
+      })
+    : [];
+  return {
+    ...list,
+    id: list.id + ":" + viewHash(JSON.stringify(focus)),
+    rows,
+    keys: new Set(rows.map((row) => row.key)),
+  };
+}
+
 const sourceRowsCached = (
   cache: ViewerCache,
   source: KinSpaceSource,
@@ -1882,6 +1962,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
   cache: ViewerCache,
   base: KinSpaceContext,
   forOutline = false,
+  focused: ReadonlyArray<LoadedList> = lists,
 ) {
   const listByName = new Map(lists.map((one) => [one.list, one] as const));
   const out: Array<KinSpaceBlockSummary> = [];
@@ -1904,7 +1985,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
       // Yield between blocks so a large page does not stall other requests on the event loop.
       yield* Effect.yieldNow;
       if (block.type === "list") {
-        const list = listByName.get(block.source.list);
+        const list = focused.find((one) => one.list === block.source.list);
         if (list === undefined) continue;
         const kept = sourceRowsCached(cache, block.source, list, context, true);
         if (!hasSensitive && kept.some((row) => row.sensitive === true)) hasSensitive = true;
@@ -2184,7 +2265,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           walked,
           fieldsOnly
             ? { offset: 0, limit: 0, openKey: input.openKey }
-            : !forOutline && pageWork(body)
+            : !forOutline && !input.narrow?.focus && pageWork(body)
               ? {
                   offset: 0,
                   limit: SPACE_LIST_PAGE,
@@ -2194,7 +2275,14 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
           now$.custom,
         )),
       };
+  const names = yield* toolNamesOf(orgId, null);
   const { lists, me, zone } = loaded;
+  const focused =
+    !fieldsOnly && input.narrow?.focus && loaded.mode === "full"
+      ? lists.map((one) =>
+          focusedList(one, input.narrow?.focus, { me, now: loaded.now, zone }, names),
+        )
+      : lists;
   const layout = authoring ? composeHome(input.space, body) : body;
   const slots = nativeSlots(layout);
   const allowed = yield* allowedSlots(orgId, viewer, slots);
@@ -2202,7 +2290,6 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     ? projectSlots(layout, allowed)
     : layout;
   const visible = walked.some(isSpaceRegister) ? visibleRegisterBody(projected, lists) : projected;
-  const names = yield* toolNamesOf(orgId, null);
 
   const skipRows = fieldsOnly || homeOnly;
   const opened: Array<KinSpaceOpenedRecord> = [];
@@ -2257,6 +2344,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
       cache,
       { me, now, zone },
       forOutline,
+      focused,
     );
     summaries = summarized.summaries;
     const listSensitive =
@@ -2316,7 +2404,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ...[...names.people].map(([id, name]) => ({ id: `person:${id}`, name })),
         ...[...names.agents].map(([id, name]) => ({ id: `agent:${id}`, name })),
       ],
-      lists: lists.map((one) => {
+      lists: focused.map((one) => {
         if (skipRows) return { list: one.list, fields: one.fields, rows: [], more: 0 };
         const page = one.rows.slice(0, SPACE_LIST_PAGE);
         const total = one.page?.total ?? one.rows.length;
@@ -2393,12 +2481,16 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
     {},
     input.narrow,
     walkOf(now$).lists,
-    pageWork(now$.body) && input.prospectSearch === undefined && input.groupValue === undefined
+    !input.narrow?.focus &&
+      pageWork(now$.body) &&
+      input.prospectSearch === undefined &&
+      input.groupValue === undefined
       ? { offset, limit: size }
       : undefined,
     now$.custom,
   );
-  const list = lists[0];
+  const names = input.narrow?.focus?.query ? yield* toolNamesOf(orgId, null) : undefined;
+  const list = lists[0] && focusedList(lists[0], input.narrow?.focus, { me, now, zone }, names);
   if (list === undefined || visibleDataBlock(block, list) === null)
     return {
       rows: [],
@@ -2444,6 +2536,7 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
     };
   };
   if (
+    input.narrow?.focus !== undefined ||
     input.prospectSearch !== undefined ||
     input.sinceSeq === undefined ||
     offset !== 0 ||
@@ -2589,6 +2682,19 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
 ) {
   const person = yield* personIn(people, orgId);
   const spaces = [];
+  const needsYou = new Map<string, number>();
+  if (viewer._tag === "ownerLevel" && !viewer.keyed && !options.all) {
+    const sql = yield* SqlClient.SqlClient;
+    const pending = yield* sql<{
+      space: string;
+      n: number;
+    }>`SELECT p.space_id AS space,COUNT(*) AS n
+      FROM kin_space_processes p JOIN kin_process_runs r
+        ON r.org_id = p.org_id AND r.process_id = p.process_id AND r.version = p.version
+      WHERE p.org_id = ${orgId} AND p.person_id = ${person.personId}
+        AND p.status = 'active' AND r.status = 'review' GROUP BY p.space_id`;
+    for (const { space, n } of pending) needsYou.set(space, n);
+  }
   const clientsOn = yield* sectionOnFor(orgId, "clients");
   let clientsAllowed = clientsOn;
   if (viewer._tag === "people") {
@@ -2652,6 +2758,8 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
       id,
       ...(fieldPages.length ? { fieldPages } : {}),
       name: found.value.body.name,
+      ...(body.icon ? { icon: body.icon } : {}),
+      ...(needsYou.has(id) && !archived ? { needsYou: needsYou.get(id)! } : {}),
       rev: found.value.rev,
       mine: found.value.from === "mine",
       ...(options.all !== true &&
