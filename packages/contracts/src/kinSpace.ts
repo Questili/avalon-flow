@@ -232,6 +232,27 @@ export type KinSpaceNativeSlot = keyof typeof KIN_SPACE_NATIVE_SLOTS;
 export const kinSpaceIsNativeSlot = (slot: string): slot is KinSpaceNativeSlot =>
   Object.hasOwn(KIN_SPACE_NATIVE_SLOTS, slot);
 
+// These open the same controls as a person's own screen. Layouts supply neither
+// arguments nor an operation name, and opening a control never submits it.
+export const KIN_SPACE_COMMANDS = {
+  newTask: "New task",
+  newProject: "New project",
+  newClient: "New client",
+  newProspect: "New prospect",
+  newDeal: "New deal",
+  importClients: "Import clients",
+  newInvoice: "New invoice",
+  newExpense: "New expense",
+  newReceipt: "New receipt",
+  addBills: "Add bills",
+  exchangeRates: "Exchange rates",
+} as const;
+export type KinSpaceCommand = keyof typeof KIN_SPACE_COMMANDS;
+export const kinSpaceIsCommand = (slot: string): slot is KinSpaceCommand =>
+  Object.hasOwn(KIN_SPACE_COMMANDS, slot);
+export const kinSpaceIsHomeSlot = (slot: string): slot is KinSpaceNativeSlot | KinSpaceCommand =>
+  kinSpaceIsNativeSlot(slot) || kinSpaceIsCommand(slot);
+
 /** Pieces the clients draw themselves, by name; a client without one says to update. */
 const DEAL_SLOTS = [
   "dealStages",
@@ -244,6 +265,7 @@ const DEAL_SLOTS = [
 export const KIN_SPACE_SLOTS = [
   ...DEAL_SLOTS,
   ...(Object.keys(KIN_SPACE_NATIVE_SLOTS) as Array<KinSpaceNativeSlot>),
+  ...(Object.keys(KIN_SPACE_COMMANDS) as Array<KinSpaceCommand>),
 ] as const;
 export type KinSpaceSlotName = (typeof KIN_SPACE_SLOTS)[number];
 export const kinSpaceSlotKnown = (name: string): name is KinSpaceSlotName =>
@@ -269,6 +291,12 @@ export interface KinSpaceContainer {
   readonly direction?: "row" | "column" | undefined;
   readonly blocks: ReadonlyArray<KinSpaceBlock>;
 }
+export const kinSpaceCommandRow = (block: KinSpaceContainer) =>
+  block.direction === "row" &&
+  block.blocks.some((child) => !child.hidden) &&
+  block.blocks.every(
+    (child) => child.hidden || (child.type === "slot" && kinSpaceIsCommand(child.slot)),
+  );
 export type KinSpaceBlock =
   | KinSpaceContainer
   | KinSpaceListBlock
@@ -497,6 +525,10 @@ export const KinSpaceValue = Schema.Union([
 export type KinSpaceValue = typeof KinSpaceValue.Type;
 export const KinSpaceValues = Schema.Record(Schema.String, KinSpaceValue);
 export type KinSpaceValues = typeof KinSpaceValues.Type;
+
+/** Dropping a task has its own confirmation. Keep its label for reading, not as a quick edit. */
+export const kinSpaceCanChoose = (list: KinSpaceList, field: string, value: string | null) =>
+  list !== "work" || field !== "state" || (value !== "dropped" && !!value);
 
 export const KinSpaceRow = Schema.Struct({
   key: KinRecordKey,
@@ -1154,12 +1186,19 @@ export const KIN_SPACE_HOME_SLOTS = {
   ],
 } as const satisfies Record<KinSpaceHomeKind, ReadonlyArray<KinSpaceHomeSlotSpec>>;
 
-const OWNER_SLOTS: ReadonlySet<string> = new Set(
-  KIN_SPACE_HOME_SLOTS.money.flatMap(({ slot, part }) =>
+const OWNER_SLOTS: ReadonlySet<string> = new Set([
+  "newClient",
+  "importClients",
+  "newInvoice",
+  "newExpense",
+  "newReceipt",
+  "addBills",
+  "exchangeRates",
+  ...KIN_SPACE_HOME_SLOTS.money.flatMap(({ slot, part }) =>
     KIN_SPACE_MONEY_OWNER_PARTS.some((owner) => owner === part) ? [slot] : [],
   ),
-);
-/** Money's slots that only the owner level sees or moves. */
+]);
+/** Controls that only the owner level sees or moves. */
 export const kinSpaceOwnerSlot = (slot: string): boolean => OWNER_SLOTS.has(slot);
 
 // Expand legacy homes only at the authoring boundary. Merely reading one never rewrites a revision.
@@ -1325,7 +1364,7 @@ export function kinSpaceMisfits(
   for (const page of body.pages) {
     const slots = new Set<string>();
     for (const block of kinSpaceBlocks({ ...body, pages: [page] })) {
-      if (block.type !== "slot" || !kinSpaceIsNativeSlot(block.slot)) continue;
+      if (block.type !== "slot" || !kinSpaceIsHomeSlot(block.slot)) continue;
       if (block.when && block.slot !== "bankAlerts" && block.slot !== "bankStatement")
         out.push({
           code: "bad_value",

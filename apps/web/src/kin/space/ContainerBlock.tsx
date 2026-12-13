@@ -1,4 +1,5 @@
 import {
+  kinSpaceCommandRow,
   kinSpaceIsNativeSlot,
   type KinSpaceBlock,
   type KinSpaceContainer,
@@ -39,6 +40,7 @@ export function ContainerBlock(props: {
   const native =
     row && shown.some((child) => child.type === "slot" && kinSpaceIsNativeSlot(child.slot));
   const strip = row && shown.length > 1 && shown.every((child) => child.type === "figure");
+  const commands = kinSpaceCommandRow(block);
   return (
     <section className="flex min-w-0 flex-col gap-3" data-kin-block={block.id}>
       {block.title === undefined ? null : <BlockHeader block={block} kit={kit} />}
@@ -62,6 +64,13 @@ export function ContainerBlock(props: {
               ) : null,
             )}
           </div>
+        </div>
+      ) : commands ? (
+        // A row of commands is one toolbar; a command that opens in place takes the whole line.
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {shown.map((child) => (
+            <props.Child key={child.id} block={child} kit={kit} />
+          ))}
         </div>
       ) : row ? (
         <div

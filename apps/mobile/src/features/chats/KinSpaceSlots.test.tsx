@@ -1,8 +1,10 @@
 import { visibleParts } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import {
   EnvironmentId,
+  KIN_SPACE_COMMANDS,
   KinOrgId,
   type KinDealsInput,
+  type KinSpaceCommand,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { mFallback } from "gt-react-native";
@@ -210,7 +212,13 @@ function Slots({ allowed, rows }: { allowed: boolean; rows?: KinSpaceKit["send"]
       )}
       {results ??
         slots.map((block) => (
-          <KinSpaceSlot key={block.id} kit={kit} block={block} renderNative={() => null} />
+          <KinSpaceSlot
+            key={block.id}
+            kit={kit}
+            block={block}
+            renderCommand={() => null}
+            renderNative={() => null}
+          />
         ))}
     </>
   );
@@ -375,6 +383,7 @@ function TabbedSpace() {
               key={block.id}
               kit={kit}
               block={block}
+              renderCommand={(command) => <span>{command}</span>}
               renderNative={(part) => <span>{part ?? block.slot}</span>}
             />
           ),
@@ -512,6 +521,134 @@ it("retries only the missing prospect page, re-reads on cursor drift and clears 
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("dispatches command slots before native slots across nested tabs in a blank team space without passing layout titles", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const renderCommand = vi.fn((command: KinSpaceCommand) => (
+    <span>{KIN_SPACE_COMMANDS[command]}</span>
+  ));
+  const renderNative = vi.fn(() => <span>native</span>);
+
+  function BlankTeamSpace() {
+    const base = useKit(false);
+    const kit: KinSpaceKit = {
+      ...base,
+      view: {
+        ...base.view,
+        space: "team-blank",
+        ownerLevel: true,
+        lists: [],
+        can: { add: [] },
+        body: {
+          name: "Quick desk",
+          version: 1,
+          composed: true,
+          pages: [
+            {
+              id: "home",
+              title: "Work",
+              blocks: [
+                {
+                  type: "container",
+                  id: "work-cmds",
+                  blocks: [
+                    { type: "slot", id: "c-task", slot: "newTask", title: "Misleading task" },
+                    {
+                      type: "slot",
+                      id: "c-prospect",
+                      slot: "newProspect",
+                      title: "Misleading prospect",
+                    },
+                    { type: "slot", id: "c-deal", slot: "newDeal", title: "Misleading deal" },
+                    {
+                      type: "slot",
+                      id: "c-hidden",
+                      slot: "newExpense",
+                      hidden: true,
+                      title: "Hidden",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              id: "money-tab",
+              title: "Finance",
+              blocks: [
+                {
+                  type: "container",
+                  id: "money-cmds",
+                  blocks: [
+                    { type: "slot", id: "c-invoice", slot: "newInvoice", title: "Claim prize" },
+                    { type: "slot", id: "c-expense", slot: "newExpense", title: "Approve bonus" },
+                    { type: "slot", id: "c-bills", slot: "addBills", title: "Upload now" },
+                    {
+                      type: "slot",
+                      id: "c-rates",
+                      slot: "exchangeRates",
+                      title: "Secret rates",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const { layout, tabs } = useKinSpaceTabs(kit);
+    const parts = visibleParts(layout.page?.blocks ?? []);
+    return (
+      <>
+        {tabs}
+        {parts.map(
+          (block) =>
+            block.type === "slot" && (
+              <KinSpaceSlot
+                key={block.id}
+                kit={kit}
+                block={block}
+                renderCommand={renderCommand}
+                renderNative={renderNative}
+              />
+            ),
+        )}
+      </>
+    );
+  }
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<BlankTeamSpace />));
+    expect(renderNative).not.toHaveBeenCalled();
+    expect(renderCommand.mock.calls.map(([command]) => command)).toEqual([
+      "newTask",
+      "newProspect",
+      "newDeal",
+    ]);
+    expect(container.textContent).not.toContain("Misleading");
+    expect(container.textContent).not.toContain("Hidden");
+    const financeTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (tab) => tab.textContent === "Finance",
+    );
+    if (!financeTab) throw new Error("Missing Finance tab");
+    renderCommand.mockClear();
+    await act(async () => financeTab.click());
+    expect(renderCommand.mock.calls.map(([command]) => command)).toEqual([
+      "newInvoice",
+      "newExpense",
+      "addBills",
+      "exchangeRates",
+    ]);
+    expect(container.textContent).not.toContain("Claim prize");
+    expect(container.textContent).not.toContain("Approve bonus");
+    expect(renderNative).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

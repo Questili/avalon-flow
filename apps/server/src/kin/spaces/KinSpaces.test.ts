@@ -2284,6 +2284,60 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("task records and boards use the holder's Work permissions, revision and audit", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES ('dev-session', ${orgId}, 'dev', 0), ('zoya-session', ${orgId}, 'zoya', 0)`;
+    const task = yield* Work.create([owner], {
+      orgId,
+      title: "Initial draft",
+      clientRequestId: "proof",
+      owner: { _tag: "person", personId: id("dev") },
+      alsoOn: [{ _tag: "person", personId: id("zoya") }],
+    });
+    const space = { orgId, space: "tasks" };
+    const view = (name: string) =>
+      KinSpaces.view(who(name), space).pipe(
+        Effect.map((result) => result.lists.find((list) => list.list === "work")!),
+      );
+    const source = yield* view("dev");
+    assert.sameMembers(
+      source.fields.filter((f) => f.writes).map((f) => f.name),
+      ["title", "state"],
+    );
+    assert.isTrue(source.rows.find((row) => row.key === task.key)?.can.edit);
+    assert.isFalse((yield* view("zoya")).rows.find((row) => row.key === task.key)?.can.edit);
+    const edit = (name: string, rev: number, values: Record<string, string>) =>
+      KinSpaces.change(caller(name), {
+        ...space,
+        change: { _tag: "edit", list: "work", key: task.key, rev, values },
+      });
+    yield* Effect.flip(edit("zoya", task.rev, { state: "done" }));
+    yield* Effect.flip(edit("dev", task.rev, { state: "dropped" }));
+    yield* Effect.flip(edit("dev", task.rev, { title: "Spoof", owner: "person:zoya" }));
+    yield* Effect.flip(
+      edit("dev", task.rev, { state: "done" }).pipe(Effect.provideService(CodingAgentCall, "key")),
+    );
+    const renamed = yield* edit("dev", task.rev, { title: "Review proof" });
+    yield* Effect.flip(edit("dev", task.rev, { state: "done" }));
+    const done = yield* edit("dev", renamed.rev, { state: "done" });
+    const back = yield* edit("dev", done.rev, { state: "open" });
+    assert.strictEqual(back.rev, task.rev + 3);
+    assert.strictEqual(
+      (yield* view("dev")).rows.find((row) => row.key === task.key)?.values.title,
+      "Review proof",
+    );
+    const successes = yield* sql`SELECT actor_id FROM kin_operations
+      WHERE org_id = ${orgId} AND operation = 'work.update' AND status = 'ok'`;
+    assert.deepStrictEqual(
+      successes.map((row) => row.actor_id),
+      ["dev", "dev", "dev"],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "a team field uses the existing record revision and survives retire, restore and a personal layout",
   () =>

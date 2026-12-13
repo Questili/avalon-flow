@@ -12,8 +12,9 @@ import {
   KIN_SPACE_MONEY_OWNER_PARTS,
   KIN_SPACE_SLOTS,
   KIN_SPACE_NATIVE_SLOTS,
-  kinSpaceIsNativeSlot,
-  type KinSpaceNativeSlot,
+  kinSpaceIsHomeSlot,
+  type KinSpaceSlotName,
+  KIN_SPACE_COMMANDS,
   KinChatError,
   KinDealStageId,
   KinSpaceBody,
@@ -22,6 +23,7 @@ import {
   KinWorkUpdateInput,
   kinSpaceAggregate,
   kinSpaceBlockKit,
+  kinSpaceCanChoose,
   kinSpaceBlocks,
   kinSpaceCurrencyOf,
   kinSpaceDateBucket,
@@ -1663,12 +1665,12 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         next.body ??
         (Object.hasOwn(KIN_SPACE_PRESETS, space) ? KIN_SPACE_PRESETS[space] : undefined);
       if (landedBody) {
-        const slots = nativeSlots(landedBody);
+        const slots = nativeSlots(landedBody).filter(kinSpaceIsHomeSlot);
         if (slots.length || now.body.composed || landedBody.composed) {
           if (!authoring && input.ops && slots.length) {
             const held = new Map(kinSpaceBlocks(now.body).map((block) => [block.id, block]));
             for (const block of kinSpaceBlocks(landedBody)) {
-              if (block.type !== "slot" || !kinSpaceIsNativeSlot(block.slot)) continue;
+              if (block.type !== "slot" || !kinSpaceIsHomeSlot(block.slot)) continue;
               const prior = held.get(block.id);
               if (prior?.type !== "slot" || prior.slot !== block.slot) return yield* notHere;
             }
@@ -2048,7 +2050,7 @@ function isHomeOnly(space: string, body: KinSpaceBody): boolean {
       if (block.hidden) continue;
       if (block.type === "container") {
         for (const child of block.blocks) pending.push(child);
-      } else if (block.type !== "slot" || !kinSpaceIsNativeSlot(block.slot)) return false;
+      } else if (block.type !== "slot" || !kinSpaceIsHomeSlot(block.slot)) return false;
     }
     return true;
   }
@@ -2695,19 +2697,37 @@ export const setBar = Effect.fn("KinSpaces.setBar")(function* (
 const allowedSlots = Effect.fn("KinSpaces.allowedSlots")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
-  requested: readonly KinSpaceNativeSlot[],
+  requested: readonly KinSpaceSlotName[],
 ) {
-  const allowed = new Set<KinSpaceNativeSlot>();
+  const allowed = new Set<KinSpaceSlotName>();
   if (!requested.length || viewer.keyed) return allowed;
   let money: boolean | undefined;
-  for (const slot of requested) {
-    if (slot === "clientDirectory" || slot === "projectList") {
-      const list = slot === "clientDirectory" ? "clients" : "projects";
-      if (!(yield* homeOpenTo(orgId, viewer, list))) continue;
-    } else if (slot !== "taskQueue") {
-      if (ownerSlot(slot) && viewer._tag !== "ownerLevel") continue;
+  let deals: boolean | undefined;
+  let clients: boolean | undefined;
+  let projects: boolean | undefined;
+  for (const slot of new Set(requested)) {
+    if (ownerSlot(slot) && viewer._tag !== "ownerLevel") continue;
+    if (slot === "newDeal" || !kinSpaceIsHomeSlot(slot)) {
+      deals ??=
+        (yield* sectionOnFor(orgId, "deals")) && (yield* dealsAccess(orgId, viewer)) !== null;
+      if (!deals) continue;
+    } else if (slot === "newProject" || slot === "projectList") {
+      projects ??= yield* homeOpenTo(orgId, viewer, "projects");
+      if (!projects) continue;
+    } else if (
+      slot === "newProspect" ||
+      slot === "newClient" ||
+      slot === "importClients" ||
+      slot === "clientDirectory"
+    ) {
+      clients ??= yield* homeOpenTo(orgId, viewer, "clients");
+      if (!clients) continue;
+      if (slot === "newProspect" && !(yield* clientsAccess(orgId, viewer, undefined))?.add)
+        continue;
+    } else if (slot !== "taskQueue" && slot !== "newTask") {
       money ??= yield* homeOpenTo(orgId, viewer, "money");
       if (!money) continue;
+      if (slot === "newInvoice" && !(yield* sectionOnFor(orgId, "invoices"))) continue;
     }
     allowed.add(slot);
   }
@@ -2716,6 +2736,8 @@ const allowedSlots = Effect.fn("KinSpaces.allowedSlots")(function* (
 
 const SLOT_WHAT: Record<(typeof KIN_SPACE_SLOTS)[number], string> = {
   ...KIN_SPACE_NATIVE_SLOTS,
+  ...KIN_SPACE_COMMANDS,
+  addBills: "Open the bill reader’s chat. Nothing is uploaded by the layout.",
   bankAlerts:
     "Open bank alert setup. Placing this button does not connect a bank or turn alerts on.",
   bankStatement: "Open a request for a bank statement. No file is sent by the layout.",
@@ -2745,11 +2767,7 @@ export const catalogueFor = Effect.fn("KinSpaces.catalogueFor")(function* (
 ) {
   const { spaces } = yield* listedSpaces(people, orgId, viewer, { all: true });
   const readable = yield* readableFields(people, orgId, viewer);
-  const available = yield* allowedSlots(
-    orgId,
-    viewer,
-    KIN_SPACE_SLOTS.filter(kinSpaceIsNativeSlot),
-  );
+  const available = yield* allowedSlots(orgId, viewer, KIN_SPACE_SLOTS);
   const clients = readable.get("clients");
   const deals = readable.get("deals");
   return {
@@ -2757,6 +2775,26 @@ export const catalogueFor = Effect.fn("KinSpaces.catalogueFor")(function* (
     blocks: kinSpaceBlockKit(),
     sources: [...readable.values()].map((one) => ({ list: one.list, fields: one.fields })),
     ops: [
+      ...(readable.get("work")?.fields.some((field) => field.writes)
+        ? [
+            {
+              id: "work.update",
+              list: "work" as const,
+              what: "People can edit a task name or status on a record, or move it on a board by status, where allowed.",
+            },
+          ]
+        : []),
+      ...[...readable.values()].flatMap(({ list, add }) =>
+        add && isSpaceRegister(list)
+          ? [
+              {
+                id: "record.add" as const,
+                list,
+                what: "Add a shared list entry. Omit state to start at the list default.",
+              },
+            ]
+          : [],
+      ),
       ...(clients?.add === true
         ? [
             {
@@ -2794,9 +2832,10 @@ export const catalogueFor = Effect.fn("KinSpaces.catalogueFor")(function* (
           ]
         : []),
     ],
-    slots: KIN_SPACE_SLOTS.filter((id) => !kinSpaceIsNativeSlot(id) || available.has(id)).map(
-      (id) => ({ id, what: SLOT_WHAT[id] }),
-    ),
+    slots: KIN_SPACE_SLOTS.filter((id) => available.has(id)).map((id) => ({
+      id,
+      what: SLOT_WHAT[id],
+    })),
   } satisfies KinSpaceCatalogue;
 }, settled);
 
@@ -2946,7 +2985,9 @@ export const change = Effect.fn("KinSpaces.change")(function* (
   const ops = yield* Operations.resolve();
   const c = input.change;
   const register = kinSpaceRegisterId(c.list);
-  if (register !== null) {
+  const editsCustom =
+    c._tag === "edit" && Object.keys(c.values).some((name) => name.startsWith("xSpace"));
+  if (register !== null || c.list === "work" || editsCustom) {
     // Only the person on their own screen; a key or an agent changes entries through Work's tools.
     if (
       caller.operations.actor.kind !== "person" ||
@@ -2955,6 +2996,8 @@ export const change = Effect.fn("KinSpaces.change")(function* (
       (yield* CodingAgentCall) !== undefined
     )
       return yield* notHere;
+  }
+  if (register !== null) {
     if (c._tag === "remove" || c._tag === "restore")
       return yield* invalid("Open the entry to archive it or bring it back.");
     const outcome = yield* ops.run(
@@ -3004,14 +3047,7 @@ export const change = Effect.fn("KinSpaces.change")(function* (
     );
     return outcome.value;
   }
-  if (c._tag === "edit" && Object.keys(c.values).some((name) => name.startsWith("xSpace"))) {
-    if (
-      caller.operations.actor.kind !== "person" ||
-      caller.operations.via !== "rpc" ||
-      caller.operations.actor.personId !== personId ||
-      (yield* CodingAgentCall) !== undefined
-    )
-      return yield* notHere;
+  if (editsCustom && c._tag === "edit") {
     const names = Object.keys(c.values);
     const name = names[0]!;
     const value = c.values[name];
@@ -3069,6 +3105,31 @@ export const change = Effect.fn("KinSpaces.change")(function* (
         ),
     });
     return outcome.value;
+  }
+  if (c.list === "work" && c._tag === "edit") {
+    const [field, ...more] = Object.keys(c.values);
+    if (more.length || (field !== "title" && field !== "state"))
+      return yield* invalid("Change the task name or status one at a time.");
+    if (!kinSpaceCanChoose(c.list, field, kinSpaceValueKey(c.values[field])))
+      return yield* invalid("Drop a task from its own page.");
+    const asked = yield* decodeUpdate({
+      orgId,
+      key: c.key,
+      rev: c.rev,
+      [field]: c.values[field],
+    }).pipe(Effect.mapError(() => invalid("Check the task name or status.")));
+    const result = yield* ops.run("work.update", caller.operations, {
+      target: c.key,
+      args: Operations.summarizeWorkUpdateArgs(c.key, asked),
+      execute: Effect.fn("KinSpaces.changeTask")(function* () {
+        const now = yield* current(orgId, input.space, personId);
+        if (now.archived || !kinSpaceListsRead(now.body).includes("work")) return yield* notHere;
+        const record = yield* byKey(orgId, c.key);
+        if (record?.registerId !== "work") return yield* notHere;
+        return yield* Work.update(caller.people, asked);
+      }),
+    });
+    return { key: result.value.key, rev: result.value.rev };
   }
   if (c.list === "deals") {
     if (c._tag !== "edit")

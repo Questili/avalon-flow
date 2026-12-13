@@ -1,7 +1,7 @@
 import {
   kinSpaceBlocks,
   kinSpaceComposeHome,
-  kinSpaceIsNativeSlot,
+  kinSpaceSlotKnown,
   kinSpaceOwnerSlot,
   type KinSpaceBlock,
   type KinSpaceBody,
@@ -19,7 +19,7 @@ export const ownerSlot = kinSpaceOwnerSlot;
 
 export function nativeSlots(body: KinSpaceBody) {
   return kinSpaceBlocks(body).flatMap((block) =>
-    block.type === "slot" && kinSpaceIsNativeSlot(block.slot) ? [block.slot] : [],
+    block.type === "slot" && kinSpaceSlotKnown(block.slot) ? [block.slot] : [],
   );
 }
 
@@ -52,7 +52,7 @@ export function protectedSlots(body: KinSpaceBody) {
 
 export function projectSlots(body: KinSpaceBody, allowed: ReadonlySet<string>) {
   return projectBlocks(body, (block) =>
-    block.type === "slot" && kinSpaceIsNativeSlot(block.slot) && !allowed.has(block.slot)
+    block.type === "slot" && kinSpaceSlotKnown(block.slot) && !allowed.has(block.slot)
       ? undefined
       : block,
   );
@@ -66,9 +66,14 @@ export function projectBlocks(
   const visible = (blocks: readonly KinSpaceBlock[]) =>
     blocks.flatMap((block) => mapped.get(block) ?? []);
   for (const block of kinSpaceBlocks(body).toReversed()) {
-    const result = project(
-      block.type === "container" ? { ...block, blocks: visible(block.blocks) } : block,
-    );
+    let candidate = block;
+    if (block.type === "container") {
+      const children = visible(block.blocks);
+      // Don't leave a restricted group's heading behind after projecting out its last child.
+      if (block.blocks.length && !children.length) continue;
+      candidate = { ...block, blocks: children };
+    }
+    const result = project(candidate);
     if (result) mapped.set(block, result);
   }
   return { ...body, pages: body.pages.map((page) => ({ ...page, blocks: visible(page.blocks) })) };

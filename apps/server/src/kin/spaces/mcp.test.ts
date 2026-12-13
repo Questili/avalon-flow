@@ -4,6 +4,8 @@ import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
+  KIN_SPACE_COMMANDS,
+  kinSpaceBlocks,
   KinAgentId,
   KinChatError,
   KinOrgId,
@@ -48,6 +50,8 @@ import * as Clients from "../work/ownerClients.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as SpaceTools from "./mcp.ts";
+import { KIN_OWNER_LEVEL, keyedViewer } from "../work/teamView.ts";
+import * as KinShell from "../shell/KinShell.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 // Invented company, people, prospects and deals only.
@@ -90,7 +94,7 @@ const identity = Layer.mock(KinIdentity)({
 const gate = Layer.mock(KinLevelGate)({
   ask: () => Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
 });
-const layer = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
+const layer = Layer.mergeAll(KinRecords.layer, identity, gate, KinShell.layer).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -230,6 +234,88 @@ const createDesk = (team = false) =>
   SpaceTools.shape(scope, decodeShape(team ? { ...cashDesk, team } : cashDesk)).pipe(
     Effect.map(decodeResult),
   );
+
+it.effect(
+  "Chief places forms without running them; each reader only receives permitted controls",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* chiefRequest;
+      const sql = yield* SqlClient.SqlClient;
+      const before = yield* sql`SELECT key,rev FROM kin_records ORDER BY key`;
+      const commands = Object.keys(KIN_SPACE_COMMANDS);
+      const slots = (yield* SpaceTools.catalogue(scope, {})).slots.map(({ id }) => id);
+      assert.includeMembers(slots, commands);
+      const made = yield* SpaceTools.shape(
+        scope,
+        decodeShape({
+          space: "new",
+          team: true,
+          create: "Intake",
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              part: {
+                id: "forms",
+                type: "container",
+                direction: "column",
+                blocks: commands.map((slot, i) => ({ type: "slot", id: "open-" + i, slot })),
+              },
+            },
+          ],
+        }),
+      );
+      assert.isTrue(made.ok);
+      if (!made.ok || !made.space) return;
+      const target = { space: made.space };
+      const projected = () =>
+        SpaceTools.read(scope, target).pipe(
+          Effect.map(({ definition }) =>
+            kinSpaceBlocks(definition).flatMap((block) =>
+              block.type === "slot" ? [block.slot] : [],
+            ),
+          ),
+        );
+      assert.sameMembers(yield* projected(), commands);
+      assert.deepStrictEqual(yield* sql`SELECT key,rev FROM kin_records ORDER BY key`, before);
+      const keyCatalogue = yield* KinSpaces.catalogueFor(
+        [owner],
+        orgId,
+        keyedViewer(KIN_OWNER_LEVEL),
+      );
+      assert.isEmpty(keyCatalogue.slots);
+      const shell = yield* KinShell.KinShell;
+      yield* shell.set(orgId, rhea, (yield* shell.get(orgId)).rev, [{ id: "invoices", on: false }]);
+      assert.sameMembers(
+        yield* projected(),
+        commands.filter((slot) => slot !== "newInvoice"),
+      );
+      yield* ownChatOf(zoya);
+      const member = ["newTask", "newProject", "newProspect", "newDeal"];
+      assert.sameMembers(yield* projected(), member);
+      assert.sameMembers(
+        (yield* SpaceTools.catalogue(scope, {})).slots
+          .map(({ id }) => id)
+          .filter((slot) => commands.includes(slot)),
+        member,
+      );
+      assert.isTrue(
+        isChatError(
+          yield* SpaceTools.shape(scope, {
+            space: "new",
+            create: "Secret",
+            ops: [
+              { op: "add", into: "home", part: { type: "slot", id: "secret", slot: "newExpense" } },
+            ],
+          }).pipe(Effect.flip),
+        ),
+      );
+      yield* ownChatOf(dev);
+      assert.notInclude(yield* projected(), "newDeal");
+      assert.notInclude(yield* projected(), "newProspect");
+    }).pipe(Effect.provide(layer)),
+);
 
 it.effect("the Chief builds a personal space atomically and can undo a slot removal", () =>
   Effect.gen(function* () {

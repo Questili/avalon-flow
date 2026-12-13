@@ -1,7 +1,9 @@
+import { KIN_WORK_TITLE_TOO_LONG, kinWorkTitleTooLong } from "@t3tools/client-runtime/kin/kinWork";
 import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinSpaceValueKey,
+  kinSpaceCanChoose,
   type KinSpaceField,
   type KinSpaceList,
   type KinSpaceRecordBlock,
@@ -53,12 +55,15 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
       </div>
     );
   const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
-  const [first, ...rest] = [
+  const requested = [
     ...new Set([
       ...block.fields,
       ...fields.filter((field) => field.name.startsWith("xSpace")).map((field) => field.name),
     ]),
   ];
+  // If a task layout starts with Status, keep its picker instead of editing a label as text.
+  const [first, ...rest] =
+    block.list === "work" && requested[0] === "state" ? [undefined, ...requested] : requested;
   const titleField = fields.find((field) => field.name === first);
   const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
   const remove = async () => {
@@ -103,6 +108,7 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
                 <TextEditor
                   id={`${row.key}-${titleField.name}`}
                   label={titleField.label}
+                  taskTitle={block.list === "work" && titleField.name === "title"}
                   value={title}
                   onSave={(next) =>
                     next.trim() === ""
@@ -208,11 +214,13 @@ function FieldEditor(props: {
             {field.name.startsWith("xSpace") ? (
               <SelectItem value="">{kit.m(KIN_SPACE_COPY.none)}</SelectItem>
             ) : null}
-            {items.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
+            {items
+              .filter((item) => kinSpaceCanChoose(props.list, field.name, item.value))
+              .map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
           </SelectPopup>
         </Select>
       </div>
@@ -229,6 +237,7 @@ function FieldEditor(props: {
       <TextEditor
         id={props.id}
         label={field.label}
+        taskTitle={props.list === "work" && field.name === "title"}
         placeholder={kit.m(KIN_SPACE_COPY.empty)}
         value={value}
         multiline={field.multiline === true}
@@ -245,6 +254,7 @@ function TextEditor(props: {
   readonly value: string;
   readonly multiline?: boolean;
   readonly placeholder?: string;
+  readonly taskTitle?: boolean;
   readonly onSave: (next: string) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -256,6 +266,10 @@ function TextEditor(props: {
     onBlur: () => {
       if (draft === null || draft === props.value) {
         setDraft(null);
+        return;
+      }
+      if (props.taskTitle && kinWorkTitleTooLong(draft)) {
+        toastKinDone("", KIN_WORK_TITLE_TOO_LONG);
         return;
       }
       void props.onSave(draft).then(() => setDraft(null));

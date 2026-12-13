@@ -75,12 +75,16 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
   if (def && def.archivedAt !== null) return null;
   const source = def ?? (list === "invoices" ? PRESETS.invoices : undefined);
   if (!source) return null;
+  const editsTask =
+    list === "work" &&
+    !viewer.keyed &&
+    (viewer._tag === "ownerLevel" || viewer.people.length === 1);
   const fields: KinSpaceField[] = [
     {
       name: "title",
       label: list === "work" ? "Task" : list === "projects" ? "Project" : "Invoice",
       kind: "text",
-      writes: false,
+      writes: editsTask,
     },
     {
       name: "state",
@@ -90,7 +94,7 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
         id,
         name: def ? stateLabel(def, id) : (source.stateLabels[id] ?? id),
       })),
-      writes: false,
+      writes: editsTask,
     },
     { name: "owner", label: "Owner", kind: "person", writes: false },
     { name: "due", label: "Due", kind: "date", writes: false },
@@ -129,7 +133,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   const where = sql`r.org_id = ${orgId} AND r.register_id = ${registerId} AND ${visible}`;
   const excludeDone = page !== undefined && list !== "invoices";
   const filter = excludeDone ? sql`${where} AND r.state <> 'done'` : where;
-  const writes = (plan !== null || extra.length > 0) && !viewer.keyed;
+  const writes = (list === "work" || plan !== null || extra.length > 0) && !viewer.keyed;
   const member =
     writes && viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
   const readJson = extra.length > 0 || (plan !== null && plan.storedFields.length > 0);

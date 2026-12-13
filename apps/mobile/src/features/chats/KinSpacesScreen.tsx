@@ -17,7 +17,13 @@ import {
   kinSpaceMorph,
   kinSpaceBlockTitle,
 } from "@t3tools/client-runtime/kin/kinSpace";
-import { KinSpaceId, type KinSpaceBlock, type KinRecordKey } from "@t3tools/contracts";
+import {
+  KinSpaceId,
+  kinSpaceCommandRow,
+  kinSpaceIsCommand,
+  type KinSpaceBlock,
+  type KinRecordKey,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages, useLocale } from "gt-react-native";
 import { Activity, type ComponentRef, useEffect, useRef, useState } from "react";
@@ -45,6 +51,7 @@ import {
 } from "./KinSpaceActions";
 import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { KinSpaceRows } from "./KinSpaceRows";
+import { KinSpaceCommandSlot } from "./KinSpaceCommands";
 import { KinSpaceSlot, DealFilters, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
 import { KinSpaceChartBlock } from "./KinSpaceChartBlock";
 import { KinSpaceFigureBlock, KinSpaceRecordBlock } from "./KinSpaceValues";
@@ -275,6 +282,7 @@ function ReadySpace({
     openKey,
     param: openKey ?? undefined,
     settling: busy,
+    mayChange: useAtomValue(kinClient.spaceChange.permissionAtom(target.environmentId)),
     text: (field, value) => kinSpaceValueText(view, field, value, { day, locale }),
     amount: (value, currency) => kinSpaceAmount(value, currency, locale),
     reshape: (op) => {
@@ -649,9 +657,22 @@ function Part({
   switch (block.type) {
     case "container":
       return (
-        <Text accessibilityRole="header" textRole="headline" className="text-foreground">
-          {block.title}
-        </Text>
+        <View className="gap-3">
+          {block.title ? (
+            <Text accessibilityRole="header" textRole="headline" className="text-foreground">
+              {block.title}
+            </Text>
+          ) : null}
+          {kinSpaceCommandRow(block) ? (
+            <View className="flex-row flex-wrap gap-2">
+              {block.blocks.map((child) =>
+                !child.hidden && child.type === "slot" && kinSpaceIsCommand(child.slot) ? (
+                  <KinSpaceCommandSlot key={child.id} kit={kit} command={child.slot} />
+                ) : null,
+              )}
+            </View>
+          ) : null}
+        </View>
       );
     case "figure":
       return <KinSpaceFigureBlock kit={kit} block={block} />;
@@ -666,6 +687,7 @@ function Part({
         <KinSpaceSlot
           kit={kit}
           block={block}
+          renderCommand={(command) => <KinSpaceCommandSlot kit={kit} command={command} />}
           renderNative={(kind) =>
             kind === "tasks" || kind === "clients" || kind === "projects" ? (
               <KinSpaceWorkHome inline kit={kit} kind={kind} title={block.title} {...filter} />

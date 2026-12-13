@@ -1,5 +1,6 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
+  kinSpaceIsCommand,
   kinSpaceIsNativeSlot,
   KIN_SPACE_NATIVE_SLOTS,
   KIN_SPACE_SLOT_PART,
@@ -31,6 +32,9 @@ export const WorkHome = kinLazy(() =>
 );
 export const ClientsHome = kinLazy(() =>
   import("./ClientsHome").then(({ ClientsHome }) => ({ default: ClientsHome })),
+);
+const SpaceCommand = kinLazy(() =>
+  import("./SpaceCommand").then(({ SpaceCommand }) => ({ default: SpaceCommand })),
 );
 export const SpaceMoneyHome = kinLazy(() =>
   import("./SpaceMoneyHome").then(({ SpaceMoneyHome }) => ({ default: SpaceMoneyHome })),
@@ -101,6 +105,12 @@ function SpaceBlock(props: { readonly block: KinSpaceBlock; readonly kit: Kit })
     case "record":
       return <RecordBlock block={block} kit={kit} />;
     case "slot":
+      if (kinSpaceIsCommand(block.slot))
+        return (
+          <KinLazy fallback={null}>
+            <SpaceCommand block={block} kit={kit} command={block.slot} />
+          </KinLazy>
+        );
       if (kinSpaceIsNativeSlot(block.slot))
         return <NativeSlot block={block} kit={kit} slot={block.slot} />;
       // A page's whole deal; on a page without a record it has nothing to draw.

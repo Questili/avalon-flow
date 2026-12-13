@@ -151,6 +151,15 @@ export function KinSpaceRecordBlock({
   const fields = new Map(list.fields.map((field) => [field.name, field]));
   const custom = list.fields.filter((field) => field.name.startsWith("xSpace"));
   const [first, ...rest] = block.fields.filter((name) => !name.startsWith("xSpace"));
+  const editable = kit.mayChange && row.can.edit;
+  const taskFields =
+    block.list === "work" && editable
+      ? block.fields.flatMap((name) => {
+          const field = fields.get(name);
+          return (name === "title" || name === "state") && field?.writes ? [field] : [];
+        })
+      : [];
+  const controls = [...taskFields, ...custom];
   const heading = fields.get(first ?? "");
   const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
   const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
@@ -168,7 +177,7 @@ export function KinSpaceRecordBlock({
         ) : null}
         {rest.map((name) => {
           const field = fields.get(name);
-          if (field === undefined) return null;
+          if (field === undefined || taskFields.includes(field)) return null;
           const value = kit.text(field, row.values[name]);
           if (value === null || value === "") return null;
           return (
@@ -183,12 +192,12 @@ export function KinSpaceRecordBlock({
           );
         })}
       </View>
-      {custom.length ? (
+      {controls.length ? (
         <KinSpaceFieldValues
           key={row.key}
-          row={row}
+          row={editable ? row : { ...row, can: { ...row.can, edit: false } }}
           list={block.list}
-          fields={custom}
+          fields={controls}
           send={kit.send}
         />
       ) : null}

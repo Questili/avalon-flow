@@ -30,6 +30,7 @@ export interface KinSpaceKit extends KinSpaceDisplay {
   readonly now: number;
   readonly param: string | undefined;
   readonly settling: boolean;
+  readonly mayChange?: boolean;
   readonly reshape: (op: KinSpaceOp | null) => void;
   readonly send: ReturnType<typeof useKinSpaceSend>;
   readonly openKey: KinRecordKey | null;

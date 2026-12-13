@@ -1,6 +1,7 @@
 import { kinSchedule } from "./kinWorkHooks.ts";
 import {
   kinProspectMatches,
+  kinSpaceCommandRow,
   type KinSpaceBlock,
   kinSpaceSourceRows,
   type KinSpaceRowsInput,
@@ -21,7 +22,13 @@ export function visibleParts(blocks: readonly KinSpaceBlock[]) {
   while (stack.length) {
     const block = stack.pop();
     if (!block || block.hidden) continue;
-    if (block.type === "container") stack.push(...[...block.blocks].reverse());
+    if (block.type === "container") {
+      if (kinSpaceCommandRow(block)) {
+        parts.push(block);
+        continue;
+      }
+      stack.push(...[...block.blocks].reverse());
+    }
     if (block.type !== "container" || block.title) parts.push(block);
   }
   return parts;

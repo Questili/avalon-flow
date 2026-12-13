@@ -1,0 +1,344 @@
+import { useAtomValue } from "@effect/atom-react";
+import { KIN_DEALS } from "@t3tools/client-runtime/kin/kinDeals";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
+import { kinPlaceInPlace } from "@t3tools/client-runtime/kin/kinNavigation";
+import { kinSectionNamed, kinSectionOffNotice } from "@t3tools/client-runtime/kin/kinShell";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  KIN_WORK_NEW,
+  KIN_WORK_NO_DRAFT,
+  kinWorkHostClients,
+} from "@t3tools/client-runtime/kin/kinWork";
+import { KIN_CLIENTS, KIN_PROJECTS } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { KIN_WORK_FORM_COPY } from "@t3tools/client-runtime/kin/kinWorkForms";
+import type { KinSpaceCommand, KinSpaceSlot } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { PlusIcon, UploadIcon, XIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { Button } from "../../components/ui/button";
+import { kinClient } from "../kinClient";
+import { kinLazy, KinLazy } from "../KinLazy";
+import { KinLoadingLine } from "../KinPageLine";
+import {
+  KinClientDialog,
+  KinImportView,
+  KinProjectDialog,
+  KinWorkNewDialog,
+} from "../kinPlacePanels";
+import { KIN_PROSPECTS_SPACE, KIN_SPACE_DEAL_PAGE, KIN_SPACE_PATH } from "../kinPlaces";
+import { KinWorkRowSkeletons } from "../KinWorkParts";
+import { useKinHostAt } from "../useKinHost";
+import { useKinOpensClients, useKinOwnerLevel, useKinSeesClients } from "../useKinOwnerLevel";
+import { useKinDestinations } from "../useKinPlaces";
+import { useKinSectionOn, useKinShell } from "../useKinShell";
+import {
+  useKinWork,
+  useKinWorkChoices,
+  useKinWorkDirectory,
+  type KinWorkTarget,
+} from "../useKinWork";
+import type { Kit } from "./kit";
+import { dealPageOf, SpaceNewDeal } from "./SpaceDeal";
+import { SpaceSurface } from "./surfaces";
+import { WORK_HOME_PAGE } from "./WorkHome";
+
+const SpaceMoneyCommand = kinLazy(() =>
+  import("./SpaceMoneyCommand").then(({ SpaceMoneyCommand }) => ({ default: SpaceMoneyCommand })),
+);
+
+const MONEY_COMMANDS = [
+  "newInvoice",
+  "newExpense",
+  "newReceipt",
+  "addBills",
+  "exchangeRates",
+] as const satisfies ReadonlyArray<KinSpaceCommand>;
+export type SpaceMoneyCommandName = (typeof MONEY_COMMANDS)[number];
+const isMoney = (command: KinSpaceCommand): command is SpaceMoneyCommandName =>
+  (MONEY_COMMANDS as ReadonlyArray<string>).includes(command);
+
+/**
+ * One control a person's own screen offers, placed by a layout: the same button opening the same
+ * form, shown only to whoever that screen shows it to. Opening it never submits anything, and a
+ * saved record opens in this Space where it can.
+ */
+export function SpaceCommand(props: {
+  readonly block: KinSpaceSlot;
+  readonly kit: Kit;
+  readonly command: KinSpaceCommand;
+}) {
+  const { kit, command } = props;
+  return (
+    <section
+      className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden has-[[data-kin-command-panel]]:basis-full"
+      data-kin-block={props.block.id}
+      data-kin-command={command}
+    >
+      {isMoney(command) ? (
+        <KinLazy fallback={null}>
+          <SpaceMoneyCommand kit={kit} command={command} />
+        </KinLazy>
+      ) : command === "newTask" ? (
+        <NewTask kit={kit} />
+      ) : command === "newProject" ? (
+        <NewProject kit={kit} />
+      ) : command === "newDeal" ? (
+        <NewDeal kit={kit} />
+      ) : command === "importClients" ? (
+        <ImportClients kit={kit} />
+      ) : (
+        <NewClient kit={kit} start={command === "newClient" ? "client" : "prospect"} />
+      )}
+    </section>
+  );
+}
+
+/** A command's button: outlined, so the page's own main action stays the one filled button. */
+export function SpaceCommandButton(props: {
+  readonly label: string;
+  readonly icon?: ReactNode;
+  readonly disabled?: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <Button size="sm" variant="outline" disabled={props.disabled} onClick={props.onClick}>
+      {props.icon ?? <PlusIcon />}
+      {props.label}
+    </Button>
+  );
+}
+
+/** Nothing can be saved without the host, so a command waits greyed, as the homes' Add does. */
+export function useSpaceCommandConnected(target: KinWorkTarget) {
+  return kinHostLink(useKinHostAt(target.environmentId)) === "connected";
+}
+
+/** Work's stream as the homes gate on it: answered, and whether the host keeps clients. */
+function useWorkGate(target: KinWorkTarget) {
+  const state = useKinWork(target);
+  const ready = state._tag === "ready";
+  const hostClients = kinWorkHostClients(ready ? state.live.summary : null);
+  const clientsOn = useKinSectionOn(target.environmentId, "clients");
+  return { ready, hostClients, pickers: hostClients && clientsOn };
+}
+
+/** Whether Clients' own screen would offer its adds: the same refusals ClientsHome draws. */
+function useClientsGate(target: KinWorkTarget) {
+  const work = useWorkGate(target);
+  const { environmentId } = target;
+  const { destinations, known } = useKinDestinations(target);
+  const shell = useKinShell(environmentId);
+  const ownerLevel = useKinOwnerLevel(environmentId);
+  const seesClients = useKinSeesClients(environmentId);
+  const placeRefused =
+    kinPlaceInPlace({ held: "clients", tabs: destinations, known }) === "refused";
+  const open =
+    work.ready &&
+    work.pickers &&
+    seesClients &&
+    !placeRefused &&
+    kinSectionOffNotice(shell, "clients", ownerLevel) === null;
+  return { ...work, open, ownerLevel, seesClients, shell };
+}
+
+function NewTask(props: { readonly kit: Kit }) {
+  const { kit } = props;
+  const { target } = kit;
+  const [open, setOpen] = useState(false);
+  const connected = useSpaceCommandConnected(target);
+  const { ready, hostClients, pickers } = useWorkGate(target);
+  const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId)) && ready;
+  const directory = useKinWorkDirectory(target, open);
+  const choices = useKinWorkChoices(target, open && hostClients, true);
+  if (!canAdd) return null;
+  return (
+    <>
+      <SpaceCommandButton
+        label={KIN_WORK_NEW}
+        disabled={!connected}
+        onClick={() => setOpen(true)}
+      />
+      <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpen(false)}>
+        {open && connected ? (
+          <KinWorkNewDialog
+            {...target}
+            directory={directory}
+            choices={pickers ? choices : null}
+            start={KIN_WORK_NO_DRAFT}
+            onAdded={(key) => {
+              setOpen(false);
+              kit.open(WORK_HOME_PAGE.tasks, key);
+            }}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </KinLazy>
+    </>
+  );
+}
+
+function NewProject(props: { readonly kit: Kit }) {
+  const { kit } = props;
+  const { target } = kit;
+  const { environmentId } = target;
+  const [open, setOpen] = useState(false);
+  const connected = useSpaceCommandConnected(target);
+  const { ready, hostClients, pickers } = useWorkGate(target);
+  const opensClients = useKinOpensClients(environmentId);
+  const canAdd =
+    useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId)) &&
+    ready &&
+    pickers &&
+    opensClients;
+  const directory = useKinWorkDirectory(target, open);
+  const choices = useKinWorkChoices(target, open && hostClients);
+  if (!canAdd) return null;
+  const opened = (key: Parameters<Kit["open"]>[1]) => {
+    setOpen(false);
+    kit.open(WORK_HOME_PAGE.projects, key);
+  };
+  return (
+    <>
+      <SpaceCommandButton
+        label={KIN_PROJECTS.add}
+        disabled={!connected}
+        onClick={() => setOpen(true)}
+      />
+      <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpen(false)}>
+        {open ? (
+          <KinProjectDialog
+            {...target}
+            editing={null}
+            party={null}
+            choices={choices}
+            directory={directory}
+            onSaved={opened}
+            onOpenExisting={opened}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </KinLazy>
+    </>
+  );
+}
+
+/** A client, or a prospect: Clients' own Add, where a teammate's add is always a prospect. */
+function NewClient(props: { readonly kit: Kit; readonly start: "client" | "prospect" }) {
+  const { kit, start } = props;
+  const { target } = kit;
+  const [open, setOpen] = useState(false);
+  const connected = useSpaceCommandConnected(target);
+  const gate = useClientsGate(target);
+  const permitted = useAtomValue(kinClient.workClientCreate.permissionAtom(target.environmentId));
+  const named = (text: string) => kinSectionNamed(gate.shell, text);
+  const canAdd = gate.open && permitted && (start === "prospect" || gate.ownerLevel);
+  if (!canAdd) return null;
+  const label =
+    start === "client"
+      ? named(KIN_CLIENTS.add)
+      : gate.ownerLevel
+        ? KIN_WORK_FORM_COPY.party.prospectTitle
+        : named(KIN_CLIENTS.addProspect);
+  const opened = (key: Parameters<Kit["open"]>[1]) => {
+    setOpen(false);
+    kit.open("client", key);
+  };
+  return (
+    <>
+      <SpaceCommandButton label={label} disabled={!connected} onClick={() => setOpen(true)} />
+      <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpen(false)}>
+        {open ? (
+          <KinClientDialog
+            {...target}
+            editing={null}
+            start={start}
+            onSaved={opened}
+            onOpenExisting={opened}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </KinLazy>
+    </>
+  );
+}
+
+function NewDeal(props: { readonly kit: Kit }) {
+  const { kit } = props;
+  const { target } = kit;
+  const gate = useClientsGate(target);
+  const dealsOn = useKinSectionOn(target.environmentId, "deals");
+  const connected = useSpaceCommandConnected(target);
+  const canDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(target.environmentId));
+  if (!gate.open || !dealsOn || !canDeal) return null;
+  return (
+    <SpaceNewDeal
+      kit={kit}
+      label={KIN_DEALS.newDeal}
+      disabled={!connected}
+      primary={false}
+      compact={false}
+      // A deal opens over any Space, so one with no deal page of its own still shows it.
+      opens={dealPageOf(kit.view.body) ?? KIN_SPACE_DEAL_PAGE}
+    />
+  );
+}
+
+/** Clients' import, drawn in the command's place while it runs; closing it leaves it, as Back does. */
+function ImportClients(props: { readonly kit: Kit }) {
+  const { kit } = props;
+  const { target } = kit;
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const connected = useSpaceCommandConnected(target);
+  const gate = useClientsGate(target);
+  const dealsOn = useKinSectionOn(target.environmentId, "deals");
+  const directory = useKinWorkDirectory(target, open);
+  const canImport = useAtomValue(kinClient.importApply.permissionAtom(target.environmentId));
+  if (!gate.open || !gate.ownerLevel || !canImport) return null;
+  if (!open)
+    return (
+      <SpaceCommandButton
+        label={KIN_IMPORT.entry}
+        icon={<UploadIcon />}
+        disabled={!connected}
+        onClick={() => setOpen(true)}
+      />
+    );
+  return (
+    <SpaceSurface
+      className="flex w-full min-w-0 flex-col overflow-hidden"
+      data-kin-command-panel=""
+      role="region"
+      aria-label={KIN_IMPORT.entry}
+    >
+      <div className="flex items-center gap-2 px-4 pt-3">
+        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{KIN_IMPORT.entry}</h3>
+        <Button
+          size="icon-sm"
+          variant="ghost-muted"
+          aria-label={kit.m(KIN_SPACE_COPY.close)}
+          onClick={() => setOpen(false)}
+        >
+          <XIcon />
+        </Button>
+      </div>
+      <KinLazy fallback={<KinWorkRowSkeletons />} onDismiss={() => setOpen(false)}>
+        <KinImportView
+          {...target}
+          directory={directory.names}
+          onOpenDeals={
+            gate.seesClients && dealsOn
+              ? () =>
+                  void navigate({
+                    to: KIN_SPACE_PATH,
+                    params: { ...target, space: KIN_PROSPECTS_SPACE },
+                  })
+              : null
+          }
+        />
+      </KinLazy>
+    </SpaceSurface>
+  );
+}

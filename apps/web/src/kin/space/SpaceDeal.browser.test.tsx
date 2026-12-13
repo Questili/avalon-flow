@@ -4,6 +4,7 @@ import {
   KinPersonId,
   KinRecordId,
   KinRecordKey,
+  type AuthSessionState,
   type KinDealPage as KinDealPageValue,
   type KinDealRow,
   type KinShell,
@@ -133,7 +134,9 @@ vi.mock(import("../useKinOwnerLevel"), async (importOriginal) => ({
 import "~/index.css";
 import { render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
-import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { environmentSession } from "../../state/session";
 import { KinSpacePage } from "../KinSpacePage";
 
 const zoya = KinPersonId.make("person-zoya");
@@ -362,11 +365,30 @@ const pageOf = (row: KinDealRow): KinDealPageValue => ({
 });
 
 function Space(props: { readonly openKey?: string; readonly opensIn?: "main" | "side" }) {
+  const [registry] = useState(() =>
+    AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(
+          environmentSession.sessionStateAtom(target.environmentId),
+          AsyncResult.success<AuthSessionState>({
+            authenticated: true,
+            scopes: ["kin:chat"],
+            auth: {
+              policy: "loopback-browser",
+              bootstrapMethods: [],
+              sessionMethods: [],
+              sessionCookieName: "test-session",
+            },
+          }),
+        ),
+      ],
+    }),
+  );
   const [open, setOpen] = useState<{ page: string; key: KinRecordKey } | null>(
     props.openKey === undefined ? null : { page: "deal", key: KinRecordKey.make(props.openKey) },
   );
   return (
-    <AppAtomRegistryProvider>
+    <RegistryContext.Provider value={registry}>
       <ToastProvider>
         <div className="flex h-screen flex-col">
           <KinSpacePage
@@ -381,7 +403,7 @@ function Space(props: { readonly openKey?: string; readonly opensIn?: "main" | "
           />
         </div>
       </ToastProvider>
-    </AppAtomRegistryProvider>
+    </RegistryContext.Provider>
   );
 }
 

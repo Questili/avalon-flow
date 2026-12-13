@@ -175,6 +175,7 @@ export function SpaceNewDeal(props: {
   readonly kit: Kit;
   readonly label: string;
   readonly primary: boolean;
+  readonly disabled?: boolean;
   /** At phone width only its plus, so the header keeps the page's name. */
   readonly compact: boolean;
   /** The space's page a deal opens on; none keeps the space as it is. */
@@ -189,6 +190,7 @@ export function SpaceNewDeal(props: {
       <CompactTip label={props.label} compact={props.compact}>
         <Button
           size="sm"
+          disabled={props.disabled}
           variant={props.primary ? "default" : "outline"}
           aria-label={props.compact ? props.label : undefined}
           onClick={() => setOpen(true)}

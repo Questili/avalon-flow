@@ -2,6 +2,8 @@ import { msg, type M } from "gt-i18n";
 import {
   KIN_SPACE_MONEY_OWNER_PARTS,
   KIN_SPACE_NATIVE_SLOTS,
+  KIN_SPACE_COMMANDS,
+  kinSpaceIsCommand,
   kinSpaceIsNativeSlot,
   kinSpaceHomeDefaults,
   kinSpaceOwnerSlot,
@@ -39,6 +41,7 @@ type Choice = {
 };
 
 function blockName(block: KinSpaceBlock, m: M) {
+  if (block.type === "slot" && kinSpaceIsCommand(block.slot)) return KIN_SPACE_COMMANDS[block.slot];
   if (block.title) return block.title;
   if (block.type === "actions") return block.items.map((item) => item.label).join(" / ");
   if (block.type === "slot" && kinSpaceIsNativeSlot(block.slot))

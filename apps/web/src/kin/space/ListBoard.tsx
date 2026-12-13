@@ -1,5 +1,10 @@
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinSpaceValueKey, type KinSpaceRow, type KinSpaceRowsResult } from "@t3tools/contracts";
+import {
+  kinSpaceCanChoose,
+  kinSpaceValueKey,
+  type KinSpaceRow,
+  type KinSpaceRowsResult,
+} from "@t3tools/contracts";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -237,11 +242,12 @@ export function ListBoard(props: Drawn) {
   const person = rest.find((name) => fieldOf(props, name)?.kind === "person");
   const lines = rest.filter((name) => name !== person);
   const move = (row: KinSpaceRow, to: string | null) => {
-    if (kinSpaceValueKey(row.values[group]) === to) return;
+    if (!kinSpaceCanChoose(list, group, to) || kinSpaceValueKey(row.values[group]) === to) return;
     setMoving(row.key);
     void kit.edit(list, row, { [group]: to ?? "" }).then(() => setMoving(null));
   };
   const zone = (value: string | null) => {
+    if (!kinSpaceCanChoose(list, group, value)) return {};
     const id = value ?? "";
     return {
       onDragOver: (event: React.DragEvent) => {

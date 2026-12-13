@@ -65,7 +65,7 @@ const FALLBACK_PAGE = "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pt-4 @4
  * Money's own pages, opened from a Space: the same addresses Money's page opens. Each is pushed one
  * step over the Space, so its Back (and closing it) comes back here, not to Money's page.
  */
-function useMoneyOpens(target: KinWorkTarget, replaceForm = false) {
+export function useMoneyOpens(target: KinWorkTarget, replaceForm = false) {
   const navigate = useNavigate();
   const params = { environmentId: target.environmentId, orgId: target.orgId };
   const page = (record: KinRecordWhere) =>

@@ -17,9 +17,11 @@ import {
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   KIN_DEALS_CAP,
+  kinSpaceIsCommand,
   kinSpaceListsRead,
   kinSpaceIsNativeSlot,
   KIN_SPACE_SLOT_PART,
+  type KinSpaceCommand,
   type KinSpaceNativeSlot,
   type KinDealState,
   type KinDealsResult,
@@ -88,11 +90,14 @@ type SlotProps = {
 export function KinSpaceSlot({
   block,
   kit,
+  renderCommand,
   renderNative,
 }: SlotProps & {
+  readonly renderCommand: (command: KinSpaceCommand) => ReactNode;
   readonly renderNative: (part: (typeof KIN_SPACE_SLOT_PART)[KinSpaceNativeSlot]) => ReactNode;
 }) {
   if (block.hidden) return null;
+  if (kinSpaceIsCommand(block.slot)) return renderCommand(block.slot);
   if (kinSpaceIsNativeSlot(block.slot)) return renderNative(KIN_SPACE_SLOT_PART[block.slot]);
   switch (block.slot) {
     case "dealFilters":

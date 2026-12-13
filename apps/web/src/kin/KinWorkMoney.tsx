@@ -558,6 +558,52 @@ export function KinMoneyActions(props: KinMoneyActionsProps) {
   );
 }
 
+/**
+ * What Money's Add and set-up offer this reader, one answer for Money's header and a Space's
+ * commands: nothing that records money while the country waits. A null `billsFor` asks no one who
+ * reads bills, so a caller that offers no Scan bills sends no read for it.
+ */
+export function useKinMoneyAdds(
+  target: KinWorkTarget,
+  access: {
+    readonly ownerLevel: boolean;
+    readonly shell: KinShell | null | undefined;
+    readonly countryNeeded?: boolean;
+  },
+  billsFor: KinWorkTarget | null = target,
+) {
+  const { environmentId, orgId } = target;
+  const { ownerLevel } = access;
+  const envNeeded = useKinCountryNeeded(target);
+  const records = !(access.countryNeeded ?? envNeeded);
+  const receipt = useAtomValue(kinClient.makeReceipt.permissionAtom(environmentId)) && ownerLevel;
+  const invoice =
+    useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId)) &&
+    kinSectionOn(access.shell, "invoices") &&
+    ownerLevel;
+  const expense =
+    useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId)) && ownerLevel;
+  const rates = useAtomValue(kinClient.companyRead.permissionAtom(environmentId)) && ownerLevel;
+  const reader = useKinBillReader(billsFor);
+  const openBills = useKinOpenBillsChat();
+  // Bills are added in the chat with the agent that reads them.
+  const bills =
+    useAtomValue(kinClient.billsAdd.permissionAtom(environmentId)) && ownerLevel && reader != null;
+  return {
+    records,
+    receipt: records && receipt,
+    invoice: records && invoice,
+    expense: records && expense,
+    bills: records && bills,
+    rates: records && rates,
+    addBills: async () => {
+      if (reader == null) return;
+      const problem = await openBills(environmentId, orgId, reader.agentId);
+      if (problem !== null) toastManager.add({ type: "error", title: problem });
+    },
+  };
+}
+
 function MoneyActions(
   props: KinMoneyActionsProps & {
     readonly ownerLevel: boolean;
@@ -570,48 +616,25 @@ function MoneyActions(
   const { state } = useKinMoneySummary(props, { enabled: true, use: "screen" });
   const agent = useKinAskAgent(props);
   const statementAgent = useKinAskAgent(props, "money");
-  const { ownerLevel, shell } = props;
+  const { ownerLevel } = props;
   // Bank figures and statements are the owner level's; a teammate never asks for them.
   const bankSetup = ownerLevel && !props.inline;
   const cash = useKinCash(props, bankSetup).state;
-  const envNeeded = useKinCountryNeeded(props);
-  const waiting = props.countryNeeded ?? envNeeded;
-  const canReceipt =
-    useAtomValue(kinClient.makeReceipt.permissionAtom(props.environmentId)) && ownerLevel;
-  const invoicesOn = kinSectionOn(shell, "invoices");
-  const canInvoice =
-    useAtomValue(kinClient.workNewInvoice.permissionAtom(props.environmentId)) &&
-    invoicesOn &&
-    ownerLevel;
-  const canExpense =
-    useAtomValue(kinClient.workNewExpense.permissionAtom(props.environmentId)) && ownerLevel;
-  const canRates =
-    useAtomValue(kinClient.companyRead.permissionAtom(props.environmentId)) && ownerLevel;
+  const adds = useKinMoneyAdds(props, props);
+  const waiting = !adds.records;
   const canAlerts =
     useAtomValue(kinClient.bankSendersList.permissionAtom(props.environmentId)) && bankSetup;
-  const reader = useKinBillReader(props);
-  const openBills = useKinOpenBillsChat();
-  // Bills are added in the chat with the agent that reads them.
-  const canBills =
-    useAtomValue(kinClient.billsAdd.permissionAtom(props.environmentId)) &&
-    ownerLevel &&
-    reader != null;
   const [adding, setAdding] = useState<"receipt" | "invoice" | "expense" | null>(null);
   const [ratesOpen, setRatesOpen] = useState(false);
   // A saved form opens its record, which takes the form out of the address by itself.
   const saved = useRef(false);
   if (!waiting && state._tag !== "ready") return null;
-  const addBills = async () => {
-    if (reader == null) return;
-    const problem = await openBills(props.environmentId, props.orgId, reader.agentId);
-    if (problem !== null) toastManager.add({ type: "error", title: problem });
-  };
   const records = !waiting;
   // The palette's New invoice and New expense open the form by Money's address, so Back closes it.
   const asked =
-    records && props.dialog === "invoice" && canInvoice
+    props.dialog === "invoice" && adds.invoice
       ? "invoice"
-      : records && props.dialog === "expense" && canExpense
+      : props.dialog === "expense" && adds.expense
         ? "expense"
         : null;
   const form = adding ?? asked;
@@ -624,7 +647,7 @@ function MoneyActions(
     if (asked !== null && !saved.current) props.onDialog(null);
     saved.current = false;
   };
-  const anything = records && (canReceipt || canInvoice || canExpense || canBills);
+  const anything = adds.receipt || adds.invoice || adds.expense || adds.bills;
   const statement =
     records &&
     bankSetup &&
@@ -633,7 +656,7 @@ function MoneyActions(
     cash._tag !== "gone"
       ? statementAgent
       : null;
-  const setup = records && (canAlerts || statement !== null || canRates);
+  const setup = records && (canAlerts || statement !== null || adds.rates);
   return (
     <>
       {!setup ? null : (
@@ -660,7 +683,7 @@ function MoneyActions(
                 {KIN_BANK.upload}
               </MenuItem>
             )}
-            {canRates ? (
+            {adds.rates ? (
               <MenuItem onClick={() => setRatesOpen(true)}>{KIN_CURRENCY.rates}</MenuItem>
             ) : null}
           </MenuPopup>
@@ -679,18 +702,20 @@ function MoneyActions(
             {KIN_MONEY.add}
           </MenuTrigger>
           <MenuPopup align="end">
-            {canInvoice ? (
+            {adds.invoice ? (
               <MenuItem onClick={() => setAdding("invoice")}>
                 {KIN_MONEY_FORMS.invoice.add}
               </MenuItem>
             ) : null}
-            {canExpense ? (
+            {adds.expense ? (
               <MenuItem onClick={() => setAdding("expense")}>
                 {KIN_MONEY_FORMS.expense.add}
               </MenuItem>
             ) : null}
-            {canBills ? <MenuItem onClick={() => void addBills()}>{KIN_BILLS.add}</MenuItem> : null}
-            {canReceipt ? (
+            {adds.bills ? (
+              <MenuItem onClick={() => void adds.addBills()}>{KIN_BILLS.add}</MenuItem>
+            ) : null}
+            {adds.receipt ? (
               <MenuItem onClick={() => setAdding("receipt")}>{KIN_RECEIPTS.newReceipt}</MenuItem>
             ) : null}
           </MenuPopup>
