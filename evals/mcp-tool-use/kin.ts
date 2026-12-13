@@ -2846,6 +2846,20 @@ export const replyMock = (
   input: Readonly<Record<string, unknown>>,
   selected: { readonly mock: unknown; readonly prior?: unknown },
 ) => {
+  // A private visual review clears only the exact draft that produced its code.
+  if (name === "kin_visual" && isRecord(selected.prior)) {
+    const { input: draft, output } = selected.prior;
+    if (
+      isRecord(draft) &&
+      draft.review === "preview" &&
+      (!isRecord(output) ||
+        input.review !== output.review ||
+        input.title !== draft.title ||
+        input.html !== draft.html ||
+        input.tap !== draft.tap)
+    )
+      return { mock: undefined, error: "The page or turn changed. Preview it again." };
+  }
   const given = selected.mock;
   const fallback =
     given === undefined || given === "default"
