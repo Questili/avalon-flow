@@ -165,6 +165,7 @@ export const kinPaymentSourceText = (
 /** The Lists page's own words, for the web and the phone. */
 export const KIN_LISTS_PAGE = {
   loading: msg("Loading lists"),
+  cannotAdd: msg("You can’t add entries to this list."),
   refused: msg("Lists aren't open to you"),
   refusedDetail: msg("The owner or a co-owner decides who sees the company's lists."),
   search: msg("Search lists"),

@@ -1,9 +1,12 @@
 import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { KIN_DEAL_STAGES } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
 import { TEAM_FIELDS_COPY as fieldsCopy } from "@t3tools/client-runtime/kin/react/kinTeamFields";
-import { useTeamLayout } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
+import {
+  kinTeamLayoutCreates,
+  useTeamLayout,
+} from "@t3tools/client-runtime/kin/react/kinTeamLayout";
 import { uuidv4 } from "../../lib/uuid";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -11,16 +14,31 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Chip } from "../../components/ui/Chip";
 import { KinWorkFrame, KinWorkTextField } from "./components/KinWorkPieces";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
+import { kinListsOf, useKinLists } from "./state/useKinMoney";
+import { useKinShell } from "./state/useKinShell";
 
 export function KinTeamLayout({ kit, close }: { kit: KinSpaceKit; close: () => void }) {
   const { view, send, m } = kit;
   const navigation = useNavigation();
-  const edit = useTeamLayout(view, send.shape, close, m, uuidv4);
+  const shell = useKinShell(kit.target.environmentId);
+  const lists = useKinLists(kit.target, { enabled: kinTeamLayoutCreates(view) });
+  const finish = (space?: string) => {
+    close();
+    if (space) navigation.dispatch(StackActions.push("KinSpace", { ...kit.target, space }));
+  };
+  const edit = useTeamLayout(view, send.shape, finish, m, uuidv4, kinListsOf(lists), shell);
   const dialog = edit.dialog;
   if (dialog)
     return (
       <KinWorkFrame form title={dialog.title} onBack={dialog.cancel}>
         {dialog.hint && <Text className="text-foreground-muted">{dialog.hint}</Text>}
+        {dialog.sources && (
+          <LayoutOptions
+            title={dialog.sources.label}
+            options={dialog.sources.options}
+            disabled={edit.busy}
+          />
+        )}
         {dialog.input && (
           <KinWorkTextField
             label={dialog.input.label}

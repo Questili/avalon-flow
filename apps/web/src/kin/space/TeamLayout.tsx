@@ -6,7 +6,10 @@ import { randomUUID } from "../../lib/utils";
 import { CheckIcon } from "lucide-react";
 import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
 import { TEAM_FIELDS_COPY as fieldsCopy } from "@t3tools/client-runtime/kin/react/kinTeamFields";
-import { useTeamLayout } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
+import {
+  kinTeamLayoutCreates,
+  useTeamLayout,
+} from "@t3tools/client-runtime/kin/react/kinTeamLayout";
 import type { KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { Input } from "../../components/ui/input";
@@ -22,19 +25,34 @@ import {
   DialogFooter,
 } from "../../components/ui/dialog";
 import type { Send } from "./kit";
+import { kinListsOf, useKinLists } from "../useKinMoney";
+import { useKinShell } from "../useKinShell";
+import type { KinWorkTarget } from "../useKinWork";
 
 export function TeamLayout({
+  target,
   view,
   send,
   close,
 }: {
+  target: KinWorkTarget;
   view: KinSpaceView;
   send: Send;
   close: () => void;
 }) {
   const m = useMessages();
   const router = useRouter();
-  const edit = useTeamLayout(view, send.shape, close, m, randomUUID);
+  const shell = useKinShell(target.environmentId);
+  const lists = useKinLists(target, { enabled: kinTeamLayoutCreates(view) });
+  const finish = (space?: string) => {
+    close();
+    if (space)
+      void router.navigate({
+        to: "/kin/$environmentId/$orgId/space/$space",
+        params: { environmentId: target.environmentId, orgId: target.orgId, space },
+      });
+  };
+  const edit = useTeamLayout(view, send.shape, finish, m, randomUUID, kinListsOf(lists), shell);
   const dialog = edit.dialog;
   if (dialog)
     return (
@@ -50,6 +68,13 @@ export function TeamLayout({
             {dialog.hint && <DialogDescription>{dialog.hint}</DialogDescription>}
           </DialogHeader>
           <DialogPanel>
+            {dialog.sources && (
+              <LayoutOptions
+                title={dialog.sources.label}
+                options={dialog.sources.options}
+                disabled={edit.busy}
+              />
+            )}
             {dialog.input && (
               <label className="flex flex-col gap-2 text-sm">
                 {dialog.input.label}

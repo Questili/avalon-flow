@@ -1,5 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import type { KinSpaceActions } from "@t3tools/contracts";
+import { spaceEntryForm, spaceEntryOpens } from "@t3tools/client-runtime/kin/kinSpaceEntry";
+import { kinSpaceRegisterId, type KinListId, type KinSpaceActions } from "@t3tools/contracts";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -7,9 +9,11 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../components/ui/popover";
 import { randomUUID } from "../../lib/utils";
+import { kinClient } from "../kinClient";
 import { toastKinDone } from "../kinUndoToast";
 import { fieldsOf, type Kit } from "./kit";
 import { CompactTip, dealPageOf, SpaceNewDeal } from "./SpaceDeal";
+import { SpaceEntryNewDialog } from "./SpaceEntryNew";
 
 type Item = KinSpaceActions["items"][number];
 
@@ -28,7 +32,13 @@ export function ActionsBlock(props: {
   readonly inHeader?: boolean;
 }) {
   const { block, kit } = props;
-  const items = actionItems(block, kit);
+  const canEntry = useAtomValue(kinClient.workCreate.permissionAtom(kit.target.environmentId));
+  const canChange = useAtomValue(kinClient.spaceChange.permissionAtom(kit.target.environmentId));
+  const items = actionItems(block, kit).filter((item) => {
+    if (kinSpaceRegisterId(item.list) === null) return true;
+    if (props.inHeader && kit.openKey) return false;
+    return canEntry && (spaceEntryForm(item) !== null || canChange);
+  });
   if (items.length === 0) return null;
   return (
     <section
@@ -39,8 +49,18 @@ export function ActionsBlock(props: {
       }
       data-kin-block={block.id}
     >
-      {items.map((item, index) =>
-        item.list === "deals" ? (
+      {items.map((item, index) => {
+        const entry = spaceEntryForm(item);
+        return entry !== null ? (
+          <EntryItem
+            key={item.id}
+            kit={kit}
+            item={item}
+            list={entry}
+            primary={index === 0}
+            compact={props.inHeader === true && index > 0}
+          />
+        ) : item.list === "deals" ? (
           <SpaceNewDeal
             key={item.id}
             kit={kit}
@@ -57,9 +77,47 @@ export function ActionsBlock(props: {
             primary={index === 0}
             compact={props.inHeader === true && index > 0}
           />
-        ),
-      )}
+        );
+      })}
     </section>
+  );
+}
+
+function EntryItem(props: {
+  readonly kit: Kit;
+  readonly item: Item;
+  readonly list: KinListId;
+  readonly primary: boolean;
+  readonly compact: boolean;
+}) {
+  const { kit, item } = props;
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <CompactTip label={item.label} compact={props.compact}>
+        <Button
+          size="sm"
+          variant={props.primary ? "default" : "outline"}
+          aria-label={props.compact ? item.label : undefined}
+          onClick={() => setOpen(true)}
+        >
+          <PlusIcon />
+          <span className={props.compact ? "max-sm:hidden" : undefined}>{item.label}</span>
+        </Button>
+      </CompactTip>
+      {open ? (
+        <SpaceEntryNewDialog
+          kit={kit}
+          list={props.list}
+          onClose={() => setOpen(false)}
+          onAdded={(key) => {
+            setOpen(false);
+            const opens = spaceEntryOpens(kit.view.body, item.list);
+            if (opens !== null) kit.open(opens, key);
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 

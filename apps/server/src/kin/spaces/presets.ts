@@ -2,6 +2,7 @@ import {
   kinSpaceStarterEntries,
   type KinSpaceHomeKind,
   type KinSpaceBody,
+  type KinSpaceRegister,
 } from "@t3tools/contracts";
 
 /**
@@ -146,6 +147,57 @@ function starter(name: string, kind: KinSpaceHomeKind): KinSpaceBody {
     pages: [
       { id: "home", blocks: [entries] },
       { id: "entry", param: "key", blocks: [{ type: "record", id: "details", list, fields }] },
+    ],
+  };
+}
+
+/**
+ * A team space over one of the company's own team lists: its open entries a page at a time and
+ * each entry's page, built from the fields the list offers, never a copy of a built-in home.
+ */
+export function registerStarter(
+  name: string,
+  list: KinSpaceRegister,
+  fields: ReadonlyArray<string>,
+): KinSpaceBody {
+  const columns = ["title", "owner", "state", "due"].filter((one) => fields.includes(one));
+  return {
+    name,
+    version: 1,
+    pages: [
+      {
+        id: "home",
+        blocks: [
+          {
+            type: "list",
+            id: "entries",
+            title: name,
+            columns: columns.length ? columns : [fields[0] ?? "title"],
+            source: {
+              list,
+              ...(fields.includes("state")
+                ? { where: [{ field: "state", op: "not", value: "done" }] }
+                : {}),
+              sort: { field: "updated", dir: "desc" },
+            },
+            layout: "rows",
+            views: ["rows", "table", "board"],
+            opens: "entry",
+          },
+        ],
+      },
+      {
+        id: "entry",
+        param: "key",
+        blocks: [
+          {
+            type: "record",
+            id: "details",
+            list,
+            fields: fields.length ? fields : ["title"],
+          },
+        ],
+      },
     ],
   };
 }

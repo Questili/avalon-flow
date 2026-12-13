@@ -520,8 +520,11 @@ to rearrange your view. Personal changes follow you across devices. **Undo** rev
 the latest change. Reset your layout to follow the team again.
 
 Open **Team layout** to change the shared view. Owners can choose editors or start a
-**New team space** with the same records and a fresh layout. Owners and editors can
-add fields and workflow steps. Completing a step doesn’t close the task. Retiring a
+**New team space**. Under **Start from**, keep this Space’s records or choose a
+shared list. For example, start from an equipment list to keep maintenance entries
+separate from Tasks. The Space uses the list’s fields and access rules.
+
+On built-in records, owners and editors can add fields and workflow steps. Completing a step doesn’t close the task. Retiring a
 field hides it without deleting its values. Restore it to see them again.
 
 ### Prospects

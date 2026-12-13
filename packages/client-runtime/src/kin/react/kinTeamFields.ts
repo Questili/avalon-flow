@@ -1,8 +1,8 @@
-import type {
-  KinSpaceCustomField,
-  KinSpaceList,
-  KinSpaceShapeInput,
-  KinSpaceView,
+import {
+  kinSpaceIsBuiltin,
+  type KinSpaceCustomField,
+  type KinSpaceShapeInput,
+  type KinSpaceView,
 } from "@t3tools/contracts";
 import { msg, type M } from "gt-i18n";
 import { useState } from "react";
@@ -10,7 +10,7 @@ import { useState } from "react";
 type Field = KinSpaceCustomField;
 type Edit = NonNullable<KinSpaceShapeInput["field"]>;
 type Draft =
-  | { action: "add"; list: KinSpaceList; label: string; kind: Field["kind"]; choices: string }
+  | { action: "add"; list: Field["list"]; label: string; kind: Field["kind"]; choices: string }
   | { action: "rename"; field: Field; label: string }
   | { action: "retire" | "restore"; field: Field };
 
@@ -55,7 +55,9 @@ export function useTeamFields(
     projects: msg("Projects"),
     invoices: msg("Invoices"),
   };
-  const available = view.lists.filter((one) => one.fields.length > 1);
+  const available = view.lists.flatMap(({ list, fields }) =>
+    kinSpaceIsBuiltin(list) && fields.length > 1 ? [{ list, fields }] : [],
+  );
   const first = available[0];
   if (!first) return null;
   const custom = (view.team.fields ?? []).filter((item) =>

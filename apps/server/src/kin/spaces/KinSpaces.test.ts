@@ -12,6 +12,9 @@ import {
   type KinSpaceView,
   KinSpaceRowsInput,
   KinSpaceShapeInput,
+  kinSpaceBlocks,
+  kinSpaceListOf,
+  kinSpaceListsRead,
   kinSpaceOutline,
   ThreadId,
 } from "@t3tools/contracts";
@@ -40,8 +43,9 @@ import * as Deals from "../work/deals.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
+import * as OwnerMoney from "../work/ownerMoney.ts";
 import * as Work from "../work/ownerWork.ts";
-import { presetDefinition } from "../work/registers.ts";
+import { defineList, presetDefinition, proposalFor } from "../work/registers.ts";
 import { KIN_OWNER_LEVEL, keyedViewer, viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
@@ -161,7 +165,9 @@ describe("a sales teammate's money in a space", () => {
           catalogue.sources.map((one) => one.list),
           ["clients", "deals", "work", "projects"],
         );
-        assert.isTrue(catalogue.sources.every((one) => KIN_SPACE_LISTS.includes(one.list)));
+        assert.isTrue(
+          catalogue.sources.every((one) => KIN_SPACE_LISTS.some((list) => list === one.list)),
+        );
         const value = catalogue.sources
           .find((one) => one.list === "deals")!
           .fields.find((field) => field.name === "value");
@@ -3705,6 +3711,451 @@ describe("homeOnly primary space reads", () => {
         assert.deepStrictEqual(moneyRestored.body.hiddenParts, ["bank"]);
         assert.isDefined(moneyRestored.summaries);
         assert.isAtLeast(moneyRestored.lists[0]?.rows.length ?? 0, 1);
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("a team space over a company's own list", () => {
+  it.effect("projects register fields before returning layouts, totals, actions and rows", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const def = yield* proposalFor(orgId, {
+        autoPrefix: true,
+        team: true,
+        name: "Equipment repairs",
+        fields: [
+          { label: "Repair cost", type: "money" },
+          {
+            label: "Rate band",
+            type: "choice",
+            choices: ["Private rate", "Other rate"],
+            sensitive: true,
+          },
+        ],
+      });
+      yield* defineList(orgId, def, 0);
+      const list = `list:${def.id}` as const;
+      const space = "team-repaircosts000001";
+      const row = yield* Work.create(who("rhea"), {
+        orgId,
+        list: def.id,
+        title: "Fan",
+        clientRequestId: "invented-fan",
+        fields: { repairCost: { minor: 123456, currency: "EUR" }, rateBand: "Private rate" },
+      });
+      const made = yield* KinSpaces.shape(caller("rhea"), {
+        orgId,
+        team: true,
+        space: "tasks",
+        rev: 0,
+        create: { id: space, name: "Repairs", list },
+      });
+      assert.isTrue(made.ok, JSON.stringify(made));
+      const source = { list };
+      const sum = { op: "sum", field: "repairCost" };
+      const action = { list, op: "record.add", ask: ["title"] };
+      const layout = yield* KinSpaces.shape(caller("rhea"), {
+        orgId,
+        team: true,
+        space,
+        rev: 1,
+        ops: [
+          {
+            op: "set",
+            part: "entries",
+            props: { columns: ["title", "repairCost"], total: "repairCost" },
+          },
+          {
+            op: "add",
+            into: "home",
+            after: "entries",
+            part: {
+              id: "group",
+              type: "container",
+              blocks: [
+                { id: "total", type: "figure", source, agg: sum },
+                {
+                  id: "bands",
+                  type: "chart",
+                  source,
+                  chart: "bar",
+                  axis: "rateBand",
+                  agg: { op: "count" },
+                },
+                {
+                  id: "ordered",
+                  type: "list",
+                  layout: "rows",
+                  columns: ["title"],
+                  source: { list, sort: { field: "repairCost" } },
+                },
+                {
+                  id: "filtered",
+                  type: "list",
+                  layout: "rows",
+                  columns: ["title"],
+                  source: { list, where: [{ field: "rateBand", op: "not", value: "Other rate" }] },
+                },
+                {
+                  id: "create",
+                  type: "actions",
+                  items: [
+                    { ...action, id: "simple", label: "Add" },
+                    { ...action, id: "priced", label: "Add priced", ask: ["title", "repairCost"] },
+                    {
+                      ...action,
+                      id: "rated",
+                      label: "Add rated",
+                      set: { rateBand: "Private rate" },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      });
+      assert.isTrue(layout.ok, JSON.stringify(layout));
+      const people = who("dev");
+      const viewer = yield* KinSpaces.viewerFor(people, orgId);
+      const input = { orgId, space };
+      const { view } = yield* KinSpaces.viewWithMeta(people, input, viewer, true);
+      const safe = (value: unknown) =>
+        assert.notMatch(
+          JSON.stringify(value),
+          /repairCost|rateBand|Private rate|Other rate|123456/,
+        );
+      safe(view);
+      const detail = yield* KinSpaces.view(people, {
+        ...input,
+        fieldsOnly: true,
+        openPage: "entry",
+        openKey: row.key,
+      });
+      safe(detail);
+      assert.strictEqual(detail.opened?.[0]?.row.key, row.key);
+      const actions = kinSpaceBlocks(view.body).find((block) => block.type === "actions");
+      assert.deepStrictEqual(
+        actions?.items.map((item) => item.id),
+        ["simple"],
+      );
+      assert.deepStrictEqual(
+        view.summaries?.map((one) => one.id),
+        ["entries"],
+      );
+      const entries = yield* KinSpaces.partRows(people, { ...input, part: "entries" }, viewer);
+      safe(entries);
+      assert.strictEqual(entries?.rows[0]?.key, row.key);
+      for (const part of ["total", "bands", "ordered", "filtered"]) {
+        assert.isNull(yield* KinSpaces.partRows(people, { ...input, part }, viewer));
+        const result = yield* KinSpaces.rows(people, { ...input, part });
+        assert.strictEqual(result.total, 0);
+        assert.deepStrictEqual(result.rows, []);
+      }
+      const owner = yield* KinSpaces.view(who("rhea"), input);
+      assert.include(JSON.stringify(owner.body), "Private rate");
+      assert.include(JSON.stringify(owner.summaries), "123456");
+      assert.strictEqual(
+        (yield* KinSpaces.rows(who("rhea"), { ...input, part: "filtered" })).total,
+        1,
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "reads only that list, as each person may, and keeps editor, archive, private and built-in rules",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('dev-session', ${orgId}, 'dev', 0), ('zoya-session', ${orgId}, 'zoya', 0),
+            ('mira-session', ${orgId}, 'mira', 0)`;
+        const register = "list:equipment_maintenance" as const;
+        const space = "team-equipmaint000001";
+        const team = { orgId, space, team: true as const };
+        const defined = yield* OwnerMoney.defineList(who("rhea"), {
+          orgId,
+          name: "Equipment Maintenance",
+          fields: [
+            { label: "Asset tag", type: "text" },
+            { label: "Severity", type: "choice", choices: ["Low", "Medium", "Critical"] },
+            { label: "Repair cost", type: "money" },
+          ],
+          team: true,
+        });
+        assert.strictEqual(`list:${defined.list}`, register);
+        const lathe = yield* Work.create(who("rhea"), {
+          orgId,
+          list: "equipment_maintenance",
+          clientRequestId: "invented-lathe",
+          title: "Invented lathe bearing service",
+          fields: {
+            assetTag: "LTH-01",
+            severity: "Critical",
+            repairCost: { minor: 125_000, currency: "EUR" },
+          },
+        });
+        const press = yield* Work.create(who("dev"), {
+          orgId,
+          list: "equipment_maintenance",
+          clientRequestId: "invented-press",
+          title: "Invented press hose check",
+          fields: { assetTag: "PRS-07", severity: "Low" },
+        });
+        const task = yield* Work.create(who("rhea"), {
+          orgId,
+          clientRequestId: "invented-slides",
+          title: "Invented quarter slides",
+        });
+
+        const reason = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          Effect.flip(effect).pipe(
+            Effect.map((error) => (isChatError(error) ? error.reason : String(error))),
+          );
+        const notOwner = yield* reason(
+          KinSpaces.shape(caller("zoya"), {
+            ...team,
+            space: "tasks",
+            rev: 0,
+            create: { id: space, name: "Equipment Maintenance", list: register },
+          }),
+        );
+        assert.strictEqual(notOwner, "not_allowed");
+        const created = yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          space: "tasks",
+          rev: 0,
+          create: { id: space, name: "Equipment Maintenance", list: register },
+        });
+        assert.deepInclude(created, { ok: true, rev: 1 });
+
+        const read = Effect.fn(function* (name: string) {
+          const view = yield* KinSpaces.view(who(name), { orgId, space });
+          assert.deepStrictEqual(kinSpaceListsRead(view.body), [register], name);
+          assert.deepStrictEqual(
+            view.lists.map((one) => one.list),
+            [register],
+            name,
+          );
+          const list = view.lists[0]!;
+          const nameOf = (label: string) => list.fields.find((one) => one.label === label)?.name;
+          const tag = nameOf("Asset tag")!;
+          assert.isDefined(tag, name);
+          assert.isDefined(nameOf("Severity"), name);
+          return {
+            view,
+            cost: nameOf("Repair cost"),
+            rows: Object.fromEntries(list.rows.map((row) => [row.key, row.values])),
+            tag,
+          };
+        });
+        const rhea = yield* read("rhea");
+        assert.strictEqual(rhea.view.body.name, "Equipment Maintenance");
+        assert.sameMembers(Object.keys(rhea.rows), [lathe.key, press.key]);
+        assert.strictEqual(rhea.rows[lathe.key]?.[rhea.tag], "LTH-01");
+        assert.strictEqual(rhea.rows[press.key]?.[rhea.tag], "PRS-07");
+        assert.isDefined(rhea.cost);
+        assert.isNotNull(rhea.rows[lathe.key]?.[rhea.cost!] ?? null);
+        // Repair cost is money: Mira (Money on) reads it, Dev and Zoya never learn it exists.
+        const mira = yield* read("mira");
+        assert.isNotNull(mira.rows[lathe.key]?.[mira.cost!] ?? null);
+        for (const name of ["dev", "zoya"]) {
+          const member = yield* read(name);
+          assert.isUndefined(member.cost, name);
+          assert.sameMembers(Object.keys(member.rows), [lathe.key, press.key], name);
+          assert.strictEqual(member.rows[lathe.key]?.[member.tag], "LTH-01", name);
+          assert.notInclude(JSON.stringify(member.view), "Repair cost", name);
+          assert.notInclude(JSON.stringify(member.view), rhea.cost!, name);
+          assert.notInclude(JSON.stringify(member.view), "125000", name);
+        }
+        assert.include(JSON.stringify((yield* read("rhea")).view.body), rhea.cost!);
+        const block = kinSpaceBlocks(rhea.view.body).find(
+          (one) => one.type === "list" && kinSpaceListOf(one) === register,
+        );
+        assert.isDefined(block);
+        const devRows = yield* KinSpaces.rows(who("dev"), { orgId, space, part: block!.id });
+        assert.sameMembers(
+          devRows.rows.map((row) => row.key),
+          [lathe.key, press.key],
+        );
+        assert.notInclude(JSON.stringify(devRows), "125000");
+
+        // The list's entries stay out of Tasks, and Tasks' work stays out of this space.
+        const tasks = yield* KinSpaces.view(who("rhea"), { orgId, space: "tasks" });
+        const taskKeys = tasks.lists.flatMap((one) => one.rows.map((row) => row.key));
+        assert.include(taskKeys, task.key);
+        assert.notInclude(taskKeys, lathe.key);
+        assert.notInclude(taskKeys, press.key);
+        assert.notInclude(Object.keys(rhea.rows), task.key);
+        const changer = KinSpaces.personCaller(who("rhea"), orgId, "kin.spaces.change");
+        if (isChatError(changer)) return yield* changer;
+        const offList = yield* reason(
+          KinSpaces.change(changer, {
+            orgId,
+            space,
+            change: {
+              _tag: "edit",
+              list: "work",
+              key: task.key,
+              rev: task.rev,
+              values: { title: "x" },
+            },
+          }),
+        );
+        assert.strictEqual(offList, "invalid_state");
+
+        const edit = (rev: number) =>
+          KinSpaces.change(changer, {
+            orgId,
+            space,
+            change: {
+              _tag: "edit",
+              list: register,
+              key: lathe.key,
+              rev,
+              values: { severity: "Medium" },
+            },
+          });
+        const saved = yield* edit(lathe.rev);
+        assert.strictEqual(saved.key, lathe.key);
+        assert.strictEqual(
+          yield* reason(edit(saved.rev).pipe(Effect.provideService(CodingAgentCall, "rhea-key"))),
+          "not_allowed",
+        );
+
+        // Layout rights are the space's own: Dev is refused, Zoya edits once granted.
+        const rename = (name: string, rev: number, to: string) =>
+          KinSpaces.shape(caller(name), { ...team, rev, ops: [{ op: "name", name: to }] });
+        assert.strictEqual(yield* reason(rename("dev", 1, "Invented Plant")), "not_allowed");
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("rhea"), {
+            ...team,
+            rev: 1,
+            editor: { rev: 0, personId: id("zoya"), grant: true },
+          })).ok,
+        );
+        assert.deepInclude(yield* rename("zoya", 1, "Invented Plant"), { ok: true, rev: 2 });
+        assert.strictEqual((yield* read("dev")).view.body.name, "Invented Plant");
+
+        // Only the owner archives; an archived space is gone for the team until restored.
+        assert.strictEqual(
+          yield* reason(KinSpaces.shape(caller("zoya"), { ...team, rev: 2, archive: true })),
+          "not_allowed",
+        );
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 2, archive: true })).ok,
+        );
+        assert.strictEqual(
+          yield* reason(KinSpaces.view(who("dev"), { orgId, space })),
+          "not_found",
+        );
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 3, archive: false })).ok,
+        );
+        assert.sameMembers(Object.keys((yield* read("dev")).rows), [lathe.key, press.key]);
+
+        const createPreset = (state: string) =>
+          KinSpaces.change(changer, {
+            orgId,
+            space,
+            change: {
+              _tag: "add",
+              list: register,
+              clientRequestId: "preset-" + state,
+              values: { title: "Inspect fan", state, severity: "Critical" },
+            },
+          });
+        assert.strictEqual(yield* reason(createPreset("done")), "invalid_state");
+        const presetEntry = yield* createPreset("open");
+        assert.strictEqual((yield* createPreset("open")).key, presetEntry.key);
+        const reopened = yield* read("dev");
+        assert.sameMembers(Object.keys(reopened.rows), [lathe.key, press.key, presetEntry.key]);
+        assert.deepInclude(reopened.rows[presetEntry.key]!, {
+          state: "open",
+          severity: "Critical",
+        });
+        const afterTasks = yield* KinSpaces.view(who("rhea"), { orgId, space: "tasks" });
+        assert.isFalse(
+          afterTasks.lists.some((one) =>
+            one.rows.some((row) => row.values.title === "Inspect fan"),
+          ),
+        );
+
+        // No team space over a list the team can't read: private, archived, built in or unknown.
+        const audits = yield* OwnerMoney.defineList(who("rhea"), {
+          orgId,
+          name: "Calibration Audits",
+          fields: [{ label: "Auditor", type: "text" }],
+          team: false,
+        });
+        const rigs = yield* OwnerMoney.defineList(who("rhea"), {
+          orgId,
+          name: "Retired Rigs",
+          fields: [{ label: "Rig", type: "text" }],
+          team: true,
+        });
+        yield* OwnerMoney.updateList(who("rhea"), {
+          orgId,
+          list: rigs.list,
+          rev: rigs.rev,
+          archived: true,
+        });
+        const refused = [
+          ["team-privatelist00001", `list:${audits.list}`],
+          ["team-archivedlist0001", `list:${rigs.list}`],
+          ["team-builtinwork00001", "list:work"],
+          ["team-builtininvoice01", "list:invoices"],
+          ["team-unknownlist00001", "list:no_such_list"],
+        ] as const;
+        for (const [target, list] of refused) {
+          const exit = yield* Effect.exit(
+            KinSpaces.shape(caller("rhea"), {
+              ...team,
+              space: "tasks",
+              rev: 0,
+              create: { id: target, name: "Invented copy", list: list as typeof register },
+            }),
+          );
+          assert.isTrue(
+            Exit.isFailure(exit) || (Exit.isSuccess(exit) && !exit.value.ok),
+            `${list} made a space`,
+          );
+        }
+        const listed = (yield* KinSpaces.list(who("rhea"), orgId)).spaces.map((one) => one.id);
+        assert.include(listed, space);
+        for (const [target] of refused) assert.notInclude(listed, target);
+
+        // Removing the entry block cannot detach a space from its original list's access rules.
+        const removed = yield* KinSpaces.shape(caller("zoya"), {
+          ...team,
+          rev: 4,
+          ops: [{ op: "remove", part: "details" }],
+        });
+        assert.isTrue(removed.ok, JSON.stringify(removed));
+        yield* OwnerMoney.updateList(who("rhea"), {
+          orgId,
+          list: defined.list,
+          rev: defined.rev,
+          team: false,
+        });
+        assert.strictEqual(
+          yield* reason(KinSpaces.view(who("dev"), { orgId, space })),
+          "not_found",
+        );
+        const visible = yield* KinSpaces.list(who("dev"), orgId);
+        assert.isFalse(visible.spaces.some((one) => one.id === space));
+        assert.strictEqual(yield* reason(edit(saved.rev)), "not_found");
+        assert.strictEqual(
+          yield* reason(
+            KinSpaces.shape(caller("dev"), {
+              orgId,
+              space,
+              rev: 0,
+              ops: [{ op: "name", name: "Hidden" }],
+            }),
+          ),
+          "not_allowed",
+        );
       }).pipe(Effect.provide(layer)),
   );
 });

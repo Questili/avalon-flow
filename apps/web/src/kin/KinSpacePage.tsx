@@ -49,6 +49,7 @@ import { leadingActions, SpaceBlocks } from "./space/SpaceBlocks";
 
 import { KIN_SPACE_DEAL_PAGE, kinRecordPlace } from "./kinPlaces";
 import { CompactTip } from "./space/SpaceDeal";
+import { SpaceEntryAddButton, useSpaceEntryAdds } from "./space/SpaceEntryNew";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS } from "./space/surfaces";
 import { useKinSpace, useKinSpaceSend } from "./useKinSpace";
@@ -221,15 +222,24 @@ function SpaceHeader(props: {
               variant="ghost"
               aria-label={m(KIN_SPACE_COPY.fullView)}
               render={
-                <Link
-                  {...kinRecordPlace(record)}
-                  params={{ environmentId, orgId }}
-                  state={
-                    record.kind === "task" || record.kind === "entry"
-                      ? { kinTasks: 1 }
-                      : { kinRecordPushed: true }
-                  }
-                />
+                record.kind === "register" ? (
+                  <Link
+                    to="/kin/$environmentId/$orgId/list/$list"
+                    params={{ environmentId, orgId, list: record.list }}
+                    search={{ task: record.key }}
+                    state={{ kinDialogPushed: true }}
+                  />
+                ) : (
+                  <Link
+                    {...kinRecordPlace(record)}
+                    params={{ environmentId, orgId }}
+                    state={
+                      record.kind === "task" || record.kind === "entry"
+                        ? { kinTasks: 1 }
+                        : { kinRecordPushed: true }
+                    }
+                  />
+                )
               }
             >
               <PanelsTopLeftIcon />
@@ -280,6 +290,7 @@ function ReadySpace(
   const layout = kinSpaceHome(props.view, kit.m);
   const home = layout.page;
   const lead = leadingActions(home, kit);
+  const entryAdds = useSpaceEntryAdds(home, kit);
   const newTask = props.form === "new" && layout.kind === "tasks";
   const newMoney =
     layout.kind === "money" && (props.form === "invoice" || props.form === "expense")
@@ -323,12 +334,13 @@ function ReadySpace(
         {lead === null ? null : (
           <ActionsBlock block={lead} kit={{ ...kit, param: undefined }} inHeader />
         )}
+        <SpaceEntryAddButton kit={homeKit} adds={entryAdds} primary={lead === null} />
         {layout.kind === "money" && !props.openKey ? (
           <KinLazy fallback={null}>
             <SpaceMoneyActions kit={homeKit} dialog={newMoney} onDialog={homeKit.close} />
           </KinLazy>
         ) : null}
-        {canShape ? <SpaceLayoutMenu view={props.view} send={props.send} /> : null}
+        {canShape ? <SpaceLayoutMenu target={props} view={props.view} send={props.send} /> : null}
       </SpaceHeader>
       <div className="flex min-h-0 flex-1">
         <div
@@ -463,7 +475,11 @@ function BackToStarter(props: { readonly send: Send; readonly then?: () => void 
 }
 
 /** This person's layout: Undo of their last change, and back to the starter one. */
-function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Send }) {
+function SpaceLayoutMenu(props: {
+  readonly target: KinWorkTarget;
+  readonly view: KinSpaceView;
+  readonly send: Send;
+}) {
   const m = useMessages();
   const { view, send } = props;
   useAgentReceipt(view, send);
@@ -545,7 +561,7 @@ function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Se
         </MenuPopup>
       </Menu>
       {team && view.team?.edit && (
-        <TeamLayout view={view} send={send} close={() => setTeam(false)} />
+        <TeamLayout target={props.target} view={view} send={send} close={() => setTeam(false)} />
       )}
     </>
   );
