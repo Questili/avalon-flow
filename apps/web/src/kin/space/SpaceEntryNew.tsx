@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_LISTS,
+  KIN_LISTS_PAGE,
   KIN_YES_NO,
   kinFieldCheck,
   kinListFieldsForViewer,
@@ -21,7 +22,7 @@ import type {
   KinRecordKey,
   KinSpacePage,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -125,6 +126,7 @@ export function SpaceEntryNewDialog(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { target } = props.kit;
   const lists = useKinLists(target, { enabled: true, archived: true });
   const shell = useKinShell(target.environmentId);
@@ -163,7 +165,7 @@ export function SpaceEntryNewDialog(props: {
           onRetry={lists.refresh}
         />
       ) : lists.state._tag === "loading" ? null : (
-        <p className="text-sm text-muted-foreground">{gt`You can’t add entries to this list.`}</p>
+        <p className="text-sm text-muted-foreground">{m(KIN_LISTS_PAGE.cannotAdd)}</p>
       )}
     </KinSettingsFormDialog>
   );

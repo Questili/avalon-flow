@@ -3,6 +3,7 @@ import { useKinListViewer } from "./state/kinChatOnly";
 import { kinViewerReachKey } from "@t3tools/client-runtime/kin/kinJoin";
 import {
   KIN_LISTS,
+  KIN_LISTS_PAGE,
   KIN_YES_NO,
   kinFieldCheck,
   kinListFieldsForViewer,
@@ -77,7 +78,7 @@ export function KinListEntryNewScreen({ route }: StaticScreenProps<Params>) {
         ) : (
           <KinGateView
             gate={gate ?? (lists.state._tag === "loading" ? "loading" : "refused")}
-            refused={{ title, detail: m(msg("You can’t add entries to this list.")) }}
+            refused={{ title, detail: m(KIN_LISTS_PAGE.cannotAdd) }}
             label={title}
           />
         )}
