@@ -1,0 +1,89 @@
+import {
+  KIN_SCOPE_COMPANY,
+  KIN_SCOPE_OWNERS,
+  type KinOrgId,
+  type KinPersonId,
+  type KinRecordId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { covers, liveHolds } from "../../pulse/holds.ts";
+import {
+  filesKeptToOwners,
+  keySensitive,
+  selectRecords,
+  type RecordRow,
+} from "../../work/recordRows.ts";
+import { KIN_OWNER_LEVEL, crmSeenBy, keyedViewer, seenBy } from "../../work/teamView.ts";
+
+const isPrivateScope = (scopeId: string | null) =>
+  scopeId === KIN_SCOPE_OWNERS || (scopeId !== null && scopeId.startsWith("private:"));
+
+type GovernedRecordRow = RecordRow & {
+  readonly scopeId: string | null;
+  readonly keySensitive: number;
+  readonly filesKept: number;
+  readonly visible: number;
+  readonly registerArchivedAt: number | null;
+  readonly projectPartyKey: string | null;
+};
+
+// An event identifies a row by id; a later action may name a different row by key.
+// Both must pass the same checks against the current row, including inherited holds.
+export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  target: { key: string } | { recordId: string },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const viewer = keyedViewer(KIN_OWNER_LEVEL);
+  const [row] = yield* sql<GovernedRecordRow>`${selectRecords(
+    sql,
+    sql`, r.scope_id AS "scopeId",
+      ${keySensitive(sql)} AS "keySensitive",
+      ${filesKeptToOwners(sql)} AS "filesKept",
+      CASE WHEN r.register_id = 'projects' THEN ${crmSeenBy(sql, viewer)}
+        ELSE ${seenBy(sql, viewer)} END AS visible,
+      (SELECT g.archived_at FROM kin_registers g
+        WHERE g.org_id = r.org_id AND g.register_id = r.register_id) AS "registerArchivedAt",
+      (SELECT ppc.key FROM kin_records ppc WHERE ppc.org_id = pj.org_id
+        AND ppc.record_id = pj.party_id) AS "projectPartyKey"`,
+  )}
+    WHERE r.org_id = ${orgId} AND ${"key" in target ? sql`r.key = ${target.key}` : sql`r.record_id = ${target.recordId}`}
+    ORDER BY r.record_id LIMIT 1`;
+  if (row === undefined) return undefined;
+  if (
+    row.confirmed !== 1 ||
+    row.sensitive !== 0 ||
+    row.inheritedSensitive !== 0 ||
+    row.keySensitive !== 0 ||
+    row.filesKept !== 0 ||
+    row.visible !== 1 ||
+    row.registerArchivedAt !== null ||
+    isPrivateScope(row.scopeId) ||
+    (row.registerId !== "projects" && row.scopeId !== null && row.scopeId !== KIN_SCOPE_COMPANY) ||
+    (row.registerId === "work" && row.teamShared !== 1)
+  )
+    return null;
+  const now = yield* Clock.currentTimeMillis;
+  const holds = yield* liveHolds(orgId, now);
+  const held = holds.some(
+    (hold) =>
+      (hold.forPersonId === null || hold.forPersonId === personId) &&
+      (covers(hold, {
+        subject: { recordId: row.recordId as KinRecordId },
+        scope: {
+          ...(row.partyKey === null ? {} : { clientKey: row.partyKey }),
+          ...(row.projectKey === null ? {} : { projectKey: row.projectKey }),
+        },
+      }) ||
+        (row.projectPartyKey !== null &&
+          covers(hold, {
+            subject: { recordId: row.recordId as KinRecordId },
+            scope: { clientKey: row.projectPartyKey },
+          }))),
+  );
+  return held ? null : row;
+});

@@ -12,11 +12,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Operations from "../../operations/Operations.ts";
 import type { OperationCaller } from "../../operations/Operations.ts";
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
+import { sectionOnFor } from "../../shell/KinShell.ts";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
 import { dueMillis } from "../../work/ownerWork.ts";
-import type { RecordRow } from "../../work/recordRows.ts";
+import { type RecordRow } from "../../work/recordRows.ts";
 import { isFieldDate, listDef, typedText, type ListDef } from "../../work/registers.ts";
-import { teamLists, viewVisible } from "../../work/teamView.ts";
+import { KIN_OWNER_LEVEL, teamLists } from "../../work/teamView.ts";
+import { isSpaceRegister, resolveCustomRegister } from "../customRegisterSource.ts";
+import { workflowRecord } from "./recordAccess.ts";
 import type { PendingAction, Value, Values } from "./model.ts";
 
 /** A process's own work step the host refused or couldn't do; nothing from it was saved. */
@@ -99,13 +102,12 @@ const sharedListDef = Effect.fn("ProcessWork.sharedListDef")(function* (
   orgId: KinOrgId,
   list: string,
 ) {
-  const def = yield* listDef(orgId, list);
+  const spaceList = `list:${list}`;
+  const def = isSpaceRegister(spaceList)
+    ? yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, spaceList)
+    : null;
   if (
-    def === undefined ||
-    def.builtIn !== null ||
-    def.archivedAt !== null ||
-    def.team !== true ||
-    def.sensitive ||
+    def === null ||
     def.amount ||
     def.payments === true ||
     def.numbering !== undefined ||
@@ -119,26 +121,26 @@ const sharedListDef = Effect.fn("ProcessWork.sharedListDef")(function* (
 });
 
 /**
- * An entry a process may touch: ordinary Work shared with the team, a project, or an entry on a
- * shared plain list; never labelled sensitive, never a suggestion, and one the owner sees.
+ * An entry a process may touch: ordinary Work shared with the team, an accessible project, or a
+ * shared plain list entry since the list opened; never labelled, private-scoped, held, archived,
+ * or a suggestion, matching the source guards in `eventInputs`.
  */
 const ordinaryRecord = Effect.fn("ProcessWork.ordinaryRecord")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   key: string,
 ) {
-  const records = yield* KinRecords;
-  const row = yield* records.get(orgId, key);
-  const missing = refuse("not_found", `No entry ${key} a process can use.`);
-  if (row === undefined) return yield* missing;
-  if (row.sensitive !== 0 || row.inheritedSensitive !== 0 || row.confirmed !== 1)
-    return yield* missing;
-  if (row.registerId === "work") {
-    if (row.teamShared !== 1) return yield* missing;
-  } else if (row.registerId !== "projects") {
-    yield* sharedListDef(orgId, row.registerId).pipe(Effect.mapError(() => missing));
+  const row = yield* workflowRecord(orgId, personId, { key });
+  const missing = refuse("not_found", `No entry ${key} a workflow can use.`);
+  if (!row) return yield* missing;
+  if (row.registerId === "work" || row.registerId === "projects") {
+    if (row.registerId === "projects" && !(yield* sectionOnFor(orgId, "clients")))
+      return yield* missing;
+    if (!(yield* listDef(orgId, row.registerId))) return yield* missing;
+  } else {
+    const def = yield* sharedListDef(orgId, row.registerId).pipe(Effect.mapError(() => missing));
+    if (typeof def.teamSince !== "number" || row.createdAt < def.teamSince) return yield* missing;
   }
-  if (!(yield* viewVisible(orgId, [personId], row.recordId))) return yield* missing;
   return row;
 });
 

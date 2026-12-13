@@ -1,38 +1,26 @@
 import {
-  KIN_SCOPE_COMPANY,
   KIN_SCOPE_OWNERS,
   KinChatError,
   KinRecordKey,
   type KinOrgId,
   type KinPersonId,
-  type KinRecordId,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
-import { covers, liveHolds } from "../../pulse/holds.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { parseFields } from "../../work/lists.ts";
 import {
   filesKeptToOwners,
   keySensitive,
   parseChanges,
-  selectRecords,
   workFailure,
   type FieldChange,
-  type RecordRow,
 } from "../../work/recordRows.ts";
 import { listDef, type FieldDef, type ListDef } from "../../work/registers.ts";
-import {
-  KIN_OWNER_LEVEL,
-  crmSeenBy,
-  keyedViewer,
-  seenBy,
-  viewerOfPeople,
-} from "../../work/teamView.ts";
+import { KIN_OWNER_LEVEL, crmSeenBy, keyedViewer, viewerOfPeople } from "../../work/teamView.ts";
 import {
   customPlan,
   isSpaceRegister,
@@ -40,6 +28,7 @@ import {
   resolveCustomRegister,
   type CustomPlan,
 } from "../customRegisterSource.ts";
+import { workflowRecord } from "./recordAccess.ts";
 import type { Process, Step, Term, Value, Values } from "./model.ts";
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -48,9 +37,6 @@ const TEAM_SAFE_VIEWER = viewerOfPeople([]);
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const missing = (message: string) => new KinChatError({ reason: "not_found", message });
-
-const isPrivateScope = (scopeId: string | null) =>
-  scopeId === KIN_SCOPE_OWNERS || (scopeId !== null && scopeId.startsWith("private:"));
 
 const setProp = (target: Record<string, Value>, key: string, value: Value) => {
   if (FORBIDDEN_KEYS.has(key)) return;
@@ -304,14 +290,6 @@ const collectChangeMap = (
   return byField;
 };
 
-type GovernedRow = RecordRow & {
-  readonly scopeId: string | null;
-  readonly keySensitive: number;
-  readonly filesKept: number;
-  readonly visible: number;
-  readonly projectPartyKey: string | null;
-};
-
 const isFilled = (value: Value) => value !== null && (typeof value !== "string" || value !== "");
 
 /**
@@ -361,73 +339,14 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
       return yield* missing("That record change is no longer available.");
     }
 
-    const viewer = keyedViewer(KIN_OWNER_LEVEL);
-    const visible = source.list === "projects" ? crmSeenBy(sql, viewer) : seenBy(sql, viewer);
-    const [row] = yield* sql<GovernedRow>`${selectRecords(
-      sql,
-      sql`, r.scope_id AS "scopeId",
-        ${keySensitive(sql)} AS "keySensitive",
-        ${filesKeptToOwners(sql)} AS "filesKept",
-        ${visible} AS visible,
-        (SELECT ppc.key FROM kin_records ppc WHERE ppc.org_id = pj.org_id
-          AND ppc.record_id = pj.party_id) AS "projectPartyKey"`,
-    )}
-      WHERE r.org_id = ${orgId} AND r.record_id = ${change.recordId}
-      LIMIT 1`;
-    if (row === undefined) {
-      return yield* missing("That record is no longer available.");
-    }
-
+    const row = yield* workflowRecord(orgId, personId, { recordId: change.recordId });
+    if (row === undefined) return yield* missing("That record is no longer available.");
+    if (row === null) return yield* refused("That record is not available to this workflow.");
     if (row.registerId !== source.registerId) return null;
-
-    if (row.confirmed !== 1) {
-      return yield* refused("Unconfirmed suggestions cannot be read by this workflow.");
-    }
-    if (
-      row.sensitive !== 0 ||
-      row.inheritedSensitive !== 0 ||
-      row.keySensitive !== 0 ||
-      row.filesKept !== 0 ||
-      row.visible !== 1 ||
-      isPrivateScope(row.scopeId)
-    ) {
-      return yield* refused("Private or sensitive records cannot be read by this workflow.");
-    }
-    if (source.list === "work") {
-      if (row.teamShared !== 1 || (row.scopeId !== null && row.scopeId !== KIN_SCOPE_COMPANY)) {
-        return yield* refused("Private tasks cannot be read by this workflow.");
-      }
-    } else if (source.customDef !== null) {
+    if (source.customDef !== null) {
       const teamSince = source.customDef.teamSince;
-      if (
-        typeof teamSince !== "number" ||
-        row.createdAt < teamSince ||
-        (row.scopeId !== null && row.scopeId !== KIN_SCOPE_COMPANY)
-      ) {
+      if (typeof teamSince !== "number" || row.createdAt < teamSince)
         return yield* refused("Private list entries cannot be read by this workflow.");
-      }
-    }
-
-    const now = yield* Clock.currentTimeMillis;
-    const holds = yield* liveHolds(orgId, now);
-    const held = holds.some(
-      (hold) =>
-        (hold.forPersonId === null || hold.forPersonId === personId) &&
-        (covers(hold, {
-          subject: { recordId: row.recordId as KinRecordId },
-          scope: {
-            ...(row.partyKey === null ? {} : { clientKey: row.partyKey }),
-            ...(row.projectKey === null ? {} : { projectKey: row.projectKey }),
-          },
-        }) ||
-          (row.projectPartyKey !== null &&
-            covers(hold, {
-              subject: { recordId: row.recordId as KinRecordId },
-              scope: { clientKey: row.projectPartyKey },
-            }))),
-    );
-    if (held) {
-      return yield* refused("Held records cannot be read by this workflow.");
     }
 
     if (change.codingAgentKey !== null) return null;
