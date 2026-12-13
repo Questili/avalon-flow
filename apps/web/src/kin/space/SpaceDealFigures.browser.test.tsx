@@ -654,7 +654,7 @@ describe("Deals' figures, filters and What we hear in Prospects", () => {
     held.shape.mockClear();
     held.view = {
       ...viewOf(),
-      team: { rev: 3, edit: true, eligible: [zoya, mira], editors: [mira] },
+      team: { rev: 3, editorRev: 1, edit: true, eligible: [zoya, mira], editors: [mira] },
     };
     await using _screen = await render(<Space />);
     await userEvent.click(page.getByRole("button", { name: "Starter layout" }));
