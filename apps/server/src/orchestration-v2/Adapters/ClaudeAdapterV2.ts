@@ -1640,7 +1640,10 @@ function claudeHistoryEndsOnFailedRequest(messages: ReadonlyArray<ClaudeHistoryM
 }
 
 // Claude's interactive reply-on-resume removes native abort rows before querying the saved history.
-function claudeMessagesBeforeTrailingAborts(messages: ReadonlyArray<ClaudeHistoryMessage>): number {
+function claudeMessagesBeforeTrailingAborts(
+  messages: ReadonlyArray<ClaudeHistoryMessage>,
+  keepToolResults = false,
+): number {
   let end = messages.length;
   let toolInterrupted = false;
   while (end > 0) {
@@ -1664,6 +1667,7 @@ function claudeMessagesBeforeTrailingAborts(messages: ReadonlyArray<ClaudeHistor
       continue;
     }
     if (
+      !keepToolResults &&
       toolInterrupted &&
       blocks.every(
         (block: unknown) =>
@@ -1689,7 +1693,8 @@ const CLAUDE_RESUME_PROMPT = "Continue from where you left off.";
 export function claudeResumeSessionAt(
   messages: ReadonlyArray<ClaudeHistoryMessage>,
 ): string | undefined {
-  let end = claudeMessagesBeforeTrailingAborts(messages);
+  // A refusal isn't unseen work, but dropping it from the resume cursor orphans its tool_use.
+  let end = claudeMessagesBeforeTrailingAborts(messages, true);
   if (end === messages.length) return undefined;
   // A steer taken mid-turn is stored only as a queued_command attachment, so the CLI cannot resume at it.
   while (end > 0 && messages[end - 1]!.isQueuedCommand === true) end--;

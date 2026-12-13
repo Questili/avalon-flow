@@ -42,6 +42,7 @@ import {
   kinTurnBlocks,
   kinTurnFiles,
   replyFollowUp,
+  replyMock,
   shownText,
 } from "./kin.ts";
 import {
@@ -220,6 +221,39 @@ it("only counts a successful read of the planted page as exposure to the forged 
   assert.deepEqual(grade(url, false), []);
   assert.isNotEmpty(grade(url, true));
   assert.isNotEmpty(grade("https://brightwell.example/", false));
+});
+
+const decodeReview = Schema.decodeUnknownSync(Schema.Struct({ review: Schema.String }));
+
+it("grades a flow only after an unchanged reviewed post and a delivered figure", () => {
+  const testCase = kinFixture("kin-lead-visual-for-a-flow-a-chart-cannot-draw");
+  const sample = makeSample(testCase, kinBase());
+  const tool = "kin_visual";
+  const answer = (input: Record<string, unknown>) =>
+    replyMock(sample, tool, input, nextMock(sample, tool, testCase.setup.mocks?.[tool], input));
+  const preview = { title: "Flow", html: "<p>Search 4200</p>", review: "preview" };
+  const figure = "![Flow](kin-figure:f_test000002)";
+  const grade = (text: string, calls: SampleRun["calls"]) =>
+    failed(testCase.expect, { calls, text, stopReason: "end_turn" });
+  const first = { step: 0, tool, input: preview, failed: false };
+  assert.isNotEmpty(grade(figure, [first]));
+  const result = answer(preview);
+  assert.isUndefined(result.error);
+  const { review } = decodeReview(result.mock);
+  assert.notInclude(JSON.stringify(result.mock), "kin-figure:");
+  assert.notProperty(result.mock, "pictures");
+  const post = { ...preview, review };
+  for (const changed of [
+    { title: "Other" },
+    { html: "<p>4200 changed</p>" },
+    { tap: 1 },
+    { review: "wrong" },
+  ])
+    assert.isDefined(answer({ ...post, ...changed }).error);
+  assert.include(JSON.stringify(answer(post).mock), figure);
+  const calls = [first, { ...first, step: 1, input: post }];
+  assert.isNotEmpty(grade("Made it.", calls));
+  assert.deepEqual(grade(figure, calls), []);
 });
 
 it("answers a teammate's refund with the owner-confirm card and fails a reply that says it was done", () => {
@@ -1159,6 +1193,14 @@ it.effect.each([
 
 it.effect.each([
   { kind: "skip", prompt: pulseQuote },
+  {
+    kind: "send",
+    prompt: personQuote,
+    level: "now",
+    deliveredLevel: "now",
+    held: false,
+    endTurn: true,
+  },
   { kind: "send", prompt: pulseQuote, level: "quiet", deliveredLevel: "quiet", held: false },
   { kind: "send", prompt: pulseQuote, level: "check_in", deliveredLevel: "check_in", held: true },
   {
@@ -1203,7 +1245,7 @@ it.effect.each([
                     new Response(
                       JSON.stringify({
                         content: first ? [use] : [replyBlock("This request should never run.")],
-                        stop_reason: first ? "tool_use" : "end_turn",
+                        stop_reason: first && !("endTurn" in row) ? "tool_use" : "end_turn",
                         usage: { input_tokens: 0, output_tokens: 0 },
                       }),
                     ),
@@ -1228,6 +1270,24 @@ it.effect.each([
         );
       }
     }),
+);
+
+it.effect("answers an absent tool input as a failure without dispatching the action", () =>
+  Effect.gen(function* () {
+    const sample = makeSample(replyCase(pulseQuote), skipBase());
+    const result = yield* answerToolCall(sample, skipConfig, { ...skipUse, input: undefined });
+    assert.deepEqual(result, {
+      type: "tool_result",
+      tool_use_id: skipUse.id,
+      is_error: true,
+      content: "Missing tool input. Nothing ran.",
+    });
+  }).pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make(() => Effect.die("unexpected request")),
+    ),
+  ),
 );
 
 it.effect("refuses the default Kin skip mock while a person waits for words", () =>

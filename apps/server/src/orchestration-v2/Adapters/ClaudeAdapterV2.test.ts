@@ -276,7 +276,22 @@ describe("ClaudeAdapterV2 native resume history", () => {
         interrupted,
         entry("stop", "user", "[Request interrupted by user for tool use]"),
       ],
-      head: "call",
+      head: "stopped-tool",
+    },
+    {
+      name: "parallel calls with a completed action and an interrupted sibling",
+      messages: [
+        prompt,
+        entry("both", "assistant", [
+          { type: "tool_use", id: "done", name: "Write", input: {} },
+          { type: "tool_use", id: "pending", name: "Bash", input: {} },
+        ]),
+        completed,
+        interrupted,
+        entry("stop", "user", "[Request interrupted by user for tool use]"),
+        entry("stop-again", "user", "[Request interrupted by user]"),
+      ],
+      head: "stopped-tool",
     },
     { name: "an explicit refusal", messages: [prompt, call, interrupted], head: undefined },
   ])("selects the native history head for $name", ({ messages, head }) => {
