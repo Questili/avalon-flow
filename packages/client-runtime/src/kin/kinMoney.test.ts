@@ -332,8 +332,8 @@ describe("the Money summary", () => {
     expect(kinMoneyAgent(leads.slice(0, 2))?.name).toBe("Chief of staff");
   });
 
-  it("opens on the ledgers and the bank, and what to look at, before what is owed", () => {
-    expect(KIN_MONEY_BLOCKS.slice(0, 5)).toEqual(["ledgers", "bank", "look", "recent", "owed"]);
+  it("puts outstanding work before bank setup", () => {
+    expect(KIN_MONEY_BLOCKS.slice(0, 5)).toEqual(["ledgers", "owed", "look", "bank", "recent"]);
   });
 
   it("keeps the settings of Kin's own money lists for the computer", () => {
@@ -700,7 +700,7 @@ describe("Money's list tabs", () => {
     const owing = kinMoneyListChips(list("invoices"), KIN_LIST_DEFAULT_FILTER, "2026-11")?.[0];
     expect(owing?.filter).toEqual({ ...KIN_LIST_DEFAULT_FILTER, show: "waiting" });
     expect(tabs(list("quotes"), { ...KIN_LIST_DEFAULT_FILTER, show: "waiting" })).toEqual([
-      { label: "Waiting", selected: true },
+      { label: "Awaiting acceptance", selected: true },
       { label: "Accepted", selected: false },
       { label: "Closed", selected: false },
       { label: "All", selected: false },

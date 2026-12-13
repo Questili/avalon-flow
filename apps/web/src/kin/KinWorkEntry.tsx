@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import { weekStartsOn } from "../timestampFormat";
 import { KinAsideNote } from "./KinAttention";
 import { useKinAttention } from "./useKinAttention";
+import { KinRecordFields } from "./space/RecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, scrollIntoViewRespectingMotion } from "./KinSinceLookedLine";
 import type { KinSinceLookedView } from "@t3tools/client-runtime/kin/kinSinceLooked";
@@ -99,7 +100,6 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../components/ui/menu";
-import { SheetDescription, SheetHeader, SheetTitle } from "../components/ui/sheet";
 import { cn, randomUUID } from "../lib/utils";
 import {
   KinInvoiceActions,
@@ -117,6 +117,7 @@ import { KinSuggestionKeep } from "./KinMoneySuggested";
 import { KinInvoiceCurrency } from "./KinMoneyEstimate";
 import { KinNotesVersions } from "./KinConfirm";
 import { KinEntryFilePicker, KinEntryPick, KinEntryText } from "./KinWorkEntryEdit";
+import type { KinItemFrame } from "./KinWorkItemSheet";
 import { KinCountryFirstField } from "./KinCountryFirst";
 import { KinWorkPrivateMark, KinWorkSection as Section } from "./KinWorkParts";
 import { KinWorkShareRow } from "./KinWorkShareRow";
@@ -559,6 +560,7 @@ function FieldEdit(
  */
 export function KinListEntry(
   props: KinWorkTarget & {
+    readonly frame: KinItemFrame;
     readonly item: KinRecordDetail;
     /** The same entry as a task reads it: its notes, links, history and privacy. */
     readonly view: KinWorkItemView;
@@ -576,7 +578,7 @@ export function KinListEntry(
     readonly onOpenKey: (key: KinRecordKey) => void;
   },
 ) {
-  const { item, view, environmentId } = props;
+  const { item, view, environmentId, frame: Frame } = props;
   const gt = useGT();
   const clientsOn = useKinSectionOn(environmentId, "clients");
   const named = useKinSectionNamed(environmentId);
@@ -1012,10 +1014,10 @@ export function KinListEntry(
   );
   return (
     <>
-      <SheetHeader>
+      <Frame.Header>
         <div className="flex flex-col gap-1 pe-8">
-          <SheetDescription>{invoiceHead?.quiet ?? entry.heading}</SheetDescription>
-          <SheetTitle>{invoiceHead?.title ?? creditNote?.heading ?? item.title}</SheetTitle>
+          <Frame.Description>{invoiceHead?.quiet ?? entry.heading}</Frame.Description>
+          <Frame.Title>{invoiceHead?.title ?? creditNote?.heading ?? item.title}</Frame.Title>
           <KinAsideNote {...props} record={item.key} names={props.directory.names} />
           <KinWatchLine environmentId={environmentId} orgId={props.orgId} recordKey={item.key} />
           <KinSinceLookedLine
@@ -1028,7 +1030,7 @@ export function KinListEntry(
             </p>
           )}
         </div>
-      </SheetHeader>
+      </Frame.Header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
         <div className="flex flex-col gap-3">
           {due === null ? (
@@ -1236,6 +1238,9 @@ export function KinListEntry(
           )}
           {invoice === null ? details : null}
         </div>
+        {invoice === null ? null : (
+          <KinRecordFields target={props} record={item.key} list="invoices" />
+        )}
         {foldedFields.length === 0 ? null : (
           <Section
             title={KIN_INVOICE_PAGE.details}
@@ -1373,7 +1378,7 @@ export function KinListEntry(
             )}
           </Section>
         </div>
-        {agent === null ? null : (
+        {invoice !== null || agent === null ? null : (
           <div>
             <Button
               size="sm"

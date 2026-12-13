@@ -1,3 +1,6 @@
+import { makeKinAgreement } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
+import { kinHookApp } from "./state/kinHookApp";
+import { KinRecordFields } from "./KinRecordFields";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -9,7 +12,9 @@ import {
   kinDealPill,
   kinDealQuoteChoices,
   kinDealStageName,
+  kinDealSteps,
   kinDealStrip,
+  kinDealWinQuestion,
   kinDealWithoutConcern,
   kinDealWhen,
   kinDealChangeWhen,
@@ -34,6 +39,8 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -75,6 +82,8 @@ import { useKinWorkDirectory, type KinWorkDirectory, type KinWorkTarget } from "
 import { KinWatchLine } from "./KinWatchLine";
 import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 
+const useKinAgreement = makeKinAgreement(kinHookApp);
+
 export type KinDealParams = {
   readonly environmentId: string;
   readonly orgId: string;
@@ -109,7 +118,15 @@ function KinDealStates(props: DealTarget) {
   const { state, refresh } = useKinDealPage(target, props.dealKey);
   const directory = useKinWorkDirectory(target, true);
   if (state._tag === "ready")
-    return <KinDealBody {...props} page={state.value} directory={directory} onRefresh={refresh} />;
+    return (
+      <KinDealBody
+        key={directory.names.me}
+        {...props}
+        page={state.value}
+        directory={directory}
+        onRefresh={refresh}
+      />
+    );
   return (
     <KinWorkFrame title={KIN_DEALS.title} onBack={() => navigation.goBack()}>
       {state._tag === "loading" ? (
@@ -155,13 +172,27 @@ function KinDealBody(
   const invoice = useKinInvoiceFromQuote(target);
   const canAddTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const promises = kinDealPromises(page, names, now);
+  const m = useMessages();
+  const form = useKinAgreement(target, deal, names, now);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [becameClient, setBecameClient] = useState(false);
   // One id for the page's life: a retried invoice never makes a second.
   const [requestId] = useState(uuidv4);
 
-  const move = async (to: KinDealMove) => {
+  const winQuestion = kinDealWinQuestion(deal, named("client"), m);
+  const move = (to: KinDealMove) => {
+    if (to._tag === "won" && winQuestion !== null) {
+      return Dialog.confirm({
+        title: winQuestion.title,
+        message: winQuestion.detail,
+        confirmText: winQuestion.action,
+        onConfirm: () => void commitMove(to),
+      });
+    }
+    return commitMove(to);
+  };
+  const commitMove = async (to: KinDealMove) => {
     if (busy) return;
     if (to._tag !== "won" && to._tag !== "lost") kinHaptics.selection();
     setBusy(true);
@@ -171,7 +202,7 @@ function KinDealBody(
     if (!outcome.ok) return setProblem(outcome.problem);
     if (to._tag === "won") kinHaptics.success();
     else if (to._tag === "lost") kinHaptics.warning();
-    if (outcome.value.becameClient === true) setBecameClient(true);
+    setBecameClient(outcome.value.becameClient === true);
   };
   // The reason is required: an empty answer asks again.
   const askLost = () =>
@@ -199,6 +230,7 @@ function KinDealBody(
   const nextStage = kinDealNextStage(deal, stages);
   const when = kinDealWhen(deal, names, now);
   const next = kinDealNext(deal, names, now);
+  const steps = kinDealSteps(page);
   const lastStage = kinDealStageName(stages, deal.stage);
   const offersProject = ownerLevel && canProject;
   const offersInvoice = ownerLevel && canInvoice && deal.quote !== undefined;
@@ -263,6 +295,9 @@ function KinDealBody(
       </View>
       <KinAsideNote {...target} record={deal.key} names={names} />
       <KinWatchLine {...target} recordKey={deal.key} />
+      {deal.state === "open" ? (
+        <KinRecordFields list="deals" record={deal.key} target={target} />
+      ) : null}
 
       {deal.state !== "open" ? null : <DealStrip deal={deal} stages={stages} />}
 
@@ -399,7 +434,7 @@ function KinDealBody(
             />
           )}
         </ListSection>
-      ) : becameClient ? (
+      ) : deal.state === "won" && becameClient ? (
         <Notice message={KIN_DEALS.becameClient(deal.party.title)} />
       ) : null}
 
@@ -413,14 +448,14 @@ function KinDealBody(
         </ListSection>
       ) : null}
 
-      {deal.state !== "open" ? null : (
+      {steps === null ? null : (
         <ListSection title={KIN_DEALS.nextStep}>
           {page.steps.length === 0 ? (
             <View className="bg-grouped-card px-4 py-3">
               <KinDealNextLine next={next} />
             </View>
           ) : (
-            page.steps.map((step) => {
+            steps.map((step) => {
               const due = kinWorkDueText(
                 { dueAt: step.dueAt, dueAllDay: step.dueAllDay },
                 names,
@@ -477,25 +512,64 @@ function KinDealBody(
               />
             ))
           )}
-          {canAddTask
-            ? (["ours", "theirs"] as const).map((side) => (
-                <ListActionRow
-                  key={side}
-                  label={side === "ours" ? KIN_PROMISES.ours : KIN_PROMISES.theirs}
-                  onPress={() =>
-                    navigation.navigate("KinWorkNew", {
-                      environmentId,
-                      orgId,
-                      party: deal.party.key,
-                      partyName: deal.party.title,
-                      side,
-                      deal: deal.key,
-                      dealName: deal.title,
-                    })
-                  }
+          {!canAddTask ? null : !form.open ? (
+            <ListActionRow
+              label={form.text ? m(msg("Resume draft")) : m(KIN_PROMISES.question)}
+              onPress={() => form.setOpen(true)}
+            />
+          ) : (
+            <>
+              <View className="gap-2 px-4 py-2">
+                <KinWorkTextField
+                  label={m(KIN_PROMISES.question)}
+                  multiline
+                  value={form.text}
+                  onChangeText={form.setText}
+                  disabled={form.busy}
+                  hint={m(KIN_PROMISES.audience)}
+                  placeholder={m(KIN_PROMISES.example)}
+                  maxLength={4000}
                 />
-              ))
-            : null}
+                {form.text && !form.preview.length ? (
+                  <Text className="text-foreground-muted">{m(KIN_PROMISES.clarify)}</Text>
+                ) : null}
+                {form.preview.map((line) => (
+                  <Text key={line} className="text-foreground">
+                    {line}
+                  </Text>
+                ))}
+              </View>
+              <ListActionRow
+                label={m(KIN_PROMISES.save)}
+                disabled={form.disabled}
+                loading={form.busy}
+                onPress={() => void form.save()}
+              />
+              <ListActionRow
+                label={form.text ? m(KIN_PROMISES.saveDraft) : m(msg("Cancel"))}
+                disabled={form.busy}
+                onPress={() => form.setOpen(false)}
+              />
+            </>
+          )}
+          {form.problem ? (
+            <Text className="px-4 py-2 text-danger-foreground">{form.problem}</Text>
+          ) : null}
+          {form.recorded.map((item) => (
+            <View key={item.key}>
+              <Text className="px-4 py-2 text-foreground">
+                {m(msg`Recorded: ${{ title: item.title }}`)}
+              </Text>
+              <ListActionRow label={m(msg("Correct"))} onPress={() => openTask(item.key)} />
+              {item.can?.undoPromise ? (
+                <ListActionRow
+                  label={m(msg("Undo"))}
+                  disabled={form.busy}
+                  onPress={() => void form.undo(item)}
+                />
+              ) : null}
+            </View>
+          ))}
         </ListSection>
       )}
       {deal.concerns === undefined ? null : (
@@ -537,17 +611,6 @@ function KinDealBody(
           />
         ) : (
           <ListRowLayout label={KIN_DEALS.lookedAfterBy} detail={kinWorkName(deal.owner, names)} />
-        )}
-        {deal.state !== "open" ? null : deal.next === null ? (
-          <ListRowLayout label={KIN_DEALS.nextStep} detail={next?.text ?? KIN_DEALS.noNextStep} />
-        ) : (
-          <ListRow
-            label={KIN_DEALS.nextStep}
-            detail={deal.next.title}
-            onPress={() => {
-              if (deal.next !== null) openTask(deal.next.key);
-            }}
-          />
         )}
         {deal.source === undefined ? null : (
           <ListRowLayout label={KIN_DEALS.cameFrom} detail={deal.source} />
@@ -654,6 +717,13 @@ function AddStep(
   const [requestId, setRequestId] = useState(uuidv4);
   if (!open)
     return <ListActionRow icon="plus" label={KIN_DEALS.addStep} onPress={() => setOpen(true)} />;
+  const close = () => {
+    setTitle("");
+    setDay(null);
+    setProblem(null);
+    setRequestId(uuidv4());
+    setOpen(false);
+  };
   const add = async () => {
     if (busy || title.trim() === "") return;
     setBusy(true);
@@ -665,10 +735,7 @@ function AddStep(
     );
     setBusy(false);
     if (!outcome.ok) return setProblem(outcome.problem);
-    setTitle("");
-    setDay(null);
-    setRequestId(uuidv4());
-    setOpen(false);
+    close();
   };
   return (
     <>
@@ -704,7 +771,7 @@ function AddStep(
         disabled={title.trim() === ""}
         onPress={() => void add()}
       />
-      <ListActionRow label="Cancel" disabled={busy} onPress={() => setOpen(false)} />
+      <ListActionRow label="Cancel" disabled={busy} onPress={close} />
     </>
   );
 }

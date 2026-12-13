@@ -2644,6 +2644,8 @@ it.effect(
         "kin.work.update",
         // Whoever may change the task, through the same write (`ownerWork.tickStep`).
         "kin.work.tickStep",
+        "kin.work.chatPromises",
+        "kin.work.changeChatPromise",
         // Anyone who sees the task opens or creates its discussion chat.
         "kin.work.discuss",
         // Whoever may edit the entry; the service checks `can.edit`.
@@ -2672,7 +2674,7 @@ it.effect(
         ...Object.values(KIN_WORK_WS_METHODS),
         ...KinFinanceRpcs.map((rpc) => rpc._tag),
       ];
-      assert.lengthOf(methods, 57);
+      assert.lengthOf(methods, 59);
       for (const method of methods)
         assert.strictEqual(kinRpcAccess(method) === "person", teammate.has(method), method);
     }).pipe(Effect.provide(layer)),

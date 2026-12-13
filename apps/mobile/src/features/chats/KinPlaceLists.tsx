@@ -143,9 +143,10 @@ function PlaceList(props: Shared & { readonly def: KinListDefinition }) {
   const openList = useKinOpenPlaceList(props);
   if (state.total === null || state.total === 0) return null;
   const header = kinListHeader(def, filter, totals, state.total, context.yearStartMonth);
+  const shown = state.records.slice(0, SHOWN);
   return (
     <ListSection title={def.name} {...(header.summary === null ? {} : { footer: header.summary })}>
-      {state.records.slice(0, SHOWN).map((record) => {
+      {shown.map((record) => {
         const row = kinListRow(record, def, context, {
           party: "party" in place ? place.party.key : null,
         });
@@ -160,7 +161,7 @@ function PlaceList(props: Shared & { readonly def: KinListDefinition }) {
           />
         );
       })}
-      {state.total > SHOWN ? (
+      {state.total > shown.length ? (
         <ListActionRow
           label={`See all ${state.total}`}
           onPress={() => openList({ list: def.list, filter })}

@@ -411,7 +411,12 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
   );
 }
 
-export type KinSearchParams = { readonly environmentId: string; readonly orgId: string };
+export type KinSearchParams = {
+  readonly environmentId: string;
+  readonly orgId: string;
+  /** Words the box opens with, such as Tasks' "Search all Spaces". */
+  readonly text?: string;
+};
 
 /** One search box over tasks, clients, contacts, projects, docs, money and, for the owner level, memory. */
 export function KinSearchScreen({ route }: StaticScreenProps<KinSearchParams>) {
@@ -429,5 +434,11 @@ export function KinSearchScreen({ route }: StaticScreenProps<KinSearchParams>) {
         />
       </KinWorkFrame>
     );
-  return <KinWorkSearch environmentId={environmentId} orgId={orgId} />;
+  return (
+    <KinWorkSearch
+      environmentId={environmentId}
+      orgId={orgId}
+      {...(route.params.text === undefined ? {} : { initialText: route.params.text })}
+    />
+  );
 }

@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_TASK_DISCUSS_COPY,
   kinTaskDiscussCard,
+  kinTaskDiscussInput,
   kinTaskDiscussMembersText,
   kinTaskDiscussStartText,
   kinTaskRowDiscussion,
@@ -68,12 +70,12 @@ export function useKinOpenTaskChat(here: Here) {
 
 /**
  * The task's one way into its conversation, under who has it: the newest message and how many are
- * new, opening an ordinary group chat for the task's people (made the first time). With only the
- * reader on it, their agent's chat or a teammate they pick. A dropped task's chat stays to read.
+ * new. Pairs use their direct chat; groups and earlier task history stay in the task's chat.
+ * With only the reader on it, they pick someone. A dropped task's chat stays to read.
  */
 export function KinTaskDiscussCard(
   props: Here & {
-    readonly item: Pick<KinRecordDetail, "key" | "title" | "state" | "discussion">;
+    readonly item: Pick<KinRecordDetail, "key" | "title" | "state" | "discussion" | "owner">;
     readonly names: KinWorkNames;
     readonly now: Date;
     /** Teammates the reader could talk it over with, for a task only they are on. */
@@ -98,6 +100,7 @@ export function KinTaskDiscussCard(
   const you = gt`You`;
   const card = kinTaskDiscussCard({
     discussion: item.discussion,
+    owner: item.owner,
     state: item.state,
     me: names.me,
     canDiscuss,
@@ -114,7 +117,7 @@ export function KinTaskDiscussCard(
     setProblem(null);
     const outcome = await discuss({
       environmentId,
-      input: { orgId, key: item.key, ...(withPersonId === undefined ? {} : { withPersonId }) },
+      input: kinTaskDiscussInput(orgId, item.key, withPersonId),
     });
     setBusy(false);
     if (AsyncResult.isFailure(outcome))
@@ -122,12 +125,16 @@ export function KinTaskDiscussCard(
         kinFailureText(squashAtomCommandFailure(outcome), failed, undefined, messages),
       );
     const opened = outcome.value;
+    if (opened._tag === "direct") return openChat(environmentId, orgId, opened.chatId, opened.task);
+    if (withPersonId !== undefined) return setProblem(KIN_APP_COPY.hostOlder);
     if (opened._tag === "chat") return openTaskChat(opened.chat.chatId, task);
     // Only the reader is on it: their chat with their agent, the task named in its box.
-    if (opened.agentChatId !== null)
-      return openChat(environmentId, orgId, opened.agentChatId, `${item.key} `);
-    if (opened.agentId === null) return setProblem(gt`Pick a teammate to talk it over with.`);
-    const agentProblem = await openAgentChat(environmentId, orgId, opened.agentId, `${item.key} `);
+    const holder = opened.task.holder;
+    const agentId = holder?._tag === "agent" ? holder.agentId : opened.agentId;
+    if (opened.agentChatId !== null && agentId === opened.agentId)
+      return openChat(environmentId, orgId, opened.agentChatId, task);
+    if (agentId === null) return setProblem(gt`Pick a teammate to talk it over with.`);
+    const agentProblem = await openAgentChat(environmentId, orgId, agentId, task);
     if (agentProblem !== null) setProblem(agentProblem);
   };
   const open = () => {

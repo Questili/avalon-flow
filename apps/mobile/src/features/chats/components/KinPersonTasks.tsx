@@ -41,7 +41,11 @@ export function KinPersonTasks(
   const held = AsyncResult.isSuccess(result) ? result.value : null;
   return (
     <ListSection
-      title={KIN_PERSON_TASKS.title}
+      title={
+        held === null || held.total === 0
+          ? KIN_PERSON_TASKS.title
+          : `${KIN_PERSON_TASKS.title} · ${held.count}`
+      }
       {...(props.footer === undefined ? {} : { footer: props.footer })}
     >
       {AsyncResult.isFailure(result) ? (
@@ -89,14 +93,15 @@ export function KinPersonTasks(
               </View>
             );
           })}
-          <ListRow
-            icon="checkmark.circle"
-            label={KIN_PERSON_TASKS.seeAll}
-            detail={held.count}
-            onPress={() =>
-              navigation.navigate("KinWork", { ...base, show: "tasks", person: props.personId })
-            }
-          />
+          {held.total > held.records.length ? (
+            <ListRow
+              icon="checkmark.circle"
+              label={KIN_PERSON_TASKS.seeAll}
+              onPress={() =>
+                navigation.navigate("KinWork", { ...base, show: "tasks", person: props.personId })
+              }
+            />
+          ) : null}
         </>
       )}
       {props.children}

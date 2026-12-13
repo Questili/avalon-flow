@@ -312,6 +312,7 @@ it.effect("shows a running Settings check-in to company owners", () =>
       prompt: "Review the work in progress.",
       every: hostTime(ownerTime),
       ownerTime,
+      around: true,
       checkIn: true,
       now: at,
     });
@@ -323,11 +324,17 @@ it.effect("shows a running Settings check-in to company owners", () =>
       (yield* service.list(owner, list)).items.find((row) => row.id === id),
       {
         title: "Studio check-in",
+        around: true,
         runState: "running",
       },
     );
     const detail = yield* service.get(coOwner, key(id));
-    assert.include(detail.item, { runState: "running" });
+    assert.deepInclude(detail.item, {
+      runState: "running",
+      around: true,
+      schedule: { type: "fixed_time", timeOfDay: ownerTime.at, weekdays: ownerTime.days },
+      timeZone: "Asia/Kolkata",
+    });
     assert.isFalse(detail.item.can.pause);
     assert.isFalse(detail.item.can.runNow);
     assert.strictEqual((yield* service.get(member, key(id)).pipe(Effect.flip)).reason, "not_found");

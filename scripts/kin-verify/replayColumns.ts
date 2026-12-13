@@ -61,6 +61,7 @@ export const replayColumns = new Map([
     "agent_id chat_id joined_at joined_seq left_at member_id muted_until org_id person_id pinned_at principal_kind role",
   ],
   ["kin_chat_pins", "chat_id org_id pin_id pinned_at pinned_by_person_id record_id"],
+  ["kin_chat_promises", "message_id org_id person_id position rev seq state title"],
   [
     "kin_chats",
     "archived_at change_seq chat_id cleared_change_seq cleared_seq created_at default_answerer direct_key kind last_message_at last_seq lead_agent_id made_by_teammate_id org_id scope_id shared_at shared_from_seq task_record_id team_id title",
@@ -375,6 +376,8 @@ export const replayColumns = new Map([
     "account_id agent_id at_ms attempt_at caption card_id confirmed_at confirmed_by created_at digest group_id kind media_json org_id polled_at post_id reason service_post_id state updated_at url where_text",
   ],
   ["kin_space_bars", "audience org_id rev tabs_json"],
+  ["kin_space_editor_versions", "org_id rev space_id"],
+  ["kin_space_editors", "org_id person_id space_id"],
   [
     "kin_space_shapes",
     "about agent_id body_json org_id person_id rev set_at set_by space_id undo_to until via why",

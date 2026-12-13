@@ -75,9 +75,14 @@ describe("the Projects tab", () => {
     setup([
       project("P-1", "Shopfront refresh", ["C-1", "Pinecrest"]),
       project("P-2", "Stock audit", ["C-2", "Ambermill Foods"]),
-      project("P-3", "Office move", null),
+      {
+        ...project("P-3", "Office move", null),
+        health: "at_risk",
+        risk: { kind: "late", key: "W-1" },
+      },
     ]);
     const onOpenProject = vi.fn();
+    const onOpenTask = vi.fn();
     await using _screen = await render(
       <AppAtomRegistryProvider>
         <KinWorkProjectsTab
@@ -97,6 +102,7 @@ describe("the Projects tab", () => {
           }
           onOpenClient={() => {}}
           onOpenProject={onOpenProject}
+          onOpenTask={onOpenTask}
           onAdd={null}
         />
       </AppAtomRegistryProvider>,
@@ -110,6 +116,9 @@ describe("the Projects tab", () => {
     ]);
     await expect.element(page.getByText("Meera · 6 open").first()).toBeVisible();
 
+    await userEvent.click(page.getByRole("button", { name: "Task W-1 is late" }));
+    expect(onOpenTask).toHaveBeenCalledWith("W-1");
+    expect(onOpenProject).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: /^Office move/ }));
     expect(onOpenProject).toHaveBeenCalledWith("P-3");
   });

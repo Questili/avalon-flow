@@ -1,11 +1,13 @@
-import { KIN_QUIET_NOTIFICATIONS, kinQuietSource } from "@t3tools/client-runtime/kin/kinProfiles";
+import { KIN_QUIET_NOTIFICATIONS, kinQuietLine } from "@t3tools/client-runtime/kin/kinProfiles";
 import { useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 
 import { useKinProfiles } from "../kinPictures";
 import { useKinMe } from "../KinProfileSheet";
 import { openKinSettings } from "../kinSettingsAddress";
+import { useKinWorkZone } from "../useKinWork";
 import { KinSettingsLoading, KinSettingsRow, KinSettingsSection } from "./KinSettingsLayout";
 import type { KinSettingsTarget } from "./kinSettingsTarget";
 
@@ -15,6 +17,8 @@ import type { KinSettingsTarget } from "./kinSettingsTarget";
  */
 export function KinQuietHoursSetting(props: KinSettingsTarget) {
   const router = useRouter();
+  const m = useMessages();
+  const { zone } = useKinWorkZone(props);
   const me = useKinMe(props.environmentId, props.orgId);
   const result = useKinProfiles(props.environmentId, props.orgId);
   const held = result === null ? null : Option.getOrNull(AsyncResult.value(result));
@@ -28,11 +32,17 @@ export function KinQuietHoursSetting(props: KinSettingsTarget) {
   return (
     <KinSettingsSection title={KIN_QUIET_NOTIFICATIONS.title}>
       <KinSettingsRow
-        title={kinQuietSource(profile, {
-          companyQuiet: held.quietHours,
-          isOwner: held.ownerPersonId === me,
-        })}
-        detail={KIN_QUIET_NOTIFICATIONS.arrive}
+        title={kinQuietLine(
+          profile,
+          {
+            companyQuiet: held.quietHours,
+            companyZone: zone,
+            isOwner: held.ownerPersonId === me,
+          },
+          undefined,
+          m,
+        )}
+        detail={m(KIN_QUIET_NOTIFICATIONS.arrive)}
         wrap
         openLabel={KIN_QUIET_NOTIFICATIONS.change}
         onOpen={() => openKinSettings(router.history, "profile", undefined, "kin-quiet-hours")}

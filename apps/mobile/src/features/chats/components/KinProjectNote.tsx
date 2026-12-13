@@ -99,6 +99,18 @@ export function KinProjectNoteSection(props: {
           </>
         ) : (
           <>
+            <View className="items-start">
+              <Button
+                tone="text"
+                size="compact"
+                label={KIN_PROJECT_NOTE.cancel}
+                disabled={busy}
+                onPress={() => {
+                  setDraft(null);
+                  setProblem(null);
+                }}
+              />
+            </View>
             <TextInput
               accessibilityLabel={KIN_PROJECT_NOTE.title}
               value={draft}
@@ -127,16 +139,6 @@ export function KinProjectNoteSection(props: {
                 loading={busy}
                 disabled={busy || tooLong}
                 onPress={() => void write(draft)}
-              />
-              <Button
-                tone="text"
-                size="compact"
-                label={KIN_PROJECT_NOTE.cancel}
-                disabled={busy}
-                onPress={() => {
-                  setDraft(null);
-                  setProblem(null);
-                }}
               />
               {props.note === null ? null : (
                 <Button

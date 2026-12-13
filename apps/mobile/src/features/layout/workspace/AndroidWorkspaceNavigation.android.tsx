@@ -4,6 +4,7 @@ import {
   visibleNavigationTabs,
 } from "./navigation-tab-order";
 import { requireNativeView } from "expo";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation } from "@react-navigation/native";
 import {
@@ -229,7 +230,8 @@ export function AndroidTabBar<Tab extends string>(props: {
 }) {
   const insets = useSafeAreaInsets();
   const toolbar = useToolbarLayout();
-  const keyboardVisible = useSoftKeyboardShowing();
+  // Android can restore the IME inset after a pushed form with only keyboardDidHide.
+  const keyboardVisible = useKeyboardState((state) => state.isVisible);
   const { themeAppearance, themeVariables: colors } = useAppearancePreferences();
   const { scale } = useAndroidControlSizing();
   const bar = androidTabBarSizing(scale, useWindowDimensions().fontScale);

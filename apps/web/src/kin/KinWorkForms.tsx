@@ -25,6 +25,7 @@ import {
   kinClientDraftCheck,
   kinClientDraftOf,
   kinClientDraftWithGstin,
+  kinClientNamesake,
   kinClientGstinNote,
   kinIndiaFields,
   kinClientUpdateInput,
@@ -37,6 +38,7 @@ import {
   kinContactDraftOf,
   kinContactUpdateInput,
   KIN_PROJECT_BILLING_LABELS,
+  kinProjectBillingFields,
   kinProjectCreateInput,
   kinProjectDraftCheck,
   kinProjectDraftOf,
@@ -390,6 +392,7 @@ export function KinClientDialog(
 ) {
   // The company's own word for Clients, in the form's title, buttons and choices.
   const COPY = useKinSectionWords(props.environmentId, KIN_WORK_FORM_COPY);
+  const m = useMessages();
   const named = useKinSectionNamed(props.environmentId);
   const { environmentId, orgId, editing } = props;
   const shell = useKinShell(environmentId);
@@ -434,9 +437,11 @@ export function KinClientDialog(
     },
   });
   const { draft } = state;
+  const namesake = kinClientNamesake(state, m);
   const moved = kinWorkFormMoved(state);
   const ids = {
     name: useId(),
+    nickname: useId(),
     terms: useId(),
     address: useId(),
     gstin: useId(),
@@ -466,9 +471,10 @@ export function KinClientDialog(
       <ToggleGroup
         aria-label={COPY.party.kind}
         value={[draft.kind]}
+        disabled={state.saving}
         onValueChange={(value) => {
           const kind = kinds.find((one) => one === value[0]);
-          if (kind !== undefined) form.edit({ kind });
+          if (kind !== undefined) form.edit({ kind, distinctFrom: null });
         }}
       >
         {kinds.map((kind) => (
@@ -509,8 +515,12 @@ export function KinClientDialog(
         editing !== null ? COPY.save : newProspect ? named(KIN_CLIENTS.addProspect) : COPY.party.add
       }
       saving={state.saving}
-      canSave={draft.name.trim() !== ""}
-      problem={nameMissing ? null : state.problem}
+      canSave={draft.name.trim() !== "" && namesake?.confirmed !== false}
+      problem={
+        nameMissing || (namesake !== null && state.problem?.kind === "duplicate")
+          ? null
+          : state.problem
+      }
       onOpenExisting={props.onOpenExisting}
       onSave={() => void save()}
       onClose={props.onClose}
@@ -520,10 +530,44 @@ export function KinClientDialog(
         <Input
           id={ids.name}
           value={draft.name}
+          disabled={state.saving}
           maxLength={KIN_WORK_FORM_LIMITS.name}
           autoComplete="off"
           autoFocus
-          onChange={(event) => form.edit({ name: event.target.value })}
+          onChange={(event) => form.edit({ name: event.target.value, distinctFrom: null })}
+        />
+      </Field>
+      {namesake === null ? null : (
+        <div ref={bringIntoView} className="flex flex-col gap-3">
+          {state.problem?.kind === "duplicate" ? <KinWorkProblem problem={state.problem} /> : null}
+          {namesake.matches.map((match) => (
+            <Button
+              key={match.key}
+              type="button"
+              variant="outline"
+              onClick={() => props.onOpenExisting(match.key)}
+            >
+              <span className="truncate">{match.label}</span>
+            </Button>
+          ))}
+          <PrivateSwitch
+            label={named(namesake.label)}
+            note={namesake.note}
+            checked={namesake.confirmed}
+            disabled={state.saving}
+            onChange={(checked) => form.edit({ distinctFrom: checked ? namesake.key : null })}
+          />
+        </div>
+      )}
+      <Field id={ids.nickname} label={m(COPY.party.nickname)} moved={moved.nickname}>
+        <Input
+          id={ids.nickname}
+          value={draft.nickname}
+          disabled={state.saving}
+          placeholder={m(COPY.party.nicknameExample)}
+          maxLength={KIN_WORK_FORM_LIMITS.name}
+          autoComplete="off"
+          onChange={(event) => form.edit({ nickname: event.target.value })}
         />
       </Field>
       {kinds.length === 0 || editing !== null ? null : kindChoice}
@@ -1001,6 +1045,7 @@ export function KinProjectDialog(
     picked.current = next;
     setMembers(next);
   };
+  const m = useMessages();
   const create = useAtomCommand(kinClient.workProjectCreate, { reportFailure: false });
   const update = useAtomCommand(kinClient.workProjectUpdate, { reportFailure: false });
   const [requestId] = useState(randomUUID);
@@ -1013,7 +1058,7 @@ export function KinProjectDialog(
     latest:
       editing === null ? null : kinProjectDraftOf(editing.project, editing.targetDay, null, home),
     nameOf: (draft) => draft.name,
-    check: kinProjectDraftCheck,
+    check: (draft) => kinProjectDraftCheck(draft, m),
     send: (change) =>
       change.type === "create"
         ? create({
@@ -1031,7 +1076,7 @@ export function KinProjectDialog(
               orgId,
               key: change.key,
               rev: change.rev,
-              ...kinProjectUpdateInput(change.changed, change.draft.currency),
+              ...kinProjectUpdateInput(change.changed, change.draft.currency, change.draft.billing),
             },
           }),
     reread: () => {
@@ -1047,6 +1092,10 @@ export function KinProjectDialog(
     repos: useId(),
     notes: useId(),
     value: useId(),
+    billableHours: useId(),
+    hourlyRate: useId(),
+    hourlyCap: useId(),
+    agreedTotal: useId(),
     startsOn: useId(),
     renewsOn: useId(),
     noticeDays: useId(),
@@ -1143,17 +1192,21 @@ export function KinProjectDialog(
                 </SelectPopup>
               </Select>
             </div>
-            <KinCountryFirstField environmentId={environmentId} label={COPY.project.value}>
-              <Field id={ids.value} label={COPY.project.value} moved={moved.value}>
-                <Input
-                  id={ids.value}
-                  value={draft.value}
-                  inputMode="decimal"
-                  placeholder={COPY.project.valuePlaceholder}
-                  autoComplete="off"
-                  onChange={(event) => form.edit({ value: event.target.value })}
-                />
-              </Field>
+            <KinCountryFirstField environmentId={environmentId} label={COPY.project.billing}>
+              {kinProjectBillingFields(draft.billing, m).map(({ key, label }) => (
+                <Field key={key} id={ids[key]} label={label} moved={moved[key]}>
+                  <Input
+                    id={ids[key]}
+                    value={draft[key]}
+                    inputMode="decimal"
+                    placeholder={
+                      key === "billableHours" ? undefined : COPY.project.valuePlaceholder
+                    }
+                    autoComplete="off"
+                    onChange={(event) => form.edit({ [key]: event.target.value })}
+                  />
+                </Field>
+              ))}
             </KinCountryFirstField>
           </>
         )}

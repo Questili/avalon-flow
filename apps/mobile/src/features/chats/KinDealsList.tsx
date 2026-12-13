@@ -780,16 +780,26 @@ export function KinClientDeals(
   const now = new Date(useNowMinuteMs());
   if (state._tag !== "ready") return null;
   const section = kinDealsSection(state.value.deals, props.names, now, party.key);
+  const add =
+    state.value.canCreate && !props.closed
+      ? () =>
+          navigation.navigate("KinDealNew", {
+            environmentId,
+            orgId,
+            party: party.key,
+            partyName: party.title,
+          })
+      : null;
   if (props.fold === true) {
     const first = section.rows[0];
+    if (first === undefined)
+      return add === null ? null : (
+        <KinFoldSection title={KIN_DEALS.section} summary={KIN_DEALS.newDeal} onOpen={add} />
+      );
     return (
       <KinFoldSection
         title={KIN_DEALS.section}
-        summary={
-          first === undefined
-            ? KIN_DEALS.sectionNone
-            : KIN_CLIENT_PAGE.dealsSummary(first, state.value.deals.length)
-        }
+        summary={KIN_CLIENT_PAGE.dealsSummary(first, state.value.deals.length)}
       >
         {section.rows.map((row) => (
           <KinDealRowButton
@@ -820,20 +830,7 @@ export function KinClientDeals(
         ))
       )}
       {section.more === 0 ? null : <ListRowLayout label={`${section.more} more`} disabled />}
-      {state.value.canCreate && !props.closed ? (
-        <ListActionRow
-          icon="plus"
-          label={KIN_DEALS.newDeal}
-          onPress={() =>
-            navigation.navigate("KinDealNew", {
-              environmentId,
-              orgId,
-              party: party.key,
-              partyName: party.title,
-            })
-          }
-        />
-      ) : null}
+      {add === null ? null : <ListActionRow icon="plus" label={KIN_DEALS.newDeal} onPress={add} />}
     </ListSection>
   );
 }

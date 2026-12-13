@@ -39,9 +39,8 @@ export function KinFileList(
     readonly filedUnder: KinRecordKey;
     readonly names: KinWorkDirectory["names"];
     /** How many rows show before "See all in Files". */
-    readonly shown?: number;
-    /** One counted row that opens the folder, as a client's page shows its other parts. */
-    readonly row?: boolean;
+    readonly shown: number;
+    readonly fold?: boolean;
   },
 ) {
   const m = useMessages();
@@ -80,8 +79,10 @@ export function KinFileList(
       </ListSection>
     );
   }
-  const items = kinFilesSorted(held.items);
+  if (props.fold && held.items.length === 0) return null;
+  const items = kinFilesSorted(held.items, props.fold ? "newest" : "nameAsc");
   const folder = held.folder;
+  const shown = folder === undefined ? items : items.slice(0, props.shown);
   const openFolder =
     folder === undefined
       ? undefined
@@ -94,30 +95,8 @@ export function KinFileList(
               above: above.slice(0, -1),
             }),
           );
-  if (props.row === true)
-    return (
-      <KinFoldSection
-        title={m(KIN_FILES.title)}
-        summary={
-          items.length === 0
-            ? m(KIN_FILES.filedUnderEmpty)
-            : KIN_CLIENT_PAGE.filesSummary(
-                items.length,
-                kinClientNewestFile(
-                  items.map((item) => ({ title: item.name, updatedAt: item.changedAt })),
-                  now,
-                ),
-              )
-        }
-        {...(openFolder === undefined ? {} : { onOpen: openFolder })}
-      />
-    );
-  const shown = props.shown === undefined ? items : items.slice(0, props.shown);
-  return (
-    <ListSection
-      title={items.length === 0 ? m(KIN_FILES.title) : `${m(KIN_FILES.title)} · ${items.length}`}
-      {...(items.length === 0 ? { footer: m(KIN_FILES.filedUnderEmpty) } : {})}
-    >
+  const contents = (
+    <>
       {shown.map((item) => {
         const row = kinFileRow(item, props.names, now, m);
         return (
@@ -133,6 +112,29 @@ export function KinFileList(
       {openFolder === undefined || items.length <= shown.length ? null : (
         <ListActionRow label={m(KIN_FILES.allInFiles)} onPress={openFolder} />
       )}
+    </>
+  );
+  if (props.fold)
+    return (
+      <KinFoldSection
+        title={m(KIN_FILES.title)}
+        summary={KIN_CLIENT_PAGE.filesSummary(
+          items.length,
+          kinClientNewestFile(
+            items.map((item) => ({ title: item.name, updatedAt: item.changedAt })),
+            now,
+          ),
+        )}
+      >
+        {contents}
+      </KinFoldSection>
+    );
+  return (
+    <ListSection
+      title={items.length === 0 ? m(KIN_FILES.title) : `${m(KIN_FILES.title)} · ${items.length}`}
+      {...(items.length === 0 ? { footer: m(KIN_FILES.filedUnderEmpty) } : {})}
+    >
+      {contents}
     </ListSection>
   );
 }

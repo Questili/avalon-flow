@@ -940,6 +940,19 @@ describe("kinPeoplePicker", () => {
     expect(picker("zoya").groups.map((group) => group.title)).toEqual(["People"]);
   });
 
+  it("says an agent given the work starts at once with your access, and that a mention is not giving", () => {
+    const view = picker();
+    expect(view.agents.every((row) => row.line === KIN_PEOPLE_PICKER.agentStarts)).toBe(true);
+    expect(view.note).toBe("Mentioning someone in a chat doesn't give them the task.");
+    // With adds people to it without giving it: no hand-over to explain.
+    expect(
+      kinPeoplePicker({ choices, me: KinPersonId.make("rhea"), agentLine: null, query: "" }).note,
+    ).toBeNull();
+    // Part of a name still finds them.
+    expect(names(picker("zo").everyone)).toEqual(["Zoya Sheikh"]);
+    expect(names(picker("fin").agents)).toEqual(["Finance"]);
+  });
+
   it("offers only what it is given, and New task's likely five skip the invited", () => {
     const withOnly = kinPeoplePicker({
       choices: { leads: [], people: [person("zoya", "Zoya Sheikh")] },

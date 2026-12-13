@@ -108,6 +108,7 @@ import {
   ownerLevelStillToInvoice,
 } from "./moneyViews.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
+import * as Clients from "./ownerClients.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import {
@@ -3269,6 +3270,124 @@ describe("invoices", () => {
   );
 
   it.effect(
+    "an hourly estimate commits only on confirmation, against the invoices still issued",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* defined(1, { template: "invoices" });
+        yield* defined(3, { template: "quotes" });
+        const money = (minor: number) => ({ minor, currency: "INR" });
+        const project = yield* Clients.createProject(people, {
+          orgId,
+          name: "Invented design",
+          billing: "hourly",
+          value: money(350_000),
+          clientRequestId: "hourly",
+        });
+        const lookup = { orgId, key: project.key };
+        const page = () => Clients.project(people, lookup);
+        assert.deepStrictEqual(yield* ownerLevelStillToInvoice(orgId), []);
+        assert.deepStrictEqual((yield* page()).hourlyEstimate, { problem: "hoursAndRate" });
+        const capped = yield* Clients.updateProject(people, {
+          ...lookup,
+          rev: project.rev,
+          billableHours: "4.5",
+          hourlyRate: money(350_000),
+          hourlyCap: money(1_500_000),
+        });
+        assert.deepStrictEqual((yield* page()).hourlyEstimate, {
+          total: money(1_500_000),
+          invoiced: money(0),
+          remaining: money(1_500_000),
+        });
+        const priced = yield* Clients.updateProject(people, {
+          ...lookup,
+          rev: capped.rev,
+          billableHours: "4",
+          hourlyCap: null,
+        });
+        const asked = yield* turn(5, "Prepare an invoice and quote for Invented design");
+        const entries = yield* LeadWork.create(scope, {
+          sourceEventId: asked,
+          records: [
+            {
+              list: "quotes",
+              title: "Invented quote",
+              project: project.key,
+              amount: "24,000",
+              state: "waiting",
+            },
+            {
+              list: "invoices",
+              title: "Invented deposit",
+              project: project.key,
+              amount: "3,500",
+              date: "2026-11-10",
+            },
+          ],
+        });
+        const before = yield* page();
+        assert.deepStrictEqual(before.money?.awaitingAcceptance, [money(2_400_000)]);
+        assert.deepStrictEqual(before.hourlyEstimate, {
+          total: money(1_400_000),
+          invoiced: money(0),
+          remaining: money(1_400_000),
+        });
+        yield* issueAll(entries.records[1]!.key);
+        const confirm = (minor: number) =>
+          Clients.updateProject(people, {
+            ...lookup,
+            rev: priced.rev,
+            confirmHourly: money(minor),
+          });
+        assert.propertyVal(yield* confirm(1_400_000).pipe(Effect.flip), "reason", "conflict");
+        assert.deepStrictEqual(yield* ownerLevelStillToInvoice(orgId), []);
+        const current = yield* page();
+        assert.deepStrictEqual(current.hourlyEstimate, {
+          total: money(1_400_000),
+          invoiced: money(350_000),
+          remaining: money(1_050_000),
+        });
+        const confirmed = yield* confirm(1_050_000);
+        assert.deepStrictEqual(confirmed.agreedTotal, money(1_400_000));
+        assert.deepStrictEqual(confirmed.value, money(350_000));
+        const after = yield* page();
+        assert.isUndefined(after.hourlyEstimate);
+        assert.deepStrictEqual(after.money, current.money);
+        assert.deepStrictEqual(
+          (yield* ownerLevelStillToInvoice(orgId)).map((row) => row.stillToInvoice),
+          ["₹10,500.00"],
+        );
+        const cleared = yield* Clients.updateProject(people, {
+          ...lookup,
+          rev: confirmed.rev,
+          agreedTotal: null,
+        });
+        assert.deepStrictEqual((yield* page()).hourlyEstimate, current.hourlyEstimate);
+        const records = yield* KinRecords.KinRecords;
+        yield* records.update(
+          orgId,
+          { actor: { _tag: "person", personId: ownerId }, via: "owner" },
+          entries.records[0]!.key,
+          { state: "done" },
+        );
+        assert.isUndefined((yield* page()).hourlyEstimate);
+        assert.propertyVal(
+          yield* Clients.updateProject(people, {
+            ...lookup,
+            rev: cleared.rev,
+            confirmHourly: money(1_050_000),
+          }).pipe(Effect.flip),
+          "reason",
+          "conflict",
+        );
+        assert.deepStrictEqual(
+          (yield* ownerLevelStillToInvoice(orgId)).map((row) => row.stillToInvoice),
+          ["₹20,500.00"],
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
     "file a project's invoices under it however they are made, and count them against it",
     () =>
       Effect.gen(function* () {
@@ -6129,6 +6248,116 @@ const runCountryCards = <A, E>(
       ),
     ),
   );
+
+it.effect(
+  "keeps an expense receipt directly, only for this company's owner level, without a chat",
+  () =>
+    runCountryCards(({ orgId, rhea, meera, sql }) =>
+      Effect.gen(function* () {
+        const chats = yield* KinChatService;
+        const fs = yield* FileSystem.FileSystem;
+        const { attachmentsDir } = yield* ServerConfig;
+        yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+        const png = pngOf(40, 40);
+        const upload: KinAttachment = {
+          type: "image",
+          id: createPendingAttachmentId(),
+          name: "courier.png",
+          mimeType: "image/png",
+          sizeBytes: png.byteLength,
+        };
+        const pending = `${attachmentsDir}/${attachmentRelativePath(upload)}`;
+        yield* fs.writeFile(pending, png);
+        recordTestUploadOwner(attachmentsDir, upload.id, TEST_UPLOAD_OWNER);
+        const input = {
+          orgId,
+          title: "Courier for samples",
+          paidOn: "2026-11-12",
+          amount: { minor: 235_000, currency: "INR" },
+          receipt: [upload.id],
+          receiptUpload: upload,
+          clientRequestId: "direct-receipt",
+        };
+        const member = { ...rhea, personId: KinPersonId.make("zoya") };
+        const messages = sql`SELECT message_id FROM kin_messages WHERE org_id = ${orgId}`;
+        const before = yield* messages;
+        yield* Effect.flip(OwnerMoneyAnswers.newExpense([member], input, TEST_UPLOAD_OWNER));
+        yield* Effect.flip(OwnerMoneyAnswers.newExpense([rhea], input, testUploadOwner("another")));
+        yield* Effect.flip(
+          OwnerMoneyAnswers.newExpense(
+            [rhea],
+            { ...input, category: "not-a-category" },
+            TEST_UPLOAD_OWNER,
+          ),
+        );
+        assert.isTrue(yield* fs.exists(pending));
+        assert.isEmpty(yield* sql`SELECT 1 FROM kin_kept_files`);
+        const made = yield* OwnerMoneyAnswers.newExpense([rhea], input, TEST_UPLOAD_OWNER);
+        assert.isFalse(yield* fs.exists(pending));
+        assert.deepStrictEqual(
+          yield* OwnerMoneyAnswers.newExpense([rhea], input, TEST_UPLOAD_OWNER),
+          made,
+        );
+        yield* Effect.flip(
+          OwnerMoneyAnswers.newExpense([rhea], { ...input, title: "Other" }, TEST_UPLOAD_OWNER),
+        );
+        assert.deepStrictEqual(yield* messages, before);
+        const item = yield* OwnerWork.get([rhea], { orgId, key: made.expense });
+        assert.lengthOf(item.files ?? [], 1);
+        const file = item.files![0]!;
+        assert.strictEqual(file.name, upload.name);
+        assert.deepStrictEqual(
+          yield* fs.readFile(`${attachmentsDir}/${file.attachmentId}.png`),
+          png,
+        );
+        assert.isTrue(yield* chats.attachmentReadable(rhea, file.attachmentId));
+        assert.isTrue(yield* chats.attachmentReadable(meera, file.attachmentId));
+        const { receiptUpload: _dropped, ...plain } = input;
+        yield* Effect.flip(
+          OwnerMoneyAnswers.newExpense([meera], {
+            ...plain,
+            receipt: [file.attachmentId],
+            clientRequestId: "reuse",
+          }),
+        );
+        yield* Effect.flip(
+          OwnerMoneyAnswers.newExpense(
+            [meera],
+            {
+              ...input,
+              receipt: [file.attachmentId],
+              receiptUpload: { ...upload, id: file.attachmentId },
+              clientRequestId: "reuse",
+            },
+            TEST_UPLOAD_OWNER,
+          ),
+        );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses'`,
+          1,
+        );
+        assert.isFalse(yield* chats.attachmentReadable(member, file.attachmentId));
+        assert.isFalse(
+          yield* chats.attachmentReadable({ ...rhea, orgId: otherOrg }, file.attachmentId),
+        );
+        yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
+        assert.isFalse(yield* chats.attachmentReadable(meera, file.attachmentId));
+        yield* sql`UPDATE kin_people SET access = 'co_owner', removed_at = ${at} WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
+        assert.isFalse(yield* chats.attachmentReadable(meera, file.attachmentId));
+      }).pipe(
+        Effect.provide(
+          AttachmentStore.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                DocumentText.DocumentText,
+                DocumentText.DocumentText.of({ ensure: () => Effect.undefined }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+);
 
 describe("the company profile", () => {
   it.effect("asks in the chat the turn came from, so a co-owner's change reaches her", () =>

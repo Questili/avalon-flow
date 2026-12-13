@@ -1,3 +1,4 @@
+import * as ChatPromises from "../work/chatPromises.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- prepares attachment fixtures on the real filesystem.
 import * as NodeFS from "node:fs";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
@@ -321,6 +322,110 @@ const seed = Effect.fn("test.seed")(function* (
   const agent = yield* identity.resolveAgent(caller);
   return { repo, service, identity, person, agent, chat };
 });
+
+it.effect("inline promise pages keep separate cursors and author checks for a batch", () =>
+  Effect.gen(function* () {
+    const { service, person, chat } = yield* seed();
+    const { orgId } = person;
+    const send = (id: string, count: number) =>
+      service.send(person, {
+        chatId: chat.chatId,
+        body: Array.from({ length: count }, (_, i) => `I'll send file ${i}.`).join(" "),
+        clientMessageId: id,
+      });
+    const first = yield* send("first", 22);
+    const second = yield* send("second", 1);
+    const input = {
+      orgId,
+      result: "open" as const,
+      messageId: first.messageId,
+      additional: [second.messageId],
+    };
+    const batch = yield* ChatPromises.list([person], input);
+    assert.lengthOf(batch.promises, 20);
+    assert.isDefined(batch.next);
+    assert.isTrue(batch.promises.every((one) => one.messageId === first.messageId));
+    assert.deepStrictEqual("additional" in batch && batch.additional, [
+      yield* ChatPromises.list([person], { orgId, result: "open", messageId: second.messageId }),
+    ]);
+    const older = yield* ChatPromises.list([person], {
+      orgId,
+      result: "open",
+      messageId: first.messageId,
+      before: batch.next,
+    });
+    assert.lengthOf(older.promises, 2);
+    const other = { ...person, personId: KinPersonId.make("other") };
+    assert.deepStrictEqual(yield* ChatPromises.list([other], input), {
+      promises: [],
+      additional: [{ promises: [] }],
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "records clear promises only in an authorized chat and never exposes them to a wider Space",
+  () =>
+    Effect.gen(function* () {
+      const { service, person, chat, repo } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const { orgId } = person;
+      const body =
+        "I’ll send the proof Friday. Willow will send the logos Monday. We might do a second cover.";
+      const request = { chatId: chat.chatId, body, clientMessageId: "agreed" };
+      const message = yield* service.send(person, request);
+      yield* service.send(person, request);
+      const list = (result: "open" | "both" | "mistake" | "dropped") =>
+        ChatPromises.list([person], { orgId, result });
+      const { promises } = yield* list("open");
+      assert.deepStrictEqual(promises.map((one) => one.title).toSorted(), [
+        "I’ll send the proof Friday",
+        "Willow will send the logos Monday",
+      ]);
+      assert.strictEqual(promises[0]?.messageId, message.messageId);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND category = 'obligation'`,
+        0,
+      );
+      const other = { ...person, personId: KinPersonId.make("other") };
+      yield* repo.insertPerson({
+        orgId,
+        personId: other.personId,
+        handle: "other",
+        displayName: "Other",
+        githubLogin: null,
+        createdAt: timestamp,
+      });
+      assert.lengthOf((yield* ChatPromises.list([other], { orgId, result: "open" })).promises, 0);
+      const undo = { orgId, ...promises[0]!, state: "mistake" as const };
+      yield* ChatPromises.change([other], undo).pipe(Effect.flip);
+      yield* ChatPromises.change([person], undo);
+      assert.include(yield* Effect.flip(ChatPromises.change([person], undo)), {
+        reason: "conflict",
+      });
+      assert.include(yield* Effect.flip(ChatPromises.change([other], undo)), {
+        reason: "not_found",
+      });
+      assert.lengthOf((yield* list("mistake")).promises, 1);
+      assert.lengthOf((yield* list("both")).promises, 0);
+      yield* ChatPromises.change([person], {
+        orgId,
+        ...promises[1]!,
+        state: "open",
+        title: "Correction",
+      });
+      const corrected = (yield* list("open")).promises[0]!;
+      assert.strictEqual(corrected.title, "Correction");
+      yield* ChatPromises.change([person], { orgId, ...corrected, state: "dropped" });
+      assert.lengthOf((yield* list("both")).promises, 1);
+      assert.lengthOf((yield* list("dropped")).promises, 1);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${timestamp} WHERE chat_id = ${chat.chatId} AND person_id = ${person.personId}`;
+      assert.lengthOf((yield* list("mistake")).promises, 0);
+      assert.lengthOf((yield* list("both")).promises, 0);
+      yield* sql`UPDATE kin_messages SET status = 'deleted' WHERE message_id = ${message.messageId}`;
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_chat_promises`, 0);
+    }).pipe(Effect.provide(layer)),
+);
 
 it.effect("reopening a former reader's direct chat ends its old thread", () =>
   Effect.gen(function* () {
@@ -5184,4 +5289,26 @@ it.effect(
         assert.notInclude(row.lastMessage.body, `Owner only question ${i}`);
       }
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a redaction removes even resolved promises without recapturing the replacement", () =>
+  Effect.gen(function* () {
+    const { service, person, chat } = yield* seed();
+    const sql = yield* SqlClient.SqlClient;
+    const { orgId } = person;
+    const message = yield* service.send(person, {
+      chatId: chat.chatId,
+      body: "I’ll send the proof Friday.",
+      clientMessageId: "redacted-promise",
+    });
+    const { promises } = yield* ChatPromises.list([person], { orgId, result: "open" });
+    assert.lengthOf(promises, 1);
+    yield* ChatPromises.change([person], { orgId, ...promises[0]!, state: "done" });
+    const rows = sql`SELECT state FROM kin_chat_promises WHERE org_id = ${orgId}
+      AND message_id = ${message.messageId}`;
+    yield* sql`UPDATE kin_messages SET body = body WHERE message_id = ${message.messageId}`;
+    assert.deepStrictEqual(yield* rows, [{ state: "done" }]);
+    yield* sql`UPDATE kin_messages SET body = 'I’ll send it Monday.' WHERE message_id = ${message.messageId}`;
+    assert.lengthOf(yield* rows, 0);
+  }).pipe(Effect.provide(layer)),
 );

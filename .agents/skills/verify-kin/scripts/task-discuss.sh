@@ -1,26 +1,38 @@
 #!/usr/bin/env bash
 # Task discussion end-to-end:
-# 1. Two people on a task: no chat until Discuss is opened.
+# 1. Two people: direct discussion. Add Meera and the task gets its own group on first use.
 # 2. First opens Discuss and writes; second sees the task in Waiting on you with unread = 1,
 #    reads and replies (unread clears).
 # 3. Coding agent key calls /kin/you/mcp: comment_on_task is absent, send_message(task + files)
 #    posts an update + file, read_chat(task) returns it.
-# 4. Third person not on the task cannot read the chat; reassigning the task to them lets them
+# 4. Another person not on the task cannot read the chat; reassigning the task to them lets them
 #    see the earlier messages posted before they joined.
 source "$(dirname "$0")/lib.sh"
 
-# Resolve seeded person IDs for Zoya and Arjun (third person not on the task).
+# Resolve seeded person IDs for Zoya and Arjun (not on the task).
 ZOYA_ID="$(kv people | awk -F'\t' '$1=="zoya"{print $3}')"
 ARJUN_ID="$(kv people | awk -F'\t' '$1=="arjun"{print $3}')"
-[[ -n "$ZOYA_ID" && -n "$ARJUN_ID" ]] || fail "seeded people zoya/arjun not found"
+MEERA_ID="$(kv people | awk -F'\t' '$1=="meera"{print $3}')"
+[[ -n "$ZOYA_ID" && -n "$ARJUN_ID" && -n "$MEERA_ID" ]] || fail "seeded people zoya/arjun/meera not found"
 
 # 1. Owner creates a task held by Zoya; no chat exists yet.
 created="$(kv as owner rpc kin.work.create "{\"title\":\"Discuss check $RUN\",\"owner\":{\"_tag\":\"person\",\"personId\":\"$ZOYA_ID\"},\"clientRequestId\":\"td-create-$RUN\"}")"
 TASK_KEY="$(node -e 'const d = JSON.parse(process.argv[1]); if (!d.key || d.discussion?.chatId !== null) process.exit(1); console.log(d.key);' "$created")" \
   || fail "task creation failed or unexpectedly created a chat: $created"
 
+# A pair uses the same direct chat from either side. Inviting Meera to the task is a separate edit.
+direct_input="{\"key\":\"$TASK_KEY\",\"direct\":{}}"
+direct="$(keep direct.json kv as owner rpc kin.work.discuss "$direct_input")"
+peer="$(kv as zoya rpc kin.work.discuss "$direct_input")"
+node -e '
+  const [a,b] = process.argv.slice(1,3).map(value => JSON.parse(value));
+  if (a._tag !== "direct" || b._tag !== "direct" || !a.chatId || a.chatId !== b.chatId ||
+    a.task?.key !== process.argv[3] || b.task?.key !== process.argv[3]) process.exit(1);
+' "$direct" "$peer" "$TASK_KEY" || fail "Discuss did not reuse the direct chat for a pair"
+rev="$(node -e 'console.log(JSON.parse(process.argv[1]).rev)' "$created")"
+kv as owner rpc kin.work.update "{\"key\":\"$TASK_KEY\",\"rev\":$rev,\"alsoOn\":[{\"_tag\":\"person\",\"personId\":\"$MEERA_ID\"}]}" >/dev/null
 # 2. Owner opens Discuss -> lazily creates the task group chat with chat.task and leadAgentId=null.
-discussed="$(keep discuss.json kv as owner rpc kin.work.discuss "{\"key\":\"$TASK_KEY\"}")"
+discussed="$(keep discuss.json kv as owner rpc kin.work.discuss "$direct_input")"
 CHAT_ID="$(node -e '
   const d = JSON.parse(process.argv[1]);
   if (d._tag !== "chat" || d.created !== true || d.chat?.kind !== "team_group") process.exit(1);
@@ -130,7 +142,7 @@ mcp_out="$(keep mcp-send.json node -e '
 expect_in "$mcp_out" "Coding agent update $RUN" "coding agent update missing from read_chat"
 expect_in "$mcp_out" "patch-$RUN.txt" "coding agent uploaded file missing"
 
-# 7. Third person (Arjun, not on the task) cannot read the task chat.
+# 7. Another person (Arjun, not on the task) cannot read the task chat.
 if arjun_denied="$(kv as arjun rpc kin.chat.history "{\"chatId\":\"$CHAT_ID\",\"beforeSeq\":999999,\"limit\":20}" 2>&1)"; then
   fail "Arjun should not be able to read task chat before joining: $arjun_denied"
 fi

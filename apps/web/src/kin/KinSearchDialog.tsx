@@ -6,7 +6,7 @@ import {
   kinSearchPlaceholder,
   type KinSearchHitView,
 } from "@t3tools/client-runtime/kin/kinDocs";
-import { useId, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import {
   Dialog,
@@ -29,9 +29,16 @@ export function KinSearchDialog(
   props: KinWorkTarget & {
     readonly onOpen: (hit: KinSearchHitView) => void;
     readonly onClose: () => void;
+    /** Words the box opens with, such as Tasks' "Search all Spaces"; the host still decides the hits. */
+    readonly initialText?: string;
   },
 ) {
   const { state, search } = useKinSearch(props, null);
+  const [initialText] = useState(() => props.initialText?.trim() ?? "");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host once for the words the box was opened with
+  useEffect(() => {
+    if (initialText !== "") search.setText(initialText);
+  }, [search, initialText]);
   const scope = useKinViewerScope(props.environmentId);
   const shell = useKinShell(props.environmentId);
   // The host finds no money for a teammate without it, so neither the box nor its hint names it.

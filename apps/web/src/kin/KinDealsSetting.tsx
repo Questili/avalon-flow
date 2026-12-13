@@ -82,10 +82,11 @@ function Stages(
   const { held } = props;
   const named = useKinSectionNamed(props.environmentId);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const canAdd = held.can && held.stages.length < 12;
+  const editable = held.can || held.editStages === true;
+  const canAdd = editable && held.stages.length < 12;
   return (
     <KinSettingsPage
-      purpose={held.can ? KIN_DEAL_STAGES.detail : KIN_DEAL_STAGES_SETTINGS.purposeReadOnly}
+      purpose={editable ? KIN_DEAL_STAGES.detail : KIN_DEAL_STAGES_SETTINGS.purposeReadOnly}
     >
       <KinSectionInactive environmentId={props.environmentId} id="deals">
         <KinSettingsSection
@@ -107,7 +108,7 @@ function Stages(
                 key={stage.id}
                 title={stage.name}
                 detail={open === 0 ? undefined : KIN_DEAL_STAGES.openDeals(open)}
-                {...(held.can
+                {...(editable
                   ? {
                       openLabel: `${KIN_DEAL_STAGES_SETTINGS.edit}: ${stage.name}`,
                       onOpen: () => setEditing({ _tag: "edit", stage }),
@@ -197,7 +198,7 @@ function StageDialog(
         problem={problem}
         typed={name.trim() !== (stage?.name ?? "").trim() || place !== opened}
         remove={
-          stage === null || held.stages.length === 1 ? undefined : (
+          !held.can || stage === null || held.stages.length === 1 ? undefined : (
             <Button
               type="button"
               variant="ghost-destructive"

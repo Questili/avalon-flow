@@ -1,3 +1,8 @@
+import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
+import { TALK, makeKinTaskTalk } from "@t3tools/client-runtime/kin/react/kinTaskTalk";
+import { kinHookApp } from "./state/kinHookApp";
+import { useKinOpenChat } from "./state/useKinOpenChat";
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -160,6 +165,8 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
   const [requestId, setRequestId] = useState(uuidv4);
   const [opened] = useState(() => new Date());
   const [draft, setDraft] = useState<KinWorkDraft>(props.start);
+  const [talking, setTalking] = useState(false);
+  const m = useMessages();
   // What the sheet holds before anything is typed: the start, or what "Add another" kept.
   const [base, setBase] = useState<KinWorkDraft>(props.start);
   const [added, setAdded] = useState<string | null>(null);
@@ -253,11 +260,8 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
                   editable={!saving}
                   autoFocus
                   autoCapitalize="sentences"
-                  returnKeyType="next"
-                  submitBehavior="submit"
-                  onSubmitEditing={() => {
-                    if (draft.title.trim() !== "") void save(true);
-                  }}
+                  returnKeyType="done"
+                  submitBehavior="blurAndSubmit"
                   onChangeText={(title) => setDraft((held) => ({ ...held, title }))}
                   textAlignVertical="center"
                   placeholderTextColorClassName="accent-placeholder"
@@ -483,6 +487,15 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
     }
   };
 
+  if (talking)
+    return (
+      <TaskConversation
+        target={target}
+        draft={draft}
+        change={setDraft}
+        back={() => setTalking(false)}
+      />
+    );
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -519,6 +532,14 @@ function KinWorkNewForm(props: KinWorkTarget & { readonly start: KinWorkDraft })
             <>
               {problem === null ? null : <ErrorBanner message={problem} />}
               {fold.first.map(field)}
+              {draft.side === null && (
+                <Button
+                  tone="text"
+                  label={m(TALK.start)}
+                  disabled={saving}
+                  onPress={() => setTalking(true)}
+                />
+              )}
               {fold.moreLine === null ? null : (
                 <KinPageFold title={KIN_SHORT_FORMS.more} summary={named(fold.moreLine)}>
                   {fold.more.map(field)}
@@ -634,5 +655,71 @@ function KinWorkNotesInput({
       placeholderTextColorClassName="accent-placeholder"
       className="min-h-24 font-sans text-base text-foreground"
     />
+  );
+}
+
+const useTaskTalk = makeKinTaskTalk(kinHookApp);
+function TaskConversation({
+  target,
+  draft,
+  change,
+  back,
+}: {
+  target: KinWorkTarget;
+  draft: KinWorkDraft;
+  change: (next: KinWorkDraft) => void;
+  back: () => void;
+}) {
+  const m = useMessages();
+  const talk = useTaskTalk(target, draft, m);
+  const open = useKinOpenChat();
+  const locked = talk.busy || talk.sent !== null;
+  const show = () => {
+    if (talk.sent) open(target.environmentId, target.orgId, talk.sent);
+  };
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar title={m(TALK.start)} onClose={back} />
+      <ScreenContent surface="screen">
+        <KinScrollView
+          keyboardShouldPersistTaps="handled"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ padding: 16, gap: 16 }}
+        >
+          <Text className="text-foreground-muted">{talk.context}</Text>
+          <KinWorkTextField
+            multiline
+            label={m(TALK.message)}
+            value={draft.title}
+            disabled={locked}
+            onChangeText={(title) => change({ ...draft, title })}
+          />
+          {draft.notes ? <Text>{draft.notes}</Text> : null}
+          <Text>{talk.agents.length ? m(TALK.who) : talk.empty}</Text>
+          {talk.agents.map((a) => (
+            <ListChoiceRow
+              key={a.agentId}
+              selected={talk.selected === a}
+              disabled={locked}
+              label={a.name}
+              onPress={() => talk.pick(a.agentId)}
+            />
+          ))}
+          {talk.problem && <ErrorBanner message={talk.problem} />}
+          {talk.sent ? (
+            <Button tone="primary" label={m(TALK.open)} onPress={show} />
+          ) : (
+            <Button
+              tone="primary"
+              label={m(TALK.send)}
+              loading={talk.busy}
+              disabled={talk.disabled}
+              onPress={() => void talk.send()}
+            />
+          )}
+          <Button tone="text" label={m(TALK.back)} disabled={talk.busy} onPress={back} />
+        </KinScrollView>
+      </ScreenContent>
+    </View>
   );
 }

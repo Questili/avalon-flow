@@ -269,7 +269,7 @@ features:
     phone: [tab:chats, KinChat]
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [team_open, team_say]
-    note: Teammates never read the room, whoever its members are. The outcome line's link opens it.
+    note: Not listed in Chats. Only owners and co-owners can open the discussion history from its outcome.
     proof:
       - apps/server/src/kin/team/KinTeam.test.ts
       - apps/server/src/kin/team/turns.property.test.ts
@@ -648,13 +648,13 @@ features:
   - id: task-comment
     name: Discuss a task, with files
     tab: tasks
-    web: [tasks, "?task", section:Activity]
-    phone: [tab:tasks, KinWorkItem, section:Activity]
+    web: [tasks, "?task", section:Discuss]
+    phone: [tab:tasks, KinWorkItem, section:Discuss]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_chat_post, kin_chat_read, record_comment]
     note: >-
-      Opening Discuss lazily opens a task group chat with the task's people (never a one-member
-      group on a solo task). Messages, files, unread counts, pushes and search reuse Chats.
+      Discuss opens a direct chat for two, a task discussion for a group. Existing groups keep
+      their history. Picking someone never grants task access.
     proof:
       - apps/server/src/kin/work/taskDiscuss.test.ts
       - packages/client-runtime/src/kin/kinChatListRows.test.ts
@@ -1163,11 +1163,11 @@ features:
     tab: settings
     web: [settings, section:Deals]
     phone: [KinDealStages]
-    roles: { owner: web, co_owner: web, lead: web, member: web }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      The owner and co-owners rename, reorder, add and remove stages; removing one with open deals
-      moves them first. A member with Clients on reads them. The phone's Settings leaves them to
-      the computer; the phone screen opens only from an old link.
+      Owners and Prospects editors can add, rename and reorder stages. On a phone, editors
+      open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals
+      or set reminder timing.
     proof:
       - apps/server/src/kin/work/deals.test.ts
       - apps/web/src/kin/KinDeals.browser.test.tsx
@@ -2082,10 +2082,15 @@ features:
       - apps/server/src/kin/spaces/KinSpaces.test.ts
 
   - id: spaces-off-bar
-    name: Open a place that is not on the bottom bar
-    tab: settings
-    phone: [SettingsKin, KinBarPlaces]
-    roles: { owner: phone, co_owner: phone, lead: phone, member: phone }
+    name: Open a Space that is not pinned
+    tab: chats
+    web: [home, "button:Spaces & more"]
+    phone: [tab:chats, "button:All spaces", KinBarPlaces]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    note: >-
+      Tasks, Projects, Clients, Money and Prospects are Spaces. Owners can start another team
+      Space. Owners and editors change shared fields, steps and layouts; personal views stay
+      separate. A layout never grants access or changes notification or delegation rules.
     proof: [apps/mobile/src/features/chats/kinHomeTabs.test.ts]
 
   - id: appearance

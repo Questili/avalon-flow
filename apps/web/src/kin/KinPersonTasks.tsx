@@ -71,9 +71,11 @@ export function KinPersonTasks(props: {
           );
         })}
       </ul>
-      <Button size="sm" variant="ghost" className="self-start" onClick={props.onSeeAll}>
-        {KIN_PERSON_TASKS.seeAll}
-      </Button>
+      {total > records.length ? (
+        <Button size="sm" variant="ghost" className="self-start" onClick={props.onSeeAll}>
+          {KIN_PERSON_TASKS.seeAll}
+        </Button>
+      ) : null}
     </div>
   );
 }

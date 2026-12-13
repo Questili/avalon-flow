@@ -5,6 +5,7 @@ import { KIN_BANK } from "@t3tools/client-runtime/kin/kinLists";
 import {
   KIN_MONEY,
   kinMoneyView,
+  kinReportMonths,
   type KinListOpen,
   type KinMoneyFigure,
 } from "@t3tools/client-runtime/kin/kinMoney";
@@ -17,7 +18,7 @@ import {
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import type { KinMoneySummary, KinRecordKey } from "@t3tools/contracts";
 import { UploadIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
@@ -445,7 +446,7 @@ function MorePage(props: PageProps) {
                   <KinChart view={kinChartView(chart)} />
                 </section>
               ))}
-              {view.charts.length === 0 ? null : (
+              {view.months.length === 0 ? null : (
                 <MonthsTable view={view} onOpen={props.onOpenList} />
               )}
             </KinWorkSection>
@@ -460,55 +461,73 @@ function MonthsTable(props: {
   readonly view: ReturnType<typeof kinMoneyView>;
   readonly onOpen: (open: KinListOpen) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const months = kinReportMonths(props.view.months, expanded, useMessages());
   return (
-    <table className="w-full text-sm">
-      <caption className="px-2 py-1 text-start text-xs text-muted-foreground">
-        {KIN_MONEY.months}
-      </caption>
-      <thead>
-        <tr className="text-xs text-muted-foreground">
-          <th scope="col" className="px-2 py-1 text-start font-medium">
-            Month
-          </th>
-          <th scope="col" className="px-2 py-1 text-end font-medium">
-            {KIN_MONEY.received}
-          </th>
-          <th scope="col" className="px-2 py-1 text-end font-medium">
-            {KIN_MONEY.spent}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {props.view.months.map((month) => (
-          <tr key={month.month} className="border-t border-border/60">
-            <th scope="row" className="px-2 py-1 text-start font-normal text-foreground">
-              {month.label}
-            </th>
-            {(
-              [
-                [month.received, month.openReceived, KIN_MONEY.received],
-                [month.spent, month.openSpent, KIN_MONEY.spent],
-              ] as const
-            ).map(([amount, open, label]) => (
-              <td key={label} className="py-0.5 text-end tabular-nums">
-                {open === null ? (
-                  <span className="px-2 text-muted-foreground">{amount}</span>
-                ) : (
-                  <button
-                    type="button"
-                    aria-label={`${label} in ${month.label}: ${amount}. Show the entries`}
-                    onClick={() => props.onOpen(open)}
-                    className={cn("px-2 py-0.5 text-foreground", OPENS)}
-                  >
-                    {amount}
-                  </button>
-                )}
-              </td>
+    <>
+      {months.rows.length === 0 ? null : (
+        <table className="w-full text-sm">
+          <caption className="px-2 py-1 text-start text-xs text-muted-foreground">
+            {KIN_MONEY.months}
+          </caption>
+          <thead>
+            <tr className="text-xs text-muted-foreground">
+              <th scope="col" className="px-2 py-1 text-start font-medium">
+                Month
+              </th>
+              <th scope="col" className="px-2 py-1 text-end font-medium">
+                {KIN_MONEY.received}
+              </th>
+              <th scope="col" className="px-2 py-1 text-end font-medium">
+                {KIN_MONEY.spent}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {months.rows.map((month) => (
+              <tr key={month.month} className="border-t border-border/60">
+                <th scope="row" className="px-2 py-1 text-start font-normal text-foreground">
+                  {month.label}
+                </th>
+                {(
+                  [
+                    [month.received, month.openReceived, KIN_MONEY.received],
+                    [month.spent, month.openSpent, KIN_MONEY.spent],
+                  ] as const
+                ).map(([amount, open, label]) => (
+                  <td key={label} className="py-0.5 text-end tabular-nums">
+                    {open === null ? (
+                      <span className="px-2 text-muted-foreground">{amount}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`${label} in ${month.label}: ${amount}. Show the entries`}
+                        onClick={() => props.onOpen(open)}
+                        className={cn("px-2 py-0.5 text-foreground", OPENS)}
+                      >
+                        {amount}
+                      </button>
+                    )}
+                  </td>
+                ))}
+              </tr>
             ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+          </tbody>
+        </table>
+      )}
+      {months.toggle === null ? null : (
+        <div className="flex flex-wrap">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {months.toggle}
+          </Button>
+        </div>
+      )}
+    </>
   );
 }
 

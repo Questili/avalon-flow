@@ -810,7 +810,7 @@ function KinTeammateAway(props: {
 }
 
 /**
- * Their open tasks, the most urgent first, each opening in Tasks; the last row opens all of them,
+ * Their open tasks, the most urgent first, each opening in Tasks; an overflow row opens the rest,
  * and "Give all open tasks to…" sits on the title line.
  */
 function KinTeammateTasks(props: {
@@ -880,12 +880,14 @@ function KinTeammateTasks(props: {
               />
             );
           })}
-          <KinSettingsRow
-            title={KIN_PERSON_TASKS.seeAll}
-            onOpen={() => {
-              void navigate({ to: KIN_PLACE_PATH.tasks, params, search: { person: personId } });
-            }}
-          />
+          {held.total > held.records.length ? (
+            <KinSettingsRow
+              title={KIN_PERSON_TASKS.seeAll}
+              onOpen={() => {
+                void navigate({ to: KIN_PLACE_PATH.tasks, params, search: { person: personId } });
+              }}
+            />
+          ) : null}
         </>
       )}
     </KinSettingsSection>

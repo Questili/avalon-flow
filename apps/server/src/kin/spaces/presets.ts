@@ -124,4 +124,55 @@ const PROSPECTS: KinSpaceBody = {
   ],
 };
 
-export const KIN_SPACE_PRESETS: Readonly<Record<string, KinSpaceBody>> = { prospects: PROSPECTS };
+function starter(name: string, list: "work" | "projects" | "invoices" | "clients"): KinSpaceBody {
+  const columns =
+    list === "clients"
+      ? ["title", "owner", "updated"]
+      : list === "invoices"
+        ? ["title", "state", "due", "amount"]
+        : ["title", "owner", "state", "due"];
+  const fields =
+    list === "clients"
+      ? [...columns, "notes"]
+      : list === "invoices"
+        ? [...columns, "owner", "updated"]
+        : [...columns, "updated"];
+  return {
+    name,
+    version: 1,
+    pages: [
+      {
+        id: "home",
+        blocks: [
+          {
+            type: "list",
+            id: "entries",
+            title: list === "invoices" ? "Invoices" : name,
+            source: {
+              list,
+              ...(list === "clients"
+                ? { where: [{ field: "kind", op: "is", value: "client" }] }
+                : list === "work" || list === "projects"
+                  ? { where: [{ field: "state", op: "not", value: "done" }] }
+                  : {}),
+              sort: { field: "updated", dir: "desc" },
+            },
+            layout: "rows",
+            views: ["rows", "table", "board"],
+            columns,
+            opens: "entry",
+          },
+        ],
+      },
+      { id: "entry", param: "key", blocks: [{ type: "record", id: "details", list, fields }] },
+    ],
+  };
+}
+
+export const KIN_SPACE_PRESETS: Readonly<Record<string, KinSpaceBody>> = {
+  prospects: PROSPECTS,
+  tasks: starter("Tasks", "work"),
+  projects: starter("Projects", "projects"),
+  clients: starter("Clients", "clients"),
+  money: starter("Money", "invoices"),
+};

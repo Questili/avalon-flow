@@ -3,7 +3,7 @@ import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
 import { KIN_MONEY_SEARCH_KINDS, type KinAccessMeResult } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Keyboard, ScrollView, type TextInputInstance, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -27,6 +27,8 @@ import type { KinWorkTarget } from "./state/useKinWork";
 
 type SearchProps = KinWorkTarget & {
   readonly children?: ReactNode;
+  /** Words the box opens with; the host still decides what they find. */
+  readonly initialText?: string;
   readonly inline?: {
     readonly header: AppBarProps;
     readonly bottomClearance: number;
@@ -78,6 +80,11 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const place = useKinResultReturn(state.hits !== null && !state.loading);
+  const [initialText] = useState(() => props.initialText?.trim() ?? "");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host once for the words the screen was opened with
+  useEffect(() => {
+    if (initialText !== "") search.setText(initialText);
+  }, [search, initialText]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host must authorize fresh hits whenever the search becomes visible again
   useEffect(() => {
     if (focused && foreground) search.retry();

@@ -78,7 +78,7 @@ import {
 import { campaignsNamed, partyPage, projectDetail, sourceShown } from "./crm.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { keyEventSql, typedSql } from "../chat/keySent.ts";
-import { fold, matchName, titleKey } from "./nameMatch.ts";
+import { fold, matchName, titleKey, typedName, type NameMatch } from "./nameMatch.ts";
 import { lastContacts } from "./touches.ts";
 import {
   agentMayFund,
@@ -1840,6 +1840,31 @@ export const clientOnRecord = Effect.fn("KinWorkTools.clientOnRecord")(function*
   } satisfies typeof ClientOnRecord.Type;
 });
 
+const ambiguousNames = (list: string, text: string, matches: ReadonlyArray<string>) =>
+  invalid(
+    `Several ${list} could be ${capText(text, 60)}: ${matches.join("; ")}. Ask which one is meant, or use the key.`,
+  );
+
+/** A legal name and a nickname can both answer to the same words; only a key outranks them. */
+const matchClient = <T extends { key: string; name: string; nickname: string | null }>(
+  text: string,
+  rows: ReadonlyArray<T>,
+): NameMatch<T> => {
+  const wanted = typedName(text);
+  const key = rows.find((row) => typedName(row.key) === wanted);
+  if (key !== undefined) return { _tag: "found", item: key };
+  const named = rows.filter(
+    (row) =>
+      typedName(row.name) === wanted ||
+      (row.nickname !== null && typedName(row.nickname) === wanted),
+  );
+  return named.length > 1
+    ? { _tag: "ambiguous", items: named }
+    : named.length === 1 && typedName(named[0]!.nickname ?? "") === wanted
+      ? { _tag: "found", item: named[0]! }
+      : matchName(text, rows);
+};
+
 /**
  * A client or project the lead named by key, or by name as typed, among the active ones. In a turn
  * others read, one they may not all see answers exactly as one that doesn't exist. `kind` is the
@@ -1861,22 +1886,24 @@ export const refRecord = Effect.fn("KinWorkTools.refRecord")(function* (
     createdAt: number;
     active: number;
     kind: string;
+    nickname: string | null;
     address: string | null;
     partyId: string | null;
   }>`
     SELECT r.record_id AS "recordId", r.key, r.title AS name, r.created_at AS "createdAt",
       r.state NOT IN ('done', 'dropped') AS active, ${clientFamily(sql, sql`r.category`)} AS kind,
+      json_extract(r.fields_json, '$.nickname') AS nickname,
       json_extract(r.fields_json, '$.address') AS address, r.party_id AS "partyId"
     FROM kin_records r WHERE r.org_id = ${lead.orgId} AND r.register_id = ${list} AND ${sees}
     ORDER BY r.key LIMIT ${REF_CANDIDATES}`;
   const open = rows.filter((row) => row.active === 1 || row.key === text.toUpperCase());
   if (kind !== undefined && list === "clients") {
-    const own = matchName(
+    const own = matchClient(
       text,
       open.filter((row) => row.kind === kind),
     );
     if (own._tag === "found") {
-      const other = matchName(
+      const other = matchClient(
         text,
         open.filter((row) => row.kind !== kind),
       );
@@ -1895,7 +1922,7 @@ export const refRecord = Effect.fn("KinWorkTools.refRecord")(function* (
       };
     }
   }
-  const match = matchName(text, open);
+  const match = list === "clients" ? matchClient(text, open) : matchName(text, open);
   if (match._tag === "found") return { ...match.item, also: undefined };
   if (match._tag === "ambiguous") {
     const shown = match.items.slice(0, 5);
@@ -1912,14 +1939,18 @@ export const refRecord = Effect.fn("KinWorkTools.refRecord")(function* (
         : new Map<string, string>();
     const fact = (row: (typeof shown)[number]) =>
       list === "clients"
-        ? [row.kind, ...(row.address === null ? [] : [capText(row.address.split("\n")[0]!, 60)])]
+        ? [
+            row.kind,
+            ...(row.nickname === null ? [] : [capText(row.nickname, 60)]),
+            ...(row.address === null ? [] : [capText(row.address.split("\n")[0]!, 60)]),
+          ]
         : ((client) => (client === undefined ? ["no client"] : [`for ${client}`]))(
             row.partyId === null ? undefined : clients.get(row.partyId),
           );
-    return yield* invalid(
-      `Several ${list} could be ${capText(text, 60)}: ${shown
-        .map((row) => `${row.name} (${[row.key, ...fact(row)].join(", ")})`)
-        .join("; ")}. Ask which one is meant, or use the key.`,
+    return yield* ambiguousNames(
+      list,
+      text,
+      shown.map((row) => `${row.name} (${[row.key, ...fact(row)].join(", ")})`),
     );
   }
   const nearest =
@@ -3415,7 +3446,10 @@ const createRow = Effect.fnUntraced(function* (
   const from =
     promised === undefined
       ? undefined
-      : yield* checkedFrom(lead.orgId, partyId, promised).pipe(asField("from"));
+      : yield* checkedFrom(lead.orgId, partyId, promised, {
+          agentId: lead.agentId,
+          chatId: source?.chatId,
+        }).pipe(asField("from"));
   if (contactFor !== undefined && partyId !== undefined)
     yield* memberAddsContact(lead.orgId, contactFor, {
       party: { recordId: partyId },
@@ -3626,7 +3660,14 @@ const createRow = Effect.fnUntraced(function* (
   const twin =
     kind === undefined
       ? undefined
-      : yield* sameNamed(lead, list, row.title, null, kind === "vendor" ? "client" : "vendor");
+      : yield* sameNamed(
+          lead,
+          list,
+          row.title,
+          null,
+          kind === "vendor" ? "client" : "vendor",
+          "notice",
+        );
   const alsoNamed =
     party?.also ??
     (twin === undefined
@@ -4010,19 +4051,34 @@ const sameNamed = Effect.fn("KinWorkTools.sameNamed")(function* (
   title: string,
   partyId: string | null,
   kind: string | undefined,
+  purpose: "write" | "notice" = "write",
 ) {
   const sql = yield* SqlClient.SqlClient;
   // In a turn others read, one they can't see is not there: the write's own guard then decides.
   const team = yield* viewOf(lead);
-  const [row] = yield* sql<{ key: string; title: string }>`SELECT r.key, r.title
+  const matches = yield* sql<{
+    key: string;
+    title: string;
+    nickname: string | null;
+  }>`SELECT r.key, r.title,
+      json_extract(r.fields_json, '$.nickname') AS nickname
     FROM kin_records r
     WHERE r.org_id = ${lead.orgId} AND r.register_id = ${list}
       AND r.state NOT IN ('done', 'dropped') AND lower(r.title) = lower(${title})
       AND (${list} != 'contacts' OR r.party_id IS ${partyId})
       AND (${list} != 'clients' OR ${clientFamily(sql, sql`r.category`)} = ${clientFamily(sql, sql`${kind ?? "client"}`)})
       AND ${team === undefined ? sql`1 = 1` : viewSees(sql, team.people)}
-    ORDER BY +r.key LIMIT 1`;
-  return row;
+    ORDER BY +r.key LIMIT ${list === "clients" && purpose === "write" ? 5 : 1}`;
+  if (matches.length > 1)
+    return yield* ambiguousNames(
+      list,
+      title,
+      matches.map(
+        (row) =>
+          `${row.title} (${row.key}${row.nickname === null ? "" : `, ${capText(row.nickname, 60)}`})`,
+      ),
+    );
+  return matches[0];
 });
 
 /** The party a money entry's client field means: who an expense paid, who an invoice bills. */

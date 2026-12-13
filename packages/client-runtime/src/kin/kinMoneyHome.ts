@@ -26,9 +26,7 @@ import { KIN_MONEY, kinMoneyView, type KinListOpen, type KinMoneyView } from "./
 import { kinWorkDueLabel } from "./kinWork.ts";
 
 /**
- * Money's home on the phone: the bank's own figure first, then the newest bank lines, what is
- * owed either way, partners, one row each for the month, the next 30 days and what to look at,
- * and one quiet row for set-up. Every figure is the host's; this only words and orders them.
+ * Money's home. Every figure is the host's; this only words and orders them.
  */
 
 export const KIN_MONEY_HOME = {

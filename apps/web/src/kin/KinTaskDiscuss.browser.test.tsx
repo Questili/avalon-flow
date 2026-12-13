@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   KinChatId,
+  KinAgentId,
   KinOrgId,
   KinPersonId,
   KinRecordKey,
@@ -96,6 +97,8 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { act, render } from "../../test/render";
 import { ToastProvider } from "../components/ui/toast";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { useComposerDraftStore } from "../composerDraftStore";
+import { clearKinDraft, kinAttachmentTarget, kinDraftKey, kinDraftAtom } from "./kinDraft";
 import { KinChatWithPanel } from "./KinSidePanel";
 import { KinChatTaskPin } from "./KinChatTaskPin";
 import { KinTaskDiscussCard, KinTaskRowChat } from "./KinTaskDiscuss";
@@ -179,7 +182,14 @@ const card = (item: Partial<Parameters<typeof KinTaskDiscussCard>[0]["item"]>) =
     <KinTaskDiscussCard
       environmentId={env}
       orgId={orgId}
-      item={{ key, title, state: "doing", discussion: discussed(), ...item }}
+      item={{
+        key,
+        title,
+        owner: { _tag: "person", personId: rhea },
+        state: "doing",
+        discussion: discussed(),
+        ...item,
+      }}
       names={names}
       now={now}
       teammates={teammates}
@@ -201,7 +211,7 @@ describe("a task's Discuss card", () => {
     await expect.element(open.getByText("Start a chat with Priya and Daniel")).toBeVisible();
     await userEvent.click(open);
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-task-w12"));
-    expect(host.calls).toEqual([{ orgId, key }]);
+    expect(host.calls).toEqual([{ orgId, key, direct: {} }]);
   });
 
   it("with a chat: the newest line, its file and how many are new, opening the chat itself", async () => {
@@ -240,6 +250,38 @@ describe("a task's Discuss card", () => {
     await expect.element(page.getByText("1 new")).toBeVisible();
   });
 
+  it("keeps the direct chat's draft and attachments separate even if there is no text yet", async () => {
+    const chatId = KinChatId.make("chat-pair");
+    const draftKey = kinDraftKey(env, orgId, chatId);
+    const target = kinAttachmentTarget(draftKey);
+    const file = {
+      type: "file" as const,
+      id: "only-file",
+      name: "private.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 4,
+      file: null,
+    };
+    const store = useComposerDraftStore.getState();
+    for (const text of ["Unrelated draft", ""]) {
+      await setup({ _tag: "direct", chatId, task: { key, title } });
+      clearKinDraft(draftKey);
+      store.setPrompt(target, text);
+      store.addFiles(target, [file], { appendReference: false });
+      await using screen = await render(
+        card({
+          discussion: { chatId: null, unread: 0, lastMessage: null, members: people.slice(0, 2) },
+        }),
+        { router: "/kin/env-1/org-1/tasks" },
+      );
+      await userEvent.click(page.getByRole("button", { name: "Open a direct chat with Priya" }));
+      await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-pair"));
+      expect(store.getComposerDraft(target)?.prompt).toBe(text);
+      expect(store.getComposerDraft(target)?.files).toEqual([file]);
+    }
+    clearKinDraft(draftKey);
+  });
+
   it("only the reader on it: opens their agent's chat, or a two-person chat with a teammate", async () => {
     await setup({
       _tag: "solo",
@@ -258,22 +300,45 @@ describe("a task's Discuss card", () => {
       await userEvent.click(page.getByRole("button", { name: "Your agent" }));
       await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-rhea-milo"));
     }
-    await setup({ _tag: "chat", chat: { chatId: taskChat }, created: true });
+    const direct = KinChatId.make("chat-priya");
+    const draftKey = kinDraftKey(env, orgId, direct);
+    clearKinDraft(draftKey);
+    await setup({ _tag: "direct", chatId: direct, task: { key, title } });
     await using screen = await render(card({ discussion: solo }), {
       router: "/kin/env-1/org-1/tasks",
     });
     await userEvent.click(page.getByRole("button", { name: "A teammate" }));
     await expect.element(page.getByPlaceholder("Search people", { exact: true })).toBeVisible();
     await userEvent.click(page.getByRole("menuitem", { name: /Priya/ }));
-    await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-task-w12"));
-    expect(host.calls).toEqual([{ orgId, key, withPersonId: priya }]);
+    await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-priya"));
+    expect(host.calls).toEqual([{ orgId, key, direct: { personId: priya } }]);
+    expect(appAtomRegistry.get(kinDraftAtom(draftKey))).toBe(`About ${key} (${title}): `);
+    clearKinDraft(draftKey);
   });
 
-  it("an agent holding the reader's task is not who the chat is with: it reads as theirs alone", async () => {
-    await setup();
+  it("a host that ignores a direct pick never gets a retry that would invite the teammate", async () => {
+    await setup({ _tag: "solo", agentChatId: null, agentId: null, task: {} });
+    const solo = { chatId: null, unread: 0, lastMessage: null, members: [member(rhea, "Rhea")] };
+    await using screen = await render(card({ discussion: solo }), {
+      router: "/kin/env-1/org-1/tasks",
+    });
+    await userEvent.click(page.getByRole("button", { name: "A teammate" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /Priya/ }));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "This company's Avalon Flow is older than this app. Ask its owner to update its computer.",
+      );
+    expect(at(screen)).toBe("/kin/env-1/org-1/tasks");
+    expect(host.calls).toEqual([{ orgId, key, direct: { personId: priya } }]);
+  });
+
+  it("an agent holding the reader's task is the direct chat, not a task group", async () => {
+    await setup({ _tag: "solo", agentChatId: "chat-agent", agentId: "milo", task: { key, title } });
     const milo = { principal: { _tag: "agent" as const, agentId: "milo" }, name: "Milo" };
-    await using _screen = await render(
+    await using screen = await render(
       card({
+        owner: { _tag: "agent", agentId: KinAgentId.make("milo") },
         discussion: {
           chatId: null,
           unread: 0,
@@ -282,8 +347,11 @@ describe("a task's Discuss card", () => {
         } as KinTaskDiscussion,
       }),
     );
-    await expect.element(page.getByRole("button", { name: "Your agent" })).toBeVisible();
-    await expect.element(page.getByText(/Start a chat with Milo/)).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Open a direct chat with Milo" }));
+    await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-agent"));
+    const draftKey = kinDraftKey(env, orgId, "chat-agent");
+    expect(appAtomRegistry.get(kinDraftAtom(draftKey))).toContain(key);
+    clearKinDraft(draftKey);
   });
 
   it("says what the host refused, under the card", async () => {
@@ -332,7 +400,7 @@ describe("a task's Discuss card", () => {
     await expect.element(page.getByText("4 new")).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Discuss: open the chat" }));
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-task-w12"));
-    expect(host.calls).toEqual([{ orgId, key }]);
+    expect(host.calls).toEqual([{ orgId, key, direct: {} }]);
   });
 
   it("offers nothing the host wouldn't take: an older host, or a reader who may not discuss", async () => {

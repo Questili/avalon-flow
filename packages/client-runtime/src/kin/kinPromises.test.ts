@@ -4,7 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { formatKinTime } from "./kinScreenState.ts";
 import {
+  kinChatPromiseFilters,
   kinContractLine,
+  kinDealAgreements,
   kinNoticeDays,
   kinPromiseFromText,
   kinPromiseOf,
@@ -13,6 +15,13 @@ import {
 
 // Run under TZ=UTC, Pacific/Auckland and America/Los_Angeles: the day is the reader's own.
 const day = (at: string) => formatKinTime(new Date(at), new Date("2030-01-01T00:00:00.000Z"));
+
+it("refreshes both sides of a promise change without counting mistakes as closed", () => {
+  expect([...kinChatPromiseFilters("open", "done")]).toEqual(["open", "done", "both"]);
+  expect([...kinChatPromiseFilters("dropped", "open")]).toEqual(["dropped", "open", "both"]);
+  expect([...kinChatPromiseFilters("open", "mistake")]).toEqual(["open", "mistake"]);
+  expect([...kinChatPromiseFilters("open", "open")]).toEqual(["open"]);
+});
 
 describe("kinPromiseFromText", () => {
   it("says where a promise was made, on the reader's own day", () => {
@@ -75,4 +84,34 @@ describe("kinNoticeDays", () => {
     for (const text of ["0", "731", "2.5", "sixty", "-3"])
       expect(kinNoticeDays(text)).toEqual({ problem: KIN_PROMISES.noticeDaysProblem });
   });
+});
+
+it("extracts only definite agreements and previews the company's civil due days", () => {
+  const now = new Date("2026-11-20T01:00:00Z");
+  const preview = (words: string) => kinDealAgreements(words, "Willow", now, "America/Los_Angeles");
+  expect(
+    preview(
+      "I’ll send the proof Friday. Willow will send the logos Monday. We might do a second cover.",
+    ),
+  ).toEqual([
+    {
+      title: "Send the proof",
+      side: "ours",
+      dueAt: "2026-11-20",
+      dueAllDay: true,
+      from: "I’ll send the proof Friday",
+    },
+    {
+      title: "Send the logos",
+      side: "theirs",
+      dueAt: "2026-11-23",
+      dueAllDay: true,
+      from: "Willow will send the logos Monday",
+    },
+  ]);
+  expect(
+    preview(
+      "I will try to send it. Willow will send it? I’ll send it if they pay. Example: We will ship Monday. Birch will deliver lunch.",
+    ),
+  ).toEqual([]);
 });

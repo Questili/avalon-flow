@@ -1,4 +1,6 @@
 import {
+  KIN_INVOICE_CHAT_TEAM_PREFIX,
+  kinInvoiceChatRecordId,
   KIN_TEAM_ROOM_TEAM_ID,
   KinChatId,
   KinMemberId,
@@ -15,7 +17,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { effectiveAudience, peopleBehind } from "../lead/Audience.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { canHearRecord, personSeesRecord } from "../work/recordSight.ts";
-import { teamVisible } from "../work/teamView.ts";
+import { invoiceReaders, teamVisible } from "../work/teamView.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
 import { historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
 
@@ -86,6 +88,19 @@ export const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
   if (identity._tag === "person" && teamId === KIN_TEAM_ROOM_TEAM_ID)
     return yield* ownerLevel(identity.orgId, identity.personId);
 
+  const invoiceId = kinInvoiceChatRecordId(teamId);
+  if (invoiceId !== null) {
+    const people =
+      identity._tag === "person" ? [identity.personId] : yield* actingPeopleForAgent(identity);
+    if (people === null || people.length === 0) return false;
+    for (const person of people) {
+      const readers = yield* invoiceReaders(identity.orgId, [invoiceId], person).pipe(
+        Effect.mapError(toPersistenceSqlError("KinChatMembers.invoiceSight")),
+      );
+      if (readers.length === 0) return false;
+    }
+    return true;
+  }
   if (taskRecordId === null) return true;
 
   if (identity._tag === "person") {
@@ -182,6 +197,22 @@ export const personCanReadChat = Effect.fn("KinChatMembers.personCanReadChat")(f
   return Option.isSome(yield* readableMemberForPerson(orgId, personId, chatId));
 });
 
+export const visibleInvoiceIds = Effect.fn("KinChatMembers.visibleInvoiceIds")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  chats: ReadonlyArray<{ readonly teamId: string | null }>,
+) {
+  const ids = new Set<string>();
+  for (const chat of chats) {
+    const id = kinInvoiceChatRecordId(chat.teamId);
+    if (id !== null) ids.add(id);
+  }
+  const readers = yield* invoiceReaders(orgId, [...ids], personId).pipe(
+    Effect.mapError(toPersistenceSqlError("KinChatMembers.visibleInvoiceIds")),
+  );
+  return new Set(readers.map((entry) => entry.recordId));
+});
+
 /** Batched task-record visibility for one person: returns the subset of `recordIds` they see. */
 export const personVisibleTaskRecords = Effect.fn("KinChatMembers.personVisibleTaskRecords")(
   function* (orgId: KinOrgId, personId: KinPersonId, recordIds: ReadonlyArray<string>) {
@@ -207,14 +238,25 @@ export const visibleChatsForPerson = Effect.fn("KinChatMembers.visibleChatsForPe
     chatId: KinChatId;
     teamId: string | null;
     taskRecordId: string | null;
-  }>`SELECT chat_id AS "chatId", team_id AS "teamId", task_record_id AS "taskRecordId"
-    FROM kin_chats
-    WHERE org_id = ${identity.orgId} AND chat_id IN ${sql.in([...new Set(chatIds)])}
-      AND (task_record_id IS NOT NULL OR team_id = ${KIN_TEAM_ROOM_TEAM_ID})`.pipe(
+    member: number;
+  }>`SELECT c.chat_id AS "chatId", c.team_id AS "teamId", c.task_record_id AS "taskRecordId",
+      CASE WHEN c.team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"} THEN EXISTS (
+        SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+          AND m.person_id = ${identity.personId} AND m.left_at IS NULL
+      ) ELSE 1 END AS member
+    FROM kin_chats c
+    WHERE c.org_id = ${identity.orgId} AND c.chat_id IN ${sql.in([...new Set(chatIds)])}
+      AND (task_record_id IS NOT NULL OR team_id = ${KIN_TEAM_ROOM_TEAM_ID}
+        OR team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"})`.pipe(
     Effect.mapError(toPersistenceSqlError("KinChatMembers.visibleChatsForPerson")),
   );
   const allowed = new Set(chatIds);
   if (linked.length === 0) return allowed;
+  const invoices = yield* visibleInvoiceIds(identity.orgId, identity.personId, linked);
+  for (const row of linked) {
+    const invoiceId = kinInvoiceChatRecordId(row.teamId);
+    if (invoiceId !== null && (!row.member || !invoices.has(invoiceId))) allowed.delete(row.chatId);
+  }
   if (yield* ownerLevel(identity.orgId, identity.personId)) return allowed;
   const tasks = linked.flatMap((row) => (row.taskRecordId === null ? [] : [row.taskRecordId]));
   const seen = yield* personVisibleTaskRecords(identity.orgId, identity.personId, tasks);

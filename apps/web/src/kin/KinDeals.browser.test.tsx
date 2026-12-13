@@ -343,14 +343,16 @@ describe("one deal's page", () => {
     await expect.element(page.getByText("At the site visit")).toBeVisible();
     await expect.element(page.getByText("From a meeting")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Add" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "They promise" }));
-    expect(onAddTask).toHaveBeenCalledWith(
-      expect.objectContaining({
-        party: { key: "C-1", title: "Brightwater Clinics" },
-        side: "theirs",
-        deal: { key: "DL-7", title: "Clinic scheduling pilot" },
-      }),
-    );
+    const field = page.getByRole("textbox", { name: "What did you agree?" });
+    const text =
+      "I’ll send the proof Friday. Brightwater will send the logos Monday. We might do a second cover.";
+    await userEvent.fill(field, text);
+    await expect.element(page.getByText(/We: Send the proof/)).toBeVisible();
+    await expect.element(page.getByText(/Brightwater Clinics: Send the logos/)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Keep draft" }));
+    await userEvent.click(page.getByRole("button", { name: "Resume draft" }));
+    await expect.element(field).toHaveValue(text);
+    expect(onAddTask).not.toHaveBeenCalled();
   });
 
   it("moves to the next stage, wins, and loses with a reason", async () => {
@@ -478,17 +480,36 @@ describe("one deal's page", () => {
   });
 
   it("offers Mark won once its quote is accepted", async () => {
-    const quoted = deal(4, "Warehouse app", {
-      quote: {
-        recordId: KinRecordId.make("rec-q"),
-        key: KinRecordKey.make("QT-17"),
-        title: "QT-17",
-        accepted: true,
-      },
-    });
+    const quoted = deal(4, "Warehouse app", { quote: quote(17, "QT-17", true) });
     const { move } = setup({ page: dealPage(quoted) });
     await using _screen = await renderPage();
     await userEvent.click(page.getByRole("button", { name: "Mark won" }));
+    expect(move).toHaveBeenLastCalledWith(quoted, { _tag: "won" });
+  });
+
+  it("asks before converting a prospect, including when winning from an accepted quote", async () => {
+    const quoted = deal(4, "Warehouse app", {
+      party: {
+        recordId: KinRecordId.make("rec-c1"),
+        key: KinRecordKey.make("C-1"),
+        title: "Willow",
+        prospect: true,
+      },
+      quote: quote(17, "QT-17", true),
+    });
+    const { move } = setup({ page: dealPage(quoted) });
+    await using _screen = await renderPage();
+    const ask = page.getByRole("alertdialog");
+    await userEvent.click(page.getByRole("button", { name: "Won", exact: true }));
+    await expect.element(ask.getByText("Mark as won and make Willow a client.")).toBeVisible();
+    await userEvent.click(ask.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(page.getByRole("button", { name: "Move to… Warehouse app" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Won" }));
+    await userEvent.click(ask.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(page.getByRole("button", { name: "Mark won" }));
+    await expect.element(ask).toBeVisible();
+    expect(move).not.toHaveBeenCalled();
+    await userEvent.click(ask.getByRole("button", { name: "Mark won" }));
     expect(move).toHaveBeenLastCalledWith(quoted, { _tag: "won" });
   });
 });
@@ -580,13 +601,20 @@ describe("Settings → Deals", () => {
     expect(setStages).not.toHaveBeenCalled();
   });
 
+  it("offers stage editing but no removal, deal counts or reminder controls to a Prospects editor", async () => {
+    setup({ stages: { ...held(false), editStages: true, open: {} } });
+    await using _screen = await renderSettings();
+    await expect.element(page.getByRole("button", { name: "Add stage" })).toBeVisible();
+    await expect.element(page.getByText("14 days")).toBeVisible();
+    expect(page.getByRole("combobox").elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Edit stage: Deciding" }));
+    expect(page.getByRole("button", { name: /Remove/ }).elements()).toHaveLength(0);
+  });
   it("shows a teammate the stages to read, not change", async () => {
     setup({ stages: held(false) });
     await using _screen = await renderSettings();
     await expect
-      .element(
-        page.getByText("How every deal in the company moves. The owner and co-owners set it."),
-      )
+      .element(page.getByText("Owners and Prospects editors set the stages for the team."))
       .toBeVisible();
     await expect.element(page.getByText("Deciding")).toBeVisible();
     expect(page.getByRole("button", { name: /Edit stage/ }).elements()).toHaveLength(0);

@@ -366,14 +366,13 @@ export function KinStandInLine(props: {
         >
           {message}
         </AppText>
-        <View className="flex-row gap-4">
+        <View className="flex-row flex-wrap gap-x-4">
           {action === null ? null : (
             <Pressable
               accessibilityRole="button"
               disabled={onPress === null}
               onPress={onPress ?? undefined}
-              hitSlop={8}
-              className="active:opacity-60"
+              className="min-h-[48px] min-w-[48px] justify-center active:opacity-60"
             >
               <AppText
                 textRole="caption"
@@ -387,8 +386,7 @@ export function KinStandInLine(props: {
           <Pressable
             accessibilityRole="button"
             onPress={onUseHere}
-            hitSlop={8}
-            className="active:opacity-60"
+            className="min-h-[48px] min-w-[48px] justify-center active:opacity-60"
           >
             <AppText
               textRole="caption"

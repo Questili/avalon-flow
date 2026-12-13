@@ -166,7 +166,7 @@ const KIN_ROWS =
 
 function setup(
   destinations: ReadonlyArray<KinDestination>,
-  spaces: ReadonlyArray<{ id: string; name: string; dock: boolean }> = [],
+  spaces: ReadonlyArray<{ id: string; name: string; dock: boolean; customized?: true }> = [],
 ) {
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
   groupsSeen.values = [];
@@ -326,6 +326,21 @@ describe("Kin's rows in the command palette", () => {
     await userEvent.click(page.getByRole("option", { name: /^Open settings/ }));
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname.startsWith("/settings")).toBe(true),
+    );
+  });
+
+  it("opens the saved layout from the one primary Space command", async () => {
+    setup(["chats", "tasks"], [{ id: "tasks", name: "Team work", dock: false, customized: true }]);
+    await using screen = await renderPalette();
+    const values = groupsSeen.values.at(-1) ?? [];
+    expect(values).toContain("action:kin-tasks");
+    expect(values).not.toContain("action:kin-space-tasks");
+    await userEvent.type(page.getByRole("combobox"), "tasks");
+    await userEvent.click(page.getByRole("option", { name: /^Team work/ }));
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(
+        `/kin/${target.environmentId}/${target.orgId}/space/tasks`,
+      ),
     );
   });
 

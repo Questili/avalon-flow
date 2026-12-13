@@ -6,7 +6,11 @@ import {
 } from "@t3tools/client-runtime/kin/kinListSwitch";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
-import type { KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
+import {
+  kinPrimaryLayout,
+  kinPrimarySpace,
+  type KinDestination,
+} from "@t3tools/client-runtime/kin/kinNavigation";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
   type EnvironmentId,
@@ -14,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import type { AnyRouter } from "@tanstack/react-router";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { resolveShortcutCommand } from "../keybindings";
@@ -24,7 +28,7 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 
 import { kinClient } from "./kinClient";
 import { toggleKinDeveloperPanel } from "./kinDeveloperState";
-import { KIN_PLACE_PATH } from "./kinPlaces";
+import { KIN_PLACE_PATH, KIN_SPACE_PATH } from "./kinPlaces";
 import type { KinWorkTarget } from "./useKinWork";
 import { hasSavedKinHost, kinHostAtom, kinHostKeptTarget } from "./useKinHost";
 import { kinPlacesAtom } from "./kinPlacesAtom";
@@ -72,8 +76,9 @@ const kinChatAt = (pathname: string) => {
  */
 export function kinDestinationAt(pathname: string): KinDestination | null {
   if (kinListAt(pathname) !== "kin") return null;
-  const page = pathname.split("/")[4];
-  if (page === "list" || page === "lists" || page === "scheduled" || page === "space") return null;
+  const [, , , , page, space] = pathname.split("/");
+  if (page === "space") return kinPrimarySpace(space);
+  if (page === "list" || page === "lists" || page === "scheduled") return null;
   if (page === "tasks" || page === "money" || page === "clients" || page === "files") return page;
   // An old Docs address is on its way to Files.
   if (page === "docs") return "files";
@@ -281,7 +286,19 @@ export function registerKinListCommands(
           link !== undefined
             ? () => link.click()
             : target !== null && destination !== undefined
-              ? () => void router.navigate(kinDestinationLink(destination, target, true))
+              ? () => {
+                  const read = registry.get(
+                    kinClient.spacesList({
+                      environmentId: target.environmentId,
+                      input: { orgId: target.orgId },
+                    }),
+                  );
+                  const layout = kinPrimaryLayout(
+                    AsyncResult.getOrElse(read, () => null)?.spaces ?? [],
+                    destination,
+                  );
+                  void router.navigate(kinDestinationLink(destination, target, true, null, layout));
+                }
               : null;
         if (go === null) return false;
         event.preventDefault();
@@ -361,7 +378,10 @@ export function kinDestinationLink(
   narrow = false,
   /** Where the person is: Chats pressed in a chat goes to the Chats home, as a tab pressed twice. */
   from: string | null = null,
+  layout: ReturnType<typeof kinPrimaryLayout> = null,
 ) {
+  if (layout?.customized)
+    return { to: KIN_SPACE_PATH, params: { ...target, space: destination } } as const;
   if (destination !== "chats") return { to: KIN_PLACE_PATH[destination], params: target } as const;
   // A wide window shows the list beside the chat, so from elsewhere Chats comes back to the chat
   // you left.

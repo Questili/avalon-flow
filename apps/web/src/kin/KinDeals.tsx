@@ -9,7 +9,11 @@ import {
   kinDealStepHint,
   kinDealValueRead,
 } from "@t3tools/client-runtime/kin/kinDeals";
-import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
+import {
+  KIN_WORK_NEW_COPY,
+  kinWorkDueChoices,
+  type KinWorkRef,
+} from "@t3tools/client-runtime/kin/kinWork";
 import {
   type KinDealMove,
   type KinDealRow,
@@ -18,7 +22,7 @@ import {
   type KinPersonId,
   type KinRecordKey,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, MoreHorizontalIcon, PlusIcon, TrophyIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -56,6 +60,51 @@ import { useKinHomeCurrency } from "./useKinMoney";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinSectionNamed } from "./useKinShell";
 import type { KinWorkChoices, KinWorkDirectory, KinWorkTarget } from "./useKinWork";
+
+export function KinDealStepDay(props: {
+  readonly day: string;
+  readonly zone: string | null;
+  readonly disabled: boolean;
+  readonly onPick: (day: string) => void;
+}) {
+  const gt = useGT();
+  const now = new Date(useNowMinuteMs());
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <Input
+        type="date"
+        aria-label={gt`Next step's day`}
+        className="w-40"
+        disabled={props.disabled}
+        value={props.day}
+        onChange={(event) => props.onPick(event.target.value)}
+      />
+      <Menu>
+        <MenuTrigger
+          disabled={props.disabled}
+          render={<Button type="button" size="sm" variant="ghost" />}
+        >
+          {gt`Quick dates`}
+          <ChevronDownIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          {kinWorkDueChoices(now, props.zone).map((choice) => (
+            <MenuItem
+              key={choice.day}
+              disabled={choice.day === props.day}
+              onClick={() => props.onPick(choice.day)}
+            >
+              {choice.label}
+            </MenuItem>
+          ))}
+          <MenuItem disabled={props.day === ""} onClick={() => props.onPick("")}>
+            {KIN_WORK_NEW_COPY.noDue}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
+}
 
 /** Asks why a deal was lost, in a line, before it is marked lost. */
 export function KinDealLostDialog(props: {
@@ -194,6 +243,8 @@ export function KinClientDeals(
   if (state._tag !== "ready") return null;
   const section = kinDealsSection(state.value.deals, props.directory.names, now, props.party.key);
   const first = section.rows[0];
+  const canAdd = state.value.canCreate && !props.closed && props.onNew !== null;
+  if (first === undefined && !canAdd) return null;
   return (
     <KinWorkSection
       title={KIN_DEALS.section}
@@ -208,7 +259,7 @@ export function KinClientDeals(
           }
         : {})}
       action={
-        state.value.canCreate && !props.closed && props.onNew !== null ? (
+        canAdd ? (
           <Button size="xs" variant="ghost" onClick={props.onNew}>
             <PlusIcon />
             {KIN_DEALS.newDeal}
@@ -343,7 +394,6 @@ export function KinDealNewDialog(
     owner: useId(),
     source: useId(),
     step: useId(),
-    stepDay: useId(),
     none: useId(),
   };
   const read = kinDealValueRead(value, home, useMessages());
@@ -498,21 +548,20 @@ export function KinDealNewDialog(
         />
       </Field>
       <Field id={ids.step} label={KIN_DEALS.nextStep} hint={stepHint}>
-        <div className="grid grid-cols-[1fr_auto] gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Input
             id={ids.step}
-            disabled={noneYet}
+            className="min-w-40 flex-1"
+            disabled={noneYet || busy}
             maxLength={280}
             value={step}
             onChange={(event) => setStep(event.target.value)}
           />
-          <Input
-            id={ids.stepDay}
-            type="date"
-            aria-label="Next step's day"
-            disabled={noneYet}
-            value={stepDay}
-            onChange={(event) => setStepDay(event.target.value)}
+          <KinDealStepDay
+            day={stepDay}
+            zone={props.directory.names.zone}
+            disabled={noneYet || busy}
+            onPick={setStepDay}
           />
         </div>
       </Field>

@@ -37,6 +37,7 @@ import {
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkDayOf } from "@t3tools/client-runtime/kin/kinWork";
+import { kinInvoiceEmpty } from "@t3tools/client-runtime/kin/kinMoneyLists";
 import { kinMoneyListChips } from "@t3tools/client-runtime/kin/kinMoney";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import type {
@@ -213,7 +214,9 @@ function KinListEntries(
   const clientsOn = useKinSectionOn(props.environmentId, "clients");
   const named = useKinSectionNamed(props.environmentId);
   const category = filter.noCategory ? NONE : (filter.category ?? ANY);
-  const nothing = kinListNothing(def, filter);
+  const invoiceEmpty = def.list === "invoices" ? kinInvoiceEmpty(filter, m) : null;
+  const allClients = invoiceEmpty?.allClients;
+  const nothing = invoiceEmpty ?? kinListNothing(def, filter);
   const footer = kinListFooter(rows.length, state.total, state.more);
   const searchId = useId();
   const watches = kinListWatches(def);
@@ -224,7 +227,7 @@ function KinListEntries(
   // Money's own lists open on its few tabs; every other list keeps a chip per status.
   const now = useNowMinuteMs();
   const month = kinWorkDayOf(new Date(now)).slice(0, 7);
-  const chips = kinMoneyListChips(def, filter, month) ?? kinListChips(def, filter);
+  const chips = kinMoneyListChips(def, filter, month, m) ?? kinListChips(def, filter);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
       <div
@@ -497,7 +500,16 @@ function KinListEntries(
               className="py-4"
             />
           ) : rows.length === 0 ? (
-            <KinWorkNotice {...nothing} />
+            <KinWorkNotice
+              {...nothing}
+              action={
+                allClients == null ? undefined : (
+                  <Button variant="outline" onClick={() => entries.setFilter(allClients.filter)}>
+                    {named(allClients.label)}
+                  </Button>
+                )
+              }
+            />
           ) : layout === "table" ? (
             <KinPinnedTable>
               <TableHeader>
@@ -526,6 +538,7 @@ function KinListEntries(
                           {column.id === "title" ? (
                             <button
                               type="button"
+                              data-kin-row={row.key}
                               aria-label={row.accessibilityLabel}
                               onClick={() => props.onOpenKey(row.key)}
                               className="flex max-w-full items-center gap-2 rounded-sm text-start outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
@@ -671,6 +684,7 @@ export function KinListRow(props: {
     return (
       <button
         type="button"
+        data-kin-row={row.key}
         aria-label={row.accessibilityLabel}
         onClick={props.onOpen}
         className="flex w-full items-start gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
@@ -702,6 +716,7 @@ export function KinListRow(props: {
       </span>
       <button
         type="button"
+        data-kin-row={row.key}
         aria-label={row.accessibilityLabel}
         onClick={props.onOpen}
         className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"

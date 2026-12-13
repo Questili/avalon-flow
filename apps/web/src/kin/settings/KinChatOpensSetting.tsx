@@ -15,7 +15,7 @@ import { KinSettingsLoading, KinSettingsRow, KinSettingsSection } from "./KinSet
 import type { KinSettingsTarget } from "./kinSettingsTarget";
 
 /**
- * Where a record or file opened from a chat shows, beside it or in its place, synced across this
+ * Where records and files open from chats and Spaces, synced across this
  * person's devices on their own Kin profile.
  */
 export function KinChatOpensSetting(props: KinSettingsTarget) {

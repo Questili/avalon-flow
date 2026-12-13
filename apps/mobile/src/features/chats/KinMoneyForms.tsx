@@ -56,7 +56,8 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { View } from "react-native";
 
@@ -72,6 +73,8 @@ import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
 import type { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useBarOverlap } from "../../components/ui/useBarInset";
+import { removePersistedComposerAttachmentFile } from "../../lib/composerImages";
+import { kinFilesPick, kinFilesReleaseUploads, kinFilesUploadDrafts } from "./state/useKinFiles";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
 import { KinDayField } from "./components/KinDayField";
@@ -401,6 +404,12 @@ function InvoiceForm(
     />
   ) : null;
   const shown = problem ?? saving.problem;
+  const saveLabel =
+    made !== null
+      ? KIN_MONEY_FORMS.invoice.tryAgain
+      : slip !== null
+        ? KIN_AMOUNT_SLIP.save
+        : KIN_MONEY_FORMS.invoice.save;
   return (
     <KinWorkFrame
       title={KIN_MONEY_FORMS.invoice.title}
@@ -408,12 +417,7 @@ function InvoiceForm(
       showTop={shown}
       onClose={guard.close}
       confirm={{
-        label:
-          made !== null
-            ? KIN_MONEY_FORMS.invoice.tryAgain
-            : slip !== null
-              ? KIN_AMOUNT_SLIP.save
-              : KIN_MONEY_FORMS.invoice.save,
+        label: saveLabel,
         onPress: () => void save(),
         loading: saving.busy,
         disabled: saving.busy,
@@ -566,6 +570,14 @@ function InvoiceForm(
           onPress={() => setMore(true)}
         />
       )}
+      <Button
+        tone="primary"
+        fullWidth
+        label={saveLabel}
+        onPress={() => void save()}
+        loading={saving.busy}
+        disabled={saving.busy}
+      />
     </KinWorkFrame>
   );
 }
@@ -593,6 +605,27 @@ function ExpenseForm(
   const [problem, setProblem] = useState<string | null>(null);
   const [requestId] = useState(uuidv4);
   const saving = useKinNewExpense(props);
+  const m = useMessages();
+  const attach = async (from: "file" | "photo") => {
+    setProblem(null);
+    const error = await saving.attach(m(KIN_FILES.uploadFailed), async () => {
+      const picked = await kinFilesPick(from);
+      if (picked.error !== null || picked.drafts.length === 0) return picked.error;
+      if (picked.drafts.length > 1) {
+        await Promise.all(
+          picked.drafts.map((one) => removePersistedComposerAttachmentFile(one.fileUri)),
+        );
+        return m(msg("Choose one receipt at a time."));
+      }
+      const result = await kinFilesUploadDrafts(props.environmentId, picked.drafts);
+      if (result._tag === "failed") return result.text;
+      return {
+        file: result.attachments[0]!,
+        release: () => void kinFilesReleaseUploads(props.environmentId, result.attachments),
+      };
+    });
+    setProblem(error);
+  };
   const navigation = useNavigation();
   const gt = useGT();
   const canScan = useKinCanScanBills(props);
@@ -614,7 +647,7 @@ function ExpenseForm(
       ? chatFiles
       : [start, ...chatFiles];
   const guard = useFormGuard(
-    kinExpenseTyped(draft, opened),
+    saving.receipt !== null || kinExpenseTyped(draft, opened),
     saving.busy,
     KIN_MONEY_FORMS.discard.expense,
   );
@@ -772,19 +805,56 @@ function ExpenseForm(
       {choices.receipt ? (
         <>
           <ListSection>
-            <PickRow
-              label={KIN_MONEY_FORMS.expense.receipt}
-              value={draft.receipt ?? ""}
-              shown={receipt?.name ?? KIN_MONEY_FORMS.expense.noReceipt}
-              options={[
-                { id: "", title: KIN_MONEY_FORMS.expense.noReceipt },
-                ...held.map((file) => ({ id: file.attachmentId, title: file.name })),
-              ]}
-              onPick={(picked) => set({ receipt: picked === "" ? null : picked })}
-            />
+            {saving.receipt !== null ? (
+              <ListActionRow
+                label={m(KIN_MONEY_FORMS.expense.removeReceipt)}
+                description={saving.receipt.name}
+                disabled={saving.busy}
+                onPress={saving.removeReceipt}
+              />
+            ) : (
+              <>
+                <ListActionRow
+                  icon="doc.text"
+                  tone="accent"
+                  label={m(
+                    saving.uploading ? KIN_FILES.uploading : KIN_MONEY_FORMS.expense.attachReceipt,
+                  )}
+                  disabled={saving.busy}
+                  onPress={() =>
+                    Dialog.alert(
+                      m(KIN_MONEY_FORMS.expense.attachReceipt),
+                      m(KIN_MONEY_FORMS.expense.directHint),
+                      [
+                        { text: m(msg("Choose photo")), onPress: () => void attach("photo") },
+                        { text: m(msg("Choose file")), onPress: () => void attach("file") },
+                        { text: m(KIN_FILES.cancel), style: "cancel" },
+                      ],
+                    )
+                  }
+                />
+                {held.length === 0 ? null : (
+                  <PickRow
+                    disabled={saving.busy}
+                    label={KIN_MONEY_FORMS.expense.receipt}
+                    value={draft.receipt ?? ""}
+                    shown={receipt?.name ?? KIN_MONEY_FORMS.expense.noReceipt}
+                    options={[
+                      { id: "", title: KIN_MONEY_FORMS.expense.noReceipt },
+                      ...held.map((file) => ({ id: file.attachmentId, title: file.name })),
+                    ]}
+                    onPick={(picked) => set({ receipt: picked === "" ? null : picked })}
+                  />
+                )}
+              </>
+            )}
           </ListSection>
           <Text textRole="footnote" className="px-2 text-foreground-muted">
-            {gt`Choose a recent chat file. Anyone who can read the message can still see the file.`}
+            {m(
+              saving.receipt === null && held.length > 0
+                ? KIN_MONEY_FORMS.expense.receiptHint
+                : KIN_MONEY_FORMS.expense.directHint,
+            )}
           </Text>
         </>
       ) : null}

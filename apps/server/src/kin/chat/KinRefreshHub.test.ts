@@ -823,6 +823,8 @@ describe("KinRefreshHub", () => {
         "recommend/card.ts",
       ],
       kin_company_shell: ["shell/KinShell.ts"],
+      kin_space_editors: ["spaces/editors.ts"],
+      kin_chat_promises: ["work/chatPromises.ts"],
       // The watch repository alone writes these; the topic moves on visible writes.
       kin_watches: ["watches/KinWatches.ts"],
       kin_watch_looks: ["watches/KinWatches.ts"],

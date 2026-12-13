@@ -42,7 +42,8 @@ import { KinBillSendersSection } from "./KinBillSenders";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinCompanyProfile, useKinCountryNeeded } from "./state/useKinMoney";
-import type { KinWorkTarget } from "./state/useKinWork";
+import { KIN_WORK_MILESTONE } from "@t3tools/client-runtime/kin/kinWork";
+import { useKinMilestoneSetting, type KinWorkTarget } from "./state/useKinWork";
 
 export type KinCompanyParams = { readonly environmentId: string; readonly orgId: string };
 
@@ -219,6 +220,7 @@ function Profile(
         })
       )}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
+      <MilestoneSetting environmentId={environmentId} orgId={orgId} />
       <KinBankSendersSection environmentId={environmentId} orgId={orgId} />
       <KinBillSendersSection environmentId={environmentId} orgId={orgId} />
     </KinWorkFrame>
@@ -255,6 +257,43 @@ function CompanyTimeZone(props: KinWorkTarget) {
             : `${KIN_COMPANY.timeZoneUse} ${KIN_COMPANY.timeZoneFollows}`
         }
       />
+    </ListSection>
+  );
+}
+
+function MilestoneSetting(props: KinWorkTarget) {
+  const m = useMessages();
+  const setting = useKinMilestoneSetting(props);
+  return (
+    <ListSection title={m(KIN_WORK_MILESTONE.setting)} footer={m(KIN_WORK_MILESTONE.hint)}>
+      {setting.failed ? (
+        <KinLoadFailedRow
+          title={m(KIN_WORK_MILESTONE.loadFailed)}
+          cause={null}
+          onRetry={setting.refresh}
+        />
+      ) : (
+        KIN_WORK_MILESTONE.options.map((option) => (
+          <ListActionRow
+            key={option.value}
+            label={m(option.label)}
+            {...(option.value === setting.value ? { icon: "checkmark" as const } : {})}
+            disabled={setting.disabled}
+            onPress={() => {
+              if (option.value !== setting.value) void setting.change(option.value);
+            }}
+          />
+        ))
+      )}
+      {setting.problem === null ? null : (
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className="px-4 py-2 text-danger-foreground"
+        >
+          {setting.problem}
+        </Text>
+      )}
     </ListSection>
   );
 }

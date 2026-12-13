@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -189,6 +189,7 @@ function KinRatesForm(
   props: KinWorkTarget & { readonly profile: KinCompanyProfile; readonly start: KinRateDraft },
 ) {
   const { environmentId, orgId, profile } = props;
+  const m = useMessages();
   const set = useAtomCommand(kinClient.companyProfileSet, { reportFailure: false });
   const canEdit = useAtomValue(kinClient.companyProfileSet.permissionAtom(environmentId));
   const [draft, setDraft] = useState<KinRateDraft>(() => {
@@ -262,7 +263,7 @@ function KinRatesForm(
                   {kinCurrencyName(rate.currency)}
                 </Text>
                 <Text textRole="footnote" className="text-foreground-muted">
-                  {kinRateLine(rate, profile.homeCurrency)}
+                  {m(msg("Your override"))} · {kinRateLine(rate, profile.homeCurrency)}
                 </Text>
               </Pressable>
               {canEdit ? (
@@ -327,7 +328,7 @@ function KinRatesForm(
                 {kinCurrencyName(rate.currency)}
               </Text>
               <Text textRole="footnote" className="tabular-nums text-foreground-muted">
-                {kinRateLine({ ...rate, asOf: rate.day }, profile.homeCurrency)}
+                {rate.source} · {kinRateLine({ ...rate, asOf: rate.day }, profile.homeCurrency)}
               </Text>
             </View>
           ))}

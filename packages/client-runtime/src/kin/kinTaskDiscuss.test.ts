@@ -14,6 +14,7 @@ import {
   kinTaskChatsMatching,
   kinTaskChatReadOnly,
   kinTaskDiscussCard,
+  kinTaskDirectDraft,
   kinTaskPinView,
   kinTaskPinWords,
   kinTaskDiscussStartText,
@@ -66,6 +67,25 @@ const card = (over: Partial<Parameters<typeof kinTaskDiscussCard>[0]> = {}) =>
     ...over,
   });
 
+it("names the task only in an empty direct composer, keeping every kind of unsent work separate", () => {
+  const task = { key: "W-12", title: "Review wireframes" };
+  const empty = { text: "", attachments: 0, hasReference: false };
+  expect(kinTaskDirectDraft(task, empty)).toEqual({
+    draft: "About W-12 (Review wireframes): ",
+    notice: null,
+  });
+  for (const held of [
+    { text: "  " },
+    { text: "another message" },
+    { attachments: 1 },
+    { hasReference: true },
+  ]) {
+    const ready = kinTaskDirectDraft(task, { ...empty, ...held });
+    expect(ready.draft).toBeNull();
+    expect(ready.notice).toContain(task.key);
+  }
+});
+
 describe("kinTaskDiscussCard", () => {
   it("a chat the reader is in opens straight away, with its newest message and unread count", () => {
     expect(card()).toEqual({
@@ -107,11 +127,23 @@ describe("kinTaskDiscussCard", () => {
     ).toMatchObject({ kind: "solo", others: [], note: "solo" });
   });
 
-  it("an agent holding the task is never offered as who the chat is with: it joins only when named", () => {
+  it("opens the agent holder directly, but never infers a holder from a stale member list", () => {
     const milo = {
       principal: { _tag: "agent" as const, agentId: KinAgentId.make("agent-milo") },
       name: "Milo",
     };
+    expect(
+      card({
+        discussion: discussion({
+          chatId: null,
+          unread: 0,
+          lastMessage: null,
+          members: [person(me, "Mira")],
+        }),
+        owner: milo.principal,
+        nameOf: () => milo.name,
+      }),
+    ).toMatchObject({ kind: "start", others: ["Milo"] });
     expect(
       card({
         discussion: discussion({

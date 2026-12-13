@@ -1,3 +1,4 @@
+import { RegistryProvider, useAtomInitialValues } from "@effect/atom-react";
 import {
   EnvironmentId,
   KinAgentId,
@@ -8,6 +9,7 @@ import {
   KinScheduledId,
   type KinScheduledRow,
 } from "@t3tools/contracts";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -70,10 +72,12 @@ vi.mock(import("./useKinScheduled"), async () => {
 
 import "~/index.css";
 import { render } from "../../test/render";
-import { AsyncResult, type Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import type { KinRefreshes } from "@t3tools/contracts";
 import { ToastProvider } from "../components/ui/toast";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { kinClient } from "./kinClient";
+import { kinRouteHostAtom } from "./useKinHost";
 import { KinScheduledPage } from "./KinScheduledPage";
 
 const can = { pause: true, resume: false, delete: true, runNow: true, edit: true };
@@ -110,20 +114,63 @@ function setup(input: { readonly list: unknown; readonly detail?: unknown }) {
   state.answer = () => undefined;
 }
 
-const scheduledPage = (
-  props: { readonly scope?: "mine" | "everyone"; readonly item?: string } = {},
-) => (
-  <AppAtomRegistryProvider>
+const environmentId = EnvironmentId.make("env-1");
+const orgId = KinOrgId.make("org-1");
+type Selection = { readonly scope?: "mine" | "everyone"; readonly item?: string };
+
+function Scheduled(props: Selection) {
+  const [item, setItem] = useState(
+    props.item === undefined ? null : KinScheduledId.make(props.item),
+  );
+  return (
     <ToastProvider>
       <KinScheduledPage
-        environmentId={EnvironmentId.make("env-1")}
-        orgId={KinOrgId.make("org-1")}
+        environmentId={environmentId}
+        orgId={orgId}
         scope={props.scope ?? "mine"}
-        itemId={props.item === undefined ? null : KinScheduledId.make(props.item)}
+        itemId={item}
         onScope={() => {}}
-        onOpen={() => {}}
+        onOpen={setItem}
       />
     </ToastProvider>
+  );
+}
+
+function MainScheduled() {
+  const personId = KinPersonId.make("p-maya");
+  useAtomInitialValues([
+    Atom.initialValue(kinRouteHostAtom(environmentId), {
+      _tag: "host",
+      environmentId,
+      connected: true,
+      probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId, personId }] } },
+    }),
+    Atom.initialValue(
+      kinClient.profiles({ environmentId, input: { orgId } }),
+      AsyncResult.success({
+        ownerPersonId: personId,
+        profiles: [
+          {
+            personId,
+            displayName: "Maya Rossi",
+            handle: "maya",
+            pictureId: null,
+            roleTags: [],
+            skills: "",
+            timeZone: null,
+            workHours: null,
+            chatOpensIn: "main" as const,
+          },
+        ],
+      }),
+    ),
+  ]);
+  return <Scheduled scope="everyone" />;
+}
+
+const scheduledPage = (props: Selection = {}) => (
+  <AppAtomRegistryProvider>
+    <Scheduled {...props} />
   </AppAtomRegistryProvider>
 );
 
@@ -179,6 +226,53 @@ describe("Scheduled, list", () => {
 });
 
 describe("Scheduled, an item", () => {
+  it("opens in the main view, keeps Delete behind confirmation and returns to Everyone's", async () => {
+    await page.viewport(1280, 800);
+    const item = row("s-1");
+    setup({
+      list: { items: [item], canListEveryone: true, allowance },
+      detail: { item, words: "Sum up the week.", runs: [] },
+    });
+    await using screen = await render(
+      <RegistryProvider>
+        <MainScheduled />
+      </RegistryProvider>,
+    );
+    const entry = screen.getByRole("button", { name: /Money on Mondays/ });
+    await userEvent.click(entry);
+    await expect.element(screen.getByText("Sum up the week.")).toBeVisible();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(entry).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Back to Scheduled" }));
+    await expect.element(entry).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Everyone's" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(state.calls).toEqual([]);
+  });
+
+  it("keeps an unsaved edit when a side sheet becomes the main view on a narrow screen", async () => {
+    await page.viewport(1280, 800);
+    const item = row("s-1");
+    setup({
+      list: { items: [item], canListEveryone: false, allowance },
+      detail: { item, words: "Sum up the week.", runs: [] },
+    });
+    await using screen = await render(scheduledPage({ item: "s-1" }));
+    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Edit" }));
+    const title = page.getByRole("textbox", { name: "Title" });
+    await title.fill("Monday numbers");
+    await page.viewport(390, 844);
+    await expect.element(screen.getByText("No runs yet.")).toBeVisible();
+    await expect.element(title).toHaveValue("Monday numbers");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await expect.element(screen.getByText("Saved")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to Scheduled" }));
+    await expect.element(screen.getByRole("button", { name: /Money on Mondays/ })).toBeVisible();
+  });
+
   it("shows only the actions its can allows, pauses on one tap and deletes after asking", async () => {
     const lastRun = {
       at: "2026-12-04T09:00:00.000Z",
@@ -194,6 +288,7 @@ describe("Scheduled, an item", () => {
         runs: [lastRun],
       },
     });
+    await page.viewport(1280, 800);
     await using _screen = await render(scheduledPage({ item: "s-1" }));
     const sheet = page.getByRole("dialog");
     await expect
@@ -254,6 +349,7 @@ describe("Scheduled, an item", () => {
         ],
       },
     });
+    await page.viewport(1280, 800);
     await using _screen = await render(scheduledPage({ item: "s-1" }));
     const sheet = page.getByRole("dialog");
     await expect.element(sheet.getByText("Paused after 3 failed runs")).toBeVisible();
@@ -279,6 +375,7 @@ describe("Scheduled, an item", () => {
       if (name === "resume") state.detail = { item: row("s-1"), words: "w", runs: [] };
       return undefined;
     };
+    await page.viewport(1280, 800);
     await using _screen = await render(scheduledPage({ scope: "everyone", item: "s-1" }));
     const sheet = page.getByRole("dialog");
     await expect.element(sheet.getByText("Paused by Rhea Kapoor")).toBeVisible();
@@ -297,6 +394,7 @@ describe("Scheduled, an item", () => {
     const words = "Only the person who set it can run it now.";
     state.answer = (name) =>
       name === "runNow" ? new KinChatError({ reason: "not_allowed", message: words }) : undefined;
+    await page.viewport(1280, 800);
     await using _screen = await render(scheduledPage({ item: "s-1" }));
     await userEvent.click(page.getByRole("button", { name: "Run now" }));
     await expect.element(page.getByRole("alert").getByText(words)).toBeVisible();
@@ -310,6 +408,7 @@ describe("Scheduled, an item", () => {
       detail: { item, words: "w", runs: [] },
     });
     hostSays({ scheduled: 4, boot: "run-a" });
+    await page.viewport(1280, 800);
     await using _screen = await render(scheduledPage({ item: "s-1" }));
     await userEvent.click(page.getByRole("button", { name: "Run now" }));
     await expect.element(page.getByText("No runs yet.")).toBeVisible();
@@ -359,6 +458,7 @@ describe("Scheduled, finished", () => {
       await expect.element(section.getByText("Call the shop")).toBeVisible();
       await expect.element(section.getByText("Money on Mondays")).not.toBeInTheDocument();
     }
+    await page.viewport(1280, 800);
     await using _item = await render(scheduledPage({ item: "deferral:def-call:due" }));
     const sheet = page.getByRole("dialog");
     await expect.element(sheet.getByText("Call the shop about the order.")).toBeVisible();

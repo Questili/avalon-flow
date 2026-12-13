@@ -87,6 +87,8 @@ import { kinClient } from "./kinClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinMessageAttachments } from "./KinMessageAttachments";
 import { KinLinkedMarkdown, KinMessagePage } from "./KinMessagePage";
+import { kinRecordPlace } from "./kinPlaces";
+import { useKinChatOpen } from "./KinSidePanel";
 import { KinTurnReceipt } from "./KinTurnReceipt";
 
 type MessageRow = Extract<KinFeedRow, { readonly type: "message" }>;
@@ -646,6 +648,31 @@ function KinWithdrawnRow(props: {
   );
 }
 
+type Assignment = {
+  readonly target: KinNoticeOpen;
+  readonly environmentId: EnvironmentId;
+  readonly orgId: string;
+};
+
+function KinAssignmentLink(props: Assignment & { readonly children: string }) {
+  const { target, environmentId, orgId } = props;
+  const place = kinRecordPlace(target);
+  const open = useKinChatOpen(props);
+  return (
+    <Link
+      to={place.to}
+      params={{ environmentId, orgId }}
+      search={place.search}
+      preload={false}
+      title={target.label}
+      onClick={(event) => open(target, target.key, event)}
+      className="rounded-sm px-1.5 py-2 text-center text-xs wrap-anywhere text-muted-foreground underline underline-offset-2 outline-none ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset pointer-coarse:min-h-11"
+    >
+      {props.children}
+    </Link>
+  );
+}
+
 /** A line from Kin itself, such as a reply that failed: muted, centred, never a bubble. */
 export function KinSystemRow(props: {
   /** A notice's heading: the line then reads as a small card, its heading first. */
@@ -655,12 +682,7 @@ export function KinSystemRow(props: {
   readonly onOpenAgents?: (() => void) | null;
   readonly onRetry: (() => void) | null;
   readonly retryDisabled: boolean;
-  /** The task or project the notice names, opened in Tasks; null for none. */
-  readonly open?: {
-    readonly target: KinNoticeOpen;
-    readonly environmentId: EnvironmentId;
-    readonly orgId: string;
-  } | null;
+  readonly open?: Assignment | null;
   /** The Team-room discussion the notice names, opened there; null for none. */
   readonly discussion?: {
     readonly discussionId: string;
@@ -690,44 +712,32 @@ export function KinSystemRow(props: {
         </div>
       </div>
     );
+  const parts = kinNoteParts(props.body);
+  const inline = open !== null && parts[0]?.text === props.body && parts[0].href === null;
   return (
     <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 px-4 py-1">
-      <p className="text-center text-xs text-muted-foreground">
-        {kinNoteParts(props.body).map((part, index) =>
-          part.href === null ? (
-            part.text
-          ) : (
-            <a
-              // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
-              key={index}
-              href={part.href}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="underline underline-offset-2 hover:text-foreground"
-            >
-              {part.text}
-            </a>
-          ),
-        )}
-      </p>
+      {inline ? null : (
+        <p className="text-center text-xs text-muted-foreground">
+          {parts.map((part, index) =>
+            part.href === null ? (
+              part.text
+            ) : (
+              <a
+                // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
+                key={index}
+                href={part.href}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                {part.text}
+              </a>
+            ),
+          )}
+        </p>
+      )}
       {open === null ? null : (
-        <Button
-          size="sm"
-          variant="outline"
-          render={
-            <Link
-              to="/kin/$environmentId/$orgId/tasks"
-              params={{ environmentId: open.environmentId, orgId: open.orgId }}
-              search={
-                open.target.kind === "project"
-                  ? { project: open.target.key }
-                  : { task: open.target.key }
-              }
-            />
-          }
-        >
-          {open.target.label}
-        </Button>
+        <KinAssignmentLink {...open}>{inline ? props.body : open.target.label}</KinAssignmentLink>
       )}
       {discussion === null ? null : (
         <Button

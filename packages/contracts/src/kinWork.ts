@@ -150,6 +150,7 @@ export const KinRecordCan = Schema.Struct({
   confirm: Schema.Boolean,
   /** Set how a task repeats, or turn it off; absent from older hosts. */
   repeat: Schema.optional(Schema.Boolean),
+  undoPromise: Schema.optional(Schema.Literal(true)),
   /** Add or remove its web links (`kin.work.linkAdd`); absent from older hosts. */
   links: Schema.optional(Schema.Boolean),
 });
@@ -230,6 +231,7 @@ export const KinRecord = Schema.Struct({
   key: KinRecordKey,
   title: KinTrimmedText,
   state: KinRecordState,
+  mistaken: Schema.optional(Schema.Literal(true)),
   /** Set only while `waiting`. */
   waitingOn: Schema.NullOr(KinWorkPrincipal),
   owner: KinWorkPrincipal,
@@ -289,7 +291,7 @@ export const KinRecord = Schema.Struct({
   markedBy: Schema.optional(KinPersonId),
   /** Its true list when that is newer than older clients know, such as a deal. */
   listName: Schema.optional(KinRecordListName),
-  /** A promise's source, on a client's or deal's page; absent elsewhere and from older hosts. */
+  /** A promise's source on detail, client and deal pages. */
   from: Schema.optional(KinPromiseFrom),
   /** A task's steps, ticked of all; absent with none, and from older hosts. */
   steps: Schema.optional(KinWorkStepCount),
@@ -508,6 +510,21 @@ export const KinRecordDetail = Schema.Struct({
   notes: KinText,
   /** A task's milestone; absent with none, and from older hosts. */
   milestone: Schema.optional(KinRecordRef),
+  /** Open choices in the same project. On a milestone these are unlinked tasks. */
+  milestoneChoices: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        key: KinRecordKey,
+        title: KinTrimmedText,
+        rev: NonNegativeInt,
+        suggested: Schema.Boolean,
+      }),
+    ),
+  ),
+  automaticMilestone: Schema.optional(Schema.Literal(true)),
+  milestoneProgress: Schema.optional(
+    Schema.Struct({ done: NonNegativeInt, total: NonNegativeInt }),
+  ),
   /** A milestone's tasks, open first, at most 100; absent on anything else. */
   tasks: Schema.optional(Schema.Array(KinRecord)),
   /** The chat and message it came from, when it came from one. */
@@ -618,6 +635,7 @@ export const KinWorkListInput = Schema.Struct({
   /** A lead's profile and the per-owner rows of the Work screen. */
   owner: Schema.optional(KinWorkPrincipal),
   states: Schema.optional(Schema.Array(KinRecordState)),
+  mistakenOnly: Schema.optional(Schema.Literal(true)),
   /** Neither done nor dropped. Ignored when `states` is set. */
   open: Schema.optional(Schema.Boolean),
   /** `true`: only late entries. `false`: none that are late. Late is as of the first page. */
@@ -1029,6 +1047,11 @@ export type KinWorkAssignInput = typeof KinWorkAssignInput.Type;
  * tells that lead to stop; reopening one gives it back to the lead to do.
  */
 export const KinWorkUpdateInput = Schema.Struct({
+  mistaken: Schema.optional(Schema.Literal(true)),
+  /** Changing an existing link requires naming the one being replaced. */
+  milestoneLink: Schema.optional(
+    Schema.Struct({ from: Schema.NullOr(KinRecordKey), to: Schema.NullOr(KinRecordKey) }),
+  ),
   orgId: KinOrgId,
   key: KinRecordKey,
   rev: NonNegativeInt,
@@ -1118,20 +1141,24 @@ export type KinWorkHandBackInput = typeof KinWorkHandBackInput.Type;
 export const KinWorkHandBackResult = Schema.Struct({ key: KinRecordKey, to: KinWorkPrincipal });
 export type KinWorkHandBackResult = typeof KinWorkHandBackResult.Type;
 
-/**
- * Open or lazily create a task's discussion chat. A task with only one person never creates a
- * one-member group; it returns `solo` so the client can open their existing agent chat or let them
- * pick a teammate (`withPersonId`) to start the task chat with.
- */
+/** Older clients only understand task groups and the solo picker. */
 export const KinWorkDiscussInput = Schema.Struct({
+  /** Open a separate Finance group, never a task chat or the direct Finance chat. */
+  invoice: Schema.optional(Schema.Literal(true)),
   orgId: KinOrgId,
   key: KinRecordKey,
-  /** Optional teammate to discuss a solo task with (adds them and creates the 2-person task chat). */
+  /** Opt into direct chats for pairs. A pick is nested so old hosts never treat it as an invite. */
+  direct: Schema.optional(Schema.Struct({ personId: Schema.optional(KinPersonId) })),
+  /** Older clients opening a task group with someone already able to see the task. */
   withPersonId: Schema.optional(KinPersonId),
 });
 export type KinWorkDiscussInput = typeof KinWorkDiscussInput.Type;
 
 export const KinWorkDiscussResult = Schema.Union([
+  Schema.TaggedStruct("direct", {
+    chatId: KinChatId,
+    task: KinChatTaskRef,
+  }),
   Schema.TaggedStruct("chat", {
     chat: KinChat,
     created: Schema.Boolean,
@@ -1262,7 +1289,7 @@ export const KIN_GST_STATES: Readonly<Record<string, string>> = {
 export const KIN_SENSITIVE_FIELDS = {
   clients: ["terms"],
   contacts: ["email", "phone", "emails", "phones"],
-  projects: ["value"],
+  projects: ["value", "billableHours", "hourlyRate", "hourlyCap", "agreedTotal"],
 } as const;
 const SensitiveFields = Schema.Array(TrimmedNonEmptyString);
 const Name = KinTrimmedText.check(Schema.isMaxLength(200));
@@ -1302,6 +1329,10 @@ export const KinPartyRow = Schema.Struct({
   recordId: KinRecordId,
   key: KinRecordKey,
   name: KinTrimmedText,
+  /** Internal display only; the legal name stays on documents. */
+  nickname: Schema.optional(Name),
+  /** Another visible, active client has the same name. */
+  namesake: Schema.optional(Schema.Literal(true)),
   kind: KinPartyKind,
   /** Who looks after them on our side. */
   owner: KinWorkPrincipal,
@@ -1309,7 +1340,7 @@ export const KinPartyRow = Schema.Struct({
   active: Schema.Boolean,
   sensitive: Schema.Boolean,
   ...KinPartyCounts,
-  /** The latest contact Kin knows of (`KinClientTouch`); absent from hosts before contact logs. */
+  /** Latest personal exchange, not a document or payment; absent from hosts before contact logs. */
   lastContactAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   /** A company we haven't sold to yet; `kind` stays `client`, so an older app shows a client. */
   prospect: Schema.optional(Schema.Literal(true)),
@@ -1322,6 +1353,8 @@ export const KinPartyRow = Schema.Struct({
   contact: Schema.optional(KinTrimmedText),
   /** Issued invoices' balances the reader sees, by currency; absent when they owe nothing. */
   owed: Schema.optional(KinMoneyTotals),
+  /** Present only when a single visible invoice makes up the entire balance. */
+  onlyOwedInvoice: Schema.optional(KinRecordKey),
   /** The part of `owed` past due, as Money's summary counts overdue. Absent when none is. */
   owedOverdue: Schema.optional(KinMoneyTotals),
   /** Days the longest-overdue of those invoices is past due. Absent when none is. */
@@ -1400,6 +1433,14 @@ export const KinProjectRow = Schema.Struct({
   targetAt: Schema.NullOr(IsoDateTime),
   targetAllDay: Schema.Boolean,
   ...KinProjectCounts,
+  /** A visible source of an at-risk project, absent on older hosts. */
+  risk: Schema.optional(
+    Schema.Struct({
+      kind: Schema.Literals(["late", "waiting", "invoice", "contact"]),
+      key: KinRecordKey,
+      lastContactAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+    }),
+  ),
   sensitive: Schema.Boolean,
   /** True when its client is labelled sensitive. */
   sensitiveInherited: Schema.Boolean,
@@ -1411,12 +1452,21 @@ export type KinProjectRow = typeof KinProjectRow.Type;
 export const KIN_PROJECT_BILLING = ["fixed", "hourly", "retainer"] as const;
 export const KinProjectBilling = Schema.Literals(KIN_PROJECT_BILLING);
 export type KinProjectBilling = typeof KinProjectBilling.Type;
+export const KinBillableHours = Schema.String.check(Schema.isPattern(/^\d{1,9}(?:\.\d{1,3})?$/u));
+const HourlyTerms = {
+  billableHours: Schema.optional(Schema.NullOr(KinBillableHours)),
+  hourlyRate: Schema.optional(Schema.NullOr(KinMoney)),
+  hourlyCap: Schema.optional(Schema.NullOr(KinMoney)),
+  /** A project-to-date total, before deducting invoices. Never inferred from legacy value. */
+  agreedTotal: Schema.optional(Schema.NullOr(KinMoney)),
+};
 export const KinProjectDetail = Schema.Struct({
   ...KinProjectRow.fields,
   notes: KinText,
   repos: Schema.Array(KinRepoName),
   // Absent from hosts before the project spine.
   billing: Schema.optional(Schema.NullOr(KinProjectBilling)),
+  ...HourlyTerms,
   value: Schema.optional(Schema.NullOr(KinMoney)),
   startsOn: Schema.optional(Schema.NullOr(KinDay)),
   /** A retainer's next renewal day. */
@@ -1475,8 +1525,8 @@ export type KinPartyPageInput = typeof KinPartyPageInput.Type;
 export const KinTouchKind = Schema.Literals(["call", "meeting", "email", "message", "other"]);
 export type KinTouchKind = typeof KinTouchKind.Type;
 /**
- * One contact with a client: logged, or what Kin already knows (an invoice or quote issued, a
- * payment received, a meeting that has passed). A chat mentioning them is not one.
+ * A personal exchange (logged, or a meeting that has passed) or a financial activity.
+ * Issued invoices, quotes and received payments never reset the check-in clock.
  */
 export const KinClientTouch = Schema.Struct({
   /** A logged one's id; Kin's own are `record:<key>` or `payment:<id>` and can't be removed. */
@@ -1528,6 +1578,8 @@ export const KinPartyPage = Schema.Struct({
   touches: Schema.optional(Schema.Array(KinClientTouch)),
   /** How many contacts this reader's log holds; sent only when that is more than `touches` holds. */
   touchesTotal: Schema.optional(NonNegativeInt),
+  /** Recent visible invoices, quotes and payments, outside the personal contact log. */
+  recentActivity: Schema.optional(Schema.Array(KinClientTouch)),
   can: Schema.optional(KinPartyCan),
   /**
    * The soonest renewal among its open projects the reader sees, with the last day to give notice
@@ -1586,7 +1638,9 @@ export const KinProjectPerson = Schema.Struct({
 export type KinProjectPerson = typeof KinProjectPerson.Type;
 /** Money against the project, per currency: never summed across currencies. */
 export const KinProjectMoney = Schema.Struct({
+  /** Accepted quotes only on hosts that separate those awaiting acceptance. */
   quoted: Schema.Array(KinMoney),
+  awaitingAcceptance: Schema.optional(Schema.Array(KinMoney)),
   invoiced: Schema.Array(KinMoney),
   received: Schema.Array(KinMoney),
   unpaid: Schema.Array(KinMoney),
@@ -1651,6 +1705,14 @@ export const KinProjectPage = Schema.Struct({
   meetings: Schema.optional(Schema.Array(KinRecord)),
   specChanged: Schema.optional(Schema.Array(KinSpecChange)),
   money: Schema.optional(KinProjectMoney),
+  hourlyEstimate: Schema.optional(
+    Schema.Union([
+      Schema.Struct({
+        problem: Schema.Literals(["hours", "rate", "hoursAndRate", "currency", "overflow"]),
+      }),
+      Schema.Struct({ total: KinMoney, invoiced: KinMoney, remaining: KinMoney }),
+    ]),
+  ),
   /** What this reader may change on it; absent from older hosts. */
   can: Schema.optional(
     Schema.Struct({
@@ -1740,10 +1802,12 @@ export const KinPartyFirstContact = Schema.Struct({
   phones: Schema.optional(ContactDetails),
 });
 export type KinPartyFirstContact = typeof KinPartyFirstContact.Type;
-/** A new client or vendor. A name another active one already has is refused with its key. */
+/** A shared client name needs confirmation against the key in the duplicate warning. */
 export const KinPartyCreateInput = Schema.Struct({
   orgId: KinOrgId,
   name: Name,
+  nickname: Schema.optional(Name),
+  distinctFrom: Schema.optional(KinRecordKey),
   kind: Schema.optional(KinPartyKind),
   /** A prospect: a client we haven't sold to yet. */
   prospect: Schema.optional(Schema.Boolean),
@@ -1774,6 +1838,8 @@ export const KinPartyUpdateInput = Schema.Struct({
   key: KinRecordKey,
   rev: NonNegativeInt,
   name: Schema.optional(Name),
+  nickname: Schema.optional(Schema.NullOr(Name)),
+  distinctFrom: Schema.optional(KinRecordKey),
   kind: Schema.optional(KinPartyKind),
   /** `true` makes a client a prospect, `false` a prospect a client; both are logged. */
   prospect: Schema.optional(Schema.Boolean),
@@ -1879,6 +1945,7 @@ export const KinProjectCreateInput = Schema.Struct({
   targetAllDay: Schema.optional(Schema.Boolean),
   repos: Schema.optional(Schema.Array(KinRepoName).check(Schema.isMaxLength(20))),
   billing: Schema.optional(Schema.NullOr(KinProjectBilling)),
+  ...HourlyTerms,
   /** `null` clears. */
   value: Schema.optional(Schema.NullOr(KinMoney)),
   startsOn: Schema.optional(Schema.NullOr(KinDay)),
@@ -1896,6 +1963,8 @@ export const KinProjectCreateInput = Schema.Struct({
 export type KinProjectCreateInput = typeof KinProjectCreateInput.Type;
 /** Done or dropped is refused while open entries point at it; `open` reopens it. */
 export const KinProjectUpdateInput = Schema.Struct({
+  /** Confirm this remaining amount only if the host still calculates the same balance. */
+  confirmHourly: Schema.optional(KinMoney),
   orgId: KinOrgId,
   key: KinRecordKey,
   rev: NonNegativeInt,
@@ -1907,6 +1976,7 @@ export const KinProjectUpdateInput = Schema.Struct({
   targetAllDay: Schema.optional(Schema.Boolean),
   repos: Schema.optional(Schema.Array(KinRepoName).check(Schema.isMaxLength(20))),
   billing: Schema.optional(Schema.NullOr(KinProjectBilling)),
+  ...HourlyTerms,
   /** `null` clears. */
   value: Schema.optional(Schema.NullOr(KinMoney)),
   startsOn: Schema.optional(Schema.NullOr(KinDay)),
@@ -2007,7 +2077,47 @@ export const KinContactExport = Schema.Struct({
 });
 export type KinContactExport = typeof KinContactExport.Type;
 
+const ChatPromiseState = Schema.Literals(["open", "done", "dropped", "mistake"]);
+export const KinChatPromise = Schema.Struct({
+  chatId: KinChatId,
+  messageId: KinMessageId,
+  index: NonNegativeInt,
+  title: KinTrimmedText.check(Schema.isMaxLength(280)),
+  state: ChatPromiseState,
+  rev: NonNegativeInt,
+});
+export type KinChatPromise = typeof KinChatPromise.Type;
+export const KIN_CHAT_PROMISE_BATCH = 32;
+export const KinChatPromisesInput = Schema.Struct({
+  additional: Schema.optional(
+    Schema.Array(KinMessageId).check(Schema.isMaxLength(KIN_CHAT_PROMISE_BATCH - 1)),
+  ),
+  orgId: KinOrgId,
+  messageId: Schema.optional(KinMessageId),
+  result: Schema.Literals(["open", "both", "done", "dropped", "mistake"]),
+  before: Schema.optional(NonNegativeInt),
+});
+export type KinChatPromisesInput = typeof KinChatPromisesInput.Type;
+const ChatPromisePage = {
+  promises: Schema.Array(KinChatPromise),
+  next: Schema.optional(NonNegativeInt),
+};
+export const KinChatPromisesResult = Schema.Struct({
+  ...ChatPromisePage,
+  additional: Schema.optional(Schema.Array(Schema.Struct(ChatPromisePage))),
+});
+export const KinChangeChatPromiseInput = Schema.Struct({
+  orgId: KinOrgId,
+  messageId: KinMessageId,
+  index: NonNegativeInt,
+  rev: NonNegativeInt,
+  title: KinChatPromise.fields.title,
+  state: ChatPromiseState,
+});
+export type KinChangeChatPromiseInput = typeof KinChangeChatPromiseInput.Type;
 export const KIN_WORK_WS_METHODS = {
+  chatPromises: "kin.work.chatPromises",
+  changeChatPromise: "kin.work.changeChatPromise",
   summary: "kin.work.summary",
   list: "kin.work.list",
   get: "kin.work.get",
@@ -2120,6 +2230,16 @@ export const KinWorkRpcs = [
   Rpc.make(KIN_WORK_WS_METHODS.update, {
     payload: KinWorkUpdateInput,
     success: KinRecordDetail,
+    error,
+  }),
+  Rpc.make(KIN_WORK_WS_METHODS.chatPromises, {
+    payload: KinChatPromisesInput,
+    success: KinChatPromisesResult,
+    error,
+  }),
+  Rpc.make(KIN_WORK_WS_METHODS.changeChatPromise, {
+    payload: KinChangeChatPromiseInput,
+    success: Schema.Void,
     error,
   }),
   Rpc.make(KIN_WORK_WS_METHODS.tickStep, {
@@ -2244,6 +2364,8 @@ export const KIN_WORK_RPC_SCOPES = {
   [KIN_WORK_WS_METHODS.linkRemove]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.projectNote]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.update]: AuthKinChatScope,
+  [KIN_WORK_WS_METHODS.chatPromises]: AuthKinChatScope,
+  [KIN_WORK_WS_METHODS.changeChatPromise]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.tickStep]: AuthKinChatScope,
   // Keeping a lead's suggestion makes it the owner's word; only he does that, or shares.
   [KIN_WORK_WS_METHODS.confirm]: AuthKinChatScope,

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { KIN_WEEKDAYS } from "@t3tools/client-runtime/kin/kinCheckIns";
+import { KIN_WEEKDAYS, kinCheckInTime } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinHostLacksCall } from "@t3tools/client-runtime/kin/kinHost";
 import {
   KIN_SCHEDULED,
@@ -9,6 +9,7 @@ import {
   kinScheduledEditInput,
   kinScheduledEmpty,
   kinScheduledLine,
+  kinScheduledListZone,
   kinScheduledOffersEveryone,
   kinScheduledPauseNoteShown,
   kinScheduledRefusal,
@@ -36,8 +37,8 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react";
-import { CalendarClockIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { ArrowLeftIcon, CalendarClockIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -65,12 +66,14 @@ import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
+import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinScheduled } from "./useKinScheduled";
 import type { KinWorkTarget } from "./useKinWork";
@@ -91,7 +94,7 @@ function StatusBadge(props: { readonly status: KinScheduledStatus }) {
 
 /**
  * Scheduled on the web: the reminders and repeating agent runs people set in chat, theirs and,
- * for owner level, everyone's, each opening in a sheet with what the host lets this person do.
+ * for owner level, everyone's, each with what the host lets this person do.
  */
 export function KinScheduledPage(
   props: KinWorkTarget & {
@@ -103,6 +106,11 @@ export function KinScheduledPage(
 ) {
   const { environmentId, orgId, scope } = props;
   const m = useMessages();
+  const gt = useGT();
+  const wide = useMediaQuery("lg");
+  const beside = useKinChatOpensIn(props) === "side" && wide;
+  const fullPage = props.itemId !== null && !beside;
+  const close = () => props.onOpen(null);
   const listAtom = kinScheduled.list({ environmentId, input: { orgId, scope } });
   const result = useAtomValue(listAtom);
   const listed = Option.getOrNull(AsyncResult.value(result));
@@ -113,6 +121,16 @@ export function KinScheduledPage(
 
   const header = (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
+      {fullPage ? (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt`Back to ${{ place: m(KIN_SCHEDULED.title) }}`}
+          onClick={close}
+        >
+          <ArrowLeftIcon />
+        </Button>
+      ) : null}
       <WorkspaceBreadcrumb ariaLabel={m(KIN_SCHEDULED.title)}>
         <WorkspaceBreadcrumbItem current>
           <h1 className="truncate">{m(KIN_SCHEDULED.title)}</h1>
@@ -148,12 +166,14 @@ export function KinScheduledPage(
       </Empty>
     );
   } else {
+    const { zone, note } = kinScheduledListZone(listed.items, m);
     const rows = (items: ReadonlyArray<KinScheduledRow>) => (
       <ul className="flex flex-col">
         {items.map((row) => (
           <li key={row.id}>
             <ScheduledRow
               row={row}
+              listZone={zone}
               now={now}
               withOwner={scope === "everyone"}
               onOpen={() => props.onOpen(row.id)}
@@ -164,6 +184,7 @@ export function KinScheduledPage(
     );
     body = (
       <>
+        <p className="px-2 text-xs text-muted-foreground">{note}</p>
         {rows(upcoming)}
         {finished.length === 0 ? null : (
           <section aria-labelledby="kin-scheduled-finished" className="mt-6">
@@ -183,7 +204,10 @@ export function KinScheduledPage(
   return (
     <>
       {header}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
+      <div
+        hidden={fullPage}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both"
+      >
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4">
           {offerEveryone || listed !== null ? (
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2">
@@ -208,13 +232,15 @@ export function KinScheduledPage(
         </div>
       </div>
       {props.itemId === null ? null : (
-        <ScheduledItemSheet
+        <ScheduledItem
+          key={props.itemId}
+          fullPage={fullPage}
           environmentId={environmentId}
           orgId={orgId}
           id={props.itemId}
           now={now}
           onChanged={refresh}
-          onClose={() => props.onOpen(null)}
+          onClose={close}
         />
       )}
     </>
@@ -236,6 +262,7 @@ function Allowance(props: {
 function ScheduledRow(props: {
   readonly row: KinScheduledRow;
   readonly now: number;
+  readonly listZone: string;
   readonly withOwner: boolean;
   readonly onOpen: () => void;
 }) {
@@ -256,11 +283,11 @@ function ScheduledRow(props: {
           {kinScheduledLine(row, props.withOwner)}
         </span>
       </span>
-      <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs">
+      <span className="flex max-w-[48%] flex-col items-end gap-0.5 text-end text-xs">
         <span className={status?.tone === "paused" ? "text-muted-foreground" : "text-foreground"}>
           {when.text}
         </span>
-        <span className="text-muted-foreground">{kinScheduledRepeat(row.schedule, m)}</span>
+        <span className="text-muted-foreground">{kinScheduledRepeat(row, props.listZone, m)}</span>
       </span>
     </>
   );
@@ -281,10 +308,13 @@ function ScheduledRow(props: {
 
 type Asking = "delete" | "edit" | null;
 
+const focusOnMount = (node: HTMLElement | null) => node?.focus({ preventScroll: true });
+
 /** One item: its saved words, last runs and the actions its `can` allows. */
-function ScheduledItemSheet(
+function ScheduledItem(
   props: KinWorkTarget & {
     readonly id: KinScheduledId;
+    readonly fullPage: boolean;
     readonly now: number;
     readonly onChanged: () => void;
     readonly onClose: () => void;
@@ -380,21 +410,45 @@ function ScheduledItemSheet(
 
   const item = detail?.item ?? null;
   const draft = detail === null ? null : kinScheduledDraft(detail.item, detail.words);
+  const title = item?.title ?? m(KIN_SCHEDULED.title);
+  const description = item === null ? null : scheduledBehavior(item.agentRuns);
   return (
-    <Sheet open onOpenChange={(open) => (open ? undefined : props.onClose())}>
-      <SheetPopup side="right">
-        <SheetHeader>
-          <div className="flex min-w-0 flex-col gap-1 pe-8">
-            <SheetTitle className="break-words">{item?.title ?? m(KIN_SCHEDULED.title)}</SheetTitle>
-            {item === null ? null : (
-              <SheetDescription>{scheduledBehavior(item.agentRuns)}</SheetDescription>
+    <Sheet open={!props.fullPage} onOpenChange={(open) => (open ? undefined : props.onClose())}>
+      {props.fullPage ? (
+        <section
+          aria-label={title}
+          tabIndex={-1}
+          ref={focusOnMount}
+          className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-6 overflow-y-auto p-6 outline-none"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.defaultPrevented || asking !== null) return;
+            if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target))
+              return;
+            event.preventDefault();
+            props.onClose();
+          }}
+        >
+          <div className="flex flex-col gap-1">
+            <h2 className="text-xl leading-snug font-semibold break-words">{title}</h2>
+            {description === null ? null : (
+              <p className="text-sm text-muted-foreground">{description}</p>
             )}
           </div>
-        </SheetHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
           {content}
-        </div>
-      </SheetPopup>
+        </section>
+      ) : (
+        <SheetPopup side="right">
+          <SheetHeader>
+            <div className="flex min-w-0 flex-col gap-1 pe-8">
+              <SheetTitle className="break-words">{title}</SheetTitle>
+              {description === null ? null : <SheetDescription>{description}</SheetDescription>}
+            </div>
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
+            {content}
+          </div>
+        </SheetPopup>
+      )}
       <KinConfirm
         ask={
           asking === "delete"
@@ -413,6 +467,7 @@ function ScheduledItemSheet(
         <EditDialog
           draft={draft}
           zone={item.timeZone}
+          around={item.around === true}
           onSave={async (next) => {
             setProblem(null);
             const answer = await run.edit({
@@ -455,7 +510,7 @@ function ItemDetail(props: {
   const canEdit = can.edit && kinScheduledDraft(item, words) !== null;
   const pauseNote = kinScheduledPauseNoteShown(item.pause);
   const facts: ReadonlyArray<readonly [string, ReactNode]> = [
-    [m(KIN_SCHEDULED.when), kinScheduledRepeat(item.schedule, m)],
+    [m(KIN_SCHEDULED.when), kinScheduledRepeat(item, null, m)],
     [
       m(KIN_SCHEDULED.next),
       when.full === null ? (
@@ -576,6 +631,7 @@ function ItemDetail(props: {
 function EditDialog(props: {
   readonly draft: KinScheduledDraft;
   readonly zone: string;
+  readonly around: boolean;
   readonly onSave: (draft: KinScheduledDraft) => Promise<string | null>;
   readonly onClose: () => void;
 }) {
@@ -615,7 +671,10 @@ function EditDialog(props: {
         )}
       </KinSettingsField>
       <div className="flex flex-wrap items-start gap-4">
-        <KinSettingsField label={m(KIN_SCHEDULED.editTime)}>
+        <KinSettingsField
+          label={m(KIN_SCHEDULED.editTime)}
+          help={props.around ? kinCheckInTime(draft.at, true, m) : undefined}
+        >
           {(ids) => (
             <Input
               type="time"

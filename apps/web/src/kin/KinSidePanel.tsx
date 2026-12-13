@@ -352,7 +352,6 @@ function KinSideWork(
           {...target}
           itemKey={KinRecordKey.make(item.key)}
           frame="pane"
-          entryInPane
           directory={directory}
           changes={changes}
           choices={choices}

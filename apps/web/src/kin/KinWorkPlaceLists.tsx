@@ -146,24 +146,27 @@ function PlaceList(props: Shared & { readonly def: KinListDefinition }) {
   const { state, totals } = useKinListEntries(props, def.list, filter, props.seq);
   if (state.total === null || state.total === 0) return null;
   const header = kinListHeader(def, filter, totals, state.total, context.yearStartMonth);
+  const shown = state.records.slice(0, SHOWN);
   return (
     <KinWorkSection
       title={def.name}
       action={
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => props.onOpenList({ list: def.list, filter })}
-        >
-          {state.total > SHOWN ? `See all ${state.total}` : "Open list"}
-        </Button>
+        state.total > shown.length ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => props.onOpenList({ list: def.list, filter })}
+          >
+            {`See all ${state.total}`}
+          </Button>
+        ) : undefined
       }
     >
       {header.summary === null ? null : (
         <p className="text-xs text-muted-foreground tabular-nums">{header.summary}</p>
       )}
       <ul className="-mx-2 flex flex-col">
-        {state.records.slice(0, SHOWN).map((record) => {
+        {shown.map((record) => {
           const row = kinListRow(record, def, context, {
             party: "party" in place ? place.party.key : null,
           });

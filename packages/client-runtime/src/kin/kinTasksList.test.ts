@@ -47,7 +47,9 @@ import {
   kinTasksOnCount,
   kinTasksTick,
   kinTasksTickedShown,
+  kinTasksWithFacts,
   kinTasksWithTicked,
+  kinTaskAudienceWord,
   type KinTaskTicked,
 } from "./kinTasksList.ts";
 import type { KinWorkNotice } from "./kinWorkChanges.ts";
@@ -309,8 +311,9 @@ describe("kinTasksByMove", () => {
       "Rest of the team -",
       "E",
     ]);
-    // Mine leaves the rest of the team's tasks to Team.
-    expect(
+    // Mine leaves the rest of the team's tasks to Team, and folds what waits on others below the
+    // reader's own work until it is opened.
+    const mine = (delegatedOpen: boolean) =>
       groups(
         kinTasksByMove({
           records,
@@ -321,9 +324,64 @@ describe("kinTasksByMove", () => {
           names,
           read: true,
           mine: true,
+          delegatedOpen,
         }),
-      ).slice(-2),
-    ).toEqual(["Waiting on others -", "D"]);
+      );
+    expect(mine(false)).toEqual(["Waiting on you -", "F", "C", "B", "A", "Waiting on others 1"]);
+    expect(mine(true).slice(-2)).toEqual(["Waiting on others 1", "D"]);
+  });
+
+  it("puts Mine's own work first and keeps what waits on others folded under it", () => {
+    const records = [row("L", late("2026-11-15T00:00:00.000Z")), row("D"), row("F"), row("N")];
+    const moves = new Map<string, KinWorkRowMove>([
+      ["L", { key: "L", group: "needsYou" }],
+      ["D", { key: "D", group: "waiting" }],
+      ["F", { key: "F", group: "needsYou", under: "comingUp" }],
+      ["N", { key: "N", group: "needsYou", under: "noDate" }],
+    ]);
+    const counts = { needsYou: 1, waiting: 1, rest: 3, doneRecently: 0, noDate: 1, comingUp: 1 };
+    const mine = (delegatedOpen?: boolean) =>
+      kinTasksByMove({
+        records,
+        moves,
+        counts,
+        needsYou: 1,
+        ownerLevel: true,
+        names,
+        read: true,
+        mine: true,
+        ...(delegatedOpen === undefined ? {} : { delegatedOpen }),
+      });
+    expect(groups(mine())).toEqual([
+      "Waiting on you 1",
+      "L",
+      "Coming up 1",
+      "F",
+      "No date 1",
+      "N",
+      "Waiting on others 1",
+    ]);
+    expect(mine().find((item) => item.key === "group:waiting")).toMatchObject({
+      fold: { open: false },
+    });
+    expect(groups(mine(true)).slice(-2)).toEqual(["Waiting on others 1", "D"]);
+    expect(mine(true).find((item) => item.key === "group:waiting")).toMatchObject({
+      fold: { open: true },
+    });
+  });
+
+  it("says all clear above folded work waiting on others when nothing of the reader's is open", () => {
+    const items = kinTasksByMove({
+      records: [row("D")],
+      moves: new Map([["D", { key: "D", group: "waiting" }]]),
+      counts: { needsYou: 0, waiting: 1, rest: 0, doneRecently: 0, noDate: 0, comingUp: 0 },
+      needsYou: 0,
+      ownerLevel: true,
+      names,
+      read: true,
+      mine: true,
+    });
+    expect(groups(items)).toEqual(["Waiting on you 0", "clear", "Waiting on others 1"]);
   });
 
   it.each([
@@ -442,8 +500,8 @@ describe("kinTasksByMove", () => {
   });
 
   it("puts dated tasks before undated ones, and heads no group the page holds none of", () => {
-    // The host's first page ran out inside No date: Waiting on others and Coming up are counted
-    // but none of theirs came yet, so they draw nothing until Show more brings them.
+    // The host's first page ran out inside No date: Coming up is counted but none of its rows came
+    // yet, so it draws nothing until Show more brings them. Waiting on others stays as its fold.
     const records = [row("L", late("2026-11-15T00:00:00.000Z")), row("N"), row("M")];
     const moves = new Map<string, KinWorkRowMove>([
       ["L", { key: "L", group: "needsYou" }],
@@ -464,7 +522,7 @@ describe("kinTasksByMove", () => {
           mine: true,
         }),
       ),
-    ).toEqual(["Waiting on you 1", "L", "No date 310", "N", "M"]);
+    ).toEqual(["Waiting on you 1", "L", "No date 310", "N", "M", "Waiting on others 5"]);
   });
 
   it("gives a teammate their projects and the line on what they see", () => {
@@ -744,6 +802,68 @@ describe("kinTasksDealFacts", () => {
     });
     expect(alone.map((item) => item.type)).toEqual(["heading", "fact", "foot"]);
   });
+
+  it("keeps a client's or a search's decisions on the reader in view, even with no tasks there", () => {
+    const willow = { key: "C-9", title: "Willow & Co" };
+    const pulse = pulseOf(
+      fact("deal_no_next_step", "DL-1", zoya, {
+        subject: { kind: "record", key: "DL-1", title: "Summer catalogue" },
+        scope: { clientKey: willow.key, clientTitle: willow.title },
+      }),
+      fact("deal_quiet", "DL-2", zoya),
+    );
+    const narrowed = (filter: Partial<KinWorkFilter>) =>
+      keys(
+        kinTasksDealFacts({
+          ownerLevel: false,
+          names: asZoya,
+          now,
+          pulse,
+          filter: { ...KIN_WORK_DEFAULT_FILTER, ...filter },
+        }),
+      );
+    expect(narrowed({ party: willow })).toEqual(["deal_no_next_step:DL-1"]);
+    expect(narrowed({ text: "summer" })).toEqual(["deal_no_next_step:DL-1"]);
+    expect(narrowed({ text: "willow cata" })).toEqual(["deal_no_next_step:DL-1"]);
+    expect(narrowed({ text: "corran" })).toEqual(["deal_quiet:DL-2"]);
+    expect(narrowed({ party: willow, text: "corran" })).toEqual([]);
+    // Mine narrowed to the reader still shows them; another person's tasks, Done or Late do not.
+    expect(narrowed({ party: willow, owner: zoya })).toEqual(["deal_no_next_step:DL-1"]);
+    expect(narrowed({ party: willow, owner: meera })).toEqual([]);
+    expect(narrowed({ party: willow, view: "closed" })).toEqual([]);
+    expect(narrowed({ party: willow, view: "late" })).toEqual([]);
+
+    const facts = kinTasksDealFacts({
+      ownerLevel: false,
+      names: asZoya,
+      now,
+      pulse,
+      filter: { ...KIN_WORK_DEFAULT_FILTER, party: willow },
+    });
+    const shape = (items: ReturnType<typeof kinTasksWithFacts>) =>
+      items.map((item) => (item.type === "heading" ? item.title : `${item.type}:${item.key}`));
+    // Zero tasks for Willow: the decision still shows, so the list is not "Nothing open".
+    expect(shape(kinTasksWithFacts([], facts))).toEqual([
+      "Waiting on you",
+      "fact:deal_no_next_step:DL-1",
+    ]);
+    const task = {
+      type: "task" as const,
+      key: "K",
+      record: row("K", { owner: zoya }),
+      move: null,
+      inProject: false,
+      first: true,
+      last: true,
+    };
+    expect(shape(kinTasksWithFacts([task], facts))).toEqual([
+      "Waiting on you",
+      "fact:deal_no_next_step:DL-1",
+      "Tasks",
+      "task:K",
+    ]);
+    expect(kinTasksWithFacts([task], [])).toEqual([task]);
+  });
 });
 
 describe("kinTaskStep", () => {
@@ -959,7 +1079,7 @@ describe("kinTaskFilter and Mine | Team", () => {
     const open = sheet(KIN_WORK_DEFAULT_FILTER, 9, 9);
     expect(open.status.map((one) => [one.label, one.count, one.selected])).toEqual([
       ["Open", 9, true],
-      ["Done", 5, false],
+      ["Closed", 5, false],
     ]);
     expect(open.only.map((one) => [one.label, one.count, one.selected])).toEqual([
       ["Late", 3, false],
@@ -1238,6 +1358,42 @@ describe("kinTasksGroupedBy", () => {
         item.type === "heading" ? `${item.title} ${item.count ?? "-"}` : item.key,
       ),
     ).toEqual(["Kestrel onboarding 3", "C", "B", "Not in a project -", "A"]);
+  });
+
+  it("groups Team by person with the reader first, whatever the names' order", () => {
+    const items = kinTasksGroupedBy({
+      records: [
+        row("A", { owner: meera }),
+        row("B", { owner: zoya }),
+        row("C"),
+        row("D", { owner: chief }),
+      ],
+      groupBy: "person",
+      summary: null,
+      names,
+      now,
+    });
+    expect(items.flatMap((item) => (item.type === "heading" ? [item.title] : []))).toEqual([
+      "You",
+      "Chief of staff",
+      "Meera Rao",
+      "Zoya",
+    ]);
+  });
+});
+
+describe("kinTaskAudienceWord", () => {
+  it("says who sees a task only where that isn't its project's usual audience", () => {
+    expect(kinTaskAudienceWord(row("A"))).toBeNull();
+    expect(kinTaskAudienceWord(row("A", { shared: true }))).toBe("Shared with team");
+    expect(kinTaskAudienceWord(row("A", { sensitive: true }))).toBe("Private");
+    // Private because its project or client is: that is the project's own audience.
+    expect(kinTaskAudienceWord(row("A", { sensitive: true, sensitiveInherited: true }))).toBeNull();
+    expect(kinTaskAudienceWord(row("A", { shared: true, state: "done" }))).toBeNull();
+    expect(kinTaskLine(row("A", { owner: meera, shared: true }), names, now)).toMatchObject({
+      holder: "Meera Rao",
+      audience: "Shared with team",
+    });
   });
 });
 

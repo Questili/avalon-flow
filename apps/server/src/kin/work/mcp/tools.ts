@@ -113,7 +113,7 @@ export const KinWorkToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("client_read", {
     ...clients,
-    description: `Everything about one client (C-3): its record, contacts, projects, what each side owes, last and recent contact (logged calls, meetings and mail, invoices and quotes issued, payments received) and its relationship file (memory kind relationship linked client:C-3). Read it before writing to or about a client. Last contact counts only what was logged: say "no logged contact", never "no contact". Read-only. ${marked}`,
+    description: `Everything about one client (C-3): its record, contacts, projects, what each side owes, last and recent personal contact (calls, meetings and messages, not documents or payments) and its relationship file (memory kind relationship linked client:C-3). Read it before writing to or about a client. Last contact counts only what was logged: say "no logged contact", never "no contact". Read-only. ${marked}`,
     parameters: Clients.ContactInput,
     success: ClientReadResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

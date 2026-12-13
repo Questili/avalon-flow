@@ -868,9 +868,16 @@ export function KinSystemLine(props: {
         </View>
       </View>
     );
+  const text = kinSystemLineText(props.row, resolve);
+  const parts = kinNoteParts(text);
+  const inline =
+    open !== null && askId === undefined && parts[0]?.text === text && parts[0].href === null;
   const lineText = (
-    <Text textRole="caption" className="text-center text-foreground-muted">
-      {kinNoteParts(kinSystemLineText(props.row, resolve)).map((part, index) => {
+    <Text
+      textRole="caption"
+      className={cn("text-center text-foreground-muted", inline && "underline")}
+    >
+      {parts.map((part, index) => {
         const { href } = part;
         return href === null ? (
           part.text
@@ -890,14 +897,23 @@ export function KinSystemLine(props: {
   );
   return (
     <View className="items-center gap-2 px-8 py-2">
-      {askId === undefined ? (
+      {inline ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityHint={open.label}
+          className="min-h-11 justify-center active:opacity-70"
+          onPress={() => props.onOpen(open)}
+        >
+          {lineText}
+        </Pressable>
+      ) : askId === undefined ? (
         lineText
       ) : (
         <Pressable accessibilityRole="button" onPress={() => setAsking(true)}>
           {lineText}
         </Pressable>
       )}
-      {open === null ? null : (
+      {open === null || inline ? null : (
         <Chip
           label={open.label}
           icon={open.kind === "project" ? "folder.fill" : "checkmark.circle"}

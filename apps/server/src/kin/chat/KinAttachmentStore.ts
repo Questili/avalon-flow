@@ -32,6 +32,7 @@ import { isKinAttachmentId, KIN_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts"
 
 // Kin's files sit beside threads' in the attachments directory, under their own id prefix.
 const KIN_ATTACHMENT_OWNER = KIN_ATTACHMENT_ID_PREFIX.slice(0, -1);
+export const KIN_RECEIPT_FILE_OWNER = `${KIN_ATTACHMENT_ID_PREFIX}receipt`;
 export const KIN_MAIL_FILE_OWNER = `${KIN_ATTACHMENT_ID_PREFIX}mail`;
 
 /** The page images a turn drew of a stored PDF (`turn/content.ts`) go with it. */
@@ -60,6 +61,7 @@ export class KinAttachmentStore extends Context.Service<
     readonly claim: (
       attachments: ReadonlyArray<KinAttachment>,
       owner: PendingUploadOwner,
+      purpose?: "expenseReceipt",
     ) => Effect.Effect<ClaimedKinAttachments, KinChatError>;
     /** Puts back the uploads of a message that was never written. */
     readonly release: (claimed: ClaimedKinAttachments) => Effect.Effect<void>;
@@ -149,12 +151,12 @@ export const layer = Layer.effect(
       return id;
     });
     return KinAttachmentStore.of({
-      claim: Effect.fn("KinAttachmentStore.claim")(function* (attachments, owner) {
+      claim: Effect.fn("KinAttachmentStore.claim")(function* (attachments, owner, purpose) {
         // Only this caller's fresh uploads: a stored id from another chat is never re-attached.
         if (!attachments.every(AttachmentClaims.attachmentIsPendingUpload))
           return yield* refused("Attachments must be new uploads.");
         const claimed = yield* AttachmentClaims.claimPendingAttachments({
-          threadId: KIN_ATTACHMENT_OWNER,
+          threadId: purpose === "expenseReceipt" ? KIN_RECEIPT_FILE_OWNER : KIN_ATTACHMENT_OWNER,
           attachments,
           owner,
           move: true,

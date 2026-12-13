@@ -61,6 +61,37 @@ type ShapeSent = Awaited<ReturnType<Send["shape"]>>;
 export const shapeProblem = (out: ShapeSent) =>
   !out.ok ? out.problem : out.value.ok ? null : (out.value.errors[0]?.message ?? null);
 
+export type FieldKit = Pick<Kit, "view" | "m" | "text" | "edit">;
+
+export function useFieldKit(
+  view: KinSpaceView,
+  send: Send,
+  open: KinWorkTarget,
+): Pick<Kit, "view" | "m" | "text" | "edit" | "amount" | "now" | "send" | "target"> {
+  const m = useMessages();
+  const locale = useLocale();
+  const now = useNowMinuteMs();
+  const { names } = useKinWorkDirectory(
+    { environmentId: open.environmentId, orgId: open.orgId },
+    true,
+  );
+  const day = (iso: string) => kinSpaceDay(iso, { zone: names.zone, locale, now });
+  return {
+    target: { environmentId: open.environmentId, orgId: open.orgId },
+    view,
+    m,
+    now,
+    send,
+    text: (field, value) => kinSpaceValueText(view, field, value, { day, locale }),
+    amount: (amount, currency) => kinSpaceAmount(amount, currency, locale),
+    edit: async (list, row, values) => {
+      const out = await send.change({ _tag: "edit", list, key: row.key, rev: row.rev, values });
+      if (!out.ok) toastKinDone("", out.problem);
+      return out.ok;
+    },
+  };
+}
+
 export function useKit(
   view: KinSpaceView,
   send: Send,
@@ -71,23 +102,11 @@ export function useKit(
     readonly onOwner: (owner: KinWorkPrincipal | null) => void;
   },
 ): Omit<Kit, "param"> {
-  const m = useMessages();
-  const locale = useLocale();
-  const now = useNowMinuteMs();
-  const { names } = useKinWorkDirectory(
-    { environmentId: open.environmentId, orgId: open.orgId },
-    true,
-  );
+  const fields = useFieldKit(view, send, open);
   const [sentRev, setSentRev] = useState(0);
-  const day = (iso: string) => kinSpaceDay(iso, { zone: names.zone, locale, now });
+  const { m } = fields;
   return {
-    target: { environmentId: open.environmentId, orgId: open.orgId },
-    view,
-    m,
-    now,
-    send,
-    text: (field, value) => kinSpaceValueText(view, field, value, { day, locale }),
-    amount: (amount, currency) => kinSpaceAmount(amount, currency, locale),
+    ...fields,
     settling: sentRev > view.rev,
     reshape: (op) => {
       if (op === null) return;
@@ -109,11 +128,6 @@ export function useKit(
           },
         });
       });
-    },
-    edit: async (list, row, values) => {
-      const out = await send.change({ _tag: "edit", list, key: row.key, rev: row.rev, values });
-      if (!out.ok) toastKinDone("", out.problem);
-      return out.ok;
     },
     openKey: open.openKey,
     open: (page, key) => open.onOpen({ page, key }),

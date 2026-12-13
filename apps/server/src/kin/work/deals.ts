@@ -64,6 +64,7 @@ import { fromsOf } from "./promises.ts";
 import { KinRecords, requestHashOf, type Patch, type Writer } from "./KinRecords.ts";
 import { fieldList, fieldText, isMoney, parseFields, type FieldValue } from "./lists.ts";
 import { dayIn, monthOf, shiftMonth } from "./money.ts";
+import { teamRights } from "../spaces/editors.ts";
 import { dueMillis, ownerWriter, tellOnScreen, viewerOf } from "./ownerWork.ts";
 import {
   byId,
@@ -86,6 +87,7 @@ import {
 import {
   crmSeenBy,
   crmVisible,
+  hasLiveTeamSession,
   KIN_OWNER_LEVEL,
   keyedViewer,
   placesOf,
@@ -1791,7 +1793,19 @@ const openByStage = Effect.fn("KinDeals.openByStage")(function* (orgId: KinOrgId
   );
 });
 
-/** Everyone in the company reads the stages; the owner level changes them. */
+const canEditStages = Effect.fn("KinDeals.canEditStages")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  return (
+    (yield* teamRights(orgId, "prospects", personId)).edit &&
+    (yield* hasLiveTeamSession(orgId, personId)) &&
+    (yield* placesOf(orgId, personId)).clients &&
+    (yield* sectionOn(orgId, "deals"))
+  );
+});
+
+/** Stage editing does not convey access to deals, counts or company reminder settings. */
 export const stages = Effect.fn("KinDeals.rpc.stages")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: { readonly orgId: KinOrgId },
@@ -1802,6 +1816,10 @@ export const stages = Effect.fn("KinDeals.rpc.stages")(function* (
     stages: list,
     rev,
     can: !viewer.teammate,
+    ...(viewer.teammate &&
+    (yield* canEditStages(input.orgId, viewer.person.personId).pipe(workFailure))
+      ? { editStages: true as const }
+      : {}),
     // Counts of other people's deals are the owner level's; a teammate needs none to read.
     open: viewer.teammate ? {} : yield* openByStage(input.orgId).pipe(workFailure),
     quietDays: (yield* playbookThreshold(input.orgId, "deal_quiet_days").pipe(workFailure)).value,
@@ -1880,21 +1898,21 @@ const slug = (name: string) =>
     .slice(0, 32) || "stage";
 
 /**
- * The owner level sets the stages: rename, reorder, add and remove. A removed stage's open deals
+ * Prospects editors can rename, reorder and add stages. Only owners can remove them. Open deals
  * move to the stage `moveTo` names, each with its own history line, in the same transaction.
  */
 export const setStages = Effect.fn("KinDeals.setStages")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinDealStagesSetInput,
 ) {
-  const viewer = yield* viewerOf(people, input.orgId);
-  if (viewer.teammate) return yield* refused("Only the owner or a co-owner changes the stages.");
-  const writer: Writer = { ...ownerWriter(viewer.person), deal: true };
   const records = yield* KinRecords;
   const sql = yield* SqlClient.SqlClient;
   yield* written(
     input.orgId,
     Effect.gen(function* () {
+      const viewer = yield* viewerOf(people, input.orgId);
+      if (viewer.teammate && !(yield* canEditStages(input.orgId, viewer.person.personId)))
+        return yield* refused("Only owners and Prospects editors can change stages.");
       const now = yield* Clock.currentTimeMillis;
       const current = yield* stagesOf(input.orgId);
       if (input.rev !== current.rev)
@@ -1926,8 +1944,12 @@ export const setStages = Effect.fn("KinDeals.setStages")(function* (
         next.push({ id, name: stage.name.trim() as KinDealStage["name"] });
       }
       const kept = new Set(next.map((stage) => stage.id));
-      const open = yield* openByStage(input.orgId);
-      for (const gone of current.stages.filter((stage) => !kept.has(stage.id))) {
+      const removed = current.stages.filter((stage) => !kept.has(stage.id));
+      if (viewer.teammate && (removed.length || input.moveTo !== undefined))
+        return yield* refused("Only owners can remove stages or move their deals.");
+      const open = removed.length ? yield* openByStage(input.orgId) : {};
+      for (const gone of removed) {
+        const writer: Writer = { ...ownerWriter(viewer.person), deal: true };
         const count = open[gone.id] ?? 0;
         if (count === 0) continue;
         const to = input.moveTo?.[gone.id];

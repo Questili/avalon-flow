@@ -275,6 +275,30 @@ describe("createKinWorkChanges", () => {
     expect(h.state()).toMatchObject({ edit: null, notice: { kind: "saved", text: "Saved." } });
   });
 
+  it("edits the brief in place without touching the title, and renames on its own", async () => {
+    const h = harness();
+    h.changes.startEdit(task(), "brief");
+    expect(h.state().edit).toMatchObject({ part: "brief" });
+    h.changes.setEdit({ notes: "Invented brief, retyped where it stands" });
+    const brief = h.changes.saveEdit(task(), names);
+    expect(h.sent[0]).toEqual([
+      "update",
+      { orgId, key: "W-1", rev: 3, notes: "Invented brief, retyped where it stands" },
+    ]);
+    h.answer(
+      AsyncResult.success(task({ rev: 2, notes: "Invented brief, retyped where it stands" })),
+    );
+    expect(await brief).toBe(true);
+    expect(h.state().edit).toBeNull();
+
+    h.changes.startEdit(task({ rev: 4 }), "title");
+    expect(h.state().edit).toMatchObject({ part: "title" });
+    // Cancel leaves the task as it was and sends nothing.
+    h.changes.cancelEdit();
+    expect(h.state().edit).toBeNull();
+    expect(h.sent).toHaveLength(1);
+  });
+
   it("puts a changed due date back, time and all, and says so once", async () => {
     const h = harness();
     const held = task({ dueAt: "2026-11-20T15:30:00.000Z", dueAllDay: false });

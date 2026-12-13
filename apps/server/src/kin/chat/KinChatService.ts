@@ -175,7 +175,7 @@ import {
 import { hasTurnChanges } from "../lead/turnChanges.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { WriteAudience } from "./KinChatRepository.ts";
-import { KinAttachmentStore } from "./KinAttachmentStore.ts";
+import { KIN_RECEIPT_FILE_OWNER, KinAttachmentStore } from "./KinAttachmentStore.ts";
 import { keptFileId } from "./attachmentIds.ts";
 import { keptReaderChat } from "./keptFiles.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
@@ -191,7 +191,13 @@ import {
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
-import { companyOwnerPeople, ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
+import {
+  companyOwnerPeople,
+  isOwnerLevelSql,
+  ownerLevel,
+  ownerLevelSql,
+  ownsAgent,
+} from "../people/KinAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
@@ -200,6 +206,7 @@ import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { stampEvent } from "../lead/OutsideContent.ts";
+import { captureChatPromises } from "../work/chatPromises.ts";
 import { canManageGroup, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
@@ -1780,6 +1787,19 @@ const make = Effect.gen(function* () {
     if (message.author._tag === "human") {
       const chat = yield* requireRecord(repo.getChat(member));
       yield* floor.open(message, chat);
+      if (
+        input.clientId?.kind === "send" &&
+        input.keySource === undefined &&
+        !input.silent &&
+        message.kind === "text" &&
+        message.origin === undefined &&
+        message.widgetId === null
+      ) {
+        yield* captureChatPromises(message, message.author.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(toPersistenceSqlError("KinChatService.captureChatPromises")),
+        );
+      }
       if (
         chat.kind !== "direct" &&
         message.kind === "text" &&
@@ -4793,6 +4813,25 @@ const make = Effect.gen(function* () {
     }, transaction),
     attachmentReadable: Effect.fn("KinChatService.attachmentReadable")(
       function* (caller, attachmentId) {
+        // A receipt uploaded directly on an expense has no chat. Never extend this access to a
+        // chat file that someone later attached to an expense, even after its chat was cleared.
+        if (attachmentId.startsWith(`${KIN_RECEIPT_FILE_OWNER}-`)) {
+          const identities = "_tag" in caller ? [caller] : caller;
+          if (identities.length === 0) return false;
+          const [readable] = yield* sql`SELECT 1 FROM kin_kept_files f
+            JOIN kin_people p ON p.org_id = f.org_id
+            WHERE f.attachment_id = ${keptFileId(attachmentId)}
+              AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
+              AND ${sql.or(
+                identities.map(
+                  (person) =>
+                    sql`(p.org_id = ${person.orgId} AND p.person_id = ${person.personId})`,
+                ),
+              )} LIMIT 1`.pipe(
+            Effect.mapError(toPersistenceSqlError("KinChatService.attachmentReadable")),
+          );
+          return readable !== undefined;
+        }
         // Anyone's current picture is for everyone in their org.
         const orgs = "_tag" in caller ? [caller.orgId] : caller.map((viewer) => viewer.orgId);
         const pictures = yield* sql`SELECT 1 FROM kin_people

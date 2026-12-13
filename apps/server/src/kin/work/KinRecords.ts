@@ -1,3 +1,4 @@
+import type { KinSpaceCustomField } from "@t3tools/contracts";
 import { capText, cutText } from "../text.ts";
 import { MONEY_REGISTERS, syncMoneyRecord, syncMoneyRecords } from "../money/sync.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
@@ -153,6 +154,7 @@ import {
   toRecord,
   unavailable,
   wordsOf,
+  mistakenPromise,
 } from "./recordRows.ts";
 import { projectMembersRefusal } from "./projectMembers.ts";
 import {
@@ -185,6 +187,7 @@ import {
   REPAID_ON,
 } from "./reimbursement.ts";
 import { withArticle } from "../article.ts";
+import { automaticMilestone } from "./milestoneMatching.ts";
 import { anchorOf, nextDates } from "./repeat.ts";
 import {
   dismissedHold,
@@ -235,6 +238,8 @@ export type Writer = {
   readonly teammate?: boolean;
   /** `deals.ts`, which decided the write's rules: no other path writes a deal. */
   readonly deal?: true;
+  /** Resolved inside the team layout transaction. Only its generated key may be patched. */
+  readonly spaceField?: KinSpaceCustomField;
   readonly creditNote?: true;
   readonly undoingBankCredit?: true;
   /** A member's write in Clients: a name clashes only with what this person sees there (`crmSees`). */
@@ -299,6 +304,8 @@ const textBy = (writer: Writer) =>
 
 export type Fields = {
   readonly title: string;
+  /** Client form only: null until the person confirms the duplicate key. Never stored. */
+  readonly distinctFrom?: string | null;
   readonly state?: KinRecordState;
   readonly waitingOn?: KinWorkPrincipal | null;
   readonly owner: KinWorkPrincipal;
@@ -371,6 +378,7 @@ export type PlainImportInput = Pick<
 > & { readonly state: KinRecordState };
 
 export type Patch = Partial<Omit<Fields, "owner">> & {
+  readonly mistaken?: true;
   readonly owner?: KinWorkPrincipal;
   /** The holder gives it back to `owner`, whoever gave it to them, in their own words. */
   readonly handedBack?: { readonly note: string | null };
@@ -468,6 +476,7 @@ export type QueryInput = {
   /** With `owner` a person: also the tasks they are on besides its holder, as Tasks' Mine reads. */
   readonly orAlsoOn?: boolean;
   readonly states?: ReadonlyArray<KinRecordState>;
+  readonly mistakenOnly?: true;
   readonly open?: boolean;
   readonly late?: boolean;
   readonly dueBy?: number;
@@ -1962,10 +1971,7 @@ const make = Effect.gen(function* () {
               })
             : undefined;
 
-  /**
-   * One active client, project, or contact of a client, per name: a second is a mistake. A vendor
-   * and a client may share one.
-   */
+  /** A vendor and a client may share a name. A second client needs explicit confirmation. */
   const sameName = Effect.fn("KinRecords.sameName")(function* (
     orgId: KinOrgId,
     list: string,
@@ -1973,12 +1979,29 @@ const make = Effect.gen(function* () {
     partyId: string | null,
     except: string | null,
     category: string | null | undefined,
-    seenBy: KinPersonId | undefined,
+    writer: Writer,
+    distinctFrom: string | null | undefined,
   ) {
     if (list === "work" || list === "docs" || list === "milestones" || !isBuiltIn(list)) return;
+    const seenBy = writer.namesSeenBy;
+    const clientForm =
+      list === "clients" &&
+      category !== "vendor" &&
+      distinctFrom !== undefined &&
+      writer.actor._tag === "person" &&
+      (yield* markedKey(writer)) === undefined;
+    const detail = !clientForm
+      ? sql`NULL`
+      : seenBy === undefined
+        ? sql`COALESCE(json_extract(r.fields_json, '$.nickname'), json_extract(r.fields_json, '$.address'))`
+        : sql`json_extract(r.fields_json, '$.nickname')`;
     // `+key` keeps SQLite off the key index, which walks every key in the company for each name;
     // it reads the title index instead.
-    const [row] = yield* sql<{ key: string; sensitive: number }>`SELECT r.key,
+    const matches = yield* sql<{
+      key: string;
+      sensitive: number;
+      detail: string | null;
+    }>`SELECT r.key, ${detail} AS detail,
         ${sensitiveNow(sql)} AS sensitive FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.register_id = ${list}
         AND ${list === "contacts" ? sql`r.party_id IS ${partyId}` : sql`1 = 1`}
@@ -1986,19 +2009,31 @@ const make = Effect.gen(function* () {
         AND lower(r.title) = lower(${title}) AND r.record_id IS NOT ${except}
         AND (${list} != 'clients' OR ${clientFamily(sql, sql`r.category`)} = ${clientFamily(sql, sql`${category ?? "client"}`)})
         AND ${seenBy === undefined ? sql`1 = 1` : crmSees(sql, seenBy)}
-      ORDER BY +r.key LIMIT 1`;
+      ORDER BY +r.key LIMIT ${clientForm ? 5 : 1}`;
+    const [row] = matches;
     if (row !== undefined) {
       // Through a coding agent's key, one it can't reach is named by nothing.
-      if (row.sensitive === 1 && (yield* markedKey({})) !== undefined)
+      if (row.sensitive === 1 && (yield* markedKey(writer)) !== undefined)
         return yield* new KinChatError({
           reason: "conflict",
           message: "Another entry already has that name.",
         });
+      if (clientForm && distinctFrom === row.key) return;
       const error = {
         reason: "conflict" as const,
         message: `There is already ${withArticle(LISTS[list].noun)} named ${capText(title, 80)}: ${row.key}.`,
+        ...(clientForm
+          ? {
+              clientMatches: matches.map(({ key, detail }) => ({
+                key,
+                detail: capText(detail?.split("\n")[0] ?? "", 60),
+              })),
+            }
+          : {}),
       };
-      return yield* row.sensitive === 1 ? new SensitiveRefusal(error) : new KinChatError(error);
+      return yield* matches.some((one) => one.sensitive === 1)
+        ? new SensitiveRefusal(error)
+        : new KinChatError(error);
     }
   });
 
@@ -2194,7 +2229,16 @@ const make = Effect.gen(function* () {
       if (party === undefined && billToNameOf(fields) === null)
         for (const field of Object.keys(clearedBillTo)) delete fields[field];
     }
-    yield* sameName(orgId, list, input.title, partyId, null, input.category, writer.namesSeenBy);
+    yield* sameName(
+      orgId,
+      list,
+      input.title,
+      partyId,
+      null,
+      input.category,
+      writer,
+      input.distinctFrom,
+    );
     if (batch === undefined) yield* ownerExists(orgId, input.owner);
     if (list === "work") {
       // Kin's own copy, such as a repeat's next one, keeps whoever was on the one before.
@@ -2256,6 +2300,20 @@ const make = Effect.gen(function* () {
         numbered: "number" in fields,
       });
       if (refused !== undefined) return yield* refused;
+    }
+    if (
+      list === "work" &&
+      projectId !== null &&
+      project?.state === "open" &&
+      !isClosed(state) &&
+      input.fields?.milestone === undefined &&
+      options.repeat === undefined
+    ) {
+      const match = yield* automaticMilestone(orgId, projectId, input.title).pipe(provideSql);
+      if (match !== undefined) {
+        fields.milestone = match;
+        fields.automaticMilestone = "true";
+      }
     }
     const waitingOn = state === "waiting" ? (input.waitingOn ?? null) : null;
     const givenAway =
@@ -2545,6 +2603,7 @@ const make = Effect.gen(function* () {
     if (owner === null) return;
     // The next one takes its own number when it is issued.
     const dropped = new Set([
+      ...(row.registerId === "work" ? ["automaticMilestone"] : []),
       ...def.fields.filter((one) => one.type === "file").map((one) => one.key),
       ...(numberingOf(def) === undefined ? [] : ["number"]),
     ]);
@@ -2813,11 +2872,43 @@ const make = Effect.gen(function* () {
         const def = yield* resolveList(orgId, row.registerId);
         const list = def.id;
         if (list === "deals" && writer.deal !== true) return yield* dealsOnly;
+        const field = writer.spaceField;
+        if (field) {
+          if (
+            writer.actor._tag !== "person" ||
+            field.retired ||
+            field.list !== list ||
+            !/^xSpace[0-9a-f]{14}$/.test(field.name) ||
+            !patch.fields ||
+            Object.keys(patch.fields).length !== 1 ||
+            !Object.hasOwn(patch.fields, field.name) ||
+            Object.keys(patch).some((key) => key !== "fields") ||
+            def.fields.some((spec) => spec.key === field.name)
+          )
+            return yield* invalid("That field doesn't belong to this record.");
+          const choices = field.kind === "step" ? ["To do", "Done"] : field.choices;
+          const issue = checkFields(
+            {
+              ...def,
+              fields: [
+                {
+                  key: field.name,
+                  label: field.label,
+                  type: choices ? "choice" : "text",
+                  sensitive: false,
+                  ...(choices ? { choices } : {}),
+                },
+              ],
+            },
+            patch.fields,
+          );
+          if (issue) return yield* issue;
+        }
         const invalidFor = checkInput(def, {
           title: patch.title,
           state: patch.state,
           category: patch.category,
-          fields: patch.fields,
+          fields: field ? undefined : patch.fields,
           amount: patch.amount,
           dateAt: patch.dateAt,
           repeat: patch.repeat,
@@ -2942,7 +3033,14 @@ const make = Effect.gen(function* () {
           set("title", patch.title);
           set("title_by", author ?? row.titleBy);
         }
-        if (patch.title !== undefined || partyId !== row.partyId || patch.category !== undefined)
+        // An already distinct prospect becoming a client keeps its name.
+        if (
+          list === "clients"
+            ? (patch.title !== undefined && patch.title !== row.title) ||
+              (patch.category !== undefined &&
+                (patch.category === "vendor") !== (row.category === "vendor"))
+            : patch.title !== undefined || partyId !== row.partyId || patch.category !== undefined
+        )
           yield* sameName(
             orgId,
             list,
@@ -2950,7 +3048,8 @@ const make = Effect.gen(function* () {
             partyId,
             row.recordId,
             patch.category === undefined ? row.category : patch.category,
-            writer.namesSeenBy,
+            writer,
+            patch.distinctFrom,
           );
         const stored = parseFields(row.fieldsJson);
         if (contact !== undefined && !contactEmailsOk(stored, contact))
@@ -2999,10 +3098,29 @@ const make = Effect.gen(function* () {
           hasBillTo(list) &&
           ((billToPatch !== undefined && clearsBillTo(billToPatch)) ||
             (partyId === null && billToNameOf({ billToName: name ?? null }) === null));
+        if (
+          patch.mistaken &&
+          (list !== "work" ||
+            row.category !== "obligation" ||
+            patch.state !== "dropped" ||
+            (isClosed(row.state) && !before.mistaken) ||
+            Object.keys(patch).some((key) => key !== "state" && key !== "mistaken"))
+        )
+          return yield* invalid("Only an open promise can be recorded by mistake.");
         const merged: Record<string, FieldValue> = { ...stored };
         let fieldsChanged = false;
         for (const [field, value] of Object.entries({
           ...patch.fields,
+          ...(patch.mistaken
+            ? { mistaken: "yes" }
+            : before.mistaken && patch.state !== undefined && patch.state !== "dropped"
+              ? { mistaken: null }
+              : {}),
+          ...(list === "work" &&
+          projectId !== row.projectId &&
+          patch.fields?.milestone === undefined
+            ? { milestone: null }
+            : {}),
           ...(clearBilling ? clearedBillTo : {}),
           ...(alsoOn === undefined ? {} : { alsoOn: alsoOn.length === 0 ? null : alsoOn }),
           ...(promisedOff ? { promisedTo: null } : {}),
@@ -3016,6 +3134,8 @@ const make = Effect.gen(function* () {
           if (value === null) delete merged[field];
           else merged[field] = value;
         }
+        if (list === "work" && merged.milestone !== stored.milestone)
+          delete merged.automaticMilestone;
         // Why it was given no longer holds once it moves on with no new why; its history keeps the old.
         const movedOn =
           patch.handedBack !== undefined ||
@@ -3805,7 +3925,7 @@ const make = Effect.gen(function* () {
         }
         const updated = yield* byId(orgId, row.recordId).pipe(provideSql);
         if (updated === undefined) return yield* unavailable;
-        if (!isClosed(row.state) && isClosed(updated.state))
+        if (!patch.mistaken && !isClosed(row.state) && isClosed(updated.state))
           yield* spawnNext(orgId, writer, updated);
         if (
           list === "contacts" &&
@@ -3860,12 +3980,17 @@ const make = Effect.gen(function* () {
             yield* syncTaskChatAfterRecordChange(orgId, row, updated).pipe(provideChat);
           } else if (
             directoryChanged ||
+            list === "invoices" ||
             (list === "deals" && changes.some((field) => field.field === "sensitive"))
           ) {
             const { pruneTaskChatsForLostAccess } = yield* Effect.promise(
               () => import("./taskDiscuss.ts"),
             );
-            yield* pruneTaskChatsForLostAccess(orgId).pipe(provideChat);
+            yield* pruneTaskChatsForLostAccess(
+              orgId,
+              undefined,
+              list === "invoices" ? { recordId: row.recordId } : undefined,
+            ).pipe(provideChat);
           }
         }
         return updated;
@@ -4572,6 +4697,9 @@ const make = Effect.gen(function* () {
       sql`r.org_id = ${stableBinding(sql, orgId)}`,
       sql`r.register_id = ${stableBinding(sql, input.list ?? "work")}`,
     ];
+    if (input.mistakenOnly) where.push(mistakenPromise(sql));
+    else if ((input.list ?? "work") === "work" && input.open !== true)
+      where.push(sql`NOT ${mistakenPromise(sql)}`);
     if (input.team !== undefined) where.push(personSees(sql, input.team));
     if (input.view !== undefined) where.push(viewSees(sql, input.view));
     if (input.withoutSensitive === true) where.push(sql`NOT ${keyWithheld(sql)}`);

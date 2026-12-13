@@ -162,13 +162,21 @@ function GroupForm(props: {
         )
       : [],
   );
-  const leads = AsyncResult.isSuccess(leadsResult)
-    ? kinGroupAgentChoices(leadsResult.value).filter((lead) => !inGroup.has(lead.agentId))
-    : [];
+  const invoiceReaders =
+    membersResult !== null && AsyncResult.isSuccess(membersResult)
+      ? membersResult.value.invoiceReaders
+      : undefined;
+  const leads =
+    invoiceReaders === undefined && AsyncResult.isSuccess(leadsResult)
+      ? kinGroupAgentChoices(leadsResult.value).filter((lead) => !inGroup.has(lead.agentId))
+      : [];
   const people = AsyncResult.isSuccess(peopleResult)
     ? kinPickablePeople(
         peopleResult.value.people.filter(
-          (person) => !me.has(person.personId) && !inGroup.has(person.personId),
+          (person) =>
+            !me.has(person.personId) &&
+            !inGroup.has(person.personId) &&
+            (invoiceReaders === undefined || invoiceReaders.includes(person.personId)),
         ),
         peopleResult.value.joined,
         invited,
@@ -241,7 +249,13 @@ function GroupForm(props: {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={creating ? KIN_GROUP_FORM.newGroup : KIN_GROUP_FORM.addTo}
+        title={
+          creating
+            ? KIN_GROUP_FORM.newGroup
+            : invoiceReaders === undefined
+              ? KIN_GROUP_FORM.addTo
+              : resolve(KIN_GROUP_FORM.inviteReaders)
+        }
         onClose={() => navigation.goBack()}
         confirm={{
           label: creating ? "Create" : "Add",
@@ -337,7 +351,11 @@ function GroupForm(props: {
               {people.length === 0 ? null : (
                 <ListSection
                   title="People"
-                  footer={`Someone added later sees only what is said after they join, not earlier messages. ${KIN_GROUP_PEOPLE_NOTE}`}
+                  footer={
+                    invoiceReaders === undefined
+                      ? `Someone added later sees only what is said after they join, not earlier messages. ${KIN_GROUP_PEOPLE_NOTE}`
+                      : resolve(KIN_GROUP_FORM.invoiceInvite)
+                  }
                 >
                   {people.map(({ person, invited: waiting }, index) => {
                     const line = kinPickLine(
@@ -375,7 +393,9 @@ function GroupForm(props: {
                   detail={
                     creating
                       ? "Make an agent, or add a teammate from Team in your chat list. You can still make the group and add them later."
-                      : KIN_GROUP_FORM.allAdded
+                      : invoiceReaders === undefined
+                        ? KIN_GROUP_FORM.allAdded
+                        : resolve(KIN_GROUP_FORM.invoiceFull)
                   }
                 />
               ) : null}

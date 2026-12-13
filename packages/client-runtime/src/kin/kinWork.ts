@@ -35,6 +35,7 @@ import {
   kinOwnerLevel,
   kinWhenFormat,
 } from "@t3tools/contracts";
+import { mFallback, msg, type M } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -433,7 +434,15 @@ export interface KinWorkRef {
 /** How the phone's Tasks groups: by whose move it is (`me`), or by one of the task's own fields. */
 export type KinTaskGroupBy = "me" | "project" | "person" | "due" | "status";
 
+export const KIN_CLOSED_RESULTS = [
+  { id: "both", label: msg("Done and dropped") },
+  { id: "done", label: msg("Done") },
+  { id: "dropped", label: msg("Dropped") },
+  { id: "mistake", label: msg("Recorded by mistake") },
+] as const;
+
 export interface KinWorkFilter {
+  readonly result?: (typeof KIN_CLOSED_RESULTS)[number]["id"];
   readonly view: KinWorkViewId;
   readonly owner: KinWorkPrincipal | null;
   readonly text: string;
@@ -463,6 +472,7 @@ const VIEWS: ReadonlyArray<{ readonly id: KinWorkViewId; readonly label: string 
 
 export const kinWorkSameFilter = (a: KinWorkFilter, b: KinWorkFilter) =>
   a.view === b.view &&
+  (a.result ?? "both") === (b.result ?? "both") &&
   a.text.trim() === b.text.trim() &&
   (a.party?.key ?? null) === (b.party?.key ?? null) &&
   (a.project?.key ?? null) === (b.project?.key ?? null) &&
@@ -517,6 +527,11 @@ export function kinWorkListQuery(
   return {
     orgId,
     ...view,
+    ...(filter.view !== "closed" || !filter.result || filter.result === "both"
+      ? {}
+      : filter.result === "mistake"
+        ? { mistakenOnly: true as const }
+        : { states: [filter.result] }),
     ...(filter.owner === null ? {} : { owner: filter.owner }),
     ...(filter.party === null ? {} : { party: filter.party.key }),
     ...(filter.project === null ? {} : { project: filter.project.key }),
@@ -789,12 +804,14 @@ const kinSentences = (parts: ReadonlyArray<string>): string =>
 
 /** A task's state as the Tasks list says it: "Waiting on Priya"; "Waiting" with no names to hand. */
 export const kinWorkStatusText = (
-  record: Pick<KinRecord, "state" | "waitingOn">,
+  record: Pick<KinRecord, "state" | "waitingOn" | "mistaken">,
   names: KinWorkNames | null,
 ): string =>
-  record.state === "waiting" && record.waitingOn !== null && names !== null
-    ? `Waiting on ${kinWorkName(record.waitingOn, names, "you")}`
-    : STATE_LABEL[record.state];
+  record.mistaken
+    ? mFallback(msg("Recorded by mistake"))
+    : record.state === "waiting" && record.waitingOn !== null && names !== null
+      ? `Waiting on ${kinWorkName(record.waitingOn, names, "you")}`
+      : STATE_LABEL[record.state];
 const statusText = (record: KinRecord, names: KinWorkNames): string =>
   kinWorkStatusText(record, names);
 
@@ -1284,6 +1301,7 @@ export interface KinWorkItemView {
   readonly project: KinWorkRef | null;
   /** A task's milestone; null with none. */
   readonly milestone: KinWorkRef | null;
+  readonly milestoneSummary: string | null;
   /** A milestone's tasks, open first; null on a task. */
   readonly tasks: ReadonlyArray<KinWorkRowView> | null;
   /** Who has to do it. Only worth showing with a client. */
@@ -1354,9 +1372,19 @@ export const KIN_WORK_SHARE = {
 export type KinWorkAudience = "people" | "team" | "me";
 
 export const KIN_WORK_MILESTONE = {
-  label: "Milestone",
-  tasks: "Tasks",
-  noTasks: "No tasks under it yet.",
+  label: msg("Milestone"),
+  tasks: msg("Linked tasks"),
+  noTasks: msg("No linked tasks yet."),
+  setting: msg("Milestone links"),
+  hint: msg(
+    "Suggest matches by task title, or automatically link new tasks that clearly name one open milestone in the same project. You can undo a link on the task.",
+  ),
+  loadFailed: msg("Couldn’t load milestone settings."),
+  options: [
+    { value: "suggest", label: msg("Suggest matches") },
+    { value: "automatic", label: msg("Link clear matches automatically") },
+    { value: "manual", label: msg("Manual only") },
+  ],
 } as const;
 
 export const KIN_WORK_AUDIENCE = {
@@ -1873,9 +1901,22 @@ export function kinWorkItemView(
   now: Date,
   changesCap: number,
   place: KinWorkPlace,
+  m: M = mFallback,
 ): KinWorkItemView {
   const row = kinWorkRow(item, names, now);
   const category = item.category === null ? null : CATEGORY_LABEL[item.category];
+  const milestone = item.tasks !== undefined || kinWorkEntryKind(item.key).noun === "milestone";
+  const progress = item.milestoneProgress ?? {
+    done: item.tasks?.filter((task) => task.state === "done").length ?? 0,
+    total: item.tasks?.filter((task) => task.state !== "dropped").length ?? 0,
+  };
+  const dueDate = item.dueAt === null ? null : new Date(item.dueAt);
+  const deadline =
+    !milestone || dueDate === null || Number.isNaN(dueDate.getTime())
+      ? null
+      : kinWhenFormat(item.dueAllDay ? "dayYear" : "dateTimeYear", {
+          zone: kinWorkDueZone(item.dueAllDay, names) ?? undefined,
+        }).format(dueDate);
   const ownerName = kinWorkName(item.owner, names);
   const move = kinWorkGiven(item);
   const giver: KinWorkPrincipal | null =
@@ -1914,7 +1955,13 @@ export function kinWorkItemView(
     key: item.key,
     rev: item.rev,
     // A sheet's title: its key is a reference, never a title.
-    heading: category ?? "Task",
+    heading: milestone ? m(KIN_WORK_MILESTONE.label) : (category ?? "Task"),
+    milestoneSummary: !milestone
+      ? null
+      : [
+          deadline === null ? m(msg("No deadline")) : m(msg`Due ${{ deadline }}`),
+          m(msg`${{ done: progress.done }} of ${{ total: progress.total }} completed`),
+        ].join(" · "),
     title: item.title,
     state: item.state,
     status: row.status,

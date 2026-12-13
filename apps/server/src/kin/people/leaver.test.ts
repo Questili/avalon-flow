@@ -50,12 +50,15 @@ import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
 import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
+import { factSnoozes, snoozeFact } from "../pulse/holds.ts";
+import { setEditor, teamRights } from "../spaces/editors.ts";
 import * as Retirement from "../lead/Retirement.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import type { Services } from "../KinServer.ts";
 import * as Shell from "../shell/KinShell.ts";
 import * as Watches from "../watches/readRpcs.ts";
 import * as Deals from "../work/deals.ts";
+import * as ChatPromises from "../work/chatPromises.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
 import { partnersOwed } from "../work/partnersOwed.ts";
@@ -1320,6 +1323,42 @@ it.effect("removal moots only the leaver's personal asks", () =>
   ),
 );
 
+it.effect("leaving revokes space editing without handing over private promises or snoozes", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, owner } = ctx;
+      const arjun = ctx.person(arjunId);
+      const { chatId } = yield* ctx.chats.createDirect(arjun, { orgId, agentId: chief });
+      const { messageId } = yield* ctx.chats.send(arjun, {
+        chatId,
+        body: "I’ll send the proof Friday.",
+        clientMessageId: "private-promise",
+      });
+      const promises = (who: PersonIdentity) =>
+        ChatPromises.list([who], { orgId, messageId, result: "open" });
+      assert.lengthOf((yield* promises(arjun)).promises, 1);
+      const now = yield* Clock.currentTimeMillis;
+      yield* snoozeFact(orgId, arjunId, "mail-gap", now, now + 60_000);
+      yield* ctx.sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('arjun-editor', ${orgId}, ${arjunId}, ${now})`;
+      yield* setEditor(orgId, "tasks", owner.personId, arjunId, true);
+      assert.isTrue((yield* teamRights(orgId, "tasks", arjunId)).edit);
+
+      yield* ctx.people.removeAccess(ownerSession, { orgId, personId: arjunId });
+      assert.isEmpty((yield* promises(arjun)).promises);
+      assert.isEmpty((yield* promises(owner)).promises);
+      assert.isEmpty(yield* cards(ctx));
+      assert.isFalse((yield* factSnoozes(orgId, owner.personId, now)).has("mail-gap"));
+
+      yield* bringBack(ctx, "Arjun", arjunId);
+      assert.isFalse((yield* teamRights(orgId, "tasks", arjunId)).edit);
+      assert.equal((yield* teamRights(orgId, "tasks", owner.personId)).editorRev, 2);
+      assert.isTrue((yield* factSnoozes(orgId, arjunId, now)).has("mail-gap"));
+      assert.lengthOf((yield* promises(arjun)).promises, 1);
+    }),
+  ),
+);
+
 // Every column that holds a person or an agent, as last reviewed. A new one fails here until
 // someone decides what removing the person (`KinPeople.removeAccess`) and retiring the agent
 // (`lead/Retirement.ts`) do to it, tests that, and lists it.
@@ -1346,6 +1385,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_chat_members: "agent_id member_id person_id",
   // Who pinned a card, shown like a message's author; any writable member unpins, readers' access decides.
   kin_chat_pins: "pinned_by_person_id",
+  // Never handed over: only the active author with current source access can read or change it.
+  kin_chat_promises: "person_id",
   kin_chats: "lead_agent_id",
   // Who a phone in the owner's builds list belongs to; a leaver's revoked phone ages out of it in 30 days.
   kin_client_builds: "person_id",
@@ -1409,6 +1450,7 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_pull_requests: "author",
   kin_pulse_facts: "handled_by_id",
   kin_pulse_nudges: "agent_id person_id",
+  // A personal return date still applies on rejoining until it expires.
   kin_pulse_snoozes: "person_id",
   kin_pulse_told: "person_id",
   kin_push_devices: "person_id",
@@ -1442,6 +1484,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_session_bindings: "person_id",
   kin_shadow_entries: "agent_id",
   kin_social_posts: "agent_id confirmed_by",
+  // K298 revokes the grant on removal; rejoining requires a new grant.
+  kin_space_editors: "person_id",
   // A person's own layout and its history: nothing acts on it after they leave, and it is theirs on return.
   kin_space_shapes: "agent_id person_id set_by",
   kin_tasks_keys: "person_id",

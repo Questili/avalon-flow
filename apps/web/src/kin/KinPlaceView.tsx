@@ -1,3 +1,4 @@
+import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import { useAtomValue } from "@effect/atom-react";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinHostAt } from "./useKinHost";
@@ -7,7 +8,12 @@ import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions"
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_MONEY, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
-import { kinPlaceInPlace } from "@t3tools/client-runtime/kin/kinNavigation";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  kinPlaceInPlace,
+  kinPrimaryLayout,
+  kinPrimarySpace,
+} from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
 import {
   KIN_UNAVAILABLE_LINK,
@@ -49,6 +55,7 @@ import {
   type KinRecordKey,
 } from "@t3tools/contracts";
 import {
+  Link,
   useChildMatches,
   useLocation,
   useNavigate,
@@ -56,7 +63,13 @@ import {
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import { ArrowLeftIcon, DownloadIcon, PlusIcon, SearchIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  DownloadIcon,
+  LayoutPanelTopIcon,
+  PlusIcon,
+  SearchIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -78,7 +91,6 @@ import {
   kinSectionNamed,
   kinSectionNamedWords,
   kinListSectionOf,
-  kinSectionOf,
   kinSectionOffLine,
   kinSectionOffNotice,
   type KinSectionId,
@@ -112,7 +124,7 @@ import {
 } from "./kinPlaces";
 import { openKinMemoryInstead } from "./kinSettingsAddress";
 import { kinListsOf, useKinLists } from "./useKinMoney";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useKinDestinations } from "./useKinPlaces";
 import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinLoadingLine } from "./KinPageLine";
@@ -147,14 +159,13 @@ import {
 } from "./kinPlacePanels";
 import {
   kinWorkLiveAtom,
-  useKinOpenedKind,
   useKinWork,
   useKinWorkChanges,
   useKinWorkChoices,
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
-import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
+import { useKinProspectsHome, useKinProspectsShown, useKinSpaces } from "./useKinSpace";
 
 const PLACES_ROUTE = "/_chat/kin/$environmentId/$orgId/_places";
 
@@ -166,6 +177,8 @@ declare module "@tanstack/react-router" {
     kinTasks?: number;
     kinDialogPushed?: boolean;
     kinHistoryPushed?: boolean;
+    /** A Space or a related record sits immediately below this page. */
+    kinRecordPushed?: boolean;
     kinInvalidLink?: KinInvalidLink;
   }
 }
@@ -244,9 +257,6 @@ function useKinUnavailableLink(
   return input.invalidLink === null ? null : { kind: input.invalidLink, hides: "none" };
 }
 
-/** Places drawn in the space kit's look: its canvas, raised groups and quiet people. */
-const SPACED_PLACES: ReadonlySet<KinPlace> = new Set<KinPlace>(["tasks", "money", "clients"]);
-
 /** The layout over Tasks, Money, Clients and Files: one view, so moving between them keeps it. */
 export function KinPlacesRoute() {
   const { environmentId, orgId } = useParams({ from: PLACES_ROUTE });
@@ -275,6 +285,7 @@ export function KinPlacesRoute() {
       orgId={KinOrgId.make(orgId)}
       place={place}
       record={record}
+      recordPushed={location.state.kinRecordPushed === true}
       onGo={(to, next, stack) => {
         const overDialog = search.open !== undefined;
         // A doc's History opened here is one step on from the doc, so Back lands on the doc.
@@ -311,6 +322,12 @@ export function KinPlacesRoute() {
           state: {
             kinDepth: next === null || to !== place ? 0 : replace ? depth : pushedDepth,
             kinHistoryPushed: opensHistory || (historyPushed && sameDoc),
+            kinRecordPushed:
+              within &&
+              next !== null &&
+              (replace
+                ? location.state.kinRecordPushed === true
+                : stack && ("party" in record || "party" in next)),
           },
         });
       }}
@@ -445,6 +462,7 @@ export function KinPlaceView({
   openKey: askedOpenKey,
   onOpenKey,
   dialog,
+  recordPushed = false,
   onDialog,
   docLink,
   tab: askedTab,
@@ -470,6 +488,7 @@ export function KinPlaceView({
   /** `closing`: the open record closes as the tab opens. */
   readonly onTab: (tab: KinClientsTab, closing?: boolean) => void;
   readonly record: KinRecordWhere | null;
+  readonly recordPushed?: boolean;
   /** `stack`: opened from inside a record, so it is one more step back rather than a swap. */
   readonly onGo: (place: KinPlace, record: KinRecordWhere | null, stack: boolean) => void;
   readonly openKey: KinRecordKey | null;
@@ -483,6 +502,8 @@ export function KinPlaceView({
   const { environmentId } = props;
   const router = useRouter();
   const wide = useMediaQuery("lg");
+  const opensIn = useKinChatOpensIn(props);
+  const beside = wide && opensIn === "side";
   const state = useKinWork(props);
   const { destinations, known } = useKinDestinations(props);
   // The web stays on its address: a place the host took away says so here and comes back by itself.
@@ -500,6 +521,9 @@ export function KinPlaceView({
   // Deals have no tab here: they live in Prospects, where their old address forwards.
   const tab = kinClientsTabShown(askedTab, false);
   const ownerLevel = useKinOwnerLevel(environmentId);
+  const spaced = kinPrimarySpace(place) !== null;
+  const layout = kinPrimaryLayout(useKinSpaces(props), place);
+  const m = useMessages();
   const prospects = useKinProspectsShown(props);
   const prospectsElsewhere = useKinProspectsHome(props);
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
@@ -531,6 +555,13 @@ export function KinPlaceView({
         : null;
   const taskChoices = useKinWorkChoices(props, ready && hostClients && newTask !== null, true);
   const searching = dialog === "search";
+  // Tasks' "Search all Spaces" opens the box with its words; the list keeps its own filters.
+  const [searchFrom, setSearchFrom] = useState("");
+  const [wasSearching, setWasSearching] = useState(searching);
+  if (wasSearching !== searching) {
+    setWasSearching(searching);
+    if (!searching) setSearchFrom("");
+  }
   // Where the task list starts when it is opened from a client: narrowed to that client.
   const [narrowed, setNarrowed] = useState<KinWorkFilter>(() =>
     person === null
@@ -576,11 +607,7 @@ export function KinPlaceView({
   });
   const record = unavailable?.hides === "record" ? null : askedRecord;
   const openKey = unavailable?.hides === "task" ? null : askedOpenKey;
-  // A task opens in the record pane, or as the page on a narrow window; a list entry opens over
-  // the place. Until it loads, Money, where entries live, guesses an entry.
-  const opened = useKinOpenedKind(props, ready ? openKey : null);
-  const taskPage =
-    openKey !== null && ready && (opened === "task" || (opened === "unknown" && place !== "money"));
+  const taskPage = openKey !== null && ready;
   const shownTask = useRef<{ readonly key: KinRecordKey; readonly under: string } | null>(null);
   const under = JSON.stringify(record);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus lives in the DOM: a closed task hands it back to its row
@@ -625,7 +652,7 @@ export function KinPlaceView({
       : null;
   const opening = record !== null || taskPage;
   // Money's lists and places open as their own full-width page, never squeezed beside Money.
-  const moneyPage = place === "money" && record !== null && !taskPage;
+  const moneyPage = place === "money" && record !== null;
   const moneyWhere = moneyPage && record !== null && "money" in record ? record : null;
   const moneyPageTitle = useKinMoneyPageTitle(props, moneyWhere);
   const moneyHomeScroll = useRef<number | null>(null);
@@ -653,19 +680,25 @@ export function KinPlaceView({
     hostClients &&
     !placeRefused &&
     sectionOff === null &&
-    ((record === null && !taskPage) || wide);
+    ((record === null && !taskPage) || beside);
   const header = (
     <WorkspacePageHeader
       electron={hasDesktopWindowChrome}
-      className={SPACED_PLACES.has(place) ? "border-b border-border/70" : undefined}
+      className={spaced ? "border-b border-border/70" : undefined}
     >
       {/* A place is reached from the sidebar, so only a record has a Back. */}
-      {(record === null && !taskPage) || (wide && !moneyPage) ? null : (
+      {!recordPushed && ((record === null && !taskPage) || (beside && !moneyPage)) ? null : (
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label={taskPage && record !== null ? "Back" : `Back to ${title}`}
-          onClick={() => (taskPage ? setOpenKey(null) : open(null))}
+          aria-label={
+            recordPushed || (taskPage && record !== null)
+              ? gt`Back`
+              : gt`Back to ${{ place: title }}`
+          }
+          onClick={() =>
+            taskPage ? setOpenKey(null) : recordPushed ? router.history.back() : open(null)
+          }
         >
           <ArrowLeftIcon />
         </Button>
@@ -716,6 +749,22 @@ export function KinPlaceView({
       )}
       {!ready ? null : (
         <div className="ms-auto flex items-center gap-1">
+          {layout && !opening && destinations.includes(place) && sectionOff === null ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={m(KIN_SPACE_COPY.spaceLayout)}
+              render={
+                <Link
+                  to={KIN_SPACE_PATH}
+                  params={{ environmentId, orgId: props.orgId, space: place }}
+                />
+              }
+            >
+              <LayoutPanelTopIcon />
+              <span className="max-lg:hidden">{m(KIN_SPACE_COPY.spaceLayout)}</span>
+            </Button>
+          ) : null}
           <Button
             size="icon-sm"
             variant="ghost"
@@ -848,7 +897,7 @@ export function KinPlaceView({
                   ? record.file
                   : null
           }
-          hidden={opening && !wide}
+          hidden={opening && !beside}
         />
       );
     if (place === "clients")
@@ -872,6 +921,7 @@ export function KinPlaceView({
           directory={directory}
           onOpenClient={openClient}
           onOpenProject={openProject}
+          onOpenTask={setOpenKey}
           onAdd={addProject}
           selected={record !== null && "project" in record ? record.project : null}
         />
@@ -906,6 +956,10 @@ export function KinPlaceView({
         onAdd={addTask === null ? null : () => addTask(KIN_WORK_NO_DRAFT)}
         initial={narrowed}
         choices={pickers ? choices : null}
+        onSearchAll={(text) => {
+          setSearchFrom(text);
+          onDialog("search");
+        }}
       />
     );
   };
@@ -932,7 +986,7 @@ export function KinPlaceView({
           where={shown}
           directory={directory}
           placeTitle={title}
-          inPane={wide}
+          inPane={beside}
           onGo={fromRecord.open}
           linkTo={(section) => docLink(shown.doc, section)}
           onOpenKey={setOpenKey}
@@ -947,7 +1001,7 @@ export function KinPlaceView({
           live={state.live}
           stale={state.stale}
           directory={directory}
-          onOpenKey={fromRecord.task}
+          onOpenKey={setOpenKey}
         />
       );
     if ("bills" in shown)
@@ -955,7 +1009,7 @@ export function KinPlaceView({
         <KinBillsPage
           {...props}
           batchId={shown.bills}
-          onOpenKey={fromRecord.task}
+          onOpenKey={setOpenKey}
           onOpenBatch={(batchId) => fromRecord.open({ bills: batchId })}
         />
       );
@@ -970,7 +1024,7 @@ export function KinPlaceView({
           directory={directory}
           lists={moneyLists}
           onOpenList={fromRecord.list}
-          onOpenKey={fromRecord.task}
+          onOpenKey={setOpenKey}
           onOpenDoc={(doc) => fromRecord.doc(doc)}
           onDates={() => fromRecord.open({ dates: true })}
           onSubscriptions={() => fromRecord.open({ subscriptions: true })}
@@ -983,7 +1037,7 @@ export function KinPlaceView({
           live={state.live}
           stale={state.stale}
           directory={directory}
-          onOpenKey={fromRecord.task}
+          onOpenKey={setOpenKey}
         />
       );
     if ("list" in shown)
@@ -998,7 +1052,7 @@ export function KinPlaceView({
           directory={directory}
           initial={listStart?.list === shown.list ? listStart.filter : KIN_LIST_DEFAULT_FILTER}
           openKey={openKey}
-          onOpenKey={fromRecord.task}
+          onOpenKey={setOpenKey}
           onBills={(batchId) => fromRecord.open({ bills: batchId })}
           onGone={() =>
             void router.navigate({
@@ -1068,7 +1122,7 @@ export function KinPlaceView({
 
   const task = (
     key: KinRecordKey,
-    frame: "sheet" | "pane" | "page",
+    frame: "pane" | "page",
     go: ReturnType<typeof opens>,
     onClose: () => void,
   ) => (
@@ -1092,7 +1146,7 @@ export function KinPlaceView({
   const importing = dialog === "import" && place === "clients" && ownerLevel && hostClients;
 
   // A doc on a narrow window is the whole page, under its own header with its own way back.
-  const docAlone = record !== null && "doc" in record && !wide && !taskPage;
+  const docAlone = record !== null && "doc" in record && !beside && !taskPage;
   return (
     <>
       {docAlone ? null : header}
@@ -1109,8 +1163,8 @@ export function KinPlaceView({
       )}
       {/* The places drawn in the space kit's look sit on its canvas, every state alike. */}
       <div
-        className={cn("flex min-h-0 flex-1 flex-col", SPACED_PLACES.has(place) && SPACE_CANVAS)}
-        style={SPACED_PLACES.has(place) ? SPACE_VARS : undefined}
+        className={cn("flex min-h-0 flex-1 flex-col", spaced && SPACE_CANVAS)}
+        style={spaced ? SPACE_VARS : undefined}
       >
         {state._tag === "refused" ? (
           <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOnlyOwner(place))} />
@@ -1140,7 +1194,7 @@ export function KinPlaceView({
             role="status"
             aria-label={gt`Loading ${{ place: title }}`}
           >
-            {SPACED_PLACES.has(place) ? <SpaceRowSkeletons /> : <KinWorkRowSkeletons />}
+            {spaced ? <SpaceRowSkeletons /> : <KinWorkRowSkeletons />}
           </div>
         ) : importing ? (
           <KinLazy fallback={<KinWorkRowSkeletons />}>
@@ -1161,22 +1215,24 @@ export function KinPlaceView({
         ) : (
           <div className="flex min-h-0 flex-1">
             {/* A record under a place taken away says for itself that it isn't theirs; no list beside it. */}
-            {/* Files stays mounted under what opens over it, so its folder and scroll come back. */}
+            {/* Keep the folder and Money home mounted under an entry so Back restores scroll. */}
             {opening &&
-            (!wide || placeRefused || sectionOff !== null || moneyPage) &&
-            !(place === "files" && !wide) ? null : (
+            (placeRefused ||
+              sectionOff !== null ||
+              moneyPage ||
+              (!wide && place !== "files" && place !== "money")) ? null : (
               <div
                 className={
                   !opening
                     ? "flex min-h-0 min-w-0 flex-1 flex-col"
-                    : wide
+                    : beside
                       ? "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
                       : "hidden"
                 }
               >
                 <KinLazy
                   fallback={
-                    SPACED_PLACES.has(place) ? (
+                    spaced ? (
                       <div className="mx-auto w-full max-w-5xl p-4">
                         <SpaceRowSkeletons />
                       </div>
@@ -1196,18 +1252,29 @@ export function KinPlaceView({
                     ? KIN_MONEY.title
                     : title
                 }
-                className="flex min-h-0 min-w-0 flex-1 flex-col"
+                className={
+                  moneyPage && taskPage && beside
+                    ? "flex min-h-0 min-w-0 flex-1"
+                    : "flex min-h-0 min-w-0 flex-1 flex-col"
+                }
               >
                 {/* The record stays mounted under a task opened from it, so closing the task costs no read. */}
                 {record === null ? null : (
-                  <div className={taskPage ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
+                  <div
+                    className={
+                      taskPage
+                        ? moneyPage && beside
+                          ? "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
+                          : "hidden"
+                        : "flex min-h-0 min-w-0 flex-1 flex-col"
+                    }
+                  >
                     <KinSectionOffNote line={offLine(recordSection(record))} />
                     <KinLazy fallback={<KinWorkRowSkeletons />}>{recordView(record)}</KinLazy>
                   </div>
                 )}
                 {taskPage && openKey !== null ? (
                   <>
-                    <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
                     <KinLazy
                       fallback={
                         <KinTaskOpening
@@ -1216,7 +1283,7 @@ export function KinPlaceView({
                         />
                       }
                     >
-                      {task(openKey, wide ? "pane" : "page", fromRecord, () => setOpenKey(null))}
+                      {task(openKey, beside ? "pane" : "page", fromRecord, () => setOpenKey(null))}
                     </KinLazy>
                   </>
                 ) : null}
@@ -1228,6 +1295,7 @@ export function KinPlaceView({
           {!searching ? null : (
             <KinSearchDialog
               {...props}
+              initialText={searchFrom}
               onClose={() => onDialog(null)}
               // Whatever a hit opens takes the dialog's place in the address.
               onOpen={(hit) => {
@@ -1238,16 +1306,10 @@ export function KinPlaceView({
                   openKinMemoryInstead(router.history, hit.title, "open");
                 // A contact has no page of its own: its client's opens.
                 else if (hit.clientKey !== null) openClient(hit.clientKey);
-                // A money entry opens on its sheet.
                 else setOpenKey(hit.key);
               }}
             />
           )}
-        </KinLazy>
-        <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpenKey(null)}>
-          {openKey === null || !ready || taskPage
-            ? null
-            : task(openKey, "sheet", fromList, () => setOpenKey(null))}
         </KinLazy>
         <KinLazy
           line

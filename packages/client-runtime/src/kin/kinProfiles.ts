@@ -12,9 +12,10 @@ import {
 } from "@t3tools/contracts";
 
 import * as Schema from "effect/Schema";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { kinFailure } from "./kinAnswers.ts";
-import { kinClockSpan, kinClockText, kinZoneName, kinZoneSearchText } from "./kinTimeZone.ts";
+import { kinClockSpan, kinZoneLabel, kinZoneName, kinZoneSearchText } from "./kinTimeZone.ts";
 
 export { KIN_PROFILE_NAME_MAX, KIN_PROFILE_SKILLS_MAX, KIN_PROFILE_TALK_MAX };
 
@@ -47,8 +48,7 @@ export const KIN_PROFILE_COPY = {
   hoursRow: "Hours",
   timeZoneLabel: "Time zone",
   quietLabel: "Quiet hours",
-  quietHint:
-    "Alerts stay silent then, on your own clock. Messages still arrive in chat right away.",
+  quietHint: msg("Alerts stay silent. Messages still arrive in chat right away."),
   noHours: "Not set",
   noSkills: "Nothing yet",
   noTags: "No roles yet",
@@ -209,6 +209,7 @@ export interface KinProfileDraft {
  */
 export interface KinProfileHolding {
   readonly companyQuiet?: KinPersonQuietHours | undefined;
+  readonly companyZone?: string | null;
   readonly isOwner: boolean;
 }
 
@@ -219,36 +220,42 @@ function kinProfileQuiet(profile: KinPersonProfile, holding: KinProfileHolding) 
   return profile.quietHours ?? holding.companyQuiet ?? KIN_QUIET_DEFAULT;
 }
 
-/**
- * "The company's, 10:00 PM – 7:00 AM"; their own hours read as the times alone.
- */
+/** As in personQuietSettings, the owner uses company time even with a different profile zone. */
+export function kinQuietSource(
+  profile: KinPersonProfile,
+  holding: KinProfileHolding,
+  locale?: string,
+  resolve: M = mFallback,
+  draft?: KinProfileDraft,
+): string {
+  const quiet = kinProfileQuiet(profile, holding);
+  const inherited =
+    profile.quietHours === undefined &&
+    (draft === undefined || (draft.quietFrom === quiet.from && draft.quietTo === quiet.to));
+  const source = inherited ? resolve(msg("Company default")) : resolve(msg("Custom hours"));
+  const personal = draft === undefined ? profile.timeZone : draft.timeZone.trim() || null;
+  const zone = holding.isOwner ? holding.companyZone : (personal ?? holding.companyZone);
+  return `${source} · ${zone ? kinZoneLabel(zone, locale) : resolve(msg("Company time zone"))}`;
+}
+
 export function kinQuietLine(
   profile: KinPersonProfile,
   holding: KinProfileHolding,
   locale?: string,
+  resolve: M = mFallback,
+  draft?: KinProfileDraft,
 ): string {
   const quiet = kinProfileQuiet(profile, holding);
-  const span = kinClockSpan(quiet.from, quiet.to, locale);
-  return profile.quietHours === undefined ? `The company's, ${span}` : span;
+  const span = kinClockSpan(draft?.quietFrom ?? quiet.from, draft?.quietTo ?? quiet.to, locale);
+  return `${span} · ${kinQuietSource(profile, holding, locale, resolve, draft)}`;
 }
 
 /** Settings › Notifications: the quiet hours that apply to someone. */
 export const KIN_QUIET_NOTIFICATIONS = {
   title: "Quiet hours",
-  arrive: "Alerts stay silent then, as in a muted chat. Messages still arrive right away.",
+  arrive: KIN_PROFILE_COPY.quietHint,
   change: "Change your quiet hours",
 } as const;
-
-/** "The company's quiet hours, 10:00 PM to 7:00 AM", or "Your quiet hours, …" once they set some. */
-export function kinQuietSource(
-  profile: KinPersonProfile,
-  holding: KinProfileHolding,
-  locale?: string,
-): string {
-  const quiet = kinProfileQuiet(profile, holding);
-  const whose = profile.quietHours === undefined ? "The company's quiet hours" : "Your quiet hours";
-  return `${whose}, ${kinClockText(quiet.from, locale)} to ${kinClockText(quiet.to, locale)}`;
-}
 
 /** Where the platform can't list its zones (Hermes), the ones most teams are in. */
 const COMMON_TIME_ZONES = [

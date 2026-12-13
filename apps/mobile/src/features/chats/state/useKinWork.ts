@@ -42,6 +42,8 @@ export const {
   useKinWorkAnswer,
   useKinWorkChanges,
   useKinTaskPinToggle,
+  useKinMilestoneSetting,
+  useKinMilestoneLinks,
 } = makeKinWorkHooks(kinHookApp, {
   useKinHostAt,
   catalogValueAtom: environmentCatalog.catalogValueAtom,

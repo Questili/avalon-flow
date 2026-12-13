@@ -1,4 +1,5 @@
 import {
+  KIN_INVOICE_CHAT_TEAM_PREFIX,
   KIN_TEAM_ROOM_TEAM_ID,
   KIN_DEFAULT_DEPTS,
   KIN_SCOPE_COMPANY,
@@ -951,9 +952,19 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       // One person's chat with an agent is theirs alone, and a task's discussion is read by
       // whoever reads the task: neither is moved on its own.
       if (transfer.table === "kin_chats") {
-        const fixed = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${orgId}
+        const fixed = yield* sql<{
+          invoice: number;
+        }>`SELECT team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"} AS invoice
+          FROM kin_chats WHERE org_id = ${orgId}
           AND chat_id = ${transfer.entityId}
-          AND (kind = 'direct' OR kind = 'router' OR task_record_id IS NOT NULL OR team_id = ${KIN_TEAM_ROOM_TEAM_ID}) LIMIT 1`;
+          AND (kind = 'direct' OR kind = 'router' OR task_record_id IS NOT NULL
+            OR team_id = ${KIN_TEAM_ROOM_TEAM_ID} OR team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"}) LIMIT 1`;
+        if (fixed[0]?.invoice === 1)
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message:
+              "Invoice discussions are invite-only. Invite invoice readers from chat details.",
+          });
         if (fixed.length > 0) return yield* chatFollowsFacts;
       }
       // Whoever's it would be: the others in its scope, the owners among them, would lose it.

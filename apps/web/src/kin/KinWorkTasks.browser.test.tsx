@@ -15,7 +15,7 @@ import {
   type KinWorkSummary,
 } from "@t3tools/contracts";
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
-import type { KinWorkFilter } from "@t3tools/client-runtime/kin/kinWork";
+import { KIN_WORK_DEFAULT_FILTER, type KinWorkFilter } from "@t3tools/client-runtime/kin/kinWork";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -232,6 +232,7 @@ function Tasks(props: {
   readonly org: string;
   readonly onOpen?: (key: KinRecordKey) => void;
   readonly initial?: KinWorkFilter;
+  readonly onSearchAll?: (text: string) => void;
 }) {
   return (
     <AppAtomRegistryProvider>
@@ -269,6 +270,7 @@ function Tasks(props: {
             props.initial ?? { view: "open", owner: null, text: "", party: null, project: null }
           }
           choices={null}
+          {...(props.onSearchAll === undefined ? {} : { onSearchAll: props.onSearchAll })}
         />
       </div>
     </AppAtomRegistryProvider>
@@ -305,7 +307,7 @@ describe("Tasks on the web, by whose move", () => {
     ]);
   });
 
-  it("leads with the first populated group when nothing needs a decision", async () => {
+  it("puts the reader's own work first and folds what waits on others below it", async () => {
     setup({
       ownerLevel: true,
       records: [bakeryForm],
@@ -313,9 +315,16 @@ describe("Tasks on the web, by whose move", () => {
       counts: { needsYou: 0, waiting: 1, rest: 0, doneRecently: 0 },
     });
     await using _screen = await render(<Tasks me={rhea.personId} org="ambermill-clear" />);
+    await expect.element(page.getByText("No tasks need you right now")).toBeVisible();
+    expect(headings()).toEqual(["Waiting on you", "Waiting on others"]);
+    expect(page.getByText(bakeryForm.title).elements()).toHaveLength(0);
+    const fold = page.getByRole("button", { name: "Waiting on others" });
+    await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(fold);
     await expect.element(page.getByText(bakeryForm.title)).toBeVisible();
-    expect(headings()).toEqual(["Waiting on others"]);
-    expect(page.getByText("No tasks need you right now").elements()).toHaveLength(0);
+    await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(fold);
+    await expect.element(page.getByText(bakeryForm.title)).not.toBeInTheDocument();
   });
 
   it("marks a task done once from its row's circle, even on a double click", async () => {
@@ -434,6 +443,48 @@ describe("Tasks on the web, by whose move", () => {
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "What's next?" }));
     expect(onOpen).toHaveBeenCalledWith("DL-1");
+  });
+
+  it("keeps a client's decision waiting on the reader in view with no tasks, and offers Search all Spaces", async () => {
+    const willow = { key: "C-9", title: "Willow & Co" };
+    setup({
+      ownerLevel: false,
+      records: [],
+      moves: [],
+      counts: { needsYou: 0, waiting: 0, rest: 0, doneRecently: 0 },
+      pulse: {
+        asOf: DateTime.makeUnsafe(Date.UTC(2026, 10, 18, 9)),
+        total: 1,
+        facts: [
+          {
+            sense: "deal_no_next_step",
+            family: "work",
+            key: "deal_no_next_step:DL-1",
+            subject: { kind: "record", key: "DL-1", title: "Summer catalogue" },
+            scope: { clientKey: willow.key, clientTitle: willow.title },
+            since: DateTime.makeUnsafe(Date.UTC(2026, 10, 16)),
+            consequence: "Summer catalogue for Willow & Co has no next step.",
+            actor: zoya,
+            sensitive: false,
+            wake: "sweep",
+            handled: null,
+          },
+        ],
+      },
+    });
+    const onSearchAll = vi.fn();
+    await using _screen = await render(
+      <Tasks
+        me={zoya.personId}
+        org="ambermill-willow"
+        initial={{ ...KIN_WORK_DEFAULT_FILTER, party: willow, text: "summer" }}
+        onSearchAll={onSearchAll}
+      />,
+    );
+    await expect.element(page.getByText("Summer catalogue", { exact: true })).toBeVisible();
+    expect(page.getByText(/^Nothing (open|matches)/).elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Search all Spaces for “summer”" }));
+    expect(onSearchAll).toHaveBeenCalledWith("summer");
   });
 
   it("groups Team by project from the filter, the chip puts it back by person, and Mine is Me first", async () => {

@@ -17,7 +17,7 @@ import type { KinWorkTarget } from "./useKinWork";
 /** Opens a separate direct chat with the record named in the composer, never sent on the pick. */
 export function useKinAskRecord(
   { environmentId, orgId }: KinWorkTarget,
-  record: { readonly key: string; readonly title: string } | null,
+  record: { readonly key: string; readonly title: string; readonly task?: true } | null,
 ) {
   const gt = useGT();
   const openChat = useKinOpenChat();
@@ -26,7 +26,7 @@ export function useKinAskRecord(
   const agents = record === null ? [] : kinAskAgents(Option.getOrNull(AsyncResult.value(result)));
   const open = async (agent: KinAskAgent) => {
     if (record === null) return;
-    const draft = kinAskRecordDraft(record);
+    const draft = record.task ? record : kinAskRecordDraft(record);
     if (agent.chatId !== null) return openChat(environmentId, orgId, agent.chatId, draft);
     const problem = await openAgentChat(environmentId, orgId, agent.agentId, draft);
     if (problem !== null) Dialog.alert(problem);

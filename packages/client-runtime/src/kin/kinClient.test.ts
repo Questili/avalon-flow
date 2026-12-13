@@ -2,6 +2,9 @@ import {
   AuthKinChatScope,
   EnvironmentId,
   KinChatError,
+  KIN_CHAT_PROMISE_BATCH,
+  KinMessageId,
+  type KinChatPromisesInput,
   KinOrgId,
   KinRecordKey,
   KinWakeupId,
@@ -10,6 +13,7 @@ import {
   type KinOrgsListResult,
   type KinOwnerTimeZoneRead,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -151,6 +155,69 @@ const directory: KinOrgsListResult = {
 } as unknown as KinOrgsListResult;
 
 describe("makeKinClient", () => {
+  it.effect("batches inline promises per company and keeps each message’s own page", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const page = (messageId: KinMessageId) => ({
+          promises: [],
+          next: Number(messageId.split("-")[1]) + 1,
+        });
+        const refused = KinMessageId.make("refused-0");
+        const refusal = new KinChatError({ reason: "not_allowed", message: "Not available." });
+        const { kinClient, registry, count } = yield* setup({
+          "kin.work.chatPromises": ({ orgId, messageId, additional }: KinChatPromisesInput) => {
+            if (messageId === refused) return Effect.fail(refusal);
+            return Effect.succeed({
+              ...page(messageId!),
+              ...(orgId === org ? { additional: additional?.map(page) } : {}),
+            });
+          },
+        });
+        const ids = Array.from({ length: 25 }, (_, i) => KinMessageId.make("message-" + i));
+        const load = (orgId: KinOrgId, messages: readonly KinMessageId[]) =>
+          Effect.forEach(
+            messages,
+            (messageId) =>
+              settled(
+                registry,
+                kinClient.chatPromises({
+                  environmentId: env,
+                  input: { orgId, messageId, result: "open" },
+                }),
+              ),
+            { concurrency: "unbounded" },
+          );
+        const older = ids.slice(0, 3);
+        const expected = (messages: readonly KinMessageId[]) =>
+          messages.map((id) => Exit.succeed(page(id)));
+        expect(
+          yield* Effect.all([load(org, ids), load(otherOrg, older)], { concurrency: "unbounded" }),
+        ).toEqual([expected(ids), expected(older)]);
+        expect(count("kin.work.chatPromises")).toBe(4);
+        const large = Array.from({ length: KIN_CHAT_PROMISE_BATCH + 1 }, (_, i) =>
+          KinMessageId.make("more-" + i),
+        );
+        expect(yield* load(org, large)).toEqual(expected(large));
+        expect(count("kin.work.chatPromises")).toBe(6);
+
+        const first = KinMessageId.make("legacy-1");
+        const last = KinMessageId.make("legacy-3");
+        const reads = yield* Effect.all(
+          [load(org, [refused, first]), load(otherOrg, [first, refused, last])],
+          { concurrency: "unbounded" },
+        );
+        expect(
+          reads.map((group) =>
+            group.map((exit) => (Exit.isFailure(exit) ? Cause.squash(exit.cause) : exit.value)),
+          ),
+        ).toEqual([
+          [refusal, refusal],
+          [page(first), refusal, page(last)],
+        ]);
+      }),
+    ),
+  );
+
   it.effect("loads task-picker projects even when Clients is refused", () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -104,6 +104,20 @@ function NewTask(
 }
 
 describe("New task on the web", () => {
+  it("carries the task into conversation and back without creating it", async () => {
+    setup();
+    await using _screen = await render(<NewTask />, { router: "/?open=new" });
+    const title = page.getByLabelText("What needs doing");
+    await userEvent.fill(title, "Review the proof");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(page.getByRole("button", { name: "Talk it through" }));
+    const question = page.getByRole("textbox", { name: "What needs doing?" });
+    await expect.element(question).toHaveValue("Review the proof");
+    await userEvent.fill(question, "Review with Willow");
+    await userEvent.click(page.getByRole("button", { name: "Back to task" }));
+    await expect.element(title).toHaveValue("Review with Willow");
+    expect(host.created).toEqual([]);
+  });
   it("keeps a long pasted title whole, counts it, and refuses it on Save", async () => {
     setup();
     await using _screen = await render(<NewTask />);

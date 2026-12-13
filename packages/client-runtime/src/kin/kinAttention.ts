@@ -901,7 +901,9 @@ export function kinGoalView(goal: KinGoal, now: Date): KinGoalView {
     figure: `${figureOf(goal, goal.current, false)} of ${figureOf(goal, goal.target)}`,
     detail: [
       goal.dueOn === null ? null : `By ${shortDay(goal.dueOn, now)}`,
-      reached || goal.dueOn === null ? null : `${figureOf(goal, goal.expected)} expected by now`,
+      reached || goal.dueOn === null
+        ? null
+        : `${figureOf(goal, goal.expected, false)} expected by now`,
     ]
       .filter((part) => part !== null)
       .join(" · "),

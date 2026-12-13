@@ -172,6 +172,42 @@ describe("the phone's bottom bar", () => {
       "files",
     ]);
   });
+  it("merges saved Space pins with the same place and follows only visible layouts", () => {
+    const input = {
+      ...layout,
+      spaces: [
+        { id: "tasks", name: "Tasks" },
+        { id: "money", name: "Ledger", customized: true },
+        { id: "clients", name: "Clients" },
+      ],
+      bar: { ...layout.bar, personal: { rev: 1, tabs: ["space:money", "money", "space:tasks"] } },
+    } as const;
+    const shown = kinBarLayout(input);
+    const body = (tab: string) =>
+      kinHomeTabBody({
+        tab,
+        work: true,
+        accessEnded: false,
+        customized: shown.choices.find((item) => item.id === tab)?.layout === "customized",
+      });
+    expect(body("tasks")).toEqual({ _tag: "place", place: "tasks", searchDeals: false });
+    expect(body("money")).toEqual({ _tag: "space", space: "money" });
+    expect(shown.tabs).toEqual(["chats", "money", "tasks", "files"]);
+    expect(shown.choices.map((item) => item.id)).toEqual([
+      "tasks",
+      "money",
+      "clients",
+      "deals",
+      "list:visits",
+    ]);
+    expect(shown.choices.find((item) => item.id === "money")?.title).toBe("Ledger");
+    expect(shown.choices.find((item) => item.id === "clients")?.title).toBe("Patients");
+    expect(kinBarLayout({ ...input, destinations: ["chats", "tasks", "files"] }).tabs).toEqual([
+      "chats",
+      "tasks",
+      "files",
+    ]);
+  });
   it("a project lead does not inherit broad Clients access or a private list", () => {
     const lead = kinBarLayout({
       ...layout,

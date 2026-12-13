@@ -1,3 +1,5 @@
+import { KinPrimarySpaceSwitch } from "./KinPrimarySpaceSwitch";
+import { KinTeamLayout } from "./KinTeamLayout";
 import { visibleParts } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
@@ -6,6 +8,7 @@ import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import {
   KIN_SPACE_COPY as copy,
   kinSpaceAmount,
+  kinSpaceFullRecord,
   kinSpaceDay,
   kinSpaceValueText,
   kinSpaceMorphs,
@@ -140,6 +143,9 @@ function Space(props: SpaceProps) {
           {...(dock ? {} : { onBack: () => navigation.goBack() })}
         >
           {tab?.header}
+          {openKey === null ? (
+            <KinPrimarySpaceSwitch target={target} space={params.space} full />
+          ) : null}
           {state._tag === "loading" ? (
             <KinWorkLoading label={gt`Loading space`} />
           ) : (
@@ -199,7 +205,8 @@ function ReadySpace({
   const locale = useLocale();
   const { names } = useKinWorkDirectory(target, true);
   const allowed = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
-  const canShape = allowed && params.settings === true;
+  const canShape = allowed && (params.settings === true || openKey === null);
+  const [editingTeam, setEditingTeam] = useState(false);
   const prospects = params.space === "prospects" && openKey === null;
   const seesClients = useKinSeesClients(prospects ? target.environmentId : null);
   const dealsOn = useKinSectionOn(prospects ? target.environmentId : null, "deals");
@@ -275,6 +282,7 @@ function ReadySpace({
         view.summaries?.some((s) => s.id === other.id && s.count === 0),
     );
   });
+  const record = kinSpaceFullRecord(view, openKey);
   const menu: AppBarMenuItem[] = [];
   for (const part of parts) {
     if (part.type !== "figure" && part.type !== "list") continue;
@@ -309,6 +317,15 @@ function ReadySpace({
       disabled: busy,
       onPress: () => void save({ restore: 0 }),
     });
+  if (canShape && view.team?.edit && openKey === null) {
+    if (editingTeam) return <KinTeamLayout kit={kit} close={() => setEditingTeam(false)} />;
+    menu.push({
+      id: "team-layout",
+      title: m(copy.teamLayout),
+      disabled: busy,
+      onPress: () => setEditingTeam(true),
+    });
+  }
   const last = view.history[0];
   const receiptText =
     receipt?.rev === view.rev
@@ -324,13 +341,34 @@ function ReadySpace({
       pull={pull}
       {...(deals.search ? { search: deals.search } : {})}
       showTop={problem}
+      actions={
+        record
+          ? [
+              {
+                accessibilityLabel: m(copy.fullView),
+                icon: "list.bullet",
+                onPress: () =>
+                  record.kind === "client"
+                    ? openRecord("KinClient", { ...target, party: record.key })
+                    : record.kind === "project"
+                      ? openRecord("KinProject", { ...target, project: record.key })
+                      : openRecord("KinWorkItem", { ...target, task: record.key }),
+              },
+            ]
+          : []
+      }
       menus={
         canShape && menu.length ? [{ title: m(copy.yours), icon: "ellipsis", items: menu }] : []
       }
     >
       {deals.results}
       <Activity mode={deals.results ? "hidden" : "visible"}>
-        <KinSpaceSwitcher>{tab?.header}</KinSpaceSwitcher>
+        <KinSpaceSwitcher>
+          {tab?.header}
+          {openKey === null ? (
+            <KinPrimarySpaceSwitch target={target} space={params.space} full />
+          ) : null}
+        </KinSpaceSwitcher>
         {problem ? (
           <Text accessibilityRole="alert" className="text-danger-foreground">
             {problem}

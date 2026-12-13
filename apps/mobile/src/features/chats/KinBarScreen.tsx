@@ -17,6 +17,7 @@ import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinPreventRemove } from "./kinFormNavigation";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
+import { kinBarOrder } from "./kinBar";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -86,7 +87,7 @@ function KinBarEditor(target: KinWorkTarget) {
   const selected = draft === null ? saved.tabs : draft.tabs;
   const eligible = choices.filter((choice) => !team || choice.team);
   const order = selected ?? (team ? null : bar.team.tabs) ?? defaults;
-  const tabs = order.filter((id) => eligible.some((choice) => choice.id === id));
+  const tabs = kinBarOrder(order).filter((id) => eligible.some((choice) => choice.id === id));
   const remaining = eligible.filter((choice) => !tabs.includes(choice.id));
   const full = tabs.length >= 3;
   const stale =

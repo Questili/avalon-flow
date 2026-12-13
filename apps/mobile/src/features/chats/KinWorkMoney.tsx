@@ -1,3 +1,4 @@
+import { KinPrimarySpaceSwitch } from "./KinPrimarySpaceSwitch";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinWorkOffline } from "@t3tools/client-runtime/kin/kinWork";
@@ -276,6 +277,7 @@ function AreaFrame(props: {
             gap: 16,
           }}
         >
+          <KinPrimarySpaceSwitch target={props.target} space="money" />
           {props.stale ? (
             <View className="px-4">
               <KinWorkStaleNotice
@@ -450,8 +452,6 @@ export function KinMoneyArea(props: Shared) {
     // The same layout while it loads or after a failure: each part says so in its own place.
     return (
       <AreaFrame {...frame}>
-        <KinMoneyBank {...target} onOpen={() => openPage("bank")} />
-        <KinMoneyRecent {...target} onOpenList={openList} />
         <ListSection title={KIN_MONEY_HOME.owed}>
           {state._tag === "loading" ? (
             <Text textRole="body" className="bg-grouped-card px-4 py-3 text-foreground-muted">
@@ -465,6 +465,8 @@ export function KinMoneyArea(props: Shared) {
             />
           )}
         </ListSection>
+        <KinMoneyBank {...target} onOpen={() => openPage("bank")} />
+        <KinMoneyRecent {...target} onOpenList={openList} />
         <KinMoneySetupRow {...target} />
       </AreaFrame>
     );

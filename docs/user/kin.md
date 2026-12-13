@@ -11,10 +11,9 @@ working, so there is no need to add it again under the new name.
 
 On your phone, open **Settings → Spaces → Bottom bar** to choose up to three tabs between **Chats** and
 **Files**. Remove a tab to make room, add a place or Space, use the arrows to reorder it, then
-save. To open something you left off the bar, open **Settings → Spaces**.
+save. To open something you left off the bar, go to **Chats → All spaces**.
 
-To search without leaving Chats, pull down at the top of the list. Tap the search field and enter a conversation name or a work
-item’s name or ID. In Files, open **Recent files** for the latest updates across folders.
+To search without leaving Chats, pull down at the top of the list. Tap the search field and enter a conversation name. To find work, search in its Space. In Files, open **Recent files** for the latest updates across folders.
 
 **My bar** follows you across phones. Owners and co-owners can set a **Team default**. It applies
 to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
@@ -22,8 +21,7 @@ default** and save to follow the team again. Chat-only accounts have no bottom b
 
 On the web and desktop, **Chats**, **Tasks**, **Money**, **Clients** and **Files** sit at the top of the
 sidebar. In a narrow window, open it from the menu at the top left. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux)
-open them. On the web and the desktop app, docked **Spaces** such as **Prospects** sit below them
-in the sidebar, and every space you can reach also opens from the command palette; see
+open them. Open **Spaces & more** for other work areas, or use the command palette. See
 [Spaces](#spaces).
 **Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
 the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
@@ -292,12 +290,13 @@ Team** and pick which agent answers general messages.
 The **team agent**, set under **Settings → Team**, is the one every teammate can chat with. It sees only
 what each person may see.
 
-### The Team room
+### Group questions and agent discussions
 
-Your agents settle things between them in the **Team room**: say "sort it out with Finance", or an
-agent opens a discussion itself when something crosses into another agent's area. Only you and
-co-owners can read it. The room stays out of Chats and unread counts. Open a discussion from
-the link in the chat where you asked, or from the outcome in your check-in.
+Change the group’s coordinator in group details. A group conversation never brings in anyone’s
+private chat with an agent.
+
+The Team room stays out of Chats and unread counts. Only owners and co-owners can follow
+a discussion from the link in the original chat or in a check-in.
 
 - Whose call it is decides. Agents with a stake may speak once uninvited, a decision can be objected
   to once, and every discussion ends: decided, parked, or brought to you.
@@ -318,23 +317,26 @@ the link in the chat where you asked, or from the outcome in your check-in.
 
 ## Tasks
 
-Tasks holds everything someone owes someone. Everyone's list reads the same way, so you can tell at
-a glance what waits on whom: **On me** is what you have to do; **On others** is what waits on a
-teammate, under each person; **On agents** is what an agent has; then everything else, by project.
-Each task says who has it first, agents by name, then when it's due and its project.
+**Mine** puts your own work first. Expand **Waiting on others** to see work you handed
+off. **Team** groups tasks by person, starting with you. A decision waiting for you can
+still appear when a project has no open tasks. Use **Search all Spaces** for a wider search.
 
-**On me** starts with what can't wait, each marked **Late**, **Due today** or **Stuck**. For
-teammates, the Tasks badge counts your late and due-today tasks. When one of your tasks is late or
-due today, Avalon Flow tells you in your own chat, counting a private task without naming it; teammates
-and co-owners get this plain notice from Avalon Flow, while the Chief of staff tells its own owner itself.
+**Later** snoozes only your reminders, even if you own the company. Your other devices
+follow that choice. **Closed** starts with Done and Dropped. If Avalon Flow recorded a
+promise that wasn’t made, choose **Recorded by mistake**. That keeps the correction out
+of reports and reminders. Filter Closed for that outcome to find it again.
 
 The owner and co-owners also see **Needs attention** at the top, for what wants attention across
 the company: other people's late or stuck work, quiet clients, projects with nothing moving. Each
-task shows in one place only, so your own stay under On me. Choose **I've got it** when you're
+task shows in one place only. Choose **I've got it** when you're
 handling one. When nothing needs attention, the section isn't there.
 
-- **New task** gives a task a title, a due day and someone to do it. Ask an agent instead and it
-  writes the task for you.
+- **New task** gives a task a title, a due day and someone to do it. Choose **Talk it through** to
+  review a message with the client and project attached. **Back to task** keeps your text.
+  Neither switching views nor pressing Next creates a task.
+- **Discuss** opens a direct conversation for two or a task discussion for a group. Picking
+  a person doesn’t grant them access to the task. On an invoice, **Discuss** opens a
+  separate conversation with Finance. Only invited invoice readers can join.
 - **Give to someone else** moves a task to a teammate or an agent. They get it in their Tasks and a
   message in their chat.
 - **With** puts other people or agents on a task beside whoever has it (up to 10): they see it
@@ -419,7 +421,15 @@ The Clients list shows each client and prospect, with when you last spoke to the
 On the web and the desktop app, while **Prospects** is in your sidebar, the open Clients list leaves
 prospects out so they don't show in both places; filter to prospects to see them there anyway.
 On a client, add contacts and **Log contact** after a call or meeting. If nothing is logged for a
-while, the client shows up under Needs attention.
+while, the client shows up under Needs attention. Only a personal exchange resets that
+clock. Payments and documents appear separately.
+
+For a project billed by the hour without an agreed total, Avalon Flow suggests what’s
+left to invoice from billable hours and rate, less what you’ve invoiced. Confirm the
+estimate before it counts. Confirmation doesn’t issue an invoice.
+
+Owners can choose manual milestone links, suggestions or automatic links for clear
+matches in **Company details**. You can undo an automatic link on the task.
 
 A project has a lead, a target day, milestones and its tasks. Its page says whether it's on track,
 what's late or stuck, and who's on it. An overdue invoice for it, or no contact with its client
@@ -462,8 +472,8 @@ yet. Avalon Flow tells whoever looks after a deal when it has no next step, when
 with nothing done on it, unless you change that) and when it's past its expected day. Totals are
 kept per currency and never converted.
 
-The owner and co-owners set the stages and the quiet days in **Settings → Deals**; removing a stage
-moves its open deals to the stage you pick. A member reaches Deals and the **Prospects** space only
+Owners and Prospects editors can add, rename and reorder stages. Only owners remove
+stages, choose where the open deals go and change quiet days in **Settings → Deals**. A member reaches Deals and the **Prospects** space only
 with **Can see Clients** on. They see every deal except private ones and those under a private
 client, add deals on the clients they see, and change the deals they look after. Only the owner
 and co-owners mark a deal private. A deal is handed on only to someone who can see it, and the
@@ -495,19 +505,30 @@ lists and exports their clients' contacts by name only, with no emails, phone nu
 
 ## Spaces
 
-A **space** is a page built over the records you can see. On the web and desktop, docked
-spaces sit in the sidebar below the five places, and every space you can reach also opens from the
-command palette. Each part of a space shows only what your access allows.
+Tasks, Projects, Money, Clients and Prospects are starting Spaces. **Chats** and
+**Files** stay fixed. A Space changes how you work with the same records. It never
+changes permissions, who can delegate, who gets notified or what agents can do.
 
-You can switch how a list shows (such as Board, List or Table), or ask an agent to change how a
-space looks. Only you see your layout; **Undo** takes back the last change and **Back to the
-starter layout** puts the original back.
+In **Settings → Appearance → Open details in**, choose **Side panel** to keep the
+list or chat beside a record, or **Main view** to give the record more room.
+This is your own preference. Narrow screens show one view at a time.
+To reassign a task, discuss an invoice or manage a project, choose **Full view**
+in the header. It keeps the record you selected.
+
+Open **Space layout** to switch a list to a table or board. You can also ask an agent
+to rearrange your view. Personal changes follow you across devices. **Undo** reverses
+the latest change. Reset your layout to follow the team again.
+
+Open **Team layout** to change the shared view. Owners can choose editors or start a
+**New team space** with the same records and a fresh layout. Owners and editors can
+add fields and workflow steps. Completing a step doesn’t close the task. Retiring a
+field hides it without deleting its values. Restore it to see them again.
 
 ### Prospects
 
 On your phone, open **Clients → Prospects**. You can find it there even when it's not pinned
 on your computer. If you're starting without any prospects, open **Clients → Deals → New deal**.
-Use Search in Prospects to find a deal. The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
+Search finds prospects and deals without clearing your person filter. The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
 stage. To adjust your layout, open **Settings → Spaces → Prospects → Your layout**. Changes follow you across devices.
 
 **Prospects** is the space for sales: your open pipeline, won and lost deals, how deals are going,

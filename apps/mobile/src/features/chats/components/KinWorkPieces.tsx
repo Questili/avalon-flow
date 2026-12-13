@@ -542,7 +542,12 @@ export function KinTaskRow(props: {
   const title = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[row.accessibilityLabel, line.with, discussion?.preview ?? null]
+      accessibilityLabel={[
+        row.accessibilityLabel,
+        line.with,
+        line.audience,
+        discussion?.preview ?? null,
+      ]
         .filter((part) => part !== null)
         .join(", ")}
       {...(menu.length === 0
@@ -572,6 +577,7 @@ export function KinTaskRow(props: {
       {!line.urgent &&
       line.holder === null &&
       line.with === null &&
+      line.audience === null &&
       line.lead === null &&
       line.rest === "" ? null : (
         <View className={cn("min-w-0 flex-row items-center gap-1.5", grows && "flex-wrap")}>
@@ -601,13 +607,19 @@ export function KinTaskRow(props: {
               {line.with}
             </Text>
           )}
+          {line.audience === null ? null : (
+            <Text textRole="footnote" className="shrink-0 text-foreground-muted">
+              {line.holder === null && line.with === null ? null : "· "}
+              {line.audience}
+            </Text>
+          )}
           {line.lead === null && line.rest === "" ? null : (
             <Text
               textRole="footnote"
               numberOfLines={kinLines(1, grows)}
               className="min-w-0 shrink text-foreground-muted"
             >
-              {line.holder === null && line.with === null ? null : "· "}
+              {line.holder === null && line.with === null && line.audience === null ? null : "· "}
               {line.lead === null ? null : (
                 <Text className={cn("font-t3-medium", LEAD_TONE[line.lead.tone])}>
                   {line.lead.text}
@@ -1063,7 +1075,7 @@ export function KinWorkTextField(props: {
         placeholderTextColorClassName="accent-placeholder"
         className={cn(
           "font-sans text-base text-foreground",
-          props.multiline ? "min-h-20" : "min-h-8",
+          props.multiline ? "min-h-20" : "min-h-8 android:min-h-[48px]",
         )}
       />
       {props.hint === undefined ? null : (

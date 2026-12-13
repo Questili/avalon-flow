@@ -354,7 +354,7 @@ describe("Files replaces Docs", () => {
     expect(state.brought).toEqual(["F-2:b0/make/F-2"]);
   });
 
-  it("shows a client's files as one row that opens its folder, and a project's as rows that open in place", async () => {
+  it("unfolds client files in place and opens the selected file or project document directly", async () => {
     state.under = {
       folder: { ...item("F-7", "Harbourline", { kind: "folder" }), parentId: "F-5" },
       path: [],
@@ -363,21 +363,38 @@ describe("Files replaces Docs", () => {
         item("F-9", "Signed terms.pdf", { parentId: "F-7" }),
       ],
     };
-    const section = (row: boolean) => (
+    const section = (fold: boolean, shown = 5) => (
       <AppAtomRegistryProvider>
         <KinFileList
           environmentId={environmentId}
           orgId={orgId}
           filedUnder={"C-1" as never}
           directory={{ names } as never}
-          shown={5}
-          row={row}
+          shown={shown}
+          fold={fold}
         />
       </AppAtomRegistryProvider>
     );
     {
       await using client = await render(section(true));
+      const fold = client.getByRole("button", { name: /^Files\s*2 · newest: / });
+      const before = client.router!.state.location.href;
+      await userEvent.click(fold);
+      await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+      await expect.element(client.getByText("Scope")).toBeVisible();
+      expect(client.router!.state.location.href).toBe(before);
+      await expect.element(client.getByText("See all in Files")).not.toBeInTheDocument();
+      await userEvent.click(client.getByRole("button", { name: /^Signed terms.pdf,/ }));
+      await vi.waitFor(() =>
+        expect(client.router!.state.location.href).toBe(
+          "/kin/env-1/org-1/files?folder=F-7&file=F-9",
+        ),
+      );
+    }
+    {
+      await using client = await render(section(true, 1));
       await userEvent.click(client.getByRole("button", { name: /^Files\s*2 · newest: / }));
+      await userEvent.click(client.getByRole("button", { name: "See all in Files" }));
       await vi.waitFor(() =>
         expect(client.router!.state.location.href).toBe("/kin/env-1/org-1/files?folder=F-7"),
       );

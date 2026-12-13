@@ -288,6 +288,7 @@ function kinWorkMatches(
     input.totalsBy !== undefined
   )
     return undefined;
+  if (record.mistaken !== input.mistakenOnly) return false;
   if (input.owner !== undefined && !ownedBy(input.owner, record)) return false;
   if (input.states !== undefined && input.states.length > 0) {
     if (!input.states.includes(record.state)) return false;

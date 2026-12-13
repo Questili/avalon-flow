@@ -1,3 +1,4 @@
+import { kinGoalPreview } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -27,6 +28,7 @@ import { KinDetailSkeleton, KinSkeletonStatus } from "./components/KinSkeletons"
 import { KinFoldSection, KinWorkTextField } from "./components/KinWorkPieces";
 import { FormMessage, FormShell, NO_LINK, keyParam, targetOf } from "./KinWorkFormScreens";
 import { kinHaptics } from "./kinHaptics";
+import { useKinHomeCurrency } from "./state/useKinMoney";
 import { useKinGoals } from "./state/useKinAttention";
 import { useKinPinActions } from "./state/useKinPins";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
@@ -105,7 +107,14 @@ export function KinGoals(props: KinWorkTarget & { readonly seq: number | null })
             <Fragment key={goal.key}>
               <RowPressable
                 accessibilityRole="button"
-                accessibilityLabel={[view.title, view.figure, status, view.notCounted, view.about]
+                accessibilityLabel={[
+                  view.title,
+                  view.figure,
+                  status,
+                  view.detail || null,
+                  view.notCounted,
+                  view.about,
+                ]
                   .filter((part) => part !== null)
                   .join(", ")}
                 disabled={!goals.canSave}
@@ -113,11 +122,11 @@ export function KinGoals(props: KinWorkTarget & { readonly seq: number | null })
                 className="bg-grouped-card"
               >
                 <View className="gap-2 px-4 py-3">
-                  <View className="flex-row items-baseline justify-between gap-3">
+                  <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <Text textRole="body" className="shrink text-foreground" numberOfLines={1}>
                       {view.title}
                     </Text>
-                    <Text textRole="footnote" className="text-foreground-muted">
+                    <Text textRole="footnote" className="shrink text-foreground-muted">
                       {view.figure}
                     </Text>
                   </View>
@@ -228,6 +237,7 @@ function GoalForm(props: {
   const canPinHere = goal !== null && kinGoalPinnable(goal) && pinActions.canPin;
   const edit = (patch: Partial<KinGoalDraft>) => setDraft({ ...draft, ...patch });
   const manual = draft.measure === "manual";
+  const preview = kinGoalPreview(draft, useKinHomeCurrency(props.target), useMessages());
   const canSave =
     draft.title.trim() !== "" &&
     draft.target.trim() !== "" &&
@@ -286,7 +296,7 @@ function GoalForm(props: {
           />
         ))}
       </ListSection>
-      <ListSection>
+      <ListSection footer={preview ?? undefined}>
         <KinCountryFirstField
           target={props.target}
           label={KIN_GOALS.target}

@@ -28,6 +28,7 @@ import {
   KIN_CLIENT_REFUSED,
   KIN_CLIENT_GONE,
   KIN_PROJECTS,
+  KIN_PROJECT_SHOWN,
   KIN_PROJECTS_DEFAULT_FILTER,
   kinProjectsChip,
   KIN_PROJECT_VIEWS,
@@ -51,6 +52,7 @@ import {
   KIN_CLIENT_PAGE,
   KIN_CLIENT_PROJECTS_SHOWN,
   kinClientsSearchLabel,
+  kinClientHasDetails,
   kinClientMainContact,
   kinClientNextList,
   kinClientOwes,
@@ -61,7 +63,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   KIN_WORK_FORM_COPY,
-  kinIndiaFields,
   kinWorkSend,
   type KinClientDraftKind,
   type KinWorkFormProblem,
@@ -90,6 +91,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { LegendList } from "@legendapp/list/react";
 import {
   CalendarIcon,
+  ChevronRightIcon,
   EllipsisIcon,
   MailIcon,
   PencilIcon,
@@ -117,6 +119,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { KinClientContact } from "./KinClientTouches";
 import { KinAsideNote } from "./KinAttention";
+import { KinRecordFields } from "./space/RecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinFileList } from "./KinFileList";
 import { KinClientDialog, KinContactDialog, KinProjectDialog } from "./KinWorkForms";
@@ -158,9 +161,6 @@ import {
   type KinWorkTarget,
 } from "./useKinWork";
 import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
-
-/** A client's own files its page lists before "See all in Files". */
-const KIN_CLIENT_SHOWN_FILES = 5;
 
 const ANYONE = "anyone";
 const ANYWHERE = "";
@@ -457,7 +457,7 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
         </>
       }
       renderItem={({ item, index, data }) => {
-        const row = kinClientRow(item, names, now);
+        const row = kinClientRow(item, names, now, m);
         return (
           <div className={cn("mx-auto w-full max-w-5xl px-4", index === 0 && "pt-2")}>
             <div className={cn("p-1", spaceSegment(index === 0, index === data.length - 1))}>
@@ -547,6 +547,7 @@ export function KinWorkProjectsTab(
     readonly directory: KinWorkDirectory;
     readonly onOpenClient: (key: KinRecordKey) => void;
     readonly onOpenProject: (key: KinRecordKey) => void;
+    readonly onOpenTask: (key: KinRecordKey) => void;
     readonly onAdd: (() => void) | null;
     /** The project showing beside the list, marked in it. */
     readonly selected?: KinRecordKey | null;
@@ -566,7 +567,8 @@ export function KinWorkProjectsTab(
   );
   const { filter } = state;
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
-  const items = kinProjectsByClient(state.records, props.directory.names, now).flatMap(
+  const m = useMessages();
+  const items = kinProjectsByClient(state.records, props.directory.names, now, m).flatMap(
     (group): ReadonlyArray<ProjectsItem> => [
       {
         type: "group",
@@ -695,6 +697,8 @@ export function KinWorkProjectsTab(
             >
               <KinWorkProjectRow
                 row={item.row}
+                onOpenClient={props.onOpenClient}
+                onOpenTask={props.onOpenTask}
                 selected={props.selected === item.row.key}
                 onOpen={() => props.onOpenProject(item.row.key)}
               />
@@ -763,29 +767,43 @@ function KinClientsGroup(props: {
 /** A project as a row that opens it, on a client's page and under its client. */
 function KinWorkProjectRow(props: {
   readonly row: KinProjectRowView;
+  readonly onOpenClient: (key: KinRecordKey) => void;
+  readonly onOpenTask: (key: KinRecordKey) => void;
   readonly selected?: boolean;
   readonly onOpen: () => void;
 }) {
   const { row } = props;
+  const { risk } = row;
   return (
-    <button
-      type="button"
-      aria-label={row.accessibilityLabel}
-      aria-current={props.selected === true ? true : undefined}
-      onClick={props.onOpen}
-      className="flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
-    >
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-sm text-foreground">{row.name}</span>
-          {row.private ? <KinWorkPrivateMark /> : null}
+    <>
+      <button
+        type="button"
+        aria-label={row.accessibilityLabel}
+        aria-current={props.selected === true ? true : undefined}
+        onClick={props.onOpen}
+        className="flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
+      >
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-sm text-foreground">{row.name}</span>
+            {row.private ? <KinWorkPrivateMark /> : null}
+          </span>
+          {row.line === "" ? null : (
+            <span className="truncate text-xs text-muted-foreground">{row.line}</span>
+          )}
         </span>
-        {row.line === "" ? null : (
-          <span className="truncate text-xs text-muted-foreground">{row.line}</span>
-        )}
-      </span>
-      {row.health === null ? null : <KinWorkHealthBadge health={row.health} />}
-    </button>
+        {row.health === null ? null : <KinWorkHealthBadge health={row.health} />}
+      </button>
+      {risk === null ? null : (
+        <button
+          type="button"
+          className="max-w-full rounded-md px-2 py-1 text-start text-xs text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          onClick={() => (risk.opensClient ? props.onOpenClient : props.onOpenTask)(risk.key)}
+        >
+          {risk.label}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -864,7 +882,6 @@ function ClientPage(
   const { state: changed, changes } = props.changes;
   const ownerLevel = useKinOwnerLevel(environmentId);
   const country = useKinCompanyCountry(props);
-  const india = kinIndiaFields(country);
   const update = useAtomCommand(kinClient.workClientUpdate, { reportFailure: false });
   const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
   const shell = useKinShell(environmentId);
@@ -897,6 +914,7 @@ function ClientPage(
     shell,
     country,
     KIN_CLIENT_PROJECTS_SHOWN.web,
+    m,
   );
   const { can } = view;
   // Clients on, or the owner level: what's owed, the contact log, notes and history show.
@@ -910,6 +928,11 @@ function ClientPage(
   const next = kinClientNextList(appliedPage, names, now);
   const main = kinClientMainContact(view.contacts);
   const owes = full && invoicesOn ? kinClientOwes(page.party, seesMoney) : null;
+  const balance = owes?.open;
+  const canAddProject = can.owner && view.adds && !view.closed;
+  const hasDetails = kinClientHasDetails(view);
+  const hasHistory =
+    history.state.loading || history.state.failed !== null || history.state.records.length > 0;
   const contactsTotal = page.contactsTotal ?? page.contacts.length;
   const projectsTotal = page.projectsTotal ?? page.projects.length;
   const act = (key: KinRecordKey, action: KinWorkAction) => {
@@ -1010,8 +1033,9 @@ function ClientPage(
       )}
     </KinWorkSection>
   );
+  const canAdd = props.onAddTask !== null && view.adds && !view.closed;
   const addTask = (side: "ours" | "theirs", label: string) =>
-    props.onAddTask === null || view.closed || !view.adds ? undefined : (
+    !canAdd ? undefined : (
       <Button
         size="xs"
         variant="ghost"
@@ -1108,7 +1132,8 @@ function ClientPage(
           />
           <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
         </div>
-        {main === null && owes === null ? null : (
+        <KinRecordFields target={props} record={view.key} list="clients" />
+        {main === null && balance === undefined ? null : (
           <div className="flex flex-col divide-y divide-border/60 rounded-lg border border-border/60">
             {main === null ? null : (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
@@ -1142,22 +1167,31 @@ function ClientPage(
                 )}
               </div>
             )}
-            {owes === null ? null : (
-              <div className="flex flex-col gap-0.5 px-3 py-2.5">
-                <span className="text-sm text-foreground tabular-nums">{owes.line}</span>
-                {owes.overdue === null ? null : (
-                  <span className="text-xs text-destructive-foreground tabular-nums">
-                    {owes.overdue}
-                  </span>
-                )}
-              </div>
+            {owes === null || balance === undefined ? null : (
+              <button
+                type="button"
+                onClick={() =>
+                  typeof balance === "string"
+                    ? props.onOpenTask(balance)
+                    : props.onOpenList(balance)
+                }
+                className="flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              >
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm break-words text-foreground tabular-nums">
+                  {owes.line}
+                  {owes.overdue === null ? null : (
+                    <span className="text-xs text-destructive-foreground">{owes.overdue}</span>
+                  )}
+                </span>
+                <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
             )}
           </div>
         )}
-        {!full || view.vendor ? null : (
+        {!full || view.vendor || (next.rows.length === 0 && !canAdd) ? null : (
           <KinWorkSection
             title={KIN_CLIENT_PAGE.next}
-            action={view.closed ? undefined : addTask("ours", KIN_PROJECTS.addTask)}
+            action={addTask("ours", KIN_PROJECTS.addTask)}
           >
             {next.rows.length === 0 ? (
               <p className="text-sm text-warning-foreground">{KIN_CLIENTS.noNextStep}</p>
@@ -1192,7 +1226,7 @@ function ClientPage(
           </KinWorkSection>
         )}
         {/* A vendor has what we owe them only, as before. */}
-        {full && view.vendor
+        {full && view.vendor && (view.weOwe.total > 0 || canAdd)
           ? owed(
               KIN_CLIENTS.weOwe,
               view.weOwe,
@@ -1200,7 +1234,7 @@ function ClientPage(
               addTask("ours", KIN_CLIENTS.addWeOwe),
             )
           : null}
-        {!full && view.projects.length === 0 ? null : (
+        {!canAddProject && view.projects.length === 0 ? null : (
           <KinWorkSection
             title={
               projectsTotal === 0
@@ -1208,7 +1242,7 @@ function ClientPage(
                 : `${KIN_CLIENTS.projects} · ${projectsTotal}`
             }
             action={
-              can.owner && view.adds && !view.closed ? (
+              canAddProject ? (
                 <Button size="xs" variant="ghost" onClick={() => setDialog({ type: "project" })}>
                   <PlusIcon />
                   {KIN_PROJECTS.add}
@@ -1222,7 +1256,12 @@ function ClientPage(
               <ul className="-mx-2 flex flex-col">
                 {view.projects.map((row) => (
                   <li key={row.key}>
-                    <KinWorkProjectRow row={row} onOpen={() => props.onOpenProject(row.key)} />
+                    <KinWorkProjectRow
+                      row={row}
+                      onOpen={() => props.onOpenProject(row.key)}
+                      onOpenTask={props.onOpenTask}
+                      onOpenClient={props.onOpenClient}
+                    />
                   </li>
                 ))}
               </ul>
@@ -1237,23 +1276,26 @@ function ClientPage(
           </KinWorkSection>
         )}
         <div className="flex flex-col gap-1">
-          <KinWorkSection
-            title={KIN_CLIENTS.contacts}
-            fold={{
-              summary:
-                contactsTotal === 0
-                  ? keepsContacts && view.adds
-                    ? KIN_CLIENTS.noContacts
-                    : KIN_CLIENTS.noContactsYet
-                  : KIN_CLIENT_PAGE.contactsSummary(
-                      view.contacts.map((contact) => contact.name),
-                      contactsTotal,
-                    ),
-              onOpen: () => setContactsOpen(true),
-            }}
-          >
-            {null}
-          </KinWorkSection>
+          {contactsTotal > 0 || (keepsContacts && view.adds) ? (
+            <KinWorkSection
+              title={KIN_CLIENTS.contacts}
+              fold={{
+                summary:
+                  contactsTotal === 0
+                    ? KIN_CLIENTS.addContact
+                    : KIN_CLIENT_PAGE.contactsSummary(
+                        view.contacts.map((contact) => contact.name),
+                        contactsTotal,
+                      ),
+                onOpen: () =>
+                  contactsTotal === 0
+                    ? setDialog({ type: "contact", key: null })
+                    : setContactsOpen(true),
+              }}
+            >
+              {null}
+            </KinWorkSection>
+          ) : null}
           {view.vendor || !dealsOn ? null : (
             <KinClientDeals
               {...props}
@@ -1268,7 +1310,7 @@ function ClientPage(
               }
             />
           )}
-          {view.vendor || !invoicesOn || !full ? null : (
+          {view.vendor || !invoicesOn || !full || !seesMoney ? null : (
             <KinPlaceOwedRow
               environmentId={environmentId}
               orgId={orgId}
@@ -1285,14 +1327,33 @@ function ClientPage(
             orgId={props.orgId}
             directory={props.directory}
             filedUnder={view.ref.key}
-            shown={KIN_CLIENT_SHOWN_FILES}
-            row
+            shown={KIN_PROJECT_SHOWN.web.docs}
+            fold
           />
-          {view.touches === null || !full ? null : (
+          {view.activity.length === 0 || !full ? null : (
+            <KinWorkSection
+              title={m(KIN_CLIENTS.activity)}
+              fold={{ summary: view.activity[0]!.title }}
+            >
+              {view.activity.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => props.onOpenTask(item.key)}
+                  className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-start text-sm text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                >
+                  <span className="min-w-0 truncate">{item.title}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{item.when}</span>
+                </button>
+              ))}
+            </KinWorkSection>
+          )}
+          {view.touches === null || !full || (view.closed && view.touches.length === 0) ? null : (
             <KinClientContact
               environmentId={environmentId}
               orgId={orgId}
               clientKey={view.key}
+              zone={names.zone}
               touches={view.touches}
               lastContact={view.lastContact}
               {...(page.touchesTotal === undefined ? {} : { total: page.touchesTotal })}
@@ -1328,10 +1389,10 @@ function ClientPage(
           onOpenKey={props.onOpenTask}
           owed={false}
         />
-        {!full && view.address === null ? null : (
+        {!can.owner && !hasDetails ? null : (
           <KinWorkSection
             title={KIN_CLIENTS.details}
-            fold={{ summary: can.owner ? KIN_CLIENTS.detailsSummary : null }}
+            fold={{ summary: can.owner && hasDetails ? KIN_CLIENTS.detailsSummary : null }}
           >
             <div className="flex flex-col gap-4">
               {!full || view.source === null ? null : (
@@ -1355,43 +1416,23 @@ function ClientPage(
                   <p className="whitespace-pre-wrap text-sm text-foreground">{view.address}</p>
                 </KinWorkSection>
               )}
-              {!can.owner ||
-              ((view.vendor || !india) &&
-                view.tax === null &&
-                view.accountsForTax === null) ? null : (
+              {!can.owner || (view.tax === null && view.accountsForTax === null) ? null : (
                 <KinWorkSection title={KIN_CLIENTS.tax}>
-                  {view.tax === null && !india ? null : (
-                    <p
-                      className={cn(
-                        "text-sm",
-                        view.tax === null ? "text-muted-foreground" : "text-foreground",
-                      )}
-                    >
-                      {view.tax ?? KIN_CLIENTS.noTax}
-                    </p>
-                  )}
+                  {view.tax === null ? null : <p className="text-sm text-foreground">{view.tax}</p>}
                   {view.accountsForTax === null ? null : (
                     <p className="text-sm text-foreground">{view.accountsForTax}</p>
                   )}
                 </KinWorkSection>
               )}
-              {can.owner ? (
+              {can.owner && view.terms !== null ? (
                 <KinWorkSection title={KIN_CLIENTS.terms} action={<KinWorkPrivateMark />}>
-                  {view.terms === null ? (
-                    <p className="text-sm text-muted-foreground">{KIN_CLIENTS.noTerms}</p>
-                  ) : (
-                    <p className="whitespace-pre-wrap text-sm text-foreground">{view.terms}</p>
-                  )}
+                  <p className="whitespace-pre-wrap text-sm text-foreground">{view.terms}</p>
                   <p className="text-xs text-muted-foreground">{KIN_CLIENTS.termsPrivate}</p>
                 </KinWorkSection>
               ) : null}
-              {full ? (
+              {full && view.notes !== null ? (
                 <KinWorkSection title={KIN_CLIENTS.notes}>
-                  {view.notes === null ? (
-                    <p className="text-sm text-muted-foreground">{KIN_CLIENTS.noNotes}</p>
-                  ) : (
-                    <p className="whitespace-pre-wrap text-sm text-foreground">{view.notes}</p>
-                  )}
+                  <p className="whitespace-pre-wrap text-sm text-foreground">{view.notes}</p>
                 </KinWorkSection>
               ) : null}
               {can.owner ? (
@@ -1413,7 +1454,7 @@ function ClientPage(
             </div>
           </KinWorkSection>
         )}
-        {full ? (
+        {full && hasHistory ? (
           <KinWorkSection title={KIN_CLIENTS.history} fold={{ summary: null }}>
             {history.state.loading ? (
               <div role="status" aria-label="Loading history">
@@ -1425,8 +1466,6 @@ function ClientPage(
                   {m(KIN_RETRY)}
                 </Button>
               </div>
-            ) : history.state.records.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{KIN_CLIENTS.noHistory}</p>
             ) : (
               <KinWorkTimeline
                 lines={kinWorkTimeline(history.state.records, names, now, view.key)}

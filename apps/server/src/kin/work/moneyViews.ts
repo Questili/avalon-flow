@@ -922,7 +922,7 @@ export const moneySection = (
 
 /**
  * What each open client project still has to bring in beyond what was invoiced: the accepted
- * quotes, else the sent ones, else the project's value, less every invoice issued under it. The
+ * quotes, else the explicit hourly total or project value, less invoices issued under it. The
  * answer to "how much is left from them" before the last invoice exists.
  */
 export const ownerLevelStillToInvoice = Effect.fn("KinMoneyViews.stillToInvoice")(function* (
@@ -935,17 +935,21 @@ export const ownerLevelStillToInvoice = Effect.fn("KinMoneyViews.stillToInvoice"
     title: string;
     client: string | null;
     value: string | null;
+    hourly: number;
     kept: number;
     list: string | null;
-    state: string | null;
     minor: number | null;
     currency: string | null;
-  }>`SELECT p.key, p.title, c.title AS client, json_extract(p.fields_json, '$.value') AS value,
-      p.confirmed AS kept, r.register_id AS list, r.state, r.amount_minor AS minor, r.currency
+  }>`SELECT p.key, p.title, c.title AS client,
+      json_extract(p.fields_json, '$.billing') = 'hourly' AS hourly,
+      CASE WHEN json_extract(p.fields_json, '$.billing') = 'hourly'
+        THEN json_extract(p.fields_json, '$.agreedTotal') ELSE json_extract(p.fields_json, '$.value') END AS value,
+      p.confirmed AS kept, r.register_id AS list, r.amount_minor AS minor, r.currency
     FROM kin_records p
     LEFT JOIN kin_records c ON c.org_id = p.org_id AND c.record_id = p.party_id
     LEFT JOIN kin_records r ON r.org_id = p.org_id AND r.project_id = p.record_id
-      AND r.register_id IN ('quotes', 'invoices') AND ${countedEntry(sql)}
+      AND ((r.register_id = 'quotes' AND r.state = 'done')
+        OR (r.register_id = 'invoices' AND r.state IN ('waiting', 'done'))) AND ${countedEntry(sql)}
       AND r.amount_minor IS NOT NULL
     WHERE p.org_id = ${orgId} AND p.register_id = 'projects' AND p.state = 'open'
     ORDER BY p.key, r.key LIMIT 2000`;
@@ -953,26 +957,23 @@ export const ownerLevelStillToInvoice = Effect.fn("KinMoneyViews.stillToInvoice"
   for (const row of rows) projects.set(row.key, [...(projects.get(row.key) ?? []), row]);
   return [...projects.values()].flatMap((members) => {
     const first = members[0]!;
-    const money = (list: string, states: ReadonlyArray<string>) =>
+    const money = (list: string) =>
       addUp(
         members
-          .filter((one) => one.list === list && states.includes(one.state ?? ""))
+          .filter((one) => one.list === list)
           .map((one) => ({ minor: one.minor!, currency: one.currency! })),
         home,
       );
-    const accepted = money("quotes", ["done"]);
-    const sent = money("quotes", ["waiting"]);
+    const accepted = money("quotes");
     // A suggested project's value is nobody's agreement yet.
     const value = first.value === null || first.kept === 0 ? undefined : moneyOf(first.value);
     const [agreed, basis] =
       accepted.length > 0
         ? [accepted, "accepted quotes"]
-        : sent.length > 0
-          ? [sent, "sent quotes"]
-          : value === undefined
-            ? [[], ""]
-            : [[value], "the project's value"];
-    const invoiced = money("invoices", ["waiting", "done"]);
+        : value === undefined
+          ? [[], ""]
+          : [[value], first.hourly ? "the agreed hourly total" : "the project's value"];
+    const invoiced = money("invoices");
     const left = agreed.flatMap((one) => {
       const billed = invoiced.find((bill) => bill.currency === one.currency)?.minor ?? 0;
       return one.minor - billed > 0 ? [{ minor: one.minor - billed, currency: one.currency }] : [];

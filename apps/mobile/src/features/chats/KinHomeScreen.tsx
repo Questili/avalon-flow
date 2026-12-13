@@ -165,6 +165,7 @@ function KinHomeWithWork(props: {
   return (
     <KinHomeTabs
       tabs={dock.tabs}
+      layouts={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.layout]))}
       titles={Object.fromEntries(bar.choices.map((choice) => [choice.id, choice.title]))}
       known={dock.known && bar.known}
       workTarget={props.workTarget}
@@ -178,6 +179,7 @@ const kinDockTabsOf = (key: string) => key.split(",") as ReadonlyArray<KinDestin
 function KinHomeTabs(props: {
   readonly tabs: ReadonlyArray<KinDockTab>;
   readonly titles?: Readonly<Record<string, string>>;
+  readonly layouts?: Readonly<Record<string, "starter" | "customized" | undefined>>;
   /** The host has said which places these are; a cached or not-yet-known dock moves nobody. */
   readonly known: boolean;
   readonly workTarget: KinWorkTarget | null;
@@ -208,6 +210,10 @@ function KinHomeTabs(props: {
   const insets = useSafeAreaInsets();
   const held = useAtomValue(kinHomeTabAtom);
   const [editing, holdDraft] = useState(false);
+  // A team reset must not swap out an open draft. Losing the layout still takes effect at once.
+  const custom = props.layouts?.[held.tab] === "customized";
+  const [lastCustom, setLastCustom] = useState(custom);
+  if (!editing && custom !== lastCustom) setLastCustom(custom);
   const tabs = kinBarDuringDraft(props.tabs, held.tab, editing, props.titles);
   const { shown: tab, leave } = kinDockSelection<KinDockTab>({
     held: held.tab,
@@ -248,6 +254,10 @@ function KinHomeTabs(props: {
   const renderTab = (id: KinDockTab) => {
     const body = kinHomeTabBody({
       tab: id,
+      customized:
+        editing && id === held.tab && props.layouts?.[id] !== undefined
+          ? lastCustom
+          : props.layouts?.[id] === "customized",
       accessEnded: ended !== null,
       work: workTarget !== null,
     });

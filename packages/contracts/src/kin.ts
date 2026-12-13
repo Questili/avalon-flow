@@ -16,6 +16,7 @@ export * from "./kinApprovals.ts";
 export * from "./kinLevels.ts";
 export * from "./kinMemory.ts";
 export * from "./kinWork.ts";
+export * from "./kinAgreements.ts";
 export * from "./kinDeals.ts";
 export * from "./kinImport.ts";
 export * from "./kinDocs.ts";

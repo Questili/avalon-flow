@@ -108,23 +108,34 @@ describe("RecordBlock", () => {
     await expect.element(screen.getByText("Tidewater Bakeries")).not.toBeInTheDocument();
   });
 
-  it("offers Remove only where the row may be removed", async () => {
-    await using screen = await render(
-      <Space
-        rows={[
-          {
-            ...prospect("P-1", "Tidewater Bakeries", "Referral"),
-            can: { edit: true, remove: false },
-          },
-        ]}
-        open="P-1"
-      />,
-    );
-    await expect.element(screen.getByText("Came from")).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Remove: Tidewater Bakeries" }))
-      .not.toBeInTheDocument();
-  });
+  it.each([false, true])(
+    "shows details in place without Remove where remove is refused (edit: %s)",
+    async (edit) => {
+      await using screen = await render(
+        <Space
+          rows={[
+            {
+              ...prospect("P-1", "Tidewater Bakeries", "Referral"),
+              can: { edit, remove: false },
+            },
+          ]}
+          open="P-1"
+        />,
+      );
+      await expect.element(screen.getByText("Came from")).toBeVisible();
+      await expect
+        .element(screen.getByRole("link", { name: "Open details" }))
+        .not.toBeInTheDocument();
+      if (edit)
+        await expect
+          .element(screen.getByRole("textbox", { name: "Came from" }))
+          .toHaveValue("Referral");
+      else await expect.element(screen.getByText("Referral")).toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: "Remove: Tidewater Bakeries" }))
+        .not.toBeInTheDocument();
+    },
+  );
 
   it("can always be closed when its record isn't there", async () => {
     await using screen = await render(

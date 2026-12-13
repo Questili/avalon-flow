@@ -1,3 +1,4 @@
+import { useKinChatOpensIn } from "../kin/useKinChatOpensIn";
 import { KinRecordKey, KinOrgId, type EnvironmentId } from "@t3tools/contracts";
 import {
   createFileRoute,
@@ -51,6 +52,7 @@ function KinSpaceRoute() {
   const router = useRouter();
   const pushed = useLocation({ select: (location) => location.state.kinDialogPushed === true });
   const params = { environmentId, orgId };
+  const opensIn = useKinChatOpensIn({ environmentId: environmentId as EnvironmentId, orgId });
   const kept = who === undefined ? {} : { who };
   return (
     <KinSpacePage
@@ -58,6 +60,7 @@ function KinSpaceRoute() {
       environmentId={environmentId as EnvironmentId}
       orgId={KinOrgId.make(orgId)}
       space={space}
+      opensIn={opensIn}
       openPage={page ?? null}
       openKey={open ?? null}
       owner={kinSpaceOwnerOf(who)}

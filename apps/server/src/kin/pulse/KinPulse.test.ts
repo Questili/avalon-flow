@@ -393,7 +393,7 @@ const SENSES: ReadonlyArray<readonly [string, string, number, string?, string?]>
   ["budget_near", "b-software", B],
   ["budget_over", "b-travel", B],
   ["task_stuck", "thread-task-1", B + DAY],
-  // Lumen's last contact is INV-5, issued at B - 30 days; cold at the default 30 days.
+  // Lumen was added 30 days ago. Its invoices do not count as personal contact.
   ["client_cold", "C-1", B],
   ["client_waiting_on_us", "C-1", B + 5 * DAY + 24 * HOUR],
   // ₹1L of ₹10L: behind once a straight line would be past ₹1.25L (20 % under it).
@@ -408,8 +408,8 @@ const SENSES: ReadonlyArray<readonly [string, string, number, string?, string?]>
   ["spec_changed", "W-13", B + 2 * DAY],
   ["meeting_soon", "W-14", B + 4 * DAY],
   ["meeting_passed", "W-14", B + 5 * DAY + 2 * HOUR],
-  // C-2's silence counts from P-4, the project we finished for them, not from its creation.
-  ["client_cold", "C-2", B + 40 * DAY],
+  // C-2's finished project does not reset the clock.
+  ["client_cold", "C-2", B + 31 * DAY],
   [
     "bill_due",
     "EXP-90",
@@ -690,10 +690,7 @@ describe("KinPulse", () => {
       const [owed] = keyed((yield* read(B + 12 * DAY)).facts, "client_waiting_on_us", "C-1");
       assert.strictEqual(owed!.consequence, "Something we owe them has been past due for 7 days.");
       const [cold] = keyed((yield* read(B)).facts, "client_cold", "C-1");
-      assert.strictEqual(
-        cold!.consequence,
-        "No contact for 30 days (calls, meetings, mail, invoices and payments count; the last was an invoice), and nothing open with them.",
-      );
+      assert.strictEqual(cold!.consequence, "No personal contact logged. No open projects.");
 
       // A void invoice never counts, nor a suggestion; a moved due date is a new episode, so a new key.
       const later = (yield* read(B + 60 * DAY)).facts;
@@ -736,17 +733,14 @@ describe("KinPulse", () => {
         WHERE org_id = ${orgId} AND record_id = 'r-QT-1'`;
       const shell = yield* KinShell.KinShell;
       let rev = (yield* shell.get(orgId)).rev;
-      for (const [sections, words] of [
-        [[], "calls, meetings, mail, invoices and payments count; the last was a quote"],
-        [
-          [{ id: "invoices", on: false }],
-          "calls, meetings, mail and payments count; the last was a payment",
-        ],
-        [[{ id: "money", on: false }], "calls, meetings and mail count; the last was a meeting"],
+      for (const sections of [
+        [],
+        [{ id: "invoices", on: false }],
+        [{ id: "money", on: false }],
       ] as const) {
         rev = (yield* shell.set(orgId, owner, rev, sections)).rev;
         const [fact] = keyed((yield* read(B + 60 * DAY)).facts, "client_cold", "C-1");
-        assert.include(fact?.consequence, words);
+        assert.include(fact?.consequence, "Last contact: 2026-10-01, 91 days ago (meeting).");
       }
     }).pipe(Effect.provide(layer)),
   );

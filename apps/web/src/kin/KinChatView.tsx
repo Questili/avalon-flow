@@ -1,3 +1,5 @@
+import { kinChatAgreementCandidate } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
+import { KinChatPromises } from "./KinChatPromises";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
@@ -1440,57 +1442,68 @@ function KinChatFeed(props: {
       message.status === "posted" &&
       (message.widgetId === null || (widget !== undefined && REACTABLE_WIDGETS.has(widget.type)));
     return (
-      <KinMessageRow
-        row={item}
-        head={shown?.head ?? null}
-        direct={props.direct}
-        widget={widget}
-        environmentId={props.environmentId}
-        viewerPersonId={props.viewer.personId}
-        firstName={props.viewer.firstName ?? null}
-        heldFor={kinHeldCardAgent(message.author, props.viewer, props.retired?.name ?? null)}
-        readOnly={props.readOnly !== null}
-        orgId={props.orgId}
-        reactions={chips}
-        onReact={
-          reactable
-            ? (emoji: KinReactionEmoji) =>
-                void react({
-                  environmentId: props.environmentId,
-                  input: kinReactionToggle(chips, message.messageId, emoji),
-                })
-            : null
-        }
-        previewKey={previewKey}
-        connected={props.connected}
-        developer={
-          hints === null ? null : { chatId: props.chatId, hint: kinDeveloperHint(message, hints) }
-        }
-        mentionNames={props.mentionNames}
-        seenBy={
-          ownLatest?.messageId === message.messageId && props.connected ? (
-            <KinSeenByLine
-              peers={props.peers}
-              seq={ownLatest.seq}
-              members={seenMembers}
-              viewerMemberId={viewerMemberId}
-            />
-          ) : null
-        }
-        {...(group === undefined
-          ? {}
-          : {
-              group: {
-                question:
-                  group.question?.message.widgetId == null
-                    ? undefined
-                    : widgets.get(group.question.message.widgetId),
-                tasks: group.tasks.map((task) =>
-                  task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
-                ),
-              },
-            })}
-      />
+      <>
+        <KinMessageRow
+          row={item}
+          head={shown?.head ?? null}
+          direct={props.direct}
+          widget={widget}
+          environmentId={props.environmentId}
+          viewerPersonId={props.viewer.personId}
+          firstName={props.viewer.firstName ?? null}
+          heldFor={kinHeldCardAgent(message.author, props.viewer, props.retired?.name ?? null)}
+          readOnly={props.readOnly !== null}
+          orgId={props.orgId}
+          reactions={chips}
+          onReact={
+            reactable
+              ? (emoji: KinReactionEmoji) =>
+                  void react({
+                    environmentId: props.environmentId,
+                    input: kinReactionToggle(chips, message.messageId, emoji),
+                  })
+              : null
+          }
+          previewKey={previewKey}
+          connected={props.connected}
+          developer={
+            hints === null ? null : { chatId: props.chatId, hint: kinDeveloperHint(message, hints) }
+          }
+          mentionNames={props.mentionNames}
+          seenBy={
+            ownLatest?.messageId === message.messageId && props.connected ? (
+              <KinSeenByLine
+                peers={props.peers}
+                seq={ownLatest.seq}
+                members={seenMembers}
+                viewerMemberId={viewerMemberId}
+              />
+            ) : null
+          }
+          {...(group === undefined
+            ? {}
+            : {
+                group: {
+                  question:
+                    group.question?.message.widgetId == null
+                      ? undefined
+                      : widgets.get(group.question.message.widgetId),
+                  tasks: group.tasks.map((task) =>
+                    task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
+                  ),
+                },
+              })}
+        />
+        {kinChatAgreementCandidate(message, props.viewer.personId) ? (
+          <KinChatPromises
+            key={message.messageId}
+            environmentId={props.environmentId}
+            orgId={message.orgId}
+            result="open"
+            messageId={message.messageId}
+          />
+        ) : null}
+      </>
     );
   };
 

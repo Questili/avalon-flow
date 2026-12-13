@@ -8,8 +8,8 @@ import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { kinFailure } from "./kinAnswers.ts";
-import { kinCheckInDays } from "./kinCheckIns.ts";
-import { kinClockText, kinZoneLabel } from "./kinTimeZone.ts";
+import { kinCheckInDays, kinCheckInTime } from "./kinCheckIns.ts";
+import { kinClockText, kinZoneLabel, kinZoneName } from "./kinTimeZone.ts";
 import {
   scheduledAllowance,
   scheduledBehavior,
@@ -141,6 +141,31 @@ export const kinScheduledAllowance = (
 export const kinScheduledZoneNote = (zone: string, resolve: M = mFallback, locale?: string) =>
   resolve(msg`Times are in ${{ zone: kinZoneLabel(zone, locale) }}.`);
 
+/** Name the most common clock once; rows on another clock name their own. */
+export function kinScheduledListZone(
+  items: ReadonlyArray<KinScheduledRow>,
+  resolve: M = mFallback,
+  locale?: string,
+) {
+  const counts = new Map<string, number>();
+  let zone = "";
+  for (const item of items) {
+    const name = kinZoneName(item.timeZone);
+    const count = (counts.get(name) ?? 0) + 1;
+    counts.set(name, count);
+    if (count > (counts.get(zone) ?? 0)) zone = name;
+  }
+  return {
+    zone,
+    note:
+      counts.size === 0
+        ? null
+        : counts.size === 1
+          ? kinScheduledZoneNote(zone, resolve, locale)
+          : resolve(msg`Times are in ${{ zone: kinZoneLabel(zone, locale) }} unless noted.`),
+  };
+}
+
 /** A pause's own note, when someone wrote one; an automatic pause's reason is already its label. */
 export const kinScheduledPauseNoteShown = (pause: KinScheduledRow["pause"]) =>
   pause === null || pause.note === null || pause.note === scheduledText.pausedAfterFailures
@@ -170,8 +195,21 @@ export function kinScheduledSorted(items: ReadonlyArray<KinScheduledRow>) {
 
 /** "Weekdays at 09:30", "Every 2 h", "Once": how often, in the item's own clock. */
 export function kinScheduledRepeat(
-  schedule: KinScheduledRow["schedule"],
+  row: Pick<KinScheduledRow, "schedule" | "around" | "timeZone">,
+  listZone: string | null,
   resolve: M = mFallback,
+  locale?: string,
+): string {
+  const line = repeat(row.schedule, row.around, resolve, locale);
+  return kinZoneName(row.timeZone) === listZone
+    ? line
+    : `${line} · ${kinZoneLabel(row.timeZone, locale)}`;
+}
+
+function repeat(
+  schedule: KinScheduledRow["schedule"],
+  around: boolean | undefined,
+  resolve: M,
   locale?: string,
 ): string {
   switch (schedule.type) {
@@ -179,9 +217,9 @@ export function kinScheduledRepeat(
       return resolve(KIN_SCHEDULED.once);
     case "fixed_time": {
       const days = kinCheckInDays(schedule.weekdays ?? [0, 1, 2, 3, 4, 5, 6]);
-      return resolve(
-        msg`${{ days }} at ${{ time: kinClockText(schedule.timeOfDay.padStart(5, "0"), locale) }}`,
-      );
+      const at = schedule.timeOfDay.padStart(5, "0");
+      if (around) return `${kinCheckInTime(at, true, resolve, locale)} · ${days}`;
+      return resolve(msg`${{ days }} at ${{ time: kinClockText(at, locale) }}`);
     }
     case "interval": {
       const minutes = Math.round(schedule.everyMs / 60_000);
@@ -227,18 +265,22 @@ export function kinScheduledWhen(
   if (row.completed) return { text: resolve(KIN_SCHEDULED.done), full: null };
   if (row.pause !== null) return { text: resolve(KIN_SCHEDULED.notWhilePaused), full: null };
   if (row.nextAt === null) return { text: resolve(KIN_SCHEDULED.noDueTime), full: null };
+  const opening = row.around === true && row.waitsUntil === null;
+  const full = kinScheduledAt(row.nextAt, row.timeZone, locale, opening);
   return {
     text: scheduledRelativeTime(row.nextAt, now),
-    full: kinScheduledAt(row.nextAt, row.timeZone, locale),
+    full: opening ? resolve(msg`Window opens: ${{ time: full }}`) : full,
   };
 }
 
-const kinScheduledAt = (at: string, zone: string, locale?: string) => {
+const kinScheduledAt = (at: string, zone: string, locale: string | undefined, opening: boolean) => {
   const instant = Date.parse(at);
+  const time = formatKinWhen(instant, "dayTime", { zone, locale });
+  if (opening) return `${time}, ${kinZoneLabel(zone, locale, instant)}`;
   const abbreviation = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
     .formatToParts(instant)
     .find((part) => part.type === "timeZoneName")?.value;
-  return `${formatKinWhen(instant, "dayTime", { zone, locale })}, ${abbreviation ?? kinZoneLabel(zone, locale, instant)}`;
+  return `${time}, ${abbreviation ?? kinZoneLabel(zone, locale, instant)}`;
 };
 
 /**

@@ -58,11 +58,12 @@ import { kinClient } from "./state/kinClient";
 import { pickKinPicture } from "./state/kinPicture";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinProfiles } from "./state/useKinProfiles";
+import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
 import { KinAwaySection } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinPageFold } from "./components/KinPageFold";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinClockSpan, kinZoneLabel } from "@t3tools/client-runtime/kin/kinTimeZone";
+import { kinZoneLabel } from "@t3tools/client-runtime/kin/kinTimeZone";
 import { KinFoldSection, KinWorkFieldBox } from "./components/KinWorkPieces";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
@@ -242,7 +243,12 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
         mine={target.mine}
         mayEdit={target.mayEdit}
       />
-      <HoursSection profile={profile} holding={target.holding} />
+      <HoursSection
+        environmentId={target.environmentId}
+        orgId={target.orgId}
+        profile={profile}
+        holding={target.holding}
+      />
       {!target.mine || profile.githubLogin === undefined ? null : (
         <KinGithubUsername
           environmentId={target.environmentId}
@@ -432,12 +438,16 @@ function AboutSections(props: { readonly profile: KinPersonProfile }) {
   );
 }
 
-function HoursSection(props: {
-  readonly profile: KinPersonProfile;
-  readonly holding: KinProfileHolding;
-}) {
+function HoursSection(
+  props: KinWorkTarget & {
+    readonly profile: KinPersonProfile;
+    readonly holding: KinProfileHolding;
+  },
+) {
   const locale = useLocale();
   const { profile } = props;
+  const m = useMessages();
+  const { zone } = useKinWorkZone(props, props.holding.isOwner || profile.timeZone === null);
   return (
     <ListSection>
       <ListRowLayout
@@ -455,7 +465,7 @@ function HoursSection(props: {
       <View className="border-t border-border-subtle">
         <ListRowLayout
           label={KIN_PROFILE_COPY.quietLabel}
-          description={kinQuietLine(profile, props.holding, locale)}
+          description={kinQuietLine(profile, { ...props.holding, companyZone: zone }, locale, m)}
         />
       </View>
     </ListSection>
@@ -496,7 +506,7 @@ function ProfileForm(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly profile: KinPersonProfile;
-  /** Only the person says how they like to be spoken to, and when Kin holds messages for them. */
+  /** Only the person sets how they like to be spoken to and when alerts stay silent. */
   readonly mine: boolean;
   readonly quietOnly: boolean;
   readonly holding: KinProfileHolding;
@@ -510,6 +520,11 @@ function ProfileForm(props: {
   const [opened] = useState({ profile, holding: props.holding });
   const [initial] = useState(() => kinProfileDraft(opened.profile, opened.holding));
   const [draft, setDraft] = useState<KinProfileDraft>(initial);
+  const { zone } = useKinWorkZone(
+    props,
+    props.mine && (props.holding.isOwner || draft.timeZone === ""),
+  );
+  const holding = { ...opened.holding, companyZone: zone };
   const [busy, setBusy] = useState<"saving" | "picture" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // The picture saves the moment it is chosen; this says so, and lets Save close the sheet.
@@ -624,8 +639,8 @@ function ProfileForm(props: {
       >
         {error}
         <ListSection
-          title={kinQuietSource(opened.profile, opened.holding, locale)}
-          footer={KIN_PROFILE_COPY.quietHint}
+          title={kinQuietSource(opened.profile, holding, locale, m, draft)}
+          footer={m(KIN_PROFILE_COPY.quietHint)}
         >
           {quietFields}
         </ListSection>
@@ -724,15 +739,11 @@ function ProfileForm(props: {
       {props.mine ? (
         <KinFoldSection
           title={KIN_PROFILE_COPY.quietLabel}
-          summary={
-            draft.quietFrom === initial.quietFrom && draft.quietTo === initial.quietTo
-              ? kinQuietLine(opened.profile, opened.holding, locale)
-              : kinClockSpan(draft.quietFrom, draft.quietTo, locale)
-          }
+          summary={kinQuietLine(opened.profile, holding, locale, m, draft)}
         >
           {quietFields}
           <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
-            {KIN_PROFILE_COPY.quietHint}
+            {m(KIN_PROFILE_COPY.quietHint)}
           </Text>
         </KinFoldSection>
       ) : null}

@@ -92,6 +92,7 @@ describe("Web dialog discard guards", () => {
         environmentId={environmentId}
         orgId={orgId}
         clientKey={KinRecordKey.make("C-1")}
+        zone="UTC"
         touches={[]}
         lastContact={null}
         canChange
@@ -132,6 +133,16 @@ describe("Web dialog discard guards", () => {
     await expect.element(page.getByText(KIN_FORM_DISCARD.title)).not.toBeInTheDocument();
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(host.savedTouches).toHaveLength(1);
+
+    // Only the date and exchange kind are needed to log a past call.
+    await userEvent.click(page.getByRole("button", { name: KIN_CLIENTS.logContact }));
+    const when = page.getByLabelText(KIN_CLIENTS.touchWhen);
+    await expect.element(when).toBeVisible();
+    await userEvent.fill(when, "2025-02-10");
+    await userEvent.click(page.getByRole("button", { name: KIN_CLIENTS.touchSave }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(host.savedTouches[1]).toMatchObject({ kind: "call", at: "2025-02-10T12:00:00.000Z" });
+    expect(host.savedTouches[1]).not.toHaveProperty("note");
   });
 
   it("KinAwayForm closes untouched immediately, guards changed away date, and saves cleanly", async () => {

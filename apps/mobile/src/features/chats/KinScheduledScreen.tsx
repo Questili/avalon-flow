@@ -8,6 +8,7 @@ import {
   kinScheduledAllowance,
   kinScheduledEmpty,
   kinScheduledLine,
+  kinScheduledListZone,
   kinScheduledOffersEveryone,
   kinScheduledPauseNoteShown,
   kinScheduledRefusal,
@@ -210,11 +211,13 @@ function KinScheduledList(
     body = <EmptyState variant="plain" title={m(empty.title)} detail={m(empty.detail)} />;
   } else {
     const { upcoming, finished } = kinScheduledSorted(listed.items);
+    const { zone, note } = kinScheduledListZone(listed.items, m);
     const rows = (items: ReadonlyArray<KinScheduledRow>) =>
       items.map((row) => (
         <KinScheduledRowView
           key={row.id}
           row={row}
+          listZone={zone}
           now={now}
           withOwner={scope === "everyone"}
           onOpen={() => open(row)}
@@ -222,6 +225,9 @@ function KinScheduledList(
       ));
     body = (
       <>
+        <Text textRole="footnote" className="px-1 text-foreground-muted">
+          {note}
+        </Text>
         {upcoming.length === 0 ? null : <ListSection>{rows(upcoming)}</ListSection>}
         {finished.length === 0 ? null : (
           <ListSection title={m(KIN_SCHEDULED.finished)}>{rows(finished)}</ListSection>
@@ -264,6 +270,7 @@ function KinScheduledList(
 function KinScheduledRowView(props: {
   readonly row: KinScheduledRow;
   readonly now: number;
+  readonly listZone: string;
   readonly withOwner: boolean;
   readonly onOpen: () => void;
 }) {
@@ -284,7 +291,7 @@ function KinScheduledRowView(props: {
             </Text>
           )}
           <Text textRole="footnote" className="text-foreground-muted">
-            {kinScheduledRepeat(row.schedule, m)}
+            {kinScheduledRepeat(row, props.listZone, m)}
           </Text>
         </View>
       }
@@ -534,7 +541,7 @@ export function KinScheduledItemView(props: {
   const pauseNote = kinScheduledPauseNoteShown(item.pause);
   const { can } = item;
   const facts: ReadonlyArray<readonly [string, string, string | null]> = [
-    [m(KIN_SCHEDULED.when), kinScheduledRepeat(item.schedule, m), null],
+    [m(KIN_SCHEDULED.when), kinScheduledRepeat(item, null, m), null],
     ...(status?.tone === "paused" ? [] : [[m(KIN_SCHEDULED.next), when.text, when.full] as const]),
     [m(KIN_SCHEDULED.setBy), item.owner.name, null],
     ...(item.agent === null ? [] : [[m(KIN_SCHEDULED.agent), item.agent.name, null] as const]),

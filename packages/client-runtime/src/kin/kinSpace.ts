@@ -12,6 +12,8 @@ import {
   type KinSpaceInput,
   type KinSpaceLayout,
   type KinSpaceList,
+  type KinSpaceListResult,
+  type KinRecordKey,
   type KinSpaceValue,
   type KinSpaceView,
 } from "@t3tools/contracts";
@@ -40,6 +42,23 @@ export const kinSpaceLiveStream = (input: KinSpaceInput) =>
   );
 
 export const KIN_SPACE_COPY = {
+  confirmEditor: msg("Confirm change"),
+  saveField: msg("Save"),
+  spaceLayout: msg("Space layout"),
+  fullView: msg("Full view"),
+  teamLayout: msg("Team layout"),
+  teamHint: msg(
+    "Changes apply to everyone using the team layout. Personal layouts stay as they are.",
+  ),
+  personalHint: msg("You’re using a personal layout. Switch back to the team layout to change it."),
+  teamSave: msg("Save for the team"),
+  undoTeam: msg("Undo last team layout change"),
+  editors: msg("Space editors"),
+  editorHint: msg(
+    "Editors can change this space for the team. They don’t get access to more records.",
+  ),
+  addEditor: msg("Make editor"),
+  removeEditor: msg("Remove editor"),
   searchProspects: msg("Search prospects and deals"),
   prospectMatch: msg("Prospect"),
   dealMatch: msg("Deal"),
@@ -114,6 +133,38 @@ export const kinProspectsHome = (
 /** The lists' fields and rows the host sent, by list. */
 export const kinSpaceListView = (view: KinSpaceView, list: KinSpaceList) =>
   view.lists.find((one) => one.list === list) ?? { list, fields: [], rows: [], more: 0 };
+
+/** Each space owns its own field names and writer, even on the same underlying record. */
+export function kinRecordFieldPages(
+  spaces: typeof KinSpaceListResult.Type.spaces,
+  list: KinSpaceList,
+) {
+  return spaces.flatMap((space) => {
+    const page = space.fieldPages?.find((one) => one.list === list);
+    return !space.archived && page ? [{ space: space.id, name: space.name, page: page.page }] : [];
+  });
+}
+
+/** The opened record can be outside the first page. Never substitute a row from another list. */
+export function kinRecordFields(
+  view: KinSpaceView,
+  list: KinSpaceList,
+  key: KinRecordKey,
+  mayChange: boolean,
+) {
+  if (view.team?.archived) return null;
+  const source = kinSpaceListView(view, list);
+  const row =
+    view.opened?.find((one) => one.list === list && one.row.key === key)?.row ??
+    source.rows.find((one) => one.key === key);
+  if (!row) return null;
+  const fields = source.fields.filter((field) => field.name.startsWith("xSpace"));
+  if (!fields.length) return null;
+  return {
+    fields,
+    row: mayChange ? row : { ...row, can: { ...row.can, edit: false } },
+  };
+}
 
 /** A company-zoned calendar day for a Space cell, omitting the current year. */
 export function kinSpaceDay(
@@ -217,3 +268,12 @@ export function kinSpaceMorph(
 /** A block's title, or its id when it has none. */
 export const kinSpaceBlockTitle = (block: KinSpaceBlock | KinSpaceContainer) =>
   block.title ?? block.id;
+
+/** Full view keeps the selected key. A deal already opens on its complete page. */
+export function kinSpaceFullRecord(view: Pick<KinSpaceView, "opened">, key: KinRecordKey | null) {
+  if (!key) return null;
+  const record = view.opened?.find((one) => one.row.key === key);
+  if (!record || record.list === "deals") return null;
+  const kind = { work: "task", projects: "project", invoices: "entry", clients: "client" } as const;
+  return { kind: kind[record.list], key };
+}

@@ -30,6 +30,8 @@ export const KinScheduledRow = Schema.Struct({
   destination: Schema.NullOr(Schema.Struct({ chatId: KinChatId, name: Schema.String })),
   createdAt: Instant,
   schedule: KinTriggerSchedule,
+  /** The fixed time is a target; nextAt is the window opening unless waiting for allowance. */
+  around: Schema.optional(Schema.Boolean),
   timeZone: TimeZone,
   nextAt: Schema.NullOr(Instant),
   waitsUntil: Schema.NullOr(Instant),

@@ -1,9 +1,11 @@
 import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   kinTaskChatsMatching,
+  kinTaskDiscussInput,
   kinTaskRowDiscussion,
   type KinTaskDiscussCard,
 } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
@@ -37,6 +39,7 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
+import { useKinOpenChat, useKinOpenAgentChat } from "../state/useKinOpenChat";
 import { useKinWorkLink } from "../state/kinWorkLink";
 import { useKinTaskChatsLive } from "../state/kinTaskChatLive";
 import { KinResultRow, type KinResultReturn } from "./KinResultReturn";
@@ -194,6 +197,8 @@ export function useKinTaskDiscuss(props: {
   const { environmentId, orgId, itemKey } = props;
   const navigation = useNavigation();
   const words = useKinTaskDiscussWords();
+  const openDirect = useKinOpenChat();
+  const openAgent = useKinOpenAgentChat();
   const discuss = useAtomCommand(kinClient.workDiscuss, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [solo, setSolo] = useState<KinTaskDiscussSolo | null>(null);
@@ -211,7 +216,7 @@ export function useKinTaskDiscuss(props: {
     setBusy(true);
     const outcome = await discuss({
       environmentId,
-      input: { orgId, key: itemKey, ...(withPersonId === undefined ? {} : { withPersonId }) },
+      input: kinTaskDiscussInput(orgId, itemKey, withPersonId),
     });
     setBusy(false);
     if (AsyncResult.isFailure(outcome)) {
@@ -220,13 +225,31 @@ export function useKinTaskDiscuss(props: {
       );
       return;
     }
-    if (outcome.value._tag === "solo") {
-      setSolo({ agentChatId: outcome.value.agentChatId, agentId: outcome.value.agentId });
+    const opened = outcome.value;
+    if (opened._tag === "direct") {
+      setSolo(null);
+      return openDirect(environmentId, orgId, opened.chatId, opened.task);
+    }
+    if (withPersonId !== undefined) return Dialog.alert(KIN_APP_COPY.hostOlder);
+    if (opened._tag === "solo") {
+      if (opened.task.holder?._tag === "agent") {
+        if (opened.agentChatId !== null && opened.agentId === opened.task.holder.agentId)
+          return openDirect(environmentId, orgId, opened.agentChatId, opened.task);
+        const problem = await openAgent(
+          environmentId,
+          orgId,
+          opened.task.holder.agentId,
+          opened.task,
+        );
+        if (problem !== null) Dialog.alert(problem);
+        return;
+      }
+      setSolo({ agentChatId: opened.agentChatId, agentId: opened.agentId });
       return;
     }
     setSolo(null);
     props.onOpened();
-    openChat(outcome.value.chat.chatId);
+    openChat(opened.chat.chatId);
   };
   return {
     busy,
@@ -238,7 +261,7 @@ export function useKinTaskDiscuss(props: {
   };
 }
 
-/** A teammate starts the task chat; an agent opens a separate direct chat. */
+/** Each pick opens a separate direct chat, never a task group. */
 export function KinTaskDiscussPicker(props: {
   readonly solo: KinTaskDiscussSolo;
   readonly people: ReadonlyArray<KinPerson> | null;

@@ -69,6 +69,7 @@ import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import {
   kinListMonth,
   kinListTabs,
+  kinInvoiceEmpty,
   kinMoneyListItems,
   kinMoneyListWorded,
   type KinInvoiceClientView,
@@ -558,7 +559,7 @@ function KinListEntries(
   useEffect(() => {
     if (countedMonth !== undefined && countedMonth !== month) refresh();
   }, [countedMonth, month, refresh]);
-  const tabs = worded ? kinListTabs(def, filter, month, beside.counts) : [];
+  const tabs = worded ? kinListTabs(def, filter, month, beside.counts, m) : [];
   const items: ReadonlyArray<KinListItem> = table
     ? []
     : worded
@@ -602,11 +603,15 @@ function KinListEntries(
             navigation.navigate("KinListEntryNew", { environmentId, orgId, list: def.list }),
         }
       : null;
-  const nothing = kinListNothing(
-    def,
-    filter,
-    addEntry === null ? undefined : m(msg("You can also send a photo or file to an agent.")),
-  );
+  const invoiceEmpty = def.list === "invoices" ? kinInvoiceEmpty(filter, m) : null;
+  const allClients = invoiceEmpty?.allClients;
+  const nothing =
+    invoiceEmpty ??
+    kinListNothing(
+      def,
+      filter,
+      addEntry === null ? undefined : m(msg("You can also send a photo or file to an agent.")),
+    );
   const add =
     def.archivedAt !== null
       ? null
@@ -890,12 +895,17 @@ function KinListEntries(
                   <EmptyState
                     variant="plain"
                     {...nothing}
-                    {...(addEntry === null
-                      ? {}
-                      : {
-                          actionLabel: addEntry.accessibilityLabel,
-                          onAction: addEntry.onPress,
-                        })}
+                    {...(allClients != null
+                      ? {
+                          actionLabel: allClients.label,
+                          onAction: () => entries.setFilter(allClients.filter),
+                        }
+                      : addEntry === null
+                        ? {}
+                        : {
+                            actionLabel: addEntry.accessibilityLabel,
+                            onAction: addEntry.onPress,
+                          })}
                   />
                 )}
               </View>

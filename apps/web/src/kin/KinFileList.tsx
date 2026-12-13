@@ -33,8 +33,7 @@ export function KinFileList(
     readonly directory: KinWorkDirectory;
     /** How many rows show before "All in Files". */
     readonly shown: number;
-    /** One counted row that opens the folder in Files, as a client's page shows its other parts. */
-    readonly row?: boolean;
+    readonly fold?: boolean;
   },
 ) {
   const m = useMessages();
@@ -74,43 +73,28 @@ export function KinFileList(
       </KinWorkSection>
     );
   }
-  const items = kinFilesSorted(held.items);
+  if (props.fold && held.items.length === 0) return null;
+  const items = kinFilesSorted(held.items, props.fold ? "newest" : "nameAsc");
   const folder = held.folder;
-  const shown = items.slice(0, props.shown);
-  if (props.row === true)
-    return (
-      <KinWorkSection
-        title={m(KIN_FILES.title)}
-        fold={{
-          summary:
-            items.length === 0
-              ? m(KIN_FILES.filedUnderEmpty)
-              : KIN_CLIENT_PAGE.filesSummary(
-                  items.length,
-                  kinClientNewestFile(
-                    items.map((item) => ({ title: item.name, updatedAt: item.changedAt })),
-                    now,
-                  ),
-                ),
-          ...(folder === undefined
-            ? {}
-            : {
-                onOpen: () =>
-                  void navigate({
-                    to: KIN_PLACE_PATH.files,
-                    params,
-                    search: { folder: folder.id },
-                  }),
-              }),
-        }}
-      >
-        {null}
-      </KinWorkSection>
-    );
+  const shown = folder === undefined ? items : items.slice(0, props.shown);
+  const section = props.fold
+    ? {
+        title: m(KIN_FILES.title),
+        fold: {
+          summary: KIN_CLIENT_PAGE.filesSummary(
+            items.length,
+            kinClientNewestFile(
+              items.map((item) => ({ title: item.name, updatedAt: item.changedAt })),
+              now,
+            ),
+          ),
+        },
+      }
+    : {
+        title: items.length === 0 ? m(KIN_FILES.title) : `${m(KIN_FILES.title)} · ${items.length}`,
+      };
   return (
-    <KinWorkSection
-      title={items.length === 0 ? m(KIN_FILES.title) : `${m(KIN_FILES.title)} · ${items.length}`}
-    >
+    <KinWorkSection {...section}>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{m(KIN_FILES.filedUnderEmpty)}</p>
       ) : (

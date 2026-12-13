@@ -234,6 +234,7 @@ function CampaignDeals(props: KinWorkTarget & { readonly input: KinDealsInput })
 }
 
 function CameFromList(props: KinWorkTarget & { readonly filter: KinClientsFilter }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const named = useKinSectionNamed(props.environmentId);
   const work = useKinWork(props);
@@ -267,7 +268,7 @@ function CameFromList(props: KinWorkTarget & { readonly filter: KinClientsFilter
           />
         ) : (
           state.records.map((record) => {
-            const row = kinClientRow(record, directory.names, now);
+            const row = kinClientRow(record, directory.names, now, m);
             return (
               <NavigationRow
                 key={row.key}

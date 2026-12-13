@@ -19,15 +19,13 @@ const APPEARANCE_MODES: ReadonlyArray<{
 
 /**
  * Light, dark or the device's own, for this browser (the app's theme library is under This
- * computer); and where what a chat opens shows, for this person everywhere.
+ * computer); and where details open, for this person everywhere.
  */
 export function KinAppearancePage(props: KinSettingsTarget) {
   const gt = useGT();
   const { appearanceMode, setAppearanceMode } = useTheme();
   return (
-    <KinSettingsPage
-      purpose={gt`How Avalon Flow looks, and where what you open from a chat shows.`}
-    >
+    <KinSettingsPage purpose={gt`Choose a theme and where details open.`}>
       <KinSettingsSection>
         <KinSettingsRow
           title="Theme"

@@ -401,8 +401,9 @@ describe("startKinListTracking", () => {
 });
 
 describe("kinDestinationAt", () => {
-  it("marks no destination on a space, so only the space's own sidebar item is current", () => {
+  it("selects a primary Space on both paths and leaves standalone Spaces to their own sidebar items", () => {
     expect(kinDestinationAt("/kin/env-1/org-1/space/prospects")).toBeNull();
     expect(kinDestinationAt("/kin/env-1/org-1/clients")).toBe("clients");
+    expect(kinDestinationAt("/kin/env-1/org-1/space/clients")).toBe("clients");
   });
 });

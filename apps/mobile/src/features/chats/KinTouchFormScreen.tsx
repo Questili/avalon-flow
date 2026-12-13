@@ -6,6 +6,7 @@ import {
   KIN_CLIENTS,
   KIN_SHORT_FORMS,
   KIN_TOUCH_KINDS,
+  kinFormDayText,
   kinLocalDay,
   kinTouchAt,
   kinShortFormFold,
@@ -28,6 +29,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { uuidv4 } from "../../lib/uuid";
+import { KinDayField } from "./components/KinDayField";
 import { KinPageFold } from "./components/KinPageFold";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -38,15 +40,15 @@ export type KinTouchFormParams = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly party: string;
+  readonly zone?: string | null;
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 const decodeKey = Schema.decodeUnknownOption(KinRecordKey);
-const DAY_MS = 24 * 60 * 60 * 1000;
 const FOLD = kinShortFormFold("touch");
 
-/** Log a call, meeting or email with a client by hand; when, and a next step, under More. */
+/** Only the optional follow-up is under More. */
 export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormParams>) {
   const m = useMessages();
   const navigation = useNavigation();
@@ -56,15 +58,23 @@ export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormPara
   const log = useAtomCommand(kinClient.workTouchLog, { reportFailure: false });
   const [requestId] = useState(uuidv4);
   const [kind, setKind] = useState<KinTouchKind>("call");
-  const [daysAgo, setDaysAgo] = useState(0);
+  const zone = route.params.zone ?? null;
   const [note, setNote] = useState("");
   const [nextTitle, setNextTitle] = useState("");
   const [nextDay, setNextDay] = useState("");
   const [opened] = useState(() => new Date());
+  const today = kinLocalDay(opened, zone);
+  const [day, setDay] = useState(today);
+  const choices = [0, 1, 2].map((back) => {
+    const value = kinLocalDay(opened, zone, back);
+    return { day: value, label: kinWorkDueLabel(value, opened, zone) };
+  });
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const leave = useKinAskBeforeDiscard(
-    [note, nextTitle, nextDay].some((typed) => typed.trim() !== ""),
+    kind !== "call" ||
+      day !== today ||
+      [note, nextTitle, nextDay].some((typed) => typed.trim() !== ""),
   );
   if (environmentId === null || orgId === null || party === null)
     return (
@@ -77,20 +87,20 @@ export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormPara
       </KinWorkFrame>
     );
   const save = async () => {
-    if (saving || note.trim() === "") return;
+    if (saving) return;
     const next = kinTouchNext(nextTitle, nextDay);
     if (next !== undefined && "problem" in next) return setFailed(next.problem);
     setSaving(true);
     setFailed(null);
     const now = new Date();
-    const at = kinTouchAt(kinLocalDay(new Date(now.getTime() - daysAgo * DAY_MS)), now);
+    const at = kinTouchAt(day, now, zone);
     const result = await log({
       environmentId,
       input: {
         orgId,
         party,
         kind,
-        note: note.trim(),
+        ...(note.trim() === "" ? {} : { note: note.trim() }),
         ...(at === undefined ? {} : { at }),
         ...(next === undefined ? {} : { next }),
         clientRequestId: requestId,
@@ -114,7 +124,7 @@ export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormPara
         label: KIN_CLIENTS.touchSave,
         onPress: () => void save(),
         loading: saving,
-        disabled: saving || note.trim() === "",
+        disabled: saving,
       }}
     >
       {failed ? <Notice message={failed} onDismiss={() => setFailed(null)} /> : null}
@@ -133,8 +143,20 @@ export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormPara
         </View>
       </View>
       <ListSection>
+        <KinDayField
+          label={KIN_CLIENTS.touchWhen}
+          day={day}
+          detail={kinFormDayText(day)}
+          zone={zone}
+          now={opened}
+          none={null}
+          choices={choices}
+          latest={today}
+          onPick={(value) => setDay(value ?? today)}
+          disabled={saving}
+        />
         <KinWorkTextField
-          label={KIN_CLIENTS.touchNote}
+          label={m(KIN_CLIENTS.touchNote)}
           value={note}
           multiline
           autoFocus
@@ -144,20 +166,6 @@ export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormPara
         />
       </ListSection>
       <KinPageFold title={KIN_SHORT_FORMS.more} summary={FOLD.moreLine}>
-        <View className="gap-2">
-          <Text className="px-2 text-sm text-foreground-muted">{KIN_CLIENTS.touchWhen}</Text>
-          <View className="flex-row flex-wrap gap-2">
-            {["Today", "Yesterday", "2 days ago"].map((label, index) => (
-              <Chip
-                key={label}
-                label={label}
-                selected={daysAgo === index}
-                disabled={saving}
-                onPress={() => setDaysAgo(index)}
-              />
-            ))}
-          </View>
-        </View>
         <ListSection>
           <KinWorkTextField
             label={KIN_CLIENTS.nextStepTitle}
@@ -178,11 +186,11 @@ export function KinTouchFormScreen({ route }: StaticScreenProps<KinTouchFormPara
                 disabled={saving}
                 onPress={() => setNextDay("")}
               />
-              {kinWorkDueChoices(opened).map((choice) => (
+              {kinWorkDueChoices(opened, zone).map((choice) => (
                 <Chip
                   key={choice.day}
                   label={choice.label}
-                  accessibilityLabel={`${choice.label}, ${kinWorkDueLabel(choice.day, opened)}`}
+                  accessibilityLabel={`${choice.label}, ${kinWorkDueLabel(choice.day, opened, zone)}`}
                   selected={nextDay === choice.day}
                   disabled={saving}
                   onPress={() => setNextDay(choice.day)}

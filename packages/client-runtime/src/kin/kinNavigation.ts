@@ -3,7 +3,7 @@
  * gear on Chats) holds for each person.
  */
 
-import type { KinShell } from "@t3tools/contracts";
+import type { KinShell, KinSpaceListResult } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 import { kinSectionName, kinSectionOn } from "./kinShell.ts";
@@ -11,6 +11,28 @@ import { KIN_RULES_COPY } from "./kinRules.ts";
 import { KIN_WATCH_LOG_TITLE } from "./kinWatches.ts";
 
 export type KinDestination = "chats" | "tasks" | "money" | "clients" | "files";
+
+/** Primary Spaces keep their destination IDs so saved links and native dock badges still work. */
+export function kinPrimarySpace(id: string | undefined) {
+  return id === "tasks" || id === "money" || id === "clients" ? id : null;
+}
+
+type ListedSpace = (typeof KinSpaceListResult.Type.spaces)[number];
+export type KinNavigationSpace = Pick<
+  ListedSpace,
+  "id" | "name" | "shared" | "archived" | "customized"
+> &
+  Partial<Pick<ListedSpace, "mine">>;
+
+export function kinPrimaryLayout(
+  spaces: readonly KinNavigationSpace[],
+  destination: KinDestination,
+) {
+  if (!kinPrimarySpace(destination)) return null;
+  const space = spaces.find((item) => item.id === destination && !item.archived);
+  if (!space) return null;
+  return { name: space.name, customized: space.customized === true || space.mine === true };
+}
 
 const KIN_DESTINATION_NAMES: Readonly<Record<KinDestination, string>> = {
   chats: "Chats",

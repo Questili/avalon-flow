@@ -45,6 +45,7 @@ import {
   KinChatHistoryInput,
   type KinChatHistoryResult,
   kinIsPage,
+  kinInvoiceChatRecordId,
   ThreadId,
   IsoDateTime,
   NonNegativeInt,
@@ -63,8 +64,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { isOrgOwner } from "../lead/orgState.ts";
-import { personSeesRecord } from "../work/recordSight.ts";
-import { personVisibleTaskRecords } from "./memberAccess.ts";
+import { personVisibleTaskRecords, sightOf, visibleInvoiceIds } from "./memberAccess.ts";
 import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
@@ -1816,9 +1816,10 @@ const make = Effect.gen(function* () {
     const rows = yield* sql<{
       chatId: KinChatId;
       count: number;
+      teamId: string | null;
       taskRecordId: string | null;
     }>`SELECT m.chat_id AS "chatId",
- COUNT(kin_messages.message_id) AS count, c.task_record_id AS "taskRecordId"
+ COUNT(kin_messages.message_id) AS count, c.team_id AS "teamId", c.task_record_id AS "taskRecordId"
  FROM kin_chat_members m JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
  LEFT JOIN kin_messages ON kin_messages.org_id = m.org_id AND kin_messages.chat_id = m.chat_id
  AND kin_messages.status = 'posted' AND kin_messages.silent = 0 AND ${notStatusLine}
@@ -1829,6 +1830,9 @@ const make = Effect.gen(function* () {
  WHERE m.org_id = ${input.orgId} AND m.person_id = ${input.personId} AND m.principal_kind = 'person'
  AND m.left_at IS NULL AND ${chats}
  GROUP BY m.chat_id ORDER BY m.chat_id`;
+    const invoices = yield* visibleInvoiceIds(input.orgId, input.personId, rows).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const taskRecordIds = rows.flatMap((row) =>
       row.taskRecordId === null ? [] : [row.taskRecordId],
     );
@@ -1840,6 +1844,8 @@ const make = Effect.gen(function* () {
           );
     const visible: Array<{ readonly chatId: KinChatId; readonly count: number }> = [];
     for (const row of rows) {
+      const invoiceId = kinInvoiceChatRecordId(row.teamId);
+      if (invoiceId !== null && !invoices.has(invoiceId)) continue;
       if (row.taskRecordId !== null && !seenTasks?.has(row.taskRecordId)) continue;
       visible.push({ chatId: row.chatId, count: row.count });
     }
@@ -1848,20 +1854,21 @@ const make = Effect.gen(function* () {
   const unreadCount = Effect.fn("KinChatRepository.unreadCount")(
     function* (input: MemberScope) {
       const [taskAccess] = yield* sql<{
+        teamId: string | null;
         taskRecordId: string | null;
         personId: string | null;
-      }>`SELECT c.task_record_id AS "taskRecordId", m.person_id AS "personId"
+      }>`SELECT c.team_id AS "teamId", c.task_record_id AS "taskRecordId", m.person_id AS "personId"
         FROM kin_chats c
         JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
         WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
           AND m.member_id = ${input.memberId} AND m.principal_kind = 'person'
         LIMIT 1`.pipe(NodeSqliteClient.readOnly);
       if (
-        taskAccess?.taskRecordId != null &&
-        taskAccess.personId != null &&
-        !(yield* personSeesRecord(
-          input.orgId,
-          KinPersonId.make(taskAccess.personId),
+        taskAccess?.personId != null &&
+        (taskAccess.taskRecordId !== null || kinInvoiceChatRecordId(taskAccess.teamId) !== null) &&
+        !(yield* sightOf(
+          { _tag: "person", orgId: input.orgId, personId: KinPersonId.make(taskAccess.personId) },
+          taskAccess.teamId,
           taskAccess.taskRecordId,
         ).pipe(Effect.provideService(SqlClient.SqlClient, sql), NodeSqliteClient.readOnly))
       )

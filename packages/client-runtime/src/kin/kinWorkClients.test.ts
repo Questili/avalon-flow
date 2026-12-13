@@ -57,18 +57,21 @@ import {
   kinTouchAt,
   kinTouchNext,
   kinWorkTimeline,
+  kinWorkRefOf,
 } from "./kinWorkClients.ts";
 import { kinWorkNames } from "./kinWork.ts";
 
+const contactDay = (iso: string) =>
+  new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(new Date(iso));
 describe("kinLastContactLine", () => {
   const now = new Date("2026-11-15T10:00:00.000Z");
   it.each([
     [undefined, null],
-    [null, "No logged contact yet"],
-    ["2026-11-15T08:00:00.000Z", "Last contact today"],
-    ["2026-11-13T09:00:00.000Z", "Last contact 2 days ago"],
-    ["2026-11-08T10:00:00.000Z", "No logged contact for 7 days"],
-    ["2026-09-01T10:00:00.000Z", "No logged contact for 75 days"],
+    [null, "No personal contact logged."],
+    ["2026-11-15T08:00:00.000Z", `Last contact ${contactDay("2026-11-15T10:00:00Z")}, today`],
+    ["2026-11-13T09:00:00.000Z", `Last contact ${contactDay("2026-11-13T10:00:00Z")}, 2 days ago`],
+    ["2026-11-08T10:00:00.000Z", `Last contact ${contactDay("2026-11-08T10:00:00Z")}, 7 days ago`],
+    ["2026-09-01T10:00:00.000Z", `Last contact ${contactDay("2026-09-01T10:00:00Z")}, 75 days ago`],
   ] as const)("%s reads %s", (lastAt, line) => {
     expect(kinLastContactLine(lastAt, now)).toBe(line);
   });
@@ -76,7 +79,7 @@ describe("kinLastContactLine", () => {
   it("counts calendar days, so last night reads yesterday", () => {
     const lastNight = new Date(2026, 10, 14, 23, 0).toISOString();
     expect(kinLastContactLine(lastNight, new Date(2026, 10, 15, 8, 0))).toBe(
-      "Last contact yesterday",
+      `Last contact ${contactDay(lastNight)}, yesterday`,
     );
   });
 });
@@ -84,17 +87,14 @@ describe("kinLastContactLine", () => {
 describe("kinClientContactLine", () => {
   const now = new Date("2026-11-15T10:00:00.000Z");
   const createdAt = "2026-09-30T10:00:00.000Z";
-  const day = (iso: string) =>
-    new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(new Date(iso));
-  const touch = { id: "t", title: "Invoice: INV-3", note: null, when: "", removable: false };
+  const touch = { id: "t", title: "Call", note: null, when: "", removable: true };
   it.each([
     [undefined, undefined, null],
-    // Never "yet" beside the pulse's "46 days": both count from when the client was added.
-    [null, undefined, `No contact logged since they were added ${day(createdAt)}, 46 days ago`],
+    [null, undefined, "No personal contact logged."],
     [
       "2026-11-13T09:00:00.000Z",
       touch,
-      `Last contact ${day("2026-11-13T09:00:00.000Z")}, 2 days ago: Invoice: INV-3`,
+      `Last contact ${contactDay("2026-11-13T09:00:00.000Z")}, 2 days ago: Call`,
     ],
   ] as const)("%s reads %s", (lastContactAt, latest, line) => {
     expect(kinClientContactLine({ lastContactAt, createdAt }, latest, now)).toBe(line);
@@ -107,6 +107,11 @@ describe("kinTouchAt", () => {
     expect(kinTouchAt("2026-11-15", now)).toBeUndefined();
     expect(kinTouchAt("2026-11-20", now)).toBeUndefined();
     expect(kinTouchAt("2026-11-14", now)).toBe(new Date(2026, 10, 14, 12).toISOString());
+    const opened = new Date("2026-11-14T21:00:00Z");
+    expect(kinTouchAt("2026-11-14", opened, "Asia/Kolkata")).toBe("2026-11-14T06:30:00.000Z");
+    expect(kinLastContactLine("2026-11-14T18:29:00Z", opened, "Asia/Kolkata")).toMatch(
+      /, yesterday$/,
+    );
   });
 });
 
@@ -145,7 +150,7 @@ describe("kinClientRow", () => {
   };
   it("counts for whoever runs the company and names only for a teammate", () => {
     expect(kinClientRow({ ...row, lastContactAt: null }, names, now).line).toBe(
-      "Nothing open · No logged contact yet",
+      "Nothing open · No personal contact logged.",
     );
     // A teammate's row comes without counts, so its zeros aren't "Nothing open".
     expect(kinClientRow(row, names, now).line).toBe("");
@@ -153,9 +158,13 @@ describe("kinClientRow", () => {
 
   it("says which contact the search found it through", () => {
     const found = kinClientRow({ ...row, lastContactAt: null, contact: "Ola" }, names, now);
-    expect(found.line).toBe("Contact: Ola · Nothing open · No logged contact yet");
+    expect(found.line).toBe("Contact: Ola · Nothing open · No personal contact logged.");
     expect(found.accessibilityLabel).toContain("Contact: Ola");
     expect(kinClientRow({ ...row, contact: "Ola" }, names, now).line).toBe("Contact: Ola");
+    const namesake = { ...row, namesake: true as const, nickname: "Pinecrest Pune" };
+    expect(kinClientRow(namesake, names, now).accessibilityLabel).toContain(namesake.nickname);
+    expect(kinWorkRefOf(namesake).title).toContain(namesake.nickname);
+    expect(kinWorkRefOf({ ...row, namesake: true }).title).toContain(row.key);
   });
 
   const zoya = KinPersonId.make("zoya");
@@ -182,7 +191,7 @@ describe("kinClientRow", () => {
       { ...row, lastContactAt: null },
       names,
       null,
-      "Nothing open · No logged contact yet",
+      "Nothing open · No personal contact logged.",
       "No next step",
     ],
     [
@@ -190,7 +199,7 @@ describe("kinClientRow", () => {
       { ...row, lastContactAt: null, owed: [{ currency: "INR", minor: 4_720_000 }] },
       names,
       null,
-      "₹47,200 owed · No logged contact yet",
+      "₹47,200 owed · No personal contact logged.",
       "No next step",
     ],
     // Without counts a row can't know there is no next step; a vendor has none to take.
@@ -229,7 +238,7 @@ describe("kinClientRow", () => {
       names,
       now,
     );
-    expect([quiet.tone, quiet.line.endsWith("Last contact 34 days ago")]).toEqual(["warn", true]);
+    expect([quiet.tone, quiet.line.endsWith(", 34 days ago")]).toEqual(["warn", true]);
     expect(kinClientRow(row, names, now).tone).toBeNull();
     // The search box says how many it covers, in the company's own word for clients.
     expect(kinClientsSearchLabel("Search clients", "", 150)).toBe("Search 150 clients");
@@ -698,15 +707,24 @@ describe("kinClientPageView", () => {
 
   it("says what a client owes from its own figures, and nothing where Money isn't seen", () => {
     const owing = {
+      key: KinRecordKey.make("C-23"),
+      name: "Willow",
       kind: "client" as const,
       owed: [{ currency: "INR", minor: 24_800_000 }],
       owedOverdue: [{ currency: "INR", minor: 9_600_000 }],
       oldestOverdueDays: 18,
     };
     const owes = kinClientOwes(owing, true);
+    expect(owes?.open).toMatchObject({
+      list: "invoices",
+      filter: { kept: true, show: "waiting", party: { key: "C-23", title: "Willow" } },
+    });
+    const single = { ...owing, onlyOwedInvoice: KinRecordKey.make("INV-8") };
+    expect(kinClientOwes(single, true)?.open).toBe("INV-8");
+    expect(kinClientOwes(single, false)).toBeNull();
     expect(owes?.line).toMatch(/^Owes .*2,48,000/);
     expect(owes?.overdue).toMatch(/96,000 overdue by 18 days$/);
-    expect(kinClientOwes({ kind: "client" }, true)).toEqual({
+    expect(kinClientOwes({ kind: "client", key: owing.key, name: owing.name }, true)).toEqual({
       line: "Nothing owed",
       overdue: null,
     });
@@ -1087,7 +1105,7 @@ describe("kinShortFormFold", () => {
       more: ["expected", "stage", "keeper", "source"],
     });
     expect(kinShortFormFold("touch", { held: ["when", "next"] })).toEqual({
-      first: ["kind", "note", "when", "next"],
+      first: ["kind", "when", "note", "next"],
       more: [],
       moreLine: null,
     });
@@ -1222,8 +1240,16 @@ describe("kinProjectPageView", () => {
     const base = page([]);
     const billed: KinProjectPage = {
       ...base,
+      hourlyEstimate: {
+        total: { minor: 1_400_000, currency: "INR" },
+        invoiced: { minor: 500_000, currency: "INR" },
+        remaining: { minor: 900_000, currency: "INR" },
+      },
       project: {
         ...base.project,
+        billing: "hourly",
+        billableHours: "4",
+        hourlyRate: { minor: 350_000, currency: "INR" },
         health: "at_risk",
         healthBecause: { ...base.project.healthBecause, overdueInvoices: 1 },
       },
@@ -1236,6 +1262,8 @@ describe("kinProjectPageView", () => {
     };
     const shown = kinProjectPageView(billed, names, now);
     expect(shown.money.map((line) => line.label)).toEqual(["Invoiced"]);
+    expect(shown.hourly?.confirm?.amount).toEqual({ minor: 900_000, currency: "INR" });
+    expect(shown.hourly?.title).toBe("Suggested ₹9,000 · Awaiting confirmation");
     expect(shown.why).toContain("1 invoice for this project is overdue.");
     const invoicesOff = {
       rev: 2,
@@ -1246,6 +1274,7 @@ describe("kinProjectPageView", () => {
     };
     const hidden = kinProjectPageView(billed, names, now, invoicesOff);
     expect(hidden.money).toEqual([]);
+    expect(hidden.hourly).toBeNull();
     expect(hidden.why).not.toContain("1 invoice for this project is overdue.");
   });
 

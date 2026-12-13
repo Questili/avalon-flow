@@ -1,3 +1,4 @@
+import { KinRecordFields } from "./RecordFields";
 import { kinDealRow } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinWorkDraft, KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
@@ -69,6 +70,7 @@ function useOpenElsewhere(target: KinWorkTarget) {
   return (kind: "task" | "client" | "project", key: KinRecordKey) =>
     void navigate({
       ...kinRecordPlace({ kind, key }),
+      state: { kinRecordPushed: kind === "client" || kind === "project" },
       params: { environmentId: target.environmentId, orgId: target.orgId },
     });
 }
@@ -99,6 +101,14 @@ export function SpaceDeal(props: { readonly kit: Kit; readonly dealKey: KinRecor
           {...target}
           dealKey={props.dealKey}
           frame="pane"
+          fields={
+            <KinRecordFields
+              target={target}
+              list="deals"
+              record={props.dealKey}
+              current={props.kit}
+            />
+          }
           directory={directory}
           onOpenTask={(key) => elsewhere("task", key)}
           onOpenClient={(key) => elsewhere("client", key)}

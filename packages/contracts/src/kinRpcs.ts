@@ -468,6 +468,8 @@ const KIN_RPC_ACCESS = {
   "kin.work.update": "person",
   // Whoever may change the task; the service checks, as for `kin.work.update`.
   "kin.work.tickStep": "person",
+  "kin.work.chatPromises": "person",
+  "kin.work.changeChatPromise": "person",
   "kin.work.handBack": "person",
   "kin.work.nudge": "person",
   "kin.work.handOver": "person",
@@ -511,7 +513,7 @@ const KIN_RPC_ACCESS = {
   "kin.work.moveDeal": "person",
   "kin.work.dealStep": "person",
   "kin.work.dealStages": "person",
-  "kin.work.setDealStages": "owner_level",
+  "kin.work.setDealStages": "person",
   "kin.work.setDealQuietDays": "owner_level",
   // Bringing a file in, and taking it away again: the owner level; the service decides too.
   "kin.import.check": "owner_level",
@@ -997,6 +999,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.work.projectNote": "kin-work",
   "kin.work.update": "kin-work",
   "kin.work.tickStep": "kin-work",
+  "kin.work.chatPromises": "kin-work",
+  "kin.work.changeChatPromise": "kin-work",
   "kin.work.confirm": "kin-work",
   "kin.work.decline": "kin-work",
   "kin.work.share": "kin-work",

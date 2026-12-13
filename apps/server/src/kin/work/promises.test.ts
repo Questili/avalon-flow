@@ -247,6 +247,56 @@ it.effect(
       });
       assert.strictEqual(yield* nextOf, own.key);
       yield* OwnerWork.update([zoya], { orgId, key: own.key, rev: own.rev, state: "done" });
+      assert.strictEqual(
+        yield* refusal(
+          OwnerWork.update([zoya], {
+            orgId,
+            key: own.key,
+            rev: own.rev,
+            state: "dropped",
+            mistaken: true,
+          }),
+        ),
+        "invalid_state",
+      );
+      const mistake = yield* OwnerWork.create(
+        [zoya],
+        promise("Not agreed", { deal, from: "An idea, not a promise" }),
+      );
+      assert.isTrue(mistake.can?.undoPromise);
+      const undo = yield* OwnerWork.update([zoya], {
+        orgId,
+        key: mistake.key,
+        rev: mistake.rev,
+        state: "dropped",
+        mistaken: true,
+      });
+      assert.isTrue(undo.mistaken);
+      assert.strictEqual(undo.from?.note, "An idea, not a promise");
+      assert.deepStrictEqual(
+        (yield* OwnerWork.list([zoya], { orgId, open: false })).records.map((r) => r.key),
+        [own.key],
+      );
+      assert.deepStrictEqual(
+        (yield* OwnerWork.list([zoya], { orgId, open: false, mistakenOnly: true })).records.map(
+          (r) => r.key,
+        ),
+        [mistake.key],
+      );
+      const reopened = yield* OwnerWork.update([zoya], {
+        orgId,
+        key: mistake.key,
+        rev: undo.rev,
+        state: "open",
+      });
+      assert.isUndefined(reopened.mistaken);
+      yield* OwnerWork.update([zoya], {
+        orgId,
+        key: mistake.key,
+        rev: reopened.rev,
+        state: "dropped",
+        mistaken: true,
+      });
       // Dropped, it leaves the deal; reopened, it is back.
       const dropped = yield* OwnerWork.update([zoya], {
         orgId,
@@ -302,6 +352,7 @@ it.effect(
       for (const [from, extra] of [
         ["meeting:t-meeting", { party: orbit }],
         ["chat:m-nowhere", { party: corran }],
+        ["chat:m-said", { party: corran }],
         ["mail:t-meeting", {}],
       ] as const)
         assert.strictEqual(
@@ -333,6 +384,13 @@ it.effect(
           kind: "chat",
           at: "2026-11-20T09:30:00.000Z",
         });
+      const hidden = yield* OwnerWork.get([rhea], { orgId, key: chat.key });
+      assert.notInclude(JSON.stringify(hidden), "m-said");
+      yield* sql`UPDATE kin_chat_members SET joined_seq = 2 WHERE member_id = 'zoya-in'`;
+      assert.notInclude(
+        JSON.stringify(yield* OwnerWork.get([zoya], { orgId, key: chat.key })),
+        "m-said",
+      );
       // A plain task says nothing of where it came from.
       const task = yield* OwnerWork.create([rhea], {
         orgId,

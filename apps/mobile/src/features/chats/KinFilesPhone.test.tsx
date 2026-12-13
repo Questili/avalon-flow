@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -459,11 +459,21 @@ vi.mock("./components/KinScreenState", () => ({
 vi.mock("./components/KinWorkPieces", () => ({
   KinWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
   KinWorkStaleNotice: () => null,
-  KinFoldSection: (props: Props) => (
-    <button type="button" data-fold="" onClick={press({ onPress: props.onOpen })}>
-      {String(props.title)}: {String(props.summary)}
-    </button>
-  ),
+  KinFoldSection: function Fold(props: Props) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button
+          type="button"
+          data-fold=""
+          onClick={press({ onPress: props.onOpen }) ?? (() => setOpen(!open))}
+        >
+          {String(props.title)}: {String(props.summary)}
+        </button>
+        {open ? props.children : null}
+      </>
+    );
+  },
 }));
 
 import { KinFileList } from "./components/KinFileList";
@@ -1470,21 +1480,42 @@ describe("Move to on the phone", () => {
 });
 
 describe("a client's or project's Files on the phone", () => {
-  it("is one counted row on a client's page that opens its folder", async () => {
+  it("unfolds a client's files in place and offers its folder for the remaining files", async () => {
     state.under = {
       folder: item({ id: "F-9", kind: "folder", name: "Acme" }),
       path: [
         { id: "F-0", name: "" },
         { id: "F-8", name: "Clients" },
       ],
-      items: [item({})],
+      items: [
+        item({ parentId: "F-9" }),
+        item({
+          id: "F-3",
+          name: "Archive.txt",
+          parentId: "F-9",
+          changedAt: "2026-12-01T09:00:00.000Z",
+        }),
+      ],
     };
     const screen = await render(
-      <KinFileList {...target} names={names} filedUnder={"C-1" as never} row />,
+      <KinFileList {...target} names={names} filedUnder={"C-1" as never} fold shown={1} />,
     );
-    expect(screen.querySelector("[data-fold]")?.textContent).toContain("Files");
+    expect(screen.querySelector("[data-fold]")?.textContent).toContain(
+      "Files: 2 · newest: Brief.txt",
+    );
+    expect(screen.querySelector("[data-row]")).toBeNull();
     await click(screen, "Files");
+    expect(state.pushed).toEqual([]);
+    expect(screen.textContent).not.toContain("Archive.txt");
+    const file = screen.querySelector<HTMLButtonElement>("[data-row]");
+    expect(file?.textContent).toBe("Brief.txt");
+    await act(async () => file!.click());
+    await click(screen, "See all in Files");
     expect(state.pushed).toEqual([
+      {
+        name: "KinFile",
+        params: { environmentId: "env-1", orgId: "org-1", file: "F-2", name: "Brief.txt" },
+      },
       {
         name: "KinFiles",
         params: {

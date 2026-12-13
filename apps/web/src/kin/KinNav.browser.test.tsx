@@ -20,11 +20,13 @@ const hostWith = (connected: boolean): KinHost => ({
   },
 });
 
-vi.mock(import("./useKinPlaces"), () => ({
-  useKinDestinations: (() => ({
-    destinations: ["chats", "tasks", "money", "clients", "files"],
-    known: true,
-  })) as never,
+vi.mock(import("./useKinSpace"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinSpaces: () => [
+    { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
+    { id: "money", name: "Money", dock: true, rev: 0, mine: false, customized: true },
+    { id: "clients", name: "Clients", dock: true, rev: 0, mine: false },
+  ],
 }));
 vi.mock(import("./useKinAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -164,6 +166,13 @@ describe("KinNav's More", () => {
     await expect.element(nav.getByRole("link", { name: "Scheduled" })).not.toBeInTheDocument();
     await userEvent.click(more);
     await expect.element(more).toHaveAttribute("aria-expanded", "true");
+    expect(nav.element().querySelectorAll("[data-kin-space]")).toHaveLength(3);
+    await expect
+      .element(nav.getByRole("link", { name: /Tasks/ }))
+      .toHaveAttribute("href", placesPath("tasks"));
+    await expect
+      .element(nav.getByRole("link", { name: "Money" }))
+      .toHaveAttribute("href", placesPath("space/money"));
     await expect.element(nav.getByRole("link", { name: "Scheduled" })).toBeVisible();
     await userEvent.click(more);
     await expect.element(nav.getByRole("link", { name: "Scheduled" })).not.toBeInTheDocument();

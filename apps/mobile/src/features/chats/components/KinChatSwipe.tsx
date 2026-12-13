@@ -1,4 +1,4 @@
-import { createContext, use, useRef, type ReactNode } from "react";
+import { createContext, use, useRef, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -53,6 +53,7 @@ export function KinChatSwipe(props: {
   readonly children: ReactNode;
 }) {
   const ref = useRef<SwipeableMethods | null>(null);
+  const [revealed, setRevealed] = useState(false);
   const group = use(KinChatSwipeGroupContext);
   const screen = useResolveClassNames("bg-screen");
   const width = props.actions.length * ACTION_WIDTH;
@@ -67,43 +68,47 @@ export function KinChatSwipe(props: {
       friction={1}
       overshootRight={false}
       rightThreshold={width * 0.42}
+      onSwipeableOpenStartDrag={() => setRevealed(true)}
       onSwipeableWillOpen={() => {
+        setRevealed(true);
         if (ref.current !== null) group?.opened(ref.current);
       }}
       onSwipeableClose={() => {
+        setRevealed(false);
         if (ref.current !== null) group?.closed(ref.current);
       }}
       renderRightActions={(_progress, _translation, methods) => (
         <View className="flex-row" style={{ width }}>
-          {props.actions.map((action) => (
-            <Pressable
-              key={action.id}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              onPress={() => {
-                methods.close();
-                action.onPress();
-              }}
-              className="h-full items-center justify-center gap-1 px-1"
-              style={({ pressed }) => ({ width: ACTION_WIDTH, opacity: pressed ? 0.72 : 1 })}
-            >
-              <View className="size-9 items-center justify-center rounded-full bg-secondary">
-                <SymbolView
-                  name={action.icon}
-                  size={15}
-                  tintColorClassName="accent-secondary-foreground"
-                  type="monochrome"
-                />
-              </View>
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.1}
-                className="text-3xs font-t3-medium text-foreground-muted"
+          {revealed &&
+            props.actions.map((action) => (
+              <Pressable
+                key={action.id}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                onPress={() => {
+                  methods.close();
+                  action.onPress();
+                }}
+                className="h-full items-center justify-center gap-1 px-1"
+                style={({ pressed }) => ({ width: ACTION_WIDTH, opacity: pressed ? 0.72 : 1 })}
               >
-                {action.label}
-              </Text>
-            </Pressable>
-          ))}
+                <View className="size-9 items-center justify-center rounded-full bg-secondary">
+                  <SymbolView
+                    name={action.icon}
+                    size={15}
+                    tintColorClassName="accent-secondary-foreground"
+                    type="monochrome"
+                  />
+                </View>
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.1}
+                  className="text-3xs font-t3-medium text-foreground-muted"
+                >
+                  {action.label}
+                </Text>
+              </Pressable>
+            ))}
         </View>
       )}
     >

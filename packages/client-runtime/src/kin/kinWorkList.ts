@@ -965,6 +965,8 @@ export const KIN_PEOPLE_PICKER = {
   onProject: (project: string) => `On ${project}`,
   /** What an agent given the work does, said once per agent row. */
   agentStarts: "Starts now and works with your access",
+  /** Under a picker that hands the work over: naming someone in a chat is not this. */
+  mentionNote: "Mentioning someone in a chat doesn't give them the task.",
   someoneElse: "Someone else…",
   nothing: (words: string) => `No one named “${words}”`,
 } as const;
@@ -1003,6 +1005,8 @@ export function kinPeoplePicker(input: {
   }>;
   /** "No one named …" once typing matches nobody. */
   readonly empty: string | null;
+  /** That a mention is not a hand-over, where the pick hands the work over. */
+  readonly note: string | null;
 } {
   const all = [...input.choices.leads, ...input.choices.people];
   const isMe = (row: KinWorkAssignee) =>
@@ -1061,6 +1065,7 @@ export function kinPeoplePicker(input: {
     everyoneTitle,
     groups,
     empty: words !== "" && groups.length === 0 ? KIN_PEOPLE_PICKER.nothing(words) : null,
+    note: input.agentLine === null ? null : KIN_PEOPLE_PICKER.mentionNote,
   };
 }
 

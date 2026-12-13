@@ -43,6 +43,8 @@ import {
   workListOf,
 } from "./lists.ts";
 import {
+  hourlyEstimate,
+  hourlyTerms,
   meetingsOf,
   milestonesOf,
   moneyOf,
@@ -52,6 +54,7 @@ import {
 } from "./projectSpine.ts";
 import {
   allSeeMoney,
+  clientsPlaceSeenBy,
   crmSeenBy,
   crmSeesAs,
   KIN_OWNER_LEVEL,
@@ -67,6 +70,8 @@ import {
 } from "./teamView.ts";
 import {
   actorOf,
+  daysOverdue,
+  endOfDay,
   iso,
   overdueInvoice,
   parseChanges,
@@ -79,6 +84,7 @@ import {
   selectRecords,
   toRecord,
   usableCredits,
+  mistakenPromise,
 } from "./recordRows.ts";
 import { contactAll, contactSensitive } from "./contactDetails.ts";
 import { homeCurrency } from "./companyProfile.ts";
@@ -86,18 +92,11 @@ import { addUp, dayIn } from "./money.ts";
 import { playbookClientValues, playbookThresholds } from "./playbooks.ts";
 import { fromsOf } from "./promises.ts";
 import { spellingsOf } from "./tags.ts";
-import {
-  daysSince,
-  lastContactRows,
-  lastContacts,
-  lastProjectDone,
-  quietFor,
-  touchesCounted,
-} from "./touches.ts";
+import { lastContactRows, lastContacts, touchesCounted } from "./touches.ts";
 import { DAY_MS, WEEK_MS } from "../durations.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import * as KinShell from "../shell/KinShell.ts";
-import { daysBetween } from "../dayText.ts";
+import { addDays, daysBetween } from "../dayText.ts";
 
 /**
  * The light CRM's read model: the client page, the project page and their history, computed on
@@ -144,6 +143,7 @@ const healthOf = (
         : "on_track";
 
 type PartyRowSql = {
+  readonly namesake: number;
   readonly recordId: string;
   readonly key: string;
   readonly title: string;
@@ -216,6 +216,9 @@ const partyRowsWhere = Effect.fn("KinCrm.partyRows")(function* (
   const rows = yield* sql<PartyRowSql>`
     SELECT c.record_id AS "recordId", c.key, c.title, c.category, c.owner_kind AS "ownerKind",
       c.owner_id AS "ownerId", c.state, c.sensitive, c.rev, c.fields_json AS "fieldsJson",
+      EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = c.org_id AND r.register_id = 'clients'
+        AND lower(r.title) = lower(c.title) AND r.record_id != c.record_id
+        AND r.state = 'open' AND ${crmSeenBy(sql, viewer)}) AS namesake,
       n."weOwe", n."theyOwe", n.late, n.overdue
     FROM kin_records c LEFT JOIN (
       SELECT r.party_id, SUM(r.side = 'ours') AS "weOwe", SUM(r.side = 'theirs') AS "theyOwe",
@@ -270,6 +273,7 @@ const partyRowsWhere = Effect.fn("KinCrm.partyRows")(function* (
     const soonest = nextBy.get(row.recordId);
     const fields = parseFields(row.fieldsJson);
     const source = fieldText(fields, "source");
+    const nickname = fieldText(fields, "nickname");
     const tags = fieldList(fields, "tags");
     const owed = owedBy.get(row.recordId) ?? [];
     // Overdue as Money's summary counts it: the invoice's own `overdue`.
@@ -278,6 +282,8 @@ const partyRowsWhere = Effect.fn("KinCrm.partyRows")(function* (
       recordId: KinRecordId.make(row.recordId),
       key: row.key,
       name: titled(row.title),
+      ...(nickname === null ? {} : { nickname: titled(nickname) }),
+      ...(row.namesake ? { namesake: true } : {}),
       kind: partyKind(row.category),
       ...(row.category === "prospect" ? { prospect: true as const } : {}),
       ...sourceShown(source, campaigns),
@@ -296,6 +302,7 @@ const partyRowsWhere = Effect.fn("KinCrm.partyRows")(function* (
               owed.map((one) => one.balance),
               home,
             ),
+            ...(owed.length === 1 ? { onlyOwedInvoice: owed[0]!.key } : {}),
           }),
       ...(late.length === 0
         ? {}
@@ -343,6 +350,9 @@ type ProjectRowSql = {
   readonly open: number | null;
   readonly late: number | null;
   readonly waitingLong: number | null;
+  readonly lateKey: string | null;
+  readonly waitingKey: string | null;
+  readonly invoiceKey: string | null;
   readonly overdueInvoices: number | null;
   readonly lastContactAt: number | null;
   readonly quietFrom: number;
@@ -371,22 +381,25 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
   const clientsOfRows = sql`SELECT p.party_id FROM kin_records p WHERE ${filter} AND p.state = 'open'`;
   const checkIn = yield* playbookClientValues(orgId, "client_checkin_days");
   const ownDays = Object.entries(checkIn.byClient);
-  const checkInDays =
+  const zone = yield* ownerZone(orgId);
+  const today = dayIn(now, zone);
+  const cutoff = (days: number) => endOfDay(addDays(today, -days), zone);
+  const checkInCutoff =
     ownDays.length === 0
-      ? sql`${checkIn.value}`
+      ? sql`${cutoff(checkIn.value)}`
       : sql`CASE p.party_id${ownDays.reduce(
-          (whens, [partyId, days]) => sql`${whens} WHEN ${partyId} THEN ${days}`,
+          (whens, [partyId, days]) => sql`${whens} WHEN ${partyId} THEN ${cutoff(days)}`,
           sql``,
-        )} ELSE ${checkIn.value} END`;
-  // A client's silence, as the client_quiet sense reads it: from the last contact or finished
-  // project, whichever came later, else their adding.
-  const lastProject = lastProjectDone(sql, sql`p.org_id`, sql`p.party_id`, now);
-  const quietFrom = sql`CASE WHEN lc.at IS NULL AND ${lastProject} IS NULL
-    THEN COALESCE(pa.created_at, ${now})
-    ELSE MAX(COALESCE(lc.at, 0), COALESCE(${lastProject}, 0)) END`;
-  const quiet = sql`(p.state = 'open' AND pa.state = 'open'
-    AND COALESCE(pa.category, 'client') = 'client'
-    AND ${quietFor(sql, quietFrom, now, checkInDays)})`;
+        )} ELSE ${cutoff(checkIn.value)} END`;
+  const quietFrom = sql`COALESCE(lc.at, pa.created_at)`;
+  const mayReadLog =
+    viewer._tag === "ownerLevel" && !viewer.keyed
+      ? sql`1`
+      : sql`EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = p.org_id AND r.record_id = p.party_id
+      AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)})`;
+  const quiet = sql`(p.state = 'open' AND pa.state = 'open' AND ${mayReadLog}
+    AND COALESCE(pa.category, 'client') = 'client' AND ${quietFrom} <= ${checkInCutoff})`;
+  const waitingLong = sql`r.state = 'waiting' AND ${waitingSince(sql, "r")} < ${now - WEEK_MS}`;
   const health = sql`CASE WHEN p.state IN ('done', 'dropped') THEN 3
     WHEN p.due_at < ${now} THEN 0
     WHEN COALESCE(n.late, 0) + COALESCE(n."waitingLong", 0) + COALESCE(i.overdue, 0) > 0
@@ -398,22 +411,24 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
       pa.sensitive AS "partySensitive", p.category,
       p.owner_kind AS "ownerKind", p.owner_id AS "ownerId", p.state, p.due_at AS "dueAt",
       p.due_all_day AS "dueAllDay", p.sensitive, p.rev, n.open, n.late, n."waitingLong",
-      i.overdue AS "overdueInvoices", lc.at AS "lastContactAt", ${quietFrom} AS "quietFrom",
+      n."lateKey", n."waitingKey", i."invoiceKey", i.overdue AS "overdueInvoices", lc.at AS "lastContactAt", ${quietFrom} AS "quietFrom",
       ${quiet} AS quiet, COUNT(*) OVER () AS matching
     FROM kin_records p
     LEFT JOIN kin_records pa ON pa.org_id = p.org_id AND pa.record_id = p.party_id
     LEFT JOIN (
       SELECT r.project_id, COUNT(*) AS open,
         SUM(r.due_at IS NOT NULL AND r.due_at < ${now}) AS late,
-        SUM(r.state = 'waiting' AND ${waitingSince(sql, "r")} < ${now - WEEK_MS}) AS "waitingLong"
+        SUM(${waitingLong}) AS "waitingLong",
+        MIN(CASE WHEN r.due_at < ${now} THEN r.key END) AS "lateKey",
+        MIN(CASE WHEN ${waitingLong} THEN r.key END) AS "waitingKey"
       FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
         AND r.state IN ${sql.in(OPEN)} AND r.project_id IS NOT NULL AND ${seen(sql, viewer)}
       GROUP BY r.project_id) n ON n.project_id = p.record_id
     LEFT JOIN (
-      SELECT r.project_id, COUNT(*) AS overdue
+      SELECT r.project_id, COUNT(*) AS overdue, MIN(r.key) AS "invoiceKey"
       FROM kin_records r WHERE r.org_id = ${orgId} AND r.project_id IS NOT NULL
         AND ${invoicesOn ? sql`1` : sql`0`}
-        AND ${overdueInvoice(sql, now)} AND ${seen(sql, viewer)}
+        AND ${overdueInvoice(sql, now)} AND ${crmSeenBy(sql, viewer)}
       GROUP BY r.project_id) i ON i.project_id = p.record_id
     LEFT JOIN (${lastContactRows(sql, orgId, clientsOfRows, now, viewer)}) lc
       ON lc."partyId" = p.party_id
@@ -431,7 +446,7 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
         ? undefined
         : {
             lastContactAt: row.lastContactAt === null ? null : iso(row.lastContactAt),
-            days: daysSince(row.quietFrom, now),
+            days: daysOverdue(row.quietFrom, now, zone),
           };
     const because = {
       targetPassed:
@@ -441,6 +456,19 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
       overdueInvoices: row.overdueInvoices ?? 0,
       ...(noContact === undefined ? {} : { noContact }),
     } satisfies KinProjectDetail["healthBecause"];
+    const health = healthOf(row.state, because);
+    const risk: KinProjectRow["risk"] =
+      health !== "at_risk"
+        ? undefined
+        : row.lateKey !== null
+          ? { kind: "late", key: row.lateKey }
+          : row.waitingKey !== null
+            ? { kind: "waiting", key: row.waitingKey }
+            : row.invoiceKey !== null
+              ? { kind: "invoice", key: row.invoiceKey }
+              : noContact !== undefined && row.partyKey !== null
+                ? { kind: "contact", key: row.partyKey, lastContactAt: noContact.lastContactAt }
+                : undefined;
     return {
       /** Every project the filter matches, past `limit` too. */
       matching: row.matching,
@@ -461,7 +489,8 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
         targetAllDay: row.dueAllDay === 1,
         open: row.open ?? 0,
         late,
-        health: healthOf(row.state, because),
+        health,
+        ...(risk === undefined ? {} : { risk }),
         sensitive: row.sensitive === 1,
         sensitiveInherited: row.partySensitive === 1,
         ...(row.category === "campaign" ? { campaign: true as const } : {}),
@@ -598,6 +627,7 @@ export const partiesWhere = Effect.fn("KinCrm.partiesWhere")(function* (
       ? []
       : [
           sql`(instr(lower(c.title), ${input.text.trim().toLowerCase()}) > 0
+            OR instr(lower(json_extract(c.fields_json, '$.nickname')), ${input.text.trim().toLowerCase()}) > 0
             OR EXISTS (SELECT 1 FROM kin_records ct WHERE ct.org_id = c.org_id
               AND ct.register_id = 'contacts' AND ct.party_id = c.record_id AND ct.state = 'open'
               AND ${contactSeen(sql, viewer)}
@@ -801,6 +831,7 @@ export const projectDetail = Effect.fn("KinCrm.projectDetail")(function* (
     repos: [...fieldList(fields, "repos")],
     billing: KIN_PROJECT_BILLING.find((kind) => kind === billing) ?? null,
     value: value !== undefined && isMoney(value) ? value : null,
+    ...(viewer._tag === "ownerLevel" ? hourlyTerms(fields) : {}),
     startsOn: day("startsOn"),
     renewsOn: day("renewsOn"),
     noticeDays: noticeDaysOf(fieldText(fields, "noticeDays")),
@@ -1057,6 +1088,7 @@ export const partyPage = Effect.fn("KinCrm.partyPage")(function* (
     weOwe: withFrom(weOwe),
     theyOwe: withFrom(theyOwe),
     touches: log.touches,
+    ...(log.activity.length === 0 ? {} : { recentActivity: log.activity }),
     ...more("touchesTotal", log.touches.length, log.total),
     ...(contract === undefined ? {} : { contract }),
     ...(viewer._tag === "ownerLevel" && row.sensitive === 0
@@ -1123,7 +1155,7 @@ const pullNumber = (url: string) => {
 
 const projectTasks = (sql: SqlClient.SqlClient, row: RecordRow, viewer: KinViewer) =>
   sql`r.org_id = ${row.orgId} AND r.register_id = 'work'
-    AND r.project_id = ${row.recordId} AND ${seenBy(sql, viewer)}`;
+    AND r.project_id = ${row.recordId} AND NOT ${mistakenPromise(sql)} AND ${seenBy(sql, viewer)}`;
 
 export const projectCounts = Effect.fn("KinCrm.projectCounts")(function* (
   row: RecordRow,
@@ -1176,7 +1208,7 @@ export const projectCountsOf = Effect.fn("KinCrm.projectCountsOf")(function* (
       SUM(r.state = 'dropped') AS dropped,
       SUM(r.due_at IS NOT NULL AND r.due_at < ${now} AND r.state IN ${sql.in(OPEN)}) AS late
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
-      AND r.project_id IN ${sql.in([...new Set(projectIds)])} AND ${seenBy(sql, viewer)}
+      AND r.project_id IN ${sql.in([...new Set(projectIds)])} AND NOT ${mistakenPromise(sql)} AND ${seenBy(sql, viewer)}
     GROUP BY r.project_id ORDER BY r.project_id`;
   return new Map(
     rows.map((counts) => [
@@ -1251,6 +1283,7 @@ export const projectPage = Effect.fn("KinCrm.projectPage")(function* (
       : yield* history(row, { sinceAt: look.mark + 1, excludeBy: look.personId, limit: 3 }, viewer);
   const milestones = yield* milestonesOf(orgId, { projectId: row.recordId }, now, viewer);
   const showMoney = viewer._tag === "ownerLevel" || (yield* allSeeMoney(orgId, viewer.people));
+  const money = yield* moneyOf(orgId, row.recordId, viewer);
   return {
     project: yield* projectDetail(row, now, viewer),
     counts,
@@ -1271,7 +1304,8 @@ export const projectPage = Effect.fn("KinCrm.projectPage")(function* (
     people: yield* peopleOf(row, now, viewer),
     meetings: yield* meetingsOf(orgId, row.recordId, now, viewer, showMoney),
     specChanged: yield* projectSpecChanges(orgId, row.recordId, viewer),
-    money: yield* moneyOf(orgId, row.recordId, viewer),
+    money,
+    hourlyEstimate: viewer._tag === "ownerLevel" ? hourlyEstimate(row, money) : undefined,
     seq,
     asOf: iso(now),
   } satisfies KinProjectPage;
