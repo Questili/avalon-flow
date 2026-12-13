@@ -151,6 +151,29 @@ it.effect(
       assert.isUndefined(yield* read(coraId));
       yield* TestClock.setTime(NOW + 86_400_000);
       assert.isDefined(yield* read(coraId));
+
+      // A stale second screen can dismiss a fact while a personal Later is in force.
+      for (const by of [coraId, ownerId]) {
+        const personal = yield* later(ownerId, 3);
+        yield* Pulse.handle(as(by), { orgId, factKey, action: "not_a_problem" });
+        const undo = Pulse.handle(as(ownerId), {
+          orgId,
+          factKey,
+          action: "undo",
+          undoHandled: personal.handled!,
+        });
+        const dismissed = yield* undo;
+        yield* undo;
+        if (by === coraId) yield* Pulse.handle(as(ownerId), { orgId, factKey, action: "undo" });
+        assert.isUndefined(yield* read(by));
+        yield* Pulse.handle(as(ownerId), {
+          orgId,
+          factKey,
+          action: "undo",
+          undoHandled: dismissed.handled!,
+        });
+        assert.isDefined(yield* read(by));
+      }
     }).pipe(Effect.provide(testLayer)),
 );
 

@@ -5,6 +5,7 @@ import type {
   KinGoalsResult,
   KinOpenRead,
   KinPulseHandleAction,
+  KinPulseHandled,
   KinPulseScreenRead,
   KinRecordKey,
 } from "@t3tools/contracts";
@@ -238,7 +239,12 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
         kinReads.liftAnswered(target, record);
         setProblem(problem);
       },
-      send: async (factKey: string, action: KinPulseHandleAction, until?: KinDay) => {
+      send: async (
+        factKey: string,
+        action: KinPulseHandleAction,
+        until?: KinDay,
+        undoHandled?: KinPulseHandled,
+      ) => {
         setBusy(factKey);
         setProblem(null);
         const mark = (on: boolean) => kinReads.markAnswered(target, factKey, on);
@@ -250,6 +256,7 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
             orgId: target.orgId,
             factKey,
             action,
+            ...(undoHandled === undefined ? {} : { undoHandled }),
             ...(until === undefined ? {} : { until }),
           },
         });

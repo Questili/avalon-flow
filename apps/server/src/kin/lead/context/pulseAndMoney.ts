@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { mailboxPerson } from "../../connections/turnMailbox.ts";
 import { setAsideOverdue } from "../../pulse/invoiceAsides.ts";
 import { leftGiven } from "../../pulse/leftForCheckIn.ts";
 import {
@@ -33,8 +34,23 @@ import {
   ownerPart,
   partEntry,
   readFailed,
+  type LeadContext,
   type LeadContextProvider,
 } from "./types.ts";
+
+// The owner level can see the company's figures, but only a private turn may read a snooze.
+const overdueForTurn = Effect.fn("KinLeadPrompt.overdueForTurn")(function* (
+  ctx: LeadContext,
+  clientsOn: boolean,
+) {
+  return yield* setAsideOverdue({
+    orgId: ctx.orgId,
+    now: ctx.now,
+    viewer: KIN_OWNER_LEVEL,
+    personId: yield* mailboxPerson(ctx.input),
+    clientsOn,
+  });
+});
 
 export const pulseAndMoneyProviders: ReadonlyArray<LeadContextProvider> = [
   {
@@ -190,21 +206,25 @@ export const pulseAndMoneyProviders: ReadonlyArray<LeadContextProvider> = [
             event._tag === "pulse" ||
             (event._tag === "routine" && event.routine === "morning_brief"),
         )
-          ? yield* buildPulseSection({
-              orgId: ctx.orgId,
-              agentId: ctx.agentId,
-              now: ctx.now,
-              wokeFor: pulseWoke,
-              pulseEvents: ctx.input.events.flatMap((event) =>
-                event._tag === "pulse" ? [event.eventId] : [],
+          ? yield* mailboxPerson(ctx.input).pipe(
+              Effect.flatMap((person) =>
+                buildPulseSection({
+                  personId: person ?? undefined,
+                  orgId: ctx.orgId,
+                  agentId: ctx.agentId,
+                  now: ctx.now,
+                  wokeFor: pulseWoke,
+                  pulseEvents: ctx.input.events.flatMap((event) =>
+                    event._tag === "pulse" ? [event.eventId] : [],
+                  ),
+                  checkIn,
+                  checkInEvents,
+                  ownAccounts: (ctx.ownRows ?? []).map((row) => ({
+                    connection: row.connectionId,
+                    account: row.accountLabel ?? row.label,
+                  })),
+                }),
               ),
-              checkIn,
-              checkInEvents,
-              ownAccounts: (ctx.ownRows ?? []).map((row) => ({
-                connection: row.connectionId,
-                account: row.accountLabel ?? row.label,
-              })),
-            }).pipe(
               Effect.tap((section) =>
                 section?.byProject.some((group) => group.facts.some((fact) => fact.sensitive))
                   ? sensitiveShown({ orgId: ctx.orgId, wakeupId: ctx.input.wakeupId })
@@ -252,12 +272,7 @@ export const pulseAndMoneyProviders: ReadonlyArray<LeadContextProvider> = [
               Effect.flatMap((shell) => {
                 const clientsOn = KinShell.sectionOn(shell, "clients");
                 const setAside = KinShell.sectionOn(shell, "invoices")
-                  ? setAsideOverdue({
-                      orgId: ctx.orgId,
-                      now: ctx.now,
-                      viewer: KIN_OWNER_LEVEL,
-                      clientsOn,
-                    })
+                  ? overdueForTurn(ctx, clientsOn)
                   : Effect.succeed([]);
                 return Effect.map(setAside, (rows) => ({ clientsOn, rows }));
               }),
@@ -304,18 +319,13 @@ export const pulseAndMoneyProviders: ReadonlyArray<LeadContextProvider> = [
       LEAD_CONTEXT_SCOPES.liveTurn,
     ],
     entries: Effect.fnUntraced(function* (ctx) {
-      if (ctx.directWith?.access !== "owner" || ctx.lane?.mode !== "reply") return [];
+      if (!ctx.ownLevel || ctx.lane?.mode !== "reply") return [];
       const moneyOn = yield* ctx.getMoneyOn();
       if (moneyOn !== false) return [];
       const setAside = yield* KinShell.get(ctx.orgId).pipe(
         Effect.flatMap((shell) =>
           KinShell.sectionOn(shell, "money") && KinShell.sectionOn(shell, "invoices")
-            ? setAsideOverdue({
-                orgId: ctx.orgId,
-                now: ctx.now,
-                viewer: KIN_OWNER_LEVEL,
-                clientsOn: KinShell.sectionOn(shell, "clients"),
-              })
+            ? overdueForTurn(ctx, KinShell.sectionOn(shell, "clients"))
             : Effect.succeed([]),
         ),
         Effect.map((rows) =>
