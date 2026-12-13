@@ -219,15 +219,24 @@ function SpaceHeader(props: {
               variant="ghost"
               aria-label={m(KIN_SPACE_COPY.fullView)}
               render={
-                <Link
-                  {...kinRecordPlace(record)}
-                  params={{ environmentId, orgId }}
-                  state={
-                    record.kind === "task" || record.kind === "entry"
-                      ? { kinTasks: 1 }
-                      : { kinRecordPushed: true }
-                  }
-                />
+                record.kind === "register" ? (
+                  <Link
+                    to="/kin/$environmentId/$orgId/list/$list"
+                    params={{ environmentId, orgId, list: record.list }}
+                    search={{ task: record.key }}
+                    state={{ kinDialogPushed: true }}
+                  />
+                ) : (
+                  <Link
+                    {...kinRecordPlace(record)}
+                    params={{ environmentId, orgId }}
+                    state={
+                      record.kind === "task" || record.kind === "entry"
+                        ? { kinTasks: 1 }
+                        : { kinRecordPushed: true }
+                    }
+                  />
+                )
               }
             >
               <PanelsTopLeftIcon />

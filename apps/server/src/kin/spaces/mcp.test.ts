@@ -47,7 +47,6 @@ import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
-import { setEditor } from "./editors.ts";
 import * as SpaceTools from "./mcp.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
@@ -212,6 +211,21 @@ const chiefRequest = Effect.gen(function* () {
 
 const decodeShape = Schema.decodeSync(SpaceTools.SpaceShapeInput);
 const decodeResult = Schema.decodeSync(SpaceTools.SpaceShapeResult);
+const grantEditor = Effect.fnUntraced(function* (space: string, rev: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_session_bindings (session_id,org_id,person_id,bound_at) VALUES ('zoya-session',${orgId},${zoya},0)`;
+  const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+  if (isChatError(caller)) return yield* caller;
+  const grant = yield* KinSpaces.shape(caller, {
+    orgId,
+    space,
+    rev,
+    team: true,
+    editor: { rev: 0, personId: zoya, grant: true },
+  });
+  assert.isTrue(grant.ok);
+});
+
 const createDesk = (team = false) =>
   SpaceTools.shape(scope, decodeShape(team ? { ...cashDesk, team } : cashDesk)).pipe(
     Effect.map(decodeResult),
@@ -321,7 +335,7 @@ it.effect(
       assert.strictEqual(member.definition.name, "Team cash desk");
       assert.notInclude(JSON.stringify(member), "bankAlerts");
       assert.isTrue(isChatError(yield* SpaceTools.read(scope, team).pipe(Effect.flip)));
-      yield* setEditor(orgId, made.space, rhea, zoya, true);
+      yield* grantEditor(made.space, changed.rev);
       const editor = yield* SpaceTools.read(scope, team);
       assert.strictEqual(editor.rev, changed.rev);
       assert.deepStrictEqual(editor.definition.pages[0]!.blocks, [queue.part]);
@@ -434,7 +448,7 @@ it.effect("a Money layout editor cannot erase owner controls with a blank rebuil
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_money=1 WHERE person_id=${zoya}`;
     yield* scopesNamed(orgId);
-    yield* setEditor(orgId, "money", rhea, zoya, true);
+    yield* grantEditor("money", 0);
     yield* ownChatOf(zoya);
     const team = { space: "money", team: true } as const;
     const before = yield* SpaceTools.read(scope, team);
@@ -501,6 +515,18 @@ it.effect(
         why: "Zoya asked in group chat",
       });
       assert.isTrue(shaped.ok);
+
+      // Zoya has Clients, but Dev in this chat does not. Refuse before changing her page.
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, { space: "clients", ops: [{ op: "name", name: "Our clients" }] }),
+        ),
+        "not_allowed",
+      );
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_space_shapes WHERE space_id = 'clients' AND person_id = ${zoya}`,
+        0,
+      );
 
       // Only Zoya's page changed; Rhea's and Dev's stay at rev 0 (starter).
       const zoyaView = yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], {

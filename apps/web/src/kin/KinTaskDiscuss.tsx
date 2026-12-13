@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_TASK_DISCUSS_COPY,
@@ -125,7 +126,7 @@ export function KinTaskDiscussCard(
       );
     const opened = outcome.value;
     if (opened._tag === "direct") return openChat(environmentId, orgId, opened.chatId, opened.task);
-    if (withPersonId !== undefined) return setProblem(failed);
+    if (withPersonId !== undefined) return setProblem(KIN_APP_COPY.hostOlder);
     if (opened._tag === "chat") return openTaskChat(opened.chat.chatId, task);
     // Only the reader is on it: their chat with their agent, the task named in its box.
     const holder = opened.task.holder;

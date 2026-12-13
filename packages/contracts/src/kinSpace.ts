@@ -596,6 +596,7 @@ export const KinSpaceView = Schema.Struct({
       edit: Schema.Boolean,
       manage: Schema.optional(Schema.Literal(true)),
       archived: Schema.optional(Schema.Literal(true)),
+      editorRev: Schema.optional(NonNegativeInt),
       editors: Schema.optional(Schema.Array(KinPersonId)),
       eligible: Schema.optional(Schema.Array(KinPersonId)),
       fields: Schema.optional(Schema.Array(KinSpaceCustomField)),
@@ -832,7 +833,9 @@ export const KinSpaceShapeInput = Schema.Struct({
   ),
   archive: Schema.optional(Schema.Boolean),
   field: Schema.optional(FieldEdit),
-  editor: Schema.optional(Schema.Struct({ personId: KinPersonId, grant: Schema.Boolean })),
+  editor: Schema.optional(
+    Schema.Struct({ personId: KinPersonId, grant: Schema.Boolean, rev: NonNegativeInt }),
+  ),
   /** The revision the change was made over; left out, the latest. */
   rev: Schema.optional(NonNegativeInt),
   ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
