@@ -56,7 +56,7 @@ import {
   kinRecordPlace,
 } from "../kinPlaces";
 import { openKinMemoryInstead } from "../kinSettingsAddress";
-import { useKinOwnerLevel, useKinSeesClients } from "../useKinOwnerLevel";
+import { useKinOpensClients, useKinOwnerLevel, useKinSeesClients } from "../useKinOwnerLevel";
 import { useKinSectionOn, useKinShell } from "../useKinShell";
 import {
   kinWorkLiveAtom,
@@ -106,10 +106,7 @@ export function WorkHome(props: {
   const navigate = useNavigate();
   const router = useRouter();
   const wide = useMediaQuery("lg");
-  const narrowed = useLocation({
-    select: ({ state }) => (kind === "tasks" ? !!state.kinTasksNarrow : !!state.kinProjectsParty),
-  });
-  const hideList = props.hideList === true && !narrowed;
+  const hideList = props.hideList === true;
   // With no list to sit beside, an open record takes the whole pane.
   const beside = wide && !props.main && !hideList;
   const state = useKinWork(target);
@@ -125,8 +122,12 @@ export function WorkHome(props: {
   const directory = useKinWorkDirectory(target, ready);
   const changes = useKinWorkChanges(target);
   const canAdd = useAtomValue(kinClient.workCreate.permissionAtom(environmentId)) && ready;
+  const opensClients = useKinOpensClients(environmentId);
   const canAddProject =
-    useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId)) && ready && pickers;
+    useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId)) &&
+    ready &&
+    pickers &&
+    opensClients;
 
   const [ownDialog, setOwnDialog] = useState<WorkHomeDialog | null>(null);
   const dialog = props.dialog === undefined ? ownDialog : props.dialog;
@@ -168,6 +169,12 @@ export function WorkHome(props: {
   // From the list a record takes the open one's spot; from inside a record it stacks, so Back retraces.
   const openTask = (key: KinRecordKey, stack: boolean) => {
     if (kinIsDealKey(key)) pushSpace(KIN_PROSPECTS_SPACE, { page: KIN_SPACE_DEAL_PAGE, key });
+    else if (kinWorkEntryKind(key).place === "Money")
+      void navigate({
+        ...kinRecordPlace({ kind: "entry", key }),
+        params,
+        state: { kinTasks: 1 },
+      });
     else if (kind !== "tasks") pushSpace("tasks", { page: WORK_HOME_PAGE.tasks, key });
     else if (stack) pushSpace(kit.view.space, { page: WORK_HOME_PAGE.tasks, key });
     else kit.open(WORK_HOME_PAGE.tasks, key);

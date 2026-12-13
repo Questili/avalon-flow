@@ -59,11 +59,16 @@ export function useKinOpensClients(environmentId: EnvironmentId): boolean {
   return useKinPlaceReach(environmentId)?.clients === true || ownerLevel;
 }
 
+/** A redirect must distinguish a pending access read from a project-only teammate. */
+export function useKinSeesClientsKnown(environmentId: EnvironmentId): boolean | null {
+  const ownerLevel = useKinOwnerLevel(environmentId);
+  const me = useKinAccessMeAt(environmentId);
+  return ownerLevel ? true : me === null ? null : kinSeesClients(me);
+}
+
 /** Whether this viewer sees every client and may add a prospect: owner level, or Clients on. */
 export function useKinSeesClients(environmentId: EnvironmentId): boolean {
-  const ownerLevel = useKinOwnerLevel(environmentId);
-  const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
-  return ownerLevel || kinSeesClients(me);
+  return useKinSeesClientsKnown(environmentId) === true;
 }
 
 /** Where the clients list starts: a teammate with Clients on, on their own. */
