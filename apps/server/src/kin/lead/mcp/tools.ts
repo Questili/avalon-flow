@@ -211,7 +211,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make(KIN_VISUAL_TOOL_NAME, {
     ...chat,
     dependencies: [...chat.dependencies, FileSystem.FileSystem, ServerConfig],
-    description: `Create interactive briefs and visuals. Sealed HTML; only known facts. For flows include each branch total as raw digits. Use review:"preview"; tap is the 1-based control to test. Inspect both widths and tap result; fix and repeat. Post identical title, HTML and tap with returned review code. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use kin_chart for standard charts. In chat: exact figure line and ONE sentence only.\n${KIN_VISUAL_PAGE_GUIDE}`,
+    description: `Create interactive briefs and visuals. Sealed HTML; only known facts. For flows: ungrouped counts, no commas in numbers. Use review:"preview"; tap is the 1-based control to test. Inspect both widths and tap result. Preview again only after edits. Post identical title, HTML and tap with returned review code. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use kin_chart for standard charts. In chat: exact figure line and ONE sentence only.\n${KIN_VISUAL_PAGE_GUIDE}`,
     parameters: ReviewInput,
     success: ReviewResult,
   })
