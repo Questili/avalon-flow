@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 import { VisualInput, VisualResult, visualPage } from "../widgets/visualCard.ts";
+import { KinToolchain } from "../gendocs/toolchain.ts";
 import { KinPictureRenderer } from "./renderer.ts";
 
 export const ReviewInput = Schema.Struct({
@@ -69,20 +70,25 @@ export const reviewVisual = Effect.fn("KinPictures.reviewVisual")(function* (
   const renderer = yield* Effect.serviceOption(KinPictureRenderer);
   if (Option.isNone(renderer))
     return yield* refuse("Private previews are unavailable on this host. Answer in text.");
+  const toolchain = yield* Effect.serviceOption(KinToolchain);
+  const fonts = Option.isSome(toolchain) ? yield* toolchain.value.fonts() : undefined;
   const pictures: string[] = [];
   for (const width of [320, 728] as const) {
-    for (const state of tap === undefined ? [undefined] : [undefined, tap]) {
-      const shot = yield* renderer.value.render({
-        html: page.html,
-        size: "page",
-        review: { width, ...(state === undefined ? {} : { tap: state }) },
-        inputs,
-      });
-      if (shot._tag !== "drawn")
-        return yield* refuse(
-          width + "px: " + shot.reason + " Nothing posted. Fix and preview or answer in text.",
-        );
-      pictures.push(Buffer.from(shot.png).toString("base64"));
+    const shot = yield* renderer.value.render({
+      html: page.html,
+      size: "page",
+      review: { width, ...(tap === undefined ? {} : { tap }) },
+      fonts,
+      inputs,
+    });
+    if (shot._tag !== "drawn")
+      return yield* refuse(
+        width + "px: " + shot.reason + " Nothing posted. Fix and preview or answer in text.",
+      );
+    pictures.push(Buffer.from(shot.png).toString("base64"));
+    if (tap !== undefined) {
+      if (!shot.afterTap) return yield* refuse("The tap could not be checked. Preview again.");
+      pictures.push(Buffer.from(shot.afterTap).toString("base64"));
     }
   }
   return {

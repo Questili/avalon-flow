@@ -93,6 +93,7 @@ export type PictureDrawn =
   | {
       readonly _tag: "drawn";
       readonly png: Uint8Array;
+      readonly afterTap?: Uint8Array;
       readonly width: number;
       readonly height: number;
     }
@@ -102,8 +103,9 @@ export type PictureDrawn =
   | { readonly _tag: "cannotDraw"; readonly reason: string };
 
 type Shot =
-  | { readonly _tag: "shot"; readonly png: Uint8Array }
+  | { readonly _tag: "shot"; readonly png: Uint8Array; readonly afterTap?: Uint8Array }
   | { readonly _tag: "overflow" }
+  | { readonly _tag: "needsTap" }
   | { readonly _tag: "untappable" }
   | { readonly _tag: "slow" }
   | { readonly _tag: "crashed" };
@@ -317,7 +319,7 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
       const shoot = (context: BrowserContext, request: Loaded, blocked: Array<string>) =>
         Effect.tryPromise({
           catch: browserError("page"),
-          try: async () => {
+          try: async (): Promise<Shot> => {
             const size = viewport(request);
             const tab = context.pages()[0] ?? (await context.newPage());
             // The policy stops most outside loads before the network; the browser's own log names them.
@@ -349,32 +351,47 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
             // The page's own limit is the caller's; these only stop Playwright waiting forever.
             await tab.goto(`${ORIGIN}/`, { waitUntil: "load", timeout: limits.pageMs * 2 });
             await tab.evaluate(settleScript(limits.stillMs));
-            if (request.review?.tap !== undefined) {
-              const tapped = await tab
-                .locator('button, [role="button"], input, select, summary')
-                .filter({ visible: true })
-                .nth(request.review.tap - 1)
-                .click({ timeout: 1500 })
-                .then(
-                  () => true,
-                  () => false,
-                );
-              if (!tapped) return "untappable" as const;
-              await tab.evaluate(settleScript(limits.stillMs));
-            }
-            const bounds = request.review
-              ? (await log.send("Page.getLayoutMetrics")).cssContentSize
-              : size;
-            if (request.review && (bounds.width > size.width + 1 || bounds.height > 2000))
-              return null;
-            return new Uint8Array(
-              await tab.screenshot({
-                type: "png",
-                clip: { x: 0, y: 0, width: size.width, height: bounds.height },
-                animations: "disabled",
-                timeout: limits.pageMs * 2,
-              }),
-            );
+            const capture = async () => {
+              const bounds = request.review
+                ? (await log.send("Page.getLayoutMetrics")).cssContentSize
+                : size;
+              if (
+                request.review &&
+                (bounds.width > size.width + 1 || bounds.height < 1 || bounds.height > 2000)
+              )
+                return null;
+              return new Uint8Array(
+                await tab.screenshot({
+                  type: "png",
+                  clip: { x: 0, y: 0, width: size.width, height: bounds.height },
+                  animations: "disabled",
+                  timeout: limits.pageMs * 2,
+                }),
+              );
+            };
+            const controls = tab
+              .locator(
+                'button, [role="button"], input, select, summary, textarea, [role="tab"], [role="switch"], [onclick]',
+              )
+              .filter({ visible: true });
+            const tap = request.review?.tap;
+            if (request.review && tap === undefined && (await controls.count()) > 0)
+              return { _tag: "needsTap" };
+            // Compare states of the same page, without reloading its data or relaunching Chromium.
+            const png = await capture();
+            if (png === null) return { _tag: "overflow" };
+            if (tap === undefined) return { _tag: "shot", png };
+            const tapped = await controls
+              .nth(tap - 1)
+              .click({ timeout: 1500 })
+              .then(
+                () => true,
+                () => false,
+              );
+            if (!tapped) return { _tag: "untappable" };
+            await tab.evaluate(settleScript(limits.stillMs));
+            const afterTap = await capture();
+            return afterTap === null ? { _tag: "overflow" } : { _tag: "shot", png, afterTap };
           },
         });
 
@@ -449,13 +466,6 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
                 Effect.onError(() => stop),
               );
               const shot = yield* shoot(context, request, blocked).pipe(
-                Effect.map((png): Shot =>
-                  png === "untappable"
-                    ? { _tag: "untappable" }
-                    : png === null
-                      ? { _tag: "overflow" }
-                      : { _tag: "shot", png },
-                ),
                 Effect.timeoutOption(limits.pageMs),
                 Effect.map(Option.getOrElse((): Shot => ({ _tag: "slow" }))),
                 Effect.catchTags({
@@ -473,6 +483,12 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
                 return {
                   _tag: "refused",
                   reason: PICTURE_SENTENCES.outside(blocked[0]!),
+                } satisfies PictureDrawn;
+              if (shot._tag === "needsTap")
+                return {
+                  _tag: "refused",
+                  reason:
+                    "This page has visible controls. Set tap to the position of the control to test.",
                 } satisfies PictureDrawn;
               if (shot._tag === "untappable")
                 return {
@@ -497,7 +513,7 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
                   reason: PICTURE_SENTENCES.crashed,
                 } satisfies PictureDrawn;
               const png = shot.png;
-              if (png.length > limits.pngBytes)
+              if (png.length > limits.pngBytes || (shot.afterTap?.length ?? 0) > limits.pngBytes)
                 return {
                   _tag: "refused",
                   reason: PICTURE_SENTENCES.large(limits.pngBytes),
@@ -506,6 +522,7 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
               return {
                 _tag: "drawn",
                 png,
+                ...(shot.afterTap ? { afterTap: shot.afterTap } : {}),
                 width: drawn?.width ?? 0,
                 height: drawn?.height ?? 0,
               } satisfies PictureDrawn;

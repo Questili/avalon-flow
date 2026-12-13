@@ -14,6 +14,7 @@ import { chromium } from "playwright-core";
 
 import { ServerConfig } from "../../config.ts";
 import { PreviewBrowser } from "../../preview/PreviewBrowser.ts";
+import { KinToolchain } from "../gendocs/toolchain.ts";
 import { reviewVisual } from "./visualReview.ts";
 import { hostilePage } from "../visualSeal.testkit.ts";
 import {
@@ -231,6 +232,23 @@ it.live("a picture draws in the company's colours, font and logo", (ctx) =>
     );
     if (Option.isNone(drawn)) return ctx.skip(skipped);
     assert.strictEqual(drawn.value._tag, "drawn");
+    const preview = yield* withRenderer({}, (render) =>
+      reviewVisual("w", {
+        title: "Type",
+        // Refuse the preview via its overflow guard if the requested font never loaded.
+        html: plain(
+          `<p style="font:700 40px Poppins">Type</p><script>document.fonts.ready.then(()=>{if(!document.fonts.check("700 40px Poppins"))document.body.style.width="900px"})</script>`,
+        ),
+      }).pipe(
+        Effect.provideService(KinPictureRenderer, { render }),
+        Effect.provideService(KinToolchain, {
+          ensure: () => Effect.die("A visual preview must not need Typst."),
+          present: () => Effect.undefined,
+          fonts: () => Effect.succeed(fonts),
+        }),
+      ),
+    );
+    assert.lengthOf(Option.getOrThrow(preview)?.pictures ?? [], 2);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -372,7 +390,21 @@ it.live("reviews both widths and the tapped state, refusing changed or overflowi
     };
     const preview = yield* withRenderer({}, (render) =>
       Effect.gen(function* () {
-        const result = yield* reviewVisual("w", input);
+        const untested = yield* Effect.flip(
+          reviewVisual("w", { title: input.title, html: input.html, review: "preview" }),
+        );
+        assert.include(untested.message, "tap");
+        let loads = 0;
+        const result = yield* reviewVisual(
+          "w",
+          input,
+          Effect.sync(() => {
+            loads++;
+            return { files: [] };
+          }),
+        );
+        assert.isAtLeast(loads, 1);
+        assert.isAtMost(loads, 2);
         assert.isNotNull(result);
         if (!result) return;
         assert.lengthOf(result.pictures, 4);
@@ -381,6 +413,7 @@ it.live("reviews both widths and the tapped state, refusing changed or overflowi
           [320, 320, 728, 728],
         );
         assert.notEqual(result.pictures[0], result.pictures[1]);
+        assert.notEqual(result.pictures[2], result.pictures[3]);
         const ready = { ...input, review: result.review };
         assert.isNull(yield* reviewVisual("w", ready));
         assert.isTrue(
@@ -396,6 +429,15 @@ it.live("reviews both widths and the tapped state, refusing changed or overflowi
           }),
         );
         assert.include(overflow.message, "overflows");
+        const expanded = yield* Effect.flip(
+          reviewVisual("w", {
+            ...input,
+            html: plain(
+              `<details><summary>Details</summary><div style="height:2100px">Work</div></details>`,
+            ),
+          }),
+        );
+        assert.include(expanded.message, "overflows");
       }).pipe(Effect.provideService(KinPictureRenderer, { render })),
     );
     if (Option.isNone(preview)) return ctx.skip(skipped);
