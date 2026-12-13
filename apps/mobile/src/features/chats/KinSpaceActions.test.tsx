@@ -168,6 +168,13 @@ function mount() {
             fields: [
               { name: "title", label: "Lead", kind: "text", writes: true },
               {
+                name: "state",
+                label: "Status",
+                kind: "choice",
+                writes: true,
+                options: [{ id: "open", name: "Open" }],
+              },
+              {
                 name: "region",
                 label: "Region",
                 kind: "choice",
@@ -343,7 +350,7 @@ it("opens a team list's own entry form for its add, never a prospect draft", asy
     await act(async () => button("Leads").click());
     expect(phone.navigate).toHaveBeenLastCalledWith("KinListEntryNew", form);
     expect(container.querySelector("input")).toBeNull();
-    await render({ ...entry, set: { state: "open" } }, ["list:leads"]);
+    await render({ ...entry, set: { state: "unknown" } }, ["list:leads"]);
     expect(button(entry.label)).toBeNull();
     expect(container.textContent).toContain("computer");
     phone.entry = false;
@@ -362,7 +369,7 @@ it("opens a team list's own entry form for its add, never a prospect draft", asy
 
 it("shows fixed register values and submits them only while both permissions hold", async () => {
   const { render, button, change, fill, container, close } = mount();
-  const action = { ...entry, set: { region: "north" } };
+  const action = { ...entry, set: { state: "open", region: "north" } };
   try {
     await render(action, ["list:leads"]);
     expect(button("Leads")).toBeNull();
@@ -382,7 +389,7 @@ it("shows fixed register values and submits them only while both permissions hol
     expect(change).toHaveBeenCalledTimes(1);
     expect(change.mock.calls[0]![0]).toMatchObject({
       list: "list:leads",
-      values: { title: "Sample", region: "north" },
+      values: { title: "Sample", region: "north", state: "open" },
     });
     await render({ ...entry, ask: ["region"], set: { title: "Inquiry" } }, ["list:leads"]);
     await act(async () => button(entry.label).click());

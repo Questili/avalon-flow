@@ -94,7 +94,7 @@ import { principalOfText } from "../work/projectSpine.ts";
 import * as Work from "../work/ownerWork.ts";
 import { asViewer, ownerWriter, viewerOf, writerOf } from "../work/ownerWork.ts";
 import { byKey, notFound, ownerZone, type RecordRow } from "../work/recordRows.ts";
-import { listDef } from "../work/registers.ts";
+import { listDef, type ListDef } from "../work/registers.ts";
 import {
   crmSeenBy,
   crmVisible,
@@ -2769,11 +2769,7 @@ const entryPatch = (
   tag: "add" | "edit",
   values: KinSpaceValues,
   offered: ReadonlyArray<KinSpaceField>,
-  own: ReadonlyArray<{
-    readonly key: string;
-    readonly type: string;
-    readonly retired?: true | undefined;
-  }>,
+  def: ListDef,
 ) => {
   const names = Object.keys(values);
   if (names.length === 0) return invalid("Nothing to change.");
@@ -2788,13 +2784,16 @@ const entryPatch = (
     if (value === undefined || (value !== null && typeof value !== "string"))
       return invalid(`${name} takes text.`);
     if (!shown.has(name)) return invalid(`${name} isn't a field of this list.`);
-    const spec = own.find((field) => field.key === name && field.retired !== true);
+    const spec = def.fields.find((field) => field.key === name && field.retired !== true);
     if (name === "title") {
       if (!value?.trim()) return invalid("An entry needs a title.");
       title = value.trim();
-    } else if (name === "state" && tag === "edit") {
+    } else if (name === "state") {
       if (!value) return invalid("Choose a status.");
-      state = value;
+      // Work.create always uses the custom list's starting status. Never add then edit to fake one.
+      if (tag === "edit") state = value;
+      else if (value !== def.defaultState)
+        return invalid("New entries must start with the list's default status.");
     } else if (name === "due") due = value || null;
     else if (spec !== undefined && ENTRY_KINDS.has(spec.type))
       fields[name] = value === "" ? null : value;
@@ -2899,7 +2898,7 @@ export const change = Effect.fn("KinSpaces.change")(function* (
           );
           const def = fields ? yield* listDef(orgId, register) : undefined;
           if (!fields || !def) return yield* notHere;
-          const patch = entryPatch(c._tag, c.values, fields, def.fields);
+          const patch = entryPatch(c._tag, c.values, fields, def);
           if (isChatError(patch)) return yield* patch;
           if (c._tag === "add") {
             const made = yield* decodeCreate({

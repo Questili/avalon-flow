@@ -71,13 +71,12 @@ function addForm(view: KinSpaceKit["view"], item: Item) {
   if (item.ask.length === 0 || new Set(item.ask).size !== item.ask.length) return null;
   if (kinSpaceRegisterId(item.list) !== null) {
     const { fields } = kinSpaceListView(view, item.list);
-    const field = (name: string) =>
-      fields.find((one) => one.name === name && one.writes && name !== "state");
+    const field = (name: string) => fields.find((one) => one.name === name && one.writes);
     if (!item.ask.includes("title") && !item.set?.title) return null;
     const ask = [];
     for (const name of item.ask) {
       const held = field(name);
-      if (!held || Object.hasOwn(item.set ?? {}, name)) return null;
+      if (!held || name === "state" || Object.hasOwn(item.set ?? {}, name)) return null;
       ask.push({
         name,
         label: held.label,
