@@ -4054,6 +4054,33 @@ describe("a team space over a company's own list", () => {
         );
         assert.sameMembers(Object.keys((yield* read("dev")).rows), [lathe.key, press.key]);
 
+        const createPreset = (state: string) =>
+          KinSpaces.change(changer, {
+            orgId,
+            space,
+            change: {
+              _tag: "add",
+              list: register,
+              clientRequestId: "preset-" + state,
+              values: { title: "Inspect fan", state, severity: "Critical" },
+            },
+          });
+        assert.strictEqual(yield* reason(createPreset("done")), "invalid_state");
+        const presetEntry = yield* createPreset("open");
+        assert.strictEqual((yield* createPreset("open")).key, presetEntry.key);
+        const reopened = yield* read("dev");
+        assert.sameMembers(Object.keys(reopened.rows), [lathe.key, press.key, presetEntry.key]);
+        assert.deepInclude(reopened.rows[presetEntry.key]!, {
+          state: "open",
+          severity: "Critical",
+        });
+        const afterTasks = yield* KinSpaces.view(who("rhea"), { orgId, space: "tasks" });
+        assert.isFalse(
+          afterTasks.lists.some((one) =>
+            one.rows.some((row) => row.values.title === "Inspect fan"),
+          ),
+        );
+
         // No team space over a list the team can't read: private, archived, built in or unknown.
         const audits = yield* OwnerMoney.defineList(who("rhea"), {
           orgId,
