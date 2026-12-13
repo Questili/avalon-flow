@@ -1,6 +1,7 @@
 import {
   KIN_PULSE_LATER_SENSES,
   KIN_CHAT_WS_METHODS,
+  KIN_CHAT_PROMISE_BATCH,
   KIN_PEOPLE_WS_METHODS,
   KinChatError,
   type EnvironmentId,
@@ -65,12 +66,18 @@ import {
   type KinDealsInput,
   type KinDealPageInput,
   type KinChatPromisesInput,
+  type KinMessageId,
   type KinDealStagesInput,
   type KinImportRunsInput,
   type KinWorkGetInput,
   type KinWorkSubscribeInput,
   type KinWorkListInput,
 } from "@t3tools/contracts";
+import * as Arr from "effect/Array";
+import * as Exit from "effect/Exit";
+import * as Request from "effect/Request";
+import * as RequestResolver from "effect/RequestResolver";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
@@ -80,6 +87,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import { subscribe } from "../rpc/index.ts";
 import { followStreamInEnvironment } from "../state/environmentStreams.ts";
 import {
@@ -402,6 +410,44 @@ export function makeKinClient<R, ER>(
     tag: "kin.work.chatPromises",
   });
   const readChatPromises = kinGuardedRead(chatPromises);
+  type Read = ReturnType<typeof readChatPromises>;
+  class InlinePromises extends Request.Class<
+    {
+      session: RpcSession;
+      environmentId: EnvironmentId;
+      orgId: KinOrgId;
+      messageId: KinMessageId;
+    },
+    Effect.Success<Read>,
+    Effect.Error<Read>
+  > {}
+  const inlinePromises = RequestResolver.makeWith<InlinePromises>({
+    batchKey: ({ request }) => request.session,
+    delay: Effect.yieldNow,
+    collectWhile: (entries) => entries.size < KIN_CHAT_PROMISE_BATCH,
+    runAll: Effect.fnUntraced(function* (entries) {
+      for (const [first, ...rest] of Object.values(
+        Arr.groupBy(entries, (entry) => entry.request.orgId),
+      )) {
+        const { environmentId, orgId, messageId } = first.request;
+        const read = (id: KinMessageId, additional?: readonly KinMessageId[]) =>
+          chatPromises.run(registry, {
+            environmentId,
+            input: { orgId, messageId: id, result: "open", additional },
+          });
+        const { additional, ...page } = yield* read(
+          messageId,
+          rest.map((e) => e.request.messageId),
+        );
+        first.completeUnsafe(Exit.succeed(page));
+        // Older hosts answer only the primary message.
+        for (const [i, entry] of rest.entries())
+          entry.completeUnsafe(
+            Exit.succeed(additional?.[i] ?? (yield* read(entry.request.messageId))),
+          );
+      }
+    }),
+  });
   const workItemRead = createKinRpcCommand(runtime, {
     label: "kin:work:item:read",
     tag: "kin.work.get",
@@ -1788,6 +1834,25 @@ export function makeKinClient<R, ER>(
     chatPromises: createKinQueryAtomFamily(runtime, {
       label: "kin:work:chatPromises",
       execute: Effect.fn("KinClient.chatPromises")(function* (input: KinChatPromisesInput) {
+        if (
+          input.messageId !== undefined &&
+          input.result === "open" &&
+          input.before === undefined &&
+          input.additional === undefined
+        ) {
+          const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+          const session = yield* SubscriptionRef.get(supervisor.session);
+          if (session._tag === "Some")
+            return yield* Effect.request(
+              new InlinePromises({
+                session: session.value,
+                environmentId: supervisor.target.environmentId,
+                orgId: input.orgId,
+                messageId: input.messageId,
+              }),
+              inlinePromises,
+            );
+        }
         return yield* readChatPromises(input);
       }),
       staleTimeMs: 0,

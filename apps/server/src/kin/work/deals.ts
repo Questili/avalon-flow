@@ -1898,7 +1898,7 @@ const slug = (name: string) =>
     .slice(0, 32) || "stage";
 
 /**
- * The owner level sets the stages: rename, reorder, add and remove. A removed stage's open deals
+ * Prospects editors can rename, reorder and add stages. Only owners can remove them. Open deals
  * move to the stage `moveTo` names, each with its own history line, in the same transaction.
  */
 export const setStages = Effect.fn("KinDeals.setStages")(function* (
