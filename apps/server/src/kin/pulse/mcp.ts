@@ -274,6 +274,7 @@ export const runHandle = Effect.fnUntraced(function* (
   const at = yield* Clock.currentTimeMillis;
   const { viewer, personId } = yield* viewerOf(lead);
   const action = input.action ?? "got_it";
+  let undoFact: KinPulseFact | undefined;
   if (action === "declined" || action === "undo") {
     const { orgId } = lead;
     const current =
@@ -311,6 +312,7 @@ export const runHandle = Effect.fnUntraced(function* (
       };
     if (viewer._tag !== "owner")
       return yield* new KinChatError({ reason: "not_allowed", message: SHARED_REFUSAL });
+    undoFact = current.find((fact) => fact.key === input.factKey);
   }
   const by = { _tag: "agent" as const, agentId: lead.agentId };
   const until =
@@ -355,6 +357,7 @@ export const runHandle = Effect.fnUntraced(function* (
     by,
     factKey: input.factKey,
     action: aside ? "set_aside" : action,
+    undoHandled: undoFact?.handled ?? undefined,
     until,
     note: input.note,
     holding,
@@ -362,7 +365,7 @@ export const runHandle = Effect.fnUntraced(function* (
   });
   if (fact.aside !== undefined && (aside || action === "undo"))
     return { setAside: fact.aside, said: saidOf(fact.aside, fact.aside.record.key, zone) };
-  if (action === "undo" && fact.subject.kind === "record")
+  if (action === "undo" && !fact.handled && fact.subject.kind === "record")
     return { setAside: null, said: saidOf(null, fact.subject.key, zone) };
   return fact;
 });
