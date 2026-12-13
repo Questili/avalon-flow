@@ -33,7 +33,16 @@ const Value = KinTrimmedText;
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
 export const KIN_SPACE_LISTS = ["clients", "deals", "work", "projects", "invoices"] as const;
-export const KinSpaceList = Schema.Literals(KIN_SPACE_LISTS);
+export const KinSpaceRegister = Schema.TemplateLiteral([Schema.Literal("list:"), KinListId]).check(
+  Schema.isPattern(/^list:[a-z][a-z0-9_]{1,39}$/),
+);
+export type KinSpaceRegister = typeof KinSpaceRegister.Type;
+const isSpaceRegister = Schema.is(KinSpaceRegister);
+export const kinSpaceRegisterId = (list: string): string | null =>
+  isSpaceRegister(list) ? list.slice(5) : null;
+const KinSpaceBuiltin = Schema.Literals(KIN_SPACE_LISTS);
+export const kinSpaceIsBuiltin = Schema.is(KinSpaceBuiltin);
+export const KinSpaceList = Schema.Union([KinSpaceBuiltin, KinSpaceRegister]);
 export type KinSpaceList = typeof KinSpaceList.Type;
 
 export const KIN_SPACE_FIELD_KINDS = [
@@ -377,7 +386,7 @@ export type KinSpacePage = typeof KinSpacePage.Type;
 
 const CustomLabel = KinLabelText.check(Schema.isMaxLength(60));
 const FieldSpec = Schema.Struct({
-  list: KinSpaceList,
+  list: KinSpaceBuiltin,
   label: CustomLabel,
   kind: Schema.Literals(["text", "choice", "step"]),
   choices: Schema.optional(Schema.Array(CustomLabel).check(Schema.isMaxLength(30))),
@@ -776,7 +785,9 @@ export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
 export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
   team: Schema.optional(Schema.Literal(true)),
-  create: Schema.optional(Schema.Struct({ id: KinSpaceId, name: CustomLabel })),
+  create: Schema.optional(
+    Schema.Struct({ id: KinSpaceId, name: CustomLabel, list: Schema.optional(KinSpaceRegister) }),
+  ),
   archive: Schema.optional(Schema.Boolean),
   field: Schema.optional(FieldEdit),
   editor: Schema.optional(Schema.Struct({ personId: KinPersonId, grant: Schema.Boolean })),
@@ -1152,7 +1163,9 @@ export function kinSpaceMisfits(
   const pages = body.pages.map((page) => page.id);
   if (new Set(pages).size !== pages.length)
     out.push({ code: "duplicate_id", message: "Two pages share an id." });
-  const readable = KIN_SPACE_LISTS.filter((list) => fieldsOf(list) !== undefined);
+  const readable = [...new Set([...KIN_SPACE_LISTS, ...kinSpaceListsRead(body)])].filter(
+    (list) => fieldsOf(list) !== undefined,
+  );
   for (const block of kinSpaceBlocks(body)) {
     const part = block.id;
     if (ids.has(part))

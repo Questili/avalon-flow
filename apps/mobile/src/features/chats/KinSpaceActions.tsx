@@ -6,7 +6,14 @@ import {
   KIN_WORK_FORM_LIMITS,
   type KinWorkReadState,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { KinPartyCreateInput, type KinSpaceBlock } from "@t3tools/contracts";
+import {
+  KinListId,
+  KinPartyCreateInput,
+  kinSpaceBlocks,
+  kinSpaceRegisterId,
+  type KinSpaceBlock,
+  type KinSpaceList,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 import {
@@ -40,6 +47,46 @@ const textFields = {
 };
 const isTextField = (name: string): name is keyof typeof textFields =>
   Object.hasOwn(textFields, name);
+
+const isListId = Schema.is(KinListId);
+/** A team list's own id when `list` is one (`list:<id>`), for its canonical new entry form. */
+const registerOf = (list: KinSpaceList) => {
+  const id = kinSpaceRegisterId(list);
+  return id !== null && isListId(id) ? id : null;
+};
+// The entry form asks for every field itself, so only an action that fixes no values opens it.
+const registerForm = (item: Item) =>
+  Object.keys(item.set ?? {}).length === 0 ? registerOf(item.list) : null;
+
+/**
+ * The team lists this space reads that the reader may add to, each named by the block showing it.
+ * Each opens Lists' own new entry form, which rechecks the list and the reader when it opens.
+ */
+export function useKinSpaceRegisterAdds(kit: KinSpaceKit) {
+  const navigation = useNavigation();
+  const { target, view } = kit;
+  const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
+  const drafting = useContext(DraftContext)?.draft != null;
+  if (!canCreate || drafting) return [];
+  const blocks = kinSpaceBlocks(view.body);
+  return view.can.add.flatMap((list) => {
+    const id = registerOf(list);
+    if (id === null) return [];
+    const shown = blocks.find((block) => "source" in block && block.source.list === list);
+    return [
+      {
+        list,
+        title: shown && "title" in shown && shown.title ? shown.title : null,
+        onPress: () =>
+          navigation.navigate("KinListEntryNew", {
+            environmentId: target.environmentId,
+            orgId: target.orgId,
+            list: id,
+          }),
+      },
+    ];
+  });
+}
 
 // A custom action must run as defined, never as a partial add with its other fields dropped.
 function prospectForm(view: KinSpaceKit["view"], item: Item) {
@@ -149,10 +196,16 @@ export function KinSpaceActions({
   const { target, view } = kit;
   const controller = useContext(DraftContext);
   const canAddDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(target.environmentId));
+  const canAddEntry = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
   if (!controller || controller.draft) return null;
   const actions = block.items.filter(
     (item) =>
-      view.can.add.includes(item.list) && (item.list === "deals" ? canAddDeal : controller.granted),
+      view.can.add.includes(item.list) &&
+      (item.list === "deals"
+        ? canAddDeal
+        : registerOf(item.list) !== null
+          ? canAddEntry
+          : controller.granted),
   );
   if (!actions.length) return null;
   return (
@@ -163,6 +216,23 @@ export function KinSpaceActions({
           item.ask.length === 1 &&
           item.ask[0] === "title" &&
           Object.keys(item.set ?? {}).length === 0;
+        const entry = registerForm(item);
+        if (entry !== null)
+          return (
+            <Button
+              key={item.id}
+              label={item.label}
+              icon="plus"
+              tone={index === 0 ? "primary" : "outline"}
+              onPress={() =>
+                navigation.navigate("KinListEntryNew", {
+                  environmentId: target.environmentId,
+                  orgId: target.orgId,
+                  list: entry,
+                })
+              }
+            />
+          );
         if (!deal && !prospectForm(view, item))
           return (
             <Text key={item.id} textRole="footnote" className="text-foreground-muted">

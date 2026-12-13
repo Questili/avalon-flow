@@ -17,9 +17,14 @@ import {
   kinSpaceMorph,
   kinSpaceBlockTitle,
 } from "@t3tools/client-runtime/kin/kinSpace";
-import { KinSpaceId, type KinSpaceBlock, type KinRecordKey } from "@t3tools/contracts";
+import {
+  KinSpaceId,
+  kinSpaceRegisterId,
+  type KinSpaceBlock,
+  type KinRecordKey,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { useGT, useMessages, useLocale } from "gt-react-native";
+import { msg, useGT, useMessages, useLocale } from "gt-react-native";
 import { Activity, type ComponentRef, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -27,7 +32,7 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { IconButton } from "../../components/ui/IconButton";
 import { RefreshControl } from "../../components/ui/RefreshControl";
-import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useKinListPull } from "./components/useKinListPull";
 import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
@@ -41,6 +46,7 @@ import {
   KinSpaceSwitcher,
   KinSpaceDraftProvider,
   KinSpaceProspectDraft,
+  useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
 import { KinSpaceRows } from "./KinSpaceRows";
 import { KinSpaceSlot, DealFilters, useProspectSearch } from "./KinSpaceSlots";
@@ -297,6 +303,7 @@ function ReadySpace({
     : layout.page;
   const parts = visibleParts(page?.blocks ?? []);
   const deals = useProspectSearch(kit, parts, prospects && seesClients === true && dealsOn);
+  const registerAdds = useKinSpaceRegisterAdds(kit);
   const [refreshId, setRefreshId] = useState(0);
   const pull = useKinListPull(deals.waiting, () => {
     setRefreshId((id) => id + 1);
@@ -315,6 +322,11 @@ function ReadySpace({
     );
   });
   const record = kinSpaceFullRecord(view, openKey);
+  // A team list's entry opens on its own page, as Lists opens it, never as a task.
+  const entry =
+    openKey && view.opened?.some((one) => one.row.key === openKey && kinSpaceRegisterId(one.list))
+      ? openKey
+      : null;
   const menu: AppBarMenuItem[] = [];
   if (!openKey && layout.choices.length) {
     menu.push({
@@ -381,10 +393,33 @@ function ReadySpace({
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }
           : null;
   const title = tab?.title ?? page?.title ?? view.body.name;
-  const menus =
-    canShape && menu.length
-      ? [{ title: m(copy.yours), icon: "ellipsis" as const, items: menu }]
+  const addEntry = m(msg("Add entry"));
+  const adds = openKey ? [] : registerAdds;
+  const addMenus: AppBarMenu[] =
+    adds.length > 1
+      ? [
+          {
+            title: addEntry,
+            icon: "plus",
+            primary: true,
+            items: adds.map((add) => ({
+              id: add.list,
+              title: add.title ?? addEntry,
+              onPress: add.onPress,
+            })),
+          },
+        ]
       : [];
+  const addActions: AppBarAction[] =
+    adds.length === 1
+      ? [{ accessibilityLabel: addEntry, icon: "plus", primary: true, onPress: adds[0]!.onPress }]
+      : [];
+  const menus: AppBarMenu[] = [
+    ...addMenus,
+    ...(canShape && menu.length
+      ? [{ title: m(copy.yours), icon: "ellipsis" as const, items: menu }]
+      : []),
+  ];
   const top = (
     <>
       <KinSpaceSwitcher>{tab?.header}</KinSpaceSwitcher>
@@ -495,7 +530,15 @@ function ReadySpace({
                       : openRecord("KinWorkItem", { ...target, task: record.key }),
               },
             ]
-          : []
+          : entry
+            ? [
+                {
+                  accessibilityLabel: m(copy.fullView),
+                  icon: "list.bullet",
+                  onPress: () => openRecord("KinWorkItem", { ...target, task: entry }),
+                },
+              ]
+            : addActions
       }
       menus={menus}
     >

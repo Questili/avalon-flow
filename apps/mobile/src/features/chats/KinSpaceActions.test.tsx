@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   KinOrgId,
   type KinSpaceActions as Actions,
+  type KinSpaceBlock,
   type KinSpaceList,
 } from "@t3tools/contracts";
 import { mFallback } from "gt-react-native";
@@ -10,19 +11,25 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 import type { KinWorkTextField } from "./components/KinWorkPieces";
-import { KinSpaceActions, KinSpaceDraftProvider, KinSpaceProspectDraft } from "./KinSpaceActions";
+import {
+  KinSpaceActions,
+  KinSpaceDraftProvider,
+  KinSpaceProspectDraft,
+  useKinSpaceRegisterAdds,
+} from "./KinSpaceActions";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
-const phone = vi.hoisted(() => ({ navigate: vi.fn(), change: true, deal: true }));
+const phone = vi.hoisted(() => ({ navigate: vi.fn(), change: true, deal: true, entry: true }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => phone }));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: (atom: "change" | "deal") =>
+  useAtomValue: (atom: "change" | "deal" | "entry") =>
     atom === "change" ? (phone.change ? "granted" : "refused") : phone[atom],
 }));
 vi.mock("./state/kinClient", () => ({
   kinClient: {
     spaceChange: { permissionStateAtom: () => "change" },
     workDealCreate: { permissionAtom: () => "deal" },
+    workCreate: { permissionAtom: () => "entry" },
   },
 }));
 vi.mock("../../lib/uuid", () => {
@@ -94,11 +101,25 @@ const deal: Actions["items"][number] = {
   list: "deals",
   ask: ["title"],
 };
+const entry: Actions["items"][number] = {
+  id: "new-lead",
+  label: "New lead",
+  op: "record.add",
+  list: "list:leads",
+  ask: ["title"],
+};
+
+function RegisterAdds({ kit }: { readonly kit: KinSpaceKit }) {
+  return useKinSpaceRegisterAdds(kit).map((add) => (
+    <button key={add.list} type="button" aria-label={add.title ?? add.list} onClick={add.onPress} />
+  ));
+}
 
 function mount() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   phone.change = true;
   phone.deal = true;
+  phone.entry = true;
   phone.navigate.mockReset();
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -110,6 +131,15 @@ function mount() {
     phase: "ready" | "loading" | "removed" | "other" = "ready",
   ) => {
     const block: Actions = { type: "actions", id: "start", items: [item, deal] };
+    const leads: KinSpaceBlock = {
+      type: "list",
+      id: "entries",
+      title: "Leads",
+      columns: ["title"],
+      source: { list: "list:leads" },
+      layout: "rows",
+      opens: "entry",
+    };
     const kit: KinSpaceKit = {
       target,
       view: {
@@ -122,7 +152,7 @@ function mount() {
         body: {
           version: 1,
           name: "Prospects",
-          pages: [{ id: "home", blocks: phase === "removed" ? [] : [block] }],
+          pages: [{ id: "home", blocks: phase === "removed" ? [] : [block, leads] }],
         },
         can: { add },
         lists: [
@@ -167,6 +197,7 @@ function mount() {
             <>
               <KinSpaceProspectDraft kit={kit} />
               {phase === "removed" ? null : <KinSpaceActions kit={kit} block={block} />}
+              <RegisterAdds kit={kit} />
             </>
           )}
         </KinSpaceDraftProvider>,
@@ -274,6 +305,33 @@ it("uses only authorized actions, keeps fixed values, and never silently runs a 
     expect(change.mock.calls[0]![0]).toMatchObject({
       values: { title: "Bee", source: "Expo", kind: "prospect" },
     });
+  } finally {
+    await close();
+  }
+});
+
+it("opens a team list's own entry form for its add, never a prospect draft", async () => {
+  const { render, button, change, target, container, close } = mount();
+  const form = { environmentId: target.environmentId, orgId: target.orgId, list: "leads" };
+  try {
+    await render(entry, ["list:leads", "deals"]);
+    await act(async () => button(entry.label).click());
+    expect(phone.navigate).toHaveBeenLastCalledWith("KinListEntryNew", form);
+    await act(async () => button("Leads").click());
+    expect(phone.navigate).toHaveBeenLastCalledWith("KinListEntryNew", form);
+    expect(container.querySelector("input")).toBeNull();
+    await render({ ...entry, set: { state: "open" } }, ["list:leads"]);
+    expect(button(entry.label)).toBeNull();
+    expect(container.textContent).toContain("computer");
+    phone.entry = false;
+    await render(entry, ["list:leads"]);
+    expect(button(entry.label)).toBeNull();
+    expect(button("Leads")).toBeNull();
+    phone.entry = true;
+    await render(entry, ["deals"]);
+    expect(button(entry.label)).toBeNull();
+    expect(button("Leads")).toBeNull();
+    expect(change).not.toHaveBeenCalled();
   } finally {
     await close();
   }

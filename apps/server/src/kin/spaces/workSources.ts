@@ -1,12 +1,21 @@
 import { customValues } from "./customFields.ts";
+import {
+  customPlan,
+  isSpaceRegister,
+  registerValues,
+  resolveCustomRegister,
+  resolveRegisterLinks,
+  validMoney,
+} from "./customRegisterSource.ts";
 import { milestoneLinks } from "../work/projectSpine.ts";
 import { parseFields } from "../work/lists.ts";
-import type {
-  KinSpaceCustomField,
-  KinOrgId,
-  KinRecordState,
-  KinSpaceField,
-  KinSpaceRow,
+import {
+  type KinOrgId,
+  type KinRecordState,
+  type KinSpaceCustomField,
+  type KinSpaceField,
+  type KinSpaceRegister,
+  type KinSpaceRow,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,6 +33,7 @@ import {
 } from "../work/recordRows.ts";
 import { listDef, stateLabel, PRESETS } from "../work/registers.ts";
 import {
+  allSeeMoney,
   placesOf,
   notesSeenBy,
   clientsPlaceSeenBy,
@@ -35,13 +45,18 @@ import {
 } from "../work/teamView.ts";
 
 export const workLists = ["work", "projects", "invoices"] as const;
-type WorkList = (typeof workLists)[number];
+export type WorkList = (typeof workLists)[number] | KinSpaceRegister;
 
 export const workFields = Effect.fn("KinSpaces.workFields")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
   list: WorkList,
 ) {
+  if (isSpaceRegister(list)) {
+    const def = yield* resolveCustomRegister(orgId, viewer, list);
+    if (def === null) return null;
+    return (yield* customPlan(orgId, viewer, def)).fields;
+  }
   if (viewer._tag === "people") {
     if (!viewer.people.length) return null;
     if (list !== "work")
@@ -89,6 +104,8 @@ export interface WorkPage {
   readonly offset: number;
   readonly limit: number;
   readonly openKey?: string | undefined;
+  /** Whether SQL paging excludes `state = 'done'` rows; defaults to `true` for work/projects/custom registers and `false` for invoices. */
+  readonly excludeDone?: boolean | undefined;
 }
 export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   orgId: KinOrgId,
@@ -97,14 +114,27 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   page: WorkPage | undefined,
   extra: readonly KinSpaceCustomField[],
 ) {
+  const customRef = isSpaceRegister(list) ? list : null;
+  const customDef = customRef ? yield* resolveCustomRegister(orgId, viewer, customRef) : null;
+  if (customRef && customDef === null) {
+    return {
+      rows: [] as KinSpaceRow[],
+      ...(page ? { page: { total: 0, private: false, opened: undefined } } : {}),
+    };
+  }
+  const plan = customDef ? yield* customPlan(orgId, viewer, customDef) : null;
+  const registerId = customDef?.id ?? list;
   const sql = yield* SqlClient.SqlClient;
   const due = list === "invoices" && viewer._tag === "ownerLevel" ? invoiceDue(sql) : sql`r.due_at`;
   const visible = list === "projects" ? crmSeenBy(sql, viewer) : seenBy(sql, viewer);
-  const where = sql`r.org_id = ${orgId} AND r.register_id = ${list} AND ${visible}`;
-  const filter = page && list !== "invoices" ? sql`${where} AND r.state <> 'done'` : where;
-  const writes = extra.length > 0 && !viewer.keyed;
+  const where = sql`r.org_id = ${orgId} AND r.register_id = ${registerId} AND ${visible}`;
+  const excludeDone = page !== undefined && (page.excludeDone ?? list !== "invoices");
+  const filter = excludeDone ? sql`${where} AND r.state <> 'done'` : where;
+  const writes = (plan !== null || extra.length > 0) && !viewer.keyed;
   const member =
     writes && viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
+  const readJson = extra.length > 0 || (plan !== null && plan.storedFields.length > 0);
+  const readAmount = list === "invoices" || plan?.hasAmount === true;
   const [stats] = page
     ? yield* sql<{
         n: number;
@@ -121,19 +151,29 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       json: string | null;
       owner: string;
       state: KinRecordState;
+      category: string | null;
       due: number | null;
+      date: number | null;
       updated: number;
       private: number;
       minor: number | null;
       currency: string | null;
     }>`
-    SELECT r.record_id AS recordId, r.key,r.rev,r.title,${extra.length ? sql`r.fields_json` : sql`NULL`} AS json,r.owner_kind || ':' || r.owner_id AS owner,r.state,
+    SELECT r.record_id AS recordId, r.key,r.rev,r.title,${readJson ? sql`r.fields_json` : sql`NULL`} AS json,r.owner_kind || ':' || r.owner_id AS owner,r.state,
+      ${plan?.hasCategory ? sql`r.category` : sql`NULL`} AS category,
       ${member && list === "invoices" ? sql`r.state = 'open' AND ${leadsEntryProject(sql, viewer)}` : sql`0`} AS draft,
-      ${due} AS due, r.updated_at AS updated,(r.sensitive OR ${inheritedSensitive(sql)}) AS private,
-      CASE WHEN r.register_id = 'invoices' THEN r.amount_minor END AS minor,r.currency
+      ${due} AS due, ${plan?.hasDate ? sql`r.date_at` : sql`NULL`} AS date, r.updated_at AS updated,(r.sensitive OR ${inheritedSensitive(sql)}) AS private,
+      ${readAmount ? sql`r.amount_minor` : sql`NULL`} AS minor,${readAmount ? sql`r.currency` : sql`NULL`} AS currency
     FROM kin_records r WHERE ${key === undefined ? filter : sql`${where} AND r.key = ${key}`} AND ${countedEntry(sql)}
     ORDER BY r.updated_at DESC,r.key
     ${key !== undefined ? sql`LIMIT 1` : page ? sql`LIMIT ${page.limit} OFFSET ${page.offset}` : sql``}`;
+    const parsedByRow = readJson
+      ? rows.map((row) => (row.json ? parseFields(row.json) : {}))
+      : undefined;
+    const links =
+      plan && parsedByRow
+        ? yield* resolveRegisterLinks(orgId, viewer, plan.linkFields, parsedByRow)
+        : new Map();
     const can =
       member && list !== "projects" && rows.length
         ? yield* teamCan(
@@ -146,38 +186,50 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
             }),
           )
         : undefined;
-    return rows.map((row): KinSpaceRow => ({
-      key: row.key,
-      rev: row.rev,
-      can: {
-        edit:
-          writes &&
-          (viewer._tag === "ownerLevel" ||
-            (list === "projects"
-              ? member !== undefined && row.owner === `person:${member}` && !row.private
-              : can?.get(row.recordId)?.edit === true)),
-        remove: false,
-      },
-      ...(row.private || list === "invoices" ? { sensitive: true } : {}),
-      values: {
-        title: row.title,
-        ...(row.json ? customValues(extra, parseFields(row.json)) : {}),
-        owner: row.owner,
-        state: row.state,
-        due: row.due === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.due)),
-        updated: DateTime.formatIso(DateTime.makeUnsafe(row.updated)),
-        ...(list === "invoices"
-          ? {
-              amount:
-                row.minor === null || !row.currency
-                  ? null
-                  : { minor: row.minor, currency: row.currency },
-            }
-          : {}),
-      },
-    }));
+    return rows.map((row, index): KinSpaceRow => {
+      const parsed = parsedByRow?.[index];
+      return {
+        key: row.key,
+        rev: row.rev,
+        can: {
+          edit:
+            writes &&
+            (viewer._tag === "ownerLevel" ||
+              (list === "projects"
+                ? member !== undefined && row.owner === `person:${member}` && !row.private
+                : can?.get(row.recordId)?.edit === true)),
+          remove: false,
+        },
+        ...(row.private || list === "invoices" ? { sensitive: true } : {}),
+        values: {
+          ...(plan && parsed ? registerValues(plan.storedFields, parsed, links) : {}),
+          ...(extra.length && parsed ? customValues(extra, parsed) : {}),
+          title: row.title,
+          owner: row.owner,
+          state: row.state,
+          ...(plan?.hasCategory
+            ? { category: row.category !== null && row.category !== "" ? row.category : null }
+            : {}),
+          due: row.due === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.due)),
+          ...(plan?.hasDate
+            ? { date: row.date === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.date)) }
+            : {}),
+          updated: DateTime.formatIso(DateTime.makeUnsafe(row.updated)),
+          ...(readAmount
+            ? {
+                amount:
+                  list === "invoices"
+                    ? row.minor === null || !row.currency
+                      ? null
+                      : { minor: row.minor, currency: row.currency }
+                    : validMoney(row.minor, row.currency),
+              }
+            : {}),
+        },
+      };
+    });
   });
-  const rows = yield* select();
+  const rows = page && page.limit === 0 ? [] : yield* select();
   const opened =
     page?.openKey && !rows.some((row) => row.key === page.openKey)
       ? (yield* select(page.openKey))[0]
@@ -205,6 +257,10 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
   now: number,
 ) {
   if (viewer._tag === "people" && !viewer.people.length) return;
+  const customRef = isSpaceRegister(list) ? list : null;
+  const customDef = customRef ? yield* resolveCustomRegister(orgId, viewer, customRef) : null;
+  if (customRef && customDef === null) return;
+  const registerId = customDef?.id ?? list;
   const clientsOn = yield* sectionOnFor(orgId, "clients");
   if (list === "projects" && !clientsOn) return;
   if (list === "invoices" && !(yield* sectionOnFor(orgId, "invoices"))) return;
@@ -216,10 +272,11 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
         list === "work" && viewer._tag === "people" ? leadsEntryProject(sql, viewer) : sql`1`
       } AS leadsProject`,
     )}
-    WHERE r.org_id=${orgId} AND r.register_id=${list} AND r.key=${row.key} AND r.rev=${row.rev}
-    AND ${list === "projects" ? crmSeenBy(sql, viewer) : seenBy(sql, viewer)}`;
+    WHERE r.org_id=${orgId} AND r.register_id=${registerId} AND r.key=${row.key} AND r.rev=${row.rev}
+    AND ${list === "projects" ? crmSeenBy(sql, viewer) : seenBy(sql, viewer)} AND ${countedEntry(sql)}`;
   if (!source) return;
   const plainTask = list === "work" && viewer._tag === "people" && source.leadsProject !== 1;
+  const strictClient = plainTask || (customDef !== null && viewer._tag === "people");
   const checklist = stepsOf(source);
   const parentIds = [source.projectId, source.partyId].filter((id): id is string => id !== null);
   const parents =
@@ -227,9 +284,9 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
       ? yield* sql<{ id: string; list: string; title: string }>`
     SELECT r.record_id AS id, r.register_id AS list, r.title FROM kin_records r
     WHERE r.org_id=${orgId} AND r.record_id IN ${sql.in(parentIds)}
-      AND ((r.register_id = 'projects' AND ${seenBy(sql, viewer)})
+      AND ((r.register_id = 'projects' AND ${customDef ? crmSeenBy(sql, viewer) : seenBy(sql, viewer)})
         OR (r.register_id = 'clients' AND ${
-          plainTask
+          strictClient
             ? sql`${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}`
             : seenBy(sql, viewer)
         }))`
@@ -245,18 +302,24 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
     (source.projectId === null || project !== undefined)
       ? yield* milestoneLinks(source, viewer)
       : {};
-  const invoice =
-    list === "invoices" && source.state !== "open" ? toRecord(source, now) : undefined;
+  const showPayments =
+    list === "invoices"
+      ? source.state !== "open"
+      : customDef !== null &&
+        customDef.payments === true &&
+        customDef.amount &&
+        (viewer._tag === "ownerLevel" || (yield* allSeeMoney(orgId, viewer.people)));
+  const paid = showPayments ? toRecord(source, now) : undefined;
   return {
     list,
     row,
     ...(source.shownNotes.trim() ? { brief: source.shownNotes.trim() } : {}),
-    ...(source.urgent ? { urgent: true as const } : {}),
+    ...(list === "work" && source.urgent ? { urgent: true as const } : {}),
     ...(checklist.length ? { checklist } : {}),
     ...(project ? { project } : {}),
     ...(party ? { party } : {}),
     ...(milestone ? { milestone: milestone.title } : {}),
-    ...(invoice?.balance ? { balance: invoice.balance } : {}),
-    ...(invoice?.received?.minor ? { received: invoice.received } : {}),
+    ...(paid?.balance ? { balance: paid.balance } : {}),
+    ...(paid?.received?.minor ? { received: paid.received } : {}),
   };
 });

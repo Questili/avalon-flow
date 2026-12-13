@@ -1,14 +1,17 @@
 import { kinSpaceHome } from "../kinSpaceHome.ts";
 import type {
+  KinListDefinition,
+  KinShell,
   KinSpaceView,
   KinSpaceShapeInput,
   KinSpaceShapeResult,
   KinSpaceOp,
+  KinSpaceRegister,
 } from "@t3tools/contracts";
 import { msg, type M } from "gt-i18n";
 import { useRef, useState } from "react";
 import { kinFailure } from "../kinAnswers.ts";
-import type { KinListOutcome } from "../kinLists.ts";
+import { kinListOpenToTeam, type KinListOutcome } from "../kinLists.ts";
 import {
   KIN_SPACE_COPY,
   kinSpaceBlockTitle,
@@ -25,6 +28,11 @@ export const SPACE_MANAGE = {
   createHint: msg(
     "Start with the same records and a fresh layout. Everyone keeps their existing access.",
   ),
+  createListHint: msg(
+    "Start with this list’s entries and a fresh layout. Everyone keeps their existing access.",
+  ),
+  source: msg("Start from"),
+  sourceSpace: msg("This space’s records"),
   name: msg("Space name"),
   rename: msg("Rename space"),
   archive: msg("Archive space"),
@@ -36,16 +44,35 @@ export const SPACE_MANAGE = {
   confirm: msg("Confirm archive"),
 };
 type Change = Omit<KinSpaceShapeInput, "orgId" | "space">;
+
+/** Whether this sheet offers a new team space, so the app reads list definitions only then. */
+export const kinTeamLayoutCreates = (view: KinSpaceView) =>
+  view.team?.manage === true && view.team.archived !== true && !view.space.startsWith("team-");
+
+/** The lists a new team space may start from: active company lists shared with the team. */
+export const kinSpaceSourceLists = (
+  lists: ReadonlyArray<KinListDefinition>,
+  shell: KinShell | null | undefined,
+) =>
+  lists.flatMap((def) =>
+    def.archivedAt === null && kinListOpenToTeam(def, shell)
+      ? [{ ref: `list:${def.list}` satisfies KinSpaceRegister, name: def.name }]
+      : [],
+  );
+
 export function useTeamLayout(
   view: KinSpaceView,
   shape: (change: Change) => Promise<KinListOutcome<KinSpaceShapeResult>>,
   close: () => void,
   m: M,
   newId: () => string,
+  lists: ReadonlyArray<KinListDefinition>,
+  shell: KinShell | null | undefined,
 ) {
   const team = view.team;
   const [action, setAction] = useState<"create" | "rename" | "archive" | null>(null);
   const [name, setName] = useState("");
+  const [source, setSource] = useState<KinSpaceRegister | null>(null);
   const [id] = useState(() => "team-" + newId().replaceAll("-", "").slice(0, 24).toLowerCase());
   const custom = view.space.startsWith("team-");
   const archived = team?.archived === true;
@@ -84,6 +111,15 @@ export function useTeamLayout(
     (field) => void submit({ field }),
   );
   const layout = kinSpaceHome(view, m);
+  const sources = kinTeamLayoutCreates(view) ? kinSpaceSourceLists(lists, shell) : [];
+  const chosen = source === null ? null : (sources.find((one) => one.ref === source) ?? null);
+  const nameOf = (ref: KinSpaceRegister | null) =>
+    sources.find((one) => one.ref === ref)?.name.slice(0, 60) ?? "";
+  const choose = (ref: KinSpaceRegister | null) => {
+    setSource(ref);
+    setProblem(null);
+    if (!name.trim() || name === nameOf(source)) setName(nameOf(ref));
+  };
   const blocks =
     archived || view.from !== "starter"
       ? []
@@ -159,6 +195,7 @@ export function useTeamLayout(
                         label: m(SPACE_MANAGE.create),
                         run: () => {
                           setName("");
+                          setSource(null);
                           setAction("create");
                         },
                       },
@@ -172,7 +209,31 @@ export function useTeamLayout(
           hint:
             action === "rename"
               ? null
-              : m(action === "create" ? SPACE_MANAGE.createHint : SPACE_MANAGE.archiveHint),
+              : m(
+                  action === "archive"
+                    ? SPACE_MANAGE.archiveHint
+                    : source === null
+                      ? SPACE_MANAGE.createHint
+                      : SPACE_MANAGE.createListHint,
+                ),
+          sources:
+            action === "create" && sources.length > 0
+              ? {
+                  label: m(SPACE_MANAGE.source),
+                  options: [
+                    {
+                      label: m(SPACE_MANAGE.sourceSpace),
+                      selected: source === null,
+                      choose: () => choose(null),
+                    },
+                    ...sources.map((one) => ({
+                      label: one.name,
+                      selected: source === one.ref,
+                      choose: () => choose(one.ref),
+                    })),
+                  ],
+                }
+              : null,
           submit: m(action === "archive" ? SPACE_MANAGE.confirm : SPACE_MANAGE[action]),
           input:
             action === "archive"
@@ -180,9 +241,13 @@ export function useTeamLayout(
               : { label: m(SPACE_MANAGE.name), value: name, change: setName },
           valid:
             action === "archive" ||
-            (!!name.trim() && (action === "create" || name.trim() !== view.body.name)),
+            (!!name.trim() &&
+              (action === "create"
+                ? source === null || chosen !== null
+                : name.trim() !== view.body.name)),
           cancel: () => {
             setAction(null);
+            setSource(null);
             setProblem(null);
           },
           save: () =>
@@ -190,7 +255,7 @@ export function useTeamLayout(
               action === "archive"
                 ? { archive: true }
                 : action === "create"
-                  ? { create: { id, name: name.trim() } }
+                  ? { create: { id, name: name.trim(), ...(chosen ? { list: chosen.ref } : {}) } }
                   : { ops: [{ op: "name", name: name.trim() }] },
             ),
         }
