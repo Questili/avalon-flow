@@ -1339,6 +1339,8 @@ it.effect("leaving revokes space editing without handing over private promises o
       assert.lengthOf((yield* promises(arjun)).promises, 1);
       const now = yield* Clock.currentTimeMillis;
       yield* snoozeFact(orgId, arjunId, "mail-gap", now, now + 60_000);
+      yield* ctx.sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('arjun-editor', ${orgId}, ${arjunId}, ${now})`;
       yield* setEditor(orgId, "tasks", owner.personId, arjunId, true);
       assert.isTrue((yield* teamRights(orgId, "tasks", arjunId)).edit);
 
@@ -1350,6 +1352,7 @@ it.effect("leaving revokes space editing without handing over private promises o
 
       yield* bringBack(ctx, "Arjun", arjunId);
       assert.isFalse((yield* teamRights(orgId, "tasks", arjunId)).edit);
+      assert.equal((yield* teamRights(orgId, "tasks", owner.personId)).editorRev, 2);
       assert.isTrue((yield* factSnoozes(orgId, arjunId, now)).has("mail-gap"));
       assert.lengthOf((yield* promises(arjun)).promises, 1);
     }),
