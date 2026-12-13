@@ -274,7 +274,8 @@ plain group and run the one they started (shown as **Runs this group**). A teamm
 people and agents they may message, and never a pair the owner or a co-owner restricted from
 messaging each other. A teammate who runs a group can clear it only when no owner or co-owner is
 in it and no Confirm card is waiting, and can delete it only when no owner or co-owner is in it.
-The first agent you pick answers when a message names nobody; write `@` and a name to ask another.
+The first agent you pick answers general messages. If you reply to a teammate or mention only
+people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
 People in a group can ask its agents to talk things through; only the owner and co-owners can have an agent
 start work there. Anyone can give an agent a task in Tasks, and it then works with that person's
@@ -284,20 +285,18 @@ In a group, an agent won't show something to people who can't see it. Ask about 
 and it answers you privately instead.
 
 The **company chat** is one group with the whole team and your agents. Turn it on under **Settings →
-Team** and pick which agent answers when nobody is named.
+Team** and pick which agent answers general messages.
 
 The **team agent**, set under **Settings → Team**, is the one every teammate can chat with. It sees only
 what each person may see.
 
 ### Group questions and agent discussions
 
-The first agent you select coordinates general questions. Change the coordinator in group
-details. Use @ to address particular agents. Mentioning another person doesn’t ask the
-coordinator to reply.
-
-The Team room no longer appears in Chats. Owners and co-owners can still follow the link
-from a discussion’s outcome to its history. A group conversation never brings in anyone’s
+Change the group’s coordinator in group details. A group conversation never brings in anyone’s
 private chat with an agent.
+
+The Team room stays out of Chats and unread counts. Only owners and co-owners can follow
+a discussion from the link in the original chat or in a check-in.
 
 - Whose call it is decides. Agents with a stake may speak once uninvited, a decision can be objected
   to once, and every discussion ends: decided, parked, or brought to you.
