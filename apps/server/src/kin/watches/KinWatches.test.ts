@@ -14,6 +14,7 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRetention from "../persistence/KinRetention.ts";
 import { context } from "../pulse/KinPulse.ts";
+import { setHold } from "../pulse/holds.ts";
 import { KinWatchdogGithubReader, type GithubItemState } from "../triggers/watchdogs.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -513,6 +514,29 @@ describe("Kin watches", () => {
           (one) => one.watchId === watch!.watchId,
         ),
       );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a personal reminder hold cannot pause the company’s payment watch", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* setHold({
+        orgId,
+        at: T0 - HOUR,
+        recordKey: "INV-11",
+        forPersonId: rhea,
+        by: { _tag: "person", personId: rhea },
+        onWordOf: null,
+        until: T0 + 2 * DAY,
+        note: null,
+        covered: () => [],
+      });
+      yield* runAt(T0);
+      assert.deepStrictEqual(
+        (yield* looks).map((one) => one.outcome),
+        ["nothing_new"],
+      );
+      assert.isNull((yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.aside);
     }).pipe(Effect.provide(layer)),
   );
 

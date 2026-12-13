@@ -86,6 +86,7 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
   readonly agentId: KinAgentId;
   readonly now: number;
   readonly wokeFor: ReadonlyArray<string>;
+  readonly personId?: string | undefined;
   readonly pulseEvents?: ReadonlyArray<string> | undefined;
   /** A check-in: the facts it was given to tell (`kin_pulse_told`). */
   readonly checkIn?: ReadonlySet<string> | undefined;
@@ -102,6 +103,7 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
     orgId: input.orgId,
     at: input.now,
     viewer: { _tag: "owner" },
+    personId: input.personId,
     limit: 200,
   });
   const all =

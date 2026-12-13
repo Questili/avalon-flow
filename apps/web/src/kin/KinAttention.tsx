@@ -349,7 +349,9 @@ export function KinAttentionHandled(props: {
                 variant="outline"
                 aria-label={KIN_ATTENTION.undoFor(row.title)}
                 disabled={props.handler.busy === row.factKey}
-                onClick={() => void props.handler.send(row.factKey, "undo")}
+                onClick={() =>
+                  void props.handler.send(row.factKey, "undo", undefined, row.undoHandled)
+                }
               >
                 <KinPendingLabel pending={props.handler.busy === row.factKey}>
                   {KIN_ATTENTION.undo}

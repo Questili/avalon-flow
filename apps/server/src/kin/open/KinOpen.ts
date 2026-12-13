@@ -7,6 +7,7 @@ import {
   type KinPersonId,
   type KinWaitingItem,
   KinRecordKey,
+  kinChatWaiting,
   kinPulseFactRecord,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -187,7 +188,9 @@ const waitingWithSettled = Effect.fn("KinOpen.waitingWithSettled")(function* (
   personId: OpenViewer["personId"],
   at: number,
 ) {
-  const waiting = yield* waitingFor({ _tag: "person", orgId, personId }, { others: true });
+  const waiting = (yield* waitingFor({ _tag: "person", orgId, personId }, { others: true })).filter(
+    kinChatWaiting,
+  );
   return { waiting, settled: yield* settledWaiting(orgId, at, waiting) };
 });
 

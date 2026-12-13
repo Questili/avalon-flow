@@ -9,6 +9,7 @@ import {
   KinWaitingItem,
   KinWidget,
   kinInboxGroupFaces,
+  kinChatWaiting,
   kinComputerNoticeId,
   kinNoticesOnlyChat,
   kinPreviewText,
@@ -287,16 +288,13 @@ export interface KinInboxView {
 export const kinWaitingChat = (item: KinWaitingItem, chats: ReadonlyArray<KinChatSummary>) =>
   chats.find((chat) => chat.orgId === item.orgId && chat.chatId === item.chatId);
 
-const chatWaiting = (item: KinWaitingItem) =>
-  !kinNoticesOnlyChat(item) && !kinComputerNoticeId(item.messageId);
-
 export const kinCountedWaiting = (
   waiting: ReadonlyArray<KinWaitingItem>,
   chats: ReadonlyArray<KinChatSummary>,
 ) =>
   waiting.filter(
     (item) =>
-      chatWaiting(item) &&
+      kinChatWaiting(item) &&
       item.waitsFor === undefined &&
       (item.ordinaryTurnAsk === undefined ||
         !kinWaitingAskHeld(item, kinWaitingChat(item, chats)?.activeWakeups)),
@@ -320,7 +318,7 @@ export function kinChatWaitingMessage(
   for (const item of waiting) {
     // The host only sets `waitsFor` when a card waits on someone other than the viewer.
     if (
-      !chatWaiting(item) ||
+      !kinChatWaiting(item) ||
       item.waitsFor !== undefined ||
       item.resolvedAt !== null ||
       item.messageId === null
@@ -351,10 +349,12 @@ function kinInboxFold(chat: KinChatSummary, waitingCount: number): KinInboxFold 
 export function selectKinInboxView(state: KinInboxState): KinInboxView {
   const byAge = (a: KinWaitingItem, b: KinWaitingItem) =>
     a.createdAt.localeCompare(b.createdAt) || a.waitingId.localeCompare(b.waitingId);
-  const waiting = state.waiting.filter((item) => chatWaiting(item) && item.waitsFor === undefined);
+  const waiting = state.waiting.filter(
+    (item) => kinChatWaiting(item) && item.waitsFor === undefined,
+  );
   const groups = new Map<string, { name: string; items: Array<KinWaitingItem> }>();
   for (const item of state.waiting) {
-    if (item.waitsFor === undefined || !chatWaiting(item)) continue;
+    if (item.waitsFor === undefined || !kinChatWaiting(item)) continue;
     const group = groups.get(item.waitsFor.personId) ?? { name: item.waitsFor.name, items: [] };
     group.items.push(item);
     groups.set(item.waitsFor.personId, group);

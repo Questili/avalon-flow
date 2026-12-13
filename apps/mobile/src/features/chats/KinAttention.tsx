@@ -274,7 +274,9 @@ export function KinAttentionHandled(props: {
               title={row.title}
               detail={row.handled}
               busy={props.handler.busy === row.factKey}
-              onUndo={() => void props.handler.send(row.factKey, "undo")}
+              onUndo={() =>
+                void props.handler.send(row.factKey, "undo", undefined, row.undoHandled)
+              }
             />
           ))
         : null}

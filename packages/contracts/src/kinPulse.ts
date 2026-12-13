@@ -330,6 +330,8 @@ export const KinPulseHandleInput = Schema.Struct({
   orgId: KinOrgId,
   factKey: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
   action: KinPulseHandleAction,
+  /** Undo only the handling the screen showed, not a newer answer or one underneath a snooze. */
+  undoHandled: Schema.optional(KinPulseHandled),
   /** For `got_it`: hidden until the start of this day in the owner's time zone; default 3 days. */
   until: Schema.optional(KinDay),
 });
