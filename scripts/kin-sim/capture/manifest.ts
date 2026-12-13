@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads and writes native browser and device artifacts.
+// oxlint-disable effecttsgo/node-builtin-import -- reads and writes native browser and device artifacts.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { PNG } from "pngjs";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off globalFetch:off - a dev benchmark CLI.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-fetch -- a dev benchmark CLI.
 /**
  * kin-bench: one command that seeds the large invented company, serves the production web build,
  * and measures the web client, the wire, the server and the agent prompts, several times each.
@@ -425,7 +425,7 @@ async function main() {
           metric(
             "server",
             `read.${key}`,
-            `${method}`,
+            method,
             "ms",
             samples,
             `answer ${Math.round(bytes / 1024)} KB`,

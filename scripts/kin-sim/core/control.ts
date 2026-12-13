@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - loopback-only simulator control port.
+// oxlint-disable effecttsgo/node-builtin-import -- loopback-only simulator control port.
 import * as NodeHttp from "node:http";
 import * as Schema from "effect/Schema";
 import type { Instance } from "../../kin-verify/instance.ts";

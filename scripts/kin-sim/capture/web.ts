@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- writes verified browser captures with a browser clock origin.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- writes verified browser captures with a browser clock origin.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { webPoseDevice } from "../kit/web/pose.ts";

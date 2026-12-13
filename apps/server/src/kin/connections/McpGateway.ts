@@ -56,7 +56,7 @@ export class KinGatewayError extends Schema.TaggedError<KinGatewayError>()(
   "KinGatewayError",
   GatewayErrorFields.fields,
 ) {
-  // @effect-diagnostics-next-line overriddenSchemaConstructor:off -- made in Kin, never decoded.
+  // oxlint-disable-next-line effecttsgo/overridden-schema-constructor -- made in Kin, never decoded.
   constructor(props: typeof GatewayErrorFields.Type) {
     super(props);
     // Loggers and spans copy an error's own keys and its JSON; the service's words stay out.

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - GitHub's own HMAC over a delivery, and logs as text.
+// oxlint-disable effecttsgo/node-builtin-import -- GitHub's own HMAC over a delivery, and logs as text.
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";

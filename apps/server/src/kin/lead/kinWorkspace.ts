@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a pure path check that T3 core calls without a Path service.
+// oxlint-disable effecttsgo/node-builtin-import -- a pure path check that T3 core calls without a Path service.
 import * as NodePath from "node:path";
 
 /** Whether `root` is inside Kin's state (`<stateDir>/kin`): an agent's memory and notes. */

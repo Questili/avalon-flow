@@ -44,9 +44,11 @@ vi.mock("react-native", () => ({
     return <div>{props.children}</div>;
   },
   View: (props: {
+    readonly "aria-hidden"?: boolean;
     readonly children?: ReactNode;
     readonly style?: { paddingVertical?: number; minHeight?: number };
   }) => {
+    if (props["aria-hidden"]) return null;
     if (props.style !== undefined) boxes.push(props.style);
     return <div>{props.children}</div>;
   },

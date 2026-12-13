@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fresh request IDs for isolated fixture records.
+// oxlint-disable effecttsgo/node-builtin-import -- fresh request IDs for isolated fixture records.
 import * as NodeCrypto from "node:crypto";
 import type { Host } from "../../capture/host.ts";
 import { targetOf, webAction } from "../../capture/web-actions.ts";

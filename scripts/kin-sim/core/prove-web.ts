@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - manual real-client simulator proof.
+// oxlint-disable effecttsgo/global-console -- manual real-client simulator proof.
 import * as NodeAssert from "node:assert/strict";
 import { type Instance, instanceOf, mintPairing, readState } from "../../kin-verify/instance.ts";
 import { deviceInvite } from "../../kin-verify/actors.ts";

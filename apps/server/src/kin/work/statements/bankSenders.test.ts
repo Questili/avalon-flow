@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the authority test inspects source imports.
+// oxlint-disable effecttsgo/node-builtin-import -- the authority test inspects source imports.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

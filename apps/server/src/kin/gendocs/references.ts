@@ -1,5 +1,5 @@
 import { sha256Hex } from "../shortHash.ts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- pure, synchronous content hashes (git's blob id among them); Digest would add a service.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- pure, synchronous content hashes (git's blob id among them); Digest would add a service.
 import * as NodeCrypto from "node:crypto";
 import { KinChatError, type KinOrgId } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";

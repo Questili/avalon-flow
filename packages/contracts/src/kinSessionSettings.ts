@@ -35,7 +35,6 @@ const Placement = Schema.Literals(["first_block", "system"]);
 export const KinStartList = Schema.Literals(["lastUsed", "threads", "kin"]);
 export type KinStartList = typeof KinStartList.Type;
 export const startList = KinStartList.pipe(withDefault(Effect.succeed("lastUsed" as const)));
-export const startListPatch = Schema.optionalKey(KinStartList);
 // Absent uses the built-in selection; null uses each agent’s own model.
 export const backgroundModel = Schema.optionalKey(Schema.NullOr(ModelSelection));
 export const backgroundModelPatch = Schema.optionalKey(

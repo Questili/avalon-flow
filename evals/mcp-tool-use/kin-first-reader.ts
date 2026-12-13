@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- CLI case files and output live outside the reader runtime.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- CLI case files and output live outside the reader runtime.
 import * as NodeFS from "node:fs";
 import * as NodeUtil from "node:util";
 

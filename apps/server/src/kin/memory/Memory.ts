@@ -476,18 +476,18 @@ const make = Effect.gen(function* () {
   const mainBranch = config.defaultBranch ?? "main";
 
   const providedStore = yield* Effect.serviceOption(ScopedMemoryStore.ScopedMemoryStore);
-  const store: ScopedMemoryStore.ScopedMemoryStore["Service"] = Option.isSome(providedStore)
-    ? providedStore.value
-    : yield* Effect.gen(function* () {
-        const blobs = BlobStore.layer(path.join(config.baseDirectory, "blobs"));
-        const fallbackLayer = ScopedMemoryStore.layer.pipe(
-          Layer.provide(ScopedMarkdownMemory.layer),
-          Layer.provide(blobs),
-          Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-        );
-        const built = yield* Layer.build(fallbackLayer);
-        return Context.get(built, ScopedMemoryStore.ScopedMemoryStore);
-      });
+  let store: ScopedMemoryStore.ScopedMemoryStore["Service"];
+  if (Option.isSome(providedStore)) store = providedStore.value;
+  else {
+    const blobs = BlobStore.layer(path.join(config.baseDirectory, "blobs"));
+    const fallbackLayer = ScopedMemoryStore.layer.pipe(
+      Layer.provide(ScopedMarkdownMemory.layer),
+      Layer.provide(blobs),
+      Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+    );
+    const built = yield* Layer.build(fallbackLayer);
+    store = Context.get(built, ScopedMemoryStore.ScopedMemoryStore);
+  }
 
   const locks = new Map<KinOrgId, Semaphore.Semaphore>();
   const writerLocks = new Map<KinOrgId, Semaphore.Semaphore>();

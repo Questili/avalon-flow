@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fresh request IDs for invented chat traffic.
+// oxlint-disable effecttsgo/node-builtin-import -- fresh request IDs for invented chat traffic.
 import * as NodeCrypto from "node:crypto";
 import { KinChatHistoryResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";

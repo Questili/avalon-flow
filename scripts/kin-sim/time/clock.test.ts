@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- clock fixture replay.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- clock fixture replay.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

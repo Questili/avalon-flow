@@ -45,6 +45,7 @@ export function AndroidScreenHeader(props: {
   readonly title: string;
   readonly titleContent?: ReactNode;
   readonly subtitle?: string | null;
+  readonly subtitleAccent?: boolean;
   readonly actions?: ReadonlyArray<AndroidHeaderAction>;
   readonly leading?: ReactNode;
   /** Drawn first among the buttons while there is room. */
@@ -151,7 +152,11 @@ export function AndroidScreenHeader(props: {
               </NativeText>
               {props.subtitle ? (
                 <NativeText
-                  color={colors["--color-foreground-muted"]}
+                  color={
+                    props.subtitleAccent
+                      ? colors["--color-primary-text"]
+                      : colors["--color-foreground-muted"]
+                  }
                   maxLines={1}
                   overflow="ellipsis"
                   style={subtitleTypography}

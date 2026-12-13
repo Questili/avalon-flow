@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures pin the outbox clock to a fixed ISO time.
+// oxlint-disable effecttsgo/global-date -- Fixtures pin the outbox clock to a fixed ISO time.
 import { KinChatId, type EnvironmentId } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";

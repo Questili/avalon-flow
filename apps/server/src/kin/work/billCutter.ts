@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the raster decoder is a separate OS process.
 import * as NodeURL from "node:url";
 import * as NodeV8 from "node:v8";
 
@@ -36,7 +35,7 @@ export const cutBillPage = Effect.fn("KinBills.cutBillPage")(function* (
   const environment = yield* HostProcess.Environment;
   const { bytes, ...page } = input;
   if (page.boxes.length > MAX_BILL_BOXES) return failed("box", null);
-  // @effect-diagnostics-next-line globalJsonInEffect:off -- The worker arguments only contain page numbers and boxes.
+  // oxlint-disable-next-line effecttsgo/global-json-in-effect -- The worker arguments only contain page numbers and boxes.
   const args = [...(isExecutable ? [] : [entry]), "__kin-bill-cutter", JSON.stringify(page)];
   const run = yield* runCapped({
     command: executable,

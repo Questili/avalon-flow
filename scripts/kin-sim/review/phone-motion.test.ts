@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- replays a local recorder fixture.
+// oxlint-disable effecttsgo/node-builtin-import -- replays a local recorder fixture.
 import * as NodeChildProcess from "node:child_process";
 import { expect, it } from "vite-plus/test";
 import { needs } from "../kit/needs.ts";

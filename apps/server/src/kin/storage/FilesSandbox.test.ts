@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the test lays out restore copies and reads the materialized folder.
+// oxlint-disable effecttsgo/node-builtin-import -- the test lays out restore copies and reads the materialized folder.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

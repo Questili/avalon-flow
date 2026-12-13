@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- deterministic Glean chunk hashing uses node:crypto SHA-256 directly.
+// oxlint-disable effecttsgo/node-builtin-import -- deterministic Glean chunk hashing uses node:crypto SHA-256 directly.
 import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";

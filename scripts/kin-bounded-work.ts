@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - Synchronous source and Git checks in a standalone CLI.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- Synchronous source and Git checks in a standalone CLI.
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stages a local reconnect tape from invented fixture data.
+// oxlint-disable effecttsgo/node-builtin-import -- stages a local reconnect tape from invented fixture data.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

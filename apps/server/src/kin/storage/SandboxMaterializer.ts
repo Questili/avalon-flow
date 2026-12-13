@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- sandbox materialization needs COPYFILE_FICLONE, COPYFILE_EXCL, lstat, and chmod 0o444/0o555, which Effect's FileSystem lacks.
+// oxlint-disable effecttsgo/node-builtin-import -- sandbox materialization needs COPYFILE_FICLONE, COPYFILE_EXCL, lstat, and chmod 0o444/0o555, which Effect's FileSystem lacks.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

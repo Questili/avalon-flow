@@ -255,7 +255,7 @@ export class KinLeadPrompt extends Context.Service<
       input: Pick<KinLeadPromptInput, "orgId" | "events">,
     ) => Effect.Effect<ReadonlyArray<KinAttachment>, KinLeadPromptError>;
   }
-  // @effect-diagnostics-next-line deterministicKeys:off -- LEAD-5 consumes this agreed service identity.
+  // oxlint-disable-next-line effecttsgo/deterministic-keys -- LEAD-5 consumes this agreed service identity.
 >()("t3/kin/lead/LeadPrompt") {
   static readonly layerWithProviders = (providers: ReadonlyArray<LeadContextProvider>) =>
     Layer.effect(

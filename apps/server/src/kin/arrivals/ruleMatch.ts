@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Node's IDNA conversion is pure.
 import * as NodeURL from "node:url";
 
 import { getPublicSuffix } from "tldts";

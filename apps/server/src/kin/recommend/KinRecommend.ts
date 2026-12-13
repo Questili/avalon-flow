@@ -444,8 +444,9 @@ export const list = Effect.fn("KinRecommend.list")(function* (
   const at = yield* Clock.currentTimeMillis;
   yield* onlyOwner(orgId, personId);
   const ctx = yield* ruleContext(orgId, personId, at);
-  const rows: Array<KinRecommendationRow> = [];
-  for (const row of yield* storedRows(orgId, {}, LIST_CAP)) rows.push(yield* rowOf(ctx, row));
+  const rows = yield* Effect.forEach(yield* storedRows(orgId, {}, LIST_CAP), (row) =>
+    rowOf(ctx, row),
+  );
   return { rows } satisfies KinRecommendationsResult;
 });
 

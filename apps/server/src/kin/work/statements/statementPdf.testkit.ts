@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- test PDFs are built byte by byte.
 import * as NodeBuffer from "node:buffer";
 
 const { Buffer } = NodeBuffer;

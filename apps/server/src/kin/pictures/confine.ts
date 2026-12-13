@@ -1,5 +1,5 @@
 import { capText } from "../text.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- a process group is signalled by number, which Effect's process API can't name.
+// oxlint-disable effecttsgo/node-builtin-import -- a process group is signalled by number, which Effect's process API can't name.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeDiagnosticsChannel from "node:diagnostics_channel";
 

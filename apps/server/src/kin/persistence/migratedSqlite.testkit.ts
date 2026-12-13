@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fixture walks migration imports and caches a SQLite template image on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture walks migration imports and caches a SQLite template image on disk.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

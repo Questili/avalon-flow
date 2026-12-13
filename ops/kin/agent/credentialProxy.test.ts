@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- standalone runner test outside Effect workspace.
+// oxlint-disable effecttsgo/node-builtin-import -- standalone runner test outside Effect workspace.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
@@ -641,7 +641,7 @@ describe("ops/kin/agent credential proxy", () => {
   });
 
   it("streams a large body with backpressure, survives a caller hanging up, and reuses sockets", async () => {
-    const chunk = `${"x".repeat(64 * 1024 - REAL_KEY.length)}`;
+    const chunk = "x".repeat(64 * 1024 - REAL_KEY.length);
     await withUpstream(
       (seen, res) => {
         if (seen.url === "/big") {

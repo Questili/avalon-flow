@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - drives the stub over HTTP and checks the panel's pure helpers.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- drives the stub over HTTP and checks the panel's pure helpers.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

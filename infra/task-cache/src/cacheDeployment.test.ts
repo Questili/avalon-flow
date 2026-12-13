@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - exercises the checkout marker with isolated files.
+// oxlint-disable effecttsgo/node-builtin-import -- exercises the checkout marker with isolated files.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

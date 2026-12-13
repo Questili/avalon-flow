@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - offline proof of a recorded reply arriving in Chromium.
+// oxlint-disable effecttsgo/node-builtin-import -- offline proof of a recorded reply arriving in Chromium.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Page } from "playwright-core";

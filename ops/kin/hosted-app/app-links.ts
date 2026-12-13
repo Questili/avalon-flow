@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-console, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

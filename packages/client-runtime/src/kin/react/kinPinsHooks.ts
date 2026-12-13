@@ -107,7 +107,7 @@ export function makeKinPinsHooks<R, ER>({
         const at = localNow();
         setNow(at);
         const next = kinNextDayStart(at, zones);
-        // @effect-diagnostics-next-line globalTimers:off -- React owns and cancels this one midnight timer.
+        // oxlint-disable-next-line effecttsgo/global-timers -- React owns and cancels this one midnight timer.
         if (next !== null) timeout = setTimeout(update, next.getTime() - at.getTime());
       };
       update();

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers format host ISO times for React render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import {
   KIN_RECORD_CHANGES_CAP,
   type KinDocDetail,

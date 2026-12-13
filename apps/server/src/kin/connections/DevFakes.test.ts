@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a loopback server that must never be reached, and the server's source read as text.
+// oxlint-disable effecttsgo/node-builtin-import -- a loopback server that must never be reached, and the server's source read as text.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";

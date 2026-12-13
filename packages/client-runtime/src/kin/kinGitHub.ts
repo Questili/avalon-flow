@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers format the App's set-up day for React render.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers format the App's set-up day for React render.
 import {
   formatKinWhen,
   KinConnectionKey,

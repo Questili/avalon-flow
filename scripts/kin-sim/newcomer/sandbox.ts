@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- enforces OS-level sandbox isolation for the worker process.
+// oxlint-disable effecttsgo/node-builtin-import -- enforces OS-level sandbox isolation for the worker process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers read the device's clock for React render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers read the device's clock for React render, outside an Effect runtime.
 import { formatKinWhen, KIN_CHOICE_DISMISS_ACTION } from "@t3tools/contracts";
 import type { KinWaitingItem, KinWidgetId } from "@t3tools/contracts";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a throwaway RSA key on disk, as a service-account file is.
+// oxlint-disable effecttsgo/node-builtin-import -- a throwaway RSA key on disk, as a service-account file is.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

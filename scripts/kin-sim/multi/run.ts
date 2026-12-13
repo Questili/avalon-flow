@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the paired capture ledger is written outside the checkout.
+// oxlint-disable effecttsgo/node-builtin-import -- the paired capture ledger is written outside the checkout.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { type Browser, type BrowserContext, chromium } from "playwright-core";

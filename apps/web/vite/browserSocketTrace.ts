@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Vite exposes the raw Node upgrade request.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite exposes the raw Node upgrade request.
 import type * as NodeHttp from "node:http";
 import type { Plugin } from "vite-plus";
 

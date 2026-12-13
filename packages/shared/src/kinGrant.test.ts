@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no KeyObject, generateKeyPairSync, or sign.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no KeyObject, generateKeyPairSync, or sign.
 import * as NodeCrypto from "node:crypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- reads the APPR-6 fixture synchronously at collection time.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- reads the APPR-6 fixture synchronously at collection time.
 import * as NodeFS from "node:fs";
 
 import { assert, describe, it } from "@effect/vitest";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- inspects a boss-owned transcript and canonical picture paths.
+// oxlint-disable effecttsgo/node-builtin-import -- inspects a boss-owned transcript and canonical picture paths.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { SessionPaths } from "./journal.ts";

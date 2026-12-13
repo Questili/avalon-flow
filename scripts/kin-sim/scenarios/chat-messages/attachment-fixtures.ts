@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off nodeBuiltinImport:off - sends invented bytes to this isolated verify instance.
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/node-builtin-import -- sends invented bytes to this isolated verify instance.
 import * as NodeCrypto from "node:crypto";
 import {
   AttachmentCreateUploadUrlResult,

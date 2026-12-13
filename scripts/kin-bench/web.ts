@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - kin-bench's browser measurements.
+// oxlint-disable effecttsgo/global-timers -- kin-bench's browser measurements.
 /**
  * The web client measured in each person's headless Chrome from kin-verify: timings from the
  * action to the first frame that shows its result, WebSocket frames through CDP, page metrics.

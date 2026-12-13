@@ -7,7 +7,10 @@ import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 
 class SmallModelUnavailable extends Schema.TaggedError<SmallModelUnavailable>()(
   "SmallModelUnavailable",
-  { generationDetail: Schema.optionalKey(Schema.String) },
+  {
+    generationDetail: Schema.optionalKey(Schema.String),
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
 ) {}
 
 class SmallModelUnparsable extends Schema.TaggedError<SmallModelUnparsable>()(
@@ -32,12 +35,14 @@ export const makeSmallModel = Effect.gen(function* () {
   }) {
     if (generation.generateStructuredText === undefined) return yield* new SmallModelUnavailable();
     const modelSelection = yield* input.modelSelection.pipe(
-      Effect.mapError(() => new SmallModelUnavailable()),
+      Effect.mapError((cause) => new SmallModelUnavailable({ cause })),
     );
     const cwd = yield* fs
       .makeTempDirectoryScoped({ prefix: input.directoryPrefix })
-      .pipe(Effect.mapError(() => new SmallModelUnavailable()));
-    const json = yield* input.data.pipe(Effect.mapError(() => new SmallModelUnavailable()));
+      .pipe(Effect.mapError((cause) => new SmallModelUnavailable({ cause })));
+    const json = yield* input.data.pipe(
+      Effect.mapError((cause) => new SmallModelUnavailable({ cause })),
+    );
     return yield* generation
       .generateStructuredText({
         cwd,

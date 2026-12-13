@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- runs and records isolated real-device proofs.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- runs and records isolated real-device proofs.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

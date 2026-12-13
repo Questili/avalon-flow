@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Tests point a restart at the same temporary stores.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests point a restart at the same temporary stores.
 import * as NodePath from "node:path";
 
 import * as Effect from "effect/Effect";

@@ -18,12 +18,15 @@ import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../kin/KinCommandPalette";
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
+import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
+import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
+import { isShellLessPage } from "../components/sidebar/mainAppLocation";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
@@ -60,8 +63,13 @@ import { KinUpdatedPage, kinShowsUpdatedPage } from "../kin/KinUpdatedLine";
 import { useKinToastPosition } from "../kin/kinToastPosition";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
+// Confirming a hosted pairing link strips its token from the URL, which reloads the routes; the
+// page must stay on its result instead of falling through to the hosted app.
+let hostedPairingPageOpened = false;
+
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
+    if (location.pathname !== "/pair") hostedPairingPageOpened = false;
     // Guest links open on the owner's tunnel host in a browser with no T3 session, and must
     // not trigger pairing or an environment connection.
     if (location.pathname === GUEST_PAGE_PATH) {
@@ -74,7 +82,11 @@ export const Route = createRootRoute({
     const kinLanding = kinRootLanding(location.pathname);
     if (kinLanding) return kinLanding;
 
-    if (location.pathname === "/pair" && hasHostedPairingRequest(new URL(window.location.href))) {
+    if (
+      location.pathname === "/pair" &&
+      (hostedPairingPageOpened || hasHostedPairingRequest(new URL(window.location.href)))
+    ) {
+      hostedPairingPageOpened = true;
       return {
         authGateState: {
           status: "hosted-pairing",
@@ -160,30 +172,21 @@ function RootRouteBranch() {
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
+  const isWelcome = /^\/welcome\/?$/.test(pathname);
   // Once true, stays true: a visit to /welcome means the bootstrap already chose a route.
-  const [returningFromWelcome, setReturningFromWelcome] = useState(pathname === "/welcome");
-  if (pathname === "/welcome" && !returningFromWelcome) setReturningFromWelcome(true);
+  const [returningFromWelcome, setReturningFromWelcome] = useState(isWelcome);
+  if (isWelcome && !returningFromWelcome) setReturningFromWelcome(true);
   const hostedPromptLinkLanding = useHostedPromptLinkLanding(
     authGateState.status === "hosted-static",
   );
 
-  if (pathname === GUEST_PAGE_PATH) return <Outlet />;
-
-  if (
-    pathname === "/pair" ||
-    pathname === "/connect" ||
-    pathname === "/connect-agent" ||
-    pathname === "/approve-agent"
-  ) {
-    return <Outlet />;
-  }
+  if (isShellLessPage(pathname)) return <Outlet />;
 
   // Handle links before onboarding redirects lose them.
   if (hostedPromptLinkLanding !== null) {
     return hostedPromptLinkLanding;
   }
 
-  const isWelcome = pathname === "/welcome";
   if (authGateState.status !== "authenticated" && authGateState.status !== "hosted-static") {
     return <Outlet />;
   }
@@ -194,16 +197,16 @@ function RootRouteBranch() {
   // first-run gate and the event router, whose first navigation would leave the page.
   const appHosts = (
     <>
+      {/* Pairing links confirm through ConfirmDialogHost, so this mounts alongside it. */}
       {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
-        <>
-          <DesktopAppActivationCoordinator />
-          <DesktopWebLinkCoordinator />
-        </>
+        <DesktopWebLinkCoordinator />
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
       <SshPasswordPromptDialog />
+      {/* Each of these draws in the window the user works in when it opens: see DialogWindow. */}
       <ConfirmDialogHost />
       <CustomSnoozeDialogHost />
+      <ThreadGroupDialogHost />
       <ConnectDeviceApprovalCoordinator />
       <UseInAnotherAppDialogHost />
       <KinCodingHosts primaryEnvironmentAuthenticated={primaryEnvironmentAuthenticated} />
@@ -215,11 +218,18 @@ function RootRouteBranch() {
       <AppSidebarLayout showSidebar={!isWelcome}>
         <Outlet />
       </AppSidebarLayout>
+      {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}
+      <ThreadPopoutHost />
     </CommandPalette>
   );
 
   return (
     <>
+      {/* Outside the Welcome/app branch: leaving Welcome remounts that subtree, which would drop
+          an activation in flight, such as the one that opens a project from Welcome. */}
+      {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
+        <DesktopAppActivationCoordinator />
+      ) : null}
       {isWelcome ? (
         <>
           {appHosts}
@@ -250,6 +260,9 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
   // Router pathname rather than window.location: desktop uses hash history, where the window path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
   const report = errorReport(error, pathname);
+  const restoreBundledFrontend = window.desktopBridge?.isCustomFrontend?.()
+    ? window.desktopBridge.restoreBundledFrontend
+    : undefined;
 
   if (kinShowsUpdatedPage(error)) return <KinUpdatedPage />;
   return (
@@ -268,6 +281,11 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
           <T>Reload app</T>
         </Button>
+        {restoreBundledFrontend ? (
+          <Button size="sm" variant="outline" onClick={() => void restoreBundledFrontend()}>
+            <T>Use bundled frontend</T>
+          </Button>
+        ) : null}
         <CopyErrorButton report={report} />
       </div>
 

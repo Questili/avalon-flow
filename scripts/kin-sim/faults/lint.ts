@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off - simulator fixture lint CLI.
+// oxlint-disable effecttsgo/global-console -- simulator fixture lint CLI.
 import { listScenarios, type ScenarioModule } from "../core/scenarios.ts";
 import { methods } from "../core/methods.ts";
 import { assertWireRule } from "../core/rules.ts";

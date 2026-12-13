@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- bounds the Chromium inspector stream.
 import { afterBounded } from "../core/delay.ts";
 import type { CDPSession, Page } from "playwright-core";
 

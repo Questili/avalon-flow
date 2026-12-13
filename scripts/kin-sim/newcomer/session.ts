@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- private Unix socket IPC and cross-invocation child ownership.
+// oxlint-disable effecttsgo/node-builtin-import -- private Unix socket IPC and cross-invocation child ownership.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";

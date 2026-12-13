@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- installed only on an owned verify-kin server.
+// oxlint-disable effecttsgo/node-builtin-import -- installed only on an owned verify-kin server.
 import * as NodePath from "node:path";
 import { instanceOf, ROOT } from "../../kin-verify/instance.ts";
 import { clockFile, readEpoch, scopedDate } from "./server-clock.ts";

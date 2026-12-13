@@ -395,9 +395,10 @@ it.effect(
       } as const;
       const propose = (sender: string) =>
         inToolCall(chat.showMailRule(host, { chatId: direct.chatId, state: mailRule(sender) }));
-      const rules = [];
-      for (const n of Array.from({ length: 12 }, (_, i) => i + 1))
-        rules.push(yield* propose(`vendor-${n}.example`));
+      const rules = yield* Effect.forEach(
+        Array.from({ length: 12 }, (_, i) => i + 1),
+        (n) => propose(`vendor-${n}.example`),
+      );
       assert.lengthOf(rules, 12);
       assert.deepStrictEqual(
         yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy"

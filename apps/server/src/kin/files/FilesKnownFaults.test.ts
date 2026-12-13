@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- These cases remove a stored blob under the service.
+// oxlint-disable effecttsgo/node-builtin-import -- These cases remove a stored blob under the service.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";

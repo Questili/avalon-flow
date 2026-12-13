@@ -1,5 +1,5 @@
 import { capText } from "../text.ts";
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - a dev and test fixture: PKCE, a JSON file, mail dates.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- a dev and test fixture: PKCE, a JSON file, mail dates.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import { WEEK_MS } from "../durations.ts";

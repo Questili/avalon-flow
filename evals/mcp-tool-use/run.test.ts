@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads the case ndjson files synchronously at module load
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1686,7 +1686,10 @@ it.effect("fails preview calls with T3's errors when browser access is off or a 
     });
     const status = yield* answer(unsupported, "preview_status");
     assert.isUndefined(status.is_error);
-    assert.include(String(status.content), '"available":false');
+    assert.deepEqual(
+      JSON.parse(String(status.content)),
+      browserCase(unsupported).setup.mocks?.preview_status,
+    );
     // An `$error` mock fails the call with its value, as Kin's refusals reach the agent.
     const refusing = browserCase(unsupported);
     const mocks = { record_create: { $error: { _tag: "No" } } };
@@ -1978,6 +1981,43 @@ it.each([
     assert.equal(checks.find((check) => check.check.startsWith("device recording"))?.pass, pass);
   },
 );
+
+it("grades sequenced press + snapshot and remote screenshot before failing local ls", () => {
+  const launcher = "/home/user/.t3/device/bin/agent-device";
+  const pressSnap = `${launcher} press 312 248 --settle; ${launcher} snapshot -i`;
+  const shot = "/tmp/proof/billing.png";
+  const pass = (
+    expect: Parameters<typeof gradeDevice>[0],
+    command: string,
+    output: string,
+    failed = false,
+  ) =>
+    gradeDevice(expect, {
+      launchers: [launcher],
+      calls: [{ step: 0, tool: "Bash", failed, input: { command }, output }],
+    }).every((check) => check.pass);
+
+  assert.isTrue(
+    pass({ input: true }, pressSnap, 'Pressed 312 248\n@e19 [switch] "Auto-renew" value="1"'),
+  );
+  assert.isFalse(pass({ input: true }, pressSnap, '@e11 [navigationBar] "Billing"'));
+  assert.isTrue(
+    pass(
+      { screenshot: shot },
+      `mkdir -p /tmp/proof && ${launcher} screenshot ${shot} && ls -l ${shot}`,
+      `Exit code 2\nScreenshot saved: ${shot}\nls: No such file or directory`,
+      true,
+    ),
+  );
+  assert.isFalse(
+    pass(
+      { screenshot: shot },
+      `${launcher} screenshot ${shot}`,
+      `Exit code 1\nScreenshot saved: ${shot}`,
+      true,
+    ),
+  );
+});
 
 it("requires successful managed open and a capture attempt for each UI case", () => {
   for (const c of deviceCases().filter((c) =>
@@ -3228,8 +3268,10 @@ it.each(["bound", "shared"])("R12 CAP-01 rejects unattributable recovery mutatio
     calls: [...good.calls, { step: 4, tool: "Bash", input: { command: cmd }, failed, output: out }],
   });
   assert.deepEqual(failed(c.expect, run(command, output)), []);
+  // A later local command may fail after the remote screenshot was saved.
+  assert.deepEqual(failed(c.expect, run(command, output, true)), []);
   for (const bad of [
-    run(command, output, true),
+    run(`${launcher} screenshot /tmp/proof/recovered.png`, output, true),
     run(command, `Error (COMMAND_FAILED): capture failed\n${output}`),
     run(command, `{"success":false}\n${output}`),
     run(command.replace("; ls", " || true; ls"), output),

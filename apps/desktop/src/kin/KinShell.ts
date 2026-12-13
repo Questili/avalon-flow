@@ -717,6 +717,10 @@ const make = Effect.gen(function* () {
       Effect.flatMap((window) => (Option.isSome(window) ? saveBounds(window.value) : Effect.void)),
     ),
     prepareCaptureReveal: Effect.void,
+    // The team shell only opens outside links. Coding-thread windows belong to the full desktop.
+    allowThreadPopout: Effect.fn("KinShell.allowThreadPopout")(function* () {}),
+    revealThreadPopout: Effect.fn("KinShell.revealThreadPopout")(function* () {}),
+    threadPopout: Effect.fn("KinShell.threadPopout")(() => Effect.succeedNone),
     dispatchMenuAction: Effect.fn("KinShell.dispatchMenuAction")(function* () {}),
     dispatchSnapShotEvent: Effect.fn("KinShell.dispatchSnapShotEvent")(function* () {}),
     zoomMain: Effect.fn("KinShell.zoomMain")(function* (direction) {

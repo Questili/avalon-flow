@@ -33,7 +33,7 @@ import {
 import { McpSchema } from "effect/ai";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- random ids for rows and secret names.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- random ids for rows and secret names.
 import * as NodeCrypto from "node:crypto";
 import {
   IsoDateTime,
@@ -1886,7 +1886,7 @@ const make = Effect.gen(function* () {
     ),
     Effect.timeoutOption("8 seconds"),
     Effect.map(Option.getOrElse(() => calendarStatus("unreachable"))),
-    Effect.flatMap((read) => Effect.map(Clock.currentTimeMillis, (at) => ({ ...read, at }))),
+    Effect.zipWith(Clock.currentTimeMillis, (read, at) => ({ ...read, at })),
   );
 
   const calendarCache = yield* Cache.makeWith(readCalendar, {
@@ -2822,11 +2822,7 @@ const make = Effect.gen(function* () {
       const listed = yield* listFor(input.orgId, row);
       yield* insertConnection(input.orgId, row, listed, undefined);
     });
-    yield* saved.pipe(
-      Effect.onExit((exit) =>
-        Exit.isSuccess(exit) ? Effect.void : forget(input.orgId, connectionId),
-      ),
-    );
+    yield* saved.pipe(Effect.onError(() => forget(input.orgId, connectionId)));
     return row;
   });
   const add = ownerOp("add", (input: KinConnectionAddInput) =>
@@ -3344,49 +3340,47 @@ const make = Effect.gen(function* () {
     close: CloseCards = () => Effect.void,
   ) {
     yield* owner(people, input.orgId);
-    return yield* Effect.gen(function* () {
-      const row = yield* connectionById(input.orgId, input.connectionId).pipe(provideSql);
-      if (row === undefined) return yield* notFound;
-      // A person's own mailbox or connection the owner level removes: its waiting cards close.
-      if (row.personId != null)
-        yield* removeOwn(
-          input.orgId,
-          row,
-          close,
-          people.find((person) => person.orgId === input.orgId)!.personId,
-          "remove",
-        );
-      else {
-        const now = yield* Clock.currentTimeMillis;
-        // Agents stop at once; the key goes after, and a failure there leaves nothing callable.
-        // Under the fence a key replacement takes, so none stores a key after this lands.
-        yield* fenced(
-          [input.connectionId],
-          sql.withTransaction(
-            Effect.gen(function* () {
-              yield* sql`UPDATE kin_connections SET removed_at = ${now}, updated_at = ${now}
+    const row = yield* connectionById(input.orgId, input.connectionId).pipe(provideSql);
+    if (row === undefined) return yield* notFound;
+    // A person's own mailbox or connection the owner level removes: its waiting cards close.
+    if (row.personId != null)
+      yield* removeOwn(
+        input.orgId,
+        row,
+        close,
+        people.find((person) => person.orgId === input.orgId)!.personId,
+        "remove",
+      );
+    else {
+      const now = yield* Clock.currentTimeMillis;
+      // Agents stop at once; the key goes after, and a failure there leaves nothing callable.
+      // Under the fence a key replacement takes, so none stores a key after this lands.
+      yield* fenced(
+        [input.connectionId],
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`UPDATE kin_connections SET removed_at = ${now}, updated_at = ${now}
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND removed_at IS NULL`;
-              yield* pauseMailRulesFor(
-                input.orgId,
-                { kind: "mailbox", id: input.connectionId },
-                now,
-              ).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.provideService(KinRefreshObserver, refresh),
-              );
-              yield* sql`DELETE FROM kin_connection_cursors
+            yield* pauseMailRulesFor(
+              input.orgId,
+              { kind: "mailbox", id: input.connectionId },
+              now,
+            ).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinRefreshObserver, refresh),
+            );
+            yield* sql`DELETE FROM kin_connection_cursors
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}`;
-            }),
-          ),
-        );
-        yield* invalidateCalendar(input.connectionId);
-        yield* touched(input.orgId);
-        yield* gateway.invalidate(input.connectionId);
-        yield* secrets.remove(input.connectionId);
-      }
-      return yield* view(input.orgId);
-    });
+          }),
+        ),
+      );
+      yield* invalidateCalendar(input.connectionId);
+      yield* touched(input.orgId);
+      yield* gateway.invalidate(input.connectionId);
+      yield* secrets.remove(input.connectionId);
+    }
+    return yield* view(input.orgId);
   }, settle);
 
   /** The caller's person in `orgId`, for their own mailbox: anyone on the team. */
@@ -3827,11 +3821,7 @@ const make = Effect.gen(function* () {
       }),
     );
     // A move that didn't commit leaves no second copy of the sign-in behind.
-    yield* moved.pipe(
-      Effect.onExit((exit) =>
-        Exit.isSuccess(exit) ? Effect.void : secrets.remove(connectionId).pipe(Effect.ignore),
-      ),
-    );
+    yield* moved.pipe(Effect.onError(() => secrets.remove(connectionId).pipe(Effect.ignore)));
     yield* touched(orgId);
     yield* dropKeys([row.connectionId]);
     return yield* myMailbox(orgId, personId);
@@ -3843,14 +3833,13 @@ const make = Effect.gen(function* () {
   ) {
     yield* owner(people, input.orgId);
     const caller = people.find((person) => person.orgId === input.orgId)?.personId;
-    return yield* Effect.gen(function* () {
-      const limit = input.limit ?? 50;
-      const [beforeAt, beforeId] = (input.before ?? "").split(":");
-      const after =
-        input.before === undefined || beforeId === undefined || !/^\d+$/.test(beforeAt ?? "")
-          ? sql`1 = 1`
-          : sql`(o.at < ${Number(beforeAt)} OR (o.at = ${Number(beforeAt)} AND o.op_id < ${beforeId}))`;
-      const rows = yield* sql<KinConnectionCall>`SELECT o.op_id AS "callId",
+    const limit = input.limit ?? 50;
+    const [beforeAt, beforeId] = (input.before ?? "").split(":");
+    const after =
+      input.before === undefined || beforeId === undefined || !/^\d+$/.test(beforeAt ?? "")
+        ? sql`1 = 1`
+        : sql`(o.at < ${Number(beforeAt)} OR (o.at = ${Number(beforeAt)} AND o.op_id < ${beforeId}))`;
+    const rows = yield* sql<KinConnectionCall>`SELECT o.op_id AS "callId",
           o.target AS "connectionId",
           CASE
             WHEN o.operation LIKE 'mcp:%/%' THEN substr(o.operation, instr(o.operation, '/') + 1)
@@ -3900,13 +3889,12 @@ const make = Effect.gen(function* () {
             AND k.connection_id = o.target AND k.person_id IS NOT NULL)
           AND (o.private_to IS NULL OR o.private_to = ${caller ?? ""})
         ORDER BY o.at DESC, o.op_id DESC LIMIT ${limit + 1}`;
-      const page = rows.slice(0, limit);
-      const last = page.at(-1);
-      return {
-        calls: page,
-        next: rows.length > limit && last !== undefined ? `${last.createdAt}:${last.callId}` : null,
-      } satisfies KinConnectionCalls;
-    });
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      calls: page,
+      next: rows.length > limit && last !== undefined ? `${last.createdAt}:${last.callId}` : null,
+    } satisfies KinConnectionCalls;
   }, settle);
 
   // Pending sign-ins live only here: the PKCE verifier never leaves memory, and a restart
@@ -4256,11 +4244,7 @@ const make = Effect.gen(function* () {
         resource: entry.plan.resource,
       });
     });
-    yield* saved.pipe(
-      Effect.onExit((exit) =>
-        Exit.isSuccess(exit) ? Effect.void : forget(input.orgId, connectionId),
-      ),
-    );
+    yield* saved.pipe(Effect.onError(() => forget(input.orgId, connectionId)));
     return connectionId;
   });
   const signInFinish = ownerOp("signInFinish", (input: KinConnectionSignInFinishInput) =>

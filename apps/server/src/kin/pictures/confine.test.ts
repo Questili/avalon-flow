@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the probes exercise real system sockets.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeDgram from "node:dgram";
 import * as NodeFS from "node:fs";

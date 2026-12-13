@@ -15,7 +15,7 @@ type Scope = Readonly<Record<string, unknown>>;
 type Spec = Readonly<Record<string, unknown>>;
 
 // Thrown inside the pure evaluator and caught once by `computeData`, never into Effect code.
-// @effect-diagnostics-next-line extendsNativeError:off
+// oxlint-disable-next-line effecttsgo/extends-native-error -- caught inside the pure evaluator before returning to Effect.
 class ComputeError extends Error {}
 const fail = (message: string): never => {
   throw new ComputeError(message);

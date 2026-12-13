@@ -300,7 +300,7 @@ export interface KinCashView {
 
 const onLabel = (day: string, now: Date) => kinWorkDueLabel(day, now);
 // The flag already says "From a bank alert"; the line beside it says only when it was sent.
-// @effect-diagnostics-next-line globalDate:off - the shared clock-and-day label takes a Date.
+// oxlint-disable-next-line effecttsgo/global-date -- the shared clock-and-day label takes a Date.
 const alertAt = (at: string, now: Date) => formatKinTime(new Date(at), now);
 
 export function kinCashView(cash: KinCash, rates: KinRates | null, now: Date): KinCashView {

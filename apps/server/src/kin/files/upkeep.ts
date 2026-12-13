@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- hashing a doc's text for its row.
+// oxlint-disable effecttsgo/node-builtin-import -- hashing a doc's text for its row.
 import * as NodeCrypto from "node:crypto";
 
 import { type KinChatError, KinDocFile, type KinOrgId, type KinPersonId } from "@t3tools/contracts";

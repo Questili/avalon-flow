@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Drives the scripted agent's real process over stdio.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the scripted agent's real process over stdio.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

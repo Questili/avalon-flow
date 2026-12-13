@@ -1,6 +1,6 @@
 // Eval-only: drives `codex app-server`, the harness T3's Codex adapter runs, on this machine's
 // Codex sign-in. One process serves every sample; each sample is one ephemeral thread.
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off extendsNativeError:off - a promise-based stdio client, wrapped by the runner.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/extends-native-error -- a promise-based stdio client, wrapped by the runner.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

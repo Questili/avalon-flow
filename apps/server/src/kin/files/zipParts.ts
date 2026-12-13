@@ -1,5 +1,4 @@
 import { capText } from "../text.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- a bounded, streaming inflate of each part; Effect has no zlib.
 import * as NodeZlib from "node:zlib";
 
 // Kin's one ZIP reader, for the Office files it checks (`gendocs/officeCheck.ts`) and the
@@ -47,7 +46,7 @@ export type ZipPart = {
 };
 
 /** Why a file is refused, as a phrase that completes "it …". */
-// @effect-diagnostics-next-line extendsNativeError:off - a local throw sentinel inside pure checks.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- a local throw sentinel inside pure checks.
 export class Refusal extends Error {
   readonly reason: string;
   constructor(reason: string) {

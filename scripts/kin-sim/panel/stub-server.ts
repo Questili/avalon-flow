@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off globalConsole:off extendsNativeError:off - a fake of the simulator's control API for building the panel before CORE lands.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-console, effecttsgo/extends-native-error -- a fake of the simulator's control API for building the panel before CORE lands.
 //   node scripts/kin-sim/panel/stub-server.ts [--port 4870] [--rate 20] [--instance panel-stub]
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";

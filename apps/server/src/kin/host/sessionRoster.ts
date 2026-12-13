@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  KIN_HOST_POLICY,
   ProviderInstanceId,
   ThreadId,
   type ServerSettings,
@@ -61,7 +62,7 @@ export const savedScope = (
   capabilities: new Set(saved.scope.capabilities),
   client: undefined,
   agentFeedback: settings.agentFeedback.mode,
-  linkedEnvironments: settings.linkedEnvironmentsEnabled,
+  linkedEnvironments: KIN_HOST_POLICY.limits.linkedEnvironments,
   workflows: settings.workflowsEnabled,
 });
 

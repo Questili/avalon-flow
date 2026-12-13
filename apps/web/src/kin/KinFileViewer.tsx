@@ -22,7 +22,7 @@ import { kinHostConnected } from "./useKinHost";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 
 /** Past this a file is not read into the page to be shown; it is downloaded instead. */
-export const KIN_FILE_VIEW_MAX_BYTES = 25 * 1024 * 1024;
+const KIN_FILE_VIEW_MAX_BYTES = 25 * 1024 * 1024;
 
 type Bytes =
   | { readonly _tag: "reading" }

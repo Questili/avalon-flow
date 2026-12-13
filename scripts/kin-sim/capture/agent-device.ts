@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- wraps exactly the device session command supplied by the caller.
+// oxlint-disable effecttsgo/node-builtin-import -- wraps exactly the device session command supplied by the caller.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import type { PhoneSession } from "../phone/connection.ts";

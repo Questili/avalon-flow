@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off -- health receipt against the isolated loopback host.
+// oxlint-disable effecttsgo/global-fetch -- health receipt against the isolated loopback host.
 import { KIN_INVITE_BROWSER_ACCEPT_ROUTE } from "@t3tools/contracts";
 import { deviceInvite } from "../../../kin-verify/actors.ts";
 import { instanceOf, mintPairing } from "../../../kin-verify/instance.ts";

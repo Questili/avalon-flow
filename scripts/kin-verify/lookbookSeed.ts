@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - adds the look book's messages to an invented company.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- adds the look book's messages to an invented company.
 /**
  * The `lookbook` seed: the lifecycle company plus one of each thing a person reads every day, so
  * every main screen has something on it. Written through real scripted turns and people's RPCs.

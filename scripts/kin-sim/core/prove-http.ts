@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off - real web and HTTP fault proof.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-fetch -- real web and HTTP fault proof.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
 import type { Page } from "playwright-core";

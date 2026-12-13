@@ -577,7 +577,7 @@ describe("ActionGateway", () => {
 
   it.effect("canonical hashing keeps what JSON keeps and refuses what it would lose", () =>
     Effect.gen(function* () {
-      // @effect-diagnostics-next-line globalDateInEffect:off -- a payload may carry a plain Date
+      // oxlint-disable-next-line effecttsgo/global-date-in-effect -- a payload may carry a plain Date
       const at = new Date("2026-12-01T09:00:00.000Z");
       assert.strictEqual(yield* hashOf({ at }), yield* hashOf({ at: "2026-12-01T09:00:00.000Z" }));
       assert.notStrictEqual(yield* hashOf({ at }), yield* hashOf({ at: {} }));

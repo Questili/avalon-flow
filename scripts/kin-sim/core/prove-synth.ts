@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - drives the isolated real web client.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- drives the isolated real web client.
 import * as NodeAssert from "node:assert/strict";
 import * as NodePath from "node:path";
 import * as NodeFSP from "node:fs/promises";

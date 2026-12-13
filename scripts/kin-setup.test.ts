@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the real host setup script in --dry-run mode.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the real host setup script in --dry-run mode.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

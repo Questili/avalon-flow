@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the repository's declared web type scale.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the repository's declared web type scale.
 import * as NodeFS from "node:fs";
 import type { Page } from "playwright-core";
 import type { Box, Rect } from "../../types.ts";

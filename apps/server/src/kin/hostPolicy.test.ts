@@ -4,7 +4,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
   KIN_HOST_POLICY,
-  type ManagedPolicyDocument,
+  managedCapabilityDenial,
+  ManagedPolicyDocument,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -12,13 +13,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
+import installedPolicy from "../../../../ops/kin/host/policy.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as HostPolicy from "./hostPolicy.ts";
+
+const decodePolicy = Schema.decodeUnknownEffect(ManagedPolicyDocument);
 
 const policyUnder = (enabled: boolean, document?: ManagedPolicyDocument) =>
   Effect.gen(function* () {
@@ -53,16 +58,13 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Kin's managed polic
           const config = yield* ServerConfig.ServerConfig;
           const fs = yield* FileSystem.FileSystem;
           const service = yield* ServerSettings.ServerSettingsService;
-          const features = [
-            "linkedEnvironmentsEnabled",
-            "guestSharingEnabled",
-            "workflowsEnabled",
-          ] as const;
+          const features = ["guestSharingEnabled", "workflowsEnabled"] as const;
           yield* fs.writeFileString(
             config.settingsPath,
             JSON.stringify(Object.fromEntries(features.map((feature) => [feature, true]))),
           );
           const settings = yield* service.getSettings;
+          assert.isDefined(managedCapabilityDenial(service.managedPolicy, "linkedEnvironments"));
           assert.sameMembers([...(service.managedPolicy?.lockedSettings ?? [])], [...features]);
           for (const feature of features) {
             assert.isFalse(settings[feature]);
@@ -95,6 +97,16 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Kin's managed polic
       }),
   );
 
+  it.effect(
+    "loads the installed locks as the full host policy even without the built-in floor",
+    () =>
+      Effect.gen(function* () {
+        const policy = yield* policyUnder(false, yield* decodePolicy(installedPolicy));
+        assert.deepStrictEqual(policy.document, KIN_HOST_POLICY);
+        assert.isDefined(managedCapabilityDenial(policy.summary, "linkedEnvironments"));
+      }),
+  );
+
   it.effect("allows a policy file to add restrictions while preserving Kin's restrictions", () =>
     Effect.gen(function* () {
       const policy = yield* policyUnder(true, {
@@ -107,6 +119,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Kin's managed polic
           defaultRuntimeMode: { value: "approval-required", locked: true },
         },
         limits: {
+          linkedEnvironments: true,
           telemetry: true,
           updates: { mode: "auto", allowNightly: false },
           connect: false,
@@ -114,11 +127,11 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Kin's managed polic
       });
       assert.equal((yield* ManagedPolicy.loadedPolicy(policy))?.source, policy.path);
       assert.include(policy.settings.applyLocks(DEFAULT_SERVER_SETTINGS), {
-        linkedEnvironmentsEnabled: false,
         guestSharingEnabled: false,
         workflowsEnabled: false,
         defaultRuntimeMode: "approval-required",
       });
+      assert.isDefined(managedCapabilityDenial(policy.summary, "linkedEnvironments"));
       assert.deepEqual(policy.summary?.limits, {
         ...KIN_HOST_POLICY.limits,
         updates: { mode: "off", allowNightly: false },

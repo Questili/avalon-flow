@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- real-process sandbox tests spawn child processes and inspect /proc.
+// oxlint-disable effecttsgo/node-builtin-import -- real-process sandbox tests spawn child processes and inspect /proc.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -79,7 +79,7 @@ function cleanEnvForRunner(extra: Record<string, string>): NodeJS.ProcessEnv {
 
 function makeIsolatedTmpDir(prefix: string): string {
   const base = NodeFS.existsSync("/tmp") ? "/tmp" : NodeOS.tmpdir();
-  return NodeFS.mkdtempSync(NodePath.join(base, prefix));
+  return NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(base), prefix));
 }
 
 function writeRequest(agentRoot: string, request: RunRequest): string {

@@ -589,7 +589,7 @@ Upstream files touched, one line each:
 
 ## Tasks
 
-LEAD-1. **Contracts and tables.** `kinLead.ts` schemas; Avalon Flow migrations for all lead tables. Files: `packages/contracts/src/kinLead.ts`, `apps/server/src/kin/persistence/*`. Depends on: CHAT-1 (for `KinOrgId`, `KinAuthor`). Done when: `vp run typecheck` passes and a migration test creates and reads each table. Owner: backend.
+LEAD-1. **Contracts and tables.** `kinLead.ts` schemas; Avalon Flow migrations for all lead tables. Files: `packages/contracts/src/kinLead.ts`, `apps/server/src/kin/persistence/*`. Depends on: CHAT-1 (for `KinOrgId`, `KinAuthor`). Done when: `vp run check packages/contracts apps/server` passes and a migration test creates and reads each table. Owner: backend.
 
 LEAD-2. **Memory read side.** `prepareWakeup`, front matter parser, cache, `query`, `readItem`, `rebuildIndex` (200-line cap, "As of" line, fading after 8 weeks unread). Files: `apps/server/src/kin/memory/{Memory,MemoryCache,frontMatter}.ts`. Depends on: LEAD-1. Done when: tests use isolated SQLite and blob stores with invented fixtures; kind/date/review queries, malformed-item isolation, organization isolation, cache invalidation, index cap/As-of and TestClock fading all pass. Never use real organization memory as a fixture. Owner: backend.
 

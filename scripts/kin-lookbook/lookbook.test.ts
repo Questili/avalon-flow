@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - writes and reads look book sets in a temporary folder.
+// oxlint-disable effecttsgo/node-builtin-import -- writes and reads look book sets in a temporary folder.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

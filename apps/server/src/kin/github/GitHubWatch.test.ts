@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - GitHub's HMAC over a delivery, and log lines as text.
+// oxlint-disable effecttsgo/node-builtin-import -- GitHub's HMAC over a delivery, and log lines as text.
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 

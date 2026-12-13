@@ -2794,6 +2794,71 @@ const dealsOn = Effect.fn("KinWorkTools.dealsOn")((orgId: KinOrgId) =>
   KinShell.sectionOnFor(orgId, "deals").pipe(Effect.orElseSucceed(() => false)),
 );
 
+const readTaskComments = Effect.fnUntraced(function* (orgId: KinOrgId, recordId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const decodeFiles = Schema.decodeUnknownOption(
+    Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.String }))),
+  );
+  const [chat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
+      WHERE org_id = ${orgId} AND task_record_id = ${recordId} LIMIT 1`;
+  if (chat === undefined) return { comments: [], older: 0 };
+  const totalRow = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_messages
+      WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}
+        AND status = 'posted' AND kind = 'text'`;
+  const total = totalRow[0]?.count ?? 0;
+  const rows = yield* sql<{
+    createdAt: string;
+    authorKind: string;
+    authorPersonId: string | null;
+    authorAgentId: string | null;
+    body: string;
+    attachmentsJson: string | null;
+    clientMessageId: string | null;
+    keyLabel: string | null;
+    outsideSource: string | null;
+  }>`SELECT m.created_at AS "createdAt", m.author_kind AS "authorKind",
+        m.author_person_id AS "authorPersonId", m.author_agent_id AS "authorAgentId",
+        m.body, m.attachments_json AS "attachmentsJson",
+        m.client_message_id AS "clientMessageId",
+        (SELECT k.label FROM kin_tasks_keys k
+          WHERE k.org_id = m.org_id AND m.client_message_id LIKE ${`${KEY_SENT_STORED}%`}
+            AND k.session_id = substr(
+              m.client_message_id,
+              ${KEY_SENT_STORED.length + 1},
+              instr(substr(m.client_message_id, ${KEY_SENT_STORED.length + 1}), ':') - 1
+            )
+          LIMIT 1) AS "keyLabel",
+        (SELECT wor.source FROM kin_wakeup_outside_reads wor
+          WHERE wor.org_id = m.org_id AND wor.wakeup_id = m.posting_wakeup_id
+            AND m.author_kind = 'agent'
+          LIMIT 1) AS "outsideSource"
+      FROM kin_messages m
+      WHERE m.org_id = ${orgId} AND m.chat_id = ${chat.chatId}
+        AND m.status = 'posted' AND m.kind = 'text'
+      ORDER BY m.seq DESC LIMIT ${COMMENTS_SHOWN}`;
+  const items = rows.toReversed().map((msg) => {
+    const by: KinWorkPrincipal =
+      msg.authorKind === "agent" && msg.authorAgentId !== null
+        ? { _tag: "agent", agentId: KinAgentId.make(msg.authorAgentId) }
+        : { _tag: "person", personId: KinPersonId.make(msg.authorPersonId ?? "") };
+    const parsedFiles =
+      msg.attachmentsJson === null ? Option.none() : decodeFiles(msg.attachmentsJson);
+    const files = Option.isSome(parsedFiles) ? parsedFiles.value : [];
+    const codingAgent = isKeySent(msg.clientMessageId)
+      ? msg.keyLabel?.trim() || "Coding agent"
+      : undefined;
+    return {
+      at: msg.createdAt,
+      by,
+      body: msg.body,
+      files,
+      ...(codingAgent === undefined ? {} : { codingAgent }),
+      ...(msg.outsideSource === null ? {} : { outsideSource: msg.outsideSource }),
+    };
+  });
+  return { comments: items, older: Math.max(0, total - items.length) };
+});
+
 const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.Type) {
   const records = yield* KinRecords;
   const team = yield* viewOf(lead);
@@ -2854,70 +2919,7 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
       change.fields.flatMap((field) => (field.field === "source" ? [field.to] : [])),
     ),
   );
-  const said = yield* Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const decodeFiles = Schema.decodeUnknownOption(
-      Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.String }))),
-    );
-    const [chat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
-      WHERE org_id = ${lead.orgId} AND task_record_id = ${row.recordId} LIMIT 1`;
-    if (chat === undefined) return { comments: [], older: 0 };
-    const totalRow = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_messages
-      WHERE org_id = ${lead.orgId} AND chat_id = ${chat.chatId}
-        AND status = 'posted' AND kind = 'text'`;
-    const total = totalRow[0]?.count ?? 0;
-    const rows = yield* sql<{
-      createdAt: string;
-      authorKind: string;
-      authorPersonId: string | null;
-      authorAgentId: string | null;
-      body: string;
-      attachmentsJson: string | null;
-      clientMessageId: string | null;
-      keyLabel: string | null;
-      outsideSource: string | null;
-    }>`SELECT m.created_at AS "createdAt", m.author_kind AS "authorKind",
-        m.author_person_id AS "authorPersonId", m.author_agent_id AS "authorAgentId",
-        m.body, m.attachments_json AS "attachmentsJson",
-        m.client_message_id AS "clientMessageId",
-        (SELECT k.label FROM kin_tasks_keys k
-          WHERE k.org_id = m.org_id AND m.client_message_id LIKE ${`${KEY_SENT_STORED}%`}
-            AND k.session_id = substr(
-              m.client_message_id,
-              ${KEY_SENT_STORED.length + 1},
-              instr(substr(m.client_message_id, ${KEY_SENT_STORED.length + 1}), ':') - 1
-            )
-          LIMIT 1) AS "keyLabel",
-        (SELECT wor.source FROM kin_wakeup_outside_reads wor
-          WHERE wor.org_id = m.org_id AND wor.wakeup_id = m.posting_wakeup_id
-            AND m.author_kind = 'agent'
-          LIMIT 1) AS "outsideSource"
-      FROM kin_messages m
-      WHERE m.org_id = ${lead.orgId} AND m.chat_id = ${chat.chatId}
-        AND m.status = 'posted' AND m.kind = 'text'
-      ORDER BY m.seq DESC LIMIT ${COMMENTS_SHOWN}`;
-    const items = rows.toReversed().map((msg) => {
-      const by: KinWorkPrincipal =
-        msg.authorKind === "agent" && msg.authorAgentId !== null
-          ? { _tag: "agent", agentId: KinAgentId.make(msg.authorAgentId) }
-          : { _tag: "person", personId: KinPersonId.make(msg.authorPersonId ?? "") };
-      const parsedFiles =
-        msg.attachmentsJson === null ? Option.none() : decodeFiles(msg.attachmentsJson);
-      const files = Option.isSome(parsedFiles) ? parsedFiles.value : [];
-      const codingAgent = isKeySent(msg.clientMessageId)
-        ? msg.keyLabel?.trim() || "Coding agent"
-        : undefined;
-      return {
-        at: msg.createdAt,
-        by,
-        body: msg.body,
-        files,
-        ...(codingAgent === undefined ? {} : { codingAgent }),
-        ...(msg.outsideSource === null ? {} : { outsideSource: msg.outsideSource }),
-      };
-    });
-    return { comments: items, older: Math.max(0, total - items.length) };
-  });
+  const said = yield* readTaskComments(lead.orgId, row.recordId);
   const reader = (yield* privateTo(lead).pipe(Effect.orElseSucceed(() => null))) ?? undefined;
   const recordOutside = yield* firstOutsideChange(lead.orgId, row.recordId);
   const recordAfterReading =

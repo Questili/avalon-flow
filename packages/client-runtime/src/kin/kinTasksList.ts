@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers compare due times with the reader's local day, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers compare due times with the reader's local day, outside an Effect runtime.
 import {
   KIN_WORK_MOVE_PLACES,
   kinWorkMove,

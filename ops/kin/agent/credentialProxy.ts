@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- standalone runner outside Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- standalone runner outside Effect runtime.
 // Host-side credential proxy: the sandboxed agent holds only per-run decoys, and the real sign-in
 // is put on the wire here, for the hosts that sign-in belongs to, and nowhere else.
 import * as NodeCrypto from "node:crypto";

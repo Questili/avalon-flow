@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - compares two look book sets and writes the page a person reads.
+// oxlint-disable effecttsgo/node-builtin-import -- compares two look book sets and writes the page a person reads.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { PNG } from "pngjs";

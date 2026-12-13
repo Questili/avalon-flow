@@ -1,6 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the tool's own retry key, derived the same way.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the tool's own retry key, derived the same way.
 import * as NodeCrypto from "node:crypto";
 
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";

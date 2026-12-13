@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a pure, synchronous digest; Digest would add a service.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a pure, synchronous digest; Digest would add a service.
 import * as NodeCrypto from "node:crypto";
 
 import {

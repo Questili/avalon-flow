@@ -160,7 +160,7 @@ it.effect.each([
 ] as const)("withLabel sets the label on front matter with %s, and nothing else", ([, shape]) =>
   Effect.gen(function* () {
     const [front = "", body = ""] = fixtureItem({ sensitive: false }).split("\n---\n");
-    const text = `${shape(front.replace("---\n", ""))}`;
+    const text = shape(front.replace("---\n", ""));
     const item = `---\n${text}\n---\n${body}`;
     const before = yield* parseFrontMatter(orgId, "claims/a.md", item);
     const labelled = withLabel(item, true);

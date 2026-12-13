@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - a dev command's file and output.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a dev command's file and output.
 // Sets what a dev server's fake vendor lists (KIN_VERIFY_FAKE_TOOLS). Invented data only.
 //   node scripts/kin-fake-tools.ts <stateDir>/kin-fake-tools.json set '{"tools":[{"name":"refund_payment","description":"…","verdicts":{"sendsMoney":"yes"}}]}'
 //   node scripts/kin-fake-tools.ts <file> calls          the calls the vendor got, as JSON

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests inspect migration imports and temporary directories to verify cache fingerprint invalidation.
+// oxlint-disable effecttsgo/node-builtin-import -- tests inspect migration imports and temporary directories to verify cache fingerprint invalidation.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

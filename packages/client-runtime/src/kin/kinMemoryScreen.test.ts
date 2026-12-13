@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures build ISO times relative to a fixed clock.
+// oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
 import { KIN_BUSY, KIN_CHECK_CONNECTION } from "./kinAnswers.ts";
 import {
   KinChatError,

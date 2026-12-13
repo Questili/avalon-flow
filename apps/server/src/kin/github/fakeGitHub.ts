@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off nodeBuiltinImport:off - plain code outside Effect: node runs it from a copy for `gh`.
+// oxlint-disable effecttsgo/global-date, effecttsgo/node-builtin-import -- plain code outside Effect: node runs it from a copy for `gh`.
 /**
  * An invented, deterministic GitHub for tests. `fakeGh.sh` runs this file for `gh api` and the
  * posting commands, keeping the world in `$KIN_FAKE_GH/github.json`. No dependencies, so node

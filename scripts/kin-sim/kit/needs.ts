@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- probes the host for the tools a rig test drives.
+// oxlint-disable effecttsgo/node-builtin-import -- probes the host for the tools a rig test drives.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 

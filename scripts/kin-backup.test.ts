@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the real host script in bash against a throwaway home.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the real host script in bash against a throwaway home.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

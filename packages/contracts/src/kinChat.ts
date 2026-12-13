@@ -20,7 +20,7 @@ import {
 } from "./baseSchemas.ts";
 import { kinEntityId } from "./kinSchemas.ts";
 import {
-  ChatFileAttachment,
+  AgentChatFileAttachment,
   ChatImageAttachment,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "./chatAttachment.ts";
@@ -271,7 +271,7 @@ export const KinAuthor = Schema.Union([
 export type KinAuthor = typeof KinAuthor.Type;
 
 const { source: _imageSource, ...kinImageAttachmentFields } = ChatImageAttachment.fields;
-const { source: _fileSource, ...kinFileAttachmentFields } = ChatFileAttachment.fields;
+const { source: _fileSource, ...kinFileAttachmentFields } = AgentChatFileAttachment.fields;
 /**
  * A file stored by the thread composer's upload path. A message carries the reference and size,
  * never the bytes; clients read it the way a thread reads its own attachments.

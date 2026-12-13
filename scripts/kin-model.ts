@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off globalDate:off - a plain CLI around the TLC model checker.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-fetch, effecttsgo/global-date -- a plain CLI around the TLC model checker.
 // Checks one of Kin's TLA+ models in verification/kin/<name>/ with TLC and tells the result in
 // the owner's words, through the model's view.ts.
 //

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- real subprocess events pin exit and pipe cleanup.
+// oxlint-disable effecttsgo/node-builtin-import -- real subprocess events pin exit and pipe cleanup.
 import * as NodeChildProcess from "node:child_process";
 
 import { assert, it } from "@effect/vitest";

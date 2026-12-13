@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - scopes browser artifacts to a temporary directory.
+// oxlint-disable effecttsgo/node-builtin-import -- scopes browser artifacts to a temporary directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";

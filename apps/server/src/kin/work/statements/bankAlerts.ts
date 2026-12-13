@@ -488,7 +488,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               : authorized?.accounts.includes(reading.alert.account) !== true
                 ? "other_account"
                 : undefined;
-        const result = yield* Effect.gen(function* () {
+        const classify = Effect.gen(function* () {
           if (address !== undefined && discovery !== undefined && seen === undefined) {
             // Approval during the provider read is handled by the same retry path as existing holds.
             if (discovery === "removed") {
@@ -560,19 +560,21 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
             balance_minor: alert.balanceMinor,
           };
         });
-        if (seen !== undefined) {
-          yield* sql`UPDATE kin_bank_alerts SET ${sql.update(result)}
-            WHERE org_id = ${orgId} AND alert_id = ${alertId}`;
-        } else {
-          yield* sql`INSERT INTO kin_bank_alerts ${sql.insert({
-            org_id: orgId,
-            alert_id: alertId,
-            connection_id: input.connectionId,
-            thread_id: input.threadId,
-            seen_at: input.now,
-            ...result,
-          })}`;
-        }
+        yield* classify.pipe(
+          Effect.flatMap((result) =>
+            seen !== undefined
+              ? sql`UPDATE kin_bank_alerts SET ${sql.update(result)}
+                  WHERE org_id = ${orgId} AND alert_id = ${alertId}`
+              : sql`INSERT INTO kin_bank_alerts ${sql.insert({
+                  org_id: orgId,
+                  alert_id: alertId,
+                  connection_id: input.connectionId,
+                  thread_id: input.threadId,
+                  seen_at: input.now,
+                  ...result,
+                })}`,
+          ),
+        );
       }
       if (input.recheckedThread && !unread) {
         yield* sql`UPDATE kin_bank_alerts SET reference = ${PARSER_MARKER}

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - fake mail, moved dates and reads for a dev instance.
+// oxlint-disable effecttsgo/node-builtin-import -- fake mail, moved dates and reads for a dev instance.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

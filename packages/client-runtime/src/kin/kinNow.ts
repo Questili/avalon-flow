@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - The clock Kin's view helpers read in render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- The clock Kin's view helpers read in render, outside an Effect runtime.
 
 let devOffsetMs = 0;
 

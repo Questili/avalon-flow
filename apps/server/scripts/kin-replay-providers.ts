@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off -- this developer subprocess returns one JSON value.
+// oxlint-disable effecttsgo/global-console -- this developer subprocess returns one JSON value.
 import { BUILT_IN_DRIVERS } from "../src/provider/builtInDrivers.ts";
 import { DEV_REPLAY_INSTANCE_ID } from "../src/provider/ProviderInstanceRegistryHydration.ts";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - A face's gesture timer runs in the client, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- A face's gesture timer runs in the client, outside an Effect runtime.
 import { KIN_FACE_DOZE_AFTER_MS } from "./kinFaces.ts";
 import {
   KIN_FACE_GESTURES,

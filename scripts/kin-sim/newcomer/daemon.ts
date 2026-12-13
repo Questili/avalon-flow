@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- owns one test surface and a private Unix socket.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- owns one test surface and a private Unix socket.
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

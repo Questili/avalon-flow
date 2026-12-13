@@ -341,7 +341,7 @@ Upstream files touched, one hook each:
 
 ## Tests and acceptance criteria
 
-Commands, from `apps/mobile`: `vp run typecheck` and `vp test run --project unit src/features/chats`. Server: `vp test run apps/server/src/kin/push`.
+From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/features/chats` and `vp test run apps/server/src/kin/push`.
 
 - `kinInboxModel.test.ts`: waiting chats sort first, backlog changes replace held messages and widgets by id, contiguous-seq and change-cursor tracking, `leftAt` removal, reset and history. The author's `KinMessage` carries its `clientMessageId`, which the outbox (MOB-5) uses to replace the pending bubble.
 - `kinHost.test.ts`: probe classification (including a transport error and a defect) and host choice.

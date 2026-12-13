@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the source-level boundary guard scans this checkout.
+// oxlint-disable effecttsgo/node-builtin-import -- the source-level boundary guard scans this checkout.
 import { withWorkLimitsForTest, workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -774,14 +774,14 @@ it.effect.each(["list", "count", "flush", "refund"] as const)(
       const matches = yield* matchingRules(orgId, connectionId);
       yield* claimRuleMail(matches[0]!.rule, "fixture", null, "match", null);
       const flush = sql.withTransaction(flushRuleMail(matches, now));
-      const eventIds = yield* Effect.gen(function* () {
-        if (operation !== "refund") return [];
+      let eventIds: string[] = [];
+      if (operation === "refund") {
         yield* flush;
         const rows = yield* sql<{ id: string }>`SELECT event_id AS id FROM kin_mail_rule_runs
           WHERE org_id = ${orgId} ORDER BY event_id`;
         assert.lengthOf(rows, 1);
-        return rows.map(({ id }) => id);
-      });
+        eventIds = rows.map(({ id }) => id);
+      }
       const stored = sql`SELECT fired FROM kin_mail_rules WHERE org_id = ${orgId} ORDER BY rule_id`;
       const before = yield* stored;
       const failZone: Statement.Transformer = (statement) =>

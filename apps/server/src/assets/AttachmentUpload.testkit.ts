@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- prepares attachment fixtures on the real filesystem.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

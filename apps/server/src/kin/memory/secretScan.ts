@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Bounded synchronous fingerprint hashing shares the scan loop.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Bounded synchronous fingerprint hashing shares the scan loop.
 import * as NodeCrypto from "node:crypto";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { KinOrgId } from "@t3tools/contracts";

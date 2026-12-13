@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off - a dev command's output and the fake's times.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date -- a dev command's output and the fake's times.
 // Fills and changes a dev server's fake Zernio (KIN_DEV_FAKE_SOCIAL). Invented data only.
 //   node scripts/kin-fake-social.ts <stateDir>/kin-fake-social.json profile "Invented Co" instagram:inventedco linkedin:"Invented Co"
 //     prints the profile id and a key limited to it; all-profiles makes a key that reaches every profile

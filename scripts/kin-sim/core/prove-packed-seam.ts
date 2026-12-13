@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - exercises the real production pack configuration.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- exercises the real production pack configuration.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";

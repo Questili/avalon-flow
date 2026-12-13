@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- hashes fixture inputs synchronously for the eval selection.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as Schema from "effect/Schema";

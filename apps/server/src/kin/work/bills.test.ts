@@ -1,6 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- uploads are bytes laid in the test's attachments directory.
+// oxlint-disable effecttsgo/node-builtin-import -- uploads are bytes laid in the test's attachments directory.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

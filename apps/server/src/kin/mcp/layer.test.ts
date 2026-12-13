@@ -57,6 +57,7 @@ import {
   AuthStandardClientScopes,
   EnvironmentId,
   EventId,
+  KIN_HOST_POLICY,
   KinAgentId,
   KinMemoryItemId,
   KinOrgId,
@@ -304,7 +305,14 @@ const t3Composition = McpHttpServer.toolkitRegistration(
   }),
 ).pipe(Layer.provideMerge(McpHttpServer.layer));
 const serverConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" });
-const serverSettings = ServerSettings.layerTest();
+const serverSettings = ServerSettings.layerTest(
+  {},
+  {
+    organization: KIN_HOST_POLICY.organization,
+    lockedSettings: Object.keys(KIN_HOST_POLICY.settings),
+    limits: KIN_HOST_POLICY.limits,
+  },
+);
 const scheduledTasks = Layer.mock(ScheduledTaskService)({
   list: () =>
     Effect.succeed({
@@ -335,13 +343,14 @@ const scheduledTasks = Layer.mock(ScheduledTaskService)({
     }),
   runNow: ({ id }) =>
     Effect.fail(new ScheduledTaskError({ taskId: id, message: SCHEDULED_TASKS_REACHED })),
-  upsert: (input) => {
+  upsert: ({ gateScript, ...input }) => {
     if (input.commandId === undefined || input.schedule.type !== "fixed_time")
       return Effect.die(SCHEDULED_TASKS_REACHED);
     const now = "2026-01-01T00:00:00.000Z";
     return Effect.succeed({
       task: {
         ...input,
+        ...(gateScript == null ? {} : { gateScript }),
         id: ScheduledTaskId.make(`scheduled-task:${input.commandId}`),
         schedule: input.schedule,
         threadId: null,
@@ -2162,6 +2171,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
                 interactionMode: "default",
                 hasT3Mcp: true,
                 hasDeviceTools: false,
+                hasBrowserTools: false,
                 ...(proxy ? { toolExposure: "deferred-proxy" } : {}),
               },
             }).split("<user_request>", 1)[0] ?? "",

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure view helpers format host times for React render, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers format host times for React render, outside an Effect runtime.
 /**
  * Files, one model for web and phone: what a row says, what a person may do with an item, and how
  * a change or a refusal reads. The host decides everything; this only words what it answered.

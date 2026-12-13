@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- hashes fixture inputs synchronously for the eval selection.
 /**
  * Changed cases only: which cases a comparison reruns, and its verdict. A case is rerun when any
  * part of what it can receive (`surface.ts`) differs from the baseline's, whatever path its samples

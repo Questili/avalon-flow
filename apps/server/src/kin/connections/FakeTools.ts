@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a dev fake's file, read and written in place.
+// oxlint-disable effecttsgo/node-builtin-import -- a dev fake's file, read and written in place.
 import * as NodeFS from "node:fs";
 
 import type { KinDecisionResponse, KinDecisionVerdict } from "@t3tools/contracts";

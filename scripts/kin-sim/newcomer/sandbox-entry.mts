@@ -1,5 +1,6 @@
 // Minimal, self-contained allow-listed hands shell entrypoint launched inside the OS sandbox.
 // Uses .mts with only node:* imports so Node never reads package.json or any repository file.
+// oxlint-disable effecttsgo/node-builtin-import
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";

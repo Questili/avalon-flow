@@ -133,6 +133,7 @@ export const exportLink = Effect.fn("KinExport.link")(function* (
   const signature = yield* signer.sign(payload).pipe(
     Effect.mapError(
       () =>
+        // oxlint-disable-next-line t3code/require-error-cause -- a signing failure must not expose key-store details on the wire.
         new KinChatError({
           reason: "unavailable",
           message: "The download couldn't be prepared.",

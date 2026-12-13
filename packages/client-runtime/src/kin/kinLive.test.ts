@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures build ISO times relative to a fixed clock.
+// oxlint-disable effecttsgo/global-date -- Fixtures build ISO times relative to a fixed clock.
 import { KinPersonId } from "@t3tools/contracts";
 import type { KinAgentId, KinPresence, KinWakeupId, KinWaitingItem } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

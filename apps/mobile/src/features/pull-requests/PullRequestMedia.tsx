@@ -88,7 +88,7 @@ function PullRequestMediaShown(props: PullRequestMediaProps) {
         accessibilityRole="link"
         onPress={() => void tryOpenWebLink(props.url, "pull-request")}
       >
-        <AppText numberOfLines={1} className="text-accent">
+        <AppText numberOfLines={1} className="text-primary-text">
           {name}
         </AppText>
       </Pressable>

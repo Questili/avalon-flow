@@ -12,6 +12,7 @@ const pr = {
   name: "pull_request",
   pullRequest: { head: { ref: "fix/example" }, title: "fix: example", labels: [] },
 };
+// Lint now typechecks every change, including mobile-only changes that need no desktop build.
 const core = ["changes", "lint", "check"];
 const build = [...core, "build", "test"];
 const fullLinux = [...build, "test_mobile", "test_web", "test_server", "rust"];
@@ -89,17 +90,23 @@ for (const [name, files, event, tier, jobs] of [
     ["apps/mobile/modules/t3-composer-editor/ios/T3ComposerEditorModule.swift"],
     pr,
     "fast",
-    [...build, "test_mobile", "mobile_native_static_analysis"],
+    [...core, "test", "test_mobile", "mobile_native_static_analysis"],
   ],
   [
     "mobile native analysis script",
     ["scripts/mobile-native-static-check.ts"],
     pr,
     "fast",
-    [...build, "mobile_native_static_analysis"],
+    [...core, "test", "mobile_native_static_analysis"],
   ],
-  ["Rust file", ["native/hyprland-snap-shot/src/main.rs"], pr, "fast", [...build, "rust"]],
-  ["release smoke input", ["scripts/release-smoke.ts"], pr, "fast", [...build, "release_smoke"]],
+  ["Rust file", ["native/hyprland-snap-shot/src/main.rs"], pr, "fast", [...core, "test", "rust"]],
+  [
+    "release smoke input",
+    ["scripts/release-smoke.ts"],
+    pr,
+    "fast",
+    [...core, "test", "release_smoke"],
+  ],
   [
     "release smoke's transitive manifest parser",
     ["scripts/lib/update-manifest.ts"],
@@ -125,7 +132,7 @@ for (const [name, files, event, tier, jobs] of [
       changes: true,
       lint: true,
       check: true,
-      build: outputs.build || outputs.typecheck || outputs.desktop_launch,
+      build: outputs.build || outputs.desktop_launch,
       test: outputs.test,
       test_mobile: outputs.test_mobile,
       test_web: outputs.test_web,

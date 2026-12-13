@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Drives the runner's real child process against a temporary log.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the runner's real child process against a temporary log.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

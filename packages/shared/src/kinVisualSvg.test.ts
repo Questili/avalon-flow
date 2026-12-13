@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the chart fixtures are read from disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the chart fixtures are read from disk.
 import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";

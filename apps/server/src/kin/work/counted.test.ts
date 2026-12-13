@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- reads Kin's own sources, synchronously.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- reads Kin's own sources, synchronously.
 import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- reads Kin's own sources, synchronously.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- reads Kin's own sources, synchronously.
 import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 

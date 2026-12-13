@@ -162,6 +162,7 @@ describe("the Kin web app's settings", () => {
           "language",
           "quit-confirmation",
           "time-format",
+          "usage-limits-show-used",
         ],
         "/settings/keybindings": [
           "keybindings",

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - checks the map against client sources on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- checks the map against client sources on disk.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";

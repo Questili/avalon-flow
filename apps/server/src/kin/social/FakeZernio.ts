@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - a dev and test fixture: a JSON file, post times.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- a dev and test fixture: a JSON file, post times.
 import * as NodeFS from "node:fs";
 
 /**

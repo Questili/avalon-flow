@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- one source guard reads the runner file.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- one source guard reads the runner file.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
@@ -484,24 +484,23 @@ const readCarryHook = (threadId: ThreadId, current?: KinSessionContext["Service"
         }),
       })
       .pipe(Effect.exit);
-    const results = yield* Effect.promise(() =>
-      Promise.all(
-        (opened[0]?.hooks?.UserPromptSubmit ?? []).flatMap(({ hooks }) =>
-          hooks.map((hook) =>
-            hook(
-              {
-                hook_event_name: "UserPromptSubmit",
-                session_id: "tidewater",
-                transcript_path: "/fixture",
-                cwd: "/fixture",
-                prompt: "Tidewater message",
-              },
-              undefined,
-              { signal: new AbortController().signal },
-            ),
+    const results = yield* Effect.forEach(
+      (opened[0]?.hooks?.UserPromptSubmit ?? []).flatMap(({ hooks }) => hooks),
+      (hook) =>
+        Effect.promise(() =>
+          hook(
+            {
+              hook_event_name: "UserPromptSubmit",
+              session_id: "tidewater",
+              transcript_path: "/fixture",
+              cwd: "/fixture",
+              prompt: "Tidewater message",
+            },
+            undefined,
+            { signal: new AbortController().signal },
           ),
         ),
-      ),
+      { concurrency: "unbounded" },
     );
     const hook = results[0];
     const output =

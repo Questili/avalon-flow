@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - durable one-at-a-time fixture recording budget.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- durable one-at-a-time fixture recording budget.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

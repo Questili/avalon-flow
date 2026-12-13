@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - isolated simulator launcher.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- isolated simulator launcher.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

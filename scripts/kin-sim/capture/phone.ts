@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- saves artifacts from the injected device session.
+// oxlint-disable effecttsgo/node-builtin-import -- saves artifacts from the injected device session.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodePerfHooks from "node:perf_hooks";

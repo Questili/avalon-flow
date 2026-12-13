@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a workbook part is inflated to read the cells Kin wrote.
 import * as NodeZlib from "node:zlib";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

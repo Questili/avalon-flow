@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off - writes the CLI result and usage to the terminal.
+// oxlint-disable effecttsgo/global-console -- writes the CLI result and usage to the terminal.
 import * as NodeUtil from "node:util";
 import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { instanceOf, mintPairing, readState } from "../../../kin-verify/instance.ts";

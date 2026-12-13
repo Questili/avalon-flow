@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Real-process OS fence tests (powerless runner + sandbox-runtime private network).
+// oxlint-disable effecttsgo/node-builtin-import -- Real-process OS fence tests (powerless runner + sandbox-runtime private network).
 /**
  * Gated real-process OS fence checks (build plan v3 §D.6).
  * Run with `KIN_FENCE_REAL_TESTS=1 vp test run src/kin/fence/adversarial.real.test.ts` on Linux/CI

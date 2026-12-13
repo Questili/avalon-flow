@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalJsonInEffect:off - The fixture drives the stdio agent in process without opening sockets.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-json-in-effect -- The fixture drives the stdio agent in process without opening sockets.
 import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

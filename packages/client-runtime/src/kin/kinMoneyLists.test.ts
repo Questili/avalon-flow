@@ -20,7 +20,7 @@ import {
 
 // Invented lists, people and amounts only.
 const orgId = KinOrgId.make("org");
-// @effect-diagnostics-next-line globalDate:off
+// oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
 const now = new Date("2026-11-12T10:00:00+05:30");
 const context: KinListContext = {
   names: {
@@ -295,7 +295,7 @@ describe("kinMoneyListRow", () => {
 describe("kinListMonth", () => {
   it("is the company's month, or the one the host counted, never the phone's", () => {
     // 22:00 UTC on November 30 is December in India, whatever zone the phone is in.
-    // @effect-diagnostics-next-line globalDate:off
+    // oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
     const late = { ...context, now: new Date("2026-11-30T22:00:00Z") };
     const november = { all: 1, states: [], late: 0, thisMonth: 1, month: "2026-11" };
     expect(kinListMonth(null, late)).toBe("2026-12");
@@ -490,7 +490,7 @@ describe("Money's list rows, second review", () => {
   });
 
   it("the month shortcut is the company's current month, not a held answer's", () => {
-    // @effect-diagnostics-next-line globalDate:off
+    // oxlint-disable-next-line effecttsgo/global-date -- fixed calendar input, independent of the test clock.
     const local = { ...context, now: new Date("2026-11-30T22:00:00Z") };
     const all = KIN_LIST_DEFAULT_FILTER;
     const nov = kinListBeside(

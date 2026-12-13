@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- append to a fixture's tracked restore copy, and drive the route as a raw client.
+// oxlint-disable effecttsgo/node-builtin-import -- append to a fixture's tracked restore copy, and drive the route as a raw client.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";

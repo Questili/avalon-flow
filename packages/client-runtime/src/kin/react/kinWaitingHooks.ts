@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - A message's time, read in a React handler outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- A message's time, read in a React handler outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
 import type { KinMessage, KinPresence } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";

@@ -391,6 +391,7 @@ export const save = Effect.fn("KinGoals.save")(function* (
   const due = { dueAt: endOfDay(input.dueOn, zone), dueAllDay: true };
   const writer = ownerWriter(person);
   const sensitive = isMoneyMeasure(input.measure);
+  if (input.key !== undefined) yield* inList(input.orgId, input.key, "goals");
   const row =
     input.key === undefined
       ? (yield* records.create(input.orgId, writer, {
@@ -404,22 +405,19 @@ export const save = Effect.fn("KinGoals.save")(function* (
           ...(sensitive ? { sensitive: true } : {}),
           ...(input.state === undefined ? {} : { state: input.state }),
         })).row
-      : yield* Effect.gen(function* () {
-          yield* inList(input.orgId, input.key!, "goals");
-          return yield* records.update(
-            input.orgId,
-            writer,
-            input.key!,
-            {
-              title: input.title,
-              fields,
-              ...due,
-              ...(sensitive ? { sensitive: true } : {}),
-              ...(input.state === undefined ? {} : { state: input.state }),
-            },
-            input.rev,
-          );
-        });
+      : yield* records.update(
+          input.orgId,
+          writer,
+          input.key,
+          {
+            title: input.title,
+            fields,
+            ...due,
+            ...(sensitive ? { sensitive: true } : {}),
+            ...(input.state === undefined ? {} : { state: input.state }),
+          },
+          input.rev,
+        );
   const at = yield* Clock.currentTimeMillis;
   const { goals } = yield* goalsNow(input.orgId, at, { money: true }).pipe(
     Effect.catchTags({ SqlError: unavailableOn }),

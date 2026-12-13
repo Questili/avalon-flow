@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - operator's fixture CLI.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- operator's fixture CLI.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { instanceOf } from "../../kin-verify/instance.ts";

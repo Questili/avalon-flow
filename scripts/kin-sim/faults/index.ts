@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - scans checkout sources on demand.
+// oxlint-disable effecttsgo/node-builtin-import -- scans checkout sources on demand.
 import * as NodePath from "node:path";
 import { ROOT } from "../../kin-verify/instance.ts";
 import { scanClientSites } from "./client-sites.ts";

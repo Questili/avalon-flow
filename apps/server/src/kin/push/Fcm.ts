@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The service-account key file.
+// oxlint-disable effecttsgo/node-builtin-import -- The service-account key file.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 

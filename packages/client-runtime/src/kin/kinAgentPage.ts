@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - Pure view helpers format change dates for React render, outside an Effect runtime.
 import { kinDomainSlug } from "./kinLeadPresentation.ts";
 import { kinNow } from "./kinNow.ts";
 import { kinMidSentence, kinWorkAllDay, kinWorkNameOfText } from "./kinWork.ts";

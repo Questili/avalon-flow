@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- computes the old card fixture key.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- computes the old card fixture key.
 import * as NodeCrypto from "node:crypto";
 import { KinChatError, KinChoiceOption, KinTrimmedText, KinWakeupId } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";

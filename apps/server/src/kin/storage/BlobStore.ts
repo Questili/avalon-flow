@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- content-addressed storage needs O_NOFOLLOW, O_EXCL, lstat, and fsync, which Effect's FileSystem lacks.
+// oxlint-disable effecttsgo/node-builtin-import -- content-addressed storage needs O_NOFOLLOW, O_EXCL, lstat, and fsync, which Effect's FileSystem lacks.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -17,7 +17,7 @@ const TEMP_PREFIX = ".blob-tmp-";
 const DEFAULT_GC_MIN_AGE_MS = 5 * 60_000;
 const GC_LOCK_PERMITS = 64;
 
-const { O_CREAT, O_EXCL, O_NOFOLLOW = 0, O_NONBLOCK = 0, O_RDONLY, O_WRONLY } = NodeFS.constants;
+const { O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_WRONLY } = NodeFS.constants;
 
 export class BlobInvalidHashError extends Schema.TaggedError<BlobInvalidHashError>()(
   "BlobInvalidHashError",
@@ -294,7 +294,7 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
               );
               try {
                 if (!(await matchesContent(handle, sha256, bytes.byteLength))) return false;
-                // @effect-diagnostics-next-line globalDateInEffect:off -- GC compares host filesystem mtimes.
+                // oxlint-disable-next-line effecttsgo/global-date-in-effect -- GC compares host filesystem mtimes.
                 const now = new Date(Date.now());
                 await handle.utimes(now, now);
                 return true;
@@ -495,7 +495,7 @@ const make = Effect.fnUntraced(function* (rootDir: string) {
     return yield* gcLock.withPermits(GC_LOCK_PERMITS)(
       Effect.gen(function* () {
         const minAgeMs = Math.max(0, options?.minAgeMs ?? DEFAULT_GC_MIN_AGE_MS);
-        // @effect-diagnostics-next-line globalDateInEffect:off -- host filesystem mtimeMs uses host wall clock, not Effect TestClock.
+        // oxlint-disable-next-line effecttsgo/global-date-in-effect -- host filesystem mtimeMs uses host wall clock, not Effect TestClock.
         const nowMs = Date.now();
 
         return yield* Effect.tryPromise({

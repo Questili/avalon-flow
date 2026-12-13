@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalJsonInEffect:off - Drives the scripted ACP agent in process through Kin's real MCP endpoint with fake mail and web.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-json-in-effect -- Drives the scripted ACP agent in process through Kin's real MCP endpoint with fake mail and web.
 import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

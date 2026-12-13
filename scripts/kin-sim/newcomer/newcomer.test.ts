@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- isolated journal and PID fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- isolated journal and PID fixtures.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";

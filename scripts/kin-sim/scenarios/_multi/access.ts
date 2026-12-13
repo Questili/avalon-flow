@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fresh fixture request IDs.
+// oxlint-disable effecttsgo/node-builtin-import -- fresh fixture request IDs.
 import * as NodeCrypto from "node:crypto";
 import {
   KinChat,

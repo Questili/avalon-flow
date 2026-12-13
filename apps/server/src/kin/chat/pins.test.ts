@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the guard reads TypeScript files outside an Effect.
+// oxlint-disable effecttsgo/node-builtin-import -- the guard reads TypeScript files outside an Effect.
 import { assert, it } from "@effect/vitest";
 import {
   KIN_SCOPE_COMPANY,

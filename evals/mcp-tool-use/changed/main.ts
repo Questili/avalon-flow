@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- the standalone eval CLI reads local files and prints the comparison.
 /**
  * `pnpm kin:changed --baseline <run> --out <dir> --model <id> [--plan]` runs only the Kin cases
  * whose input changed since the baseline, plus a seeded tripwire of the rest, through run.ts as

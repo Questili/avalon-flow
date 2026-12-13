@@ -592,6 +592,7 @@ export const issueOutsideMediaUrl = Effect.fn("KinOutsideMedia.issueUrl")(functi
     input.messageId,
   ).pipe(
     Effect.mapError(
+      // oxlint-disable-next-line t3code/require-error-cause -- a signed media RPC must not return storage paths or SQL details.
       () => new KinChatError({ reason: "unavailable", message: "Could not read message media." }),
     ),
   );

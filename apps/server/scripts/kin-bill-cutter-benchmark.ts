@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the standalone benchmark samples Linux host load and available memory.
+// oxlint-disable effecttsgo/node-builtin-import -- the standalone benchmark samples Linux host load and available memory.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 

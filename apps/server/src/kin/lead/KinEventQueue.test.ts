@@ -203,11 +203,10 @@ const holdCheckIn = Effect.fn("test.holdCheckIn")(function* (page: {
 const claimAt = Effect.fn("test.claimAt")(function* (wakeupId: string) {
   const queue = yield* KinEventQueue.KinEventQueue;
   const run = yield* Effect.scoped(queue.claim(input(wakeupId))).pipe(
-    Effect.flatMap((events) =>
-      Clock.currentTimeMillis.pipe(
-        Effect.map((at) => ({ at, ids: events.map((entry) => entry.eventId) })),
-      ),
-    ),
+    Effect.zipWith(Clock.currentTimeMillis, (events, at) => ({
+      at,
+      ids: events.map((entry) => entry.eventId),
+    })),
     Effect.forkChild,
   );
   yield* TestClock.adjust("2 seconds");
@@ -923,11 +922,7 @@ describe("KinEventQueue", () => {
       const run = yield* Effect.scoped(
         queue
           .claim(input("turn"))
-          .pipe(
-            Effect.flatMap((events) =>
-              Clock.currentTimeMillis.pipe(Effect.map((at) => ({ at, events }))),
-            ),
-          ),
+          .pipe(Effect.zipWith(Clock.currentTimeMillis, (events, at) => ({ at, events }))),
       ).pipe(Effect.forkChild);
       yield* TestClock.adjust(due + 20 * MINUTE);
       const { at, events } = yield* Fiber.join(run);
@@ -1025,7 +1020,7 @@ describe("KinEventQueue", () => {
       yield* TestClock.setTime(claimAt);
       yield* finish("busy");
       const run = yield* claim("first").pipe(
-        Effect.flatMap((ids) => Clock.currentTimeMillis.pipe(Effect.map((at) => ({ at, ids })))),
+        Effect.zipWith(Clock.currentTimeMillis, (ids, at) => ({ at, ids })),
         Effect.forkChild,
       );
       yield* TestClock.adjust(MINUTE);
@@ -1189,11 +1184,10 @@ describe("KinEventQueue", () => {
       yield* ownerPosts("b-ask", "text", "chat-lead-b", "person-lead-b");
       yield* queue.enqueue(yield* event("b-ask", "chat.message", "a", "lead-b"));
       const other = yield* Effect.scoped(queue.claim(input("b-turn", "a", "lead-b"))).pipe(
-        Effect.flatMap((events) =>
-          Clock.currentTimeMillis.pipe(
-            Effect.map((at) => ({ at, ids: events.map((entry) => entry.eventId) })),
-          ),
-        ),
+        Effect.zipWith(Clock.currentTimeMillis, (events, at) => ({
+          at,
+          ids: events.map((entry) => entry.eventId),
+        })),
         Effect.forkChild,
       );
       yield* TestClock.adjust("2 seconds");
@@ -1366,15 +1360,12 @@ describe("KinEventQueue", () => {
             ${DateTime.formatIso(DateTime.makeUnsafe(at))})`;
         const claimAt = (id: string) =>
           Effect.scoped(
-            queue
-              .claim(input(id))
-              .pipe(
-                Effect.flatMap((events) =>
-                  Clock.currentTimeMillis.pipe(
-                    Effect.map((at) => ({ at, ids: events.map((entry) => entry.eventId) })),
-                  ),
-                ),
-              ),
+            queue.claim(input(id)).pipe(
+              Effect.zipWith(Clock.currentTimeMillis, (events, at) => ({
+                at,
+                ids: events.map((entry) => entry.eventId),
+              })),
+            ),
           ).pipe(Effect.forkChild);
         yield* queue.enqueue(
           yield* decodeEvent({

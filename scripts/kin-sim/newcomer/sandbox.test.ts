@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests OS sandbox breakout resistance in isolated temp directories.
+// oxlint-disable effecttsgo/node-builtin-import -- tests OS sandbox breakout resistance in isolated temp directories.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";

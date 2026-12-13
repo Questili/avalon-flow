@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- exercises the standalone capture and artifact comparison entry points.
+// oxlint-disable effecttsgo/node-builtin-import -- exercises the standalone capture and artifact comparison entry points.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

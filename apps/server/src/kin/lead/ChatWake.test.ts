@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- node:fs reads sources for the subscribeAll guard.
+// oxlint-disable effecttsgo/node-builtin-import -- node:fs reads sources for the subscribeAll guard.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

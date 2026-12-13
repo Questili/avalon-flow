@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalConsole:off - drives the panel in headless Chrome against the stub.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-console -- drives the panel in headless Chrome against the stub.
 //   node scripts/kin-sim/panel/walk.ts [--shots <dir>]
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";

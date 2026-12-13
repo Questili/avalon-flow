@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads test fixtures from the repository.
 // Kin's cases of the MCP tool-use runner, for its part in kin.ts; run.test.ts keeps T3's.
 import * as NodeFS from "node:fs";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";

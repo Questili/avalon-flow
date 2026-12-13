@@ -51,8 +51,9 @@ export const makeEvalModel = Effect.fn("KinFirstReaderEval.makeModel")(function*
       .pipe(
         Effect.provide(FetchHttpClient.layer),
         Effect.mapError(
-          () =>
+          (cause) =>
             new TextGenerationError({
+              cause,
               operation: request.operation,
               detail: "The text API call failed.",
             }),

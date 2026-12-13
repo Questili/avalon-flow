@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a MIME boundary for the upload route.
+// oxlint-disable effecttsgo/node-builtin-import -- a MIME boundary for the upload route.
 import * as NodeCrypto from "node:crypto";
 
 import { capText } from "../text.ts";

@@ -33,7 +33,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Pure content fingerprint.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pure content fingerprint.
 import * as NodeCrypto from "node:crypto";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";

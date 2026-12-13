@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- owns an isolated Metro process, never the installed client.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- owns an isolated Metro process, never the installed client.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";

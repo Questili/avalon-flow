@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off - a plain CLI that runs Kin's existing checks in order.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date -- a plain CLI that runs Kin's existing checks in order.
 // One release check: runs Kin's checks cheapest first, writes every failure as a stable fingerprint
 // and compares them with a previous run or release, so only NEW findings matter.
 //

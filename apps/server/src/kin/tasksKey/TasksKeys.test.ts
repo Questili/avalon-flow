@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the route test starts the real server.
+// oxlint-disable effecttsgo/node-builtin-import -- the route test starts the real server.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";

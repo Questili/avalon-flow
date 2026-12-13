@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads and writes a look book set's manifest.
+// oxlint-disable effecttsgo/node-builtin-import -- reads and writes a look book set's manifest.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

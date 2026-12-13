@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - raw socket owned by the isolated simulator.
 import type * as NodeNet from "node:net";
 
 export function installSocketSilence(socket: NodeNet.Socket, stalled: () => boolean) {

@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Reuse the HTTP status phrase table; this does not make HTTP calls.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Reuse the HTTP status phrase table; this does not make HTTP calls.
 import * as NodeHttp from "node:http";
 
 import {

@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- this test audits declarations on disk.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- this test audits declarations on disk.
 import * as NodeFS from "node:fs";
 import { expect, it } from "vite-plus/test";
 

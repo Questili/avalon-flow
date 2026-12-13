@@ -16,7 +16,7 @@ import {
   type KinSentWords,
 } from "../state/kinUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, Text as SystemText, View } from "react-native";
 
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
 import * as Dialog from "../../../components/ui/Dialog";
@@ -47,22 +47,20 @@ import type { ComposerSendPresentation } from "../../threads/composerSendPresent
 import { ComposerSurface } from "../../../components/ComposerSurface";
 import { SendActionButton } from "../../threads/ThreadComposer";
 import { ComposerActionButton } from "../../../components/ComposerToolbar";
+import { IconButton } from "../../../components/ui/IconButton";
 import { Menu } from "../../../components/ui/Menu";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinComposerAction, type KinStopState } from "@t3tools/client-runtime/kin/kinLive";
 import { kinStopDialogCopy, kinStopDialogView } from "@t3tools/client-runtime/kin/kinStopDialog";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { KinStopSheet } from "./KinStopSheet";
 import { useKinSendHoldNow } from "@t3tools/client-runtime/kin/react/kinSendHold";
 import type { ComposerEditorHandle } from "../../../native/T3ComposerEditor.types";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import {
-  ComposerDictationCancelAction,
+  ComposerDictationButton,
   ComposerDictationError,
-  ComposerDictationPrimaryAction,
-  ComposerDictationStartAction,
-  ComposerDictationStatus,
-  ComposerDictationToolbar,
+  VoiceWaveform,
 } from "../../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPresentation";
@@ -257,8 +255,14 @@ export function KinComposer({
     onChangeDraftMessage: (text) => setComposerDraftText(draftKey, text),
     onChangeSelection: setSelection,
   });
-  const voicePresentation = resolveVoiceComposerPresentation(voice.state, voice.elapsedSeconds);
-  const showsDictation = voicePresentation.statusKind === "active";
+  const gt = useGT();
+  const messages = useMessages();
+  const voicePresentation = resolveVoiceComposerPresentation(voice.state, messages);
+  const showsDictation = voice.blocksSubmission;
+  const recordingTime =
+    voice.state.phase === "recording"
+      ? `${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")}`
+      : null;
   const controlSize = largeControls ? "large" : "regular";
   const navigation = useNavigation();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the chat losing focus; nothing focuses the box on entry, so iOS gets no focus to restore
@@ -346,7 +350,7 @@ export function KinComposer({
           sentAt: props.sentAt,
           now,
         });
-  const stopCopy = kinStopDialogCopy(useMessages());
+  const stopCopy = kinStopDialogCopy(messages);
   // A group's Stop sheet: the runs it opened on, and whether it has stopped any yet.
   const [asking, setAsking] = useState<{
     readonly wakeupIds: ReadonlyArray<string>;
@@ -446,7 +450,7 @@ export function KinComposer({
   };
 
   const send = async (choice: KinSendChoice = KIN_WAITING_DEFAULT) => {
-    if (sending) return;
+    if (sending || voice.blocksSubmission) return;
     await editorRef.current?.flushPendingInput();
     const snapshot = getComposerDraftSnapshot(draftKey);
     const body = snapshot.text.trim();
@@ -587,6 +591,7 @@ export function KinComposer({
       >
         <ComposerDictationError
           error={voice.state.phase === "error" ? voice.state.error : null}
+          code={voice.state.errorCode}
           onDismiss={voice.cancel}
         />
         {hasAttachments ? (
@@ -614,42 +619,47 @@ export function KinComposer({
             />
           </View>
         ) : null}
-        {showsDictation ? (
-          <ComposerDictationToolbar showsDictation>
-            <View className="min-h-11 flex-row items-center">
-              <ComposerDictationCancelAction
-                size={controlSize}
-                presentation={voicePresentation}
-                onCancel={voice.cancel}
-              />
-              <ComposerDictationStatus
-                audioLevels={voice.audioLevels}
-                elapsedSeconds={voice.elapsedSeconds}
-                phase={voice.state.phase}
-                presentation={voicePresentation}
-              />
-              <ComposerDictationPrimaryAction
-                size={controlSize}
-                state={voice.state}
-                presentation={voicePresentation}
-                isAvailable={voice.isAvailable}
-                onStart={voice.start}
-                onConfirm={voice.stop}
-                onCancel={voice.cancel}
-              />
+        <View className="flex-row items-end">
+          {showsDictation ? (
+            <IconButton
+              accessibilityLabel={gt`Cancel dictation`}
+              icon="xmark"
+              onPress={voice.cancel}
+            />
+          ) : canAttach ? (
+            <ComposerAttachmentButton
+              size={controlSize}
+              disabled={sending}
+              supportsFiles
+              onPickMedia={attach.onPickDraftMedia}
+              onPickFiles={attach.onPickDraftFiles}
+            />
+          ) : null}
+          {showsDictation ? (
+            <View
+              accessible
+              accessibilityLabel={voicePresentation.statusLabel ?? undefined}
+              accessibilityValue={recordingTime === null ? undefined : { text: recordingTime }}
+              accessibilityLiveRegion={recordingTime === null ? "polite" : "none"}
+              className="h-11 min-w-0 flex-1 flex-row items-center justify-center gap-2 px-1"
+            >
+              {recordingTime !== null ? (
+                <>
+                  <VoiceWaveform audioLevels={voice.audioLevels} />
+                  <SystemText
+                    className="text-xs text-foreground-muted tabular-nums"
+                    numberOfLines={1}
+                  >
+                    {recordingTime}
+                  </SystemText>
+                </>
+              ) : (
+                <Text className="text-sm text-foreground-muted" numberOfLines={1}>
+                  {voicePresentation.statusLabel}
+                </Text>
+              )}
             </View>
-          </ComposerDictationToolbar>
-        ) : (
-          <View className="flex-row items-end">
-            {canAttach ? (
-              <ComposerAttachmentButton
-                size={controlSize}
-                disabled={sending}
-                supportsFiles
-                onPickMedia={attach.onPickDraftMedia}
-                onPickFiles={attach.onPickDraftFiles}
-              />
-            ) : null}
+          ) : (
             <View className={`min-h-11 flex-1 justify-center py-1 ${canAttach ? "" : "pl-4"}`}>
               <ComposerEditor
                 ref={editorRef}
@@ -692,52 +702,55 @@ export function KinComposer({
                 style={{ height: editorHeight }}
               />
             </View>
-            <ComposerDictationStartAction
+          )}
+          <ComposerDictationButton
+            size={controlSize}
+            state={voice.state}
+            statusLabel={voicePresentation.statusLabel}
+            isAvailable={voice.isAvailable}
+            disabled={sending}
+            onStart={voice.start}
+            onStop={voice.stop}
+            onCancel={voice.cancel}
+          />
+          {showsDictation ? null : action.kind === "stop" && props.stop !== null ? (
+            <KinComposerStop
               size={controlSize}
-              state={voice.state}
-              isAvailable={voice.isAvailable}
-              onStart={voice.start}
-              onCancel={voice.cancel}
+              action={action}
+              stop={props.stop}
+              onAsk={
+                props.stop.ask && action.several
+                  ? () =>
+                      setAsking({
+                        wakeupIds: action.targets.map((target) => target.wakeupId),
+                        sent: false,
+                      })
+                  : null
+              }
             />
-            {action.kind === "stop" && props.stop !== null ? (
-              <KinComposerStop
-                size={controlSize}
-                action={action}
-                stop={props.stop}
-                onAsk={
-                  props.stop.ask && action.several
-                    ? () =>
-                        setAsking({
-                          wakeupIds: action.targets.map((target) => target.wakeupId),
-                          sent: false,
-                        })
-                    : null
-                }
-              />
-            ) : (
-              <SendActionButton
-                size={controlSize}
-                accessibilityLabel={hint ?? "Send"}
-                presentation={
-                  props.waiting !== null && (length > 0 || hasAttachments)
-                    ? KIN_SEND_CHOICE
-                    : KIN_SEND
-                }
-                choiceLabels={KIN_CHOICE_LABELS}
-                disabled={!canSend}
-                onSend={(followUp) =>
-                  void send(
-                    followUp === undefined
-                      ? KIN_WAITING_DEFAULT
-                      : followUp === CHOICE_ACTION.wait
-                        ? "wait"
-                        : "now",
-                  )
-                }
-              />
-            )}
-          </View>
-        )}
+          ) : (
+            <SendActionButton
+              size={controlSize}
+              accessibilityLabel={hint ?? "Send"}
+              presentation={
+                props.waiting !== null && (length > 0 || hasAttachments)
+                  ? KIN_SEND_CHOICE
+                  : KIN_SEND
+              }
+              choiceLabels={KIN_CHOICE_LABELS}
+              disabled={!canSend}
+              onSend={(followUp) =>
+                void send(
+                  followUp === undefined
+                    ? KIN_WAITING_DEFAULT
+                    : followUp === CHOICE_ACTION.wait
+                      ? "wait"
+                      : "now",
+                )
+              }
+            />
+          )}
+        </View>
       </ComposerSurface>
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
       <VideoPreviewModal source={previewVideo} onRequestClose={() => setPreviewVideo(null)} />

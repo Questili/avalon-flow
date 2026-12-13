@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - captures a supplied Playwright page.
+// oxlint-disable effecttsgo/node-builtin-import -- captures a supplied Playwright page.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Page } from "playwright-core";

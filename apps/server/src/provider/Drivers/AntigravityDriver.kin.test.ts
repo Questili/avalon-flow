@@ -216,7 +216,11 @@ const describeLaunch = Effect.fn("describeLaunch")(function* (
     value
       ?.replaceAll(h.seatProfile, "<seat>")
       .replaceAll(h.profile, "<profile>")
-      .replaceAll(h.home, "<home>");
+      .replaceAll(h.home, "<home>")
+      .replace(
+        /acp-server-t3-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.log$/,
+        "acp-server-t3-<uuid>.log",
+      );
   const links: Record<string, string> = {};
   const geminiHome = spawned?.environment.GEMINI_HOME ?? "";
   for (const entry of (yield* h.fs.readDirectory(geminiHome, { recursive: true })).toSorted()) {
@@ -247,7 +251,6 @@ const layer = ProviderHostLive.layer.pipe(
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(
     ServerConfig.layerTest(process.cwd(), { prefix: "kin-ag-driver-config-" }).pipe(
-      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Layer.provideMerge(ServerSettings.layerTest()),
       Layer.provideMerge(
         Layer.mock(BackgroundPolicy.BackgroundPolicy)({
@@ -263,6 +266,7 @@ const layer = ProviderHostLive.layer.pipe(
       Layer.provideMerge(ModelManifest.layerTest),
       Layer.provideMerge(IdAllocator.layer),
       Layer.provideMerge(McpProviderSessions.layer),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     ),
   ),
 );
@@ -287,6 +291,8 @@ it.layer(layer)("Antigravity company seats", (it) => {
               "<profile>",
               "--app-data-dir",
               "antigravity-acp",
+              "--log-file",
+              "<profile>/antigravity-acp/log/acp-server-t3-<uuid>.log",
             ],
             "environment": {
               "AGY_ACP_FORCE_FILE_STORAGE": "1",

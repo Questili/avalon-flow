@@ -6,6 +6,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -95,7 +96,10 @@ export function useKinComposerAttachments(input: {
   // host checks against the chat claims it.
   const canPost = useAtomValue(kinClient.send.permissionAtom(environmentId));
   const config = useServerConfigs().get(environmentId) ?? null;
-  const maxFileBytes = config?.environment.capabilities.fileAttachments?.maxUploadBytes ?? null;
+  // Direct routes can upload larger coding-thread files, but KinAttachment cannot send them.
+  const advertised = config?.environment.capabilities.fileAttachments;
+  const maxFileBytes =
+    advertised === undefined ? null : clampFileAttachmentUploadBytes(advertised.maxUploadBytes);
   const capability = {
     attachmentUploadsCapabilityKnown: config !== null,
     supportsAttachmentUploads: config !== null,
@@ -117,7 +121,7 @@ export function useKinComposerAttachments(input: {
         : "Attach the marked files again, or remove them to send.";
   const failed = attachments.find((attachment) => uploads[attachment.id]?.status === "failed");
   const blockReason =
-    fileAttachmentCapabilityBlockReason({ ...capability, files: draft.files }) ??
+    fileAttachmentCapabilityBlockReason({ ...capability, environmentId, files: draft.files }) ??
     reattachReason ??
     (failed === undefined ? null : `'${failed.name}' did not upload. Retry it or remove it.`);
 
@@ -257,6 +261,7 @@ export function useKinComposerAttachments(input: {
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
     attachmentTargetKey: target,
+    attachmentDraftTarget: target,
     fileStagingLimit: stagingLimit,
     ...(photoMaxEdge === undefined ? {} : { imageMaxEdge: photoMaxEdge }),
     promptRef: NO_PROMPT,
@@ -291,11 +296,9 @@ export function useKinComposerAttachments(input: {
     // A HEIC tile's thumbnail starts its one conversion, so this edge must ask first.
     for (const file of files)
       if (isHeicImageFile(file))
-        void prepareImageForAttachment(
-          file,
-          PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-          photoMaxEdge,
-        ).catch(() => undefined);
+        void prepareImageForAttachment(file, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
+          maxEdge: photoMaxEdge,
+        }).catch(() => undefined);
     return (await intake.stageComposerAttachments(files)).staged > 0;
   };
 
@@ -305,11 +308,9 @@ export function useKinComposerAttachments(input: {
       .getComposerDraft(target)
       ?.images.find((image) => image.id === imageId);
     if (!canPost || previous === undefined) return null;
-    const prepared = await prepareImageForAttachment(
-      file,
-      PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-      photoMaxEdge,
-    ).catch(() => null);
+    const prepared = await prepareImageForAttachment(file, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
+      maxEdge: photoMaxEdge,
+    }).catch(() => null);
     if (!prepared?.ok) return null;
     await readComposerImageBytes(prepared.file);
     const fitted = await fitPhotos([

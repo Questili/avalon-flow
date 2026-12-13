@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixtures count due days from a fixed day.
+// oxlint-disable effecttsgo/global-date -- Fixtures count due days from a fixed day.
 import { KinOrgId, KinRecordKey } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 

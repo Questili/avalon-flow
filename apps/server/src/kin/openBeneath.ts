@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- opens children relative to directory descriptors, which Effect's FileSystem cannot express.
+// oxlint-disable effecttsgo/node-builtin-import -- opens children relative to directory descriptors, which Effect's FileSystem cannot express.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
@@ -25,7 +25,7 @@ export interface DescriptorBackend {
   readonly unavailable?: string;
 }
 
-const { O_RDONLY, O_DIRECTORY = 0, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = NodeFS.constants;
+const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
 // Linux's O_PATH (Node doesn't export it): walks folders the server may search but not list.
 const LINUX_O_PATH = 0o10000000;
 const LINUX_O_CLOEXEC = 0o2000000;

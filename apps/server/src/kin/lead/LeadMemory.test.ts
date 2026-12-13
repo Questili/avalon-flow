@@ -1487,13 +1487,13 @@ it.live(
         yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'fixture-wakeup'`;
 
         // The owner's own time, as he said it, is kept; the native task runs it on the host's clock.
-        const scheduled = yield* Effect.gen(function* () {
+        let scheduled;
+        {
           using _host = vi.spyOn(KinSchedules, "hostTimeZone").mockReturnValue("Asia/Tokyo");
           yield* sql`UPDATE kin_trigger_settings SET time_zone = 'Asia/Kolkata' WHERE org_id = ${orgId}`;
-          const made = yield* service.schedule(scope, scheduleInput);
+          scheduled = yield* service.schedule(scope, scheduleInput);
           yield* sql`UPDATE kin_trigger_settings SET time_zone = 'UTC' WHERE org_id = ${orgId}`;
-          return made;
-        });
+        }
         yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
             project_id, workspace_strategy_json, model_selection_json, runtime_mode,
             interaction_mode, created_by, creation_source, created_at, updated_at,

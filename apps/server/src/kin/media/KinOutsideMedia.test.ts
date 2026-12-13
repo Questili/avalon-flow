@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests compress bodies the way outside sites do.
 import * as NodeZlib from "node:zlib";
 import { assert, describe, it } from "@effect/vitest";
 import { NodeServices } from "@effect/platform-node";

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests build real gzip, deflate and brotli fixtures.
 import * as NodeZlib from "node:zlib";
 import { assert, it } from "@effect/vitest";
 import { KinChatError } from "@t3tools/contracts";

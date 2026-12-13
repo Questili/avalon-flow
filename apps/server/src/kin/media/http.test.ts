@@ -498,7 +498,7 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         assert.strictEqual(videoHead.headers.get("content-type"), "video/mp4");
         assert.strictEqual(videoHead.headers.get("content-length"), String(MP4_BYTES.length));
         assert.strictEqual((yield* Effect.promise(() => videoHead.arrayBuffer())).byteLength, 0);
-        const forgedHead = yield* h.fetchRoute(`${videoItem!.url!.replace(".", ".bad")}`, {
+        const forgedHead = yield* h.fetchRoute(videoItem!.url!.replace(".", ".bad"), {
           method: "HEAD",
         });
         assert.strictEqual(forgedHead.status, 404);
@@ -518,7 +518,7 @@ describe("KinOutsideMedia HTTP route and address rule", () => {
         assert.strictEqual(h.calls.length, callsBeforeOutsider);
 
         // 9. Unsigned/tampered token gets 404.
-        const tampered = yield* h.fetchRoute(`${photoItem!.url!.replace(".", ".bad")}`);
+        const tampered = yield* h.fetchRoute(photoItem!.url!.replace(".", ".bad"));
         assert.strictEqual(tampered.status, 404);
 
         // 10. Leaving the chat or revoking Mira's session immediately revokes her previously minted URL.

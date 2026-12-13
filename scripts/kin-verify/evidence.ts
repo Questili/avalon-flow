@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - a dev CLI writing its own evidence files.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- a dev CLI writing its own evidence files.
 /**
  * What a `kin-verify verify` run keeps: every WebSocket frame and HTTP exchange each person's
  * browser and RPC connection made, one JSON line each in `<evidence>/wire.jsonl`, and a summary of

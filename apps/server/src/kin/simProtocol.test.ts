@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - exercises launcher path matching.
 import * as NodeURL from "node:url";
 import * as RpcServer from "effect/rpc/RpcServer";
 import { expect, it } from "vite-plus/test";
@@ -28,9 +27,10 @@ it("does not read the old process global, even if it is poisoned", () => {
 });
 
 it("rejects installation by a different module launched with simulator flags", () => {
-  const entry = process.argv[1];
+  const argv = process.argv;
   const name = process.env.KIN_SIM_INSTANCE;
   const dev = process.env.T3CODE_DEV_INSTANCE;
+  process.argv = [...argv];
   process.argv[1] = NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url));
   process.env.KIN_SIM_INSTANCE = "fixture";
   process.env.T3CODE_DEV_INSTANCE = "kin-verify-fixture";
@@ -39,8 +39,7 @@ it("rejects installation by a different module launched with simulator flags", (
       "Only the isolated simulator preload",
     );
   } finally {
-    if (entry === undefined) delete process.argv[1];
-    else process.argv[1] = entry;
+    process.argv = argv;
     if (name === undefined) delete process.env.KIN_SIM_INSTANCE;
     else process.env.KIN_SIM_INSTANCE = name;
     if (dev === undefined) delete process.env.T3CODE_DEV_INSTANCE;

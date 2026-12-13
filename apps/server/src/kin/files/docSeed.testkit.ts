@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a made PDF's bytes sit in the test's own attachment folder.
+// oxlint-disable effecttsgo/node-builtin-import -- a made PDF's bytes sit in the test's own attachment folder.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

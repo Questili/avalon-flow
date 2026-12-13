@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a pure, synchronous id hash; Digest would add a service.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a pure, synchronous id hash; Digest would add a service.
 import * as NodeCrypto from "node:crypto";
 
 export const sha256Hex = (value: string | Uint8Array) =>

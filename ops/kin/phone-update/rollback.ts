@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-date, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

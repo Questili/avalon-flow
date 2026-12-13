@@ -1,5 +1,4 @@
 import { sha256Hex } from "../../shortHash.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- hash the bytes already in hand, as Bills does.
 
 import {
   formatKinWhen,

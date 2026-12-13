@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Days are read on the device clock, so fixtures use local dates.
+// oxlint-disable effecttsgo/global-date -- Days are read on the device clock, so fixtures use local dates.
 import type { KinWaitingItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 

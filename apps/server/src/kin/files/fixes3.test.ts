@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- one test writes a large pending upload in a fresh temp folder.
+// oxlint-disable effecttsgo/node-builtin-import -- one test writes a large pending upload in a fresh temp folder.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

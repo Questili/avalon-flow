@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads and decompresses the recorded CLI templates.
 /**
  * What a Kin case can receive from this checkout, hashed by part, so a comparison reruns only cases
  * whose input changed (`select.ts`). The part list was read off the runner at `REVIEWED_RUNNER`;
@@ -35,6 +35,7 @@ import {
   Capture,
   CodexCapture,
   firstRequestBody,
+  inWorldCwd,
   McpToolUseCase,
   normalizeToolName,
   prepareDrySample,
@@ -52,7 +53,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "e1356eabcbac0393";
+export const REVIEWED_RUNNER = "42fbc8bdec088ab1";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -91,6 +92,15 @@ const THREAD_LINK_TOOLS = new Set([
   "create_threads",
   "t3_thread_search",
 ]);
+// run.ts adds readOnly to listed/read threads and can refuse sends to a child or a waiting thread.
+const THREAD_RESPONSE_TOOLS = new Set([
+  "t3_thread_read",
+  "t3_thread_list",
+  "create_threads",
+  "t3_thread_search",
+  "t3_thread_send",
+  "t3_thread_send_attachments",
+]);
 const PREVIEW_TOOLS = new Set(
   [PreviewToolkit, PreviewControlsToolkit].flatMap((toolkit) => Object.keys(toolkit.tools)),
 );
@@ -126,6 +136,10 @@ const CREATED_PR_SOURCES = sources([
   ...NodeFS.readdirSync(NodePath.join(REPO, "packages"))
     .filter((name) => name.startsWith("source-control-"))
     .flatMap((name) => tree(`packages/${name}/src`)),
+]);
+const THREAD_RESPONSE_SOURCES = sources([
+  "packages/contracts/src/orchestrationV2.ts",
+  "packages/contracts/src/orchestratorMcp.ts",
 ]);
 const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_UNSAVED_NOTE;
 const previewUnavailable = new Contracts.PreviewAutomationUnavailableError({
@@ -195,6 +209,7 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
   if (setup.role === "delegated-child" && has(PULL_REQUEST_TOOLS))
     later.CHILD_PULL_REQUEST_REPORT_NEXT = hash(CHILD_PULL_REQUEST_REPORT_NEXT);
   if (has(THREAD_LINK_TOOLS)) later.formatThreadLink = THREAD_LINK_SOURCES;
+  if (has(THREAD_RESPONSE_TOOLS)) later.threadResponses = THREAD_RESPONSE_SOURCES;
   if (has(PREVIEW_TOOLS)) {
     later.previewUnavailable = hash(previewUnavailable);
     // A preview mock that is a T3 preview error answers with that error's message.
@@ -271,17 +286,16 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
     role: testCase.setup.role,
     deviceAccess: testCase.setup.world?.deviceAgentAccess !== false,
     browserAccess: testCase.setup.world?.browserAgentAccess !== false,
-    links: testCase.setup.linkedEnvironments === true,
     forge: testCase.setup.forge !== false,
     agentFeedback: testCase.setup.world?.agentFeedback ?? "off",
     ...kinOptions(testCase),
   });
   const bases = new Map<string, Base>();
-  const baseFor = Effect.fnUntraced(function* (testCase: McpToolUseCase) {
+  const sharedBaseFor = Effect.fnUntraced(function* (testCase: McpToolUseCase) {
     const { role, ...seat } = options(testCase);
     const key = hashJson(options(testCase));
     const cached = bases.get(key);
-    if (cached !== undefined) return kinDated(testCase, cached);
+    if (cached !== undefined) return cached;
     const baseOptions = {
       model,
       arm,
@@ -309,13 +323,17 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
           }
         : built;
     bases.set(key, base);
-    return kinDated(testCase, base);
+    return base;
   });
   const cases: Record<string, CaseSurface> = {};
   const efforts = new Set<string>();
   for (const fixture of input.cases) {
     const testCase = yield* prepareEvalCase(fixture, arm);
-    const sample = yield* prepareDrySample(testCase, yield* baseFor(testCase));
+    const shared = yield* sharedBaseFor(testCase);
+    const sample = yield* prepareDrySample(
+      testCase,
+      kinDated(testCase, inWorldCwd(shared, testCase.setup.world?.cwd)),
+    );
     const { base, tools } = sample;
     const wireEffort = requestEffort(base, effort === "mixed" ? undefined : effort);
     efforts.add(wireEffort);

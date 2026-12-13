@@ -21,7 +21,11 @@ export interface GithubRef {
 
 export class KinDeferralGithubError extends Schema.TaggedError<KinDeferralGithubError>()(
   "KinDeferralGithubError",
-  { orgId: KinOrgId, reason: Schema.Literals(["unavailable", "not_found"]) },
+  {
+    cause: Schema.optionalKey(Schema.Defect()),
+    orgId: KinOrgId,
+    reason: Schema.Literals(["unavailable", "not_found"]),
+  },
 ) {}
 
 export interface KinDeferralGithubReaderShape {

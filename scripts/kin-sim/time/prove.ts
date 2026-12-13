@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- real simulator/browser proof on an owned host.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- real simulator/browser proof on an owned host.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { requireFreeDisk } from "../capture/host-audit.ts";

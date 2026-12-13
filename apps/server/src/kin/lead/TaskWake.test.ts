@@ -638,9 +638,8 @@ it.effect("a pass queues every waiting notice, oldest first", () =>
               ),
             ),
       });
-      const got: Array<readonly [string, number]> = [];
       // No cap: one stuck notice must not hold a newer one back for a pass.
-      for (const _ of ids) got.push(yield* Queue.take(queued));
+      const got = yield* Effect.forEach(ids, () => Queue.take(queued));
       assert.deepStrictEqual(
         got.map(([id]) => id),
         ids,

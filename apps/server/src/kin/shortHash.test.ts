@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- compare the exact Node API that produced existing keys.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- compare the exact Node API that produced existing keys.
 import * as NodeCrypto from "node:crypto";
 import { expect, it } from "vite-plus/test";
 

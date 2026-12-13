@@ -1,6 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- path helpers beside descriptor-backed reads in containedFile.ts.
+// oxlint-disable effecttsgo/node-builtin-import -- path helpers beside descriptor-backed reads in containedFile.ts.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

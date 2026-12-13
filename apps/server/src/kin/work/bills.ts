@@ -1,5 +1,4 @@
 import { sha256Hex } from "../shortHash.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- a file's sha256 over bytes already read; Digest would add a service.
 
 import {
   type ChatAttachment,

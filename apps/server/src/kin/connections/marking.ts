@@ -78,20 +78,17 @@ const makeSmallModelDecision = Effect.gen(function* () {
       return facts !== undefined && facts.driver !== "acpRegistry" ? facts.driver : undefined;
     };
     const modelSelection = settings.getSettings.pipe(
-      Effect.flatMap((host) =>
-        Effect.serviceOption(ServerConfig).pipe(
-          Effect.map(
-            (config) =>
-              kinRouteModel({
-                lane: "triage",
-                flagship: host.textGenerationModelSelection,
-                routineSetting: host.kinBackgroundModelSelection ?? null,
-                driverOf: (candidate) => driverOfInstance(host, candidate),
-                otherProviders: host.kinNonClaudeAgents,
-                devServer: Option.exists(config, (c) => c.devUrl !== undefined),
-              }).model,
-          ),
-        ),
+      Effect.zipWith(
+        Effect.serviceOption(ServerConfig),
+        (host, config) =>
+          kinRouteModel({
+            lane: "triage",
+            flagship: host.textGenerationModelSelection,
+            routineSetting: host.kinBackgroundModelSelection ?? null,
+            driverOf: (candidate) => driverOfInstance(host, candidate),
+            otherProviders: host.kinNonClaudeAgents,
+            devServer: Option.exists(config, (c) => c.devUrl !== undefined),
+          }).model,
       ),
     );
     const selected = yield* modelSelection.pipe(

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Read lint inputs in the synchronous plugin runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Read lint inputs in the synchronous plugin runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

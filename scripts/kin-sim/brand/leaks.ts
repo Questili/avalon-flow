@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- small browser audit against the pixels the capture writes.
 import { t3ConnectTroubleshootingUrl } from "@t3tools/contracts";
 import type { Page } from "playwright-core";
 import { hostAudit } from "../capture/host-audit.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- create a PDF fixture in the test's isolated Files tree.
+// oxlint-disable effecttsgo/node-builtin-import -- create a PDF fixture in the test's isolated Files tree.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

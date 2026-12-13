@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - walks the repo's Kin source, not runtime data.
+// oxlint-disable effecttsgo/node-builtin-import -- walks the repo's Kin source, not runtime data.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

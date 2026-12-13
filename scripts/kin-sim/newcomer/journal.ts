@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- private, append-only local browser evidence.
+// oxlint-disable effecttsgo/node-builtin-import -- private, append-only local browser evidence.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { ensureOutsideProtected } from "../capture/manifest.ts";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off - a dev recorder process.
+// oxlint-disable effecttsgo/node-builtin-import -- a dev recorder process.
 /**
  * `verify` starts this beside a run: it attaches to every seeded person's headless Chrome as it
  * appears and logs each WebSocket frame and HTTP response to `$KV_EVIDENCE/wire.jsonl`, until

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- browser and device runner integrating verify-kin's isolated processes.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- browser and device runner integrating verify-kin's isolated processes.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -376,8 +376,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       );
   }
   let seedFrom: string | undefined;
-  const useHost: typeof usingHost = (name, body, { time = {} } = {}) =>
-    reused === undefined
+  const useHost: typeof usingHost = (name, body, settings) => {
+    const time = settings?.time ?? {};
+    return reused === undefined
       ? usingHost(
           name,
           (host) =>
@@ -395,6 +396,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
           },
         )
       : body(reused);
+  };
   const needsDevice =
     options.surface !== "web" && selected.some(({ scenario }) => scenario.open.phone);
   if (needsDevice && (options.surface !== "phone" || !reused))

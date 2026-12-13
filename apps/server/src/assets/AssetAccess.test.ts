@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - tests inject swaps at the native open boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- tests inject swaps at the native open boundary.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import {
   AssetAccessError,
   AssetCreateUrlInput,
+  AssetCreateUrlResult,
   AssetPreviewTypeValidationError,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
@@ -28,6 +29,7 @@ import { vi } from "vite-plus/test";
 
 import * as AssetSigner from "./AssetSigner.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { deepImagePath } from "../kin/assetPath.testkit.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -57,6 +59,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
   return { ...actual, open: vi.fn(actual.open), realpath: vi.fn(actual.realpath) };
 });
+
+const decodeCreateUrlInput = Schema.decodeEffect(AssetCreateUrlInput);
+const decodeCreateUrlResult = Schema.decodeEffect(AssetCreateUrlResult);
 
 const layerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-asset-access-test-",
@@ -1207,6 +1212,23 @@ describe("AssetAccess", () => {
         },
       });
       expect(error.cause).toBeInstanceOf(WorkspacePaths.WorkspacePathOutsideRootError);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("issues URLs the contracts accept for images in deeply nested folders", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-asset-deep-" });
+      const { directory, request } = yield* deepImagePath(root);
+      yield* fileSystem.makeDirectory(directory, { recursive: true });
+      const filePath = path.join(directory, "diagram.png");
+      yield* fileSystem.writeFileString(filePath, "png bytes");
+      const input = yield* decodeCreateUrlInput({
+        resource: { _tag: "workspace-file", threadId: "thread-1", path: request(filePath) },
+      });
+      const result = yield* issueAssetUrl({ ...input, workspaceRoot: root });
+      yield* decodeCreateUrlResult(result);
     }).pipe(Effect.provide(layerTest)),
   );
 

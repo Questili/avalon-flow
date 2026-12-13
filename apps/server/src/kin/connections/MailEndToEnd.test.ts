@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a fixture file's hash.
+// oxlint-disable effecttsgo/node-builtin-import -- a fixture file's hash.
 import * as NodeCrypto from "node:crypto";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 // Loaded first: the chat and trigger modules import each other.

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- matches the exact upstream asset silhouettes against screenshots.
+// oxlint-disable effecttsgo/node-builtin-import -- matches the exact upstream asset silhouettes against screenshots.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import sharp from "sharp";

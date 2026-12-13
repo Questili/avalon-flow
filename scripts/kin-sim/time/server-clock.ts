@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- isolated simulator process clock.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- isolated simulator process clock.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

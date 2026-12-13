@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Vite loads this plugin before any Effect runtime exists.
+// oxlint-disable effecttsgo/node-builtin-import -- Vite loads this plugin before any Effect runtime exists.
 // Serves the web app in development branded the way the Avalon Flow host's build is (the web and
 // host scopes in branding/rules.yaml): `vp run dev`, `--built` dev, kin-verify, look books and
 // screenshots show Avalon Flow's name, icons and install manifest. Only text rules and assets

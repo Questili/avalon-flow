@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- pdf.js loads its fonts and decoders from files beside its package.
+// oxlint-disable effecttsgo/node-builtin-import -- pdf.js loads its fonts and decoders from files beside its package.
 // oxlint-disable-next-line typescript/triple-slash-reference -- pdf.js ships no types for its worker module.
 /// <reference path="../../work/statements/pdfjsWorker.d.ts" />
 import * as NodeModule from "node:module";

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- PDF streams are inspected before opening the document.
 import * as NodeBuffer from "node:buffer";
 import * as NodeZlib from "node:zlib";
 

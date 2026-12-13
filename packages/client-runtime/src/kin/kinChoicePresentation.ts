@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
 import { mFallback, msg, part, plural, select, type M } from "gt-i18n";
 import {
   kinClaimText,

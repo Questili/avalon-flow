@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- loopback servers and the real fetch prove the transport does not follow a redirect.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- loopback servers and the real fetch prove the transport does not follow a redirect.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 

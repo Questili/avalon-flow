@@ -1,0 +1,8 @@
+{
+  "name": "kin-ui-properties",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@antithesishq/bombadil": "https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-npm-package.tar.gz"
+  }
+}

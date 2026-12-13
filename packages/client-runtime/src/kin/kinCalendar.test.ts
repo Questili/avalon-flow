@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Fixed instants stand in for the reader's clock.
+// oxlint-disable effecttsgo/global-date -- Fixed instants stand in for the reader's clock.
 import {
   KinConnectionId,
   KinOrgId,

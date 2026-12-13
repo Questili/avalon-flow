@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off nodeBuiltinImport:off - fixture responses; tests never use the network.
+// oxlint-disable effecttsgo/node-builtin-import -- fixture responses; tests never use the network.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,6 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/KinChatService.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- fixtures are committed files copied into the test's attachments directory.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures are committed files copied into the test's attachments directory.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -1802,14 +1802,12 @@ describe("bank statements", () => {
           // A password the owner never wrote is refused, and nothing is tried.
           const invented = yield* tryPassword(PASSWORD).pipe(Effect.flip);
           assert.include(invented.message, "only as the owner wrote it");
-          const tries: Array<string> = [];
-          for (const guess of guesses)
-            tries.push(
-              yield* tryPassword(guess).pipe(
-                Effect.map((result) => result.status),
-                Effect.catch((error) => Effect.succeed(error.message)),
-              ),
-            );
+          const tries = yield* Effect.forEach(guesses, (guess) =>
+            tryPassword(guess).pipe(
+              Effect.map((result) => result.status),
+              Effect.catch((error) => Effect.succeed(error.message)),
+            ),
+          );
           assert.deepStrictEqual(tries.slice(0, 5), Array(5).fill("needs_password"));
           for (const refused of tries.slice(5)) assert.include(refused, "stopped trying");
           // The same file sent to the chat again is the same file: its chat tries stay spent.

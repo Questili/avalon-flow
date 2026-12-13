@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-console, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 // Reads each role's Bombadil trace and writes summary.json: actions, distinct screens, violations.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

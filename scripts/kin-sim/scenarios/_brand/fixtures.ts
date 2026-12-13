@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- faults are confined to the disposable simulator and browser context.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- faults are confined to the disposable simulator and browser context.
 import type { Page } from "playwright-core";
 import type { Host } from "../../capture/host.ts";
 import { controlRequest } from "../../core/instance.ts";
@@ -8,9 +8,9 @@ import * as NodePath from "node:path";
 import {
   DEFAULT_SERVER_SETTINGS,
   defaultInstanceIdForDriver,
-  isUnconfiguredDefaultInstanceEnabled,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
+  resolveProjectProviderInstanceEnabled,
   ServerConfig,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -246,7 +246,11 @@ function fixtureDriver(pose: ProviderPose) {
     .filter(
       (driver) =>
         driver !== primary &&
-        isUnconfiguredDefaultInstanceEnabled(defaultInstanceIdForDriver(driver)),
+        resolveProjectProviderInstanceEnabled(
+          DEFAULT_SERVER_SETTINGS,
+          null,
+          defaultInstanceIdForDriver(driver),
+        ),
     );
   const [alternate] = alternatives;
   if (alternatives.length !== 1 || alternate === undefined)

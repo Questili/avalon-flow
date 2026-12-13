@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- writes offline review packets.
+// oxlint-disable effecttsgo/node-builtin-import -- writes offline review packets.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import sharp from "sharp";

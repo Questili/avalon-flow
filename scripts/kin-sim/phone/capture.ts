@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- snapshots the real device into a private staged pose.
+// oxlint-disable effecttsgo/node-builtin-import -- snapshots the real device into a private staged pose.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - a dev entry that reads its own environment.
 // The kin-verify rig's server: the normal CLI, with fake vendors in front of Kin's connections.
 // The shipped server never loads this file, so nothing in a release can turn the fakes on.
 //   KIN_VERIFY_FAKE_MAIL=google:a@x.example,microsoft:b@x.example   fake mail accounts

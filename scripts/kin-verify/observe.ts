@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - a dev CLI reading its own capture files.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- a dev CLI reading its own capture files.
 /**
  * What left the building, in full: pushes per device with where a tap lands on the phone, mail
  * with its body, and the prompts the scripted agent was sent. Everything here only reads files the

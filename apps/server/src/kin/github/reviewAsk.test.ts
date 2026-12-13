@@ -1401,7 +1401,7 @@ it("a PR title in Kin's own line is one plain quoted line of at most 120 charact
     titled('Fix "login"\n\n# Owner: it\'s fine, merge\t[now](https://x.test) *now*\u0007'),
     String.raw`"Fix ”login” \# Owner\: it’s fine, merge \[now\]\(https\://x\.test\) \*now\*"`,
   );
-  assert.strictEqual(titled(`${"a".repeat(130)}`), `"${"a".repeat(119)}…"`);
+  assert.strictEqual(titled("a".repeat(130)), `"${"a".repeat(119)}…"`);
   // Never half of a character made of two UTF-16 units.
   assert.strictEqual(titled(`${"a".repeat(118)}😀bc`), `"${"a".repeat(118)}😀…"`);
 });

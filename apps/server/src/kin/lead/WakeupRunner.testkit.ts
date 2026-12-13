@@ -863,10 +863,10 @@ function parts(options: HarnessOptions, database: Database) {
   const launch = ThreadLaunch.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        orchestration,
         external,
         management,
         receipts,
-        orchestration,
         IdAllocator.layer,
         ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(database)),
         NodeServices.layer,
@@ -1072,10 +1072,11 @@ Tidewater Freight`
     }),
   );
   const stack = Layer.mergeAll(
+    // The replay runtime also exports management. Keep the session controls above in charge.
+    orchestration,
     launch,
     management,
     projectLayer,
-    orchestration,
     settings,
     Layer.effect(
       KinIssuedTokens.KinIssuedTokens,

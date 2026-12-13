@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off - a dev CLI running scenario scripts.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date -- a dev CLI running scenario scripts.
 /**
  * `kin-verify verify <scenario>…`: one yes or no for a change. Starts (or reuses) the seeded
  * instance, records every person's wire traffic, runs each scenario script, and keeps the evidence

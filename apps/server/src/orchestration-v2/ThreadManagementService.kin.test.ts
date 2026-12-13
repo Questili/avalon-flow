@@ -8,6 +8,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2StoredEvent,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -22,6 +23,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
@@ -304,4 +306,74 @@ it.effect("a run's delegated work keeps the run that continues it after a usage 
       });
     }),
   ),
+);
+
+it.effect.each([
+  { first: "usageLimitContinuationOfRunId", second: "restartContinuationOfRunId" },
+  { first: "restartContinuationOfRunId", second: "usageLimitContinuationOfRunId" },
+] as const)(
+  "waiting on the continuation includes only its ancestors' open tasks ($first then $second)",
+  ({ first, second }) =>
+    onDisk(({ putRun, service, subscribed }) =>
+      Effect.gen(function* () {
+        const middle = RunId.make("run:wait-continuation:middle");
+        yield* putRun({ id: unrelated, ordinal: 1, status: "completed" });
+        yield* putRun({ id: cut, ordinal: 2, status: "failed" });
+        yield* putRun({ id: middle, ordinal: 3, status: "failed", [first]: cut });
+        yield* putRun({ id: continued, ordinal: 4, status: "completed", [second]: middle });
+
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const driver = ProviderDriverKind.make(providerInstanceId);
+        const now = yield* DateTime.now;
+        const task = (runId: RunId, status: "running" | "completed") => {
+          const nodeId = NodeId.make(`task:${runId}`);
+          return store.apply({
+            type: "subagent.updated",
+            id: EventId.make(`event:${nodeId}:${status}`),
+            threadId,
+            runId,
+            nodeId,
+            driver,
+            providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: nodeId,
+              threadId,
+              runId,
+              parentNodeId: NodeId.make(`node:${runId}`),
+              origin: "app_owned",
+              createdBy: "agent",
+              driver,
+              providerInstanceId,
+              providerThreadId: null,
+              childThreadId: ThreadId.make(`child:${runId}`),
+              nativeTaskRef: null,
+              prompt: "Review",
+              title: null,
+              model: null,
+              status,
+              result: null,
+              startedAt: now,
+              completedAt: status === "completed" ? now : null,
+              updatedAt: now,
+            },
+          });
+        };
+        yield* task(cut, "running");
+        yield* task(unrelated, "running");
+
+        const input = { projectId, threadId, runId: continued, timeoutMs: 1_000 };
+        expect((yield* service.waitForThread(input)).timedOut).toBe(false);
+        const wait = service.waitForThread({ ...input, untilDelegatedWorkSettled: true });
+        const fiber = yield* wait.pipe(Effect.forkChild);
+        yield* Effect.raceFirst(Deferred.await(subscribed), Fiber.await(fiber));
+        yield* TestClock.adjust("1 second");
+        const held = yield* Fiber.join(fiber);
+        expect(held).toMatchObject({ timedOut: true, run: { id: continued } });
+        expect(held.resultRun).toBeUndefined();
+
+        yield* task(cut, "completed");
+        expect(yield* wait).toMatchObject({ timedOut: false, resultRun: { id: continued } });
+      }),
+    ),
 );

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- uses a disposable browser and isolated journal directory.
+// oxlint-disable effecttsgo/node-builtin-import -- uses a disposable browser and isolated journal directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

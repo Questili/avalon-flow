@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- PKCE verifier, challenge and state.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- PKCE verifier, challenge and state.
 import * as NodeCrypto from "node:crypto";
 import { KinChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";

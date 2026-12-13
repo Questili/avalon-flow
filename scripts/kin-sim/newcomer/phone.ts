@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- drives an authorized test device and observes its isolated server.
+// oxlint-disable effecttsgo/node-builtin-import -- drives an authorized test device and observes its isolated server.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

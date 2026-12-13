@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Cache records stamp their save time as ISO text.
+// oxlint-disable effecttsgo/global-date -- Cache records stamp their save time as ISO text.
 import { EnvironmentSupervisor } from "../connection/index.ts";
 import { subscribeKinDynamic } from "./kinSubscription.ts";
 import { subscribeDynamicWithInput, subscriptionRetryDelay } from "../rpc/index.ts";

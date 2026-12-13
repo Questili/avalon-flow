@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the CLI accepts its own external artifact directory.
+// oxlint-disable effecttsgo/node-builtin-import -- the CLI accepts its own external artifact directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { ROOT, LIVE_T3, isInside } from "../../kin-verify/instance.ts";

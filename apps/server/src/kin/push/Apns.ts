@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The .p8 file and APNs' HTTP/2 API.
+// oxlint-disable effecttsgo/node-builtin-import -- The .p8 file and APNs' HTTP/2 API.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeHttp2 from "node:http2";

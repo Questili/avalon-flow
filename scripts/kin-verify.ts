@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalTimers:off - a dev CLI for agents.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date -- a dev CLI for agents.
 /**
  * kin-verify: start an isolated Kin with an invented company, act as any seeded person, drive
  * the real web client, call agent tools through a real turn with no model. Read

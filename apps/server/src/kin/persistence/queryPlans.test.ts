@@ -1,4 +1,4 @@
-// @effect-diagnostics anyUnknownInErrorContext:off -- each hot read fails in its own way, and any failure fails the test.
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- each hot read fails in its own way, and any failure fails the test.
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";

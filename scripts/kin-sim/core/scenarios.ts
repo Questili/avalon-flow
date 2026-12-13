@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - discovers simulator fixture modules in this checkout.
+// oxlint-disable effecttsgo/node-builtin-import -- discovers simulator fixture modules in this checkout.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
