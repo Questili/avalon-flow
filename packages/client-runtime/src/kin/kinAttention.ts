@@ -83,6 +83,7 @@ export interface KinAttentionRow {
   readonly askDraft: string;
   /** In the Handled list: who has it, until when, or that it is not needed. */
   readonly handled: string | null;
+  readonly undoHandled?: NonNullable<KinPulseFact["handled"]>;
   /** About money: Tasks counts these in one row that opens Money, which lists them. */
   readonly money: boolean;
   /** The record it is about, which Later holds in the set-aside store; null when it is not a record. */
@@ -279,6 +280,7 @@ function kinAttentionRow(
     agentId: fact.actor._tag === "agent" ? fact.actor.agentId : null,
     askDraft: `About ${label}: ${fact.consequence} `,
     handled: handledText(fact, input.names, input.now, input.zone),
+    ...(fact.handled === null ? {} : { undoHandled: fact.handled }),
     money: fact.family === "money",
     record: subject.kind === "record" ? subject.key : null,
     whatsNext:

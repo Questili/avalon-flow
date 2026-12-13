@@ -1312,6 +1312,16 @@ it.effect(
         yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.alsoOn',
             json('["person:dev"]'))
           WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
+        yield* says(owner, ownerChat, "Don’t remind me about W-1 until Friday.");
+        const hold = yield* call("pulse_handle", {
+          record: "W-1",
+          action: "set_aside",
+          until: "2026-11-20",
+        });
+        assert.isTrue(hold.ok, JSON.stringify(hold.value));
+        const mine = yield* call("pulse_read", {});
+        assert.include(JSON.stringify(mine.value.held), "W-1");
+        assert.notInclude(JSON.stringify(mine.value.facts), "Invented brochure copy");
         yield* says(dev, devsChat, "Nudge Zoya about the brochure copy, the printer is waiting.");
         const facts = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{ key: string }>;
         const late = facts.find((fact) => fact.key.startsWith("task_late"));

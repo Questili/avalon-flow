@@ -2679,6 +2679,24 @@ describe("invoices", () => {
         holding: { _tag: "may", forPersonId: null, onWordOf: null },
       });
 
+      const personal = {
+        orgId,
+        at: now,
+        viewer: { _tag: "owner" as const },
+        by: { _tag: "agent" as const, agentId: lead },
+        recordKey: "INV-1",
+        until: now + 5 * 86_400_000,
+        note: null,
+        holding: { _tag: "may" as const, forPersonId: ownerId, onWordOf: ownerId },
+      };
+      const privateHold = yield* KinPulse.aside({ ...personal, action: "set" });
+      assert.include(privateHold, { mine: true, liftable: true, yourWord: true });
+      assert.isUndefined((yield* parked(now))?.overdueSetAside);
+      assert.deepNestedInclude(yield* LeadMoney.money(scope, {}), {
+        "summary.overdueSetAside": setAside,
+      });
+      yield* KinPulse.aside({ ...personal, action: "lift" });
+
       // "Received this month" opens the invoices a payment came in against that month.
       const receivedIn = (paidFrom: string, paidTo: string) =>
         OwnerWork.list(people, { orgId, list: "invoices", paidFrom, paidTo }).pipe(

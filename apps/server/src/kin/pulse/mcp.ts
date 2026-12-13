@@ -140,14 +140,19 @@ export const PulseNudgeResult = Schema.Struct({
 const viewerOf = Effect.fn("KinPulseTools.viewer")(function* (
   lead: Pick<Lead, "orgId" | "agentId" | "wakeupId">,
 ) {
-  if ((yield* effectiveAudience(lead)) === "owner_only") return { _tag: "owner" } as const;
+  const personId = yield* mailboxPerson(lead);
+  if ((yield* effectiveAudience(lead)) === "owner_only")
+    return { viewer: { _tag: "owner" }, personId } as const;
   const behind = yield* turnPeople(lead);
   if (behind === undefined || behind.people.length === 0)
     return yield* new KinChatError({ reason: "not_allowed", message: SHARED_REFUSAL });
   return {
-    _tag: "people",
-    people: behind.people,
-    excludeOwnMail: behind.people.length !== 1 || (yield* mailboxPerson(lead)) !== behind.people[0],
+    viewer: {
+      _tag: "people",
+      people: behind.people,
+      excludeOwnMail: behind.people.length !== 1 || personId !== behind.people[0],
+    },
+    personId,
   } as const;
 });
 
@@ -208,7 +213,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseRead
   const { setAside, ...read } = yield* KinPulse.read({
     orgId: lead.orgId,
     at: yield* Clock.currentTimeMillis,
-    viewer: yield* viewerOf(lead),
+    ...(yield* viewerOf(lead)),
     scope: { project: input.project, client: input.client, family: input.family },
     includeHandled: input.includeHandled,
     withAside: true,
@@ -267,7 +272,7 @@ export const runHandle = Effect.fnUntraced(function* (
   input: typeof PulseHandleInput.Type,
 ) {
   const at = yield* Clock.currentTimeMillis;
-  const viewer = yield* viewerOf(lead);
+  const { viewer, personId } = yield* viewerOf(lead);
   const action = input.action ?? "got_it";
   if (action === "declined" || action === "undo") {
     const { orgId } = lead;
@@ -278,6 +283,7 @@ export const runHandle = Effect.fnUntraced(function* (
             orgId,
             at,
             viewer,
+            personId,
             includeHandled: true,
             limit: 200,
             ...(input.factKey === undefined ? {} : { factKeys: new Set([input.factKey]) }),
@@ -363,7 +369,7 @@ export const runHandle = Effect.fnUntraced(function* (
 
 const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNudgeInput.Type) {
   // In a turn others read, only about a fact every person behind it sees as well.
-  const viewer = yield* viewerOf(lead);
+  const { viewer } = yield* viewerOf(lead);
   const kin = yield* KinServer;
   if (Option.isNone(kin.services))
     return yield* new KinChatError({
