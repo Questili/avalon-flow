@@ -163,7 +163,8 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       ${plan?.hasCategory ? sql`r.category` : sql`NULL`} AS category,
       ${member && list === "invoices" ? sql`r.state = 'open' AND ${leadsEntryProject(sql, viewer)}` : sql`0`} AS draft,
       ${due} AS due, ${plan?.hasDate ? sql`r.date_at` : sql`NULL`} AS date, r.updated_at AS updated,(r.sensitive OR ${inheritedSensitive(sql)}) AS private,
-      ${readAmount ? sql`r.amount_minor` : sql`NULL`} AS minor,${readAmount ? sql`r.currency` : sql`NULL`} AS currency
+      CASE WHEN ${readAmount ? 1 : 0} THEN r.amount_minor END AS minor,
+      CASE WHEN ${readAmount ? 1 : 0} THEN r.currency END AS currency
     FROM kin_records r WHERE ${key === undefined ? filter : sql`${where} AND r.key = ${key}`} AND ${countedEntry(sql)}
     ORDER BY r.updated_at DESC,r.key
     ${key !== undefined ? sql`LIMIT 1` : page ? sql`LIMIT ${page.limit} OFFSET ${page.offset}` : sql``}`;
