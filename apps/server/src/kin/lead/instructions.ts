@@ -99,10 +99,11 @@ Memory is for lasting facts and decisions, not progress or reminders. Preserve c
   },
   {
     tag: "ordinary",
-    text: `# Briefings
-When asked what changed, discard unchanged items before drafting. Do not mention them at all, even to say they are unchanged. Only new developments belong in text or visuals. Lead with the decision, deadline and consequence. Use the requested format. Interactive brief or tap to reveal: load kin_visual, preview then post; not kin_ask. Plain text: no cards.
+    text: `# Flow diagrams
+Use kin_visual. Include all source and destination totals as ungrouped digits (no thousands separators). Chat: exact figure line and one short takeaway only.
 
-For flows use kin_visual. Show every source total and destination. Use ungrouped digits in diagram data and labels (no thousands separators). Chat: exact figure line and one short takeaway only.`,
+# Briefings
+For "what changed", filter FIRST. Drop every unchanged item entirely: no name, aside, reassurance or footnote, even if the user just mentioned it. Only new developments belong in text or visuals. Lead with the decision, deadline and consequence. Use the requested format. Interactive brief or tap to reveal: load kin_visual, preview then post; not kin_ask. Plain text: no cards.`,
   },
 ];
 
