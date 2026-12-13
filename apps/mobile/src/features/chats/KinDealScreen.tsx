@@ -180,7 +180,7 @@ function KinDealBody(
   // One id for the page's life: a retried invoice never makes a second.
   const [requestId] = useState(uuidv4);
 
-  const winQuestion = kinDealWinQuestion(deal, named("client"), useMessages());
+  const winQuestion = kinDealWinQuestion(deal, named("client"), m);
   const move = (to: KinDealMove) => {
     if (to._tag === "won" && winQuestion !== null) {
       return Dialog.confirm({

@@ -323,6 +323,46 @@ const seed = Effect.fn("test.seed")(function* (
   return { repo, service, identity, person, agent, chat };
 });
 
+it.effect("inline promise pages keep separate cursors and author checks for a batch", () =>
+  Effect.gen(function* () {
+    const { service, person, chat } = yield* seed();
+    const { orgId } = person;
+    const send = (id: string, count: number) =>
+      service.send(person, {
+        chatId: chat.chatId,
+        body: Array.from({ length: count }, (_, i) => `I'll send file ${i}.`).join(" "),
+        clientMessageId: id,
+      });
+    const first = yield* send("first", 22);
+    const second = yield* send("second", 1);
+    const input = {
+      orgId,
+      result: "open" as const,
+      messageId: first.messageId,
+      additional: [second.messageId],
+    };
+    const batch = yield* ChatPromises.list([person], input);
+    assert.lengthOf(batch.promises, 20);
+    assert.isDefined(batch.next);
+    assert.isTrue(batch.promises.every((one) => one.messageId === first.messageId));
+    assert.deepStrictEqual("additional" in batch && batch.additional, [
+      yield* ChatPromises.list([person], { orgId, result: "open", messageId: second.messageId }),
+    ]);
+    const older = yield* ChatPromises.list([person], {
+      orgId,
+      result: "open",
+      messageId: first.messageId,
+      before: batch.next,
+    });
+    assert.lengthOf(older.promises, 2);
+    const other = { ...person, personId: KinPersonId.make("other") };
+    assert.deepStrictEqual(yield* ChatPromises.list([other], input), {
+      promises: [],
+      additional: [{ promises: [] }],
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "records clear promises only in an authorized chat and never exposes them to a wider Space",
   () =>
@@ -5244,4 +5284,26 @@ it.effect(
         assert.notInclude(row.lastMessage.body, `Owner only question ${i}`);
       }
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a redaction removes even resolved promises without recapturing the replacement", () =>
+  Effect.gen(function* () {
+    const { service, person, chat } = yield* seed();
+    const sql = yield* SqlClient.SqlClient;
+    const { orgId } = person;
+    const message = yield* service.send(person, {
+      chatId: chat.chatId,
+      body: "I’ll send the proof Friday.",
+      clientMessageId: "redacted-promise",
+    });
+    const { promises } = yield* ChatPromises.list([person], { orgId, result: "open" });
+    assert.lengthOf(promises, 1);
+    yield* ChatPromises.change([person], { orgId, ...promises[0]!, state: "done" });
+    const rows = sql`SELECT state FROM kin_chat_promises WHERE org_id = ${orgId}
+      AND message_id = ${message.messageId}`;
+    yield* sql`UPDATE kin_messages SET body = body WHERE message_id = ${message.messageId}`;
+    assert.deepStrictEqual(yield* rows, [{ state: "done" }]);
+    yield* sql`UPDATE kin_messages SET body = 'I’ll send it Monday.' WHERE message_id = ${message.messageId}`;
+    assert.lengthOf(yield* rows, 0);
+  }).pipe(Effect.provide(layer)),
 );

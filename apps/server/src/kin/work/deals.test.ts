@@ -162,6 +162,14 @@ it.effect(
       assert.equal(updated.stages.at(-1)?.name, "Intake");
       const next = { orgId, rev: updated.rev, stages: updated.stages };
       assert.equal(
+        yield* refusal(Deals.setStages([zoya], { ...next, stages: updated.stages.slice(0, -1) })),
+        "not_allowed",
+      );
+      assert.equal(
+        yield* refusal(Deals.setStages([zoya], { ...next, moveTo: { new: "review" } })),
+        "not_allowed",
+      );
+      assert.equal(
         yield* refusal(
           Deals.setStages([zoya], {
             ...next,
