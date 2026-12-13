@@ -2,10 +2,10 @@
   "mcpToolListJsonBytes": 71185,
   "kinToolListJsonBytes": 3127,
   "kinInstructionsBytes": {
-    "owner": 11185,
-    "confined": 11174
+    "owner": 11355,
+    "confined": 11344
   },
-  "kinSharedInstructionsHash": "45872dd965d846075385ee66dab9c1d0244938c4eb12bf89f5656da2b7979d16",
+  "kinSharedInstructionsHash": "32b03d846ac5fab7887ea57d82ad7fcff31940a88f047516047d84cfd2a4e7c0",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
