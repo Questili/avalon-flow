@@ -1,5 +1,10 @@
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { kinSearchHitRecord } from "@t3tools/client-runtime/kin/kinDocs";
+import {
+  kinPrimaryLayout,
+  type KinNavigationSpace,
+} from "@t3tools/client-runtime/kin/kinNavigation";
+import type { KinClientsTab } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { kinInMoney } from "@t3tools/client-runtime/kin/kinMoney";
 import {
   KinAgentId,
@@ -29,6 +34,22 @@ export const KIN_PLACE_PATH = {
 /** The place an address's last part names; anything else is Tasks. */
 export const kinPlaceNamed = (segment: string | undefined): KinPlace =>
   segment === "money" || segment === "clients" || segment === "files" ? segment : "tasks";
+
+/** A home redirect replaces history: wait for access (undefined) or keep the older host's page (null). */
+export function kinPlaceHome(
+  spaces: readonly KinNavigationSpace[] | null,
+  place: KinPlace,
+  tab: KinClientsTab,
+  seesClients: boolean | null,
+) {
+  if (!spaces) return undefined;
+  if (place === "clients") {
+    const projects = spaces.some((space) => space.id === "projects" && !space.archived);
+    if (projects && (tab === "projects" || seesClients === false)) return "projects";
+    if (seesClients === null && (projects || kinPrimaryLayout(spaces, place))) return undefined;
+  }
+  return kinPrimaryLayout(spaces, place, seesClients === true) ? place : null;
+}
 
 type KinRecordKind = Extract<KinMessageLinkTarget, { readonly _tag: "record" }>["kind"];
 

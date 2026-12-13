@@ -41,7 +41,7 @@ import { KinTasksList, useKinTasksAdd } from "./KinTasksList";
 import {
   KinClientsHome,
   KinProjectsHome,
-  useKinClientsAdd,
+  useKinUnlistedClients,
   useKinProjectsAdd,
 } from "./KinWorkLists";
 import { useKinTab } from "./components/KinTab";
@@ -122,20 +122,30 @@ export function kinSpaceTasksInitial(input: {
  * without nested lists or links back to legacy `KinWork`.
  */
 export function KinSpaceWorkHome(props: KinSpaceWorkHomeProps) {
-  return props.hideList ? <WorkHomeUnlisted {...props} /> : <WorkHomeListed {...props} />;
+  return props.hideList && props.kind === "tasks" ? (
+    <WorkHomeUnlisted {...props} />
+  ) : (
+    <WorkHomeListed {...props} />
+  );
 }
 
 /** The list's bar without the list: nothing of it is read, so Search opens the company's search. */
-function WorkHomeUnlisted(props: KinSpaceWorkHomeProps) {
-  const { kit, kind } = props;
+function UnlistedClients(
+  props: KinSpaceWorkHomeProps & { readonly list: Parameters<typeof useKinUnlistedClients>[0] },
+) {
+  const clients = useKinUnlistedClients(props.list);
+  return <WorkHomeUnlisted {...props} clients={clients} />;
+}
+
+function WorkHomeUnlisted(
+  props: KinSpaceWorkHomeProps & { readonly clients?: ReturnType<typeof useKinUnlistedClients> },
+) {
+  const { kit, kind, clients } = props;
   const { target, view } = kit;
   const navigation = useNavigation();
   const tab = useKinTab();
   const shell = useKinShell(target.environmentId);
-  const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, target.environmentId));
-  const clientsOff = kinSectionOffNotice(shell, "clients", kinOwnerLevel(me?.access)) !== null;
   const newTask = useKinTasksAdd(target, kinSpaceTasksInitial(props));
-  const clients = useKinClientsAdd(target, kinSeesClients(me));
   const project = useKinProjectsAdd(target);
   const canSearch = useAtomValue(kinClient.search.permissionAtom(target.environmentId));
   const asAction = (add: { readonly label: string; readonly onPress: () => void } | null) =>
@@ -145,13 +155,8 @@ function WorkHomeUnlisted(props: KinSpaceWorkHomeProps) {
       primary: true,
       onPress: add.onPress,
     };
-  const add =
-    kind === "tasks"
-      ? newTask
-      : clientsOff
-        ? null
-        : asAction(kind === "clients" ? clients.add : project);
-  const addMenu = kind === "clients" && !clientsOff ? clients.addMenu : null;
+  const add = kind === "tasks" ? newTask : asAction(clients ? clients.add : project);
+  const addMenu = clients?.addMenu;
   const search = {
     accessibilityLabel: KIN_SEARCH.title,
     icon: "magnifyingglass" as const,
@@ -167,7 +172,12 @@ function WorkHomeUnlisted(props: KinSpaceWorkHomeProps) {
     <KinWorkFrame
       title={kinSpaceWorkHomeTitle({ kind, shell, view, title: props.title })}
       {...(tab ? {} : { onBack: props.onBack ?? (() => navigation.goBack()) })}
-      actions={[...(canSearch ? [search] : []), ...(add ? [add] : [])]}
+      actions={[
+        ...(canSearch ? [search] : []),
+        ...(clients?.bring ? [clients.bring] : []),
+        ...(clients?.share ? [clients.share] : []),
+        ...(add ? [add] : []),
+      ]}
       menus={[...(addMenu ? [addMenu] : []), ...(props.menus ?? [])].filter(
         (menu) => menu.items.length > 0,
       )}
@@ -252,6 +262,12 @@ function WorkHomeListed(props: KinSpaceWorkHomeProps) {
       );
     }
     if (me !== null || state.stale) {
+      if (props.hideList)
+        return kind === "clients" ? (
+          <UnlistedClients key={me?.personId ?? "pending"} {...props} list={shared} />
+        ) : (
+          <WorkHomeUnlisted {...props} />
+        );
       if (kind === "clients") {
         return (
           <KinClientsHome

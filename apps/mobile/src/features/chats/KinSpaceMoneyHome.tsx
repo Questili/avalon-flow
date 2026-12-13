@@ -124,17 +124,18 @@ export function useKinSpaceMoneyHome(props: {
     menus,
     searchable: true,
     pull: { refreshing: frame.refreshing, onRefresh },
-    body: (
-      <>
-        {frame.stale ? (
-          <KinWorkStaleNotice
-            environmentId={target.environmentId}
-            onRetry={onRefresh}
-            readAt={frame.readAt ?? null}
-          />
-        ) : null}
-        {body}
-      </>
-    ),
+    body:
+      props.parts.length === 0 ? null : (
+        <>
+          {frame.stale ? (
+            <KinWorkStaleNotice
+              environmentId={target.environmentId}
+              onRetry={onRefresh}
+              readAt={frame.readAt ?? null}
+            />
+          ) : null}
+          {body}
+        </>
+      ),
   };
 }
