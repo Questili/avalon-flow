@@ -211,7 +211,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make(KIN_VISUAL_TOOL_NAME, {
     ...chat,
     dependencies: [...chat.dependencies, FileSystem.FileSystem, ServerConfig],
-    description: `Create interactive briefs and visuals. One sealed HTML page; only data you read. Use review:"preview" and tap (1-based control to test). Inspect both widths and changed state, repair and repeat; post with the returned review code and identical title, HTML and tap. Keep sources and the takeaway readable at rest. No fixed layout. Honor current then saved preferences. Keep short answers short. Prefer kin_chart for standard charts. No fake actions. Estimate phone height. Include the figure line.\n${KIN_VISUAL_PAGE_GUIDE}`,
+    description: `Create interactive briefs and visuals. One sealed HTML page; only data you read. Use review:"preview" and tap (1-based control to test). Inspect both widths and changed state, repair and repeat; post with the returned review code and identical title, HTML and tap. Show sources and takeaway at rest. In change briefs exclude unchanged items entirely. Keep short answers short. Prefer kin_chart for standard charts. No fake actions. Estimate phone height. Reply with one short takeaway and the exact figure line.\n${KIN_VISUAL_PAGE_GUIDE}`,
     parameters: ReviewInput,
     success: ReviewResult,
   })
