@@ -210,13 +210,16 @@ function KinHomeTabs(props: {
   const insets = useSafeAreaInsets();
   const held = useAtomValue(kinHomeTabAtom);
   const [editing, holdDraft] = useState(false);
-  // A team reset must not swap out an open draft. Losing the layout still takes effect at once.
-  const custom = props.layouts?.[held.tab] === "customized";
-  const [lastCustom, setLastCustom] = useState(custom);
-  if (!editing && custom !== lastCustom) setLastCustom(custom);
-  const tabs = kinBarDuringDraft(props.tabs, held.tab, editing, props.titles);
+  const collapsedDeals =
+    held.tab === "deals" && !props.tabs.includes("deals") && props.tabs.includes("space:prospects");
+  const heldTab: KinDockTab = collapsedDeals ? "space:prospects" : held.tab;
+  // Don't swap out an open draft when a primary Space arrives; losing access still takes effect at once.
+  const space = props.layouts?.[heldTab] !== undefined;
+  const [lastSpace, setLastSpace] = useState(space);
+  if (!editing && space !== lastSpace) setLastSpace(space);
+  const tabs = kinBarDuringDraft(props.tabs, heldTab, editing, props.titles);
   const { shown: tab, leave } = kinDockSelection<KinDockTab>({
-    held: held.tab,
+    held: heldTab,
     tabs,
     known: props.known,
   });
@@ -228,12 +231,14 @@ function KinHomeTabs(props: {
   const [themes, setThemes] = useState<KinTabThemes<KinDockTab> | null>(null);
   const nextThemes = kinTabThemes(themes, tab, getMobileUniwindThemeName(themeId, themeAppearance));
   if (nextThemes !== themes) setThemes(nextThemes);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host took the open place away: let it go, so switching it back on doesn't reopen it
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follow collapsed deals or drop a place the host took away so switching it back on doesn't reopen it
   useEffect(() => {
-    if (leave) {
+    if (collapsedDeals) {
+      appAtomRegistry.set(kinHomeTabAtom, { tab: "space:prospects" });
+    } else if (leave) {
       appAtomRegistry.set(kinHomeTabAtom, { tab: "chats" });
     }
-  }, [leave]);
+  }, [collapsedDeals, leave]);
   const docked = tabs.length > 1;
   const bottomClearance = docked ? kinDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
@@ -254,10 +259,10 @@ function KinHomeTabs(props: {
   const renderTab = (id: KinDockTab) => {
     const body = kinHomeTabBody({
       tab: id,
-      customized:
-        editing && id === held.tab && props.layouts?.[id] !== undefined
-          ? lastCustom
-          : props.layouts?.[id] === "customized",
+      space:
+        editing && id === heldTab && props.layouts?.[id] !== undefined
+          ? lastSpace
+          : props.layouts?.[id] !== undefined,
       accessEnded: ended !== null,
       work: workTarget !== null,
     });

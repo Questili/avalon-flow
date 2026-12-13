@@ -1,3 +1,4 @@
+import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
 import { useRouter } from "@tanstack/react-router";
 import { KIN_DEAL_STAGES } from "@t3tools/client-runtime/kin/kinDeals";
 import { openKinSettings } from "../kinSettingsAddress";
@@ -95,6 +96,27 @@ export function TeamLayout({
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-4">
+            {edit.parts.length > 0 && (
+              <section className="flex flex-col gap-1">
+                <h3 className="text-sm font-medium">{m(HOME_COPY.sections)}</h3>
+                {edit.parts.map((part) => (
+                  <div key={part.id} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 text-sm wrap-anywhere">{part.label}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={edit.busy}
+                      onClick={part.run}
+                      aria-label={
+                        m(part.shown ? HOME_COPY.remove : HOME_COPY.add) + " " + part.label
+                      }
+                    >
+                      {m(part.shown ? HOME_COPY.remove : HOME_COPY.add)}
+                    </Button>
+                  </div>
+                ))}
+              </section>
+            )}
             {edit.blocks.map((block) => (
               <LayoutOptions
                 key={block.id}

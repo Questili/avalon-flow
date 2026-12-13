@@ -20,13 +20,25 @@ const hostWith = (connected: boolean): KinHost => ({
   },
 });
 
-vi.mock(import("./useKinSpace"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinSpaces: () => [
+const fixture = vi.hoisted(() => ({
+  spaces: [
     { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
     { id: "money", name: "Money", dock: true, rev: 0, mine: false, customized: true },
     { id: "clients", name: "Clients", dock: true, rev: 0, mine: false },
-  ],
+  ] as ReadonlyArray<{
+    id: string;
+    name: string;
+    dock: boolean;
+    rev: number;
+    mine: boolean;
+    customized?: true;
+  }>,
+  owner: null as unknown,
+}));
+
+vi.mock(import("./useKinSpace"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinSpaces: () => fixture.spaces as never,
 }));
 vi.mock(import("./useKinAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -42,7 +54,13 @@ vi.mock(import("./kinPlacesAtom"), async (importOriginal) => {
     destinations: ["chats", "tasks", "money", "clients", "files"] as const,
     answered: true,
   });
-  return { ...(await importOriginal()), kinPlacesAtom: () => places };
+  const owner = Atom.make(true).pipe(Atom.keepAlive);
+  fixture.owner = owner;
+  return {
+    ...(await importOriginal()),
+    kinPlacesAtom: () => places,
+    kinOwnerLevelHereAtom: (() => owner) as never,
+  };
 });
 // Scheduled is read by this session, so the nav has a page to fold under More.
 vi.mock(import("./useKinScheduled"), async (importOriginal) => {
@@ -69,8 +87,20 @@ import { registerKinListCommands } from "./kinListSwitch";
 import { KinNav } from "./KinNav";
 import { kinHostAtom } from "./useKinHost";
 
-const setup = (connected: boolean) =>
+const DEFAULT_SPACES = [
+  { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
+  { id: "money", name: "Money", dock: true, rev: 0, mine: false, customized: true as const },
+  { id: "clients", name: "Clients", dock: true, rev: 0, mine: false },
+];
+
+const setup = (
+  connected: boolean,
+  options?: { spaces?: typeof fixture.spaces; seesClients?: boolean },
+) => {
+  fixture.spaces = options?.spaces ?? DEFAULT_SPACES;
+  appAtomRegistry.set(fixture.owner as Atom.Writable<boolean>, options?.seesClients ?? true);
   appAtomRegistry.set(kinHostAtom as Atom.Writable<KinHost>, hostWith(connected));
+};
 
 const placesPath = (place: string) => `/kin/${target.environmentId}/${target.orgId}/${place}`;
 
@@ -111,7 +141,7 @@ describe("KinNav in a narrow window", () => {
     await expect.element(nav.getByLabelText("3 need you")).toBeVisible();
 
     await userEvent.click(nav.getByRole("link", { name: /Tasks/ }));
-    await vi.waitFor(() => expect(pathname()).toBe(placesPath("tasks")));
+    await vi.waitFor(() => expect(pathname()).toBe(placesPath("space/tasks")));
     await vi.waitFor(() => expect(sheetShown()).toBe(false));
 
     await userEvent.keyboard("{Meta>}{Control>}5{/Control}{/Meta}");
@@ -138,8 +168,55 @@ describe("KinNav in a narrow window", () => {
     await expect.element(nav.getByLabelText("3 need you")).toBeVisible();
     await userEvent.click(nav.getByRole("link", { name: /Clients/ }));
     await vi.waitFor(() =>
-      expect(screen.router!.state.location.pathname).toBe(placesPath("clients")),
+      expect(screen.router!.state.location.pathname).toBe(placesPath("space/clients")),
     );
+  });
+
+  it("falls back to place paths on an old host or for a CRM-limited project-only viewer", async () => {
+    setup(true, { spaces: [] });
+    await page.viewport(1280, 800);
+    {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <SidebarProvider>
+            <Sidebar>
+              <KinNav />
+            </Sidebar>
+          </SidebarProvider>
+        </AppAtomRegistryProvider>,
+        { router: placesPath("tasks") },
+      );
+      const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+      await expect.element(nav.getByLabelText("3 need you")).toBeVisible();
+      await expect
+        .element(nav.getByRole("link", { name: /Tasks/ }))
+        .toHaveAttribute("href", placesPath("tasks"));
+      await expect
+        .element(nav.getByRole("link", { name: /Money/ }))
+        .toHaveAttribute("href", placesPath("money"));
+      await expect
+        .element(nav.getByRole("link", { name: /Clients/ }))
+        .toHaveAttribute("href", placesPath("clients"));
+    }
+
+    setup(true, { seesClients: false });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SidebarProvider>
+          <Sidebar>
+            <KinNav />
+          </Sidebar>
+        </SidebarProvider>
+      </AppAtomRegistryProvider>,
+      { router: placesPath("clients") },
+    );
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    await expect
+      .element(nav.getByRole("link", { name: /Tasks/ }))
+      .toHaveAttribute("href", placesPath("space/tasks"));
+    await expect
+      .element(nav.getByRole("link", { name: /Clients/ }))
+      .toHaveAttribute("href", placesPath("clients"));
   });
 });
 
@@ -169,10 +246,13 @@ describe("KinNav's More", () => {
     expect(nav.element().querySelectorAll("[data-kin-space]")).toHaveLength(3);
     await expect
       .element(nav.getByRole("link", { name: /Tasks/ }))
-      .toHaveAttribute("href", placesPath("tasks"));
+      .toHaveAttribute("href", placesPath("space/tasks"));
     await expect
       .element(nav.getByRole("link", { name: "Money" }))
       .toHaveAttribute("href", placesPath("space/money"));
+    await expect
+      .element(nav.getByRole("link", { name: "Clients" }))
+      .toHaveAttribute("href", placesPath("space/clients"));
     await expect.element(nav.getByRole("link", { name: "Scheduled" })).toBeVisible();
     await userEvent.click(more);
     await expect.element(nav.getByRole("link", { name: "Scheduled" })).not.toBeInTheDocument();

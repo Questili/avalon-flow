@@ -27,8 +27,10 @@ export type KinNavigationSpace = Pick<
 export function kinPrimaryLayout(
   spaces: readonly KinNavigationSpace[],
   destination: KinDestination,
+  seesClients = true,
 ) {
   if (!kinPrimarySpace(destination)) return null;
+  if (destination === "clients" && !seesClients) return null;
   const space = spaces.find((item) => item.id === destination && !item.archived);
   if (!space) return null;
   return { name: space.name, customized: space.customized === true || space.mine === true };

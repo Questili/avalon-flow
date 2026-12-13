@@ -209,7 +209,9 @@ vi.mock(import("../useKinOwnerLevel"), async (importOriginal) => ({
 import "~/index.css";
 import { render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
-import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { RegistryProvider } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import { kinClient } from "../kinClient";
 import { KinSpacePage } from "../KinSpacePage";
 
 const rhea = KinPersonId.make("person-rhea");
@@ -515,7 +517,11 @@ function Space(props: {
   );
   const [owner, setOwner] = useState<KinWorkPrincipal | null>(props.owner ?? null);
   return (
-    <AppAtomRegistryProvider>
+    <RegistryProvider
+      initialValues={[
+        Atom.initialValue(kinClient.spaceShape.permissionAtom(target.environmentId), true),
+      ]}
+    >
       <ToastProvider>
         <div className="flex h-screen flex-col">
           <KinSpacePage
@@ -530,7 +536,7 @@ function Space(props: {
           />
         </div>
       </ToastProvider>
-    </AppAtomRegistryProvider>
+    </RegistryProvider>
   );
 }
 

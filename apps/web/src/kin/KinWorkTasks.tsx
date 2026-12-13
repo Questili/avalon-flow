@@ -1154,162 +1154,165 @@ function KinWorkFilters(props: {
     count === null ? label : `${label}, ${count}`;
   const team = props.scope !== null && kinTasksScope(filter) === "team";
   return (
-    <div
-      className={cn(
-        "grid grid-cols-1 items-center gap-2 sm:flex",
-        sheet.chip === null && props.grouped === null && "grid-cols-[minmax(0,1fr)_auto]",
-      )}
-    >
-      {props.scope === null ? null : (
-        <ToggleGroup
-          className="col-span-full"
-          aria-label={KIN_TASK_FILTER.scope}
-          value={[kinTasksScope(filter)]}
-          onValueChange={(value) => {
-            const picked = value[0];
-            if (picked === "mine" || picked === "team")
-              props.onChange(kinTasksScoped(filter, picked, props.names.me));
-          }}
-        >
-          {(["mine", "team"] as const).map((one) => (
-            <Toggle
-              key={one}
-              value={one}
-              aria-label={counted(KIN_TASK_FILTER[one], props.scope![one])}
-            >
-              {KIN_TASK_FILTER[one]}
-              {props.scope![one] === null ? null : (
-                <span className="text-muted-foreground tabular-nums">{props.scope![one]}</span>
-              )}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-      )}
-      <div className="min-w-0 flex-1">
-        <Input
-          type="search"
-          aria-label={KIN_WORK_SEARCH_PLACEHOLDER}
-          placeholder={KIN_WORK_SEARCH_PLACEHOLDER}
-          value={filter.text}
-          onChange={(event) => props.onChange({ ...filter, text: event.currentTarget.value })}
-        />
-      </div>
-      <KinFilter
-        chip={sheet.chip}
-        onClear={() => props.onChange(kinWorkFilterCleared(filter))}
-        grouped={
-          props.grouped === null
-            ? null
-            : {
-                label: props.grouped,
-                onClear: () => props.onChange({ ...filter, groupBy: "person" }),
-              }
-        }
-        groups={[
-          {
-            label: KIN_TASK_FILTER.status,
-            value: filter.view === "closed" ? "closed" : "open",
-            options: sheet.status.map((one) => ({
-              value: one.id,
-              label: one.label,
-              detail: one.count === null ? null : String(one.count),
-            })),
-            onChange: (id) => {
-              const one = sheet.status.find((option) => option.id === id);
-              if (one !== undefined) props.onChange(one.next);
-            },
-          },
-          {
-            label: KIN_TASK_FILTER.only,
-            value: filter.view,
-            options: [
-              { value: "open", label: KIN_TASK_FILTER.any },
-              ...sheet.only.map((one) => ({
+    // Sized by its own width, not the window's: beside an open task the list is a narrow pane.
+    <div className="@container">
+      <div
+        className={cn(
+          "grid grid-cols-1 items-center gap-2 @xl:flex",
+          sheet.chip === null && props.grouped === null && "grid-cols-[minmax(0,1fr)_auto]",
+        )}
+      >
+        {props.scope === null ? null : (
+          <ToggleGroup
+            className="col-span-full"
+            aria-label={KIN_TASK_FILTER.scope}
+            value={[kinTasksScope(filter)]}
+            onValueChange={(value) => {
+              const picked = value[0];
+              if (picked === "mine" || picked === "team")
+                props.onChange(kinTasksScoped(filter, picked, props.names.me));
+            }}
+          >
+            {(["mine", "team"] as const).map((one) => (
+              <Toggle
+                key={one}
+                value={one}
+                aria-label={counted(KIN_TASK_FILTER[one], props.scope![one])}
+              >
+                {KIN_TASK_FILTER[one]}
+                {props.scope![one] === null ? null : (
+                  <span className="text-muted-foreground tabular-nums">{props.scope![one]}</span>
+                )}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+        )}
+        <div className="min-w-0 flex-1">
+          <Input
+            type="search"
+            aria-label={KIN_WORK_SEARCH_PLACEHOLDER}
+            placeholder={KIN_WORK_SEARCH_PLACEHOLDER}
+            value={filter.text}
+            onChange={(event) => props.onChange({ ...filter, text: event.currentTarget.value })}
+          />
+        </div>
+        <KinFilter
+          chip={sheet.chip}
+          onClear={() => props.onChange(kinWorkFilterCleared(filter))}
+          grouped={
+            props.grouped === null
+              ? null
+              : {
+                  label: props.grouped,
+                  onClear: () => props.onChange({ ...filter, groupBy: "person" }),
+                }
+          }
+          groups={[
+            {
+              label: KIN_TASK_FILTER.status,
+              value: filter.view === "closed" ? "closed" : "open",
+              options: sheet.status.map((one) => ({
                 value: one.id,
                 label: one.label,
                 detail: one.count === null ? null : String(one.count),
               })),
-            ],
-            onChange: (id) => {
-              const one = sheet.only.find((option) => option.id === id);
-              props.onChange(
-                one === undefined ? { ...filter, view: "open" } : { ...filter, view: one.id },
-              );
+              onChange: (id) => {
+                const one = sheet.status.find((option) => option.id === id);
+                if (one !== undefined) props.onChange(one.next);
+              },
             },
-          },
-          {
-            label: KIN_WORK_HOME.owner,
-            long: true,
-            value:
-              owners.find((owner) => kinWorkOwnerSelected(filter, owner.owner))?.key ?? EVERYONE,
-            options: [
-              { value: EVERYONE, label: KIN_WORK_HOME.everyone },
-              ...owners.map((owner) => ({
-                value: owner.key,
-                label: owner.name,
-                detail: owner.line,
-              })),
-            ],
-            onChange: (key) =>
-              props.onChange({
+            {
+              label: KIN_TASK_FILTER.only,
+              value: filter.view,
+              options: [
+                { value: "open", label: KIN_TASK_FILTER.any },
+                ...sheet.only.map((one) => ({
+                  value: one.id,
+                  label: one.label,
+                  detail: one.count === null ? null : String(one.count),
+                })),
+              ],
+              onChange: (id) => {
+                const one = sheet.only.find((option) => option.id === id);
+                props.onChange(
+                  one === undefined ? { ...filter, view: "open" } : { ...filter, view: one.id },
+                );
+              },
+            },
+            {
+              label: KIN_WORK_HOME.owner,
+              long: true,
+              value:
+                owners.find((owner) => kinWorkOwnerSelected(filter, owner.owner))?.key ?? EVERYONE,
+              options: [
+                { value: EVERYONE, label: KIN_WORK_HOME.everyone },
+                ...owners.map((owner) => ({
+                  value: owner.key,
+                  label: owner.name,
+                  detail: owner.line,
+                })),
+              ],
+              onChange: (key) =>
+                props.onChange({
+                  ...filter,
+                  owner: owners.find((owner) => owner.key === key)?.owner ?? null,
+                }),
+            },
+            scope(
+              props.named(KIN_WORK_HOME.byClient),
+              props.named(KIN_WORK_HOME.allClients),
+              clients,
+              filter.party,
+              (party) => ({
                 ...filter,
-                owner: owners.find((owner) => owner.key === key)?.owner ?? null,
+                party,
               }),
-          },
-          scope(
-            props.named(KIN_WORK_HOME.byClient),
-            props.named(KIN_WORK_HOME.allClients),
-            clients,
-            filter.party,
-            (party) => ({
-              ...filter,
-              party,
-            }),
-          ),
-          scope(
-            KIN_WORK_HOME.byProject,
-            KIN_WORK_HOME.allProjects,
-            projects,
-            filter.project,
-            (project) => ({ ...filter, project }),
-          ),
-          // Mine is always by whose move it is; Team groups by person or another way.
-          ...(team
-            ? [
-                {
-                  label: KIN_TASKS.groupBy,
-                  long: true,
-                  value: filter.groupBy ?? "person",
-                  options: KIN_TASK_GROUP_BY.filter((one) => one.id !== "me").map((one) => ({
-                    value: one.id,
-                    label: one.label,
-                  })),
-                  onChange: (id: string) => {
-                    const one = KIN_TASK_GROUP_BY.find((option) => option.id === id);
-                    if (one !== undefined) props.onChange({ ...filter, groupBy: one.id });
-                  },
-                } satisfies KinFilterGroup,
-              ]
-            : []),
-        ]}
-        footer={
-          <div className="flex items-center justify-between gap-4 px-2 py-1.5">
-            <span className="text-xs text-muted-foreground tabular-nums" role="status">
-              {sheet.showing}
-            </span>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={sheet.reset === null}
-              onClick={() => {
-                if (sheet.reset !== null) props.onChange(sheet.reset);
-              }}
-            >
-              {KIN_TASK_FILTER.reset}
-            </Button>
-          </div>
-        }
-      />
+            ),
+            scope(
+              KIN_WORK_HOME.byProject,
+              KIN_WORK_HOME.allProjects,
+              projects,
+              filter.project,
+              (project) => ({ ...filter, project }),
+            ),
+            // Mine is always by whose move it is; Team groups by person or another way.
+            ...(team
+              ? [
+                  {
+                    label: KIN_TASKS.groupBy,
+                    long: true,
+                    value: filter.groupBy ?? "person",
+                    options: KIN_TASK_GROUP_BY.filter((one) => one.id !== "me").map((one) => ({
+                      value: one.id,
+                      label: one.label,
+                    })),
+                    onChange: (id: string) => {
+                      const one = KIN_TASK_GROUP_BY.find((option) => option.id === id);
+                      if (one !== undefined) props.onChange({ ...filter, groupBy: one.id });
+                    },
+                  } satisfies KinFilterGroup,
+                ]
+              : []),
+          ]}
+          footer={
+            <div className="flex items-center justify-between gap-4 px-2 py-1.5">
+              <span className="text-xs text-muted-foreground tabular-nums" role="status">
+                {sheet.showing}
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={sheet.reset === null}
+                onClick={() => {
+                  if (sheet.reset !== null) props.onChange(sheet.reset);
+                }}
+              >
+                {KIN_TASK_FILTER.reset}
+              </Button>
+            </div>
+          }
+        />
+      </div>
     </div>
   );
 }

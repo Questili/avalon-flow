@@ -44,7 +44,6 @@ export const kinSpaceLiveStream = (input: KinSpaceInput) =>
 export const KIN_SPACE_COPY = {
   confirmEditor: msg("Confirm change"),
   saveField: msg("Save"),
-  spaceLayout: msg("Space layout"),
   fullView: msg("Full view"),
   teamLayout: msg("Team layout"),
   teamHint: msg(

@@ -1,3 +1,4 @@
+import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_DEAL_STAGES } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
@@ -119,6 +120,19 @@ export function KinTeamLayout({ kit, close }: { kit: KinSpaceKit; close: () => v
       <Text className="text-foreground-muted">
         {m(view.from === "mine" ? copy.personalHint : copy.teamHint)}
       </Text>
+      {edit.parts.length > 0 && (
+        <View className="gap-1">
+          <Text>{m(HOME_COPY.sections)}</Text>
+          {edit.parts.map((part) => (
+            <ListActionRow
+              key={part.id}
+              disabled={edit.busy}
+              label={m(part.shown ? HOME_COPY.remove : HOME_COPY.add) + " " + part.label}
+              onPress={part.run}
+            />
+          ))}
+        </View>
+      )}
       {edit.blocks.map((block) => (
         <LayoutOptions
           key={block.id}

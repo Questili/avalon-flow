@@ -39,7 +39,6 @@ import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinMoneyHeroSkeleton, KinSkeletonStatus } from "./components/KinSkeletons";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { KinPartnersToName } from "./KinMoneyAnswers";
-import { kinOwnerLevelAtom } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { useKinAskAgent, useKinRates } from "./state/useKinMoney";
 import { useKinCash, useKinOutlook } from "./state/useKinMoneyAnswers";
@@ -198,6 +197,7 @@ export function KinHeroFigure(props: {
  */
 export function KinMoneyBank(
   props: KinWorkTarget & {
+    readonly ownerLevel: boolean;
     readonly onOpen: () => void;
     /** Another button is the page's one primary action: these stay text buttons. */
     readonly quiet?: boolean;
@@ -206,7 +206,7 @@ export function KinMoneyBank(
   const now = new Date(useNowMinuteMs());
   // The bank is the owner level's (`kin.work.cash`): decided before the first draw, so no heading
   // flashes for a teammate while the host's refusal is on its way, and the read is never sent.
-  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const { ownerLevel } = props;
   const { state, refresh } = useKinCash(props, ownerLevel);
   const rates = useKinRates(props);
   const agent = useKinAskAgent(props, "money");
@@ -310,11 +310,14 @@ export function KinMoneyBank(
 
 /** The bank's newest lines with what each was, five at most; All opens the whole list. */
 export function KinMoneyRecent(
-  props: KinWorkTarget & { readonly onOpenList: (open: KinListOpen) => void },
+  props: KinWorkTarget & {
+    readonly ownerLevel: boolean;
+    readonly onOpenList: (open: KinListOpen) => void;
+  },
 ) {
   const now = new Date(useNowMinuteMs());
   const navigation = useNavigation();
-  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const { ownerLevel } = props;
   const { state } = useKinCash(props, ownerLevel);
   if (!ownerLevel || state._tag !== "ready") return null;
   const view = kinRecentView(state.value, now);
@@ -391,10 +394,10 @@ export function KinMoneyOwed(props: {
 }
 
 /** Who is owed and who holds company money; absent when everyone is even. */
-export function KinMoneyPartners(props: KinWorkTarget) {
+export function KinMoneyPartners(props: KinWorkTarget & { readonly ownerLevel: boolean }) {
   const now = new Date(useNowMinuteMs());
   // Cash and the outlook are the owner level's, as the host has it: never asked for by anyone else.
-  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const { ownerLevel } = props;
   const cash = useKinCash(props, ownerLevel).state;
   const outlook = useKinOutlook(props, ownerLevel).state;
   const rates = useKinRates(props);
@@ -461,10 +464,12 @@ function OpenRow(props: {
 }
 
 /** This month and the next 30 days. Reports opens from the ledger tabs. */
-export function KinMoneyFolds(props: KinWorkTarget & { readonly summary: KinMoneySummary }) {
+export function KinMoneyFolds(
+  props: KinWorkTarget & { readonly ownerLevel: boolean; readonly summary: KinMoneySummary },
+) {
   const openPage = useKinOpenMoneyPage(props);
   // The next 30 days is the owner level's (`kin.work.outlook`): no "Loading…" for anyone else.
-  const ownerLevel = useAtomValue(kinOwnerLevelAtom(props.environmentId));
+  const { ownerLevel } = props;
   const outlook = useKinOutlook(props, ownerLevel).state;
   const month = kinMonthFold(props.summary);
   return (

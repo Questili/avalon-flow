@@ -8,12 +8,7 @@ import { KIN_SUBSCRIPTIONS } from "@t3tools/client-runtime/kin/kinSubscriptions"
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_MONEY, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
-import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import {
-  kinPlaceInPlace,
-  kinPrimaryLayout,
-  kinPrimarySpace,
-} from "@t3tools/client-runtime/kin/kinNavigation";
+import { kinPlaceInPlace, kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
 import {
   KIN_UNAVAILABLE_LINK,
@@ -55,7 +50,7 @@ import {
   type KinRecordKey,
 } from "@t3tools/contracts";
 import {
-  Link,
+  Navigate,
   useChildMatches,
   useLocation,
   useNavigate,
@@ -63,13 +58,7 @@ import {
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import {
-  ArrowLeftIcon,
-  DownloadIcon,
-  LayoutPanelTopIcon,
-  PlusIcon,
-  SearchIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, DownloadIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -102,7 +91,7 @@ import {
   KIN_WORK_FORM_COPY,
   type KinClientDraftKind,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { useKinOwnerLevel, useKinSeesClients } from "./useKinOwnerLevel";
+import { useKinOwnerLevel, useKinSeesClients, useKinSeesClientsKnown } from "./useKinOwnerLevel";
 import { KinWorkNotice, KinWorkRowSkeletons, KinLoadFailed } from "./KinWorkParts";
 import { KinWorkTaskList } from "./KinWorkTasks";
 import { kinClient, retryKinAccess } from "./kinClient";
@@ -111,6 +100,7 @@ import {
   KIN_PLACE_PATH,
   kinFilesKept,
   kinPlaceNamed,
+  kinPlaceHome,
   KIN_PROSPECTS_SPACE,
   KIN_SPACE_DEAL_PAGE,
   KIN_SPACE_PATH,
@@ -124,7 +114,7 @@ import {
 } from "./kinPlaces";
 import { openKinMemoryInstead } from "./kinSettingsAddress";
 import { kinListsOf, useKinLists } from "./useKinMoney";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { useKinDestinations } from "./useKinPlaces";
 import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinLoadingLine } from "./KinPageLine";
@@ -165,7 +155,7 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
-import { useKinProspectsHome, useKinProspectsShown, useKinSpaces } from "./useKinSpace";
+import { useKinProspectsHome, useKinProspectsShown, useKinSpaceDirectory } from "./useKinSpace";
 
 const PLACES_ROUTE = "/_chat/kin/$environmentId/$orgId/_places";
 
@@ -179,6 +169,7 @@ declare module "@tanstack/react-router" {
     kinHistoryPushed?: boolean;
     /** A Space or a related record sits immediately below this page. */
     kinRecordPushed?: boolean;
+    kinMoneyList?: KinListOpen;
     kinInvalidLink?: KinInvalidLink;
   }
 }
@@ -275,6 +266,48 @@ export function KinPlacesRoute() {
   // back that many always lands there; an address reached any other way closes by navigating.
   const depth = location.state.kinDepth ?? 0;
   const pushedDepth = depth > 0 || (record === null && search.task === undefined) ? depth + 1 : 0;
+  const target = { environmentId: environmentId as EnvironmentId, orgId: KinOrgId.make(orgId) };
+  const spaces = useKinSpaceDirectory(target);
+  const crm = useKinSeesClientsKnown(target.environmentId);
+  const hasSpace = (id: string) => spaces?.some((space) => space.id === id && !space.archived);
+  const form =
+    place === "tasks" && search.open === "new"
+      ? search.open
+      : place === "money" && (search.open === "invoice" || search.open === "expense")
+        ? search.open
+        : undefined;
+  const home =
+    place !== "files" &&
+    record === null &&
+    !search.task &&
+    (!search.open || form !== undefined) &&
+    !search.invalidLink &&
+    !location.state.kinInvalidLink;
+  if (home) {
+    const destination = kinPlaceHome(spaces, place, tab, crm);
+    if (destination === undefined) return <SpaceRowSkeletons />;
+    if (destination) {
+      const person = search.person;
+      return (
+        <Navigate
+          to={KIN_SPACE_PATH}
+          params={{ ...params, space: destination }}
+          search={form ? { form } : {}}
+          state={
+            person
+              ? {
+                  kinTasksNarrow: {
+                    ...KIN_WORK_DEFAULT_FILTER,
+                    owner: { _tag: "person", personId: person },
+                  },
+                }
+              : { kinDialogPushed: location.state.kinDialogPushed === true }
+          }
+          replace
+        />
+      );
+    }
+  }
   const tasks = location.state.kinTasks ?? 0;
   const pushedTasks = tasks > 0 || search.task === undefined ? tasks + 1 : 0;
   return (
@@ -286,6 +319,27 @@ export function KinPlacesRoute() {
       place={place}
       record={record}
       recordPushed={location.state.kinRecordPushed === true}
+      initialList={location.state.kinMoneyList ?? null}
+      onSeeTasks={
+        hasSpace("tasks")
+          ? (filter) =>
+              void navigate({
+                to: KIN_SPACE_PATH,
+                params: { ...params, space: "tasks" },
+                state: { kinTasksNarrow: filter },
+              })
+          : undefined
+      }
+      onSeeProjects={
+        hasSpace("projects")
+          ? (party) =>
+              void navigate({
+                to: KIN_SPACE_PATH,
+                params: { ...params, space: "projects" },
+                state: { kinProjectsParty: party },
+              })
+          : undefined
+      }
       onGo={(to, next, stack) => {
         const overDialog = search.open !== undefined;
         // A doc's History opened here is one step on from the doc, so Back lands on the doc.
@@ -463,6 +517,9 @@ export function KinPlaceView({
   onOpenKey,
   dialog,
   recordPushed = false,
+  initialList = null,
+  onSeeTasks,
+  onSeeProjects,
   onDialog,
   docLink,
   tab: askedTab,
@@ -489,6 +546,9 @@ export function KinPlaceView({
   readonly onTab: (tab: KinClientsTab, closing?: boolean) => void;
   readonly record: KinRecordWhere | null;
   readonly recordPushed?: boolean;
+  readonly initialList?: KinListOpen | null;
+  readonly onSeeTasks?: ((filter: KinWorkFilter) => void) | undefined;
+  readonly onSeeProjects?: ((party: KinWorkRef) => void) | undefined;
   /** `stack`: opened from inside a record, so it is one more step back rather than a swap. */
   readonly onGo: (place: KinPlace, record: KinRecordWhere | null, stack: boolean) => void;
   readonly openKey: KinRecordKey | null;
@@ -522,8 +582,6 @@ export function KinPlaceView({
   const tab = kinClientsTabShown(askedTab, false);
   const ownerLevel = useKinOwnerLevel(environmentId);
   const spaced = kinPrimarySpace(place) !== null;
-  const layout = kinPrimaryLayout(useKinSpaces(props), place);
-  const m = useMessages();
   const prospects = useKinProspectsShown(props);
   const prospectsElsewhere = useKinProspectsHome(props);
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
@@ -571,9 +629,14 @@ export function KinPlaceView({
   // Where Projects starts when a client's page opened it: narrowed to that client.
   const [projectsStart, setProjectsStart] = useState<KinWorkRef | null>(null);
   // Where a list starts when a figure or a client opened it: narrowed to what is behind it.
-  const [listStart, setListStart] = useState<KinListOpen | null>(null);
+  const [listStart, setListStart] = useState<KinListOpen | null>(initialList);
 
   // From a list, what opens takes the open record's spot; from inside a record, it stacks.
+  const seeTasks = (filter: KinWorkFilter) => {
+    if (onSeeTasks) return onSeeTasks(filter);
+    setNarrowed(filter);
+    onGo("tasks", null, false);
+  };
   const opens = (stack: boolean) => ({
     open: (next: KinRecordWhere | null) => onGo(place, next, stack),
     list: (start: KinListOpen) => {
@@ -749,22 +812,6 @@ export function KinPlaceView({
       )}
       {!ready ? null : (
         <div className="ms-auto flex items-center gap-1">
-          {layout && !opening && destinations.includes(place) && sectionOff === null ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={m(KIN_SPACE_COPY.spaceLayout)}
-              render={
-                <Link
-                  to={KIN_SPACE_PATH}
-                  params={{ environmentId, orgId: props.orgId, space: place }}
-                />
-              }
-            >
-              <LayoutPanelTopIcon />
-              <span className="max-lg:hidden">{m(KIN_SPACE_COPY.spaceLayout)}</span>
-            </Button>
-          ) : null}
           <Button
             size="icon-sm"
             variant="ghost"
@@ -912,6 +959,7 @@ export function KinPlaceView({
         />
       ) : tab === "projects" ? (
         <KinWorkProjectsTab
+          projectOnly={!canAddClient}
           // Opened from a client, the list starts over narrowed to it.
           key={projectsStart?.key ?? "all"}
           {...props}
@@ -1079,12 +1127,12 @@ export function KinPlaceView({
           onOpenProject={fromRecord.project}
           onOpenDoc={fromRecord.doc}
           onSeeAllProjects={(party) => {
+            if (onSeeProjects) return onSeeProjects(party);
             setProjectsStart(party);
             onTab("projects", true);
           }}
           onSeeAll={(party) => {
-            setNarrowed(kinTasksNarrowedTo({ party, project: null }));
-            onGo("tasks", null, false);
+            seeTasks(kinTasksNarrowedTo({ party, project: null }));
           }}
           onAddTask={addTask}
           onOpenList={fromRecord.list}
@@ -1107,12 +1155,10 @@ export function KinPlaceView({
         onOpenProject={fromRecord.project}
         onOpenDoc={fromRecord.doc}
         onSeeWaiting={(project) => {
-          setNarrowed(kinTasksNarrowedTo({ party: null, project }, "waiting"));
-          onGo("tasks", null, false);
+          seeTasks(kinTasksNarrowedTo({ party: null, project }, "waiting"));
         }}
         onSeeTasks={(project, view) => {
-          setNarrowed(kinTasksNarrowedTo({ party: null, project }, view));
-          onGo("tasks", null, false);
+          seeTasks(kinTasksNarrowedTo({ party: null, project }, view));
         }}
         onAddTask={addTask}
         onOpenList={fromRecord.list}

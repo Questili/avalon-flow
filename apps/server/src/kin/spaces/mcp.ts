@@ -19,6 +19,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
@@ -85,12 +86,14 @@ export const SpaceReadInput = Schema.Struct({
     description: "A read's historyBefore: the layout changes before it.",
   }),
 });
+/** Hidden home parts are a person's own taps, so a model neither reads nor sends them. */
+const ModelBody = KinSpaceBody.mapFields(Struct.omit(["hiddenParts"]));
 export const SpaceReadResult = Schema.Struct({
   space: Schema.String,
   /** Their definition's revision; space_shape takes it as rev. */
   rev: Schema.Number,
   from: Schema.Literals(["mine", "starter"]),
-  definition: KinSpaceBody,
+  definition: ModelBody,
   ...Outline,
   history: Schema.Array(KinSpaceChangeNote),
   /** Set when they made older changes: send it back as historyBefore to read them. */
@@ -235,7 +238,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     space: view.space,
     rev: view.rev,
     from: view.from,
-    definition: view.body,
+    definition: Struct.omit(view.body, ["hiddenParts"]),
     ...outlineOf(view, now),
     history: history.notes,
     ...(history.next === undefined ? {} : { historyBefore: history.next }),

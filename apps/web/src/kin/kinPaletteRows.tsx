@@ -20,6 +20,7 @@ import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_WORK_NEW } from "@t3tools/client-runtime/kin/kinWork";
+import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   CalendarClockIcon,
   CalendarDaysIcon,
@@ -52,7 +53,7 @@ import { kinClient } from "./kinClient";
 import { useKinOpenBillsChat } from "./useKinOpenChat";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
-import { kinPlacesAtom } from "./kinPlacesAtom";
+import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";
 import { useKinSectionOn, useKinShell } from "./useKinShell";
 import { kinSectionNamed } from "@t3tools/client-runtime/kin/kinShell";
 
@@ -103,6 +104,7 @@ const PLACE: Record<
 };
 
 const noPlacesAtom = Atom.make<KinPlaces | null>(null);
+const noOwnerAtom = Atom.make(false);
 const noSpacesAtom: ReturnType<typeof kinClient.spacesList> = Atom.make(AsyncResult.initial());
 const PROSPECTS_WORDS = ["deals", "pipeline", "prospects", "won", "lost", "sales", "leads"];
 
@@ -123,6 +125,11 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
     kinScheduled.listRead.permissionAtom(target?.environmentId ?? null),
   );
   const dealsOn = useKinSectionOn(target?.environmentId ?? null, "deals");
+  const ownerLevel = useAtomValue(
+    target === null ? noOwnerAtom : kinOwnerLevelHereAtom(target.environmentId),
+  );
+  const me = useKinAccessMeAt(target?.environmentId ?? null);
+  const seesClients = ownerLevel || kinSeesClients(me);
   // Every space they can open, docked or not: an undocked Prospects is still where deals live.
   const spaces =
     Option.getOrNull(
@@ -165,7 +172,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
   return [
     ...destinations.map((destination, index) => {
-      const layout = kinPrimaryLayout(spaces, destination);
+      const layout = kinPrimaryLayout(spaces, destination, seesClients);
       return {
         ...row(
           destination,
@@ -221,7 +228,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           ),
         ]
       : []),
-    ...(has("clients")
+    ...(has("clients") && !spaces.some((space) => space.id === "projects" && !space.archived)
       ? [
           row(
             "projects",

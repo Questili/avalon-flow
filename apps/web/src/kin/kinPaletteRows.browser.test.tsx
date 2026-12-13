@@ -329,17 +329,61 @@ describe("Kin's rows in the command palette", () => {
     );
   });
 
-  it("opens the saved layout from the one primary Space command", async () => {
+  it("opens any available primary Space from the one primary command regardless of customized", async () => {
+    setup(
+      ["chats", "tasks", "clients"],
+      [
+        { id: "tasks", name: "Tasks", dock: true },
+        { id: "clients", name: "Clients", dock: true },
+      ],
+    );
+    {
+      await using screen = await renderPalette();
+      const values = groupsSeen.values.at(-1) ?? [];
+      expect(values).toContain("action:kin-tasks");
+      expect(values).not.toContain("action:kin-space-tasks");
+      expect(values).toContain("action:kin-clients");
+      expect(values).not.toContain("action:kin-space-clients");
+      await userEvent.type(page.getByRole("combobox"), "tasks");
+      await userEvent.click(page.getByRole("option", { name: /^Tasks:/ }));
+      await vi.waitFor(() =>
+        expect(screen.router!.state.location.pathname).toBe(
+          `/kin/${target.environmentId}/${target.orgId}/space/tasks`,
+        ),
+      );
+    }
+
     setup(["chats", "tasks"], [{ id: "tasks", name: "Team work", dock: false, customized: true }]);
+    {
+      await using screen = await renderPalette();
+      const values = groupsSeen.values.at(-1) ?? [];
+      expect(values).toContain("action:kin-tasks");
+      expect(values).not.toContain("action:kin-space-tasks");
+      await userEvent.type(page.getByRole("combobox"), "tasks");
+      await userEvent.click(page.getByRole("option", { name: /^Team work/ }));
+      await vi.waitFor(() =>
+        expect(screen.router!.state.location.pathname).toBe(
+          `/kin/${target.environmentId}/${target.orgId}/space/tasks`,
+        ),
+      );
+    }
+
+    // A CRM-limited project-only teammate keeps the project-only Clients fallback.
+    setup(
+      ["chats", "tasks", "clients"],
+      [
+        { id: "tasks", name: "Tasks", dock: true },
+        { id: "clients", name: "Clients", dock: true },
+      ],
+    );
+    appAtomRegistry.set(placesSeen.owner as Atom.Writable<boolean>, false);
+    fixture.me = { places: { clients: false } };
     await using screen = await renderPalette();
-    const values = groupsSeen.values.at(-1) ?? [];
-    expect(values).toContain("action:kin-tasks");
-    expect(values).not.toContain("action:kin-space-tasks");
-    await userEvent.type(page.getByRole("combobox"), "tasks");
-    await userEvent.click(page.getByRole("option", { name: /^Team work/ }));
+    await userEvent.type(page.getByRole("combobox"), "clients");
+    await userEvent.click(page.getByRole("option", { name: /^Clients:/ }));
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe(
-        `/kin/${target.environmentId}/${target.orgId}/space/tasks`,
+        `/kin/${target.environmentId}/${target.orgId}/clients`,
       ),
     );
   });

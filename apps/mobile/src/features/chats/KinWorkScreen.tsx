@@ -2,7 +2,7 @@ import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
 import { KIN_DEALS } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { useMessages } from "gt-react-native";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import type { StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_WORK_DEFAULT_FILTER,
   KIN_WORK_LOAD_FAILED,
@@ -28,11 +28,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { View } from "react-native";
 
-import { AppBar } from "./components/KinAppBar";
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { ScreenContent } from "../../components/ui/ScreenContent";
-import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinFilesPage } from "./KinFilesScreen";
 import { KinListsPage } from "./KinListsScreen";
@@ -44,9 +41,15 @@ import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinMoneyHeroSkeleton, KinWorkRowSkeletons } from "./components/KinSkeletons";
-import { KinMissingLink } from "./components/KinWorkPieces";
-import { kinTabActions, useKinTab, kinTabFoot } from "./components/KinTab";
-import { useKinIsOwnerLevel, useKinSeesClients, useKinViewerScope } from "./state/kinChatOnly";
+import { KinPushedSpace, KinSpaceTab } from "./KinSpacesScreen";
+import { useKinSpaceDirectory } from "./state/useKinSpaces";
+import { KinMissingLink, KinWorkMessage } from "./components/KinWorkPieces";
+import {
+  useKinIsOwnerLevel,
+  useKinOpensClients,
+  useKinSeesClients,
+  useKinViewerScope,
+} from "./state/kinChatOnly";
 import { retryKinAccess } from "./state/kinClient";
 import { useKinOpenPlace } from "./state/kinHomeTab";
 import { useKinMoneySummary } from "./state/useKinMoney";
@@ -87,11 +90,16 @@ function KinPlaceEntries(props: KinWorkTarget & { readonly live: KinWorkLive | n
   // A place whose section the company turned off has no row.
   const moneyOn = useKinSectionOn(props.environmentId, "money");
   const clientsOn = useKinSectionOn(props.environmentId, "clients");
+  const seesClients = useKinSeesClients(props.environmentId);
+  const opensClients = useKinOpensClients(props.environmentId);
+  const canOpenClients = seesClients === null || opensClients;
   return (
     <>
       <KinWorkEntryRow summary={kinWorkEntrySummary(summary)} onPress={() => open("tasks")} />
       {moneyOn ? <KinMoneyEntry {...props} /> : null}
-      {kinWorkHostClients(summary) && clientsOn ? <KinClientsEntry {...props} /> : null}
+      {kinWorkHostClients(summary) && clientsOn && canOpenClients ? (
+        <KinClientsEntry {...props} />
+      ) : null}
       <KinFilesEntry {...props} />
     </>
   );
@@ -213,44 +221,60 @@ export function KinWorkScreen({ route }: StaticScreenProps<KinWorkParams>) {
       </KinWorkMessage>
     );
   }
+  return <WorkLink target={{ environmentId, orgId }} params={route.params} />;
+}
+
+function WorkLink({ target, params }: { target: KinWorkTarget; params: KinWorkParams }) {
+  const { environmentId, orgId } = target;
+  const spaces = useKinSpaceDirectory(target);
+  const crm = useKinSeesClients(environmentId);
+  const place = kinWorkPlaceParam(params.show);
+  const deals = place.place === "clients" && params.view === "deals";
+  const needsCrm = place.place === "clients" && !place.projects;
+  const kind =
+    place.lists || place.place === "files"
+      ? null
+      : place.place !== "clients"
+        ? place.place
+        : deals
+          ? crm === false
+            ? null
+            : "prospects"
+          : place.projects || crm === false
+            ? "projects"
+            : "clients";
+  const filter = {
+    party: kinWorkRefParam(params.party, params.partyName),
+    project: kinWorkRefParam(params.project, params.projectName),
+    person: Option.getOrNull(decodePerson(params.person)),
+    view: kinWorkViewParam(params.view),
+  };
+  const waitingForCrm =
+    needsCrm &&
+    crm === null &&
+    spaces !== null &&
+    spaces.some(
+      (space) =>
+        !space.archived &&
+        (deals ? space.id === "prospects" : space.id === "clients" || space.id === "projects"),
+    );
+  if (kind && (spaces === null || waitingForCrm))
+    return (
+      <KinWorkMessage title={KIN_WORK_TITLE}>
+        <KinWorkRowSkeletons />
+      </KinWorkMessage>
+    );
+  if (kind && spaces?.some((space) => space.id === kind && !space.archived)) {
+    return <KinPushedSpace target={target} space={kind} filter={filter} />;
+  }
   return (
     <KinPlace
       environmentId={environmentId}
       orgId={orgId}
-      place={kinWorkPlaceParam(route.params.show)}
-      party={kinWorkRefParam(route.params.party, route.params.partyName)}
-      project={kinWorkRefParam(route.params.project, route.params.projectName)}
-      person={Option.getOrNull(decodePerson(route.params.person))}
-      searchDeals={route.params.view === "deals"}
-      view={kinWorkViewParam(route.params.view)}
+      place={place}
+      {...filter}
+      searchDeals={deals}
     />
-  );
-}
-
-/** Every state that isn't the list, inside the scroll view that clears the floating bar. */
-function KinWorkMessage(props: { readonly title: string; readonly children: React.ReactNode }) {
-  const navigation = useNavigation();
-  const tab = useKinTab();
-  return (
-    <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
-        title={props.title}
-        {...(tab ? { actions: kinTabActions(tab, []) } : { onBack: () => navigation.goBack() })}
-      />
-      <ScreenContent surface="screen">
-        <KinScrollView
-          className="flex-1"
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{
-            padding: 16,
-            paddingBottom: kinTabFoot(tab?.bottomClearance ?? 0),
-            gap: 20,
-          }}
-        >
-          {props.children}
-        </KinScrollView>
-      </ScreenContent>
-    </View>
   );
 }
 
@@ -330,6 +354,9 @@ function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {
           searchDeals={deals}
           projects={place.projects}
           party={props.party}
+          renderProspects={({ space, title: spaceTitle, header }) => (
+            <KinSpaceTab space={space} target={target} title={spaceTitle} header={header} />
+          )}
         />
       );
     if (place.place === "money") return <KinMoneyArea {...shared} />;

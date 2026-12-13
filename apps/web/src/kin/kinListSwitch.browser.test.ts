@@ -6,7 +6,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { registerCommands } from "../shortcuts/dispatcher";
@@ -18,7 +18,7 @@ import {
   startKinListTracking,
 } from "./kinListSwitch";
 import { kinClient } from "./kinClient";
-import { kinPlacesAtom } from "./kinPlacesAtom";
+import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";
 import { kinHostAtom } from "./useKinHost";
 
 const KIN_HOST: KinHost = {
@@ -297,6 +297,68 @@ describe("registerKinListCommands", () => {
     expect(clicked).toEqual(["files"]);
   });
 
+  it("opens available primary Spaces from narrow-window ⌘1-⌘5 regardless of customized, with old-host and project-only fallback", () => {
+    using stack = new DisposableStack();
+    const spacesAtom = kinClient.spacesList({
+      environmentId: KIN_TARGET.environmentId,
+      input: { orgId: KIN_TARGET.orgId },
+    });
+    const registry = stack.adopt(
+      AtomRegistry.make({
+        initialValues: [
+          [kinHostAtom, KIN_HOST_READY],
+          [primaryServerKeybindingsAtom, keybindings],
+          [kinOwnerLevelHereAtom(KIN_TARGET.environmentId), true],
+          [
+            kinPlacesAtom(KIN_TARGET),
+            { destinations: ["chats", "tasks", "money", "clients", "files"], answered: true },
+          ],
+          [
+            spacesAtom,
+            AsyncResult.success({
+              spaces: [
+                { id: "tasks", name: "Tasks", dock: true, rev: 0, mine: false },
+                { id: "clients", name: "Clients", dock: true, rev: 0, mine: false },
+              ],
+            }) as never,
+          ],
+        ],
+      }),
+      (made) => made.dispose(),
+    );
+    const { router, navigate } = fakeRouter("/kin/kin-host/org/files");
+    stack.defer(registerKinListCommands(router, registry));
+    const digit = (n: number) =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          code: `Digit${n}`,
+          key: String(n),
+          metaKey: true,
+          ctrlKey: true,
+          cancelable: true,
+          bubbles: true,
+        }),
+      );
+
+    digit(2);
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/space/$space",
+      params: { ...KIN_TARGET, space: "tasks" },
+    });
+    // Money not advertised -> falls back to full Money home.
+    digit(3);
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/money",
+      params: KIN_TARGET,
+    });
+    // Clients advertised and owner-level -> opens Clients Space.
+    digit(4);
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: "/kin/$environmentId/$orgId/space/$space",
+      params: { ...KIN_TARGET, space: "clients" },
+    });
+  });
+
   it("leads from a coding thread back into Kin, and is no way out of Kin", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(
@@ -405,5 +467,28 @@ describe("kinDestinationAt", () => {
     expect(kinDestinationAt("/kin/env-1/org-1/space/prospects")).toBeNull();
     expect(kinDestinationAt("/kin/env-1/org-1/clients")).toBe("clients");
     expect(kinDestinationAt("/kin/env-1/org-1/space/clients")).toBe("clients");
+    expect(kinDestinationAt("/kin/env-1/org-1/space/tasks")).toBe("tasks");
+    expect(kinDestinationAt("/kin/env-1/org-1/space/money")).toBe("money");
+  });
+});
+
+describe("kinDestinationLink", () => {
+  it("opens available primary Spaces regardless of customized and falls back to place paths when absent", () => {
+    expect(
+      kinDestinationLink("tasks", KIN_TARGET, false, null, { name: "Tasks", customized: false }),
+    ).toEqual({
+      to: "/kin/$environmentId/$orgId/space/$space",
+      params: { ...KIN_TARGET, space: "tasks" },
+    });
+    expect(
+      kinDestinationLink("money", KIN_TARGET, false, null, { name: "Ledger", customized: true }),
+    ).toEqual({
+      to: "/kin/$environmentId/$orgId/space/$space",
+      params: { ...KIN_TARGET, space: "money" },
+    });
+    expect(kinDestinationLink("clients", KIN_TARGET, false, null, null)).toEqual({
+      to: "/kin/$environmentId/$orgId/clients",
+      params: KIN_TARGET,
+    });
   });
 });

@@ -10,6 +10,7 @@ import {
   kinDockShown,
   kinPhoneSettingsRows,
   kinPlaceInPlace,
+  kinPrimaryLayout,
   kinSettingsGroups,
   kinSettingsHubOf,
   kinSettingsPageOf,
@@ -404,5 +405,36 @@ describe("kinSettingsGroups", () => {
     expect(kinSettingsPageOf("approvals", groups("owner"))).toBe("profile");
     expect(kinSettingsPageOf("nonsense", groups("owner"))).toBe("profile");
     expect(kinSettingsPageOf(undefined, groups("owner"))).toBe("profile");
+  });
+});
+
+describe("kinPrimaryLayout", () => {
+  const advertised = [
+    { id: "tasks", name: "Tasks" },
+    { id: "money", name: "Ledger", customized: true as const },
+    { id: "clients", name: "Clients" },
+    { id: "prospects", name: "Prospects" },
+  ];
+
+  it("returns every available primary Space regardless of customized", () => {
+    expect(kinPrimaryLayout(advertised, "tasks")).toEqual({ name: "Tasks", customized: false });
+    expect(kinPrimaryLayout(advertised, "money")).toEqual({ name: "Ledger", customized: true });
+    expect(kinPrimaryLayout(advertised, "clients")).toEqual({ name: "Clients", customized: false });
+    expect(kinPrimaryLayout([{ id: "tasks", name: "My work", mine: true }], "tasks")).toEqual({
+      name: "My work",
+      customized: true,
+    });
+  });
+
+  it("falls back to null for non-primary places, old hosts, archived Spaces, and project-only viewers", () => {
+    expect(kinPrimaryLayout(advertised, "chats")).toBeNull();
+    expect(kinPrimaryLayout(advertised, "files")).toBeNull();
+    expect(kinPrimaryLayout([], "tasks")).toBeNull();
+    expect(kinPrimaryLayout([{ id: "tasks", name: "Tasks", archived: true }], "tasks")).toBeNull();
+    expect(kinPrimaryLayout(advertised, "clients", false)).toBeNull();
+    expect(kinPrimaryLayout(advertised, "tasks", false)).toEqual({
+      name: "Tasks",
+      customized: false,
+    });
   });
 });

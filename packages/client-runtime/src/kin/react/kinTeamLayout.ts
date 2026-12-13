@@ -1,3 +1,4 @@
+import { kinSpaceHome } from "../kinSpaceHome.ts";
 import type {
   KinSpaceView,
   KinSpaceShapeInput,
@@ -82,11 +83,11 @@ export function useTeamLayout(
     },
     (field) => void submit({ field }),
   );
-  const home = view.body.pages.find((page) => !page.param);
+  const layout = kinSpaceHome(view, m);
   const blocks =
     archived || view.from !== "starter"
       ? []
-      : visibleParts(home?.blocks ?? []).flatMap((block) => {
+      : visibleParts(layout.page?.blocks ?? []).flatMap((block) => {
           if (block.type !== "list" && block.type !== "figure") return [];
           const fields = kinSpaceListView(view, block.source.list).fields;
           if (!fields.length) return [];
@@ -198,6 +199,13 @@ export function useTeamLayout(
         }
       : null,
     canUndo: !archived && view.from === "starter" && (team?.rev ?? 0) > (custom ? 1 : 0),
+    parts:
+      view.from === "starter" && !draft.size && !fields?.form
+        ? layout.choices.map((choice) => ({
+            ...choice,
+            run: () => void submit(choice.change),
+          }))
+        : [],
     blocks,
     editors: archived ? [] : editors,
     changed: draft.size > 0,

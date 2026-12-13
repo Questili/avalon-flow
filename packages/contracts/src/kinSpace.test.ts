@@ -5,12 +5,14 @@ import * as Schema from "effect/Schema";
 import {
   KinSpaceActions,
   KinSpaceBody,
+  KinSpaceInput,
   KinSpaceListBlock,
   KinSpaceWhere,
   kinSpaceBlockKit,
   kinSpaceBlocks,
   kinSpaceDayIn,
   kinSpaceGroups,
+  kinSpaceHomeDefaults,
   kinSpaceListsRead,
   kinSpaceNextDayAt,
   kinSpaceMisfits,
@@ -326,5 +328,159 @@ describe("the lists a space reads", () => {
       pages: [{ id: "home", blocks: [{ type: "slot", id: "figures", slot: "dealFigures" }] }],
     });
     expect(kinSpaceListsRead(body)).toEqual(["deals"]);
+  });
+});
+
+describe("kinSpaceHomeDefaults and homeOnly input", () => {
+  const starterBody = (
+    name: string,
+    list: "work" | "projects" | "clients" | "invoices",
+    overrides: Record<string, unknown> = {},
+    bodyOverrides: Record<string, unknown> = {},
+  ) => {
+    const columns =
+      list === "clients"
+        ? ["title", "owner", "updated"]
+        : list === "invoices"
+          ? ["title", "state", "due", "amount"]
+          : ["title", "owner", "state", "due"];
+    return decodeAnyBody({
+      name,
+      version: 1,
+      pages: [
+        {
+          id: "home",
+          blocks: [
+            {
+              type: "list",
+              id: "entries",
+              title: list === "invoices" ? "Invoices" : name,
+              source: {
+                list,
+                ...(list === "clients"
+                  ? { where: [{ field: "kind", op: "is", value: "client" }] }
+                  : list === "work" || list === "projects"
+                    ? { where: [{ field: "state", op: "not", value: "done" }] }
+                    : {}),
+                sort: { field: "updated", dir: "desc" },
+              },
+              layout: "rows",
+              views: ["rows", "table", "board"],
+              columns,
+              opens: "entry",
+              ...overrides,
+            },
+          ],
+        },
+        {
+          id: "entry",
+          param: "key",
+          blocks: [{ type: "record", id: "details", list, fields: columns }],
+        },
+      ],
+      ...bodyOverrides,
+    });
+  };
+
+  it("decodes optional homeOnly: true on KinSpaceInput", () => {
+    expect(fits(KinSpaceInput, { orgId: "org", space: "tasks", homeOnly: true })).toBe(true);
+    expect(fits(KinSpaceInput, { orgId: "org", space: "tasks" })).toBe(true);
+    expect(fits(KinSpaceInput, { orgId: "org", space: "tasks", homeOnly: false })).toBe(false);
+  });
+
+  it("hides unmodified starter entries for built-in spaces and team copies", () => {
+    for (const [space, name, list] of [
+      ["tasks", "Tasks", "work"],
+      ["projects", "Projects", "projects"],
+      ["clients", "Clients", "clients"],
+      ["money", "Money", "invoices"],
+    ] as const) {
+      const body = starterBody(name, list);
+      expect(kinSpaceHomeDefaults(space, body)).toEqual({
+        kind: space,
+        hidden: new Set(["entries"]),
+      });
+      const teamCopy = { ...body, name: `Team ${name}` };
+      expect(kinSpaceHomeDefaults("team-customcopy12345678", teamCopy)).toEqual({
+        kind: space,
+        hidden: new Set(["entries"]),
+      });
+    }
+    expect(
+      kinSpaceHomeDefaults(
+        "prospects",
+        decodeAnyBody({
+          name: "Prospects",
+          version: 1,
+          pages: [{ id: "home", blocks: [] }],
+        }),
+      ),
+    ).toEqual({ kind: null, hidden: new Set() });
+  });
+
+  it("respects explicit hiddenParts including empty []", () => {
+    const shownAll = starterBody("Tasks", "work", {}, { hiddenParts: [] });
+    expect(kinSpaceHomeDefaults("tasks", shownAll)).toEqual({
+      kind: "tasks",
+      hidden: new Set(),
+    });
+    const customHidden = starterBody("Money", "invoices", {}, { hiddenParts: ["bank", "entries"] });
+    expect(kinSpaceHomeDefaults("money", customHidden)).toEqual({
+      kind: "money",
+      hidden: new Set(["bank", "entries"]),
+    });
+  });
+
+  it("does not mistake saved custom filters, columns, titles or layouts for starter entries", () => {
+    const tasks = (overrides: Record<string, unknown>) =>
+      kinSpaceHomeDefaults("tasks", starterBody("Tasks", "work", overrides)).hidden.has("entries");
+    expect(tasks({})).toBe(true);
+    expect(tasks({ title: "Urgent queue" })).toBe(false);
+    expect(tasks({ title: undefined })).toBe(false);
+    expect(tasks({ columns: ["title", "owner", "state", "due", "xSpace1"] })).toBe(false);
+    expect(tasks({ columns: ["owner", "title", "state", "due"] })).toBe(false);
+    expect(tasks({ layout: "table" })).toBe(false);
+    expect(tasks({ groupBy: "state" })).toBe(false);
+    expect(tasks({ column: "side" })).toBe(false);
+    expect(tasks({ views: ["rows", "table"] })).toBe(false);
+    expect(tasks({ hidden: false })).toBe(false);
+    expect(
+      tasks({
+        source: {
+          list: "work",
+          where: [
+            { field: "state", op: "not", value: "done" },
+            { field: "owner", op: "is", value: "me" },
+          ],
+          sort: { field: "updated", dir: "desc" },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      tasks({
+        source: { list: "work", sort: { field: "updated", dir: "desc" } },
+      }),
+    ).toBe(false);
+    expect(
+      tasks({
+        source: {
+          list: "work",
+          where: [{ field: "state", op: "not", value: "done" }],
+          sort: { field: "due", dir: "asc" },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      kinSpaceHomeDefaults(
+        "money",
+        starterBody("Money", "invoices", {
+          source: {
+            list: "invoices",
+            where: [{ field: "state", op: "is", value: "open" }],
+            sort: { field: "updated", dir: "desc" },
+          },
+        }),
+      ).hidden.has("entries"),
+    ).toBe(false);
   });
 });

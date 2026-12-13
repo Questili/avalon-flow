@@ -20,12 +20,17 @@ import type { KinHookApp } from "./kinHookApp.ts";
 export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
   const { kinClient, useAtomCommand, kinHostConnected } = app;
 
-  /** The spaces this viewer can open; empty until the host says, or when it refuses. */
-  function useKinSpaces(target: KinScreenTarget) {
+  function useKinSpaceDirectory(target: KinScreenTarget) {
     const result = useAtomValue(
       kinClient.spacesList({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
     );
-    return Option.getOrNull(AsyncResult.value(result))?.spaces ?? [];
+    return AsyncResult.isInitial(result)
+      ? null
+      : (Option.getOrNull(AsyncResult.value(result))?.spaces ?? []);
+  }
+
+  function useKinSpaces(target: KinScreenTarget) {
+    return useKinSpaceDirectory(target) ?? [];
   }
 
   /**
@@ -74,6 +79,7 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
       input: {
         orgId: target.orgId,
         space,
+        ...(!open?.fieldsOnly ? { homeOnly: true as const } : {}),
         ...(open?.page != null && open?.key != null
           ? {
               openPage: open.page,
@@ -133,5 +139,12 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     };
   }
 
-  return { useKinSpaces, useKinProspectsShown, useKinProspectsHome, useKinSpace, useKinSpaceSend };
+  return {
+    useKinSpaceDirectory,
+    useKinSpaces,
+    useKinProspectsShown,
+    useKinProspectsHome,
+    useKinSpace,
+    useKinSpaceSend,
+  };
 }

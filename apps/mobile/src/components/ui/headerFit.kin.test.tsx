@@ -71,6 +71,7 @@ import {
   HEADER_BUTTON,
   headerButtonRoom,
   iosHeaderEntries,
+  iosHeaderRoom,
   kinHeaderOptions,
 } from "./headerFit";
 
@@ -351,4 +352,144 @@ it("reserves search beside the iOS title even when the other buttons are optiona
 it("sizes Avalon titles for the same space reserved beside the toolbar buttons", () => {
   expect(kinHeaderOptions(1, "KinWork").headerTitleStyle?.fontSize).toBe(21);
   expect(kinHeaderOptions(1.75, "KinChat").headerTitleStyle?.fontSize).toBe(31.5);
+});
+
+describe("badged Settings trailing and topic-named overflow menus", () => {
+  const layoutMenu = menu("Your layout", "ellipsis", {
+    items: [
+      {
+        id: "sections",
+        title: "Sections",
+        items: [{ id: "s1", title: "Add list", onPress: noop }],
+      },
+      { id: "team-layout", title: "Team layout", onPress: noop },
+    ],
+  });
+  const show = menu("Show", "line.3.horizontal.decrease.circle");
+  const bring = act("Import a file", "tray.and.arrow.down");
+  const share = act("Export list", "square.and.arrow.up");
+  const addClient = act("New client", "plus", { primary: true });
+
+  it("counts bar.trailing (badged Settings) in iOS room and keeps Clients at four buttons", () => {
+    const trailing = <div />;
+    const room = iosHeaderRoom(
+      { title: "Clients", trailing },
+      { width: 393, fontScale: 1 },
+      false,
+      false,
+    );
+    expect(room).toBe(3);
+    expect(
+      iosHeaderRoom(
+        {
+          title: "Clients",
+          trailing,
+          confirm: { label: "Save", onPress: noop },
+        },
+        { width: 393, fontScale: 1 },
+        false,
+        true,
+      ),
+    ).toBe(1);
+    expect(
+      headerButtonRoom({
+        width: 800,
+        fontScale: 1,
+        title: "Clients",
+        leading: 0,
+        trailing: 1,
+        inset: 32,
+      }),
+    ).toBe(5);
+
+    for (const searchMode of [search, "native"] as const) {
+      const entries = iosHeaderEntries({
+        search: searchMode,
+        actions: [bring, share, addClient],
+        menus: [show, layoutMenu],
+        room,
+        moreTitle: "More actions",
+      });
+      const totalButtons = entries.length + 1 + (searchMode === "native" ? 1 : 0);
+      expect(totalButtons).toBe(4);
+      const overflow = entries[0];
+      expect(overflow?.kind).toBe("menu");
+      if (overflow?.kind === "menu") {
+        expect(overflow.item.title).toBe("More actions");
+        expect(overflow.item.items.map((item) => item.title)).toEqual([
+          "Show",
+          "Import a file",
+          "Export list",
+          "Your layout",
+        ]);
+        const nestedLayout = overflow.item.items.at(-1);
+        expect(nestedLayout && "items" in nestedLayout ? nestedLayout.items : []).toEqual(
+          layoutMenu.items,
+        );
+      }
+    }
+  });
+
+  it("keeps Your layout as the direct menu when nothing folds and keeps generic More flat", () => {
+    const direct = iosHeaderEntries({
+      search: "native",
+      actions: [addClient],
+      menus: [show, layoutMenu],
+      room: iosHeaderRoom(
+        { title: "Projects", onBack: noop },
+        { width: 393, fontScale: 1 },
+        false,
+        false,
+      ),
+      moreTitle: "More actions",
+    });
+    expect(direct[0]?.kind).toBe("menu");
+    if (direct[0]?.kind === "menu") {
+      expect(direct[0].item.title).toBe("Your layout");
+      expect(direct[0].item.items).toEqual(layoutMenu.items);
+    }
+
+    const generic = iosHeaderEntries({
+      search,
+      actions: [ask, addClient, settings],
+      menus: [more],
+      room: 4,
+      moreTitle: "More actions",
+    });
+    expect(generic[0]?.kind).toBe("menu");
+    if (generic[0]?.kind === "menu") {
+      expect(generic[0].item.title).toBe("More");
+      expect(generic[0].item.items.map((item) => item.title)).toEqual([
+        "More item",
+        "Ask Chief of staff",
+      ]);
+    }
+  });
+
+  it("applies the same trailing cap and overflow nesting on Android", () => {
+    screen.width = 411;
+    screen.fontScale = 1;
+    drawn.length = 0;
+    menus.length = 0;
+    titleFonts.length = 0;
+    renderToStaticMarkup(
+      <AndroidScreenHeader
+        title="Clients"
+        search={search}
+        actions={[bring, share, addClient, refresh]}
+        menus={[show, layoutMenu]}
+        trailing={<div />}
+      />,
+    );
+    expect(drawn.map((b) => b.label)).toEqual(["Search", "New client", "More actions"]);
+    expect(menus).toHaveLength(1);
+    expect(menus[0]?.label).toBe("More actions");
+    expect(menus[0]?.rows.map((r) => r.title)).toEqual([
+      "Show",
+      "Import a file",
+      "Export list",
+      "Your layout",
+      "Refresh",
+    ]);
+  });
 });
