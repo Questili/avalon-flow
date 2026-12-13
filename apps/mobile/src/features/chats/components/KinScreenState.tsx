@@ -372,7 +372,6 @@ export function KinStandInLine(props: {
               accessibilityRole="button"
               disabled={onPress === null}
               onPress={onPress ?? undefined}
-
               className="min-h-[48px] min-w-[48px] justify-center active:opacity-60"
             >
               <AppText
@@ -387,7 +386,6 @@ export function KinStandInLine(props: {
           <Pressable
             accessibilityRole="button"
             onPress={onUseHere}
-
             className="min-h-[48px] min-w-[48px] justify-center active:opacity-60"
           >
             <AppText

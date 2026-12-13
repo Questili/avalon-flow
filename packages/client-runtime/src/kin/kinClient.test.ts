@@ -2,6 +2,9 @@ import {
   AuthKinChatScope,
   EnvironmentId,
   KinChatError,
+  KIN_CHAT_PROMISE_BATCH,
+  KinMessageId,
+  type KinChatPromisesInput,
   KinOrgId,
   KinRecordKey,
   KinWakeupId,
@@ -151,6 +154,50 @@ const directory: KinOrgsListResult = {
 } as unknown as KinOrgsListResult;
 
 describe("makeKinClient", () => {
+  it.effect("batches inline promises per company and keeps each message’s own page", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const page = (messageId: KinMessageId) => ({
+          promises: [],
+          next: Number(messageId.split("-")[1]) + 1,
+        });
+        const { kinClient, registry, count } = yield* setup({
+          "kin.work.chatPromises": ({ orgId, messageId, additional }: KinChatPromisesInput) =>
+            Effect.succeed({
+              ...page(messageId!),
+              ...(orgId === org ? { additional: additional?.map(page) } : {}),
+            }),
+        });
+        const ids = Array.from({ length: 25 }, (_, i) => KinMessageId.make("message-" + i));
+        const load = (orgId: KinOrgId, messages: readonly KinMessageId[]) =>
+          Effect.forEach(
+            messages,
+            (messageId) =>
+              settled(
+                registry,
+                kinClient.chatPromises({
+                  environmentId: env,
+                  input: { orgId, messageId, result: "open" },
+                }),
+              ),
+            { concurrency: "unbounded" },
+          );
+        const older = ids.slice(0, 3);
+        const expected = (messages: readonly KinMessageId[]) =>
+          messages.map((id) => Exit.succeed(page(id)));
+        expect(
+          yield* Effect.all([load(org, ids), load(otherOrg, older)], { concurrency: "unbounded" }),
+        ).toEqual([expected(ids), expected(older)]);
+        expect(count("kin.work.chatPromises")).toBe(4);
+        const large = Array.from({ length: KIN_CHAT_PROMISE_BATCH + 1 }, (_, i) =>
+          KinMessageId.make("more-" + i),
+        );
+        expect(yield* load(org, large)).toEqual(expected(large));
+        expect(count("kin.work.chatPromises")).toBe(6);
+      }),
+    ),
+  );
+
   it.effect("loads task-picker projects even when Clients is refused", () =>
     Effect.scoped(
       Effect.gen(function* () {
