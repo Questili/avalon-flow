@@ -258,6 +258,30 @@ const SENTENCE_REASONS = {
   lost: "unavailable",
 } as const;
 
+/** Only this turn’s readable chat images and brand, loaded inside the renderer queue. */
+export const pictureInputs = Effect.fn("KinPictures.inputs")(function* (
+  lead: Lead,
+  chatId: KinChatId,
+  html: string,
+) {
+  const named = [...new Set(kinVisualFileReferences(html).map((id) => id.toLowerCase()))];
+  if (named.length > PICTURE_INPUTS.images) return yield* invalid(TOO_MANY_INPUTS);
+  const context = yield* Effect.context<
+    SqlClient.SqlClient | FileSystem.FileSystem | ServerConfig
+  >();
+  return Effect.all({
+    files: chatImages(lead, chatId, named),
+    brand: companyBrand(lead.orgId),
+  }).pipe(
+    Effect.provideContext(context),
+    Effect.mapError((error) =>
+      isKinChatError(error)
+        ? error
+        : new KinChatError({ reason: "unavailable", message: CANT_MAKE }),
+    ),
+  );
+});
+
 /** `kin_picture`: draws the page or generates from the prompt, files each as a doc and puts it on the reply. */
 export const makePicture = leadTool("KinPictures.make", (lead: Lead, input: PictureInput) =>
   Effect.gen(function* () {
@@ -344,26 +368,11 @@ export const makePicture = leadTool("KinPictures.make", (lead: Lead, input: Pict
     const pictures: Array<Made> = [];
     let note: string | null = count < asked ? REPLY_ROOM(count) : null;
     if (page !== undefined) {
-      const named = [...new Set(kinVisualFileReferences(page.html).map((id) => id.toLowerCase()))];
-      if (named.length > PICTURE_INPUTS.images) return yield* invalid(TOO_MANY_INPUTS);
-      const context = yield* Effect.context<
-        SqlClient.SqlClient | FileSystem.FileSystem | ServerConfig
-      >();
       const drawn = yield* (yield* KinPictureRenderer).render({
         html: page.html,
         size: input.size,
         // Read once this picture's turn to draw comes, so a line of them holds no files.
-        inputs: Effect.all({
-          files: chatImages(lead, chatId, named),
-          brand: companyBrand(lead.orgId),
-        }).pipe(
-          Effect.provideContext(context),
-          Effect.mapError((error) =>
-            isKinChatError(error)
-              ? error
-              : new KinChatError({ reason: "unavailable", message: CANT_MAKE }),
-          ),
-        ),
+        inputs: yield* pictureInputs(lead, chatId, page.html),
         fonts: yield* (yield* KinToolchain).fonts(),
       });
       if (drawn._tag === "refused") return yield* invalid(drawn.reason);

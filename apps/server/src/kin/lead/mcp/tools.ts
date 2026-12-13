@@ -1,3 +1,5 @@
+import * as FileSystem from "effect/FileSystem";
+import { ServerConfig } from "../../../config.ts";
 import { UPDATE_SHOWN } from "../../reply/turnVoice.ts";
 import {
   KIN_WITHDRAW_WHY_MAX,
@@ -36,7 +38,7 @@ import { KinRecords } from "../../work/KinRecords.ts";
 import { MEMORY_RULE } from "../../memory/keeping.ts";
 import * as ChartCard from "../../widgets/chartCard.ts";
 import * as ChoiceCard from "../../widgets/choiceCard.ts";
-import * as VisualCard from "../../widgets/visualCard.ts";
+import { ReviewInput, ReviewResult, reviewImages } from "../../pictures/visualReview.ts";
 import * as Handoff from "../Handoff.ts";
 import { KinEventQueue } from "../KinEventQueue.ts";
 import { KinAsks } from "../../questions/KinAsks.ts";
@@ -208,10 +210,13 @@ export const KinLeadToolkit = turnEventToolkit(
     ]),
   Tool.make(KIN_VISUAL_TOOL_NAME, {
     ...chat,
-    description: `Add a page of figures to your reply: one page of HTML, CSS and JavaScript in a sealed frame under its title. kin_chart comes first for the kinds it draws; this is for the rest: a dashboard, a sankey, treemap, heatmap, funnel, gauge, network, gantt or timeline, a flow or sequence diagram, a styled or sortable table. Put the figure line it returns where it belongs, and the takeaway as your first line. html is the whole page; height your estimate of it at phone width. One visual per call. Draw no Confirm, Approve, Send or Pay control: Avalon Flow does. Only data you read or were given. A refusal says what to change.\n${KIN_VISUAL_PAGE_GUIDE}`,
-    parameters: VisualCard.VisualInput,
-    success: VisualCard.VisualResult,
-  }).annotate(McpSchema.EnabledWhen, enabled),
+    dependencies: [...chat.dependencies, FileSystem.FileSystem, ServerConfig],
+    description: `Create interactive briefs and visuals. Sealed HTML; only known facts. For flows: ungrouped counts, no commas in numbers. Use review:"preview"; tap is the 1-based control to test. Inspect both widths and tap result. Preview again only after edits. Post identical title, HTML and tap with returned review code. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use kin_chart for standard charts. In chat: exact figure line and ONE sentence only.\n${KIN_VISUAL_PAGE_GUIDE}`,
+    parameters: ReviewInput,
+    success: ReviewResult,
+  })
+    .annotate(ToolResultTransform, reviewImages)
+    .annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("kin_send", {
     ...shared,
     description:
