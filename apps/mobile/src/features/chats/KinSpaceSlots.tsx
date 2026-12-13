@@ -320,7 +320,7 @@ export function useProspectSearch(
       won.refresh();
       lost.refresh();
     },
-    results: query ? <DealMatches key={query} kit={kit} query={query} active={active} /> : null,
+    results: query ? <DealMatches kit={kit} query={query} active={active} /> : null,
   };
 }
 
@@ -334,8 +334,7 @@ function DealMatches({
   active: DealsRead[];
 }) {
   const { names } = useKinWorkDirectory(kit.target, true);
-  const prospects = useProspectMatches(kit, query, kit.m(KIN_SPACE_COPY.loadFailed));
-  const [shown, setShown] = useState(CLOSED_PAGE);
+  const prospects = useProspectMatches(kit, query);
   const rows = [];
   let more = 0;
   for (const read of active) {
@@ -371,7 +370,14 @@ function DealMatches({
       {prospects.waiting ? (
         <KinSkeletonBlock className="h-12 w-full" />
       ) : prospects.problem ? (
-        <ListActionRow label={prospects.problem} onPress={prospects.retry} />
+        <>
+          <Text accessibilityLiveRegion="polite" className="text-foreground-muted">
+            {prospects.problem}
+          </Text>
+          {prospects.retry ? (
+            <ListActionRow label={kit.m(KIN_READ_COPY.retry)} onPress={prospects.retry} />
+          ) : null}
+        </>
       ) : prospects.more ? (
         <ListActionRow label={kit.m(KIN_SPACE_COPY.showMore)} onPress={prospects.more} />
       ) : null}
@@ -384,7 +390,7 @@ function DealMatches({
       ) : null}
       {rows.length === 0 ? null : (
         <ListSection>
-          {rows.slice(0, shown).map(({ deal, stages }) => (
+          {rows.slice(0, prospects.dealLimit).map(({ deal, stages }) => (
             <KinDealRowButton
               key={deal.key}
               inset
@@ -396,11 +402,11 @@ function DealMatches({
               onPress={() => kit.open("deal", deal.key)}
             />
           ))}
-          {shown < rows.length ? (
+          {prospects.dealLimit < rows.length ? (
             <ListActionRow
               tone="accent"
               label={kit.m(KIN_SPACE_COPY.showMore)}
-              onPress={() => setShown(shown + CLOSED_PAGE)}
+              onPress={prospects.moreDeals}
             />
           ) : null}
         </ListSection>

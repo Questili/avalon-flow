@@ -107,7 +107,7 @@ vi.mock("./KinDealsList", () => ({
     )),
 }));
 
-function useKit(allowed: boolean) {
+function useKit(allowed: boolean, rows?: KinSpaceKit["send"]["rows"]) {
   const [owner, narrowTo] = useState<KinWorkPrincipal | null>(null);
   const kit: KinSpaceKit = {
     m: mFallback,
@@ -118,7 +118,7 @@ function useKit(allowed: boolean) {
     amount: String,
     settling: false,
     reshape: vi.fn(),
-    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
+    send: { rows: rows ?? vi.fn(), change: vi.fn(), shape: vi.fn() },
     openKey: null,
     open: vi.fn(),
     owner,
@@ -144,6 +144,7 @@ function useKit(allowed: boolean) {
           },
         ],
       },
+      seq: 1,
       rev: 0,
       from: "starter",
       history: [],
@@ -155,7 +156,7 @@ function useKit(allowed: boolean) {
             {
               list: "clients",
               fields: [],
-              more: 0,
+              more: rows ? 1 : 0,
               rows: [
                 {
                   key: "CL-1",
@@ -179,8 +180,8 @@ function useKit(allowed: boolean) {
   return kit;
 }
 
-function Slots({ allowed }: { allowed: boolean }) {
-  const kit = useKit(allowed);
+function Slots({ allowed, rows }: { allowed: boolean; rows?: KinSpaceKit["send"]["rows"] }) {
+  const kit = useKit(allowed, rows);
   const slots = ["dealFilters", "dealFigures", "dealConcerns", "closedDeals"].map((slot) => ({
     type: "slot" as const,
     id: slot,
@@ -432,4 +433,85 @@ it("does not subscribe to bank figures or setup for a member even alongside allo
     "moneyRecent",
     "moneyPartners",
   ]);
+});
+
+it("retries only the missing prospect page, re-reads on cursor drift and clears refused rows", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  host.read.mockReturnValue({
+    state: {
+      _tag: "ready",
+      value: {
+        deals: [],
+        stages: [],
+        more: 0,
+        concerns: [],
+        numbers: { wonThisMonth: { count: 0 } },
+        open: { count: 0, values: [] },
+      },
+      stale: false,
+    },
+  });
+  const page = (seq: number, title: string) => ({
+    ok: true as const,
+    value: {
+      seq,
+      stamp: "scope",
+      total: 3,
+      nextCursor: "o:1",
+      asOf: "2026-12-09T00:00:00Z",
+      rows: [
+        {
+          key: "CL-51",
+          rev: seq,
+          values: { title, kind: "prospect" },
+          can: { edit: false, remove: false },
+        },
+      ],
+    },
+  });
+  const rows = vi
+    .fn<KinSpaceKit["send"]["rows"]>()
+    .mockResolvedValueOnce(page(1, "First 51"))
+    .mockResolvedValueOnce({ ok: false, changed: false, problem: "Busy", retry: true })
+    .mockResolvedValueOnce(page(2, "Wrong offset 51"))
+    .mockResolvedValueOnce(page(2, "Fresh 51"))
+    .mockResolvedValueOnce({ ok: false, changed: false, problem: "Not allowed" });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const click = async (label: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (one) => one.textContent === label,
+    );
+    if (!button) throw new Error("Missing " + label);
+    await act(async () => button.click());
+    await act(async () => vi.advanceTimersByTimeAsync(180));
+  };
+  try {
+    await act(async () => root.render(<Slots allowed rows={rows} />));
+    await click("Search prospects and deals");
+    expect(container.textContent).toContain("First 51");
+    await click("Show more");
+    expect(container.textContent).toContain("First 51");
+    await click("Try again");
+    expect(container.textContent).toContain("Fresh 51");
+    expect(container.textContent).not.toContain("Wrong offset");
+    expect(rows.mock.calls.map(([request]) => request.cursor)).toEqual([
+      undefined,
+      "o:1",
+      "o:1",
+      undefined,
+    ]);
+    await click("Show more");
+    expect(container.textContent).toContain("Not allowed");
+    expect(container.textContent).not.toContain("Fresh 51");
+    expect(container.textContent).not.toContain("Try again");
+    expect([...container.querySelectorAll("button")].map((one) => one.textContent)).not.toContain(
+      "Not allowed",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

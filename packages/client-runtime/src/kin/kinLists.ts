@@ -1899,6 +1899,8 @@ export type KinListOutcome<A> =
   | {
       readonly ok: false;
       readonly problem: string;
+      /** Preserve the failure classification for paged reads. Refusals must not offer a retry. */
+      readonly retry?: boolean;
       /** It moved on since it was read: the latest is on screen now. */
       readonly changed: boolean;
       /** The amount reads like a slip: the one line the form asks, `problem` too. */
@@ -1944,7 +1946,8 @@ export async function kinListSend<A>(input: {
   readonly online: () => boolean;
   readonly send: () => Promise<AtomCommandResult<A, unknown>>;
 }): Promise<KinListOutcome<A>> {
-  if (!input.online()) return { ok: false, problem: KIN_OFFLINE_NOT_SENT, changed: false };
+  if (!input.online())
+    return { ok: false, problem: KIN_OFFLINE_NOT_SENT, changed: false, retry: true };
   const result = await input.send();
   if (AsyncResult.isSuccess(result)) return { ok: true, value: result.value };
   const error = squashAtomCommandFailure(result);
@@ -1960,7 +1963,12 @@ export async function kinListSend<A>(input: {
   const failure = kinFailure(error, "That didn't go through.", {
     device: "This device isn't allowed to change this.",
   });
-  return { ok: false, problem: failure.text, changed: failure.kind === "changed" };
+  return {
+    ok: false,
+    problem: failure.text,
+    changed: failure.kind === "changed",
+    retry: failure.retry,
+  };
 }
 
 export interface KinListEditDraft {

@@ -9,6 +9,9 @@ import {
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useState } from "react";
+import type { M } from "gt-i18n";
+import { KIN_MORE_FAILED } from "../kinAnswers.ts";
+import { KIN_SPACE_COPY } from "../kinSpace.ts";
 import type { KinListOutcome } from "../kinLists.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 
@@ -26,6 +29,7 @@ export function visibleParts(blocks: readonly KinSpaceBlock[]) {
 
 type SearchKit = {
   readonly target: KinScreenTarget;
+  readonly m: M;
   readonly owner: KinWorkPrincipal | null;
   readonly view: KinSpaceView;
   readonly now: number;
@@ -36,7 +40,9 @@ type SearchKit = {
   };
 };
 
-export function useProspectMatches(kit: SearchKit, text: string, loadFailed: string) {
+const DEAL_PAGE = 50;
+
+export function useProspectMatches(kit: SearchKit, text: string) {
   const { view, owner, target } = kit;
   const list = view.lists.find((one) => one.list === "clients");
   const home = view.body.pages.find((page) => page.param === undefined);
@@ -57,34 +63,43 @@ export function useProspectMatches(kit: SearchKit, text: string, loadFailed: str
     part?.id,
     query,
   ]);
-  const [request, setRequest] = useState({ scope, pages: 1 });
-  if (request.scope !== scope) setRequest({ scope, pages: 1 });
+  const [request, setRequest] = useState({ scope });
+  const [dealLimit, setDealLimit] = useState(DEAL_PAGE);
   const [answer, setAnswer] = useState<{
     request: typeof request;
-    result: KinListOutcome<KinSpaceRowsResult>;
+    page?: KinSpaceRowsResult | undefined;
+    failure?: Extract<KinListOutcome<KinSpaceRowsResult>, { ok: false }>;
   }>();
+  if (request.scope !== scope) {
+    setRequest({ scope });
+    setAnswer(undefined);
+    setDealLimit(DEAL_PAGE);
+  }
   const remote = !!query && !!part && !!list?.more;
-  const held =
-    answer?.request.scope === scope && answer.result.ok ? answer.result.value : undefined;
+  const held = answer?.request.scope === scope ? answer.page : undefined;
   const read = useEffectEvent(async (signal: AbortSignal, pending: typeof request) => {
-    if (pending !== request) return;
-    if (!part) return;
+    if (pending !== request || !part) return;
+    const search = { part: part.id, prospectSearch: query };
     const out = await kit.send.rows({
-      part: part.id,
-      prospectSearch: query,
+      ...search,
       ...(held?.nextCursor ? { cursor: held.nextCursor } : {}),
     });
     if (signal.aborted) return;
-    if (!out.ok) return setAnswer({ request, result: out });
-    const page = out.value;
-    if ((view.seq !== undefined && page.seq !== view.seq) || (held && held.stamp !== page.stamp)) {
-      setAnswer({ request, result: { ok: false, problem: loadFailed, changed: true } });
+    if (!out.ok) {
+      setAnswer({ request, page: out.retry ? held : undefined, failure: out });
       return;
     }
-    setAnswer({
-      request,
-      result: { ok: true, value: { ...page, rows: [...(held?.rows ?? []), ...page.rows] } },
-    });
+    const page = out.value;
+    // Search has its own authoritative first page. A newer host may be ahead of the live view;
+    // offset pages can only be appended to the exact snapshot they were read against.
+    if (held && (held.seq !== page.seq || held.stamp !== page.stamp)) {
+      setAnswer(undefined);
+      const fresh = await kit.send.rows(search);
+      if (!signal.aborted)
+        setAnswer(fresh.ok ? { request, page: fresh.value } : { request, failure: fresh });
+      return;
+    }
+    setAnswer({ request, page: held ? { ...page, rows: [...held.rows, ...page.rows] } : page });
   });
   const waiting = remote && answer?.request !== request;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the pending search timer and host response when the query or authorized scope changes
@@ -109,13 +124,18 @@ export function useProspectMatches(kit: SearchKit, text: string, loadFailed: str
             zone: view.zone,
             now: kit.now,
           });
+  const failure = remote && answer?.request === request ? answer.failure : undefined;
+  const requestPage = () => setRequest({ scope });
   return {
     rows: rows.filter((row) => kinProspectMatches(row, query)),
     openPage: part?.opens,
+    dealLimit,
+    moreDeals: () => setDealLimit(dealLimit + DEAL_PAGE),
     waiting,
-    problem:
-      remote && answer?.request === request && !answer.result.ok ? answer.result.problem : null,
-    retry: () => setRequest({ scope, pages: 1 }),
-    more: remote && held?.nextCursor ? () => setRequest({ scope, pages: request.pages + 1 }) : null,
+    problem: failure?.retry
+      ? kit.m(held ? KIN_MORE_FAILED : KIN_SPACE_COPY.loadFailed)
+      : (failure?.problem ?? null),
+    retry: failure?.retry ? requestPage : null,
+    more: remote && held?.nextCursor && !failure && !waiting ? requestPage : null,
   };
 }

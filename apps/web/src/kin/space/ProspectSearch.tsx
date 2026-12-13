@@ -1,3 +1,4 @@
+import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_DEALS,
   kinDealPill,
@@ -36,7 +37,7 @@ export function ProspectSearch({ kit }: { kit: Kit }) {
           onChange={(e) => setText(e.target.value)}
         />
       </div>
-      {query && <Matches key={query} kit={kit} query={query} />}
+      {query && <Matches kit={kit} query={query} />}
     </>
   );
 }
@@ -56,9 +57,8 @@ function useSearchDeals(kit: Kit, state: KinDealState | null) {
 }
 
 function Matches({ kit, query }: { kit: Kit; query: string }) {
-  const [shown, setShown] = useState(50);
   const { names } = useKinWorkDirectory(kit.target, true);
-  const prospects = useProspectMatches(kit, query, kit.m(copy.loadFailed));
+  const prospects = useProspectMatches(kit, query);
   const parts = visibleParts(kit.view.body.pages.find((page) => !page.param)?.blocks ?? []);
   const open = parts.some((part) => part.type === "list" && part.source.list === "deals");
   const closed = parts.some((part) => part.type === "slot" && part.slot === "closedDeals");
@@ -103,17 +103,20 @@ function Matches({ kit, query }: { kit: Kit; query: string }) {
       {prospects.waiting ? (
         <KinWorkRowSkeletons />
       ) : prospects.problem ? (
-        <KinLoadFailed
-          what={prospects.problem}
-          cause={prospects.problem}
-          onRetry={prospects.retry}
-        />
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          {prospects.problem}
+          {prospects.retry ? (
+            <Button size="xs" variant="outline" onClick={prospects.retry}>
+              {kit.m(KIN_READ_COPY.retry)}
+            </Button>
+          ) : null}
+        </p>
       ) : prospects.more ? (
         <Button variant="ghost" onClick={prospects.more}>
           {kit.m(copy.showMore)}
         </Button>
       ) : null}
-      {deals.slice(0, shown).map(({ deal, stages }) => (
+      {deals.slice(0, prospects.dealLimit).map(({ deal, stages }) => (
         <KinDealRowButton
           key={deal.key}
           selected={kit.openKey === deal.key}
@@ -125,8 +128,8 @@ function Matches({ kit, query }: { kit: Kit; query: string }) {
           onOpen={() => openDeal(kit, deal.key)}
         />
       ))}
-      {deals.length > shown && (
-        <Button variant="ghost" onClick={() => setShown(shown + 50)}>
+      {deals.length > prospects.dealLimit && (
+        <Button variant="ghost" onClick={prospects.moreDeals}>
           {kit.m(copy.showMore)}
         </Button>
       )}
