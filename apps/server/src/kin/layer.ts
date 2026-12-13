@@ -1,3 +1,4 @@
+import { tick as runSpaceProcesses } from "./spaces/programs/runner.ts";
 import { backgroundLoopsEnabled } from "./backgroundLoops.ts";
 import * as OpenBeneath from "./openBeneath.ts";
 import * as ReplayHttp from "./replay/http.ts";
@@ -183,6 +184,11 @@ const enabled = Layer.effect(
     }
     const hub = yield* KinChatHub;
     const scope = yield* Effect.scope;
+    if (!sealed && (yield* backgroundLoopsEnabled))
+      yield* (yield* Scheduler.Scheduler).register(
+        "kin-space-workflows",
+        runSpaceProcesses(owner.orgId).pipe(Effect.provide(services)),
+      );
     // Files' backfill and catch-up of docs, Trash expiry, blob collection and check: in the
     // background, so none of it holds up the host's start.
     const kinFiles = yield* KinFiles.KinFiles;

@@ -1,3 +1,5 @@
+import * as Processes from "./programs/store.ts";
+import { control, propose } from "./programs/lifecycle.ts";
 import * as NodeUtil from "node:util";
 import { isSpaceRegister } from "./customRegisterSource.ts";
 import { customFor, customSpec, customValues, editFields } from "./customFields.ts";
@@ -1116,6 +1118,49 @@ export const personCaller = (
   };
 };
 
+export const checkProcessSpace = Effect.fn("KinSpaces.checkProcessSpace")(function* (
+  person: Processes.Person,
+) {
+  const { orgId, personId, space } = person;
+  const held = yield* current(orgId, space, personId);
+  if (held.archived || !(yield* homeOpenTo(orgId, { _tag: "ownerLevel" }, space)))
+    return yield* notHere;
+  return held.rev;
+});
+
+export const workflow = Effect.fn("KinSpaces.workflow")(function* (
+  actor: Processes.Actor,
+  wakeupId: string,
+  data: unknown,
+) {
+  const { orgId, agentId, personId, space } = actor;
+  const ops = yield* Operations.resolve();
+  const outcome = yield* ops.run(
+    "space.shape",
+    {
+      orgId,
+      actor: { kind: "agent", agentId, personId },
+      via: "turn:" + wakeupId,
+      wakeupId,
+    },
+    {
+      operation: "space.workflow.draft",
+      target: space,
+      args: { space },
+      execute: Effect.fn("KinSpaces.propose")(function* () {
+        if (
+          (yield* CodingAgentCall) !== undefined ||
+          !(yield* chiefRequest({ orgId, agentId, wakeupId }, personId))
+        )
+          return yield* notHere;
+        yield* checkProcessSpace(actor);
+        return yield* propose(actor, wakeupId, data);
+      }),
+    },
+  );
+  return outcome.value;
+}, settled);
+
 const viaOf = (via: string) =>
   via === "rpc"
     ? "screen"
@@ -1222,6 +1267,31 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     caller.operations.via === "rpc" &&
     caller.operations.actor.personId === personId &&
     (yield* CodingAgentCall) === undefined;
+  if (input.processAction) {
+    if (
+      !screenPerson ||
+      authoring ||
+      Object.keys(input).some((key) => !["orgId", "space", "processAction"].includes(key))
+    )
+      return yield* notHere;
+    const button = input.processAction;
+    const outcome = yield* ops.run("space.shape", caller.operations, {
+      operation: "space.workflow." + button.action,
+      target: space,
+      args: button,
+      execute: Effect.fn("KinSpaces.workflowControl")(function* () {
+        const person = { orgId, personId, space };
+        const rev = yield* checkProcessSpace(person);
+        const result: KinSpaceShapeResult = {
+          ok: true,
+          rev,
+          receipt: yield* control(person, button),
+        };
+        return result;
+      }),
+    });
+    return outcome.value;
+  }
   if (input.hiddenParts !== undefined && !screenPerson) return yield* notHere;
   const outcome = yield* ops.run("space.shape", caller.operations, {
     target: space,
@@ -1369,6 +1439,9 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         yield* sql`INSERT INTO kin_space_shapes
           (org_id,space_id,person_id,rev,body_json,undo_to,set_by,via,set_at,why)
           VALUES (${orgId},${target},${TEAM},${rev},${json},${added ? 0 : now.rev},${"person:" + personId},${caller.operations.via},${at},${receipt})`;
+        if (input.archive)
+          yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
+          WHERE org_id=${orgId} AND space_id=${target} AND status='active'`;
         yield* refresh.touch(orgId, "shell");
         return { ok: true as const, rev, receipt };
       }
@@ -2190,11 +2263,20 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     const openedSensitive = opened.some((one) => one.row.sensitive === true);
     hasSensitive = summarized.hasSensitive || listSensitive || openedSensitive;
   }
+  const processes =
+    viewer._tag === "ownerLevel" &&
+    !viewer.keyed &&
+    !now$.archived &&
+    (!forOutline || authoring) &&
+    (yield* ownerLevel(orgId, person.personId))
+      ? yield* Processes.cards({ orgId, personId: person.personId, space: input.space })
+      : [];
   return {
     hasSensitive,
     bodyHash: visible === body ? bodyHash : viewHash(yield* encodeBody(visible)),
     view: {
       space: input.space,
+      ...(processes.length ? { processes } : {}),
       ...((!forOutline || authoring?.team) &&
       (Object.hasOwn(KIN_SPACE_PRESETS, input.space) || now$.teamRev > 0)
         ? {

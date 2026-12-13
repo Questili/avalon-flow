@@ -588,7 +588,25 @@ export const KinSpaceOpenedRecord = Schema.Struct({
 });
 export type KinSpaceOpenedRecord = typeof KinSpaceOpenedRecord.Type;
 
+const SpaceProcess = Schema.Struct({
+  id: KinSpaceId,
+  name: Schema.String,
+  rev: NonNegativeInt,
+  status: Schema.Literals(["draft", "active", "paused"]),
+  summary: Schema.String,
+  manual: Schema.Boolean,
+  latest: Schema.optional(Schema.String),
+  figures: Schema.optional(
+    Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
+  ),
+  review: Schema.optional(Schema.Struct({ run: Schema.String, question: Schema.String })),
+  /** The failed run and step a retry repeats, when the latest run failed. */
+  retry: Schema.optional(Schema.String),
+  /** Paused with runs still waiting, which the owner may stop. */
+  pending: Schema.optional(Schema.Literal(true)),
+});
 export const KinSpaceView = Schema.Struct({
+  processes: Schema.optional(Schema.Array(SpaceProcess)),
   space: KinSpaceId,
   team: Schema.optional(
     Schema.Struct({
@@ -827,6 +845,24 @@ export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
 
 export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
+  processAction: Schema.optional(
+    Schema.Struct({
+      id: KinSpaceId,
+      rev: NonNegativeInt,
+      action: Schema.Literals([
+        "activate",
+        "pause",
+        "run",
+        "approve",
+        "decline",
+        "retry",
+        "stop",
+        "remove",
+      ]),
+      run: Schema.optional(Schema.String),
+      requestId: KinRequestId,
+    }),
+  ),
   team: Schema.optional(Schema.Literal(true)),
   create: Schema.optional(
     Schema.Struct({ id: KinSpaceId, name: CustomLabel, list: Schema.optional(KinSpaceRegister) }),
@@ -895,6 +931,7 @@ export type KinSpaceShapeResult = typeof KinSpaceShapeResult.Type;
  * they may read with their fields, what they may run from a block, and the slots.
  */
 export const KinSpaceCatalogue = Schema.Struct({
+  workflows: Schema.optional(Schema.String),
   spaces: KinSpaceListResult.fields.spaces,
   blocks: Schema.Array(Schema.Struct({ type: Schema.String, takes: Schema.String })),
   sources: Schema.Array(Schema.Struct({ list: KinSpaceList, fields: Schema.Array(KinSpaceField) })),
@@ -1090,6 +1127,83 @@ export function kinSpaceBlocks(body: KinSpaceBody): ReadonlyArray<KinSpaceBlock>
     }
   }
   return out;
+}
+
+type KinSpaceHomeSlotSpec = {
+  readonly slot: KinSpaceNativeSlot;
+  readonly part: KinSpaceHomePart | null;
+  readonly when?: "bankUnread";
+};
+
+/** Each built-in home's native slots in screen order, with the home part that hides each. */
+export const KIN_SPACE_HOME_SLOTS = {
+  tasks: [{ slot: "taskQueue", part: "tasks" }],
+  projects: [{ slot: "projectList", part: "projects" }],
+  clients: [{ slot: "clientDirectory", part: "clients" }],
+  money: [
+    { slot: "moneyActions", part: null },
+    { slot: "moneyLedgers", part: "ledgers" },
+    { slot: "moneyOwed", part: "owed" },
+    { slot: "moneyLook", part: "look" },
+    { slot: "moneyBank", part: "bank" },
+    { slot: "bankAlerts", part: "bank", when: "bankUnread" },
+    { slot: "bankStatement", part: "bank", when: "bankUnread" },
+    { slot: "moneyRecent", part: "recent" },
+    { slot: "moneyPartners", part: "partners" },
+    { slot: "moneyFolds", part: "folds" },
+  ],
+} as const satisfies Record<KinSpaceHomeKind, ReadonlyArray<KinSpaceHomeSlotSpec>>;
+
+const OWNER_SLOTS: ReadonlySet<string> = new Set(
+  KIN_SPACE_HOME_SLOTS.money.flatMap(({ slot, part }) =>
+    KIN_SPACE_MONEY_OWNER_PARTS.some((owner) => owner === part) ? [slot] : [],
+  ),
+);
+/** Money's slots that only the owner level sees or moves. */
+export const kinSpaceOwnerSlot = (slot: string): boolean => OWNER_SLOTS.has(slot);
+
+// Expand legacy homes only at the authoring boundary. Merely reading one never rewrites a revision.
+export function kinSpaceComposeHome(space: string, body: KinSpaceBody): KinSpaceBody {
+  if (body.composed) return body;
+  const { kind, hidden } = kinSpaceHomeDefaults(space, body);
+  const home = body.pages.find((page) => page.param === undefined);
+  if (!kind || !home) return body;
+  const ids = new Set([...body.pages, ...kinSpaceBlocks(body)].map((item) => item.id));
+  const specs: ReadonlyArray<KinSpaceHomeSlotSpec> = KIN_SPACE_HOME_SLOTS[kind];
+  const native = specs.map(({ slot, part, when }): KinSpaceSlot => {
+    const base = slot.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
+    let id = base;
+    for (let i = 2; ids.has(id); i++) id = base + "-" + i;
+    ids.add(id);
+    return {
+      id,
+      type: "slot",
+      slot,
+      ...(when ? { when } : {}),
+      ...(kind === "money" ? {} : { title: KIN_SPACE_NATIVE_SLOTS[slot] }),
+      ...(part && hidden.has(part) ? { hidden: true } : {}),
+    };
+  });
+  const { hiddenParts: _, ...rest } = body;
+  return {
+    ...rest,
+    composed: true,
+    pages: body.pages.map((page) =>
+      page !== home
+        ? page
+        : {
+            ...page,
+            blocks: [
+              ...page.blocks.map((block) =>
+                block.id === "entries" && hidden.has("entries")
+                  ? { ...block, hidden: true }
+                  : block,
+              ),
+              ...native,
+            ],
+          },
+    ),
+  };
 }
 
 /** The list a block reads, or null for one that reads none. */

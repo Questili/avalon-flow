@@ -320,6 +320,11 @@ export const replayColumns = new Map([
     "change_json decided_at decided_by ended_at noticed org_id posted_at quiet_until rec_id rule state subject widget_id",
   ],
   [
+    "kin_process_runs",
+    "created_at cursor due_at event_seq figures org_id outcome process_id question review_rev run_id status step updated_at version",
+  ],
+  ["kin_process_versions", "body created_at org_id process_id version"],
+  [
     "kin_record_changes",
     "actor_id actor_kind asked_by_person_id at chat_id coding_agent_key fields_json kind org_id record_id rev seq via wakeup_id",
   ],
@@ -378,6 +383,10 @@ export const replayColumns = new Map([
   ["kin_space_bars", "audience org_id rev tabs_json"],
   ["kin_space_editor_versions", "org_id rev space_id"],
   ["kin_space_editors", "org_id person_id space_id"],
+  [
+    "kin_space_processes",
+    "agent_id changed_at event next_at org_id person_id process_id rev source space_id status version",
+  ],
   [
     "kin_space_shapes",
     "about agent_id body_json org_id person_id rev set_at set_by space_id undo_to until via why",

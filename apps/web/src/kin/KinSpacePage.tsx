@@ -44,6 +44,7 @@ import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { toastKinDone, toastKinUndo } from "./kinUndoToast";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
+import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { ActionsBlock } from "./space/ActionsBlock";
 import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
 import {
@@ -301,6 +302,7 @@ function ReadySpace(
       (work === "projects" && !!state.kinProjectsParty),
   });
   const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(props.environmentId));
+  const processRequests = useKinSpaceProcessRequests();
   const homeKit = {
     ...kit,
     form: props.form,
@@ -315,13 +317,29 @@ function ReadySpace(
         }
       : {}),
   };
-  const extras = home?.blocks.some((block) => block !== lead) ? (
+  // Every home draws `extras`, so the processes stay on each section and on a blank layout.
+  const processes = props.view.processes?.length ? (
+    <KinSpaceProcesses
+      processes={props.view.processes}
+      send={props.send}
+      canAct={canShape}
+      requests={processRequests}
+    />
+  ) : null;
+  const blocks = home?.blocks.some((block) => block !== lead) ? (
     <SpaceBlocks page={home} kit={{ ...homeKit, openKey: null }} skip={lead?.id ?? null} />
-  ) : !lead && !layout.work && !narrowed && !layout.money.length ? (
+  ) : !processes && !lead && !layout.work && !narrowed && !layout.money.length ? (
     <p className="text-sm text-muted-foreground">
       {kit.m(canShape && layout.choices.length ? HOME_COPY.empty : KIN_SPACE_COPY.nothing)}
     </p>
   ) : null;
+  const extras =
+    processes || blocks ? (
+      <>
+        {processes}
+        {blocks}
+      </>
+    ) : null;
   const opened =
     props.openKey === null
       ? undefined

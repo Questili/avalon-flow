@@ -541,6 +541,31 @@ separate from Tasks. The Space uses the list’s fields and access rules.
 On built-in records, owners and editors can add fields and workflow steps. Completing a step doesn’t close the task. Retiring a
 field hides it without deleting its values. Restore it to see them again.
 
+### Workflows
+
+An owner can ask the Chief of Staff in a direct chat to handle repeat work. For example:
+
+> In Proof desk, when a shared task moves to Doing, ask me whether to send it for
+> review. If I approve, create a team task for the colour check. Show me what
+> would happen before saving anything.
+
+A preview uses example values and takes no action. Ask the Chief to save a draft,
+then open the Space and choose **Turn on**. Only you see your workflow controls.
+Tasks it creates are shared with the team. A review lets the workflow continue;
+it never replaces an approval that Avalon Flow already requires.
+
+Workflows can start when a shared task, project or shared list entry is added or
+changes, at a regular interval, or when you choose **Run now**. They can check
+conditions, calculate figures, wait, link records and send you a private message.
+Private and sensitive records are excluded. A workflow's own changes don't start
+other workflows.
+
+The host keeps working when you close the app. If it was offline for several
+intervals, it runs once when it comes back. **Pause** holds pending work.
+**Stop pending runs** ends that work without undoing completed steps. Ask the
+Chief to change a paused workflow, explain a recent run or bring back an earlier
+version. Review the new draft before turning it on again.
+
 ### Prospects
 
 On your phone, open **Clients → Prospects**. You can find it there even when it's not pinned

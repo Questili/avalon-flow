@@ -43,6 +43,7 @@ import {
   KinSpaceAddDraft,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
+import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { KinSpaceRows } from "./KinSpaceRows";
 import { KinSpaceSlot, DealFilters, useProspectSearch, useKinSpaceTabs } from "./KinSpaceSlots";
 import { KinSpaceChartBlock } from "./KinSpaceChartBlock";
@@ -233,6 +234,7 @@ function ReadySpace({
   const locale = useLocale();
   const { names } = useKinWorkDirectory(target, true);
   const allowed = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
+  const processRequests = useKinSpaceProcessRequests();
   const canShape = allowed && (params.settings === true || openKey === null);
   const [editingTeam, setEditingTeam] = useState(false);
   const prospects = openKey === null && view.lists.some((list) => list.list === "deals");
@@ -443,6 +445,14 @@ function ReadySpace({
         </View>
       ) : null}
       <KinSpaceAddDraft kit={kit} />
+      {openKey ? null : (
+        <KinSpaceProcesses
+          processes={view.processes}
+          send={send}
+          canAct={allowed}
+          requests={processRequests}
+        />
+      )}
     </>
   );
   const blocks = content.map((block) => {
@@ -464,7 +474,7 @@ function ReadySpace({
   };
   const narrowed = filter && (filter.party || filter.project || filter.person || filter.view);
   const empty =
-    parts.length === 0 ? (
+    parts.length === 0 && !(openKey === null && view.processes?.length) ? (
       <EmptyState
         variant="plain"
         title={m(openKey ? copy.notOpen : copy.nothing)}

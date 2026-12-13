@@ -306,7 +306,12 @@ it("uses only authorized actions, keeps fixed values, and never silently runs a 
     phone.deal = false;
     await render({ ...prospect, set: { kind: "prospect", owner: "person:other" } });
     expect(container.querySelector("button")).toBeNull();
-    expect(container.textContent).toContain("computer");
+    expect(container.textContent).toContain(
+      "Looks after can't be filled in when adding from this space.",
+    );
+    await render({ ...prospect, set: { kind: "lead" } });
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.textContent).toContain("doesn't accept");
     const custom = { ...prospect, ask: ["title"], set: { kind: "prospect", source: "Expo" } };
     await render(custom);
     await act(async () => button(prospect.label).click());
@@ -352,7 +357,9 @@ it("opens a team list's own entry form for its add, never a prospect draft", asy
     expect(container.querySelector("input")).toBeNull();
     await render({ ...entry, set: { state: "unknown" } }, ["list:leads"]);
     expect(button(entry.label)).toBeNull();
-    expect(container.textContent).toContain("computer");
+    expect(container.textContent).toContain(
+      "This action sets Status to a value the list doesn't accept.",
+    );
     phone.entry = false;
     await render(entry, ["list:leads"]);
     expect(button(entry.label)).toBeNull();
@@ -399,6 +406,25 @@ it("shows fixed register values and submits them only while both permissions hol
     expect(change.mock.calls[1]![0]).toMatchObject({
       list: "list:leads",
       values: { title: "Inquiry", region: "north" },
+    });
+    expect(phone.navigate).not.toHaveBeenCalled();
+  } finally {
+    await close();
+  }
+});
+
+it("adds a plain client from a custom action, as the computer does", async () => {
+  const { render, button, change, fill, close } = mount();
+  const client = { ...prospect, id: "new-client", label: "New client", ask: ["title", "notes"] };
+  try {
+    await render({ ...client, set: undefined });
+    await act(async () => button(client.label).click());
+    await fill("Name", " Acme ");
+    change.mockResolvedValueOnce({ ok: true, value: { key: "C-3", rev: 1 } });
+    await act(async () => button(client.label).click());
+    expect(change.mock.calls[0]![0]).toMatchObject({
+      list: "clients",
+      values: { title: "Acme", notes: null },
     });
     expect(phone.navigate).not.toHaveBeenCalled();
   } finally {

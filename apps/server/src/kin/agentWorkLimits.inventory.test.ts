@@ -172,6 +172,11 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/workPrompt.ts": "CHANGED_CAP",
   "shell/listSections.ts": "PEOPLE_PER_STATEMENT",
   "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
+  // Hard parser, deterministic execution and field bounds; no model calls or discretionary agent activity.
+  "spaces/programs/decide.ts": "PROCESS_LIMITS",
+  "spaces/programs/validate.ts":
+    "MAX_BYTES MAX_STEPS MAX_STEP_DEPTH MAX_FOR_EACH_DEPTH MAX_FOR_EACH_ITEMS MAX_TERM_DEPTH MAX_CALC_VALUES MAX_ROUTINES MAX_ROUTINE_DEPTH MAX_EXPANDED_STEPS MAX_TRANSITIONS MAX_FIGURES MAX_ENTRY_FIELDS MAX_STRING_LENGTH MAX_NAME_LENGTH MAX_MINUTES MAX_NODES",
+  "spaces/programs/work.ts": "TITLE_MAX NOTES_MAX",
   // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
   "storage/ScopedMemoryStore.ts":
     "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",

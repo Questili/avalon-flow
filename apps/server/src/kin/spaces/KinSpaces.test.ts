@@ -4193,7 +4193,12 @@ describe("a team space over a company's own list", () => {
         );
         const ranked = { orgId, space, part: "ranked" };
         assert.deepInclude(yield* KinSpaces.rows(who("dev"), ranked), { rows: [], total: 0 });
-        assert.strictEqual((yield* KinSpaces.rows(who("mira"), ranked)).total, 2);
+        const rankedRows = yield* KinSpaces.rows(who("mira"), ranked);
+        assert.strictEqual(rankedRows.total, 3);
+        assert.sameMembers(
+          rankedRows.rows.map((row) => row.key),
+          [lathe.key, press.key, presetEntry.key],
+        );
 
         yield* OwnerMoney.updateList(who("rhea"), {
           orgId,

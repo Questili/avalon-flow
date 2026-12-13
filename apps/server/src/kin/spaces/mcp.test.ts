@@ -1398,3 +1398,102 @@ it.effect(
       assert.include(shown, "1,000");
     }).pipe(Effect.provide(layer)),
 );
+it.effect(
+  "only the Chief can draft owner workflows; neither previews nor layout edits activate them",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const def = {
+        name: "Review purchase",
+        start: { when: "button" },
+        steps: [
+          { action: "requestApproval", with: { question: "Ready to order?" } },
+          { action: "createTask", with: { title: "Place the order" } },
+        ],
+      };
+      const draft = { space: "tasks", workflow: { draft: def } };
+      const read = KinSpaces.view([owner], { orgId, space: "tasks" });
+      const state = sql`SELECT 1 FROM kin_space_processes WHERE org_id=${orgId}`;
+      assert.strictEqual(yield* refused(SpaceTools.shape(scope, draft)), "not_allowed");
+      yield* chiefRequest;
+      const guide = yield* SpaceTools.catalogue(scope, {});
+      assert.include(guide.workflows ?? "", "requestApproval");
+      const preview = yield* SpaceTools.shape(scope, {
+        space: "tasks",
+        workflow: { preview: def },
+      });
+      assert.isTrue(preview.ok);
+      assert.isEmpty(yield* state);
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, { ...draft, workflow: { ...draft.workflow, activate: true } }),
+        ),
+        "invalid_state",
+      );
+      assert.strictEqual(
+        yield* refused(SpaceTools.shape(scope, { ...draft, ops: [] })),
+        "invalid_state",
+      );
+      const saved = decodeResult(yield* SpaceTools.shape(scope, draft));
+      if (!saved.ok) return assert.fail("Expected draft");
+      assert.include(saved.receipt, "Draft");
+      const card = (yield* read).processes?.[0];
+      if (!card) return assert.fail("No workflow in Space");
+      assert.strictEqual(card.status, "draft");
+      const id = card.id;
+      const version = yield* SpaceTools.read(scope, { space: "tasks", workflow: id });
+      assert.deepInclude(version.workflow as object, { version: 1 });
+      const ownerCaller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+      const memberCaller = KinSpaces.personCaller(
+        [{ ...owner, personId: zoya }],
+        orgId,
+        "kin.spaces.shape",
+      );
+      if (isChatError(ownerCaller) || isChatError(memberCaller))
+        return assert.fail("Expected people");
+      const input = {
+        orgId,
+        space: "tasks",
+        processAction: { id, action: "activate" as const, rev: 1, requestId: "approve-draft" },
+      };
+      assert.strictEqual(yield* refused(KinSpaces.shape(memberCaller, input)), "not_allowed");
+      assert.strictEqual(
+        yield* refused(KinSpaces.shape(ownerCaller, { ...input, ops: [] })),
+        "not_allowed",
+      );
+      assert.isUndefined(
+        (yield* KinSpaces.view([{ ...owner, personId: zoya }], { orgId, space: "tasks" }))
+          .processes,
+      );
+      assert.isTrue((yield* KinSpaces.shape(ownerCaller, input)).ok);
+      assert.strictEqual((yield* read).processes?.[0]?.status, "active");
+      assert.strictEqual(yield* refused(KinSpaces.shape(ownerCaller, input)), "invalid_state");
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, { space: "tasks", workflow: { id, rev: 2, draft: def } }),
+        ),
+        "invalid_state",
+      );
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space: "tasks", workflow: { id, rev: 2, pause: true } }))
+          .ok,
+      );
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, {
+          space: "tasks",
+          workflow: { id, rev: 3, draft: { ...def, name: "Changed" } },
+        })).ok,
+      );
+      assert.strictEqual((yield* read).processes?.[0]?.name, "Changed");
+      assert.isTrue(
+        (yield* SpaceTools.shape(scope, { space: "tasks", workflow: { id, rev: 4, restore: 1 } }))
+          .ok,
+      );
+      const restored = (yield* read).processes?.[0];
+      assert.strictEqual(restored?.name, def.name);
+      assert.strictEqual(restored?.status, "draft");
+      assert.strictEqual((yield* read).rev, 0);
+      assert.isEmpty(yield* sql`SELECT 1 FROM kin_process_runs`);
+    }).pipe(Effect.provide(layer)),
+);

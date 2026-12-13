@@ -36,6 +36,8 @@ import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
+import { details, removedProcesses } from "./programs/store.ts";
+import { processGuide } from "./programs/validate.ts";
 import { chiefRequest } from "./chief.ts";
 import { shortHash } from "../shortHash.ts";
 
@@ -83,10 +85,11 @@ export const SpaceCatalogueInput = Schema.Struct({
 });
 const team = Schema.optional(Schema.Literal(true));
 export const SpaceReadInput = Schema.Struct({
+  workflow: Schema.optional(KinSpaceId),
   team,
   space: KinSpaceId,
   behind: Schema.optional(Schema.String).annotate({
-    description: "A list, figure or chart part's id: also list the records behind its number.",
+    description: "Part id: show the records behind this list, figure or chart.",
   }),
   historyBefore: Schema.optional(NonNegativeInt).annotate({
     description: "A read's historyBefore: the layout changes before it.",
@@ -95,6 +98,9 @@ export const SpaceReadInput = Schema.Struct({
 /** Hidden home parts are a person's own taps, so a model neither reads nor sends them. */
 const ModelBody = KinSpaceBody.mapFields(Struct.omit(["hiddenParts"]));
 export const SpaceReadResult = Schema.Struct({
+  workflows: Schema.optional(Schema.Unknown),
+  removedWorkflows: Schema.optional(Schema.Unknown),
+  workflow: Schema.optional(Schema.Unknown),
   space: Schema.String,
   /** Their definition's revision; space_shape takes it as rev. */
   rev: Schema.Number,
@@ -119,6 +125,7 @@ export const SpaceReadResult = Schema.Struct({
 });
 
 export const SpaceShapeInput = Schema.Struct({
+  workflow: Schema.optional(Schema.Unknown),
   space: KinSpaceId,
   team,
   create: Schema.optional(KinSpaceBody.fields.name.check(Schema.isMaxLength(60))),
@@ -134,6 +141,7 @@ export const SpaceShapeResult = Schema.Union([
   Schema.Struct({
     ok: Schema.Literal(true),
     space: Schema.optional(KinSpaceId),
+    workflow: Schema.optional(Schema.Unknown),
     rev: Schema.Number,
     rebasedFrom: Schema.optional(Schema.Number),
     /** What the person's screen says, with an Undo beside it. */
@@ -194,7 +202,16 @@ const runCatalogue = Effect.fnUntraced(function* (
   yield* admitted(lead, "space_catalogue", input);
   const { orgId, people } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
-  const all = yield* KinSpaces.catalogueFor(people, orgId, viewer);
+  const available = yield* KinSpaces.catalogueFor(people, orgId, viewer);
+  const all: KinSpaceCatalogue =
+    viewer._tag === "ownerLevel" && (yield* chiefRequest(lead, people[0]!.personId))
+      ? {
+          ...available,
+          workflows:
+            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. " +
+            processGuide,
+        }
+      : available;
   return input.space === undefined
     ? all
     : { ...all, spaces: all.spaces.filter((one) => one.id === input.space) };
@@ -210,7 +227,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
   yield* admitted(lead, "space_read", input);
   const { orgId, people, personId } = yield* personOf(lead);
   const chief = yield* chiefRequest(lead, personId);
-  if (input.team && !chief) return yield* chiefOnly;
+  if ((input.team || input.workflow) && !chief) return yield* chiefOnly;
   if (input.team && input.behind) return yield* invalid("Read records from your personal view.");
   const viewer = yield* readViewerOf(lead, people);
   const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
@@ -244,6 +261,10 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
           space: input.space,
           before: input.historyBefore,
         });
+  const removed =
+    chief && viewer._tag === "ownerLevel" && !viewer.keyed && !view.team?.archived
+      ? yield* removedProcesses({ orgId, personId, space: input.space })
+      : [];
   const part = behindPart?.block;
   const summed =
     part !== undefined && "agg" in part && part.agg.op === "sum"
@@ -256,6 +277,26 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     rev: view.rev,
     from: input.team ? ("team" as const) : view.from,
     ...(input.team && view.team?.fields ? { fields: view.team.fields } : {}),
+    ...(removed.length ? { removedWorkflows: removed } : {}),
+    ...(chief && view.processes
+      ? {
+          workflows: view.processes.map(({ id, name, rev, status, latest }) => ({
+            id,
+            name,
+            rev,
+            status,
+            latest,
+          })),
+        }
+      : {}),
+    ...(input.workflow && view.processes?.some((p) => p.id === input.workflow)
+      ? {
+          workflow: yield* details(
+            { orgId, personId, agentId: lead.agentId, space: input.space },
+            input.workflow,
+          ),
+        }
+      : {}),
     definition: Struct.omit(view.body, ["hiddenParts"]),
     ...outlineOf(view, now, input.team),
     history: history.notes,
@@ -282,6 +323,24 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
   const { orgId, personId, person, people } = yield* personOf(lead);
   const viewer = yield* readViewerOf(lead, people);
   const chief = yield* chiefRequest(lead, personId);
+  if (input.workflow !== undefined) {
+    if (!chief || viewer._tag !== "ownerLevel" || viewer.keyed) return yield* chiefOnly;
+    if (Object.keys(input).some((key) => key !== "space" && key !== "workflow"))
+      return yield* invalid("Change the workflow separately from the layout.");
+    const out = yield* KinSpaces.workflow(
+      { orgId, personId, agentId: lead.agentId, space: input.space },
+      lead.wakeupId,
+      input.workflow,
+    );
+    return {
+      ok: true as const,
+      space: input.space,
+      ...out,
+      outline: out.receipt,
+      parts: [],
+      warnings: [],
+    };
+  }
   if ((input.create !== undefined || input.team || input.blank || input.field) && !chief)
     return yield* chiefOnly;
   if (input.field && !input.team)
@@ -402,7 +461,7 @@ export const spaceReadTool = Tool.make("space_read", {
 
 export const spaceShapeTool = Tool.make("space_shape", {
   ...shared,
-  description: `Build Spaces in a Chief of Staff DM. Start from scratch with space:"new", create:"Name" and ops on the empty home page. Use returned space id. Personal by default. Only if explicitly asked for team use team:true on read and write (owners create; owners/editors edit). Edit at space_read’s rev. blank:true replaces all parts; only by explicit request. Use space_catalogue for slots, sources and fields. Example ops: [{"op":"add","into":"home","part":{"id":"alerts","type":"slot","slot":"bankAlerts"}}]. Hide with set props:{hidden:true}, not remove. Also move, page.add (tabs), record.set, name, dock. Send team field changes separately. For new record types use list_define and wait for approval before binding the source. undo:true or restore:N. On ok:false nothing changed. Never changes records, grants access, sets up connections or approves actions. Say where to open it in All spaces.`,
+  description: `Build Spaces in a Chief of Staff DM. Start from scratch with space:"new", create:"Name" and ops on the empty home page. Use returned space id. Personal by default. Only if explicitly asked for team use team:true on read and write (owners create; owners/editors edit). Edit at space_read’s rev. blank:true replaces all parts; only by explicit request. See space_catalogue for slots, fields and workflow (preview or draft; owner activates). Example ops: [{"op":"add","into":"home","part":{"id":"alerts","type":"slot","slot":"bankAlerts"}}]. Hide with set props:{hidden:true}, not remove. Also move, page.add (tabs), record.set, name, dock. Send team field changes separately. For new record types use list_define and wait for approval before binding the source. undo:true or restore:N. On ok:false nothing changed. Never changes records, grants access, sets up connections or approves actions. Say where to open it in All spaces.`,
   parameters: SpaceShapeInput,
   success: SpaceShapeResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

@@ -4,6 +4,7 @@ import {
   KIN_SPACE_NATIVE_SLOTS,
   kinSpaceIsNativeSlot,
   kinSpaceHomeDefaults,
+  kinSpaceOwnerSlot,
   type KinSpaceBlock,
   type KinSpaceHomePart,
   type KinSpaceShapeInput,
@@ -59,7 +60,14 @@ export function kinSpaceHome(view: KinSpaceView, m: M, selected?: string) {
   const hidden = defaults.hidden;
   const blocks = page?.blocks ?? [];
   const entries = kind && blocks.find((block) => block.id === "entries");
-  const invoicesOff = kind === "money" && !view.lists.some((list) => list.list === "invoices");
+  const invoicesOff =
+    defaults.kind === "money" && !view.lists.some((list) => list.list === "invoices");
+  // A composed home holds these as plain blocks, so they are gated by what they are.
+  const gated = (block: KinSpaceBlock) =>
+    (view.ownerLevel === false && block.type === "slot" && kinSpaceOwnerSlot(block.slot)) ||
+    (invoicesOff &&
+      block.id === "entries" &&
+      (block === entries || (block.type === "list" && block.source.list === "invoices")));
   const available = KIN_MONEY_BLOCKS.filter(
     (id) => view.ownerLevel !== false || !KIN_SPACE_MONEY_OWNER_PARTS.some((part) => part === id),
   );
@@ -74,7 +82,7 @@ export function kinSpaceHome(view: KinSpaceView, m: M, selected?: string) {
   };
   for (const id of native) toggle(id, m(titles[id]));
   for (const block of blocks) {
-    if (block === entries && invoicesOff) continue;
+    if (gated(block)) continue;
     if (block === entries && !block.hidden) {
       toggle("entries", m(kind === "money" ? msg("Invoice list") : titles.entries));
       continue;
@@ -100,7 +108,7 @@ export function kinSpaceHome(view: KinSpaceView, m: M, selected?: string) {
     page: page && {
       ...page,
       blocks: blocks.filter(
-        (block) => !block.hidden && !(block === entries && (invoicesOff || hidden.has("entries"))),
+        (block) => !block.hidden && !gated(block) && !(block === entries && hidden.has("entries")),
       ),
     },
   };
