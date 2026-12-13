@@ -365,7 +365,7 @@ it.live("reviews both widths and the tapped state, refusing changed or overflowi
   Effect.gen(function* () {
     const input = {
       title: "Work",
-      tap: 2,
+      tap: 1,
       html: plain(
         '<button hidden>Back</button><button onclick="this.textContent=123456">Show</button>',
       ),
@@ -387,8 +387,8 @@ it.live("reviews both widths and the tapped state, refusing changed or overflowi
           yield* Effect.isFailure(reviewVisual("w", { ...ready, html: plain("changed") })),
         );
         assert.isTrue(yield* Effect.isFailure(reviewVisual("another", ready)));
-        const hidden = yield* Effect.flip(reviewVisual("w", { ...input, tap: 1 }));
-        assert.include(hidden.message, "can’t be tapped");
+        const missing = yield* Effect.flip(reviewVisual("w", { ...input, tap: 2 }));
+        assert.include(missing.message, "can’t be tapped");
         const overflow = yield* Effect.flip(
           reviewVisual("w", {
             title: "Table",

@@ -352,6 +352,7 @@ export const makeLayer = (limits: PictureLimits = PICTURE_LIMITS) =>
             if (request.review?.tap !== undefined) {
               const tapped = await tab
                 .locator('button, [role="button"], input, select, summary')
+                .filter({ visible: true })
                 .nth(request.review.tap - 1)
                 .click({ timeout: 1500 })
                 .then(
