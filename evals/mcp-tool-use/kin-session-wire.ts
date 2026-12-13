@@ -118,6 +118,44 @@ export const expectationsForLayout = (testCase: McpToolUseCase, arm?: string, la
     : expect;
 };
 
+/** Never invent a successful result or run an action again to repair an incomplete turn. */
+export function checkToolResults(messages: ReadonlyArray<ApiMessage>, caseId: string) {
+  const pending = new Set<string>();
+  const invalid = (index: number): never => {
+    throw new Error(
+      `${caseId}: mismatched tool_use/tool_result at messages.${index}; request not sent`,
+    );
+  };
+  for (const [index, message] of messages.entries()) {
+    let prefix = true;
+    for (const block of message.content) {
+      if (block.type === "tool_result") {
+        if (
+          message.role !== "user" ||
+          !prefix ||
+          typeof block.tool_use_id !== "string" ||
+          !pending.delete(block.tool_use_id)
+        )
+          invalid(index);
+      } else {
+        prefix = false;
+        if (block.type === "tool_use") {
+          if (
+            message.role !== "assistant" ||
+            typeof block.id !== "string" ||
+            !block.id ||
+            pending.has(block.id)
+          )
+            return invalid(index);
+          pending.add(block.id);
+        }
+      }
+    }
+    if (pending.size && (message.role !== "assistant" || messages[index + 1]?.role !== "user"))
+      invalid(index);
+  }
+}
+
 export const kinSessionWireMessages = (messages: ReadonlyArray<ApiMessage>) =>
   messages.map((message, i) => {
     if (i === messages.length - 1)
