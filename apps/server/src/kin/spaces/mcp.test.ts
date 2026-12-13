@@ -221,6 +221,18 @@ it.effect(
       });
       assert.isTrue(shaped.ok);
 
+      // Zoya has Clients, but Dev in this chat does not. Refuse before changing her page.
+      assert.strictEqual(
+        yield* refused(
+          SpaceTools.shape(scope, { space: "clients", ops: [{ op: "name", name: "Our clients" }] }),
+        ),
+        "not_allowed",
+      );
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_space_shapes WHERE space_id = 'clients' AND person_id = ${zoya}`,
+        0,
+      );
+
       // Only Zoya's page changed; Rhea's and Dev's stay at rev 0 (starter).
       const zoyaView = yield* KinSpaces.view([{ _tag: "person", orgId, personId: zoya }], {
         orgId,

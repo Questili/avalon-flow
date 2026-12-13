@@ -268,6 +268,7 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     {
       people,
       person,
+      audience: viewer,
       operations: {
         orgId,
         actor: { kind: "agent", agentId: lead.agentId, personId },

@@ -113,10 +113,17 @@ export const change = Effect.fn("KinPromises.changeChat")(function* (
   const person = people.find((one) => one.orgId === input.orgId);
   if (!person) return yield* gone;
   const sql = yield* SqlClient.SqlClient;
+  const visible = sql`${canRead(sql, input.orgId, person.personId)}
+    AND p.message_id = ${input.messageId} AND p.position = ${input.index}`;
   const rows = yield* sql`UPDATE kin_chat_promises AS p
     SET title = ${input.title},state = ${input.state},rev = rev + 1
-    WHERE ${canRead(sql, input.orgId, person.personId)}
-      AND message_id = ${input.messageId} AND position = ${input.index}
-      AND rev = ${input.rev} AND (state = 'open' OR ${input.state} = 'open') RETURNING seq`;
-  if (!rows.length) return yield* gone;
+    WHERE ${visible} AND rev = ${input.rev} AND (state = 'open' OR ${input.state} = 'open') RETURNING seq`;
+  if (rows.length) return;
+  const [stale] =
+    yield* sql`SELECT 1 FROM kin_chat_promises p WHERE ${visible} AND p.rev <> ${input.rev}`;
+  if (!stale) return yield* gone;
+  return yield* new KinChatError({
+    reason: "conflict",
+    message: "This promise changed. Check the latest version before trying again.",
+  });
 });

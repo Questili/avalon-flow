@@ -1,6 +1,7 @@
 import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   kinTaskChatsMatching,
@@ -229,7 +230,7 @@ export function useKinTaskDiscuss(props: {
       setSolo(null);
       return openDirect(environmentId, orgId, opened.chatId, opened.task);
     }
-    if (withPersonId !== undefined) return Dialog.alert(words.notOpened);
+    if (withPersonId !== undefined) return Dialog.alert(KIN_APP_COPY.hostOlder);
     if (opened._tag === "solo") {
       if (opened.task.holder?._tag === "agent") {
         if (opened.agentChatId !== null && opened.agentId === opened.task.holder.agentId)

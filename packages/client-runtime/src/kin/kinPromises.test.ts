@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { formatKinTime } from "./kinScreenState.ts";
 import {
+  kinChatPromiseFilters,
   kinContractLine,
   kinDealAgreements,
   kinNoticeDays,
@@ -14,6 +15,13 @@ import {
 
 // Run under TZ=UTC, Pacific/Auckland and America/Los_Angeles: the day is the reader's own.
 const day = (at: string) => formatKinTime(new Date(at), new Date("2030-01-01T00:00:00.000Z"));
+
+it("refreshes both sides of a promise change without counting mistakes as closed", () => {
+  expect([...kinChatPromiseFilters("open", "done")]).toEqual(["open", "done", "both"]);
+  expect([...kinChatPromiseFilters("dropped", "open")]).toEqual(["dropped", "open", "both"]);
+  expect([...kinChatPromiseFilters("open", "mistake")]).toEqual(["open", "mistake"]);
+  expect([...kinChatPromiseFilters("open", "open")]).toEqual(["open"]);
+});
 
 describe("kinPromiseFromText", () => {
   it("says where a promise was made, on the reader's own day", () => {

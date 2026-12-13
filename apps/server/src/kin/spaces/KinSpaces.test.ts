@@ -2028,6 +2028,9 @@ describe("team starter and personal layouts", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
         const space = "team-90abcdef12345678";
         const create = {
           orgId,
@@ -2061,7 +2064,7 @@ describe("team starter and personal layouts", () => {
         yield* KinSpaces.shape(caller("rhea"), {
           ...team,
           rev: 1,
-          editor: { personId: id("zoya"), grant: true },
+          editor: { rev: 0, personId: id("zoya"), grant: true },
         });
         assert.isTrue(
           (yield* KinSpaces.shape(caller("zoya"), {
@@ -2071,6 +2074,9 @@ describe("team starter and personal layouts", () => {
           })).ok,
         );
         assert.strictEqual((yield* view("rhea")).body.name, "Shops");
+        yield* sql`UPDATE kin_session_bindings SET revoked_at=1 WHERE session_id='zoya-session'`;
+        assert.isFalse((yield* view("zoya")).team?.edit);
+        yield* Effect.flip(KinSpaces.shape(caller("zoya"), { ...team, rev: 2, undo: true }));
         yield* Effect.flip(KinSpaces.shape(caller("zoya"), { ...team, rev: 2, archive: true }));
         yield* KinSpaces.shape(caller("rhea"), {
           ...team,
@@ -2101,19 +2107,39 @@ describe("team starter and personal layouts", () => {
       Effect.gen(function* () {
         yield* seed;
         const view = (name: string) => KinSpaces.view(who(name), { orgId, space: "prospects" });
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
         const rename = (name: string) => [{ op: "name" as const, name }];
         const team = { team: true as const, rev: 0 };
         const edit = { ...team, ops: rename("New business") };
         const reason = (error: unknown) => (isChatError(error) ? error.reason : "unexpected");
-        const grant = { ...team, editor: { personId: id("zoya"), grant: true } };
+        const grant = { ...team, editor: { rev: 0, personId: id("zoya"), grant: true } };
         assert.strictEqual(reason(yield* Effect.flip(shape("zoya", edit))), "not_allowed");
         assert.isTrue((yield* shape("rhea", grant)).ok);
         assert.isTrue((yield* view("zoya")).team?.edit);
         assert.isUndefined((yield* view("zoya")).team?.editors);
+        assert.isTrue(
+          (yield* shape("rhea", {
+            ...team,
+            editor: { rev: 1, personId: id("zoya"), grant: false },
+          })).ok,
+        );
+        const retry = yield* shape("rhea", grant);
+        assert.isFalse(retry.ok);
+        if (!retry.ok) assert.strictEqual(retry.errors[0]?.code, "stale");
+        assert.isFalse((yield* view("zoya")).team?.edit);
+        assert.strictEqual((yield* view("rhea")).team?.editorRev, 2);
+        assert.isTrue(
+          (yield* shape("rhea", {
+            ...team,
+            editor: { ...grant.editor, rev: 2 },
+          })).ok,
+        );
         assert.strictEqual(
           reason(
             yield* Effect.flip(
-              shape("zoya", { ...team, editor: { personId: id("dev"), grant: true } }),
+              shape("zoya", { ...team, editor: { rev: 0, personId: id("dev"), grant: true } }),
             ),
           ),
           "not_allowed",
@@ -2131,7 +2157,7 @@ describe("team starter and personal layouts", () => {
           (yield* shape("rhea", {
             team: true,
             rev: 1,
-            editor: { personId: id("zoya"), grant: false },
+            editor: { rev: 3, personId: id("zoya"), grant: false },
           })).ok,
         );
         assert.strictEqual(
@@ -2289,7 +2315,7 @@ it.effect(
       yield* Effect.flip(KinSpaces.shape(caller("zoya"), add));
       yield* KinSpaces.shape(caller("rhea"), {
         ...team,
-        editor: { personId: id("zoya"), grant: true },
+        editor: { rev: 0, personId: id("zoya"), grant: true },
       });
       yield* KinSpaces.shape(caller("rhea"), { ...space, ops: [{ op: "name", name: "My view" }] });
       assert.isTrue((yield* KinSpaces.shape(caller("zoya"), add)).ok);
@@ -2320,19 +2346,38 @@ it.effect(
       yield* Effect.flip(write(field.name, "Matte"));
       const entry = () => view().pipe(Effect.map((result) => result.lists[0]!.rows[0]!));
       assert.strictEqual((yield* entry()).values[field.name], "Gloss");
+      const rollback = (rev: number, action: { undo: true } | { restore: 0 }) =>
+        KinSpaces.shape(caller("rhea"), { ...team, rev, ...action });
+      for (const [rev, action] of [
+        [1, { undo: true }],
+        [3, { restore: 0 }],
+      ] as const) {
+        assert.isTrue((yield* rollback(rev, action)).ok);
+        assert.isUndefined((yield* entry()).values[field.name]);
+        assert.deepInclude((yield* view()).team!.fields![0]!, { name: field.name, retired: true });
+        assert.isFalse((yield* KinSpaces.shape(caller("rhea"), { ...add, rev: rev + 1 })).ok);
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("rhea"), {
+            ...team,
+            rev: rev + 1,
+            field: { _tag: "retire", name: field.name, retired: false },
+          })).ok,
+        );
+        assert.strictEqual((yield* entry()).values[field.name], "Gloss");
+      }
       const retire = {
         ...team,
-        rev: 1,
+        rev: 5,
         field: { _tag: "retire" as const, name: field.name, retired: true },
       };
       assert.isTrue((yield* KinSpaces.shape(caller("zoya"), retire)).ok);
       assert.isUndefined((yield* entry()).values[field.name]);
       yield* Effect.flip(write(field.name, "Matte", changed.rev));
-      assert.isTrue((yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 2, undo: true })).ok);
+      assert.isTrue((yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 6, undo: true })).ok);
       assert.strictEqual((yield* entry()).values[field.name], "Gloss");
       const step = yield* KinSpaces.shape(caller("rhea"), {
         ...team,
-        rev: 3,
+        rev: 7,
         field: { _tag: "add", list: "work", kind: "step", label: "Check proof" },
       });
       assert.isTrue(step.ok);
@@ -2414,6 +2459,11 @@ it.effect(
         assert.strictEqual((yield* tick(holder, row)).rev, row.rev + 1);
         yield* sql`UPDATE kin_session_bindings SET revoked_at=1 WHERE person_id=${holder} AND org_id=${orgId}`;
         yield* Effect.flip(tick(holder, { ...row, rev: row.rev + 1 }));
+        if (list === "projects") {
+          const again = yield* KinSpaces.view(who(holder), { orgId, space });
+          const project = again.lists.flatMap((one) => one.rows).find((one) => one.key === row.key);
+          assert.isFalse(project?.can.edit);
+        }
         yield* sql`UPDATE kin_session_bindings SET revoked_at=NULL WHERE person_id=${holder} AND org_id=${orgId}`;
         if (list === "projects") {
           const input = { orgId, space, openPage: "entry", openKey: row.key };
@@ -2694,6 +2744,106 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a closed home refuses direct, paged and personal layout access before saving", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const copy = "team-moneycopy00000001";
+    const team = { orgId, space: "money", team: true as const, rev: 0 };
+    assert.isTrue(
+      (yield* KinSpaces.shape(caller("rhea"), {
+        ...team,
+        create: { id: copy, name: "Accounting" },
+      })).ok,
+    );
+    const reason = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.map(Effect.flip(effect), (error) =>
+        isChatError(error) ? error.reason : String(error),
+      );
+    for (const space of ["money", "clients", "projects", copy]) {
+      const input = { orgId, space };
+      const part = { ...input, part: "entries" };
+      assert.strictEqual(yield* reason(KinSpaces.view(who("dev"), input)), "not_found");
+      assert.strictEqual(yield* reason(KinSpaces.rows(who("dev"), part)), "not_found");
+      assert.strictEqual(
+        yield* reason(KinSpaces.partRows(who("dev"), part, viewerOfPeople([id("dev")]))),
+        "not_found",
+      );
+      assert.strictEqual(
+        yield* reason(KinSpaces.history(who("dev"), { ...input, before: 2 })),
+        "not_found",
+      );
+      assert.strictEqual(
+        yield* reason(
+          KinSpaces.shape(caller("dev"), {
+            ...input,
+            rev: 0,
+            ops: [{ op: "name", name: "Not mine" }],
+          }),
+        ),
+        "not_allowed",
+      );
+    }
+    assert.lengthOf(yield* sql`SELECT 1 FROM kin_space_shapes WHERE person_id='dev'`, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a layout editor cannot undo or restore fields for an embedded list they cannot read",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
+      const team = { orgId, space: "tasks", team: true as const };
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: 0,
+          ops: [
+            {
+              op: "add",
+              into: "home",
+              after: "start",
+              part: {
+                type: "figure",
+                id: "owed",
+                source: { list: "invoices" },
+                agg: { op: "count" },
+              },
+            },
+          ],
+        })).ok,
+      );
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: 1,
+          field: { _tag: "add", list: "invoices", kind: "step", label: "Checked" },
+        })).ok,
+      );
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: 2,
+          editor: { rev: 0, personId: id("zoya"), grant: true },
+        })).ok,
+      );
+      for (const change of [{ undo: true as const }, { restore: 1 }]) {
+        const error = yield* Effect.flip(
+          KinSpaces.shape(caller("zoya"), {
+            ...team,
+            rev: 2,
+            ...change,
+          }),
+        );
+        assert.strictEqual(isChatError(error) ? error.reason : "unexpected", "not_allowed");
+      }
+      assert.strictEqual((yield* KinSpaces.view(who("rhea"), team)).team?.rev, 2);
+    }).pipe(Effect.provide(layer)),
+);
+
 describe("hidden home parts", () => {
   const money = { orgId, space: "money" };
   const moneyView = (name: string) => KinSpaces.view(who(name), money);
@@ -2818,6 +2968,8 @@ describe("hidden home parts", () => {
       );
       assert.strictEqual((yield* moneyView("rhea")).rev, 0);
 
+      yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
       // The team's home: an owner or a granted editor, over the team revision.
       const tasks = { orgId, space: "tasks", team: true as const };
       const teamHide = (
@@ -2858,7 +3010,7 @@ describe("hidden home parts", () => {
       yield* KinSpaces.shape(caller("rhea"), {
         ...tasks,
         rev: 3,
-        editor: { personId: id("zoya"), grant: true },
+        editor: { rev: 0, personId: id("zoya"), grant: true },
       });
       assert.isTrue((yield* teamHide("zoya", 3, ["recent", "projects"])).ok);
       assert.deepStrictEqual((yield* devTasks()).body.hiddenParts, ["projects", "recent"]);
@@ -2885,6 +3037,8 @@ describe("hidden home parts", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
+        yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('mira-session', ${orgId}, 'mira', 0)`;
         const team = { ...money, team: true as const };
         const teamRev = Effect.map(moneyView("meera"), (view) => view.team!.rev);
         const teamHidden = Effect.map(moneyView("meera"), (view) => view.body.hiddenParts);
@@ -2892,7 +3046,7 @@ describe("hidden home parts", () => {
           Effect.flatMap(teamRev, (rev) =>
             KinSpaces.shape(caller(name), { ...team, rev, ...input }),
           );
-        yield* as("rhea", { editor: { personId: id("mira"), grant: true } });
+        yield* as("rhea", { editor: { rev: 0, personId: id("mira"), grant: true } });
         assert.isTrue((yield* as("rhea", { hiddenParts: ["bank"] })).ok);
         const mira = yield* moneyView("mira");
         assert.isTrue(mira.team?.edit);
@@ -2940,7 +3094,9 @@ describe("hidden home parts", () => {
           );
         assert.strictEqual(yield* teamRev, rev);
         assert.strictEqual(reason(yield* Effect.flip(moneyView("mira"))), "not_found");
-        assert.isTrue((yield* as("rhea", { editor: { personId: id("mira"), grant: false } })).ok);
+        assert.isTrue(
+          (yield* as("rhea", { editor: { rev: 1, personId: id("mira"), grant: false } })).ok,
+        );
       }).pipe(Effect.provide(layer)),
   );
 
@@ -3108,6 +3264,8 @@ describe("homeOnly primary space reads", () => {
     "omits rows, summaries, seq and stamp on starter homes while keeping fields, team, rights, people and history",
     () =>
       Effect.gen(function* () {
+        yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
         const { client, project, task } = yield* seedPrimaryRecords;
         const sql = yield* SqlClient.SqlClient;
 
@@ -3138,7 +3296,7 @@ describe("homeOnly primary space reads", () => {
             space: "clients",
             team: true,
             rev: 1,
-            editor: { personId: id("zoya"), grant: true },
+            editor: { rev: 0, personId: id("zoya"), grant: true },
           })).ok,
         );
         assert.isTrue(
@@ -3873,7 +4031,7 @@ describe("a team space over a company's own list", () => {
           (yield* KinSpaces.shape(caller("rhea"), {
             ...team,
             rev: 1,
-            editor: { personId: id("zoya"), grant: true },
+            editor: { rev: 0, personId: id("zoya"), grant: true },
           })).ok,
         );
         assert.deepInclude(yield* rename("zoya", 1, "Invented Plant"), { ok: true, rev: 2 });
