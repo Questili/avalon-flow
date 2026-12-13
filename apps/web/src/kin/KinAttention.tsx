@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import {
   KIN_ATTENTION,
   kinAsideOf,
@@ -5,6 +6,7 @@ import {
   kinAttentionMenu,
   kinGotItCall,
   kinNotNowCall,
+  kinNotNowLabel,
   kinPickDayCopy,
   kinSetAsideDays,
   runKinAttentionCall,
@@ -62,7 +64,7 @@ function KinSetAsideDialog(props: {
   readonly onSave: (until?: KinDay) => void;
 }) {
   const days = kinSetAsideDays(new Date(useNowMinuteMs()), props.zone);
-  const copy = kinPickDayCopy(props.allowUntilLifted);
+  const copy = kinPickDayCopy(props.allowUntilLifted, useMessages());
   const [day, setDay] = useState<string>(days.initial);
   const save = (until?: KinDay) => {
     props.onOpenChange(false);
@@ -122,7 +124,7 @@ export function KinAttentionItem(
   const opens = row.open.type !== "none";
   const [asideOpen, setAsideOpen] = useState(false);
   const { zone } = useKinWorkZone(props);
-  const menu = kinAttentionMenu(row, now, zone);
+  const menu = kinAttentionMenu(row, now, zone, useMessages());
   const pickDay = menu.later.choices.find((choice) => choice.id === "pick_day")!;
   const line = row.about === null ? row.detail : `${row.detail.replace(/\.$/, "")} · ${row.about}`;
   const body = (
@@ -164,7 +166,7 @@ export function KinAttentionItem(
       ) : (
         <div className="flex min-w-48 flex-1 items-start gap-3 px-2 py-1.5">{body}</div>
       )}
-      <div className="ms-auto flex shrink-0 items-center gap-0.5 py-1 pe-1">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-0.5 py-1 pe-1">
         {row.whatsNext === null ? (
           <Button
             size="xs"
@@ -180,6 +182,7 @@ export function KinAttentionItem(
           <WhatsNext
             row={row}
             deal={row.whatsNext}
+            zone={zone}
             busy={busy}
             pending={busy && pressed === "notNow"}
             onNotNow={(call) => run("notNow", call)}
@@ -250,6 +253,7 @@ export function KinAttentionItem(
 function WhatsNext(props: {
   readonly row: KinAttentionRow;
   readonly deal: KinRecordKey;
+  readonly zone: string | null;
   readonly busy: boolean;
   /** Not now is saving. */
   readonly pending: boolean;
@@ -271,9 +275,9 @@ function WhatsNext(props: {
         size="xs"
         variant="ghost"
         disabled={props.busy}
-        onClick={() => props.onNotNow(kinNotNowCall(props.row, now))}
+        onClick={() => props.onNotNow(kinNotNowCall(props.row, now, props.zone))}
       >
-        <KinPendingLabel pending={props.pending}>{KIN_ATTENTION.notNow}</KinPendingLabel>
+        <KinPendingLabel pending={props.pending}>{kinNotNowLabel(now, props.zone)}</KinPendingLabel>
       </Button>
     </>
   );
@@ -287,6 +291,7 @@ export function KinAttentionHandled(props: {
 }) {
   const [open, setOpen] = useState(false);
   const asides = props.asides ?? [];
+  const m = useMessages();
   const count = props.rows.length + asides.length;
   if (count === 0) return null;
   return (
@@ -299,7 +304,7 @@ export function KinAttentionHandled(props: {
         onClick={() => setOpen(!open)}
       >
         <ClockIcon />
-        {`${KIN_ATTENTION.handled} (${count})`}
+        {`${m(KIN_ATTENTION.handled)} (${count})`}
       </Button>
       {open ? (
         <ul className="flex flex-col">
@@ -309,10 +314,20 @@ export function KinAttentionHandled(props: {
                 <span className="truncate text-sm text-muted-foreground">{row.title}</span>
                 <span className="text-xs text-muted-foreground">{row.detail}</span>
               </span>
-              {row.liftable ? (
+              {row.canResumeTeam ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={props.handler.busy === row.record}
+                  onClick={() => void props.handler.aside(row.record, "resume_team")}
+                >
+                  {m(KIN_ATTENTION.resumeTeam)}
+                </Button>
+              ) : row.liftable ? (
                 <Button
                   size="xs"
                   variant="outline"
+                  aria-label={KIN_ATTENTION.undoFor(row.title)}
                   disabled={props.handler.busy === row.record}
                   onClick={() => void props.handler.aside(row.record, "lift")}
                 >
@@ -327,11 +342,12 @@ export function KinAttentionHandled(props: {
             <li key={row.id} className="flex items-center gap-2 px-2 py-1">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm text-muted-foreground">{row.title}</span>
-                <span className="truncate text-xs text-muted-foreground">{row.handled}</span>
+                <span className="text-xs text-muted-foreground">{row.handled}</span>
               </span>
               <Button
                 size="xs"
                 variant="outline"
+                aria-label={KIN_ATTENTION.undoFor(row.title)}
                 disabled={props.handler.busy === row.factKey}
                 onClick={() => void props.handler.send(row.factKey, "undo")}
               >
@@ -390,9 +406,10 @@ export function KinAttentionSection(
   const { open, handled, asides, more } = kinAttention(read, {
     scope: props.scope,
     names: kinAttentionNames(props.names),
+    zone: props.names.zone,
     now,
   });
-  if (open.length === 0 && asides.length === 0) return null;
+  if (open.length === 0 && asides.length === 0 && handled.length === 0) return null;
   return (
     <KinWorkSection title={KIN_ATTENTION.title}>
       {open.length === 0 ? null : (
@@ -429,13 +446,27 @@ export function KinAsideNote(
   const read = useKinAttention(props);
   const handler = useKinAttentionHandle(props);
   const now = new Date(useNowMinuteMs());
-  const row = kinAsideOf(read, props.record, { names: kinAttentionNames(props.names), now });
+  const m = useMessages();
+  const row = kinAsideOf(read, props.record, {
+    names: kinAttentionNames(props.names),
+    zone: props.names.zone,
+    now,
+  });
   if (row === null) return null;
   return (
     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
       <ClockIcon aria-hidden className="size-3.5 shrink-0" />
       <span className="min-w-0">{row.detail}</span>
-      {row.liftable ? (
+      {row.canResumeTeam ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={handler.busy === row.record}
+          onClick={() => void handler.aside(row.record, "resume_team")}
+        >
+          {m(KIN_ATTENTION.resumeTeam)}
+        </Button>
+      ) : row.liftable ? (
         <Button
           size="xs"
           variant="ghost"

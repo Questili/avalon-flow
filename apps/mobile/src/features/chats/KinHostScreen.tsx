@@ -10,7 +10,7 @@ import {
   type KinHostPageView,
 } from "@t3tools/client-runtime/kin/kinHostCare";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
+import { EnvironmentId, KinOrgId, type KinComputerNotice } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -101,7 +101,12 @@ function Permitted(props: KinWorkTarget) {
       refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
       pull={pull}
     >
-      <Host target={props} view={kinHostPageView(status, now)} onChanged={refresh} />
+      <Host
+        notices={status.notices ?? []}
+        target={props}
+        view={kinHostPageView(status, now)}
+        onChanged={refresh}
+      />
     </KinWorkFrame>
   );
 }
@@ -192,6 +197,7 @@ const BAR: Record<"ok" | "low" | "out", string> = {
 function Host(props: {
   readonly target: KinWorkTarget;
   readonly view: KinHostPageView;
+  readonly notices: ReadonlyArray<KinComputerNotice>;
   readonly onChanged: () => void;
 }) {
   const { view, target, onChanged } = props;
@@ -209,6 +215,7 @@ function Host(props: {
     <>
       <KinHostStatus
         target={target}
+        notices={props.notices}
         can={{
           canFreeSpace: view.canFreeSpace,
           canBackUp: view.backup?.canBackUp === true,

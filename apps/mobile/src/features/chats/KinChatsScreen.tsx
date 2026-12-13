@@ -20,7 +20,8 @@ import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { View, type ScrollViewProps } from "react-native";
 
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar } from "./components/KinAppBar";
+import { AppText as Text } from "../../components/ui/AppText";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
@@ -42,6 +43,7 @@ import { KinTeamEntry } from "./KinTeamScreen";
 import { KinWorkEntry } from "./KinWorkScreen";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinChatRow, KinChatRowSkeletons, type KinChatRowMute } from "./components/KinChatRow";
+import { createKinChatSwipeGroup, KinChatSwipeGroupContext } from "./components/KinChatSwipe";
 import { KinInboxNotice, KinScreenState } from "./components/KinScreenState";
 import { KinWaitingBanner } from "./components/KinWaitingBanner";
 import {
@@ -61,6 +63,8 @@ import {
   KIN_CHATS_PIN,
   KIN_CHATS_UNREAD,
   kinChatListRowMarksUnread,
+  kinChatsSettledLine,
+  KIN_CHATS_DRAFT,
   type KinChatListRow,
   KIN_CHATS_AGENTS_TITLE,
   KIN_CHATS_EMPTY,
@@ -88,6 +92,7 @@ import { kinJoinedNameAtom } from "./state/kinJoin";
 import { useKinOpenAgentChat } from "./state/useKinOpenChat";
 import { useKinInboxShown } from "./state/useKinAttention";
 import { useKinInboxAt } from "./state/useKinInbox";
+import { useKinChatDraftLine } from "./state/useKinChatDraftLine";
 import { useKinHost, useKinHostAt } from "./state/useKinHost";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { useKinProfiles } from "./state/useKinProfiles";
@@ -545,7 +550,7 @@ export function KinChatsView(props: {
               search: {
                 placement: "top" as const,
                 compactToolbar: false,
-                placeholder: gt`Search chats`,
+                placeholder: gt`Search by chat name`,
                 value: query,
                 onChangeText: setQuery,
               },
@@ -586,6 +591,8 @@ function KinChatsFoldedList(props: {
   const bottomInset = useKinBottomInset();
   const { state, onOpenChat, banner, filter } = props;
   const gt = useGT();
+  const m = useMessages();
+  const [swipes] = useState(createKinChatSwipeGroup);
   const focused = useIsFocused();
   const active = useAppActive();
   const inView = focused && active;
@@ -674,84 +681,92 @@ function KinChatsFoldedList(props: {
             ]),
       ];
   return (
-    <LegendList
-      renderScrollComponent={NativeScrollView}
-      {...props.pull}
-      className="flex-1"
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={{
-        paddingTop: 4,
-        paddingBottom: kinTabFoot(props.bottomClearance) + bottomInset,
-      }}
-      data={items}
-      ListEmptyComponent={
-        filter ? (
-          <EmptyState
-            variant="plain"
-            title={gt`No matching chats`}
-            detail={gt`Try another name.`}
-          />
-        ) : null
-      }
-      keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
-      getItemType={(item) => item.type}
-      estimatedItemSize={64}
-      recycleItems
-      renderItem={({ item, index }) => {
-        if (item.type === "settled")
-          return (
-            <ThreadListV2SettledShelfHeader
-              count={item.count}
-              expanded={open}
-              onToggle={() => {
-                setOpenNow(!open);
-                saveOpen(!open);
-              }}
+    <KinChatSwipeGroupContext value={swipes}>
+      <LegendList
+        renderScrollComponent={NativeScrollView}
+        {...props.pull}
+        onScrollBeginDrag={swipes.closeOpen}
+        className="flex-1"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{
+          paddingTop: 4,
+          paddingBottom: kinTabFoot(props.bottomClearance) + bottomInset,
+        }}
+        data={items}
+        ListEmptyComponent={
+          filter ? (
+            <EmptyState
+              variant="plain"
+              title={gt`No matching chats`}
+              detail={gt`Try another name.`}
             />
-          );
-        const pin = item.pinnable ? pinOf(item.row) : undefined;
-        const onMarkUnread = markUnreadOf(item.row);
-        const mute = muteOf(item.row);
-        return (
-          <>
-            {item.row.company ? (
-              <KinCompanyChatRow
-                row={item.row}
-                environmentId={state.environmentId}
-                me={props.directory.me}
-                onPress={() => onOpenChat(item.row.chat.chatId)}
-                {...(mute === undefined ? {} : { mute })}
-              />
-            ) : (
-              <KinListChatRow
-                row={item.row}
-                environmentId={state.environmentId}
-                onPress={() => onOpenChat(item.row.chat.chatId)}
-                {...(pin === undefined ? {} : { pin })}
-                {...(onMarkUnread === undefined ? {} : { onMarkUnread })}
-                {...(mute === undefined ? {} : { mute })}
-              />
-            )}
-            {items[index + 1]?.type === "chat" ? (
-              <View className="ml-5 h-px bg-border-subtle" />
-            ) : null}
-          </>
-        );
-      }}
-      ListHeaderComponent={
-        <>
-          <KinInboxNotice state={state} className="px-4 pb-2 pt-2" />
-          {banner === null ? null : (
+          ) : null
+        }
+        keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
+        getItemType={(item) => item.type}
+        estimatedItemSize={64}
+        recycleItems
+        renderItem={({ item, index }) => {
+          if (item.type === "settled")
+            return (
+              <View>
+                <ThreadListV2SettledShelfHeader
+                  count={item.count}
+                  expanded={open}
+                  onToggle={() => {
+                    setOpenNow(!open);
+                    saveOpen(!open);
+                  }}
+                />
+                <Text textRole="caption" className="px-5 pb-1 text-foreground-muted">
+                  {m(kinChatsSettledLine(props.settleAfterHours))}
+                </Text>
+              </View>
+            );
+          const pin = item.pinnable ? pinOf(item.row) : undefined;
+          const onMarkUnread = markUnreadOf(item.row);
+          const mute = muteOf(item.row);
+          return (
             <>
-              <KinWaitingBanner view={banner} onPress={props.onOpenWaiting} />
-              <View className="ml-5 h-px bg-border-subtle" />
+              {item.row.company ? (
+                <KinCompanyChatRow
+                  row={item.row}
+                  environmentId={state.environmentId}
+                  me={props.directory.me}
+                  onPress={() => onOpenChat(item.row.chat.chatId)}
+                  {...(mute === undefined ? {} : { mute })}
+                />
+              ) : (
+                <KinListChatRow
+                  row={item.row}
+                  environmentId={state.environmentId}
+                  onPress={() => onOpenChat(item.row.chat.chatId)}
+                  {...(pin === undefined ? {} : { pin })}
+                  {...(onMarkUnread === undefined ? {} : { onMarkUnread })}
+                  {...(mute === undefined ? {} : { mute })}
+                />
+              )}
+              {items[index + 1]?.type === "chat" ? (
+                <View className="ml-5 h-px bg-border-subtle" />
+              ) : null}
             </>
-          )}
-          {props.memory}
-        </>
-      }
-      ListFooterComponent={props.agents}
-    />
+          );
+        }}
+        ListHeaderComponent={
+          <>
+            <KinInboxNotice state={state} className="px-4 pb-2 pt-2" />
+            {banner === null ? null : (
+              <>
+                <KinWaitingBanner view={banner} onPress={props.onOpenWaiting} />
+                <View className="ml-5 h-px bg-border-subtle" />
+              </>
+            )}
+            {props.memory}
+          </>
+        }
+        ListFooterComponent={props.agents}
+      />
+    </KinChatSwipeGroupContext>
   );
 }
 
@@ -799,6 +814,16 @@ function useKinRowTime(sentAt: string | null): string | null {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/**
+ * The unsent draft a row shows in its last line, and says: not on a retired agent's chat, which
+ * takes no messages, nor where messages kept waiting to send already stand in for that line.
+ */
+function useKinDraftShown(row: KinChatListRow, waiting: string | null, typed: string | null) {
+  const m = useMessages();
+  const line = row.retired || waiting !== null ? null : typed;
+  return { line, said: line === null ? null : `${m(KIN_CHATS_DRAFT)}: ${line}` };
+}
+
 /** A chat's row; what this phone keeps waiting to send there stands in for its last line. */
 function KinListChatRow(props: {
   readonly row: KinChatListRow;
@@ -813,12 +838,19 @@ function KinListChatRow(props: {
     chatId: props.row.chat.chatId,
   });
   const time = useKinRowTime(props.row.view.sentAt);
-  const label = kinChatListRowLabel(props.row, () => time ?? "");
+  const typed = useKinChatDraftLine(
+    props.environmentId,
+    props.row.chat.orgId,
+    props.row.chat.chatId,
+  );
+  const draft = useKinDraftShown(props.row, waiting, typed);
+  const label = kinChatListRowLabel(props.row, () => time ?? "", draft.said);
   return (
     <KinChatRow
       row={props.row}
       time={time}
       waiting={waiting}
+      draft={draft.line}
       accessibilityLabel={waiting === null ? label : `${label}, ${waiting}`}
       onPress={props.onPress}
       {...(props.pin === undefined ? {} : { pin: props.pin })}
@@ -848,12 +880,19 @@ function KinCompanyChatRow(props: {
   )?.members;
   const roomLine = members === undefined ? null : kinRoomLine(members, props.me);
   const time = useKinRowTime(props.row.view.sentAt);
+  const typed = useKinChatDraftLine(
+    props.environmentId,
+    props.row.chat.orgId,
+    props.row.chat.chatId,
+  );
+  const draft = useKinDraftShown(props.row, null, typed);
   return (
     <KinChatRow
       row={props.row}
       time={time}
       roomLine={roomLine}
-      accessibilityLabel={[kinChatListRowLabel(props.row, () => time ?? ""), roomLine]
+      draft={draft.line}
+      accessibilityLabel={[kinChatListRowLabel(props.row, () => time ?? "", draft.said), roomLine]
         .filter((part) => part !== null)
         .join(" ")}
       onPress={props.onPress}

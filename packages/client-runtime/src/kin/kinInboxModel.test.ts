@@ -263,6 +263,25 @@ describe("kin inbox", () => {
     expect(kinBadgeCount(state)).toBe(2);
   });
 
+  it("leaves computer events out of Chats without deleting their history or other waiting items", () => {
+    const router = "kin-notices:org:owner";
+    const event = message(1, { kind: "system", messageId: "kin-no-lead:org:since:0" as never });
+    const state = {
+      chats: [chat(router, { unread: 4 }), chat("c1", { lastMessage: event })],
+      waiting: [
+        waiting("n", router),
+        waiting("w", "c1", { messageId: event.messageId }),
+        waiting("ask", "c1"),
+      ],
+    };
+    const view = selectKinInboxView(state);
+    expect(view.rows.map(({ chat }) => [chat.chatId, chat.lastMessage])).toEqual([["c1", null]]);
+    expect(view.waiting.map((item) => item.waitingId)).toEqual(["ask"]);
+    expect(view.unreadCount).toBe(0);
+    expect(kinWaitingCount(state.waiting)).toBe(1);
+    expect(state.chats[1]?.lastMessage).toBe(event);
+  });
+
   it("drops a chat the viewer left, with its waiting rows", () => {
     let state = applyKinInboxEvent(emptyKinInbox, {
       _tag: "snapshot",

@@ -253,7 +253,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
                             name={lead.name}
                             detail={
                               creating && agentIds[0] === lead.agentId
-                                ? KIN_GROUP_FORM.answers
+                                ? resolve(KIN_GROUP_FORM.answers)
                                 : lead.domain === null ||
                                     // "Finance" under Finance says nothing twice.
                                     kinDomainLabel(lead.domain).toLowerCase() ===
@@ -270,7 +270,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
                       </ul>
                       {creating ? (
                         <p className="text-xs text-muted-foreground">
-                          {KIN_GROUP_FORM.answersHint}
+                          {resolve(KIN_GROUP_FORM.answersHint)}
                         </p>
                       ) : null}
                     </fieldset>

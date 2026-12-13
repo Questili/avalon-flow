@@ -1,3 +1,4 @@
+import { kinComputerNoticeId, kinNoticesOnlyChat } from "@t3tools/contracts";
 import { KinSpacesScreen } from "./KinSpacesScreen";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
@@ -95,6 +96,24 @@ import { KinTouchFormScreen } from "./KinTouchFormScreen";
 import { KinWorkItemScreen } from "./KinWorkItemScreen";
 import { KinWorkNewScreen } from "./KinWorkNewScreen";
 import { KinWorkScreen } from "./KinWorkScreen";
+
+/** Previously delivered links can name the notices router, its former group sheet or a DM event. */
+function ChatRoute(props: Parameters<typeof KinChatScreen>[0]) {
+  const { params } = props.route;
+  return kinNoticesOnlyChat(params) || kinComputerNoticeId(params.message) ? (
+    <KinHostScreen route={props.route} />
+  ) : (
+    <KinChatScreen {...props} />
+  );
+}
+
+function GroupRoute(props: Parameters<typeof KinGroupScreen>[0]) {
+  return kinNoticesOnlyChat(props.route.params) ? (
+    <KinHostScreen route={props.route} />
+  ) : (
+    <KinGroupScreen {...props} />
+  );
+}
 
 /** Kin's root-stack routes, added by `lib/kinOnlyStackNavigator`. Kin files must never import `Stack.tsx`. */
 export const KIN_SCREENS = {
@@ -510,7 +529,7 @@ export const KIN_SCREENS = {
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinChat: createNativeStackScreen({
-    screen: KinChatScreen,
+    screen: ChatRoute,
     // Every Kin host uses the same org id, so the environment names the chat's host.
     linking: "kin/:environmentId/:orgId/chats/:chatId",
     // Solid: the words scrolling up would otherwise show through the bar's avatar and name.
@@ -532,7 +551,7 @@ export const KIN_SCREENS = {
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinGroup: createNativeStackScreen({
-    screen: KinGroupScreen,
+    screen: GroupRoute,
     linking: "kin/:environmentId/:orgId/groups/:chatId",
     options: sheetRoute({ detent: 0.75 }),
   }),

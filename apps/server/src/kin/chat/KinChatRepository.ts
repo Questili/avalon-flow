@@ -1,3 +1,4 @@
+import { computerNotice } from "../host/computerNotices.ts";
 import { cutText } from "../text.ts";
 import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
@@ -1801,7 +1802,7 @@ const make = Effect.gen(function* () {
   // A card with no words of its own, once closed (answered, replaced, run out), is Kin's status
   // of it, not a message: it leaves the unread count. A card that carries words still counts. Kin's
   // notice leaves it once what it waited on is resolved (the trouble is over).
-  const notStatusLine = sql`NOT (kin_messages.body = '' AND EXISTS (SELECT 1 FROM kin_widgets w
+  const notStatusLine = sql`NOT ${computerNotice(sql)} AND NOT (kin_messages.body = '' AND EXISTS (SELECT 1 FROM kin_widgets w
  WHERE w.org_id = kin_messages.org_id AND w.message_id = kin_messages.message_id
  AND w.closed_at IS NOT NULL))
  AND NOT (kin_messages.author_kind = 'system' AND EXISTS (SELECT 1 FROM kin_waiting n
@@ -2129,7 +2130,7 @@ const make = Effect.gen(function* () {
                     WHERE org_id = reader.org_id AND chat_id = reader.chat_id AND seq <= c.last_seq
                       AND ${historyStatus(sql.literal(`(reader.principal_kind = 'person' AND ${ownerLevelSql("reader.org_id", "reader.person_id")})`), sql`reader.member_id`)}
                       AND ${readableFrom(sql, input.orgId, sql`COALESCE(reader.joined_seq, 0)`)}
-                      AND NOT ${dismissedSystemLineSql(sql)}
+                      AND NOT ${dismissedSystemLineSql(sql)} AND NOT ${computerNotice(sql)}
                     ORDER BY seq DESC LIMIT ${input.limit}
                   )
                 )) picked
@@ -2205,13 +2206,13 @@ const make = Effect.gen(function* () {
           SELECT c.chat_id AS "chatId", (
             SELECT created_at FROM kin_messages
             WHERE org_id = c.org_id AND chat_id = c.chat_id AND seq < c.last_seq
-              AND ${visibleToPeople(sql)}
+              AND ${visibleToPeople(sql)} AND NOT ${computerNotice(sql)}
             ORDER BY seq DESC LIMIT 1
           ) AS at
           FROM kin_chats c JOIN kin_messages tail
             ON tail.org_id = c.org_id AND tail.chat_id = c.chat_id AND tail.seq = c.last_seq
           WHERE c.org_id = ${input.orgId} AND c.chat_id IN ${idsIn(input.chatIds)}
-            AND NOT ${visibleToPeople(sql, "tail")}
+            AND (NOT ${visibleToPeople(sql, "tail")} OR ${computerNotice(sql, "tail")})
           ORDER BY c.chat_id`.pipe(NodeSqliteClient.readOnly);
       },
       Effect.mapError(toRepositoryError("KinChatRepository.peopleActivity")),

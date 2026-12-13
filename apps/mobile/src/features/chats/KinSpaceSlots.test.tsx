@@ -110,14 +110,55 @@ function Slots({ allowed }: { allowed: boolean }) {
     narrowTo,
     view: {
       space: "prospects",
-      body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [] }] },
+      body: {
+        name: "Prospects",
+        version: 1,
+        pages: [
+          {
+            id: "home",
+            blocks: [
+              {
+                type: "list",
+                id: "prospects",
+                layout: "rows",
+                columns: ["title"],
+                source: { list: "clients" },
+                opens: "prospect",
+              },
+            ],
+          },
+        ],
+      },
       rev: 0,
       from: "starter",
       history: [],
       can: { add: [] },
       me: "person:me",
       people: [{ id: "agent:pat", name: "Pat" }],
-      lists: allowed ? [{ list: "deals", fields: [], rows: [], more: 0 }] : [],
+      lists: allowed
+        ? [
+            {
+              list: "clients",
+              fields: [],
+              more: 0,
+              rows: [
+                {
+                  key: "CL-1",
+                  rev: 1,
+                  values: { title: "Standalone 51", kind: "prospect" },
+                  can: { edit: false, remove: false },
+                },
+                {
+                  key: "CL-2",
+                  rev: 1,
+                  values: { title: "Existing client 51", kind: "client" },
+                  can: { edit: false, remove: false },
+                },
+              ],
+            },
+            { list: "deals", fields: [], rows: [], more: 0 },
+          ]
+        : [],
     },
   };
   const slots = ["dealFilters", "dealFigures", "dealConcerns", "closedDeals"].map((slot) => ({
@@ -214,8 +255,10 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
     await click("Show more");
     expect(container.textContent).toContain("Pat deal 51");
     expect(container.textContent).not.toContain("Show more");
-    await click("Search deals");
-    expect(container.textContent).toContain("Pat open 51");
+    await click("Search prospects and deals");
+    expect(container.textContent).toContain("Deal · Pat open 51");
+    expect(container.textContent).toContain("Prospect · Standalone 51");
+    expect(container.textContent).not.toContain("Existing client 51");
     expect(container.textContent).toContain("Pat deal 51");
     expect(container.textContent).toContain("Pat lost 51");
     expect(container.textContent).not.toContain("Pat deal 50");
@@ -226,14 +269,14 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
     expect(container.textContent).not.toContain("Pat deal");
     expect(container.textContent).toContain("89 won this month");
     expect(container.textContent).toContain("Price");
-    await click("Search deals");
+    await click("Search prospects and deals");
     expect(container.textContent).toContain("All deal 51");
     host.read.mockClear();
     await act(async () => root.render(<Slots allowed={false} />));
     expect(container.textContent).toBe("");
     expect(host.read).not.toHaveBeenCalled();
     await act(async () => root.render(<Slots allowed />));
-    expect(container.textContent).toContain("Search deals");
+    expect(container.textContent).toContain("Search prospects and deals");
     expect(container.textContent).not.toContain("Close search");
     expect(container.textContent).not.toContain("All deal 51");
   } finally {

@@ -17,14 +17,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { waitingFor } from "../chat/KinChatService.ts";
 import { carriesEntry } from "../connections/ConnectionRows.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
-import { screenFacts } from "../pulse/people.ts";
+import { asideRecords, liveHolds, type Hold } from "../pulse/holds.ts";
+import { attentionTasks, screenFacts } from "../pulse/people.ts";
 import { iso, type SensedFact } from "../pulse/senses/shared.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { dayIn } from "../work/money.ts";
 import { moneyViewer } from "../work/ownerMoney.ts";
 import { endOfDay, owedInvoices, ownerZone } from "../work/recordRows.ts";
 import { viewSees } from "../work/teamView.ts";
-import { placeMoves } from "../work/workMoves.ts";
 
 /**
  * Everything open for one person, built at read time from the reads that already exist: the
@@ -74,16 +74,16 @@ const needsTasks = Effect.fn("KinOpen.needsTasks")(function* (
   orgId: KinOrgId,
   viewer: OpenViewer,
   at: number,
+  holds: ReadonlyArray<Hold>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { placed, cards } = yield* placeMoves({
+  const { counted, cards } = yield* attentionTasks(
     orgId,
-    personId: viewer.personId,
-    ownerLevel: viewer.ownerLevel,
-    filter: { at, ...(viewer.ownerLevel ? {} : { team: viewer.personId }) },
+    viewer.personId,
+    viewer.ownerLevel,
     at,
-  });
-  const counted = placed.filter((one) => one.group === "needsYou" && one.under === null);
+    holds,
+  );
   const byKey = new Map<string, Omit<NeedsTask, "card">>();
   for (let start = 0; start < counted.length; start += CHUNK)
     for (const row of yield* sql<{
@@ -154,6 +154,7 @@ const overdueFor = Effect.fn("KinOpen.overdue")(function* (
   orgId: KinOrgId,
   viewer: OpenViewer,
   at: number,
+  holds: ReadonlyArray<Hold>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const teammate = viewer.ownerLevel
@@ -171,7 +172,14 @@ const overdueFor = Effect.fn("KinOpen.overdue")(function* (
     now: at,
     ...(teammate?.person === undefined ? {} : { seen: viewSees(sql, [teammate.person]) }),
   });
-  return owed.filter((invoice) => invoice.overdue).length;
+  const overdue = owed.filter((invoice) => invoice.overdue);
+  const aside = yield* asideRecords({
+    orgId,
+    personId: viewer.personId,
+    holds,
+    recordIds: overdue.map((invoice) => invoice.recordId),
+  });
+  return overdue.filter((invoice) => !aside.has(invoice.recordId)).length;
 });
 
 const waitingWithSettled = Effect.fn("KinOpen.waitingWithSettled")(function* (
@@ -205,7 +213,10 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
 }) {
   const { orgId, viewer, at } = input;
+  const holds = yield* liveHolds(orgId, at);
   const pulse = yield* KinPulse.read({
+    personId: viewer.personId,
+    holds,
     orgId,
     at,
     sensed: input.sensed,
@@ -223,8 +234,8 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
     covered,
     invoiceFact: facts.some((fact) => fact.key.startsWith("invoice_overdue:")),
     ...waiting,
-    tasks: yield* needsTasks(orgId, viewer, at),
-    overdue: yield* overdueFor(orgId, viewer, at),
+    tasks: yield* needsTasks(orgId, viewer, at, holds),
+    overdue: yield* overdueFor(orgId, viewer, at, holds),
   };
 });
 export type OpenSources = Effect.Success<ReturnType<typeof sources>>;

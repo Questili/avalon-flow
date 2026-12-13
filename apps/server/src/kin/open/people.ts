@@ -59,6 +59,7 @@ export const read = Effect.fn("KinOpenPeople.read")(function* (
   }).pipe(
     Effect.catchTags({
       SqlError: unavailable,
+      SchemaError: unavailable,
       PersistenceSqlError: unavailable,
       PersistenceDecodeError: unavailable,
     }),

@@ -1,3 +1,4 @@
+import { KinSettingsIcon } from "../../kin/KinSettingsIcon";
 import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -313,7 +314,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
         </SidebarMenuItem>
       ) : noCoding ? (
         <SidebarUtilityItem
-          icon={<SettingsIcon />}
+          icon={<KinSettingsIcon />}
           label={gt`Settings`}
           onClick={handleSettingsClick}
         />

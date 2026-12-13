@@ -1,12 +1,19 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
 import { assert, it } from "@effect/vitest";
-import { KinAgentId, KinOrgId, KinPersonId, type KinOpenRead } from "@t3tools/contracts";
+import {
+  KinAgentId,
+  KinOrgId,
+  KinPersonId,
+  KinRecordKey,
+  type KinOpenRead,
+} from "@t3tools/contracts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -15,6 +22,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import * as Pulse from "../pulse/people.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { movePage } from "../work/workMoves.ts";
@@ -360,6 +368,65 @@ it.effect("its tasks are the ones Tasks counts under Needs you, in Tasks' order"
     assert.notInclude(ids(member), "task:W-7");
     const undated = member.rows.find((row) => row.id === "task:W-8")?.item;
     assert.isTrue(undated?._tag === "task" && undated.dueAt === undefined);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("Later and Undo change only the reader's reminders and badge, not the task", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* TestClock.setTime(NOW);
+    const as = (personId: KinPersonId) => [{ _tag: "person", orgId, personId }] as const;
+    const record = KinRecordKey.make("W-3");
+    const before = yield* open(meera);
+    const ownerBefore = yield* open(rhea, true);
+    const coBefore = yield* open(arjun, true);
+    const fact = factsOn(before, record)[0]!.item;
+    if (fact._tag !== "fact") return yield* Effect.die(new Error("No fact."));
+    const factKey = fact.fact.key;
+    const until = "2026-11-20";
+    const set = { orgId, action: "set", record, until } as const;
+    const read = (id: KinPersonId) => Pulse.read(as(id), { orgId, includeHandled: true, limit: 8 });
+    const held = yield* Pulse.aside(as(arjun), set);
+    assert.isNotNull(held.aside);
+    assert.include(held.aside, { mine: true, liftable: true, byYou: true });
+    const otherDevice = yield* read(arjun);
+    assert.deepStrictEqual(otherDevice.setAside, [held.aside]);
+    assert.lengthOf(factsOn(yield* open(arjun, true), record), 0);
+    assert.strictEqual(otherDevice.outline?.open, (yield* read(rhea)).outline!.open - 1);
+    assert.deepStrictEqual(yield* open(rhea, true), ownerBefore);
+    assert.deepStrictEqual(yield* open(meera), before);
+    assert.isUndefined((yield* read(rhea)).setAside);
+    yield* Pulse.handle(as(rhea), { orgId, factKey, action: "set_aside", until });
+    assert.lengthOf(factsOn(yield* open(rhea, true), record), 0);
+    const service = yield* KinPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } });
+    assert.isTrue(service.facts.some((one) => one.key === factKey));
+    yield* Pulse.aside(as(meera), set);
+    const mine = yield* open(meera);
+    assert.deepStrictEqual(
+      ids(mine),
+      ids(before).filter((id) => id !== `fact:${factKey}`),
+    );
+    assert.strictEqual(mine.counts.needsYou, before.counts.needsYou - 1);
+    assert.strictEqual(mine.counts.tasks, before.counts.tasks! - 1);
+    yield* Pulse.handle(as(rhea), { orgId, factKey, action: "undo" });
+    assert.deepStrictEqual(yield* open(rhea, true), ownerBefore);
+    assert.deepStrictEqual(yield* open(meera), mine);
+    yield* Pulse.aside(as(meera), { orgId, record, action: "lift" });
+    assert.deepStrictEqual(yield* open(meera), before);
+    assert.lengthOf(factsOn(yield* open(arjun, true), record), 0);
+    yield* TestClock.setTime(NOW + DAY);
+    assert.isUndefined((yield* read(arjun)).setAside);
+    assert.lengthOf(
+      factsOn(
+        yield* KinOpen.compute({
+          orgId,
+          viewer: { personId: arjun, ownerLevel: true },
+          at: NOW + DAY,
+        }),
+        record,
+      ),
+      factsOn(coBefore, record).length,
+    );
   }).pipe(Effect.provide(layer)),
 );
 

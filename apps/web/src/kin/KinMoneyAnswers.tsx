@@ -500,6 +500,22 @@ export function KinOutlookSection(
           {props.partners === false ? null : (
             <KinPartnersToName {...props} rows={view.partners} unsaid={view.unsaid} />
           )}
+          {view.overdue === null ? null : (
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 text-xs text-muted-foreground">
+              <span>{view.overdue.note}</span>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  view.overdue!.open._tag === "record"
+                    ? props.onOpenKey(view.overdue!.open.key)
+                    : props.onOpenList(view.overdue!.open.list)
+                }
+              >
+                {view.overdue.action}
+              </Button>
+            </div>
+          )}
           {view.notes.length + view.runway.length === 0 ? null : (
             <p className="px-2 text-xs text-muted-foreground">
               {[...view.notes, ...view.runway.map((one) => one.text)].join(" ")}

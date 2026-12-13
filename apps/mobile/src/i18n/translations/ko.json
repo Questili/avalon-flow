@@ -7208,7 +7208,6 @@
   "7406014e52b1ed63": "After 24 hours",
   "7247ffd78d56b185": "Chats",
   "03c79ea75d707c8e": "Move read chats to Settled",
-  "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "ab9bd812e1bc8010": "알림 끄기",
   "8703d2f903a7424f": "알림 켜기",
@@ -7731,7 +7730,6 @@
   "b9332f715822ddc9": "완료되지 않음: 로그인 만료됨",
   "ced1b73b91cb4619": "완료되지 않음",
   "3441351364bd08fb": "내 메일함",
-  "fe96f08d92657183": "내 Google 또는 Microsoft 메일을 연결하면 Avalon Flow가 후속 초안을 작성합니다. 확인을 누르기 전에는 아무것도 발송되지 않으며, 메일 내용은 나만 볼 수 있습니다.",
   "48037b46f2911806": [
     ["address"],
     "(으)로 연결됨. Avalon Flow가 후속 초안을 작성하며, 발송 여부는 나만 확인합니다."
@@ -7775,16 +7773,6 @@
       {
         "=1": "에이전트는 나만을 위해 작업할 때(내 개인 채팅 및 Avalon Flow가 나를 위해 준비할 때)만 이 메일함을 읽습니다. 다른 사람의 차례나 공유·그룹 채팅에서는 읽지 않으며, Avalon Flow가 회사용으로 모니터링하지도 않습니다.",
         "other": "에이전트는 나만을 위해 작업할 때(내 개인 채팅 및 Avalon Flow가 나를 위해 준비할 때)만 이 메일함들을 읽습니다. 다른 사람의 차례나 공유·그룹 채팅에서는 읽지 않으며, Avalon Flow가 회사용으로 모니터링하지도 않습니다."
-      }
-    ]
-  ],
-  "4d385825287b9935": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "에이전트는 나와 나눈 직접 채팅에서만 이 메일함을 읽습니다. 다른 사람의 차례나 공유·그룹 채팅에서는 읽지 않으며, Avalon Flow가 회사용으로 모니터링하지도 않습니다.",
-        "other": "에이전트는 나와 나눈 직접 채팅에서만 이 메일함들을 읽습니다. 다른 사람의 차례나 공유·그룹 채팅에서는 읽지 않으며, Avalon Flow가 회사용으로 모니터링하지도 않습니다."
       }
     ]
   ],
@@ -8380,7 +8368,6 @@
       }
     ]
   ],
-  "c11f5a659907638c": "회사에서 사용하는 Avalon Flow의 영역입니다. 하나를 끄면 모두에게 숨겨지며, 삭제되는 것은 없습니다. Chats, 작업, 파일은 항상 켜져 있습니다.",
   "86e3c959bc93a789": "이 공간을 불러오지 못했습니다",
   "3a4ab046cab77055": "내 레이아웃을 표시하지 못했습니다",
   "a81ada50a1754156": "기본 레이아웃으로 되돌리세요. 실행 취소하면 이 레이아웃이 돌아옵니다.",
@@ -12190,7 +12177,6 @@
   "d24a95ba06e0e919": "팀원 추가",
   "56700ba32f524347": "새로 만들기",
   "e3bf33ba28ad69cc": "팀원이나 에이전트와 채팅을 시작하세요.",
-  "30c41e21bd8c338b": "채팅 검색",
   "8fec4505d166ff7b": "일치하는 채팅 없음",
   "420495e182c8f41c": [["name"], "에게 메시지"],
   "3024c757d5bf792b": "조건에 맞는 거래가 없습니다",
@@ -15066,5 +15052,77 @@
   "203e125d9e4b1d19": "더 이상 승인된 발신자가 아닙니다.",
   "ac1be01a309198a7": "회사의 시간대를 불러오지 못했습니다.",
   "b403a3f8e6879c7b": "단계 불러오는 중",
-  "d0502f3a53ce1061": "다른 로그인 방법"
+  "d0502f3a53ce1061": "다른 로그인 방법",
+  "23931c0ed4993cda": "Pick a day",
+  "ea9f4171e7bffd6f": "Remind me on",
+  "ff32dc4db5baa7ac": "Dismiss reminder",
+  "746c0c63730fdd78": "Snoozed and handled",
+  "2f3072d9545b2ff3": "Resume for everyone",
+  "92fa535a454b930b": "Snooze for me until",
+  "b4599420d5082cde": "Until I lift it",
+  "4afc3fbccbbb262f": "Set aside",
+  "5d9d982852f04fb1": "Later · just for me",
+  "e20d7c867c0e1d18": "Goals",
+  "964c63c572a451ba": "Reached",
+  "fe38fd6995b26860": "A read chat moves once its newest message is this old. Unread chats and chats that need you always stay up.",
+  "8a6c2aea0c179832": "Chats you've read",
+  "ad4c0ac0e57183fb": ["Read chats with nothing new for ", ["hours"], " hours"],
+  "1006f47ff567c1ba": "Draft",
+  "d228e60e11756d88": [["count"], " photos"],
+  "ac36faac1884a8e6": [["count"], " attachments"],
+  "f3a5ed61a0a01753": "Photo",
+  "255d33857707bfa3": "Choose a country before saving a draft with an amount.",
+  "5e88fdd87f25034a": "The starter invoice template needs a legal name.",
+  "d7aceddee439de39": "Address and bank details are optional for the starter invoice. Other templates may ask for different fields.",
+  "b24de0b5b6bea9a7": "Add missing details in Settings › Company details on your computer.",
+  "cdc20326b1470d0e": "Optional for the starter invoice",
+  "ea5c45e7a9d289a9": "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners and co-owners can see the address and connection status, not your mail.",
+  "5bf6de88f8cd2930": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Agents read it only in your direct chats with them, never for company monitoring. Owners and co-owners can see the address and connection status, not your mail. Only you can confirm a send.",
+        "other": "Agents read these only in your direct chats with them, never for company monitoring. Owners and co-owners can see the addresses and connection status, not your mail. Only you can confirm a send."
+      }
+    ]
+  ],
+  "26c6497e54ec1911": "Who can read new messages",
+  "e1e079df544c440e": "The first agent you choose coordinates general questions. Mention an agent with @ to ask them directly. You can change the coordinator in group details.",
+  "c70356b2723c37f0": "Group coordinator",
+  "cd254d0b3811b7d0": "Recent notices",
+  "c165e7dd3fefd9db": "Settings. Avalon Flow’s computer needs attention.",
+  "58e0438226c5d1e4": "Open Agents",
+  "7b639c72736cc5a4": "Reminder",
+  "0f5b8675c16693b3": "Agent usage",
+  "cc2e638e6e51df53": "Computer notice",
+  "c3b74ba91e0e8485": "Status unavailable",
+  "0e9c72718fd411b6": "For information",
+  "9837b7e766802c65": ["Now: ", ["state"]],
+  "7dfd91433f666618": "The agent reads this before every reply. Teammates don't see it.",
+  "29c9d886008f6108": "Required",
+  "97fbaa7f55824de2": "Draft a mail rule",
+  "579aecd56b597dd2": "The agent receives the mailbox name and your request in your direct chat. Your existing draft stays put. A proposal sends no mail and stays off until an owner or co-owner confirms it.",
+  "e0e815ef2fa0ee43": "Your request",
+  "d7b66c38c4987d05": "Ask for a rule, for example: Propose a rule to flag invoices from suppliers.",
+  "62d781862361dd71": "Send request",
+  "2eeb0fa183b15fce": ["Request sent. Check your chat with ", ["name"], " for the proposal."],
+  "13e7bb3bcd409458": "Connect or resume a company mailbox in Settings › Connections to draft a mail rule. Personal mailboxes can’t use rules.",
+  "2295d28df44acb0c": "This device can’t send a request to an agent.",
+  "1fe836c036b80675": "Turning this off hides Clients, Projects, their pickers and Deals.",
+  "17a79611149b868f": "Turning this off hides the pipeline and deals in search and on client and project pages.",
+  "de9d28dd5f42445e": "Turning this off hides Money, invoices and quotes. Bank alerts are still recorded, but bills are no longer read from mail.",
+  "c5a7d7e7eb4b3db0": "Turning this off hides invoices and quotes and pauses overdue reminders. The rest of Money keeps working.",
+  "4d7cb10d5b6bae94": "Turning a feature off hides it for everyone and pauses its follow-ups. Records stay. Chats, Files and other enabled features keep working.",
+  "21ce7a3c43eae8c9": ["New ", ["singular"], " · Search ", ["plural"]],
+  "ddb6bcc736d181a9": "Search prospects and deals",
+  "3213e5a895e73224": "Prospect",
+  "2c08995241e0e5f0": "Deal",
+  "82e51b23022c7c0d": "Owner",
+  "31f38d6dd3f5ee20": "Co-owner",
+  "4f08bb03c132157e": "Search by chat name",
+  "d232377fec5d10b2": "All agent details",
+  "ca85da41b532fc8d": "Who can message it, its check-ins, connections and more.",
+  "a1dea8affff8da67": ["Path: ", ["path"], ". Open a folder above"],
+  "c90eb071f4dded5b": "Open a folder above"
 }

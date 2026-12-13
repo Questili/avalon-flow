@@ -9,6 +9,7 @@ import {
   kinAcceptAll,
   kinConnectionStatus,
   kinIsMailConnection,
+  kinRuleMailboxes,
   kinMailAccountValue,
   kinMailModes,
   kinSuggestedModes,
@@ -417,6 +418,7 @@ export function KinConnectionPage(props: {
           environmentId={environmentId}
           orgId={orgId}
           connectionId={connection.connectionId}
+          mailboxes={kinRuleMailboxes([connection])}
           onOpen={props.onOpenRule}
         />
       ) : null}

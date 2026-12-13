@@ -196,7 +196,14 @@ function KinGroupDetails(props: {
   const { environmentId, orgId, group, personId } = props;
   const { chatId } = group.chat;
   const taskChat = group.chat.task !== undefined;
-  const members = kinGroupMemberViews(group, personId, props.retiredAgents, resolve);
+  const people = useAtomValue(kinClient.people({ environmentId, input: { orgId } }));
+  const members = kinGroupMemberViews(
+    group,
+    personId,
+    props.retiredAgents,
+    resolve,
+    AsyncResult.isSuccess(people) ? people.value.people : [],
+  );
   const leads = members.filter((member) => member.kind === "lead");
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);
@@ -383,12 +390,14 @@ function KinGroupDetails(props: {
         </View>
       </View>
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title="Members" footer={membersFooter}>
+      <ListSection title={resolve(KIN_GROUP_FORM.readers)} footer={membersFooter}>
         {members.map((member, index) => {
           const removable = canChange && member.kind !== "owner" && !member.you && !member.keptIn;
           // The host keeps the task's holder in its chat; say why Remove isn't there.
           const stays = removable && member.holdsTask;
           const removing = busy === member.memberId;
+          const detail = choosesAnswerer && member.answers ? null : member.detail;
+          const holderNote = stays ? resolve(KIN_TASK_DISCUSS_COPY.holderStays) : null;
           return (
             <View
               key={member.memberId}
@@ -396,11 +405,7 @@ function KinGroupDetails(props: {
             >
               <ListRowLayout
                 label={member.name}
-                description={
-                  stays
-                    ? resolve(KIN_TASK_DISCUSS_COPY.holderStays)
-                    : ((choosesAnswerer && member.answers ? null : member.detail) ?? undefined)
-                }
+                description={[detail, holderNote].filter(Boolean).join("\n") || undefined}
                 leading={<KinAvatar avatar={member.avatar} size="small" />}
                 detail={removing ? "Removing…" : undefined}
                 accessory={
@@ -432,7 +437,7 @@ function KinGroupDetails(props: {
       </ListSection>
       {choosesAnswerer ? (
         <ListSection
-          title={KIN_GROUP_FORM.answers}
+          title={resolve(KIN_GROUP_FORM.answers)}
           footer={
             silent === null
               ? KIN_GROUP_FORM.nameAnother

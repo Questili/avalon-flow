@@ -213,14 +213,13 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
       /** Sets `record` aside until `until`, else until lifted; `factKey` leaves the list at once. */
       aside: async (
         record: KinRecordKey,
-        action: "set" | "lift",
+        action: "set" | "lift" | "resume_team",
         until?: KinDay,
         factKey?: string,
       ) => {
         setBusy(factKey ?? record);
         setProblem(null);
         if (factKey !== undefined) kinReads.markAnswered(target, factKey, true, record);
-        if (action === "lift") kinReads.liftAnswered(target, record);
         const outcome = await aside({
           environmentId: target.environmentId,
           input: {
@@ -235,8 +234,8 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
         const problem = kinAttentionProblem(
           AsyncResult.isSuccess(outcome) ? null : squashAtomCommandFailure(outcome),
         );
-        if (problem === null) return;
-        if (factKey !== undefined) kinReads.markAnswered(target, factKey, false);
+        // Only hide while saving: a later lift on another device or expiry must win.
+        kinReads.liftAnswered(target, record);
         setProblem(problem);
       },
       send: async (factKey: string, action: KinPulseHandleAction, until?: KinDay) => {
@@ -259,7 +258,6 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
         const problem = kinAttentionProblem(
           AsyncResult.isSuccess(outcome) ? null : squashAtomCommandFailure(outcome),
         );
-        if (problem === null) return;
         if (action !== "undo") mark(false);
         setProblem(problem);
       },

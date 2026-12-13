@@ -1,3 +1,4 @@
+import { visibleParts } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, type StaticScreenProps, useNavigation } from "@react-navigation/native";
@@ -173,18 +174,6 @@ function Space(props: SpaceProps) {
       )}
     </KinSpaceDraftProvider>
   );
-}
-
-function visibleParts(blocks: readonly KinSpaceBlock[]) {
-  const stack = [...blocks].reverse();
-  const parts: KinSpaceBlock[] = [];
-  while (stack.length) {
-    const block = stack.pop();
-    if (!block || block.hidden) continue;
-    if (block.type === "container") stack.push(...[...block.blocks].reverse());
-    if (block.type !== "container" || block.title) parts.push(block);
-  }
-  return parts;
 }
 
 type ReadyProps = SpaceProps &

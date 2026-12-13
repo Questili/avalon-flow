@@ -34,7 +34,7 @@ const PROSPECTS: KinSpaceBody = {
             },
           ],
         },
-        // Whose deals: every deals part below narrows with it, for now only.
+        // One person’s deals, their own prospects and the prospects on those deals.
         { type: "slot", id: "deal-filters", slot: "dealFilters" },
         {
           type: "container",

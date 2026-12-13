@@ -7,12 +7,14 @@ import {
   type KinChatMembersResult,
   type KinLeadsListResult,
   type KinMemberId,
+  type KinPerson,
   type KinMessage,
   type KinPrincipal,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { mFallback, msg, type M } from "gt-i18n";
 
+import { KIN_ACCESS_LABELS, kinNamesakeHandle } from "./kinTeam.ts";
 import { KIN_RETIRED_LABEL } from "./kinAgentRetire.ts";
 import { kinAskRefAskedLine, kinAskRefStatus } from "./kinAskBlocks.ts";
 import { kinToolLapsedLine } from "./kinConnections.ts";
@@ -180,7 +182,9 @@ export function kinGroupMemberViews(
   me: string | null,
   retiredAgents: ReadonlySet<string> = NO_AGENTS,
   resolve: M = mFallback,
+  people: ReadonlyArray<Pick<KinPerson, "personId" | "displayName" | "handle" | "access">> = [],
 ): ReadonlyArray<KinGroupMemberView> {
+  const directory = new Map(people.map((person) => [person.personId, person]));
   const rank = (member: GroupMember) =>
     member.principal._tag !== "agent"
       ? member.role === "owner"
@@ -200,6 +204,16 @@ export function kinGroupMemberViews(
         const answers = principal._tag === "agent" && principal.agentId === group.chat.leadAgentId;
         const you = principal._tag === "person" && principal.personId === me;
         const retired = principal._tag === "agent" && retiredAgents.has(principal.agentId);
+        const person = principal._tag === "person" ? directory.get(principal.personId) : undefined;
+        // Group management isn't company ownership. Never infer a company role the directory omitted.
+        const personDetail = [
+          person ? kinNamesakeHandle(people, person) : null,
+          you ? resolve(msg("You")) : null,
+          person?.access ? resolve(KIN_ACCESS_LABELS[person.access]) : null,
+          member.role === "owner" && !you ? resolve(msg("Runs this group")) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
         const holder = group.chat.task?.holder;
         const holdsTask =
           holder !== undefined &&
@@ -213,13 +227,8 @@ export function kinGroupMemberViews(
           detail: retired
             ? KIN_RETIRED_LABEL
             : answers
-              ? "Answers when no one is named"
-              : you
-                ? "You"
-                : // Whoever runs it, a teammate who made it too: not the company's owner.
-                  member.role === "owner"
-                  ? resolve(msg("Runs this group"))
-                  : null,
+              ? resolve(KIN_GROUP_FORM.answers)
+              : personDetail || null,
           avatar: avatarOf(principal, member.displayName),
           principal,
           answers,
@@ -419,6 +428,7 @@ export function kinApplyMention(
 export const KIN_GROUP_FORM = {
   newGroup: "New group",
   addTo: "Add to group",
+  readers: msg("Who can read new messages"),
   addMembers: "Add agents or people",
   nameAnother: "Name another agent with @ in a message to ask it instead.",
   noAgent: "No agent is in this group, so messages here get no answer from one.",
@@ -429,7 +439,8 @@ export const KIN_GROUP_FORM = {
       : `${name} stops seeing this group and its files. You can add them back any time.`,
   allAdded: "Every agent and person you could add is already in this group.",
   loading: "Loading your agents and people…",
-  answersHint:
-    "The first agent you pick answers when a message names no one. Name another with @ to ask it instead.",
-  answers: "Answers when no one is named",
+  answersHint: msg(
+    "The first agent you choose coordinates general questions. Mention an agent with @ to ask them directly. You can change the coordinator in group details.",
+  ),
+  answers: msg("Group coordinator"),
 } as const;

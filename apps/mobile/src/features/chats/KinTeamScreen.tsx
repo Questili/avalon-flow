@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_TEAM_COPY,
@@ -115,7 +116,8 @@ function KinTeamBody(target: KinTeamTarget) {
     if (!allowed) return;
     return navigation.addListener("focus", () => void refreshKinTeam({ environmentId, orgId }));
   }, [allowed, navigation, environmentId, orgId]);
-  const rows = list === null ? [] : kinTeamView(list, team.edits, team.ownerPersonId);
+  const m = useMessages();
+  const rows = list === null ? [] : kinTeamView(list, team.edits, team.ownerPersonId, m);
   const grouped = kinTeamGroups(rows);
   const alone = list !== null && rows.every((row) => row.state === "you");
   const [invitesOpen, setInvitesOpen] = useState(false);

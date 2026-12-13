@@ -157,7 +157,7 @@ describe("kinTeamView", () => {
     // Mira, a co-owner, looking: the owner is shown as the owner, with nothing to do there.
     const [you, theOwner] = kinTeamView(kinds, KIN_TEAM_NO_EDITS, mira);
     expect([you?.detail, theOwner?.state, theOwner?.detail]).toEqual(["You", "owner", "Owner"]);
-    expect([you?.line, theOwner?.line]).toEqual(["You", "Owner"]);
+    expect([you?.line, theOwner?.line]).toEqual(["You · Co-owner", "Owner"]);
     expect(kinTeammateActions(theOwner!, "co_owner")).toEqual({
       link: null,
       cancel: null,
@@ -217,7 +217,7 @@ describe("kinTeamView", () => {
     const [row] = kinTeamView(placed, KIN_TEAM_NO_EDITS, owner);
     expect([row?.detail, row?.line, row?.places?.clients]).toEqual([
       "Leads Atlas",
-      "Leads Atlas",
+      "Member · Leads Atlas",
       true,
     ]);
   });

@@ -110,6 +110,8 @@ import {
 } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   KinChatId,
+  kinComputerNoticeId,
+  kinNoticesOnlyChat,
   KinOrgId,
   type EnvironmentId,
   type KinAgentId,
@@ -126,7 +128,7 @@ import {
   type KinWakeupId,
   kinWhenFormat,
 } from "@t3tools/contracts";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, Navigate, useRouter } from "@tanstack/react-router";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -258,7 +260,7 @@ import { KIN_COMPOSER_ATTRIBUTE } from "./KinPageLine";
 import { KIN_UNSENT_ATTRIBUTE } from "./KinUpdatedLine";
 import { KinConnectServer, KinConnectServerButton } from "./KinConnectServer";
 import { kinDeadEndCopy } from "./kinTeammateMark";
-import { useKinHostAt } from "./useKinHost";
+import { kinHostKeptTarget, useKinHost, useKinHostAt } from "./useKinHost";
 import { useKinCountryNeeded } from "./useKinMoney";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinWhatWeSellAnswer } from "./useKinDocs";
@@ -309,13 +311,35 @@ const decodeChatId = Schema.decodeUnknownOption(KinChatId);
 // Mirrors the host's reactable cards; the host still refuses the rest.
 const REACTABLE_WIDGETS = new Set(["choice", "task", "routine"]);
 
-export function KinChatView(props: {
+type ChatViewProps = {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly chatId: string;
   /** A message a notification opened the chat on, brought into view once it has loaded. */
   readonly message?: string | undefined;
-}) {
+};
+
+export function KinChatView(props: ChatViewProps) {
+  return kinNoticesOnlyChat(props) || kinComputerNoticeId(props.message) ? (
+    <ComputerLink {...props} />
+  ) : (
+    <Conversation {...props} />
+  );
+}
+
+function ComputerLink(props: ChatViewProps) {
+  const host = useKinHost();
+  const target = kinHostKeptTarget(host);
+  if (host._tag === "searching" || (host._tag === "host" && host.probe._tag === "pending"))
+    return null;
+  return target?.environmentId === props.environmentId && target.orgId === props.orgId ? (
+    <Navigate to="/kin" search={{ settings: "host" }} replace />
+  ) : (
+    <Navigate to="/kin" replace />
+  );
+}
+
+function Conversation(props: ChatViewProps) {
   startKinOutbox();
   kinWaitingWatcher.start();
   // The route's host, not the saved one: every Kin host uses the same org id.

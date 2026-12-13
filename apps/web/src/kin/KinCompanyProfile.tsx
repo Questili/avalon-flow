@@ -122,10 +122,17 @@ function Profile(
   const canEdit = useAtomValue(kinClient.companyProfileSet.permissionAtom(environmentId));
   const searchableSetting = useSearchableSetting();
   const [editing, setEditing] = useState(false);
+  const m = useMessages();
+  const waiting = useKinCountryNeeded(props);
   const [company, tax, bank] = kinCompanyRead(profile);
   const facts = (section: typeof company) =>
     (section?.rows ?? []).map((row) => ({
       label: row.label,
+      ...(row.missing && row.id === "country" && waiting
+        ? { attention: m(KIN_COMPANY.countryRequired) }
+        : row.missing && row.id === "legalName"
+          ? { attention: m(KIN_COMPANY.templateName) }
+          : {}),
       value: row.missing ? (
         <span className="text-muted-foreground">{row.value}</span>
       ) : row.id === "country" ? (
@@ -143,7 +150,7 @@ function Profile(
     <>
       <KinSettingsSection
         title={KIN_COMPANY_SETTINGS.company}
-        description={KIN_COMPANY_SETTINGS.companyDetail}
+        description={`${KIN_COMPANY_SETTINGS.companyDetail} ${m(KIN_COMPANY.templateOptional)}`}
         searchId={searchableSetting("company-details").id}
         action={
           canEdit ? (
@@ -173,10 +180,7 @@ function Profile(
               ? [
                   {
                     label: KIN_COMPANY_SETTINGS.bank,
-                    value: (
-                      <span className="text-muted-foreground">{KIN_COMPANY_SETTINGS.notSet}</span>
-                    ),
-                    attention: KIN_COMPANY_SETTINGS.bankNeeded,
+                    value: <span className="text-muted-foreground">{m(KIN_COMPANY.optional)}</span>,
                   },
                 ]
               : bankFacts),
@@ -227,10 +231,11 @@ function ProfileDialog(
     props.onClose();
   };
   const suggestion = kinCompanyCountrySuggestion(draft, region, waiting);
+  const m = useMessages();
   return (
     <KinSettingsFormDialog
       title={KIN_COMPANY_SETTINGS.editTitle}
-      description={KIN_COMPANY_SETTINGS.companyDetail}
+      description={m(KIN_COMPANY.templateOptional)}
       submitLabel={KIN_COMPANY_SETTINGS.save}
       busy={saving}
       problem={problem}
@@ -258,7 +263,13 @@ function ProfileDialog(
             const help =
               fieldProblem === undefined ? (
                 field.id === "country" ? (
-                  KIN_COMPANY_SETTINGS.countryHelp
+                  waiting ? (
+                    m(KIN_COMPANY.countryRequired)
+                  ) : (
+                    KIN_COMPANY_SETTINGS.countryHelp
+                  )
+                ) : field.id === "legalName" ? (
+                  m(KIN_COMPANY.templateName)
                 ) : undefined
               ) : (
                 <span className="text-destructive-foreground">{fieldProblem}</span>

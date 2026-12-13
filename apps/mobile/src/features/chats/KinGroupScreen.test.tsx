@@ -53,7 +53,7 @@ vi.mock("@effect/atom-react", async () => {
   return {
     useAtomRefresh: () => () => {},
     // Subscribed like a real atom, so `changed()` re-renders the readers it reaches.
-    useAtomValue: (atom: { readonly read?: "members"; readonly perm?: string }) => {
+    useAtomValue: (atom: { readonly read?: "members" | "people"; readonly perm?: string }) => {
       useSyncExternalStore(
         atoms.subscribe,
         () => atoms.version,
@@ -61,19 +61,21 @@ vi.mock("@effect/atom-react", async () => {
       );
       return atom.read === "members"
         ? AsyncResult.success(state.group)
-        : atom.perm === undefined
-          ? true
-          : (state.perms[atom.perm] ?? true);
+        : atom.read === "people"
+          ? AsyncResult.success({ people: [] })
+          : atom.perm === undefined
+            ? true
+            : (state.perms[atom.perm] ?? true);
     },
   };
 });
 vi.mock("./state/kinClient", () => ({
   kinClient: new Proxy(
-    { chatMembers: () => ({ read: "members" }) },
+    { chatMembers: () => ({ read: "members" }), people: () => ({ read: "people" }) },
     {
       get: (target, key) =>
-        key === "chatMembers"
-          ? target.chatMembers
+        key === "chatMembers" || key === "people"
+          ? target[key]
           : { name: key, permissionAtom: () => ({ perm: key }) },
     },
   ),

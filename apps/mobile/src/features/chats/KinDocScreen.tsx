@@ -74,6 +74,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { ListSection } from "../../components/ui/ListSection";
+import { useKinPreventRemove } from "./kinFormNavigation";
 import { Menu } from "../../components/ui/Menu";
 import { Chip } from "../../components/ui/Chip";
 import { Notice } from "../../components/ui/Notice";
@@ -412,6 +413,16 @@ function KinDocBody(
   const openLink = useOpenPullRequest();
   const restore = useKinDocRestore(target, doc.key, doc);
   const edit = useKinDocEdit(target, props.onRefresh);
+  const sectionChanged = edit.editing !== null && edit.editing.text !== edit.editing.opened.was;
+  useKinPreventRemove(sectionChanged, ({ data }) =>
+    Dialog.confirm({
+      title: KIN_DOCS.discard.title,
+      cancelText: KIN_DOCS.discard.keep,
+      confirmText: KIN_DOCS.discard.confirm,
+      destructive: true,
+      onConfirm: () => navigation.dispatch(data.action),
+    }),
+  );
   const canRender = useAtomValue(kinClient.docRender.permissionAtom(environmentId));
   const render = useAtomCommand(kinClient.docRender, { reportFailure: false });
   const [making, setMaking] = useState(false);
@@ -712,6 +723,8 @@ function KinDocBody(
         <KinScrollView
           ref={scroll}
           className="flex-1"
+          // The section editor's Save and Cancel answer the first tap with the keyboard up.
+          keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 48 }}
         >

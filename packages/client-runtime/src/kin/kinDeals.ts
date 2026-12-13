@@ -936,7 +936,7 @@ export const KIN_DEAL_NUMBERS = {
   winRate: "Win rate, 90 days",
   noneDecided: "None decided yet",
   sources: "New prospects this month",
-  notSaid: "Not said",
+  notSaid: "Source not recorded",
   nothing: "Nothing",
   openDeals: (name: string) => `Open deals looked after by ${name}`,
   basis: "Each deal keeps its own currency; figures are added up within a currency only.",

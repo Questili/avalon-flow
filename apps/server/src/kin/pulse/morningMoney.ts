@@ -19,6 +19,7 @@ import { billedParty } from "../work/billTo.ts";
 import { fold } from "../work/nameMatch.ts";
 import { countedEntry, owedInvoices, ownerZone } from "../work/recordRows.ts";
 import { KIN_OWNER_LEVEL, type KinViewer, seenBy, viewerOfPeople } from "../work/teamView.ts";
+import { asideRecords, liveHolds } from "./holds.ts";
 import { invoiceAsides } from "./invoiceAsides.ts";
 import {
   BANK_SENDER_WAITING,
@@ -171,6 +172,7 @@ export const morningMoneyLines = Effect.fn("KinMorningMoney.lines")(function* (i
   readonly orgId: KinOrgId;
   readonly now: number;
   readonly viewer: KinViewer;
+  readonly personId?: KinPersonId | undefined;
   readonly said?: string | undefined;
   readonly offeredFacts?: ReadonlySet<string> | undefined;
 }) {
@@ -215,7 +217,13 @@ export const morningMoneyLines = Effect.fn("KinMorningMoney.lines")(function* (i
           rest(entries.length - MONEY_SHOWN, entries.slice(MONEY_SHOWN)),
         ];
   const overdue = (yield* owedInvoices({ orgId, now, seen })).filter((one) => one.overdue);
-  const asides = yield* invoiceAsides({ orgId, at: now, viewer: input.viewer, invoices: overdue });
+  const asides = yield* invoiceAsides({
+    orgId,
+    at: now,
+    viewer: input.viewer,
+    personId: input.personId,
+    invoices: overdue,
+  });
   // Only the owner level can open the chat a card waits in.
   const cards = input.viewer._tag === "ownerLevel";
   const told = overdue.filter(
@@ -265,8 +273,18 @@ export const morningMoneyLines = Effect.fn("KinMorningMoney.lines")(function* (i
     WHERE r.org_id = ${orgId} AND r.register_id = 'quotes' AND r.state = 'waiting'
       AND ${countedEntry(sql)} AND ${seen}
     ORDER BY "lastAt", r.key`;
+  const heldQuotes =
+    quotes.length === 0 || input.personId === undefined
+      ? undefined
+      : yield* asideRecords({
+          orgId,
+          personId: input.personId,
+          holds: yield* liveHolds(orgId, now),
+          recordIds: quotes.map((quote) => quote.recordId),
+        });
   const waiting = quotes.filter(
     (one) =>
+      !heldQuotes?.has(one.recordId) &&
       one.lastAt <= now - toMs(limits("quote_follow_up_days", one.clientId ?? undefined)) &&
       !saysName(one.number, one.title),
   );
@@ -328,6 +346,7 @@ export const morningMoneyFor = Effect.fn("KinMorningMoney.forChat")(function* (i
     now: input.now,
     said: input.said,
     offeredFacts: input.offeredFacts,
+    personId: readers.length === 1 ? readers[0]?.personId : undefined,
     viewer: owners ? KIN_OWNER_LEVEL : viewerOfPeople(readers.map((reader) => reader.personId)),
   });
 });

@@ -157,11 +157,13 @@ const seed = Effect.gen(function* () {
     who: Identity.PersonIdentity | Identity.AgentIdentity,
     chatId: KinChatId,
     body: string,
+    replyTo?: KinMessageId,
   ) =>
     chats
       .send(who, {
         chatId,
         body,
+        ...(replyTo ? { replyTo } : {}),
         clientMessageId: `send-${++sends}`,
         ...(who._tag === "agent" ? { intent: "answer" as const } : {}),
       })
@@ -804,6 +806,9 @@ it.effect(
           .map((event) => event.agentId),
         ["tech"],
       );
+      const human = yield* say(owner, chatId, "@Priya can you check the proof?");
+      assert.deepStrictEqual(human.mentions, [memberId("Priya")]);
+      assert.isFalse((yield* events).some((event) => event.messageId === human.messageId));
       // Longest name wins: @Growth lead never also names Growth.
       const longest = yield* say(owner, chatId, "@Growth lead and @Priya please review");
       assert.deepStrictEqual(longest.mentions, [memberId("Growth lead"), memberId("Priya")]);
@@ -2639,8 +2644,16 @@ it.effect(
       yield* say(defaultTurn, chatId, "Zero errors on staging.");
       yield* queue.finish({ orgId, wakeupId: defaultTurn.wakeupId, status: "completed" });
 
+      const humanReply = yield* say(owner, chatId, "I saw the same thing.", unnamed.messageId);
+      assert.deepStrictEqual(yield* wokenFor(humanReply.messageId), []);
+
       // 1c. One agent named (@Growth lead): Growth wakes and default answerer stays silent.
-      const onlyGrowth = yield* say(priya, chatId, "@Growth lead Send the signup count.");
+      const onlyGrowth = yield* say(
+        priya,
+        chatId,
+        "@Growth lead Send the signup count.",
+        humanReply.messageId,
+      );
       assert.deepStrictEqual(yield* wokenFor(onlyGrowth.messageId), ["growth"]);
       const growthOnlyTurn = yield* wake(growth);
       // 1d. Reaction-only agent reply works in a group without requiring text.

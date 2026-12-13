@@ -13,6 +13,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinChatListItem } from "./KinChatList";
+import { clearKinDraft, kinDraftKey, restoreDraft } from "./kinDraft";
 
 const env = EnvironmentId.make("env-1");
 const chatId = KinChatId.make("chat-task-w12");
@@ -81,5 +82,32 @@ describe("a task chat in the chat list", () => {
     expect(group!.getAttribute("aria-label")).not.toMatch(/^Task: /);
     expect(task!.querySelector("[data-kin-avatar]")).toBeNull();
     expect(group!.querySelector("[data-kin-avatar]")).not.toBeNull();
+  });
+});
+
+describe("an unsent draft in the chat list", () => {
+  it("shows its first line to its author and goes when the box is emptied", async () => {
+    const draftKey = kinDraftKey(env, "org-1", chatId);
+    restoreDraft(draftKey, "Invented: send the proof Friday\nand the logos Monday");
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <ul>
+          <KinChatListItem
+            row={row(undefined)}
+            environmentId={env}
+            active={false}
+            onOpen={() => {}}
+          />
+        </ul>
+      </AppAtomRegistryProvider>,
+    );
+    const draftLine = page.getByText("Draft:", { exact: false });
+    await expect.element(draftLine).toBeVisible();
+    const link = page.getByRole("link").element();
+    expect(link.textContent).toContain("Draft: Invented: send the proof Friday");
+    expect(link.textContent).not.toContain("logos");
+    expect(link.getAttribute("aria-label")).toContain("Draft: Invented: send the proof Friday");
+    clearKinDraft(draftKey);
+    await expect.element(draftLine).not.toBeInTheDocument();
   });
 });

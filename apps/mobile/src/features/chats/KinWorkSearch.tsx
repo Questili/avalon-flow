@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { Keyboard, ScrollView, type TextInputInstance, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar } from "./components/KinAppBar";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";

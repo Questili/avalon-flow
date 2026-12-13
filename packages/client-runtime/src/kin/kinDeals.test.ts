@@ -624,7 +624,9 @@ describe("the figures", () => {
       label: "Win rate, 90 days",
       value: "2 won of 3",
     });
-    expect(kinDealMonthRows(numbers).sources).toEqual([{ label: "Not said", value: "1" }]);
+    expect(kinDealMonthRows(numbers).sources).toEqual([
+      { label: "Source not recorded", value: "1" },
+    ]);
   });
 
   it("lists a move with its stages and who looks after it, and each person's own filter", () => {

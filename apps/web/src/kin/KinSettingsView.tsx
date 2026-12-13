@@ -1,3 +1,5 @@
+import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
+import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
 import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -304,6 +306,7 @@ function KinSettingsMenu(props: {
   readonly onOpen: (page: KinSettingsPage) => void;
 }) {
   const m = useMessages();
+  const attention = useKinComputerAttention(kinClient, kinHostKeptTarget(useKinHost()));
   const [computerOpen, setComputerOpen] = useState(false);
   return (
     // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
@@ -357,6 +360,11 @@ function KinSettingsMenu(props: {
                     >
                       <Icon />
                       <span className="truncate">{m(hub.title)}</span>
+                      {attention && hub.pages.includes("host") ? (
+                        <span className="size-2 shrink-0 rounded-full bg-destructive">
+                          <span className="sr-only">{m(KIN_HOST_STATUS_COPY.attention)}</span>
+                        </span>
+                      ) : null}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 );

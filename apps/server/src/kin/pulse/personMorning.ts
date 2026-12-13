@@ -346,6 +346,7 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const money = yield* morningMoneyLines({
       orgId,
       now: at,
+      personId,
       viewer,
     });
     // Written from what is true at its minute, and only with something untold: else none that day.

@@ -47,7 +47,7 @@ import { Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar } from "./components/KinAppBar";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -62,6 +62,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinFilesUndoToast } from "./components/KinFilesUndoToast";
+import { KinFilesPath } from "./components/KinFilesPath";
 import { KinLoading } from "./components/KinScreenState";
 import { KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { KinWorkLoading, KinWorkStaleNotice } from "./components/KinWorkPieces";
@@ -118,6 +119,16 @@ const ICON: Record<KinFileIcon, AppSymbolName> = {
 };
 
 const quiet = { reportFailure: false } as const;
+
+/** The folder a Files page shows, or null for Trash, Recent and pages handing over to a file. */
+function kinFilesRouteFolder(params: object | undefined): string | undefined | null {
+  if (params === undefined) return undefined;
+  const other = ["trash", "view", "file", "doc"].some(
+    (key) => key in params && params[key as keyof typeof params] !== undefined,
+  );
+  if (other) return null;
+  return "folder" in params && typeof params.folder === "string" ? params.folder : undefined;
+}
 
 /**
  * Files on the phone: one folder per page, so Back walks up; Trash is a page of its own. The top
@@ -245,8 +256,8 @@ export function KinFilesPage(
   const atTop = props.folderId === null && view === undefined;
   const grid = !trash && !searching && display.view === "grid";
   const canAdd = canChange && folder !== null;
-  const crumbs =
-    listed === null || view !== undefined ? [] : kinFilesCrumbs(listed, m).map((step) => step.name);
+  const steps = listed === null || view !== undefined ? [] : kinFilesCrumbs(listed, m);
+  const crumbs = steps.map((step) => step.name);
   // A read that failed keeps no name from the link: the page says only what the host confirmed.
   const known =
     view !== undefined || (AsyncResult.isFailure(result) && listed === null)
@@ -318,6 +329,22 @@ export function KinFilesPage(
     });
     setBusy(null);
     setProblem(said);
+  };
+
+  // A folder above is usually a page under this one: go back to it, as Back would, else open it.
+  const openAbove = (index: number) => {
+    const step = steps[index];
+    if (step === undefined) return;
+    const folder = step.top ? undefined : String(step.id);
+    const routes = navigation.getState()?.routes ?? [];
+    const at = routes.findLastIndex(
+      (route, at) =>
+        at < routes.length - 1 &&
+        route.name === "KinFiles" &&
+        kinFilesRouteFolder(route.params) === folder,
+    );
+    if (at >= 0) return navigation.dispatch(StackActions.pop(routes.length - 1 - at));
+    push(step.top ? {} : { folder: step.id, name: step.name, above: crumbs.slice(0, index) });
   };
 
   // A doc or a file opens as a page over this folder, so Back returns here as it was left.
@@ -679,6 +706,9 @@ export function KinFilesPage(
                     {busy}
                   </Text>
                 </View>
+              )}
+              {view !== undefined || searching || crumbs.length < 2 ? null : (
+                <KinFilesPath names={crumbs} onOpen={openAbove} />
               )}
               {view !== undefined || searching || entries.length === 0 ? null : (
                 <KinFilesDisplayControls {...display} />

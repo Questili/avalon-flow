@@ -872,6 +872,30 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a private owner snooze does not suppress the same fact in a shared check-in", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* record({ key: "W-2", list: "work", title: "Invented brochure", dueAt: MONDAY - DAY });
+      yield* KinPulse.aside({
+        orgId,
+        at: SLOT - HOUR,
+        viewer: { _tag: "owner" },
+        by: { _tag: "person", personId: owner },
+        recordKey: "W-2",
+        action: "set",
+        until: SLOT + 2 * DAY,
+        note: null,
+        holding: { _tag: "may", forPersonId: owner, onWordOf: null },
+      });
+      assert.deepStrictEqual(yield* checkIn(SLOT), { _tag: "nothing_new" });
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at) VALUES ('other-reader', ${orgId}, ${`chat-${chief}`}, 'person', ${mate}, 'member', ${stamp})`;
+      const shared = yield* checkIn(SLOT + DAY);
+      assert.strictEqual(shared._tag === "queued" ? shared.facts : 0, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a fact someone has in hand brings no check-in, and is told once when it is back", () =>
     Effect.gen(function* () {
       yield* seed;

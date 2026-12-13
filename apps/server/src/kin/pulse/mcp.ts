@@ -236,7 +236,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseRead
 const NOT_ON_WORD =
   "Only a person can set something aside or lift it: in their own message to you, or from Needs attention. This turn was not woken by a person's own message, so nothing changed.";
 
-/** The company's hold on an owner-level person's word; a teammate's own on theirs. */
+/** A request to snooze belongs to the person who made it, regardless of role. */
 const holdingOf = Effect.fn("KinPulseTools.holding")(function* (
   lead: Pick<Lead, "orgId" | "agentId" | "wakeupId">,
 ) {
@@ -249,7 +249,7 @@ const holdingOf = Effect.fn("KinPulseTools.holding")(function* (
     ? ({ _tag: "refused", message: NOT_ON_WORD } satisfies KinPulse.Holding)
     : ({
         _tag: "may",
-        forPersonId: word.ownerLevel ? null : word.personId,
+        forPersonId: word.personId,
         onWordOf: word.personId,
       } satisfies KinPulse.Holding);
 });

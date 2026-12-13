@@ -52,7 +52,7 @@ function usePages({ block, kit }: Props, list: List) {
     readonly problem: string | null;
   } | null>(null);
   const current = list.more > 0 && answer?.seq === view.seq ? answer : null;
-  // A narrowed Space's stamp includes the deals owner. A clients-only page's does not.
+  // Older hosts omit the owner from a clients-only page stamp; compare those pages to each other.
   const baseStamp = list.list === "clients" && kit.owner !== null ? undefined : view.stamp;
   // A sorted or filtered prefix of the list isn't the first page of the block.
   const local = list.more === 0;

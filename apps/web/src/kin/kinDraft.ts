@@ -5,9 +5,12 @@ import {
   kinDraftPrefill,
   KIN_COMPOSER_DRAFT_PREFIX,
 } from "@t3tools/client-runtime/kin/kinDraft";
+import { kinChatDraftLine } from "@t3tools/client-runtime/kin/kinChatListRows";
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { Atom } from "effect/reactivity";
+import { useMessages } from "gt-react";
 
 import {
   type ComposerThreadDraftState,
@@ -70,6 +73,26 @@ export const kinDraftAtom = Atom.family((key: string) =>
       useComposerDraftStore.getState().setPrompt(kinAttachmentTarget(key), text),
   ).pipe(Atom.keepAlive, Atom.withLabel("kin:draft")),
 );
+
+/**
+ * What a chat's row shows of this browser's unsent draft there: its first line, else what files it
+ * holds; null when the box is empty, so sending or deleting it clears the row.
+ */
+export function useKinChatDraftLine(draftKey: string): string | null {
+  const m = useMessages();
+  const text = useAtomValue(kinDraftAtom(draftKey));
+  // A string, so the store hands back the same value until the counts change.
+  const held = useComposerDraftStore((state) => {
+    const draft = state.draftsByThreadKey[kinComposerDraftKey(draftKey)];
+    return draft === undefined ? "0:0" : `${draft.images.length}:${draft.files.length}`;
+  });
+  const [images = 0, files = 0] = held.split(":").map(Number);
+  const attachments = [
+    ...Array.from({ length: images }, () => ({ type: "image" })),
+    ...Array.from({ length: files }, () => ({ type: "file" })),
+  ];
+  return kinChatDraftLine({ text, attachments }, m);
+}
 
 /** A picture or file still being written to storage, or a file, would not come back whole. */
 export function hasUnsentKinDraft(): boolean {

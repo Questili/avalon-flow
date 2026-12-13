@@ -58,6 +58,7 @@ const notFound = new KinChatError({
 const watchColumns = (sql: SqlClient.SqlClient) => sql`w.watch_id AS "watchId", w.kind,
   w.source_key AS "sourceKey", w.record_id AS "recordId", w.subject_ref AS "subjectRef", w.about,
   w.agent_id AS "agentId", w.latest_by AS "latestBy", w.looked_at AS "lookedAt",
+  w.last_outcome AS "lastOutcome", w.last_line AS "lastLine",
   w.created_at AS "createdAt", w.next_look_at AS "nextLookAt", w.interval_ms AS "intervalMs",
   w.asked_look_at AS "askedLookAt", w.aside, w.aside_until AS "asideUntil", w.source`;
 
@@ -172,6 +173,30 @@ export const reopenRetired = Effect.fn("KinWatches.reopenRetired")(function* (
   if (opened.length > 0) yield* (yield* KinRefreshObserver).touch(orgId, "watches");
 });
 
+/**
+ * Reopens previously auto-closed watches when their condition is open again (for example, a
+ * reversed payment). Never overrides explicit stops, agent closures, or agent retirement.
+ */
+export const reopenAutoClosed = Effect.fn("KinWatches.reopenAutoClosed")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly at: number;
+  readonly watchIds: ReadonlyArray<string>;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { orgId, at, watchIds } = input;
+  if (watchIds.length === 0) return 0;
+  const opened = yield* sql`UPDATE kin_watches SET state = 'open', closed_at = NULL,
+      closed_how = NULL, closed_by_kind = NULL, closed_by_id = NULL, aside = 0,
+      aside_until = NULL, interval_ms = ${FIRST_INTERVAL_MS}, next_look_at = ${at},
+      asked_look_at = NULL, updated_at = ${at}
+    WHERE org_id = ${orgId} AND watch_id IN ${sql.in(watchIds)}
+      AND state = 'closed' AND closed_by_kind = 'code'
+      AND COALESCE(closed_how, '') <> ${RETIRED_HOW}
+    RETURNING watch_id`;
+  if (opened.length > 0) yield* (yield* KinRefreshObserver).touch(orgId, "watches");
+  return opened.length;
+});
+
 /** Every open watch of the org, oldest next look first. */
 export const openWatches = Effect.fn("KinWatches.open")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
@@ -238,14 +263,14 @@ const didOf = (look: Look): KinWatchDid =>
     ? "closed"
     : look.outcome._tag === "problem"
       ? "problem"
-      : look.checksWork
+      : look.outcome._tag === "changed" || look.checksWork
         ? "checked_work"
         : "nothing_new";
 const lineOf = (outcome: Look["outcome"]) =>
   outcome._tag === "closed"
     ? outcome.how
     : outcome._tag === "nothing_new"
-      ? "nothing new"
+      ? (outcome.line ?? "nothing new")
       : outcome.line;
 const evidenceOf = (outcome: Look["outcome"]): Evidence =>
   "evidence" in outcome ? outcome.evidence : [];

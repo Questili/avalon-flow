@@ -32,6 +32,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from "react";
 import { TextInput, View } from "react-native";
 
@@ -177,6 +178,7 @@ function LeadForm(props: {
   readonly suggested?: KinLeadDraft;
 }) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { environmentId, orgId, lead } = props;
   const creating = lead === null;
   const [initial] = useState<KinLeadDraft>(() =>
@@ -327,7 +329,13 @@ function LeadForm(props: {
 
   const left = KIN_LEAD_CHARTER_MAX - draft.charter.length;
   const ready = creating ? kinAgentReadyCharacterLine(draft) : null;
-  const nameProblem = problem?.field === "name" || problem?.field === "area" ? problem.text : null;
+  // Create waits for a valid form, and says why once something is typed: an empty name only
+  // shows "Required" in its field, so a fresh form opens without an error.
+  const checked = kinLeadDraftCheck(draft);
+  const held =
+    checked.ok || draft.name.trim() === "" ? null : { field: checked.field, text: checked.problem };
+  const shown = problem ?? held;
+  const nameProblem = shown?.field === "name" || shown?.field === "area" ? shown.text : null;
   return (
     <FormFrame
       title={creating ? "New agent" : "Edit agent"}
@@ -336,7 +344,12 @@ function LeadForm(props: {
         label: creating ? "Create" : "Save",
         onPress: () => void save(),
         loading: saving,
-        disabled: !allowed || saving || (!creating && !dirty) || (firstAgent && model === null),
+        disabled:
+          !allowed ||
+          saving ||
+          !checked.ok ||
+          (!creating && !dirty) ||
+          (firstAgent && model === null),
       }}
     >
       {problem?.field === null ? <ErrorBanner message={problem.text} /> : null}
@@ -371,6 +384,7 @@ function LeadForm(props: {
           <Field
             label="Name"
             value={draft.name}
+            placeholder={m(KIN_AGENTS_COPY.required)}
             maxLength={KIN_LEAD_NAME_MAX}
             editable={allowed && !saving}
             autoFocus={creating && initial.name === ""}
@@ -415,11 +429,11 @@ function LeadForm(props: {
           />
         </ListSection>
         <Note
-          problem={problem?.field === "charter" ? problem.text : null}
+          problem={shown?.field === "charter" ? shown.text : null}
           hint={
             left <= 100
-              ? `It reads this before every reply. ${left} characters left.`
-              : "It reads this before every reply. Say what it owns and what it must never do on its own."
+              ? `${m(KIN_AGENTS_COPY.charterHint)} ${left} characters left.`
+              : `${m(KIN_AGENTS_COPY.charterHint)} Say what it owns and what it must never do on its own.`
           }
         />
       </View>
@@ -468,7 +482,7 @@ function LeadForm(props: {
           />
         </ListSection>
         <Note
-          problem={problem?.field === "intro" ? problem.text : null}
+          problem={shown?.field === "intro" ? shown.text : null}
           hint={KIN_AGENTS_COPY.teammateViewHint}
         />
       </View>

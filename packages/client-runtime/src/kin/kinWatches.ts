@@ -44,11 +44,11 @@ function kinWatchTime(at: number, now: number, words: KinWatchWords = {}): strin
   return `${formatKinWhen(at, "weekdayShort", { zone, locale: words.locale })} ${time}`;
 }
 
-/** What Kin is doing, after "Kin is", by kind: "watching for the payment". */
+/** What Kin is doing, after "Kin is", by kind: "watching for a recorded payment". */
 export function kinWatchAbout(watch: Pick<KinWatchLine, "kind" | "about">): string {
   switch (watch.kind) {
     case "invoice_paid":
-      return "watching for the payment";
+      return "watching for a recorded payment";
     case "reply_owed":
       return `watching for ${watch.about}'s reply`;
     case "task_out":
@@ -100,14 +100,16 @@ export function kinWatchLine(
     return { text, actions: ["again"] };
   }
   if (watch.looking) return { text: "Avalon Flow is looking now", actions: ["stop"] };
-  if (watch.aside !== null)
+  if (watch.aside !== null) {
+    const paidSuffix = watch.kind === "invoice_paid" ? " · closes if paid" : "";
     return {
       text:
         watch.aside.until === null
-          ? "Avalon Flow will look again after the hold is lifted"
-          : `Avalon Flow will look again after the hold ends on ${formatKinWhen(ms(watch.aside.until), "date", { zone: zoneOf(words), locale: words.locale })}`,
+          ? `Avalon Flow will look again after the hold is lifted${paidSuffix}`
+          : `Avalon Flow will look again after the hold ends on ${formatKinWhen(ms(watch.aside.until), "date", { zone: zoneOf(words), locale: words.locale })}${paidSuffix}`,
       actions: ["stop"],
     };
+  }
   const about = `Avalon Flow is ${kinWatchAbout(watch)}`;
   const next = watch.nextLookAt === null ? "" : ` · next look about ${time(watch.nextLookAt)}`;
   const actions: ReadonlyArray<KinWatchAction> = ["look", "stop"];
@@ -128,20 +130,25 @@ export function kinWatchLine(
             : `${about} · ${time(watch.lookedAt)}: ${watch.lastLine ?? "something changed"}${next}`,
         actions,
       };
-    default:
+    default: {
+      const detail =
+        watch.lastLine === null || watch.lastLine === "nothing new"
+          ? "nothing new"
+          : watch.lastLine;
       return {
         text:
           watch.lookedAt === null
             ? `${about}${next}`
-            : `${about} · looked ${time(watch.lookedAt)}, nothing new${next}`,
+            : `${about} · looked ${time(watch.lookedAt)}, ${detail}${next}`,
         actions,
       };
+    }
   }
 }
 
 export const KIN_WATCH_LOG_TITLE = "What Avalon Flow checked";
 export const KIN_WATCH_LOG_INTRO =
-  "Avalon Flow checks unfinished work every 45 minutes, day and night.";
+  "Avalon Flow checks unfinished work when records change, and spaces out fallback checks when nothing moves.";
 
 /** The line's buttons, the log's paging, and what a failed tap or read says. */
 export const KIN_WATCH_COPY = {
@@ -279,11 +286,12 @@ export function kinWatchLogLines(
     }
     const { look } = row;
     const why = KIN_WATCH_WHY_LABELS[look.why];
-    const found = look.did === "nothing_new" ? "" : `: ${look.line}`;
+    const didLabel = look.outcome === "changed" ? "Updated" : KIN_WATCH_DID_LABELS[look.did];
+    const found = look.did === "nothing_new" && look.outcome !== "changed" ? "" : `: ${look.line}`;
     const line: KinWatchLogLine = {
       row,
       title: look.about,
-      detail: [time(look.at), `${KIN_WATCH_DID_LABELS[look.did]}${found}`, why]
+      detail: [time(look.at), `${didLabel}${found}`, why]
         .filter((part) => part !== null)
         .join(" · "),
     };

@@ -1,4 +1,4 @@
-import type { KinHostStatusRow } from "@t3tools/contracts";
+import type { KinComputerNotice, KinHostStatusRow } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -13,6 +13,10 @@ type State = KinHostStatusRow["state"];
 export const KIN_HOST_STATUS_COPY = {
   title: msg({ context: "heading: how each part of the host computer is doing" })`Status`,
   refresh: msg("Refresh"),
+  notices: msg("Recent notices"),
+  attention: msg("Needs attention"),
+  settingsAttention: msg("Settings. Avalon Flow’s computer needs attention."),
+  openAgents: msg("Open Agents"),
   loading: msg("Reading how each part is doing…"),
   failed: msg("Couldn't read the status of Avalon Flow's computer."),
   refused: msg("Only the owner or a co-owner can see this status."),
@@ -47,6 +51,9 @@ const STATE_LABELS = {
   needs_attention: msg("Needs attention"),
   failing: msg({ context: "a status: not working" })`Failing`,
 } satisfies Record<State, unknown>;
+
+export const kinComputerNeedsAttention = (rows: ReadonlyArray<KinHostStatusRow>) =>
+  rows.some((row) => row.state === "needs_attention" || row.state === "failing");
 
 const SEVERITY: Readonly<Record<State, number>> = { failing: 0, needs_attention: 1, ok: 2 };
 
@@ -166,6 +173,80 @@ export function kinHostStatusView(
     allFine: null,
     lastRestart: null,
   };
+}
+
+function noticeArea(id: string): Area | null {
+  if (id.startsWith("kin-trouble:")) {
+    switch (id.split(":").at(-2)) {
+      case "space":
+        return "disk_space";
+      case "backup":
+        return "backup";
+      case "connection":
+        return "connections";
+      case "memory":
+        return "memory_writes";
+      default:
+        return "agents";
+    }
+  }
+  if (id.startsWith("kin-no-lead:")) return "agents";
+  if (id.startsWith("kin-host:low-space:")) return "disk_space";
+  if (id.startsWith("kin-host:backup-failed:")) return "backup";
+  if (id.startsWith("kin-offline:")) return "last_restart";
+  if (id.startsWith("kin-dream-failed:")) return "memory_nightly";
+  if (id.startsWith("kin-memory-write:")) return "memory_writes";
+  if (id.startsWith("kin-memory:")) return "memory_online";
+  return null;
+}
+
+/** Keep the event's words separate from what the computer says about that area now. */
+export function kinComputerNotices(
+  notices: ReadonlyArray<KinComputerNotice>,
+  rows: ReadonlyArray<KinHostStatusRow> | null,
+  now: number,
+  can: KinHostStatusAbilities | null,
+  resolve: M = mFallback,
+) {
+  const current = kinHostStatusView(rows ?? [], now, can, resolve);
+  return notices.map((notice) => {
+    const id = notice.messageId;
+    const area = noticeArea(id);
+    const row = rows?.find((item) => item.area === area);
+    // An older restart must never offer to mark a newer one handled.
+    const active = current.rows.find(
+      (item) =>
+        item.area === area &&
+        item.state !== "ok" &&
+        (item.control !== "mark_handled" || id === `kin-offline:${item.episode}`),
+    );
+    const title =
+      area !== null
+        ? resolve(AREA_TITLES[area])
+        : id.startsWith("kin-reminder-failed:")
+          ? resolve(msg("Reminder"))
+          : id.startsWith("kin-running-spend:")
+            ? resolve(msg("Agent usage"))
+            : resolve(msg("Computer notice"));
+    const state =
+      row !== undefined
+        ? resolve(STATE_LABELS[row.state])
+        : area !== null
+          ? resolve(msg("Status unavailable"))
+          : notice.waiting
+            ? resolve(KIN_HOST_STATUS_COPY.attention)
+            : resolve(msg("For information"));
+    return {
+      id,
+      title,
+      body: notice.body,
+      when: kinHostWhen(now)(notice.createdAt),
+      status: resolve(msg`Now: ${{ state }}`),
+      action: active?.action ?? null,
+      active,
+      openAgents: id.startsWith("kin-no-lead:") && active !== undefined,
+    };
+  });
 }
 
 /** What the Status part shows when the read failed, said as `kinFailure` says it. */

@@ -284,6 +284,7 @@ export const replayColumns = new Map([
   ],
   ["kin_pulse_nudges", "agent_id chat_id day fact_key org_id person_id sent_at"],
   ["kin_pulse_seeds", "org_id seed seeded_at"],
+  ["kin_pulse_snoozes", "fact_key org_id person_id set_at until_at"],
   ["kin_pulse_told", "event_id fact_key org_id person_id sig told_at"],
   ["kin_push_about", "at key org_id ref"],
   [

@@ -391,6 +391,17 @@ export function KinOutlookSection(
           {props.partners === false ? null : (
             <KinPartnersToName {...props} rows={view.partners} unsaid={view.unsaid} />
           )}
+          {view.overdue === null ? null : (
+            <ListRow
+              label={view.overdue.action}
+              description={view.overdue.note}
+              onPress={() =>
+                view.overdue!.open._tag === "record"
+                  ? open(view.overdue!.open.key)
+                  : openMore(view.overdue!.open.list)
+              }
+            />
+          )}
           {view.notes.length + view.runway.length === 0 ? null : (
             <Text textRole="footnote" className="bg-grouped-card px-4 py-2 text-foreground-muted">
               {[...view.notes, ...view.runway.map((one) => one.text)].join(" ")}

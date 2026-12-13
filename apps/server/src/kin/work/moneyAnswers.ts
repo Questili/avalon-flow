@@ -1298,6 +1298,9 @@ export const outlookAnswer = (view: Outlook) => ({
     due: dayIn(one.dueAt, view.timeZone),
     balance: formatMoney(one.money),
   })),
+  ...(view.overdueIn.length > ITEMS_SHOWN
+    ? { moreOverdueNotCounted: view.overdueIn.length - ITEMS_SHOWN }
+    : {}),
   ...(view.undatedIn.length === 0 ? {} : { owedWithNoDueDate: shown(view.undatedIn) }),
   ...(view.laterIn.length === 0 ? {} : { owedDueLater: shown(view.laterIn) }),
   goingOut: itemsShown(view.dueOut, view.timeZone),

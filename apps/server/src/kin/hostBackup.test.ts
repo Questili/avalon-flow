@@ -240,8 +240,27 @@ it.effect.each(["retired", "none", "paused", "stopped"] as const)(
       const first = yield* Queue.take(list);
       const unreadIn = (chats: ReadonlyArray<{ chatId: string; unread: number }>) =>
         chats.find((chat) => chat.chatId === "rhea-chief")?.unread;
-      if (scenario === "retired")
-        assert.strictEqual(first._tag === "snapshot" ? unreadIn(first.chats) : null, 1);
+      const care = yield* KinHostCare.KinHostCare;
+      if (scenario === "retired") {
+        assert.strictEqual(first._tag === "snapshot" ? unreadIn(first.chats) : null, 0);
+        assert.strictEqual(
+          first._tag === "snapshot"
+            ? first.chats.find((row) => row.chatId === "rhea-chief")?.lastMessageAt
+            : undefined,
+          null,
+        );
+        assert.strictEqual(
+          first._tag === "snapshot"
+            ? first.chats.find((row) => row.chatId === "rhea-chief")?.lastMessage
+            : undefined,
+          null,
+        );
+      }
+      const notices = (yield* care.status(orgId, rhea.personId)).notices;
+      assert.isTrue(notices?.some((item) => item.body === body && item.waiting));
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('other', ${orgId}, 'other', 'Other', ${DateTime.formatIso(DateTime.makeUnsafe(NOW))}, 'co_owner')`;
+      assert.deepStrictEqual((yield* care.status(orgId, KinPersonId.make("other"))).notices, []);
       yield* TestClock.adjust("1 day");
       // A good backup, so the check posts nothing new and the row changes only by the notice.
       yield* (yield* FileSystem.FileSystem).writeFileString(
@@ -256,14 +275,24 @@ it.effect.each(["retired", "none", "paused", "stopped"] as const)(
         (yield* messages).map((message) => [message.body, message.resolvedAt !== null]),
         [[body, true]],
       );
-      // Settled, the notice leaves the row's unread count (and the badge) while the list is open.
+      // Settling the notice keeps the open chat list and badge quiet.
       if (scenario === "retired") {
-        let unread: number | undefined;
-        while (unread !== 0) {
-          const event = yield* Queue.take(list);
-          if (event._tag === "chat" && event.chat.chatId === "rhea-chief")
-            unread = event.chat.unread;
-        }
+        const event = yield* Queue.take(list);
+        assert.strictEqual(event._tag, "waiting");
+        const after = yield* Stream.runHead(
+          (yield* Chat.KinChatService).subscribeChats([rhea], {}),
+        );
+        assert.strictEqual(
+          Option.isSome(after) && after.value._tag === "snapshot"
+            ? unreadIn(after.value.chats)
+            : null,
+          0,
+        );
+        assert.isTrue(
+          (yield* care.status(orgId, rhea.personId)).notices?.some(
+            (item) => item.body === body && !item.waiting,
+          ),
+        );
       }
       // Down again the same day: a new episode, told again.
       yield* TestClock.adjust("1 hour");

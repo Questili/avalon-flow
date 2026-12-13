@@ -52,6 +52,7 @@ import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { useKinWorkDirectory, type KinWorkDirectory } from "../useKinWork";
 import { BlockHeader } from "./BlockHeader";
 import { reads, type Kit } from "./kit";
+import { ProspectSearch } from "./ProspectSearch";
 import { openDeal } from "./SpaceDeal";
 import { SpaceNote, SpaceRowSkeletons, SpaceSurface } from "./surfaces";
 
@@ -138,6 +139,7 @@ export function SpaceDealFilters(props: { readonly block: KinSpaceSlot; readonly
           {kit.m(KIN_SPACE_COPY.clear)}
         </Button>
       )}
+      {kit.view.space === "prospects" ? <ProspectSearch kit={kit} /> : null}
     </div>
   );
 }

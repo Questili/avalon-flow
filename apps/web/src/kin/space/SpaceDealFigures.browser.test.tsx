@@ -135,9 +135,11 @@ vi.mock(import("../useKinDeals"), () => {
           ),
           more: 0,
         });
-      const all = (held.closed[input.state as "won" | "lost"] as Array<KinDealRow>).filter(
-        (deal) => input.owner === undefined || sameOwner(deal.owner, input.owner),
-      );
+      const all = (
+        input.state === "open"
+          ? DEALS.map((_, i) => dealOf(i + 1))
+          : (held.closed[input.state as "won" | "lost"] as Array<KinDealRow>)
+      ).filter((deal) => input.owner === undefined || sameOwner(deal.owner, input.owner));
       const from = (input.offset as number | undefined) ?? 0;
       const deals = all.slice(from, from + (input.limit as number));
       return ready({ stages: STAGES, deals, more: all.length - from - deals.length });
@@ -640,6 +642,47 @@ describe("Deals' figures, filters and What we hear in Prospects", () => {
     );
     scrollTo("deal-figures");
     await snap("1-figures");
+  });
+
+  it("searches prospects and deals together without clearing the selected person", async () => {
+    await page.viewport(960, 800);
+    setup({
+      body: {
+        ...STARTER,
+        pages: STARTER.pages.map((one) =>
+          one.id !== "home"
+            ? one
+            : {
+                ...one,
+                blocks: [
+                  ...one.blocks,
+                  {
+                    type: "list",
+                    id: "prospects",
+                    source: { list: "clients" },
+                    layout: "rows",
+                    columns: ["title"],
+                    opens: "prospect",
+                  },
+                ],
+              },
+        ),
+      },
+    });
+    await using _screen = await render(<Space />);
+    await userEvent.click(page.getByRole("button", { name: "Looked after by: Everyone" }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: "Zoya" }));
+    await userEvent.fill(page.getByRole("searchbox"), "Clinic");
+    await expect
+      .element(page.getByRole("button", { name: /Prospect · Invented Tidewater Clinic/ }))
+      .toBeVisible();
+    await expect.element(page.getByText("Deal · Invented clinic scheduling pilot")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Looked after by: Zoya" })).toBeVisible();
+    expect(
+      held.asked.some(
+        (one) => one.state === "open" && !one.figuresOnly && sameOwner(one.owner, ZOYA),
+      ),
+    ).toBe(true);
   });
 
   it("narrows the pipeline, the figures, What we hear and Won and lost together, and Clear undoes it", async () => {

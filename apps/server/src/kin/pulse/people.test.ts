@@ -7,6 +7,7 @@ import {
   KinChatError,
   KinOrgId,
   KinPersonId,
+  KinRecordKey,
   type KinPulseEvent,
   kinPulseApply,
 } from "@t3tools/contracts";
@@ -20,6 +21,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
+import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
+import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
@@ -121,19 +124,95 @@ const watch = (personId: KinPersonId, onReader = false) =>
     return { first: first.read, next };
   });
 
+it.effect(
+  "a dated Later without a record survives a new read and does not overwrite anyone else's",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind,
+        url_host, auth, reach, state, created_at, updated_at)
+      VALUES (${orgId}, 'company', ${MAIL_PRESETS[0]!}, 'Company mail', 'builtin', 'mail.example',
+        'oauth', 'closed', 'active', 1, 1)`;
+      yield* ArrivalStore.gap(orgId, "company", { from: NOW - 3_600_000, to: NOW }, "Mail gap");
+      const read = (id: KinPersonId) =>
+        Pulse.read(as(id), { orgId, acceptSenses: ["mail_gap"] }).pipe(
+          Effect.map(({ facts }) => facts.find((fact) => fact.sense === "mail_gap")),
+        );
+      const factKey = (yield* read(ownerId))!.key;
+      const later = (id: KinPersonId, offset: number) =>
+        Pulse.handle(as(id), { orgId, factKey, action: "got_it", until: day(offset) });
+      yield* later(ownerId, 2);
+      assert.isUndefined(yield* read(ownerId));
+      assert.isDefined(yield* read(coraId));
+      yield* later(coraId, 1);
+      yield* Pulse.handle(as(ownerId), { orgId, factKey, action: "undo" });
+      assert.isDefined(yield* read(ownerId));
+      assert.isUndefined(yield* read(coraId));
+      yield* TestClock.setTime(NOW + 86_400_000);
+      assert.isDefined(yield* read(coraId));
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "an owner's second screen follows snooze and Undo without lifting a legacy company hold",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* seed;
+        const record = KinRecordKey.make("W-1");
+        const screen = yield* watch(ownerId);
+        yield* Pulse.aside(as(ownerId), { orgId, record, action: "set", until: day(1) });
+        yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
+        const held = yield* screen.next;
+        assert.deepStrictEqual<unknown>(held.folded, held.fresh);
+        assert.strictEqual(held.folded.outline?.open, 0);
+        assert.strictEqual(held.folded.setAside?.[0]?.liftable, true);
+        yield* KinPulse.aside({
+          orgId,
+          at: NOW,
+          viewer: { _tag: "owner" },
+          by: { _tag: "person", personId: ownerId },
+          recordKey: record,
+          action: "set",
+          until: null,
+          note: null,
+          holding: { _tag: "may", forPersonId: null, onWordOf: null },
+        });
+        const undo = Pulse.aside(as(ownerId), { orgId, record, action: "lift" });
+        yield* undo;
+        yield* undo;
+        yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
+        const legacy = yield* screen.next;
+        assert.deepStrictEqual<unknown>(legacy.folded, legacy.fresh);
+        assert.strictEqual(legacy.folded.outline?.open, 0);
+        assert.lengthOf(legacy.folded.setAside!, 1);
+        assert.include(legacy.folded.setAside?.[0], { mine: false, until: null, liftable: false });
+        assert.strictEqual((yield* Pulse.read(as(coraId), page)).outline?.open, 0);
+        assert.isTrue(legacy.folded.setAside?.[0]?.canResumeTeam);
+        yield* Pulse.aside(as(coraId), { orgId, record, action: "resume_team" });
+        assert.strictEqual((yield* Pulse.read(as(ownerId), page)).setAside?.length ?? 0, 0);
+        assert.isAbove((yield* Pulse.read(as(coraId), page)).outline!.open, 0);
+      }),
+    ).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("a co-owner made a member mid-stream has her Needs attention moved to a member's", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seed;
       yield* KinPulse.tick(orgId, NOW);
+      yield* Pulse.aside(as(coraId), { orgId, record: KinRecordKey.make("W-1"), action: "set" });
       const screen = yield* watch(coraId);
+      assert.lengthOf(screen.first.setAside!, 1);
       assert.isAbove(screen.first.facts.length, 0, "the owner's task as a co-owner sees it");
 
       yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${coraId}`;
       yield* (yield* KinRecords.KinRecords).peopleMoved(orgId, [coraId]);
       const { folded, fresh } = yield* screen.next;
-      assert.deepStrictEqual<unknown>(folded, fresh);
+      assert.deepStrictEqual<unknown>(folded, { ...fresh, setAside: [] });
+      assert.strictEqual(fresh.setAside, undefined);
       assert.strictEqual(folded.facts.length, 0, "a member is shown none of the owner's tasks");
     }),
   ).pipe(Effect.provide(testLayer)),
@@ -195,6 +274,24 @@ it.effect("Tasks' Needs you count rides the stream that asks for it and moves wi
       const folded = kinPulseApply(first.read, change).tasksNeedsYou;
       assert.strictEqual(folded, yield* tasksScreen);
       assert.strictEqual(folded, (first.read.tasksNeedsYou ?? 0) + 1);
+      yield* Pulse.aside(as(ownerId), {
+        orgId,
+        record: KinRecordKey.make("W-1"),
+        action: "set",
+        until: day(1),
+      });
+      yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
+      const paused = yield* Queue.take(events);
+      if (paused._tag !== "changed") return yield* Effect.die(new Error("No snooze."));
+      assert.strictEqual(paused.tasksNeedsYou, folded! - 1);
+      assert.strictEqual(yield* tasksScreen, folded, "the task itself stays put");
+      yield* TestClock.setTime(NOW + 86_400_000);
+      yield* KinPulse.tick(orgId, NOW + 86_400_000);
+      yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
+      const returned = yield* Queue.take(events);
+      if (returned._tag !== "changed") return yield* Effect.die(new Error("No expiry."));
+      assert.strictEqual(returned.tasksNeedsYou, folded);
+      assert.deepStrictEqual(returned.setAside, []);
       // A stream that didn't ask is sent no count.
       const plain = Option.getOrThrow(yield* Stream.runHead(Pulse.subscribe(as(ownerId), page)));
       assert.notProperty(plain._tag === "snapshot" ? plain.read : plain, "tasksNeedsYou");

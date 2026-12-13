@@ -8,6 +8,7 @@ import {
   kinSectionName,
   kinSectionNamed,
   kinSectionNameProblem,
+  kinSectionNamePreview,
   kinSectionNoun,
   kinSectionOn,
   kinSectionRenamed,
@@ -72,6 +73,7 @@ function KinSectionRow(props: {
   readonly waiting?: string | null;
   readonly children?: ReactNode;
 }) {
+  const m = useMessages();
   const words = KIN_SECTION_SWITCHES[props.id];
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -82,7 +84,7 @@ function KinSectionRow(props: {
     props.shell,
     heldOff ??
       // Its own page says nothing is deleted; Sections says it once, above every row.
-      (props.titled === "sentence" ? `${words.detail} ${words.kept}` : words.detail),
+      (props.titled === "sentence" ? `${m(words.detail)} ${words.kept}` : m(words.detail)),
   );
   const send = async (change: KinSectionChange) => {
     setBusy(true);
@@ -219,6 +221,7 @@ function KinSectionRenameDialog(props: {
   const [name, setName] = useState(renamed ? kinSectionName(props.shell, "clients") : "");
   const [noun, setNoun] = useState(renamed ? kinSectionNoun(props.shell, "clients") : "");
   const notReady = kinSectionNameProblem(name, noun);
+  const preview = kinSectionNamePreview(name, noun, useMessages());
   const unchanged =
     renamed &&
     name.trim() === kinSectionName(props.shell, "clients") &&
@@ -231,7 +234,7 @@ function KinSectionRenameDialog(props: {
       busy={props.busy}
       notReady={name.trim() === "" || unchanged ? "" : notReady}
       problem={props.problem}
-      typed={name !== "" || noun !== ""}
+      typed={!unchanged && (name !== "" || noun !== "")}
       onSubmit={() => props.onSave(name, noun)}
       onClose={props.onClose}
     >
@@ -257,6 +260,11 @@ function KinSectionRenameDialog(props: {
           />
         )}
       </KinSettingsField>
+      {preview === null ? null : (
+        <p role="status" className="text-sm wrap-anywhere text-muted-foreground">
+          {preview}
+        </p>
+      )}
     </KinSettingsFormDialog>
   );
 }

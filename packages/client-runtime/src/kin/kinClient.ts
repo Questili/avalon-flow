@@ -1726,6 +1726,7 @@ export function makeKinClient<R, ER>(
     /** The host page's Status part: one row per area. Read on open, on focus and on Refresh. */
     hostStatusList: createKinQueryAtomFamily(runtime, {
       label: "kin:host:status-list",
+      refreshIntervalMs: 60_000,
       execute: Effect.fn("KinClient.hostStatusList")(function* (input: KinHostInput) {
         return yield* readHostStatusList(input);
       }),

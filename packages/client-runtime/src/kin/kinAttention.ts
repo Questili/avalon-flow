@@ -15,6 +15,7 @@ import {
   formatKinWhen,
   kinWhenParts,
 } from "@t3tools/contracts";
+import { mFallback, msg, type M } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 
 import { kinMoneyDraft, kinMoneyText, kinRecordName } from "./kinLists.ts";
@@ -23,7 +24,7 @@ import { KIN_NEEDS_YOU_SHOWN, type KinNeedsYouRow } from "./kinWorkHome.ts";
 import { kinFailure } from "./kinAnswers.ts";
 import { kinIsDealKey } from "./kinDeals.ts";
 import { kinMoneyAboutText } from "./kinMoneyAnswers.ts";
-import { kinMidSentence, kinWorkName } from "./kinWork.ts";
+import { kinMidSentence, kinWorkName, type KinWorkNames } from "./kinWork.ts";
 
 /**
  * "Needs attention": what Kin worked out needs someone, on the screens it is about. One model for
@@ -37,23 +38,24 @@ export const KIN_ATTENTION = {
   laterTomorrow: "Tomorrow",
   laterMonday: "Monday",
   laterWeek: "A week",
-  pickDay: "Pick a day",
-  laterTitle: "Later until",
-  notNeeded: "Not needed",
-  handled: "Handled",
+  pickDay: msg("Pick a day"),
+  laterTitle: msg("Remind me on"),
+  notNeeded: msg("Dismiss reminder"),
+  handled: msg("Snoozed and handled"),
   undo: "Undo",
+  resumeTeam: msg("Resume for everyone"),
   /** A screen reader's name for one row's Undo among several. */
   undoFor: (title: string) => `Undo ${title}`,
   ask: (name: string) => `Ask ${name}`,
-  setAsideTitle: "Set aside until",
+  setAsideTitle: msg("Snooze for me until"),
   setAsideDay: "Until this day",
-  untilLifted: "Until I lift it",
-  setAsideSave: "Set aside",
+  untilLifted: msg("Until I lift it"),
+  setAsideSave: msg("Set aside"),
   cancel: "Cancel",
   failed: "Couldn't save that.",
   whatsNext: "What's next?",
   notNow: "Not now",
-  menu: (title: string) => `Later or not needed for ${title}`,
+  menu: (title: string) => `Snooze or dismiss reminder for ${title}`,
 } as const;
 
 /** "Not now" on a deal with no next step: its own hold, this many days. */
@@ -104,6 +106,7 @@ export interface KinAsideRow {
   /** "Set aside until 17 Dec · by Finance, on your word". */
   readonly detail: string;
   readonly liftable: boolean;
+  readonly canResumeTeam?: true;
 }
 
 /** Which facts a screen is about: the whole company, one project, one client, or Money. */
@@ -195,19 +198,21 @@ const openOf = (fact: KinPulseFact): KinAttentionOpen =>
       ? { type: "record", key: fact.subject.key }
       : { type: "none" };
 
-const dayLabel = (at: DateTime.Utc, now: Date) =>
-  formatKinWhen(
-    DateTime.toEpochMillis(at),
-    new Date(DateTime.toEpochMillis(at)).getFullYear() === now.getFullYear() ? "date" : "dateYear",
-  );
+const dayLabel = (at: DateTime.Utc, now: Date, zone?: string | null) =>
+  shortDay(todayIn(new Date(DateTime.toEpochMillis(at)), zone ?? null), now);
 
-const handledText = (fact: KinPulseFact, names: ReadonlyMap<string, string>, now: Date) => {
+const handledText = (
+  fact: KinPulseFact,
+  names: ReadonlyMap<string, string>,
+  now: Date,
+  zone?: string | null,
+) => {
   const handled = fact.handled;
   if (handled === null) return null;
   const by = kinWorkName(handled.by, { people: names, agents: names });
   return handled.until === null
-    ? `${by}: not needed`
-    : `${by} has it until ${dayLabel(handled.until, now)}`;
+    ? `Reminder dismissed by ${by}`
+    : `Reminder paused until ${dayLabel(handled.until, now, zone)} · ${by}`;
 };
 
 const MONTHS = [
@@ -244,6 +249,7 @@ function kinAttentionRow(
   fact: KinPulseFact,
   input: {
     readonly scope: KinAttentionScope;
+    readonly zone?: string | null;
     readonly names: ReadonlyMap<string, string>;
     readonly now: Date;
   },
@@ -272,7 +278,7 @@ function kinAttentionRow(
     open: openOf(fact),
     agentId: fact.actor._tag === "agent" ? fact.actor.agentId : null,
     askDraft: `About ${label}: ${fact.consequence} `,
-    handled: handledText(fact, input.names, input.now),
+    handled: handledText(fact, input.names, input.now, input.zone),
     money: fact.family === "money",
     record: subject.kind === "record" ? subject.key : null,
     whatsNext:
@@ -283,11 +289,20 @@ function kinAttentionRow(
 }
 
 /** How a hold reads: until when, who set it and on whose word. */
-function kinAsideText(aside: KinPulseAside, names: ReadonlyMap<string, string>, now: Date): string {
+function kinAsideText(
+  aside: KinPulseAside,
+  names: ReadonlyMap<string, string>,
+  now: Date,
+  zone?: string | null,
+): string {
+  if (aside.mine && aside.byYou)
+    return aside.until === null
+      ? "Snoozed for you until you undo"
+      : `Snoozed for you until ${dayLabel(aside.until, now, zone)}`;
   const until =
     aside.until === null
       ? "Set aside until lifted"
-      : `Set aside until ${dayLabel(aside.until, now)}`;
+      : `Set aside until ${dayLabel(aside.until, now, zone)}`;
   const name = (who: KinWorkPrincipal) =>
     kinMidSentence(kinWorkName(who, { people: names, agents: names }));
   const by = aside.byYou ? "by you" : `by ${name(aside.by)}`;
@@ -304,22 +319,29 @@ const asideRow = (
   aside: KinPulseAside,
   names: ReadonlyMap<string, string>,
   now: Date,
+  zone?: string | null,
 ): KinAsideRow => ({
-  id: `aside:${aside.record.key}`,
+  id: `aside:${aside.mine ? "mine" : "company"}:${aside.record.key}`,
   record: aside.record.key,
   title: aside.record.title,
-  detail: kinAsideText(aside, names, now),
+  detail: kinAsideText(aside, names, now, zone),
   liftable: aside.liftable,
+  ...(aside.canResumeTeam ? { canResumeTeam: true as const } : {}),
 });
 
 /** The hold on this record itself, for one quiet line on its own page; null when none. */
 export function kinAsideOf(
   read: KinPulseScreenRead | null,
   key: KinRecordKey,
-  input: { readonly names: ReadonlyMap<string, string>; readonly now: Date },
+  input: {
+    readonly names: ReadonlyMap<string, string>;
+    readonly now: Date;
+    readonly zone?: string | null;
+  },
 ): KinAsideRow | null {
-  const aside = read?.setAside?.find((one) => one.record.key === key);
-  return aside === undefined ? null : asideRow(aside, input.names, input.now);
+  const matches = read?.setAside?.filter((one) => one.record.key === key);
+  const aside = matches?.find((one) => one.mine) ?? matches?.[0];
+  return aside === undefined ? null : asideRow(aside, input.names, input.now, input.zone);
 }
 
 /**
@@ -330,6 +352,7 @@ export function kinAttention(
   read: KinPulseScreenRead | null,
   input: {
     readonly scope: KinAttentionScope;
+    readonly zone?: string | null;
     readonly names: ReadonlyMap<string, string>;
     readonly now: Date;
   },
@@ -356,7 +379,7 @@ export function kinAttention(
         aside.record.key === scopeKey ||
         covering.has(aside.record.key),
     )
-    .map((aside) => asideRow(aside, input.names, input.now));
+    .map((aside) => asideRow(aside, input.names, input.now, input.zone));
   const rows = (list: ReadonlyArray<KinPulseFact>) =>
     [...list]
       .sort((a, b) => Number(URGENT.has(b.sense)) - Number(URGENT.has(a.sense)))
@@ -383,6 +406,32 @@ export function kinAttention(
         open: fact.family === "money" ? { type: "money" as const } : { type: "none" as const },
       })),
   };
+}
+
+/** The way back on Tasks, even after the last reminder leaves the list or on another device. */
+export function kinTaskReminders(read: KinPulseScreenRead | null, names: KinWorkNames, now: Date) {
+  const personal = read?.setAside?.filter((aside) => aside.mine || aside.canResumeTeam) ?? [];
+  const facts =
+    read?.facts.filter(
+      (fact) =>
+        fact.handled?.by._tag === "person" &&
+        fact.handled.by.personId === names.me &&
+        fact.aside === undefined &&
+        (KIN_DEAL_SENSES.has(fact.sense) ||
+          KIN_ENTRY_SENSES.has(fact.sense) ||
+          fact.sense === "mail_gap"),
+    ) ?? [];
+  if (!read || (facts.length === 0 && personal.length === 0)) return null;
+  const { handled, asides } = kinAttention(
+    { ...read, facts, setAside: personal },
+    {
+      scope: { type: "all" },
+      names: new Map([...names.agents, ...names.people]),
+      now,
+      zone: names.zone,
+    },
+  );
+  return { rows: handled, asides };
 }
 
 /**
@@ -577,8 +626,6 @@ export const kinTasksBadgeCount = (input: {
 const pad = (value: number) => String(value).padStart(2, "0");
 const dayOf = (date: Date) =>
   `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-const plusDays = (date: Date, days: number) =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
 /** Today on `zone`'s calendar, the company's, else on this device. */
 const todayIn = (now: Date, zone: string | null) => {
@@ -657,7 +704,10 @@ function kinLaterDays(now: Date, zone: string | null) {
 }
 
 /** The day "Not now" holds a deal with no next step until. */
-export const kinNotNowUntil = (now: Date) => dayOf(plusDays(now, KIN_NOT_NOW_DAYS));
+export const kinNotNowUntil = (now: Date, zone: string | null = null) =>
+  companyDay(companyToday(now, zone), KIN_NOT_NOW_DAYS);
+export const kinNotNowLabel = (now: Date, zone: string | null) =>
+  `${KIN_ATTENTION.notNow} · ${shortDay(kinNotNowUntil(now, zone), now)}`;
 
 /** "I've got it": claims the fact for its default window. */
 export const kinGotItCall = (row: Pick<KinAttentionRow, "factKey">): KinAttentionCall => ({
@@ -670,13 +720,14 @@ export const kinGotItCall = (row: Pick<KinAttentionRow, "factKey">): KinAttentio
 export const kinNotNowCall = (
   row: Pick<KinAttentionRow, "factKey" | "whatsNext">,
   now: Date,
+  zone: string | null = null,
 ): KinAttentionCall | null =>
   row.whatsNext === null
     ? null
     : {
         kind: "aside",
         record: row.whatsNext,
-        until: kinNotNowUntil(now),
+        until: kinNotNowUntil(now, zone),
         factKey: row.factKey,
       };
 
@@ -701,42 +752,43 @@ export function kinAttentionMenu(
   row: Pick<KinAttentionRow, "factKey" | "record">,
   now: Date,
   zone: string | null = null,
+  resolve: M = mFallback,
 ): KinAttentionMenu {
   return {
     later: {
-      label: KIN_ATTENTION.later,
+      label: resolve(msg("Later · just for me")),
       choices: [
         ...kinLaterDays(now, zone).map((choice) => ({
           id: choice.id,
-          label: choice.label,
+          label: `${choice.label} · ${shortDay(choice.until, now)}`,
           until: choice.until,
           call: kinAttentionLaterCall(row, choice.until)!,
         })),
         {
           id: "pick_day",
-          label: KIN_ATTENTION.pickDay,
+          label: resolve(KIN_ATTENTION.pickDay),
           allowUntilLifted: row.record !== null,
           callForDay: (until?: KinDay) => kinAttentionLaterCall(row, until),
         },
       ],
     },
     notNeeded: {
-      label: KIN_ATTENTION.notNeeded,
+      label: resolve(KIN_ATTENTION.notNeeded),
       call: { kind: "handle", factKey: row.factKey, action: "not_a_problem" },
     },
   };
 }
 
 /** Labels for the "Pick a day" dialog/picker, matching whether the row holds a record. */
-export function kinPickDayCopy(allowUntilLifted: boolean) {
+export function kinPickDayCopy(allowUntilLifted: boolean, resolve: M = mFallback) {
   return allowUntilLifted
     ? {
-        title: KIN_ATTENTION.setAsideTitle,
-        save: KIN_ATTENTION.setAsideSave,
-        untilLifted: KIN_ATTENTION.untilLifted,
+        title: resolve(KIN_ATTENTION.setAsideTitle),
+        save: resolve(KIN_ATTENTION.setAsideSave),
+        untilLifted: resolve(KIN_ATTENTION.untilLifted),
       }
     : {
-        title: KIN_ATTENTION.laterTitle,
+        title: resolve(KIN_ATTENTION.laterTitle),
         save: KIN_ATTENTION.later,
         untilLifted: null,
       };
@@ -775,7 +827,7 @@ export function kinSetAsideDays(now: Date, zone: string | null = null) {
 export const KIN_GOALS = {
   unitPlaceholder: "For example: hires",
   saveFailed: "Couldn't save the goal.",
-  title: "Goals",
+  title: msg("Goals"),
   add: "Add goal",
   edit: "Edit goal",
   name: "Name",
@@ -790,7 +842,7 @@ export const KIN_GOALS = {
   remove: "Remove goal",
   behind: "Behind",
   onTrack: "On track",
-  reachedLabel: "Reached",
+  reachedLabel: msg("Reached"),
   /** "+ €768 not counted in this USD goal". */
   notCounted: (amounts: ReadonlyArray<string>, currency: string) =>
     `+ ${amounts.join(" and ")} not counted in this ${currency} goal`,

@@ -17,7 +17,7 @@ import { EnvironmentId, KinOrgId, type KinCompanyProfile } from "@t3tools/contra
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -109,6 +109,7 @@ function Profile(
   const gt = useGT();
   const { environmentId, orgId, profile } = props;
   const canEdit = useAtomValue(kinClient.companyProfileSet.permissionAtom(environmentId));
+  const m = useMessages();
   const waiting = useKinCountryNeeded(props);
   const set = useAtomCommand(kinClient.companyProfileSet, { reportFailure: false });
   const [savingCountry, setSavingCountry] = useState(false);
@@ -157,7 +158,7 @@ function Profile(
           <KinWorkPrivateMark label="" />
         </View>
         <Text textRole="footnote" className="min-w-0 flex-1 text-foreground-muted">
-          {canEdit ? `${KIN_COMPANY.private} ${KIN_COMPANY.onComputer}` : KIN_COMPANY.private}
+          {KIN_COMPANY.private}
         </Text>
       </View>
       {canEdit ? (
@@ -183,6 +184,16 @@ function Profile(
           {countryProblem === null ? null : <Notice message={countryProblem} tone="danger" />}
         </ListSection>
       ) : null}
+      <Text textRole="footnote" className="px-2 text-foreground-muted">
+        {[
+          waiting ? m(KIN_COMPANY.countryRequired) : null,
+          profile.legalName === null ? m(KIN_COMPANY.templateName) : null,
+          m(KIN_COMPANY.templateOptional),
+          m(KIN_COMPANY.finishOnComputer),
+        ]
+          .filter(Boolean)
+          .join("\n")}
+      </Text>
       {empty ? (
         <EmptyState variant="plain" title={KIN_COMPANY.title} detail={KIN_COMPANY.empty} />
       ) : (
@@ -190,11 +201,7 @@ function Profile(
           const rows = section.rows.filter((row) => !canEdit || row.id !== "country");
           if (rows.length === 0) return null;
           return (
-            <ListSection
-              key={section.title}
-              title={section.title}
-              {...(rows.some((row) => row.missing) ? { footer: KIN_COMPANY.invoicesNeed } : {})}
-            >
+            <ListSection key={section.title} title={section.title}>
               {rows.map((row) => (
                 <View key={row.id} className="min-h-14 justify-center gap-1 px-4 py-3">
                   <Text className="text-sm text-foreground-muted">{row.label}</Text>

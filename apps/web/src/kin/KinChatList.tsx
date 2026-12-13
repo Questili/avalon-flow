@@ -10,6 +10,8 @@ import {
   kinChatsKeptUp,
   kinChatsSettleAfterHours,
   KIN_CHATS_SETTLED,
+  KIN_CHATS_DRAFT,
+  kinChatsSettledLine,
   KIN_CHATS_AGENTS_TITLE,
   KIN_TEAMMATE_WELCOME,
   type KinChatListRow,
@@ -55,7 +57,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { BellOffIcon, ChevronDownIcon, ChevronRightIcon, BotIcon, PinIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
-import { type MouseEvent as ReactMouseEvent, useEffect, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, useEffect, useId, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -80,6 +82,7 @@ import { ApproveOnPhone } from "./ApproveOnPhone";
 import { KinRestoreButton, useKinRestore } from "./KinAgentRetire";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
+import { kinDraftKey, useKinChatDraftLine } from "./kinDraft";
 import { useKinProfiles } from "./kinPictures";
 import { kinNewLeadTarget, openKinLeadForm } from "./KinNewLeadButton";
 import type { KinLeadFormTarget } from "./kinLeadForm";
@@ -308,6 +311,8 @@ function KinFoldedChats(props: {
     setKept({ inView, settleAfterHours, ids: keptNext });
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
+  const m = useMessages();
+  const settledLineId = useId();
   // The open chat's row is in sight until the fold is closed by hand.
   const showSettled =
     toggled ?? (open || fold.settled.some((row) => row.chat.chatId === props.openChatId));
@@ -332,6 +337,7 @@ function KinFoldedChats(props: {
             variant="ghost"
             size="sm"
             aria-expanded={showSettled}
+            aria-describedby={settledLineId}
             className="justify-start"
             onClick={() => {
               setToggled(!showSettled);
@@ -346,6 +352,12 @@ function KinFoldedChats(props: {
               {fold.settled.length}
             </span>
           </Button>
+          <p
+            id={settledLineId}
+            className="truncate px-2 pb-1 text-xs text-sidebar-muted-foreground"
+          >
+            {m(kinChatsSettledLine(settleAfterHours))}
+          </p>
           {showSettled ? <ul className="flex flex-col gap-0.5">{fold.settled.map(item)}</ul> : null}
         </div>
       )}
@@ -571,14 +583,19 @@ export function KinChatListItem(props: {
           words: kinChatRowWords(relative, messages),
           date: formatChatTimestampTooltip(view.sentAt, timestampFormat, messages),
         };
-  const label = kinChatListRowLabel(row, () =>
-    time === null ? "" : `${time.words}, ${time.date}`,
-  );
   // Messages this device keeps to send after the agent's reply: "2 waiting" or "2 held".
   const waiting = useKinWaitingCount(kinWaiting, {
     environmentId: props.environmentId,
     chatId: chat.chatId,
   });
+  const typed = useKinChatDraftLine(kinDraftKey(props.environmentId, chat.orgId, chat.chatId));
+  // A retired agent's chat takes no messages, and messages kept waiting stand in for the line.
+  const draft = row.retired || waiting !== null ? null : typed;
+  const label = kinChatListRowLabel(
+    row,
+    () => (time === null ? "" : `${time.words}, ${time.date}`),
+    draft === null ? null : `${messages(KIN_CHATS_DRAFT)}: ${draft}`,
+  );
   const canPin = useAtomValue(kinClient.pin.permissionAtom(props.environmentId));
   const runPin = useAtomCommand(kinClient.pin, KIN_CHATS_PIN.failed);
   const canMarkUnread = useAtomValue(kinClient.markUnread.permissionAtom(props.environmentId));
@@ -676,6 +693,13 @@ export function KinChatListItem(props: {
             ) : waiting !== null ? (
               <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
                 {waiting}
+              </span>
+            ) : draft !== null ? (
+              <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">
+                <span className="font-medium text-destructive-foreground">
+                  {`${messages(KIN_CHATS_DRAFT)}: `}
+                </span>
+                {draft}
               </span>
             ) : row.paused ? (
               <span className="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">

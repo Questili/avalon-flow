@@ -185,17 +185,6 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   // The company's connected sources are the owner level's: never in a teammate's check-in.
   const given: OutsideRead =
     input.forPerson === undefined ? input.outside : { lines: [], seen: [] };
-  // Only open facts: one in hand or set aside is not news, and comes back as news when it ends.
-  const read = yield* KinPulse.read({
-    orgId,
-    at,
-    viewer:
-      input.forPerson === undefined
-        ? { _tag: "owner" }
-        : { _tag: "people", people: [input.forPerson.personId] },
-    limit: 200,
-  });
-  const facts = read.facts;
   const slot = input.manualId ?? dayIn(input.dueAt, input.zone);
   const dedupeKey = `checkin:${input.scheduleId}:${slot}`;
   const eventId = KinEventId.make(`pulse-${sha(`${orgId}\0${dedupeKey}`).slice(0, 32)}`);
@@ -240,11 +229,27 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
       outside: given.lines.length,
       notBefore: stored.notBefore ?? stored.queuedAt,
     } as const;
-  const [agent] = yield* sql<{ owner: KinPersonId; hours: string | null }>`
-    SELECT a.owner_person_id AS owner, p.work_hours_json AS hours
+  const [agent] = yield* sql<{ owner: KinPersonId; hours: string | null; shared: number }>`
+    SELECT a.owner_person_id AS owner, p.work_hours_json AS hours,
+      EXISTS (SELECT 1 FROM kin_leads l JOIN kin_chat_members m
+        ON m.org_id = l.org_id AND m.chat_id = l.owner_chat_id
+        WHERE l.org_id = a.org_id AND l.agent_id = a.agent_id AND m.left_at IS NULL
+          AND m.principal_kind = 'person' AND m.person_id <> a.owner_person_id) AS shared
     FROM kin_agents a LEFT JOIN kin_people p ON p.org_id = a.org_id AND p.person_id = a.owner_person_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${input.agentId} ORDER BY a.agent_id`;
   if (agent === undefined) return { _tag: "nothing_new" } as const;
+  // Only open facts: one in hand or set aside is not news, and comes back as news when it ends.
+  const read = yield* KinPulse.read({
+    orgId,
+    at,
+    personId: input.forPerson?.personId ?? (agent.shared ? undefined : agent.owner),
+    viewer:
+      input.forPerson === undefined
+        ? { _tag: "owner" }
+        : { _tag: "people", people: [input.forPerson.personId] },
+    limit: 200,
+  });
+  const facts = read.facts;
   const told = { orgId, personId: input.forPerson?.personId ?? agent.owner, at, zone: company };
   // Its earlier slots that a hold kept past their own day: this one goes instead, with their news.
   const heldPast =

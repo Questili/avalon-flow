@@ -26,7 +26,7 @@ import {
   type KinOrgId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { KIN_TASK_DISCUSS_COPY } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { useId, useState } from "react";
@@ -72,6 +72,7 @@ function Section(props: { readonly title: string; readonly children: React.React
   );
 }
 
+const noPeople = Atom.make(AsyncResult.initial<never, never>());
 const ONLY_WHEN_NAMED = "only-when-named";
 
 type Confirm = { readonly kind: "clear" } | { readonly kind: "delete" };
@@ -95,7 +96,16 @@ export function KinGroupSheet(props: {
   const taskChat = group.chat.task !== undefined;
   const navigate = useNavigate();
   const resolve = useMessages();
-  const members = kinGroupMemberViews(group, personId, props.retiredAgents, resolve);
+  const people = useAtomValue(
+    props.open ? kinClient.people({ environmentId, input: { orgId } }) : noPeople,
+  );
+  const members = kinGroupMemberViews(
+    group,
+    personId,
+    props.retiredAgents,
+    resolve,
+    AsyncResult.isSuccess(people) ? people.value.people : [],
+  );
   const leads = members.filter((member) => member.kind === "lead");
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);
@@ -219,15 +229,15 @@ export function KinGroupSheet(props: {
               <AlertDescription>{problem}</AlertDescription>
             </Alert>
           )}
-          <Section title="Members">
+          <Section title={resolve(KIN_GROUP_FORM.readers)}>
             <ul className="flex flex-col gap-1">
               {members.map((member) => (
                 <li key={member.memberId} className="flex min-h-9 items-center gap-3">
                   <KinAvatar avatar={member.avatar} size="sm" />
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm text-foreground">{member.name}</span>
+                    <span className="text-sm wrap-anywhere text-foreground">{member.name}</span>
                     {(choosesAnswerer && member.answers) || member.detail === null ? null : (
-                      <span className="truncate text-xs text-muted-foreground">
+                      <span className="text-xs wrap-anywhere text-muted-foreground">
                         {member.detail}
                       </span>
                     )}
@@ -278,7 +288,7 @@ export function KinGroupSheet(props: {
             ) : null}
           </Section>
           {choosesAnswerer ? (
-            <Section title={KIN_GROUP_FORM.answers}>
+            <Section title={resolve(KIN_GROUP_FORM.answers)}>
               {silent === null ? null : (
                 <p className="text-xs text-muted-foreground">
                   {silent.name} is retired, so nobody answers until you choose another agent.

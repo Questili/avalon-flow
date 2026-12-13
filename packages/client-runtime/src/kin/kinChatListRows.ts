@@ -11,7 +11,8 @@ import {
   type KinChatSummary,
   type KinPersonProfile,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import { KIN_RETIRED_LABEL, kinRetiredDirectAgentId } from "./kinAgentRetire.ts";
 import { kinAttachmentSummary } from "./kinAttachments.ts";
@@ -139,7 +140,10 @@ export function kinChatListRows(
   /** From the agents list (`kinPausedAgents`); null where it isn't read. */
   paused: KinPausedAgents | null = null,
 ): ReadonlyArray<KinChatListRow> {
-  const shown = inbox.rows.filter((row) => !endedPeopleChat(row.chat, directory.me));
+  // Keep the private room available for authorized historical links, never as a conversation destination.
+  const shown = inbox.rows.filter(
+    (row) => row.chat.teamId !== KIN_TEAM_ROOM_TEAM_ID && !endedPeopleChat(row.chat, directory.me),
+  );
   const rows = shown.map((row): KinChatListRow => {
     const view = kinChatRowView(row, directory);
     const retired = kinRetiredDirectAgentId(row.chat, directory.retiredAgents) !== null;
@@ -170,11 +174,10 @@ export function kinChatListRows(
         )?.pinnedAt ?? null,
     };
   });
-  const live = rows.filter((row) => !row.retired && !row.company && !row.teamRoom);
+  const live = rows.filter((row) => !row.retired && !row.company);
   const settled = (row: KinChatListRow) => row.fresh && !row.needsYou && !row.working;
   return [
     ...rows.filter((row) => row.company),
-    ...rows.filter((row) => row.teamRoom),
     ...live.filter((row) => !settled(row)),
     ...live.filter(settled),
     ...rows.filter((row) => row.retired),
@@ -306,7 +309,9 @@ export const KIN_CHATS_SETTLE_OPTIONS: ReadonlyArray<{
 export const KIN_CHATS_SETTLE = {
   section: msg({ context: "settings section for chat list preferences" })`Chats`,
   label: msg("Move read chats to Settled"),
-  hint: msg("Unread chats and chats that need you always stay up."),
+  hint: msg(
+    "A read chat moves once its newest message is this old. Unread chats and chats that need you always stay up.",
+  ),
   failed: msg("Couldn't save that."),
 } as const;
 
@@ -354,6 +359,38 @@ export const kinChatListRowMarksUnread = (row: KinChatListRow): boolean =>
 /** The line over the settled chats on web; T3's shelf header on the phone draws its own. */
 export const KIN_CHATS_SETTLED = "Settled";
 
+/** Beside the Settled heading: what it holds, with the viewer's own interval since the newest message. */
+export const kinChatsSettledLine = (hours: KinChatsSettleAfterHours) =>
+  hours <= 0 ? msg("Chats you've read") : msg`Read chats with nothing new for ${{ hours }} hours`;
+
+/** Before the first line of what the viewer typed in a chat and hasn't sent, on this device. */
+export const KIN_CHATS_DRAFT = msg({
+  context: "chat list row, before the start of a message the person hasn't sent yet",
+})`Draft`;
+
+/**
+ * What a chat's row shows of the viewer's own unsent draft: its first line, else what it holds
+ * ("Photo", "2 attachments"); null when the box is empty, so a send or a deletion clears it.
+ */
+export function kinChatDraftLine(
+  draft: {
+    readonly text: string;
+    readonly attachments: ReadonlyArray<{ readonly type: string }>;
+  },
+  resolve: M = mFallback,
+): string | null {
+  const line = draft.text
+    .split("\n")
+    .map((part) => part.trim())
+    .find((part) => part !== "");
+  if (line !== undefined) return line;
+  const count = draft.attachments.length;
+  if (count === 0) return null;
+  const photos = draft.attachments.every((attachment) => attachment.type === "image");
+  if (count > 1) return resolve(photos ? msg`${{ count }} photos` : msg`${{ count }} attachments`);
+  return resolve(photos ? msg("Photo") : msg("File"));
+}
+
 /** Beside Mute: a pin keeps a chat on top of this person's own list. */
 export const KIN_CHATS_PIN = {
   pin: "Pin",
@@ -364,8 +401,20 @@ export const KIN_CHATS_PIN = {
 } as const;
 
 /** "Tech lead, agent. Payments test fixed. 9:30. 3 unread. Working." */
-export function kinChatListRowLabel(row: KinChatListRow, time: (date: Date) => string): string {
-  const label = kinChatRowLabel({ ...row.view, author: row.author, preview: row.preview }, time);
+export function kinChatListRowLabel(
+  row: KinChatListRow,
+  time: (date: Date) => string,
+  /** "Draft: Send the proof" where the row shows the viewer's unsent draft in its last line. */
+  draft: string | null = null,
+): string {
+  const label = kinChatRowLabel(
+    {
+      ...row.view,
+      author: draft === null ? row.author : null,
+      preview: draft ?? row.preview,
+    },
+    time,
+  );
   return [
     label,
     row.retired && row.preview !== KIN_RETIRED_LABEL ? "Retired." : null,

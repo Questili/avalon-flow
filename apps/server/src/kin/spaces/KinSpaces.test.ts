@@ -1773,7 +1773,7 @@ describe("the starter Prospects adds and closes deals the way Deals does", () =>
   );
 });
 
-describe("Looked after by narrows a space's deals, in the query, for now only", () => {
+describe("Looked after by scopes deals and their visible prospects", () => {
   const space = { orgId, space: "prospects" } as const;
   const zoya = { _tag: "person" as const, personId: id("zoya") };
   const dealTitles = (view: {
@@ -1787,6 +1787,18 @@ describe("Looked after by narrows a space's deals, in the query, for now only", 
   it.effect("the view, its totals and its pages hold only that person's deals", () =>
     Effect.gen(function* () {
       yield* seed;
+      yield* Clients.createParty([owner], {
+        orgId,
+        name: "Elsewhere",
+        prospect: true,
+        clientRequestId: "unrelated",
+      });
+      yield* Clients.createParty(who("zoya"), {
+        orgId,
+        name: "No deals yet",
+        prospect: true,
+        clientRequestId: "own",
+      });
       const all = yield* KinSpaces.view(who("rhea"), space);
       assert.deepStrictEqual(dealTitles(all), [
         "Invented bakery app",
@@ -1798,13 +1810,39 @@ describe("Looked after by narrows a space's deals, in the query, for now only", 
         "Invented loyalty cards",
         "Invented studio site",
       ]);
-      // The pipeline's figure counts what the narrowed list holds, and clients aren't narrowed.
+      // The same visible prospect can be in both people's views without changing owners.
       const pipeline = narrowed.summaries?.find((one) => one.id === "open-value");
       assert.deepStrictEqual(pipeline?.sums, [{ amount: 130_000, currency: "EUR" }]);
+      assert.strictEqual(all.lists.find((one) => one.list === "clients")?.rows.length, 4);
+      const prospects = narrowed.lists.find((one) => one.list === "clients")!.rows;
+      assert.deepStrictEqual(prospects.map((row) => row.values.title).sort(), [
+        "Invented Kestrel Yoga",
+        "Invented Tidewater Bakery",
+        "No deals yet",
+      ]);
       assert.strictEqual(
-        narrowed.lists.find((one) => one.list === "clients")?.rows.length,
-        all.lists.find((one) => one.list === "clients")?.rows.length,
+        prospects.find((row) => row.values.title === "Invented Tidewater Bakery")?.values.owner,
+        "person:rhea",
       );
+      assert.strictEqual(narrowed.summaries?.find((one) => one.id === "prospect-count")?.count, 3);
+      const people = yield* KinSpaces.rows(who("rhea"), {
+        ...space,
+        part: "prospects",
+        narrow: { owner: zoya },
+      });
+      assert.strictEqual(people.total, 3);
+      const search = (prospectSearch: string) =>
+        KinSpaces.rows(who("rhea"), {
+          ...space,
+          part: "prospects",
+          narrow: { owner: zoya },
+          prospectSearch,
+          limit: 1,
+        });
+      assert.strictEqual((yield* search("Elsewhere")).total, 0);
+      assert.strictEqual((yield* search("DEALS")).rows[0]?.values.title, "No deals yet");
+      assert.strictEqual((yield* search("invented")).total, 2);
+      assert.strictEqual(people.stamp, narrowed.stamp);
       // A page of the pipeline narrowed the same way; the whole view is untouched by it after.
       const page = yield* KinSpaces.rows(who("rhea"), {
         ...space,

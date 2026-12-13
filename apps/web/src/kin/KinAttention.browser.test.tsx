@@ -54,7 +54,7 @@ describe("a deal with no next step in Needs you", () => {
     expect(page.getByRole("button", { name: "I've got it" }).elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: "What's next?" }));
     expect(onOpen).toHaveBeenCalledWith({ type: "record", key: deal });
-    await userEvent.click(page.getByRole("button", { name: "Not now" }));
+    await userEvent.click(page.getByRole("button", { name: "Not now · Dec 4" }));
     expect(answers.aside).toHaveBeenCalledWith(
       deal,
       "set",
@@ -78,7 +78,7 @@ describe("a deal with no next step in Needs you", () => {
     expect(page.getByRole("button", { name: "What's next?" }).elements()).toHaveLength(0);
   });
 
-  it("offers Later and Not needed in the menu, mapping record rows to set-aside and non-record rows to got_it", async () => {
+  it("offers Later and Dismiss reminder in the menu, mapping record rows to set-aside and non-record rows to got_it", async () => {
     const answers = handler();
     await using screen = await render(
       <ul>
@@ -86,11 +86,11 @@ describe("a deal with no next step in Needs you", () => {
       </ul>,
     );
     const trigger = page.getByRole("button", {
-      name: "Later or not needed for Stock and orders system",
+      name: "Snooze or dismiss reminder for Stock and orders system",
     });
     await userEvent.click(trigger);
-    await expect.element(page.getByRole("menuitem", { name: "Later" })).toBeVisible();
-    await expect.element(page.getByRole("menuitem", { name: "Not needed" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Later · just for me" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Dismiss reminder" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Snooze until tomorrow" }).elements()).toHaveLength(
       0,
     );
@@ -98,11 +98,11 @@ describe("a deal with no next step in Needs you", () => {
 
     // Keyboard reach into Later -> Tomorrow uses the set-aside store for a row with a record.
     await userEvent.keyboard("{ArrowDown}{ArrowRight}");
-    await expect.element(page.getByRole("menuitem", { name: "Tomorrow" })).toBeVisible();
-    await expect.element(page.getByRole("menuitem", { name: "Monday" })).toBeVisible();
-    await expect.element(page.getByRole("menuitem", { name: "A week" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Tomorrow · Nov 21" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Monday · Nov 23" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "A week · Nov 27" })).toBeVisible();
     await expect.element(page.getByRole("menuitem", { name: "Pick a day" })).toBeVisible();
-    await userEvent.click(page.getByRole("menuitem", { name: "Tomorrow" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Tomorrow · Nov 21" }));
     expect(answers.aside).toHaveBeenCalledWith(
       deal,
       "set",
@@ -112,7 +112,7 @@ describe("a deal with no next step in Needs you", () => {
 
     // Pick a day on a record row opens the set-aside dialog with "Until I lift it".
     await userEvent.click(trigger);
-    await userEvent.click(page.getByRole("menuitem", { name: "Later" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Later · just for me" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Pick a day" }));
     await expect.element(page.getByRole("button", { name: "Until I lift it" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Set aside" }));
@@ -123,9 +123,9 @@ describe("a deal with no next step in Needs you", () => {
       "deal_no_next_step:DL-4:1",
     );
 
-    // Not needed maps to not_a_problem.
+    // Dismiss reminder maps to not_a_problem.
     await userEvent.click(trigger);
-    await userEvent.click(page.getByRole("menuitem", { name: "Not needed" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Dismiss reminder" }));
     expect(answers.send).toHaveBeenCalledWith(
       "deal_no_next_step:DL-4:1",
       "not_a_problem",
@@ -153,15 +153,15 @@ describe("a deal with no next step in Needs you", () => {
       </ul>,
     );
     const plainTrigger = page.getByRole("button", {
-      name: "Later or not needed for Cloud spend",
+      name: "Snooze or dismiss reminder for Cloud spend",
     });
     await userEvent.click(plainTrigger);
-    await userEvent.click(page.getByRole("menuitem", { name: "Later" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Tomorrow" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Later · just for me" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Tomorrow · Nov 21" }));
     expect(plainAnswers.send).toHaveBeenCalledWith("budget_over:BUD-1", "got_it", "2026-11-21");
 
     await userEvent.click(plainTrigger);
-    await userEvent.click(page.getByRole("menuitem", { name: "Later" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Later · just for me" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Pick a day" }));
     expect(page.getByRole("button", { name: "Until I lift it" }).elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: "Later" }));

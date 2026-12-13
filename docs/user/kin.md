@@ -914,10 +914,10 @@ running until it ends; **Try again** stops it again. **Resume** starts them agai
 
 ## Avalon Flow keeps watch
 
-Avalon Flow keeps a list of open loops, such as an overdue invoice waiting to be paid, and looks at each one
-every 45 minutes, day and night. It waits longer between looks while nothing changes and looks again
-soon after the thing itself changes. Most looks only read Avalon Flow's own records, so they cost nothing.
-When a loop closes, for example when the invoice is marked paid, Avalon Flow stops watching it by itself.
+Avalon Flow checks unfinished work soon after a change and spaces out routine checks while nothing changes.
+For an invoice, it checks payments recorded in Avalon Flow. A partial payment updates the balance.
+Full payment ends the watch, even if reminders are on hold. If a payment is reversed and money is owed
+again, the watch resumes unless you stopped it yourself.
 
 A record Avalon Flow watches shows one quiet line under its header: what Avalon Flow is watching for, when it last
 looked and what it found, and when it looks next. **Look now** asks for a look at once without

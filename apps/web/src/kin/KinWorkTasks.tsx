@@ -129,7 +129,8 @@ import {
   KinLoadFailed,
   KinWorkStaleLine,
 } from "./KinWorkParts";
-import { KinAttentionItem } from "./KinAttention";
+import { kinTaskReminders } from "@t3tools/client-runtime/kin/kinAttention";
+import { KinAttentionHandled, KinAttentionItem } from "./KinAttention";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { KinTaskRowChat, useKinOpenTaskChat } from "./KinTaskDiscuss";
@@ -306,7 +307,13 @@ export function KinWorkTaskList(
   const facts = kinTasksDealFacts({ ownerLevel, names, now, pulse });
   const counts = list.counts();
   // The same number the nav's Tasks count shows (`useKinTasksNeedsYou`).
-  const needsYou = kinNeedsYouCount({ counts, dealFacts: facts.length });
+  const needsYou = kinNeedsYouCount({
+    counts:
+      kinWorkByMove(filter) && pulse?.tasksNeedsYou !== undefined
+        ? { needsYou: pulse.tasksNeedsYou }
+        : counts,
+    dealFacts: facts.length,
+  });
   const groupBy = kinTasksGroupBy(filter);
   const searching = within === undefined && filter.text.trim() !== "";
   const notice = kinWorkListNotice(changed, props.openKey);
@@ -345,6 +352,8 @@ export function KinWorkTaskList(
       : kinTasksWithTicked(listed, held, (record) => kinWorkApplied(record, changed));
   const steps = useKinTaskSteps({ environmentId, orgId });
   const answers = useKinAttentionHandle({ environmentId, orgId });
+  const reminders =
+    within === undefined && kinWorkByMove(filter) ? kinTaskReminders(pulse, names, now) : null;
   const act = (key: KinRecordKey, action: KinWorkAction) => {
     const shown = items.find((item) => item.type === "task" && item.key === key);
     if (shown?.type !== "task") return;
@@ -419,6 +428,7 @@ export function KinWorkTaskList(
                 onDismiss={changes.dismiss}
               />
             )}
+            {reminders === null ? null : <KinAttentionHandled {...reminders} handler={answers} />}
             {answers.problem === null ? null : (
               <p role="alert" className="px-2 text-xs text-destructive-foreground">
                 {answers.problem}

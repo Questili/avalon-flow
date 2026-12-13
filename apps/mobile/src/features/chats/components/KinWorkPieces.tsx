@@ -42,7 +42,7 @@ import { Dimensions, Keyboard, Platform, Pressable, TextInput, View } from "reac
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
-import { AppBar } from "../../../components/ui/AppBar";
+import { AppBar } from "./KinAppBar";
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";

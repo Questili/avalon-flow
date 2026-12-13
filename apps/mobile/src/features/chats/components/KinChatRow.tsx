@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Platform, View } from "react-native";
 import { useResolveClassNames } from "uniwind";
 
@@ -9,6 +9,7 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
 import { KIN_RETIRED_LABEL } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import {
+  KIN_CHATS_DRAFT,
   KIN_CHATS_MUTE,
   KIN_CHATS_PIN,
   KIN_CHATS_UNREAD,
@@ -16,6 +17,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { useMessages } from "gt-react-native";
 import { KinAvatar } from "./KinAvatar";
+import { KinChatSwipe, type KinChatSwipeAction } from "./KinChatSwipe";
 import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./KinWorkStateSymbol";
 import { useKinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
@@ -49,6 +51,8 @@ export function KinChatRow(props: {
   readonly mute?: KinChatRowMute;
   /** Messages this phone keeps to send after the agent's reply: "2 waiting" or "2 held". */
   readonly waiting?: string | null;
+  /** The first line of what this person typed here and hasn't sent (`kinChatDraftLine`). */
+  readonly draft?: string | null;
 }) {
   const { row } = props;
   const { view } = row;
@@ -117,6 +121,17 @@ export function KinChatRow(props: {
               className="min-w-0 flex-1 text-foreground-muted"
             >
               {props.waiting}
+            </Text>
+          ) : props.draft != null ? (
+            <Text
+              textRole="footnote"
+              numberOfLines={1}
+              className="min-w-0 flex-1 text-foreground-muted"
+            >
+              <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
+                {`${resolve(KIN_CHATS_DRAFT)}: `}
+              </Text>
+              {props.draft}
             </Text>
           ) : row.working ? (
             <Text
@@ -187,18 +202,30 @@ export function KinChatRow(props: {
       ? []
       : [
           pin.pinned
-            ? { id: "unpin", title: KIN_CHATS_PIN.unpin, image: "pin.slash" }
-            : { id: "pin", title: KIN_CHATS_PIN.pin, image: "pin" },
+            ? { id: "unpin", title: KIN_CHATS_PIN.unpin, image: "pin.slash" as const }
+            : { id: "pin", title: KIN_CHATS_PIN.pin, image: "pin" as const },
         ]),
     ...(onMarkUnread === undefined
       ? []
-      : [{ id: "unread", title: unreadLabel, image: "envelope.badge" }]),
+      : [{ id: "unread", title: unreadLabel, image: "envelope.badge" as const }]),
     ...(mute === undefined
       ? []
-      : [{ id: "mute", title: muteLabel, image: mute.muted ? "bell" : "bell.slash" }]),
+      : [
+          {
+            id: "mute",
+            title: muteLabel,
+            image: mute.muted ? ("bell" as const) : ("bell.slash" as const),
+          },
+        ]),
   ];
   const act = (id: string) =>
     id === "unread" ? onMarkUnread?.() : id === "mute" ? mute?.onToggle() : pin?.onToggle();
+  const swipe: ReadonlyArray<KinChatSwipeAction> = actions.map((action) => ({
+    id: action.id,
+    label: action.title,
+    icon: action.image,
+    onPress: () => act(action.id),
+  }));
   const pressable = (
     <KinPressableRow
       accessibilityLabel={accessibilityLabel}
@@ -212,17 +239,30 @@ export function KinChatRow(props: {
   );
   if (actions.length === 0) return pressable;
   return (
-    <Menu
-      actions={actions}
-      onPressAction={({ nativeEvent }) => act(nativeEvent.event)}
-      shouldOpenOnLongPress
-    >
-      {pressable}
-    </Menu>
+    // Keyed by chat: the list recycles rows, and an open row must not carry over to another chat.
+    <KinChatSwipe key={row.chat.chatId} actions={swipe}>
+      <Menu
+        actions={actions}
+        onPressAction={({ nativeEvent }) => act(nativeEvent.event)}
+        shouldOpenOnLongPress
+      >
+        {pressable}
+      </Menu>
+    </KinChatSwipe>
   );
 }
 
-function KinPressableRow(props: {
+/**
+ * The row's press. `Menu` hands its trigger touch, press and (Android) long-press handlers through
+ * this element; each is passed on, or the long press opens nothing or the row stops answering taps
+ * after the menu closes.
+ */
+function KinPressableRow({
+  actions,
+  onAction,
+  children,
+  ...pressable
+}: Omit<ComponentProps<typeof RowPressable>, "children" | "className"> & {
   readonly accessibilityLabel: string;
   readonly accessibilityHint: string;
   readonly onPress: () => void;
@@ -234,20 +274,18 @@ function KinPressableRow(props: {
   return (
     <RowPressable
       accessibilityRole="button"
-      accessibilityLabel={props.accessibilityLabel}
-      accessibilityHint={props.accessibilityHint}
-      {...(props.actions.length === 0
+      {...pressable}
+      {...(actions.length === 0
         ? {}
         : {
-            accessibilityActions: [...props.actions],
-            onAccessibilityAction: (event) => props.onAction(event.nativeEvent.actionName),
+            accessibilityActions: [...actions],
+            onAccessibilityAction: (event) => onAction(event.nativeEvent.actionName),
           })}
-      onPress={props.onPress}
       android_ripple={{ color: ripple.backgroundColor }}
       unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
       className={ROW_CLASS_NAME}
     >
-      {props.children}
+      {children}
     </RowPressable>
   );
 }

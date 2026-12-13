@@ -7,6 +7,7 @@ import {
   type KinOrgId,
   type KinPulseAside,
   type KinPulseFact,
+  type KinPulseHandled,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -24,7 +25,7 @@ import { iso } from "./senses/shared.ts";
 import { keyEventSql, typedSql } from "../chat/keySent.ts";
 
 /**
- * A record set aside (`kin_holds`): one live hold per record for the company, and one per teammate
+ * A record set aside (`kin_holds`): one live hold per record for the company, and one per person
  * for their own view. `asideOf` is the one answer to "is this set aside now" every reader uses.
  */
 
@@ -68,6 +69,48 @@ const holdRows = (sql: SqlClient.SqlClient, orgId: KinOrgId, where: Statement.Fr
 
 const ended = (row: { liftedAt: number | null; until: number | null }, at: number) =>
   row.liftedAt ?? (row.until !== null && row.until <= at ? row.until : null);
+
+/** Dated Later on a reminder without a record. Never overwrite a shared handling. */
+export const factSnoozes = Effect.fn("KinHolds.factSnoozes")(function* (
+  orgId: KinOrgId,
+  personId: string,
+  at: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ key: string; setAt: number; until: number }>`SELECT fact_key AS key,
+      set_at AS "setAt", until_at AS until FROM kin_pulse_snoozes
+    WHERE org_id = ${orgId} AND person_id = ${personId} AND until_at > ${at}
+    ORDER BY fact_key`;
+  const snoozes = new Map<string, KinPulseHandled>();
+  for (const row of rows)
+    snoozes.set(row.key, {
+      by: { _tag: "person", personId: KinPersonId.make(personId) },
+      at: iso(row.setAt),
+      until: iso(row.until),
+      note: null,
+    });
+  return snoozes;
+});
+
+export const snoozeFact = Effect.fn("KinHolds.snoozeFact")(function* (
+  orgId: KinOrgId,
+  personId: string,
+  factKey: string,
+  at: number,
+  until: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`INSERT INTO kin_pulse_snoozes (org_id, person_id, fact_key, set_at, until_at)
+      VALUES (${orgId}, ${personId}, ${factKey}, ${at}, ${until})
+      ON CONFLICT (org_id, person_id, fact_key) DO UPDATE SET
+        set_at = excluded.set_at, until_at = excluded.until_at`;
+      yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId}
+      AND person_id = ${personId} AND fact_key = ${factKey}`;
+    }),
+  );
+});
 
 /** Every hold that applies at `at`: not lifted, and its day not come. */
 export const liveHolds = Effect.fn("KinHolds.live")(function* (orgId: KinOrgId, at: number) {
@@ -113,14 +156,22 @@ export const covers = (hold: Pick<Hold, "recordId" | "recordKey" | "register">, 
 /** Whether `hold` counts for this reader: the company's for everyone, a teammate's for them. */
 const counts = (hold: Hold, reader: Reader) =>
   hold.forPersonId === null ||
-  (reader._tag === "people" && reader.people.some((person) => person === hold.forPersonId));
+  (reader._tag === "people" && reader.people.length === 1 && reader.people[0] === hold.forPersonId);
 
 /**
  * The hold that sets this fact aside for `reader` now, if any: the one function every reader
  * of the pulse goes through. Pass facts as sensed, before a teammate's view drops scope names.
  */
-export const asideOf = (fact: Covered, holds: ReadonlyArray<Hold>, reader: Reader) =>
-  holds.find((hold) => counts(hold, reader) && covers(hold, fact));
+export const asideOf = (fact: Covered, holds: ReadonlyArray<Hold>, reader: Reader) => {
+  // Undo acts on the personal hold first if a legacy company hold also covers the fact.
+  let company: Hold | undefined;
+  for (const hold of holds) {
+    if (!counts(hold, reader) || !covers(hold, fact)) continue;
+    if (hold.forPersonId !== null || reader._tag === "owner") return hold;
+    company ??= hold;
+  }
+  return company;
+};
 
 /** The holds a reader sees, one per record: theirs and the company's. */
 export const holdsFor = (holds: ReadonlyArray<Hold>, reader: Reader) =>
@@ -137,9 +188,18 @@ export const asideView = (hold: Hold, reader: Reader, readerId?: string): KinPul
       : { _tag: "person", personId: KinPersonId.make(hold.byId) },
   onWordOf: hold.onWordOf === null ? null : KinPersonId.make(hold.onWordOf),
   mine: hold.forPersonId !== null,
+  ...(readerId !== undefined && reader._tag === "owner" && hold.forPersonId === null
+    ? { canResumeTeam: true as const }
+    : {}),
   at: iso(hold.setAt),
   note: hold.note,
-  liftable: reader._tag === "owner" ? hold.forPersonId === null : hold.forPersonId !== null,
+  // A screen's lift carries no scope. Never let a retried personal Undo lift a company hold.
+  liftable:
+    readerId === undefined
+      ? reader._tag === "owner"
+        ? hold.forPersonId === null
+        : hold.forPersonId !== null
+      : hold.forPersonId === readerId,
   byYou: readerId !== undefined && hold.byKind === "person" && hold.byId === readerId,
   yourWord: readerId !== undefined && hold.onWordOf === readerId,
 });
@@ -396,7 +456,7 @@ export const asideRecords = Effect.fn("KinHolds.asideRecords")(function* (input:
       LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.project_id
       LEFT JOIN kin_records c ON c.org_id = r.org_id
         AND c.record_id = COALESCE(r.party_id, p.party_id)
-    WHERE r.org_id = ${input.orgId} AND r.record_id IN ${sql.in([...new Set(input.recordIds)])}
+    WHERE r.org_id = ${input.orgId} AND r.record_id IN (SELECT value FROM json_each(${yield* encodeKeys(input.recordIds)}))
     ORDER BY r.record_id`;
   return new Set(
     rows

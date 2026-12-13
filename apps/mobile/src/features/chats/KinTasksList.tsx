@@ -81,7 +81,7 @@ import { Platform, Pressable, View } from "react-native";
 import { LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar } from "./components/KinAppBar";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -104,7 +104,8 @@ import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { kinHaptics } from "./kinHaptics";
-import { KinAttentionItem } from "./KinAttention";
+import { kinTaskReminders } from "@t3tools/client-runtime/kin/kinAttention";
+import { KinAttentionHandled, KinAttentionItem } from "./KinAttention";
 import { KinSearchHits } from "./components/KinSearchHits";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
@@ -366,8 +367,16 @@ export function KinTasksList(
   const pulse = useKinAttention({ environmentId, orgId }, within === undefined);
   const facts = kinTasksDealFacts({ ownerLevel, names, now, pulse });
   const answers = useKinAttentionHandle({ environmentId, orgId });
+  const reminders =
+    within === undefined && kinWorkByMove(filter) ? kinTaskReminders(pulse, names, now) : null;
   // The same number the dock's Tasks badge shows (`useKinTasksNeedsYou`).
-  const needsYou = kinNeedsYouCount({ counts, dealFacts: facts.length });
+  const needsYou = kinNeedsYouCount({
+    counts:
+      kinWorkByMove(filter) && pulse?.tasksNeedsYou !== undefined
+        ? { needsYou: pulse.tasksNeedsYou }
+        : counts,
+    dealFacts: facts.length,
+  });
   const groupBy = kinTasksGroupBy(filter);
   const searching = within === undefined && filter.text.trim() !== "";
   // Team drops a whole heading with its last open row. Group by the row's original fields,
@@ -598,6 +607,14 @@ export function KinTasksList(
               style={{ paddingBottom: Platform.OS === "android" ? 8 : 0 }}
             >
               {within?.header}
+              {reminders === null ? null : (
+                <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+                  <KinAttentionHandled {...reminders} handler={answers} />
+                </View>
+              )}
+              {answers.problem === null ? null : (
+                <Text className="px-4 py-2 text-sm text-danger-foreground">{answers.problem}</Text>
+              )}
               {shown === "rows" && (props.stale || listState.stale) ? (
                 <View className="px-4">
                   <KinWorkStaleNotice
@@ -794,11 +811,6 @@ export function KinTasksList(
                           : undefined
                       }
                     />
-                    {answers.problem === null || !item.first ? null : (
-                      <Text className="px-4 py-2 text-sm text-danger-foreground">
-                        {answers.problem}
-                      </Text>
-                    )}
                   </View>
                 );
               case "task": {
