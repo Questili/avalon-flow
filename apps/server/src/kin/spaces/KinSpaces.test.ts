@@ -45,7 +45,7 @@ import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
 import * as OwnerMoney from "../work/ownerMoney.ts";
 import * as Work from "../work/ownerWork.ts";
-import { presetDefinition } from "../work/registers.ts";
+import { defineList, presetDefinition, proposalFor } from "../work/registers.ts";
 import { KIN_OWNER_LEVEL, keyedViewer, viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
@@ -3558,6 +3558,151 @@ describe("homeOnly primary space reads", () => {
 });
 
 describe("a team space over a company's own list", () => {
+  it.effect("projects register fields before returning layouts, totals, actions and rows", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const def = yield* proposalFor(orgId, {
+        autoPrefix: true,
+        team: true,
+        name: "Equipment repairs",
+        fields: [
+          { label: "Repair cost", type: "money" },
+          {
+            label: "Rate band",
+            type: "choice",
+            choices: ["Private rate", "Other rate"],
+            sensitive: true,
+          },
+        ],
+      });
+      yield* defineList(orgId, def, 0);
+      const list = `list:${def.id}` as const;
+      const space = "team-repaircosts000001";
+      const row = yield* Work.create(who("rhea"), {
+        orgId,
+        list: def.id,
+        title: "Fan",
+        clientRequestId: "invented-fan",
+        fields: { repairCost: { minor: 123456, currency: "EUR" }, rateBand: "Private rate" },
+      });
+      const made = yield* KinSpaces.shape(caller("rhea"), {
+        orgId,
+        team: true,
+        space: "tasks",
+        rev: 0,
+        create: { id: space, name: "Repairs", list },
+      });
+      assert.isTrue(made.ok, JSON.stringify(made));
+      const source = { list };
+      const sum = { op: "sum", field: "repairCost" };
+      const action = { list, op: "record.add", ask: ["title"] };
+      const layout = yield* KinSpaces.shape(caller("rhea"), {
+        orgId,
+        team: true,
+        space,
+        rev: 1,
+        ops: [
+          {
+            op: "set",
+            part: "entries",
+            props: { columns: ["title", "repairCost"], total: "repairCost" },
+          },
+          {
+            op: "add",
+            into: "home",
+            after: "entries",
+            part: {
+              id: "group",
+              type: "container",
+              blocks: [
+                { id: "total", type: "figure", source, agg: sum },
+                {
+                  id: "bands",
+                  type: "chart",
+                  source,
+                  chart: "bar",
+                  axis: "rateBand",
+                  agg: { op: "count" },
+                },
+                {
+                  id: "ordered",
+                  type: "list",
+                  layout: "rows",
+                  columns: ["title"],
+                  source: { list, sort: { field: "repairCost" } },
+                },
+                {
+                  id: "filtered",
+                  type: "list",
+                  layout: "rows",
+                  columns: ["title"],
+                  source: { list, where: [{ field: "rateBand", op: "not", value: "Other rate" }] },
+                },
+                {
+                  id: "create",
+                  type: "actions",
+                  items: [
+                    { ...action, id: "simple", label: "Add" },
+                    { ...action, id: "priced", label: "Add priced", ask: ["title", "repairCost"] },
+                    {
+                      ...action,
+                      id: "rated",
+                      label: "Add rated",
+                      set: { rateBand: "Private rate" },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      });
+      assert.isTrue(layout.ok, JSON.stringify(layout));
+      const people = who("dev");
+      const viewer = yield* KinSpaces.viewerFor(people, orgId);
+      const input = { orgId, space };
+      const { view } = yield* KinSpaces.viewWithMeta(people, input, viewer, true);
+      const safe = (value: unknown) =>
+        assert.notMatch(
+          JSON.stringify(value),
+          /repairCost|rateBand|Private rate|Other rate|123456/,
+        );
+      safe(view);
+      const detail = yield* KinSpaces.view(people, {
+        ...input,
+        fieldsOnly: true,
+        openPage: "entry",
+        openKey: row.key,
+      });
+      safe(detail);
+      assert.strictEqual(detail.opened?.[0]?.row.key, row.key);
+      const actions = kinSpaceBlocks(view.body).find((block) => block.type === "actions");
+      assert.deepStrictEqual(
+        actions?.items.map((item) => item.id),
+        ["simple"],
+      );
+      assert.deepStrictEqual(
+        view.summaries?.map((one) => one.id),
+        ["entries"],
+      );
+      const entries = yield* KinSpaces.partRows(people, { ...input, part: "entries" }, viewer);
+      safe(entries);
+      assert.strictEqual(entries?.rows[0]?.key, row.key);
+      for (const part of ["total", "bands", "ordered", "filtered"]) {
+        assert.isNull(yield* KinSpaces.partRows(people, { ...input, part }, viewer));
+        const result = yield* KinSpaces.rows(people, { ...input, part });
+        assert.strictEqual(result.total, 0);
+        assert.deepStrictEqual(result.rows, []);
+      }
+      const owner = yield* KinSpaces.view(who("rhea"), input);
+      assert.include(JSON.stringify(owner.body), "Private rate");
+      assert.include(JSON.stringify(owner.summaries), "123456");
+      assert.strictEqual(
+        (yield* KinSpaces.rows(who("rhea"), { ...input, part: "filtered" })).total,
+        1,
+      );
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect(
     "reads only that list, as each person may, and keeps editor, archive, private and built-in rules",
     () =>

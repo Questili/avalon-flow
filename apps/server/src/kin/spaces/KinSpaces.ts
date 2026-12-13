@@ -1808,23 +1808,61 @@ function isHomeOnly(space: string, body: KinSpaceBody): boolean {
   return visible.length === 1 && kinSpaceIsStarterEntries(kind, visible[0]);
 }
 
-// The creator may see fields that other readers must not learn about, even by key.
-// Project the response only: the shared revision still belongs to everyone.
-function visibleRegisterRecords(
-  body: KinSpaceBody,
-  lists: ReadonlyArray<LoadedList>,
-): KinSpaceBody {
-  const project = (block: KinSpaceBlock): KinSpaceBlock => {
-    if (block.type === "container") return { ...block, blocks: block.blocks.map(project) };
-    if (block.type !== "record" || !isSpaceRegister(block.list)) return block;
-    const list = lists.find((one) => one.list === block.list);
-    const visible = new Set(list?.fields.map((field) => field.name));
-    const fields = block.fields.filter((name) => visible.has(name));
-    return { ...block, fields: fields.length ? fields : ["title"] };
+type DataBlock = Extract<KinSpaceBlock, { source: KinSpaceSource }>;
+
+// A private column can be left out. Dropping a filter, axis or ordering instead would
+// silently change which rows the part shows. Withhold that part, including its rows.
+function visibleDataBlock(block: DataBlock, list: LoadedList | undefined): DataBlock | null {
+  const { source } = block;
+  if (!isSpaceRegister(source.list)) return block;
+  if (!list) return null;
+  const fields = new Set(list.fields.map((field) => field.name));
+  if (
+    source.where?.some(({ field }) => !fields.has(field)) ||
+    (source.sort && !fields.has(source.sort.field)) ||
+    ("groupBy" in block && block.groupBy && !fields.has(block.groupBy)) ||
+    (block.type === "chart" && !fields.has(block.axis)) ||
+    ("agg" in block && block.agg.op === "sum" && !fields.has(block.agg.field))
+  )
+    return null;
+  if (block.type !== "list") return block;
+  if (block.layout === "calendar" && !fields.has(block.dateField)) return null;
+  const { total, ...rest } = block;
+  const columns = block.columns.filter((name) => fields.has(name));
+  return {
+    ...rest,
+    columns: columns.length ? columns : ["title"],
+    ...(total && fields.has(total) ? { total } : {}),
+  };
+}
+
+function visibleRegisterBody(body: KinSpaceBody, lists: ReadonlyArray<LoadedList>): KinSpaceBody {
+  const byList = new Map(lists.map((list) => [list.list, list]));
+  const project = (block: KinSpaceBlock): KinSpaceBlock[] => {
+    if (block.type === "container") return [{ ...block, blocks: block.blocks.flatMap(project) }];
+    if ("source" in block) {
+      const data = visibleDataBlock(block, byList.get(block.source.list));
+      return data ? [data] : [];
+    }
+    if (block.type === "actions") {
+      const items = block.items.filter((item) => {
+        if (!isSpaceRegister(item.list)) return true;
+        const fields = byList.get(item.list)?.fields;
+        return [...item.ask, ...Object.keys(item.set ?? {})].every((name) =>
+          fields?.some((field) => field.name === name),
+        );
+      });
+      return items.length ? [{ ...block, items }] : [];
+    }
+    if (block.type !== "record" || !isSpaceRegister(block.list)) return [block];
+    const list = byList.get(block.list);
+    if (!list) return [];
+    const fields = block.fields.filter((name) => list.fields.some((field) => field.name === name));
+    return [{ ...block, fields: fields.length ? fields : ["title"] }];
   };
   return {
     ...body,
-    pages: body.pages.map((page) => ({ ...page, blocks: page.blocks.map(project) })),
+    pages: body.pages.map((page) => ({ ...page, blocks: page.blocks.flatMap(project) })),
   };
 }
 
@@ -1903,6 +1941,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         )),
       };
   const { lists, me, zone } = loaded;
+  const visible = walked.some(isSpaceRegister) ? visibleRegisterBody(body, lists) : body;
   const names = yield* toolNamesOf(orgId, null);
 
   const skipRows = fieldsOnly || homeOnly;
@@ -1915,10 +1954,13 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     const pagesToSummarize: Array<{ readonly page: KinSpacePage; readonly param?: string }> =
       fieldsOnly
         ? []
-        : body.pages.filter((page) => page.param === undefined).map((page) => ({ page }));
+        : visible.pages.filter((page) => page.param === undefined).map((page) => ({ page }));
 
     if (openedPage !== undefined && input.openKey !== undefined) {
-      if (!fieldsOnly) pagesToSummarize.push({ page: openedPage, param: input.openKey });
+      if (!fieldsOnly) {
+        const page = visible.pages.find((one) => one.id === openedPage.id);
+        if (page) pagesToSummarize.push({ page, param: input.openKey });
+      }
       const listByName = new Map(lists.map((one) => [one.list, one] as const));
       const seenLists = new Set<KinSpaceList>();
       for (const block of openedParts) {
@@ -1984,7 +2026,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
             },
           }
         : {}),
-      body: walked.some(isSpaceRegister) ? visibleRegisterRecords(body, lists) : body,
+      body: visible,
       from,
       rev,
       ...(fieldsOnly
@@ -2085,7 +2127,7 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
     now$.custom,
   );
   const list = lists[0];
-  if (list === undefined)
+  if (list === undefined || visibleDataBlock(block, list) === null)
     return {
       rows: [],
       total: 0,
@@ -2202,9 +2244,11 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
     now$.custom,
   );
   const list = lists[0];
-  if (list === undefined) return { block, rows: [] as ReadonlyArray<KinSpaceRow> };
+  const visible = visibleDataBlock(block, list);
+  if (visible === null) return null;
+  if (list === undefined) return { block: visible, rows: [] as ReadonlyArray<KinSpaceRow> };
   return {
-    block,
+    block: visible,
     rows: sourceRowsCached(
       cache,
       block.source,
