@@ -153,6 +153,31 @@ it("filters a complete list to the open record, but never totals a partial page"
   expect(text(<KinSpaceFigureBlock block={block} kit={partial} />)).not.toContain("€");
 });
 
+it("shows the selected task brief directly without a second open button", () => {
+  const row = { ...list.rows[0]!, key: "W-5", values: { title: "Reminders" } };
+  const kit = space({
+    lists: [{ ...list, list: "work", rows: [row] }],
+    opened: [
+      {
+        list: "work",
+        row,
+        brief: "Check the proof.",
+        project: "Spring",
+        checklist: [{ title: "Verify date", done: true }],
+      },
+    ],
+  });
+  const shown = text(
+    <KinSpaceRecordBlock
+      kit={{ ...kit, param: "W-5" }}
+      block={{ type: "record", id: "task", list: "work", fields: ["title"] }}
+    />,
+  );
+  expect(shown).toContain("Check the proof.");
+  expect(shown).toContain("Spring");
+  expect(shown).toContain("✓ Verify date");
+  expect(shown).not.toContain("Open task");
+});
 it("scopes a direct read to its record and list, respects privacy and shows only configured fields", () => {
   const record: RecordBlock = {
     type: "record",
@@ -178,12 +203,16 @@ it("scopes a direct read to its record and list, respects privacy and shows only
   expect(shown).toContain("Direct");
   expect(shown).toContain("Private");
   expect(shown).toContain("StageNew");
-  expect(shown).not.toMatch(/Other record|Not selected|Details/);
+  expect(shown).not.toMatch(/Other record|Not selected/);
+  expect(shown).not.toContain("Open details");
   const editable = space({
     lists: [{ ...list, list: "clients", rows: [{ ...row, can: { ...can, edit: true } }] }],
   });
-  expect(text(<KinSpaceRecordBlock block={record} kit={editable} />)).toContain("Details");
+  const edited = text(<KinSpaceRecordBlock block={record} kit={editable} />);
+  expect(edited).toContain("StageNew");
+  expect(edited).not.toContain("Open details");
   const gone = text(<KinSpaceRecordBlock block={record} kit={{ ...kit, param: "C-3" }} />);
   expect(gone).toContain("in this space.");
   expect(gone).not.toContain("Direct");
+  expect(gone).not.toContain("Open details");
 });

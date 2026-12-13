@@ -972,8 +972,10 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
           const show =
             chats !== undefined &&
             chatId !== undefined &&
-            notice.row.registerId === "work" &&
-            (held?.why !== "away" || notice.row.urgent === 1);
+            (held?.why !== "away" || notice.row.urgent === 1) &&
+            (notice.row.registerId === "work" ||
+              (notice.row.registerId === "projects" &&
+                (yield* canHearRecord(orgId, person, notice.row.recordId))));
           const urgent = show && notice.row.urgent === 1;
           const noticeId = show
             ? taskMoveMessageId(orgId, person, mover.change, urgent)

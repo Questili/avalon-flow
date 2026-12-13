@@ -10,6 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { personReads, readableFrom } from "../chat/sharing.ts";
 import { fieldText, parseFields } from "./lists.ts";
 import { iso } from "./recordRows.ts";
 import { crmSees } from "./teamView.ts";
@@ -39,6 +40,9 @@ export const checkedFrom = Effect.fn("KinPromises.checkedFrom")(function* (
   orgId: KinOrgId,
   partyId: string | null | undefined,
   text: string,
+  reader:
+    | { readonly personId: KinPersonId }
+    | { readonly agentId: string; readonly chatId: KinChatId | undefined },
 ) {
   const parts = fromParts(text);
   const sql = yield* SqlClient.SqlClient;
@@ -63,7 +67,16 @@ export const checkedFrom = Effect.fn("KinPromises.checkedFrom")(function* (
     }
     case "chat": {
       const [message] = yield* sql<{ id: string }>`SELECT message_id AS id FROM kin_messages
-        WHERE org_id = ${orgId} AND message_id = ${parts.id}`;
+        WHERE org_id = ${orgId} AND message_id = ${parts.id} AND status = 'posted'
+          AND ${
+            "personId" in reader
+              ? personReads(sql, reader.personId)
+              : sql`EXISTS (
+            SELECT 1 FROM kin_chat_members member WHERE member.org_id = kin_messages.org_id
+              AND member.chat_id = kin_messages.chat_id AND member.chat_id = ${reader.chatId ?? null}
+              AND member.agent_id = ${reader.agentId} AND member.left_at IS NULL
+              AND ${readableFrom(sql, orgId, sql`COALESCE(member.joined_seq,0)`, sql`0`)})`
+          }`;
       if (message === undefined) return yield* missing(`No message ${parts.id.slice(0, 60)}.`);
       return `chat:${message.id}`;
     }
@@ -181,7 +194,7 @@ export const fromsOf = Effect.fn("KinPromises.fromsOf")(function* (
       continue;
     }
     const [message] = yield* sql<{ chatId: string; at: string }>`SELECT chat_id AS "chatId",
-        created_at AS at FROM kin_messages WHERE org_id = ${orgId} AND message_id = ${parts.id}`;
+        created_at AS at FROM kin_messages WHERE org_id = ${orgId} AND message_id = ${parts.id} AND status = 'posted'`;
     if (message === undefined) {
       out.set(row.recordId, { kind: "chat" });
       continue;
@@ -189,11 +202,14 @@ export const fromsOf = Effect.fn("KinPromises.fromsOf")(function* (
     const members =
       readers.length === 0
         ? []
-        : yield* sql<{ personId: string }>`SELECT DISTINCT person_id AS "personId"
-            FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${message.chatId}
-              AND principal_kind = 'person' AND left_at IS NULL
-              AND person_id IN ${sql.in([...readers])}
-            ORDER BY person_id`;
+        : yield* sql<{ personId: string }>`SELECT DISTINCT m.person_id AS "personId"
+            FROM kin_chat_members m JOIN kin_messages
+              ON m.org_id = kin_messages.org_id AND m.chat_id = kin_messages.chat_id
+            WHERE m.org_id = ${orgId} AND kin_messages.message_id = ${parts.id}
+              AND m.principal_kind = 'person' AND m.left_at IS NULL
+              AND m.person_id IN ${sql.in([...readers])}
+              AND ${readableFrom(sql, orgId, sql`COALESCE(m.joined_seq,0)`)}
+            ORDER BY m.person_id`;
     const opens = readers.length > 0 && members.length === new Set(readers).size;
     out.set(row.recordId, {
       kind: "chat",

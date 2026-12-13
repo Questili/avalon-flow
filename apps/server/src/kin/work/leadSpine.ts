@@ -334,6 +334,7 @@ export const ProjectRead = Schema.Struct({
   money: Schema.optional(
     Schema.Struct({
       quoted: Schema.Array(Schema.String),
+      awaitingAcceptance: Schema.optional(Schema.Array(Schema.String)),
       invoiced: Schema.Array(Schema.String),
       received: Schema.Array(Schema.String),
       unpaid: Schema.Array(Schema.String),
@@ -432,6 +433,9 @@ export const projectRead = Effect.fn("KinLeadSpine.projectRead")(function* (
       ? {
           money: {
             quoted: shownMoney(page.money?.quoted),
+            ...(page.money?.awaitingAcceptance?.length
+              ? { awaitingAcceptance: shownMoney(page.money.awaitingAcceptance) }
+              : {}),
             invoiced: shownMoney(page.money?.invoiced),
             received: shownMoney(page.money?.received),
             unpaid: shownMoney(page.money?.unpaid),

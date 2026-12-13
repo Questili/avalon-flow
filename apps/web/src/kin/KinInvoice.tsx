@@ -50,6 +50,7 @@ import {
   EllipsisIcon,
   EyeIcon,
   FileTextIcon,
+  MessageSquareIcon,
   ReceiptIcon,
   RotateCcwIcon,
   StampIcon,
@@ -87,6 +88,7 @@ import { cn, randomUUID } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
 import { kinDocPreviewFile, useKinOpenHere } from "./KinFilePreview";
 import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
+import { useKinOpenChat } from "./useKinOpenChat";
 import { useKinInvoicePdf } from "./useKinInvoicePdf";
 import { KinWorkSection as Section } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
@@ -143,6 +145,10 @@ export function KinInvoiceActions(
   },
 ) {
   const { environmentId, orgId, invoice, actions } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const openChat = useKinOpenChat();
+  const canDiscuss = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
   const allowed = {
     render: useAtomValue(kinClient.docRender.permissionAtom(environmentId)),
     issue: useAtomValue(kinClient.workIssue.permissionAtom(environmentId)),
@@ -170,7 +176,7 @@ export function KinInvoiceActions(
   // Issue is this page's one filled button on a draft; Record payment, beside it, is the entry's.
   // Status is changed from the status line itself, so More keeps only these flat items.
   const inMenu = offersMake || offersCreditNote || can.void;
-  if (!can.issue && !can.unvoid && !inMenu && pdf === null) return null;
+  if (!canDiscuss && !can.issue && !can.unvoid && !inMenu && pdf === null) return null;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -178,6 +184,18 @@ export function KinInvoiceActions(
           <Button size="sm" disabled={busy} onClick={() => void askIssue()}>
             <StampIcon />
             {KIN_INVOICE_PAGE.issue}
+          </Button>
+        ) : null}
+        {canDiscuss ? (
+          <Button
+            size="sm"
+            variant="outline"
+            title={m(KIN_INVOICE_PAGE.discussion)}
+            disabled={busy}
+            onClick={() => void actions.discussInvoice(props.itemKey, openChat)}
+          >
+            <MessageSquareIcon />
+            {gt`Discuss`}
           </Button>
         ) : null}
         {pdf === null ? null : <KinPdfButtons environmentId={environmentId} file={pdf} />}
@@ -306,7 +324,9 @@ export function KinQuoteActions(
     invoice: useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
   const invoicing = useKinInvoiceFromQuote(props);
-  const invoiced = invoicing.invoice ?? kinQuoteInvoice(item.links);
+  const m = useMessages();
+  const invoiced = kinQuoteInvoice(item.links, invoicing.invoice);
+  const openLabel = invoiced?.number == null ? m(KIN_QUOTES.openDraft) : KIN_QUOTES.openInvoice;
   const can = kinQuoteActions(
     quote.state,
     props.def?.numbering !== undefined,
@@ -323,10 +343,10 @@ export function KinQuoteActions(
       <div className="flex flex-wrap items-center gap-2">
         {invoiced === null || invoicing.invoice !== null ? null : (
           <>
-            <span className="text-sm text-muted-foreground">{KIN_QUOTES.invoicedAs(invoiced)}</span>
-            <Button size="sm" variant="outline" onClick={() => props.onOpenKey(invoiced)}>
+            <span className="text-sm text-muted-foreground">{invoiced.number ?? invoiced.key}</span>
+            <Button size="sm" variant="outline" onClick={() => props.onOpenKey(invoiced.key)}>
               <FileTextIcon />
-              {KIN_QUOTES.openInvoice}
+              {openLabel}
             </Button>
           </>
         )}
@@ -338,7 +358,7 @@ export function KinQuoteActions(
             onClick={() => void invoicing.make(item.key, requestId)}
           >
             <FileTextIcon />
-            {invoicing.busy ? KIN_QUOTES.makingInvoice : KIN_QUOTES.makeInvoice}
+            {m(invoicing.busy ? KIN_QUOTES.makingInvoice : KIN_QUOTES.makeInvoice)}
           </Button>
         ) : null}
         {can.send && allowed.issue ? (
@@ -406,7 +426,7 @@ export function KinQuoteActions(
                 variant="outline"
                 onClick={() => props.onOpenKey(invoicing.invoice!)}
               >
-                {KIN_QUOTES.openInvoice}
+                {openLabel}
               </Button>
             </AlertAction>
           )}

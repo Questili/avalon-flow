@@ -1,3 +1,6 @@
+import { KIN_WORK_URGENT, KIN_WORK_STEPS } from "./kinWork.ts";
+import { KIN_INVOICES } from "./kinInvoices.ts";
+import type { KinSpaceOpenedRecord } from "@t3tools/contracts";
 import {
   kinSpaceAggregate,
   kinSpaceValueKey,
@@ -93,3 +96,33 @@ export function sumText(
 
 export const fieldsOf = (kit: KinSpaceDisplay, list: KinSpaceList) =>
   kinSpaceListView(kit.view, list).fields;
+
+/** Context for the opened Space card, without a second detail route. */
+export function kinSpaceRecordText(
+  record: KinSpaceOpenedRecord,
+  amount: KinSpaceDisplay["amount"],
+) {
+  const context = [
+    record.urgent && KIN_WORK_URGENT.label,
+    record.project,
+    record.party,
+    record.milestone,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const steps = record.checklist?.length
+    ? [
+        KIN_WORK_STEPS.title,
+        ...record.checklist.map((step) => (step.done ? "✓ " : "○ ") + step.title),
+      ].join("\n")
+    : "";
+  const payments = [
+    record.received &&
+      KIN_INVOICES.received + ": " + amount(record.received.minor, record.received.currency),
+    record.balance &&
+      KIN_INVOICES.balance + ": " + amount(record.balance.minor, record.balance.currency),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return [context, record.brief, steps, payments].filter(Boolean).join("\n\n");
+}

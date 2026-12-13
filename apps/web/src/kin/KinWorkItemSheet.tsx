@@ -1,3 +1,7 @@
+import { KIN_CHAT_AGREEMENT } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
+import { msg } from "gt-react";
+import { kinPromiseOf } from "@t3tools/client-runtime/kin/kinPromises";
+import { KinPromiseFrom } from "./KinPromises";
 import { useMessages } from "gt-react";
 import { weekStartsOn } from "../timestampFormat";
 import { openKinDoc, useKinOpenHere } from "./KinFilePreview";
@@ -149,13 +153,6 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../components/ui/menu";
-import {
-  Sheet,
-  SheetDescription,
-  SheetHeader,
-  SheetPopup,
-  SheetTitle,
-} from "../components/ui/sheet";
 import { Switch } from "../components/ui/switch";
 import { cn } from "../lib/utils";
 import { Textarea } from "../components/ui/textarea";
@@ -184,6 +181,7 @@ import { KinPinToChatDialog } from "./KinPinToChatDialog";
 import { kinClient } from "./kinClient";
 import { KinTaskLoadingBars, KinTaskLoadingHeader, KinTaskOpeningTitle } from "./KinTaskOpening";
 import { openDestination } from "./KinNotifications";
+import { KinRecordFields } from "./space/RecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import {
   KinSinceLookedLine,
@@ -198,6 +196,7 @@ import {
   useKinPickerSearch,
   useKinPinnedEntryLook,
   useKinRecordLooked,
+  useKinMilestoneLinks,
   useKinWorkItemWatch,
   useKinWorkPlace,
   type KinWorkChangesHandle,
@@ -213,6 +212,7 @@ import {
   kinSectionNamedWords,
   kinSectionNoun,
   kinListSectionOf,
+  kinSectionOf,
   kinSectionOffLine,
 } from "@t3tools/client-runtime/kin/kinShell";
 
@@ -225,9 +225,7 @@ const LINK_ICON: Record<KinWorkLinkView["kind"], typeof LinkIcon> = {
   link: LinkIcon,
 };
 
-const SHEET_FRAME = { Header: SheetHeader, Title: SheetTitle, Description: SheetDescription };
-// The same header outside a dialog, where the sheet's title and description have no dialog to name.
-const PAGE_FRAME = {
+const Frame = {
   Header: (props: ComponentProps<"div">) => (
     <div className="flex flex-col gap-2 p-6 max-sm:pb-4" {...props} />
   ),
@@ -238,21 +236,18 @@ const PAGE_FRAME = {
     <p className="text-sm text-muted-foreground" {...props} />
   ),
 };
-type KinItemFrame = typeof SHEET_FRAME | typeof PAGE_FRAME;
+export type KinItemFrame = typeof Frame;
 
 const focusOnMount = (node: HTMLElement | null) => node?.focus({ preventScroll: true });
 
 /**
  * One task: where it stands, its next step, who has it, and what happened to it. It opens in the
- * record pane beside the list (`pane`), as the whole page on a narrow window (`page`), or over the
- * place (`sheet`); a list entry always opens over the place.
+ * record pane beside the list or as the whole page, just like a list entry.
  */
 export function KinWorkItemSheet(
   props: KinWorkTarget & {
     readonly itemKey: KinRecordKey;
-    readonly frame: "sheet" | "pane" | "page";
-    /** A list entry stays in the pane too, as beside a chat, rather than opening over the place. */
-    readonly entryInPane?: boolean;
+    readonly frame: "pane" | "page";
     readonly directory: KinWorkDirectory;
     readonly changes: KinWorkChangesHandle;
     /** The clients and projects it can go under; null on a host without them. */
@@ -294,7 +289,13 @@ export function KinWorkItemSheet(
     props,
     itemKey,
     state._tag === "ready" ? state.item.seq : null,
-    state._tag === "ready" ? state.item.tasks?.map((task) => task.key) : undefined,
+    state._tag === "ready"
+      ? [
+          ...(state.item.tasks ?? []).map((task) => task.key),
+          ...(state.item.milestoneChoices ?? []).map((choice) => choice.key),
+          ...(state.item.milestone === undefined ? [] : [state.item.milestone.key]),
+        ]
+      : undefined,
   );
   const saving = changed.pending[itemKey] !== undefined;
   const close = () => {
@@ -305,15 +306,13 @@ export function KinWorkItemSheet(
   const goneCopy = kinSectionNamedWords(shell, kinWorkGone(itemKey));
   const failedCopy = kinSectionNamedWords(shell, kinWorkItemFailed(itemKey));
   const entry = state._tag === "ready" && state.item.list !== undefined;
-  const sheet = props.frame === "sheet" || (entry && props.entryInPane !== true);
-  const Frame = sheet ? SHEET_FRAME : PAGE_FRAME;
   // An entry of a section that is off, opened by its link, says so, as its page on the phone does.
   // The entry it shows reads the same lists (`KinListEntry`).
   const lists = useKinLists(props, { enabled: entry, archived: true });
   const section =
     state._tag === "ready" && state.item.list !== undefined
       ? kinListSectionOf(state.item.list, kinListsOf(lists))
-      : null;
+      : kinSectionOf({ key: itemKey });
   const offLine = section === null ? null : kinSectionOffLine(shell, section, ownerLevel);
 
   const entryView =
@@ -324,6 +323,7 @@ export function KinWorkItemSheet(
     state._tag === "ready" && state.item.list !== undefined && entryView !== null ? (
       <KinListEntry
         {...props}
+        frame={Frame}
         item={state.item}
         view={entryView}
         now={now}
@@ -365,7 +365,6 @@ export function KinWorkItemSheet(
     ) : state._tag === "ready" ? (
       <KinWorkItem
         {...props}
-        frame={Frame}
         item={state.item}
         shown={kinWorkApplied(state.item, changed)}
         sinceLooked={sinceLooked}
@@ -375,6 +374,7 @@ export function KinWorkItemSheet(
           now,
           KIN_RECORD_CHANGES_CAP,
           place,
+          m,
         )}
         now={now}
         saving={saving}
@@ -391,7 +391,7 @@ export function KinWorkItemSheet(
         }
         onUndo={() => void changes.undo(names, state.item)}
         onDismiss={changes.dismiss}
-        onStartEdit={() => changes.startEdit(state.item)}
+        onStartEdit={(part) => changes.startEdit(state.item, part)}
         onEdit={changes.setEdit}
         onCancelEdit={changes.cancelEdit}
         onSaveEdit={() => void changes.saveEdit(state.item, names)}
@@ -434,17 +434,6 @@ export function KinWorkItemSheet(
       </>
     );
 
-  if (sheet)
-    return (
-      <Sheet
-        open
-        onOpenChange={(open) => {
-          if (!open) close();
-        }}
-      >
-        <SheetPopup side="right">{content}</SheetPopup>
-      </Sheet>
-    );
   return (
     <div
       ref={focusOnMount}
@@ -460,6 +449,11 @@ export function KinWorkItemSheet(
         close();
       }}
     >
+      {!entry && offLine !== null ? (
+        <p role="note" className="px-4 pt-3 text-pretty text-sm text-muted-foreground">
+          {offLine}
+        </p>
+      ) : null}
       {content}
       {props.frame === "page" ? null : (
         <div className="absolute end-2 top-2">
@@ -593,6 +587,7 @@ function KinTaskSteps(props: {
   readonly onAct: ((action: KinWorkAction) => void) | null;
 }) {
   const { steps, onAct } = props;
+  const m = useMessages();
   const [draft, setDraft] = useState("");
   const [allOpen, setAllOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
@@ -602,7 +597,7 @@ function KinTaskSteps(props: {
   const fold = kinTaskStepsFold(steps.items, { cap: KIN_TASK_STEPS_SHOWN.web, allOpen, doneOpen });
   const add = () => {
     const title = draft.trim();
-    if (onAct === null || title === "" || problem !== null) return;
+    if (onAct === null || props.saving || title === "" || problem !== null) return;
     onAct({ type: "steps", steps: [...held, { title, done: false }], said: "added" });
     setDraft("");
   };
@@ -661,21 +656,33 @@ function KinTaskSteps(props: {
       )}
       {onAct === null ? null : (
         <div className="flex flex-col gap-1">
-          <Input
-            id={fieldId}
-            value={draft}
-            disabled={props.saving}
-            placeholder={KIN_WORK_STEPS.placeholder}
-            aria-label={KIN_WORK_STEPS.add}
-            aria-invalid={problem !== null}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                add();
-              }
-            }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-32 flex-1">
+              <Input
+                id={fieldId}
+                value={draft}
+                disabled={props.saving}
+                placeholder={KIN_WORK_STEPS.placeholder}
+                aria-label={KIN_WORK_STEPS.add}
+                aria-invalid={problem !== null}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    add();
+                  }
+                }}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={add}
+              disabled={props.saving || draft.trim() === "" || problem !== null}
+            >
+              {m(msg("Add step"))}
+            </Button>
+          </div>
           {problem === null ? null : (
             <p role="alert" className="text-xs text-destructive-foreground">
               {problem}
@@ -719,7 +726,6 @@ function KinTaskSteps(props: {
  */
 function KinWorkItem(
   props: KinWorkTarget & {
-    readonly frame: KinItemFrame;
     readonly item: KinRecordDetail;
     /** The task with this browser's unsaved changes applied, as `view` reads it. */
     readonly shown: KinRecordDetail;
@@ -736,7 +742,8 @@ function KinWorkItem(
     readonly onLeave: (action: KinWorkAction) => void;
     readonly onUndo: () => void;
     readonly onDismiss: () => void;
-    readonly onStartEdit: () => void;
+    /** Rename retypes the title at the top; the brief's Edit retypes it in its own section. */
+    readonly onStartEdit: (part: NonNullable<KinWorkEdit["part"]>) => void;
     readonly onEdit: (patch: Partial<Pick<KinWorkEdit, "title" | "notes">>) => void;
     readonly onCancelEdit: () => void;
     readonly onSaveEdit: () => void;
@@ -747,8 +754,9 @@ function KinWorkItem(
     readonly onClose: () => void;
   },
 ) {
+  const m = useMessages();
   const taskChat = { environmentId: props.environmentId, onOpen: useKinOpenTaskChat(props) };
-  const { view, environmentId, orgId, saving, edit, shown, frame: Frame } = props;
+  const { view, environmentId, orgId, saving, edit, shown } = props;
   const canAddLink = useAtomValue(kinClient.workLinkAdd.permissionAtom(environmentId));
   const { orgs, people, joined, invited, names } = props.directory;
   const opensClients = useKinOpensClients(environmentId);
@@ -811,6 +819,53 @@ function KinWorkItem(
   const notesId = useId();
   const { choices } = props;
   const titleCount = edit === null ? null : kinWorkTitleCount(edit.title);
+  // Rename retypes the title where it stands; the brief's Edit keeps the title and the page.
+  const retitling = edit !== null && edit.part !== "brief";
+  const briefField = (typing: KinWorkEdit) => (
+    <div className="flex flex-col gap-1.5">
+      {typing.part === "brief" ? null : <Label htmlFor={notesId}>{KIN_TASK_RECORD.brief}</Label>}
+      <Textarea
+        id={notesId}
+        rows={4}
+        value={typing.notes}
+        maxLength={KIN_WORK_NOTES_MAX}
+        autoFocus={typing.part === "brief"}
+        aria-label={typing.part === "brief" ? KIN_TASK_RECORD.brief : undefined}
+        onChange={(event) => props.onEdit({ notes: event.target.value })}
+      />
+      {moved?.notes == null ? null : (
+        <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+          {KIN_TASK_RECORD.briefMoved} {moved.notes}
+        </p>
+      )}
+    </div>
+  );
+  const editFoot = (
+    <>
+      {props.notice === null ? null : (
+        <KinWorkNoticeLine
+          notice={props.notice}
+          saving={saving}
+          onUndo={props.onUndo}
+          onDismiss={props.onDismiss}
+        />
+      )}
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={saving}
+          onClick={props.onCancelEdit}
+        >
+          {KIN_WORK_COPY.cancel}
+        </Button>
+        <Button type="submit" size="sm" disabled={saving} aria-busy={saving}>
+          {KIN_WORK_COPY.save}
+        </Button>
+      </div>
+    </>
+  );
   const clientStays = choices === null ? null : kinWorkClientStays(shown, choices.projectClients);
   const step = kinNextStep({
     item: shown,
@@ -850,12 +905,13 @@ function KinWorkItem(
   const ask = useKinAskRecord({
     environmentId,
     orgId,
-    record: { key: view.key, title: view.title },
+    record: { key: view.key, title: view.title, task: true },
   });
   const giveMenu = controls.menu.give && !(holderOnCard && held.opens);
   const menu = { ...controls.menu, give: giveMenu };
   const hasTopMenu = ask.agents.length > 0 || pinActions.canPin;
-  const hasOtherMenu = Object.values(menu).some(Boolean);
+  const rename = reword !== null;
+  const hasOtherMenu = rename || Object.values(menu).some(Boolean);
   const more = hasTopMenu || hasOtherMenu;
   const due = kinTaskDue({ view, edit: reword !== null });
   const setLine = kinTaskSetLine({ view, with: withView.people });
@@ -958,6 +1014,15 @@ function KinWorkItem(
                       </MenuItem>
                     )}
                     {hasTopMenu && hasOtherMenu ? <MenuSeparator /> : null}
+                    {!rename ? null : (
+                      <MenuItem
+                        aria-label={KIN_TASK_RECORD.renameTask}
+                        onClick={() => props.onStartEdit("title")}
+                      >
+                        <PencilIcon />
+                        {KIN_TASK_RECORD.rename}
+                      </MenuItem>
+                    )}
                     {!menu.give || givePicker === null || view.assignLabel === null ? null : (
                       <MenuSub>
                         <MenuSubTrigger>{view.assignLabel}</MenuSubTrigger>
@@ -985,6 +1050,15 @@ function KinWorkItem(
                           <KinWorkStateIcon state="dropped" />
                           {KIN_TASK_RECORD.drop}
                         </MenuItem>
+                        {!shown.can?.undoPromise ? null : (
+                          <MenuItem
+                            onClick={() =>
+                              change({ type: "state", state: "dropped", mistaken: true })
+                            }
+                          >
+                            {m(KIN_CHAT_AGREEMENT.mistake)}
+                          </MenuItem>
+                        )}
                       </>
                     )}
                   </MenuPopup>
@@ -992,8 +1066,16 @@ function KinWorkItem(
               )}
             </div>
           </div>
-          {edit !== null ? null : <Frame.Title>{view.title}</Frame.Title>}
-          {edit !== null || setLine === null ? null : (
+          {retitling ? null : <Frame.Title>{view.title}</Frame.Title>}
+          <KinPromiseFrom
+            environmentId={environmentId}
+            orgId={orgId}
+            promise={kinPromiseOf(shown)}
+          />
+          {view.milestoneSummary === null ? null : (
+            <p className="text-sm whitespace-normal text-foreground">{view.milestoneSummary}</p>
+          )}
+          {retitling || setLine === null ? null : (
             <p className="text-sm text-muted-foreground">{setLine}</p>
           )}
           {view.remarks.map((remark) => (
@@ -1012,7 +1094,7 @@ function KinWorkItem(
         </div>
       </Frame.Header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
-        {edit === null ? null : (
+        {edit === null || !retitling ? null : (
           <form
             className="flex flex-col gap-3"
             onSubmit={(event) => {
@@ -1049,45 +1131,42 @@ function KinWorkItem(
                 </p>
               )}
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={notesId}>{KIN_TASK_RECORD.brief}</Label>
-              <Textarea
-                id={notesId}
-                rows={4}
-                value={edit.notes}
-                maxLength={KIN_WORK_NOTES_MAX}
-                onChange={(event) => props.onEdit({ notes: event.target.value })}
-              />
-              {moved?.notes == null ? null : (
-                <p className="whitespace-pre-wrap text-xs text-muted-foreground">
-                  {KIN_TASK_RECORD.briefMoved} {moved.notes}
-                </p>
-              )}
-            </div>
-            {props.notice === null ? null : (
-              <KinWorkNoticeLine
-                notice={props.notice}
-                saving={saving}
-                onUndo={props.onUndo}
-                onDismiss={props.onDismiss}
-              />
-            )}
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={saving}
-                onClick={props.onCancelEdit}
-              >
-                {KIN_WORK_COPY.cancel}
-              </Button>
-              <Button type="submit" size="sm" disabled={saving} aria-busy={saving}>
-                {KIN_WORK_COPY.save}
-              </Button>
-            </div>
+            {edit.part === "title" ? null : briefField(edit)}
+            {editFoot}
           </form>
         )}
+        {view.tasks === null ? null : (
+          <Section title={m(KIN_WORK_MILESTONE.tasks)}>
+            {view.tasks.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{m(KIN_WORK_MILESTONE.noTasks)}</p>
+            ) : (
+              <ul className="-mx-1 flex flex-col">
+                {view.tasks.map((row) => (
+                  <li key={row.key}>
+                    <KinWorkRow
+                      chat={taskChat}
+                      row={row}
+                      saving={false}
+                      onOpen={() => props.onOpenKey(row.key)}
+                      onAct={null}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        )}
+        {props.item.milestone !== undefined ||
+        (props.canChange && (props.item.milestoneChoices?.length ?? 0) > 0) ? (
+          <MilestoneLinks
+            key={props.item.key}
+            target={props}
+            item={props.item}
+            editable={props.canChange}
+            disabled={saving}
+            onOpen={props.onOpenKey}
+          />
+        ) : null}
         <div className="flex flex-col gap-3">
           <KinNextStepCard
             step={step}
@@ -1231,6 +1310,7 @@ function KinWorkItem(
             />
           )}
         </div>
+        <KinRecordFields target={props} record={view.key} list="work" />
         <KinTaskDiscussCard
           environmentId={environmentId}
           orgId={orgId}
@@ -1340,22 +1420,6 @@ function KinWorkItem(
                 )}
               </>
             )}
-            {view.milestone === null ? null : (
-              <>
-                <dt className="text-muted-foreground">{KIN_WORK_MILESTONE.label}</dt>
-                <dd className="flex min-w-0 items-center gap-2 text-foreground">
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => {
-                      if (view.milestone !== null) props.onOpenKey(view.milestone.key);
-                    }}
-                  >
-                    <span className="max-w-60 truncate">{view.milestone.title}</span>
-                  </Button>
-                </dd>
-              </>
-            )}
             {change === null || view.steps?.editable !== true || view.closed ? null : (
               <>
                 <dt className="text-muted-foreground">{KIN_WORK_URGENT.label}</dt>
@@ -1393,28 +1457,20 @@ function KinWorkItem(
           />
           {origin === null ? null : <p className="text-xs text-muted-foreground">{origin}</p>}
         </Section>
-        {view.tasks === null ? null : (
-          <Section title={KIN_WORK_MILESTONE.tasks}>
-            {view.tasks.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{KIN_WORK_MILESTONE.noTasks}</p>
-            ) : (
-              <ul className="-mx-1 flex flex-col">
-                {view.tasks.map((row) => (
-                  <li key={row.key}>
-                    <KinWorkRow
-                      chat={taskChat}
-                      row={row}
-                      saving={false}
-                      onOpen={() => props.onOpenKey(row.key)}
-                      onAct={null}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
+        {(edit !== null && edit.part !== "brief") || brief === null ? null : edit !== null ? (
+          <Section title={KIN_TASK_RECORD.brief}>
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                props.onSaveEdit();
+              }}
+            >
+              {briefField(edit)}
+              {editFoot}
+            </form>
           </Section>
-        )}
-        {edit !== null || brief === null ? null : (
+        ) : (
           <Section
             title={KIN_TASK_RECORD.brief}
             action={
@@ -1424,7 +1480,7 @@ function KinWorkItem(
                   variant="ghost"
                   disabled={saving}
                   aria-label={KIN_TASK_RECORD.editBrief}
-                  onClick={props.onStartEdit}
+                  onClick={() => props.onStartEdit("brief")}
                 >
                   <PencilIcon />
                   {KIN_TASK_RECORD.edit}
@@ -2160,6 +2216,49 @@ function KinWorkLink(
       <div className="min-w-0 flex-1">{row}</div>
       {thread}
       {remove}
+    </div>
+  );
+}
+
+function MilestoneLinks(props: {
+  target: KinWorkTarget;
+  item: KinRecordDetail;
+  editable: boolean;
+  disabled: boolean;
+  onOpen: (key: string) => void;
+}) {
+  const m = useMessages();
+  const links = useKinMilestoneLinks(props.target, props.item, m);
+  const current = props.item.milestone;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+      {current === undefined ? null : (
+        <>
+          <span className="text-muted-foreground">{m(KIN_WORK_MILESTONE.label)}</span>
+          <Button variant="ghost" size="sm" onClick={() => props.onOpen(current.key)}>
+            <span className="max-w-48 truncate">{current.title}</span>
+          </Button>
+        </>
+      )}
+      {links.note === null ? null : <span className="text-muted-foreground">{links.note}</span>}
+      {!props.editable
+        ? null
+        : links.actions.map((action) => (
+            <Button
+              key={action.key ?? action.label}
+              size="sm"
+              variant="outline"
+              disabled={links.busy || props.disabled}
+              onClick={action.run}
+            >
+              <span className="max-w-48 truncate">{action.label}</span>
+            </Button>
+          ))}
+      {links.problem === null ? null : (
+        <p role="alert" className="text-destructive-foreground">
+          {links.problem}
+        </p>
+      )}
     </div>
   );
 }

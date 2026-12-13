@@ -1,3 +1,9 @@
+import {
+  kinTaskDirectDraft,
+  type KinTaskChatContext,
+} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import { useMessages } from "gt-react-native";
+import * as Dialog from "../../../components/ui/Dialog";
 import type { EnvironmentId, KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
 
@@ -44,9 +50,31 @@ function readyDraft(
 
 /** Opens a Kin chat, with `draft` ready in its box when given: an Ask of its own (`kinAskDraft`). */
 export function useKinOpenChat() {
+  const m = useMessages();
   const navigation = useNavigation();
-  return (environmentId: EnvironmentId, orgId: KinOrgId, chatId: KinChatId, draft?: string) => {
-    if (draft !== undefined) readyDraft(environmentId, orgId, chatId, draft);
+  return (
+    environmentId: EnvironmentId,
+    orgId: KinOrgId,
+    chatId: KinChatId,
+    draft?: string | KinTaskChatContext,
+  ) => {
+    if (typeof draft === "object") {
+      const key = kinDraftKey(environmentId, orgId, chatId);
+      const held = getComposerDraftSnapshot(key);
+      const ready = kinTaskDirectDraft(
+        draft,
+        {
+          text: held.text,
+          attachments: held.attachments.length,
+          hasReference:
+            appAtomRegistry.get(kinPendingRefAtom(kinPendingRefKey(environmentId, chatId))) !==
+            null,
+        },
+        m,
+      );
+      if (ready.draft === null) Dialog.alert(ready.notice);
+      else readyDraft(environmentId, orgId, chatId, ready.draft);
+    } else if (draft !== undefined) readyDraft(environmentId, orgId, chatId, draft);
     navigation.navigate("KinChat", { environmentId, orgId, chatId });
   };
 }
@@ -58,7 +86,7 @@ export function useKinOpenAgentChat() {
     environmentId: EnvironmentId,
     orgId: KinOrgId,
     agentId: KinAgentId,
-    draft?: string,
+    draft?: string | KinTaskChatContext,
   ) => {
     const result = await runKinCommand(appAtomRegistry, kinClient.chatWithAgent, {
       environmentId,

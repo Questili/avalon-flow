@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   KinAgentId,
+  KinListId,
   KinOrgId,
   KinPersonId,
   KinRecordId,
@@ -127,6 +128,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { KinListSectionPage } from "./KinListSection";
 import { KinPlaceView } from "./KinPlaceView";
 
 const orgId = KinOrgId.make("ambermill");
@@ -196,12 +198,50 @@ const screen = (key: string, onOpenKey: (key: KinRecordKey | null) => void = () 
   );
 
 async function retitle(title: string) {
-  await userEvent.click(page.getByRole("button", { name: "Edit the brief" }));
+  await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Rename the task" }));
   const box = page.getByRole("textbox", { name: "Title" });
   await userEvent.clear(box);
   await userEvent.type(box, title);
   return box;
 }
+
+it("keeps a list section's entry visible in the side pane and on the full page", async () => {
+  await page.viewport(1440, 900);
+  const list = KinListId.make("bookings");
+  const item = setup("B-31", null, { list });
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <KinListSectionPage
+        environmentId={EnvironmentId.make("env-1")}
+        orgId={orgId}
+        list={list}
+        openKey={item.key}
+        onOpenKey={() => {}}
+        onOpenClient={() => {}}
+        onOpenProject={() => {}}
+        onOpenDoc={() => {}}
+        onGone={() => {}}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  const entry = page.getByRole("region", { name: item.key });
+  const title = entry.getByRole("heading", { name: item.title });
+  await expect.element(title).toBeVisible();
+  await expect.element(entry.getByRole("button", { name: /^Close / })).toBeVisible();
+  await page.viewport(600, 900);
+  await expect.element(page.getByRole("button", { name: /^Back to / })).toBeVisible();
+  await expect.element(title).toBeVisible();
+});
+
+it("opens a list entry from Tasks in the record pane without a modal", async () => {
+  await page.viewport(1440, 900);
+  const item = setup("B-32", null, { list: KinListId.make("bookings") });
+  await using _screen = await screen(item.key);
+  const entry = page.getByRole("region", { name: item.key });
+  await expect.element(entry.getByRole("heading", { name: item.title })).toBeVisible();
+  expect(page.getByRole("dialog").elements()).toHaveLength(0);
+});
 
 describe("changing a task from its sheet", () => {
   it("saves the edited title at the revision it was read at, then a double click marks it done once", async () => {
@@ -219,6 +259,32 @@ describe("changing a task from its sheet", () => {
     await userEvent.dblClick(page.getByRole("button", { name: "Mark done" }).first());
     await expect.element(page.getByRole("button", { name: "Reopen" }).first()).toBeVisible();
     expect(host.updates.slice(1)).toEqual([{ orgId, key: "T-41", rev: 5, state: "done" }]);
+  });
+
+  it("edits the brief where it stands, keeping the title, with Save and Cancel beside it", async () => {
+    await page.viewport(1440, 900);
+    setup("T-45", null);
+    await using _screen = await screen("T-45");
+
+    await userEvent.click(page.getByRole("button", { name: "Edit the brief" }));
+    const brief = page.getByRole("textbox", { name: "Brief" });
+    await expect.element(brief).toHaveValue("For the Saturday fair.");
+    await expect
+      .element(page.getByRole("heading", { name: "Book the Ambermill van", level: 2 }))
+      .toBeVisible();
+    expect(page.getByRole("textbox", { name: "Title" }).elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    await expect.element(brief).not.toBeInTheDocument();
+    expect(host.updates).toEqual([]);
+
+    await userEvent.click(page.getByRole("button", { name: "Edit the brief" }));
+    await userEvent.clear(brief);
+    await userEvent.type(brief, "For the Saturday fair, back by six.");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await expect.element(brief).not.toBeInTheDocument();
+    expect(host.updates).toEqual([
+      { orgId, key: "T-45", rev: 4, notes: "For the Saturday fair, back by six." },
+    ]);
   });
 
   it("shows the host's refusal and keeps the title as typed", async () => {
@@ -265,7 +331,7 @@ describe("changing a task from its sheet", () => {
       .element(page.getByText("Every step is ticked. Mark the task done when it's finished."))
       .toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: /^More/ }));
+    await userEvent.click(page.getByRole("button", { name: /^More With/ }));
     await userEvent.click(page.getByRole("switch", { name: "Urgent" }));
     await expect.element(page.getByRole("switch", { name: "Urgent" })).toBeChecked();
     expect(host.updates).toEqual([{ orgId, key: "T-43", rev: 5, urgent: true }]);
@@ -300,7 +366,7 @@ describe("changing a task from its sheet", () => {
     await using _screen = await screen("T-44", opened);
 
     // The holder isn't offered, nor whoever is already on it.
-    await userEvent.click(page.getByRole("button", { name: /^More/ }));
+    await userEvent.click(page.getByRole("button", { name: /^More With/ }));
     await userEvent.click(page.getByRole("button", { name: "Put someone on it" }));
     await expect
       .element(page.getByRole("menuitem", { name: "Dev Malhotra" }))

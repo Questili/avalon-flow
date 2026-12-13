@@ -945,6 +945,24 @@ export const legacySeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
       ? sql`0 = 1`
       : sql.and(viewer.people.map((person) => legacyPersonSees(sql, person)));
 
+/** Like the invoice sheet, a reserved list has no redacted-row tier: the record gate controls the figures. */
+export const invoiceReaders = Effect.fn("KinTeamView.invoiceReaders")(function* (
+  orgId: KinOrgId,
+  recordIds: ReadonlyArray<string>,
+  personId?: KinPersonId,
+) {
+  if (recordIds.length === 0) return [];
+  const sql = yield* SqlClient.SqlClient;
+  const reader = sql`reader.person_id`;
+  return yield* sql<{ personId: KinPersonId; recordId: string }>`
+    SELECT r.record_id AS "recordId", reader.person_id AS "personId"
+    FROM kin_records r JOIN kin_people reader ON reader.org_id = r.org_id
+    WHERE r.org_id = ${orgId} AND r.register_id = 'invoices' AND r.record_id IN ${sql.in(recordIds)}
+      AND reader.removed_at IS NULL ${personId === undefined ? sql`` : sql`AND reader.person_id = ${personId}`}
+      AND (${sql.literal(isOwnerLevelSql("reader"))}
+        OR ${personSees(sql, reader)})`;
+});
+
 export const recordFieldAccess = Effect.fn("KinTeamView.recordFieldAccess")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -1406,6 +1424,17 @@ type TeamWrite = {
   >;
 };
 
+export const hasLiveTeamSession = Effect.fn("KinTeamView.hasLiveTeamSession")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const member = yield* sql`SELECT 1 FROM kin_session_bindings b
+    JOIN kin_people p ON p.org_id = b.org_id AND p.person_id = b.person_id
+    WHERE b.org_id = ${orgId} AND b.person_id = ${personId} AND b.revoked_at IS NULL LIMIT 1`;
+  return member.length > 0;
+});
+
 /** What `teamRule` decides these entries' writes on: read once, inside the write's transaction. */
 const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
   orgId: KinOrgId,
@@ -1415,9 +1444,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
   partyIds: ReadonlyArray<string> = [],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const member = yield* sql`SELECT 1 FROM kin_session_bindings b
-    JOIN kin_people p ON p.org_id = b.org_id AND p.person_id = b.person_id
-    WHERE b.org_id = ${orgId} AND b.person_id = ${personId} AND b.revoked_at IS NULL LIMIT 1`;
+  const member = yield* hasLiveTeamSession(orgId, personId);
   const led = new Set((yield* ledProjects(orgId, personId)).map((project) => project.recordId));
   const seen =
     recordIds.length === 0
@@ -1468,7 +1495,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
   };
   /** One entry's facts; `undefined` for a write that makes one. */
   return (recordId: string | undefined) => ({
-    member: member.length > 0,
+    member,
     led,
     clients,
     seen: recordId === undefined ? undefined : (byId.get(recordId) ?? null),

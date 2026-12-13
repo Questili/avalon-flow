@@ -211,6 +211,8 @@ const MEMBER = [
   "kin.watches.stopFollowUp",
   "kin.widgets.act",
   "kin.work.assign",
+  "kin.work.changeChatPromise",
+  "kin.work.chatPromises",
   // Marketing's reads: `ownerMarketing.ts` shows what they see in Clients and refuses Clients off.
   "kin.work.contactList",
   "kin.work.create",
@@ -250,6 +252,7 @@ const MEMBER = [
   "kin.work.projectPeople",
   "kin.work.projects",
   "kin.work.removeTouch",
+  "kin.work.setDealStages",
   "kin.work.subscribe",
   "kin.work.summary",
   "kin.work.tickStep",

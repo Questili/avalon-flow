@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-timers -- React hooks pace and keep list and search reads outside an Effect runtime.
+import { msg, type M } from "gt-i18n";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
@@ -21,6 +22,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 
+import { kinListSend } from "../kinLists.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
 import type { KinClient } from "../kinClient.ts";
@@ -29,6 +31,7 @@ import { kinHostLink, type KinRouteHost } from "../kinHost.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinInvitedPeople, kinOpenCountsFollower } from "../kinTeam.ts";
 import {
+  KIN_WORK_MILESTONE,
   kinWorkClosed,
   kinWorkNames,
   kinWorkScreenState,
@@ -696,6 +699,137 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     return { state, form };
   }
 
+  function useKinMilestoneSetting({ environmentId, orgId }: KinScreenTarget) {
+    const atom = kinClient.companySettings({ environmentId, input: { orgId } });
+    const result = useAtomValue(atom);
+    const maySet = useAtomValue(kinClient.companySettingsSet.permissionAtom(environmentId));
+    const settings = Option.getOrNull(AsyncResult.value(result));
+    const save = app.useAtomCommand(kinClient.companySettingsSet, { reportFailure: false });
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    const refresh = () => registry.refresh(atom);
+    const change = async (value: (typeof KIN_WORK_MILESTONE.options)[number]["value"]) => {
+      if (!maySet || busy || settings === null) return;
+      setBusy(true);
+      setProblem(null);
+      const outcome = await kinListSend({
+        online: () => kinHostConnected(environmentId),
+        send: () =>
+          save({
+            environmentId,
+            input: { orgId, rev: settings.rev, key: "milestoneLinking", value },
+          }),
+      });
+      setBusy(false);
+      if (!outcome.ok) setProblem(outcome.problem);
+      refresh();
+    };
+    return {
+      value: settings?.values.milestoneLinking ?? "suggest",
+      disabled: !maySet || busy || settings === null,
+      failed: AsyncResult.isFailure(result),
+      refresh,
+      change,
+      problem,
+    };
+  }
+
+  function useKinMilestoneLinks(
+    { environmentId, orgId }: KinScreenTarget,
+    item: KinRecordDetail,
+    m: M,
+  ) {
+    const update = app.useAtomCommand(kinClient.workUpdate, { reportFailure: false });
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    const [open, setOpen] = useState(false);
+    const [move, setMove] = useState<string | null>(null);
+    const choices = item.milestoneChoices ?? [];
+    type Choice = (typeof choices)[number];
+    const task = item.tasks === undefined;
+    const current = item.milestone;
+    const save = async (choice: Choice | null) => {
+      if (busy) return;
+      const target = task ? item : choice;
+      if (target === null) return;
+      setBusy(true);
+      setProblem(null);
+      const milestoneLink = {
+        from: current?.key ?? null,
+        to: task ? (choice?.key ?? null) : item.key,
+      };
+      const outcome = await kinListSend({
+        online: () => kinHostConnected(environmentId),
+        send: () =>
+          update({
+            environmentId,
+            input: { orgId, key: target.key, rev: target.rev, milestoneLink },
+          }),
+      });
+      setBusy(false);
+      setOpen(false);
+      setMove(null);
+      if (!outcome.ok) setProblem(outcome.problem);
+      for (const key of new Set([item.key, target.key]))
+        registry.refresh(kinClient.workItem({ environmentId, input: { orgId, key } }));
+    };
+    const actions: Array<{ key?: string; label: string; run: () => void }> = [];
+    const moving = choices.find((choice) => choice.key === move);
+    const cancel = () => {
+      setMove(null);
+      setOpen(false);
+    };
+    if (moving !== undefined && current !== undefined) {
+      actions.push(
+        { label: m(msg("Move task")), run: () => void save(moving) },
+        { label: m(msg("Cancel")), run: cancel },
+      );
+      return {
+        busy,
+        problem,
+        actions,
+        note: m(
+          msg`Move this task from “${{ current: current.title }}” to “${{ next: moving.title }}”?`,
+        ),
+      };
+    }
+    if (current !== undefined && item.milestoneChoices !== undefined) {
+      actions.push({
+        label: item.automaticMilestone ? m(msg("Undo")) : m(msg("Unlink")),
+        run: () => void save(null),
+      });
+    }
+    if (choices.length > 0) {
+      actions.push({
+        label: open
+          ? m(msg("Cancel"))
+          : !task
+            ? m(msg("Link task"))
+            : current
+              ? m(msg("Change milestone"))
+              : m(msg("Link milestone")),
+        run: () => setOpen(!open),
+      });
+      for (const choice of open ? choices : choices.filter((c) => c.suggested).slice(0, 2)) {
+        actions.push({
+          key: choice.key,
+          label: current
+            ? m(msg`Move to ${{ title: choice.title }}`)
+            : choice.suggested
+              ? m(msg`Suggested: Link ${{ title: choice.title }}`)
+              : m(msg`Link ${{ title: choice.title }}`),
+          run: () => (current ? setMove(choice.key) : void save(choice)),
+        });
+      }
+    }
+    return {
+      busy,
+      problem,
+      actions,
+      note: item.automaticMilestone ? m(msg("Linked automatically")) : null,
+    };
+  }
+
   const noItemAtom: ReturnType<KinClient["workItem"]> = Atom.make(AsyncResult.initial());
 
   /**
@@ -824,6 +958,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     useKinWorkAnswer,
     useKinWorkChanges,
     useKinTaskPinToggle,
+    useKinMilestoneSetting,
+    useKinMilestoneLinks,
   };
 }
 

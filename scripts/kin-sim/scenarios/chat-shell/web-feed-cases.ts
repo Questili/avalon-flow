@@ -323,7 +323,7 @@ export const feedCases = {
     "chat-system-open-task",
     "A hand-over notice opens the task it names",
     [view("row.system:open-target")],
-    { text: "Open task" },
+    { css: 'a[href*="/tasks?task=W-1"]:has-text("Meera handed W-1 to you")' },
     {
       setup: notice("open", "Meera handed W-1 to you: check the paper samples."),
       hits: held,

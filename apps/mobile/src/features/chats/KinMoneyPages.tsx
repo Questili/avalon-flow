@@ -2,7 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import { kinDatesAgenda } from "@t3tools/client-runtime/kin/kinDates";
-import { KIN_MONEY, kinMoneyView, type KinMoneyFigure } from "@t3tools/client-runtime/kin/kinMoney";
+import {
+  KIN_MONEY,
+  kinMoneyView,
+  kinReportMonths,
+  type KinMoneyFigure,
+} from "@t3tools/client-runtime/kin/kinMoney";
 import {
   KIN_MONEY_HOME,
   kinBankDetail,
@@ -15,6 +20,9 @@ import {
   type KinMoneySummary,
   type KinRecordKey,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
+import { useState } from "react";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -333,6 +341,8 @@ function LookPage(props: KinWorkTarget) {
  * rates) is in the set-up menu on Money's bar.
  */
 function SetupPage(props: KinWorkTarget) {
+  const [expanded, setExpanded] = useState(false);
+  const m = useMessages();
   const navigation = useNavigation();
   const now = new Date(useNowMinuteMs());
   const rates = useKinRates(props);
@@ -347,6 +357,7 @@ function SetupPage(props: KinWorkTarget) {
       {(summary) => {
         const view = kinMoneyView(summary, kinListsOf(lists));
         const { expenses } = view;
+        const months = kinReportMonths(view.months, expanded, m);
         return (
           <>
             <View className="gap-2">
@@ -408,7 +419,7 @@ function SetupPage(props: KinWorkTarget) {
                     <KinChart view={kinChartView(chart)} />
                   </View>
                 ))}
-                {view.months.map((month) => {
+                {months.rows.map((month) => {
                   const received = month.openReceived;
                   const spent = month.openSpent;
                   return (
@@ -431,6 +442,9 @@ function SetupPage(props: KinWorkTarget) {
                     </View>
                   );
                 })}
+                {months.toggle === null ? null : (
+                  <ListActionRow label={months.toggle} onPress={() => setExpanded(!expanded)} />
+                )}
               </KinFoldSection>
             </View>
           </>

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- React hooks read the clock and pace list reads outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
+import { kinInvoiceChatRecordId } from "@t3tools/contracts";
 import type {
   KinBankSendersResult,
   KinBillSendersResult,
@@ -804,6 +805,31 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
         setProblem(null);
         setNotice(null);
         setFiled(null);
+      },
+      discussInvoice: async (key: KinRecordKey, openChat: ReturnType<KinUseOpenChat>) => {
+        if (busy) return;
+        setBusy(true);
+        setProblem(null);
+        const result = await kinListSend({
+          online: () => kinHostConnected(environmentId),
+          send: () =>
+            runKinCommand(registry, kinClient.workDiscuss, {
+              environmentId,
+              input: { orgId, key, invoice: true },
+            }),
+        });
+        setBusy(false);
+        if (!result.ok) return setProblem(result.problem);
+        const opened = result.value;
+        if (
+          opened._tag !== "chat" ||
+          opened.chat.kind !== "team_group" ||
+          opened.chat.orgId !== orgId ||
+          kinInvoiceChatRecordId(opened.chat.teamId) === null
+        )
+          return setProblem("This host couldn't open a separate invoice discussion.");
+        // Only a new breakout gets context. Reopening leaves even its own draft untouched.
+        openChat(environmentId, orgId, opened.chat.chatId, opened.created ? `${key} ` : undefined);
       },
       issue: (key: KinRecordKey) =>
         run(() => issue({ environmentId, input: { orgId, key } }), key, kinIssueNotice),

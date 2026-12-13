@@ -292,6 +292,9 @@ it.effect(
       yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
       yield* recordAudience(turn, yield* turnAudience(turn));
 
+      const catalogue = yield* SpaceTools.catalogue(scope, {});
+      assert.isFalse(catalogue.spaces.some((one) => one.id === "money"));
+      assert.isTrue(catalogue.spaces.some((one) => one.id === "tasks"));
       const queried = JSON.stringify(yield* RecordReads.query(scope, { list: "deals" }));
       assert.notInclude(queried, "Invented stealth merger");
       assert.notInclude(queried, "9,000");

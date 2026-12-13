@@ -5,6 +5,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   search: null as unknown,
+  typed: [] as Array<string>,
   ownerLevel: true,
   reach: null as { readonly money: boolean; readonly clients: boolean } | null,
 }));
@@ -13,7 +14,11 @@ vi.mock(import("./useKinDocs"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinSearch: (() => ({
     state: state.search,
-    search: { setText: () => {}, setClosed: () => {}, retry: () => {} },
+    search: {
+      setText: (text: string) => state.typed.push(text),
+      setClosed: () => {},
+      retry: () => {},
+    },
   })) as never,
 }));
 vi.mock(import("./useKinShell"), async (importOriginal) => ({
@@ -54,18 +59,31 @@ function setup(
   } satisfies KinSearchState;
 }
 
-const dialog = (onOpen: (hit: KinSearchHitView) => void = () => {}) => (
+const dialog = (onOpen: (hit: KinSearchHitView) => void = () => {}, initialText?: string) => (
   <AppAtomRegistryProvider>
     <KinSearchDialog
       environmentId={EnvironmentId.make("env-1")}
       orgId={KinOrgId.make("org-1")}
       onOpen={onOpen}
       onClose={() => {}}
+      {...(initialText === undefined ? {} : { initialText })}
     />
   </AppAtomRegistryProvider>
 );
 
 describe("KinSearchDialog", () => {
+  it("opens with Tasks' words when Search all Spaces opened it, and with none otherwise", async () => {
+    setup({});
+    state.typed = [];
+    {
+      await using _screen = await render(dialog(undefined, "  summer "));
+      expect(state.typed).toContain("summer");
+    }
+    state.typed = [];
+    await using _screen = await render(dialog());
+    expect(state.typed).toEqual([]);
+  });
+
   it("never names money to a teammate the host finds none for", async () => {
     setup({}, { ownerLevel: false, money: false });
     await using screen = await render(dialog());

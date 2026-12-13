@@ -107,6 +107,7 @@ vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: new Proxy({}, { get: (_, key) => Reflect.get(source.registry as object, key) }),
 }));
 vi.mock("./state/useKinHost", () => ({
+  kinHostConnected: () => true,
   useKinHostAt: (environmentId: string) => {
     // Read once each time the screen itself draws.
     drawn.screen += 1;

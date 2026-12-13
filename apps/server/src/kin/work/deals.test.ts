@@ -35,6 +35,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { pipelineLines, weeklyFigures } from "../pulse/weekly.ts";
 import { setProfile } from "./companyProfile.ts";
 import { setWeeklyPipeline } from "./dealStages.ts";
+import { setEditor } from "../spaces/editors.ts";
 import * as Deals from "./deals.ts";
 import * as KinRecords from "./KinRecords.ts";
 import * as Clients from "./ownerClients.ts";
@@ -137,7 +138,54 @@ const newDeal = (party: string, title: string, extra: object = {}) => ({
 });
 
 it.effect(
-  "stages: the defaults on first use, set by the owner level only, kept by the lazy insert, and a removed stage's open deals move",
+  "Prospects editors change stage labels and order without counts, removal, reassignment or reminder authority",
+  () =>
+    Effect.gen(function* () {
+      const { corran } = yield* seed;
+      yield* Deals.create([owner], newDeal(corran, "Restricted opportunity", { stage: "new" }));
+      yield* setEditor(orgId, "prospects", ownerId, zoyaId, true);
+      const first = yield* Deals.stages([zoya], { orgId });
+      assert.isFalse(first.can);
+      assert.isTrue(first.editStages);
+      assert.deepStrictEqual(first.open, {});
+      const updated = yield* Deals.setStages([zoya], {
+        orgId,
+        rev: first.rev,
+        stages: [
+          { name: "Review" },
+          ...first.stages
+            .toReversed()
+            .map((stage) => (stage.id === "new" ? { ...stage, name: "Intake" } : stage)),
+        ],
+      });
+      assert.deepStrictEqual(updated.open, {});
+      assert.equal(updated.stages.at(-1)?.name, "Intake");
+      const next = { orgId, rev: updated.rev, stages: updated.stages };
+      assert.equal(
+        yield* refusal(
+          Deals.setStages([zoya], {
+            ...next,
+            stages: updated.stages.slice(0, -1),
+            moveTo: { new: "review" },
+          }),
+        ),
+        "not_allowed",
+      );
+      assert.equal(yield* refusal(Deals.setQuietDays([zoya], { orgId, days: 3 })), "not_allowed");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
+      assert.isUndefined((yield* Deals.stages([zoya], { orgId })).editStages);
+      assert.equal(yield* refusal(Deals.setStages([zoya], next)), "not_allowed");
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoyaId}`;
+      yield* scopesNamed(orgId);
+      yield* setEditor(orgId, "prospects", ownerId, zoyaId, false);
+      assert.equal(yield* refusal(Deals.setStages([zoya], next)), "not_allowed");
+      assert.equal((yield* Deals.stages([owner], { orgId })).open.new, 1);
+    }).pipe(Effect.provide(layer)),
+);
+it.effect(
+  "stages: the defaults on first use, protected from ungranted writes, kept by the lazy insert, and a removed stage's open deals move",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -148,7 +196,7 @@ it.effect(
         ["New", "In talks", "Proposal", "Deciding"],
       );
       assert.isFalse(first.can);
-      // Only the owner level writes them, whoever reads.
+      // A teammate has no editor grant by default.
       assert.strictEqual(
         yield* refusal(Deals.setStages([zoya], { orgId, rev: 0, stages: [{ name: "Invented" }] })),
         "not_allowed",

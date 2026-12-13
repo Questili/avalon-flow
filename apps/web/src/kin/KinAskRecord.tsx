@@ -27,7 +27,7 @@ import type { KinWorkTarget } from "./useKinWork";
 /** Agents the viewer may ask about a record, and the action that opens their chat with it. */
 export function useKinAskRecord(
   props: KinWorkTarget & {
-    readonly record: { readonly key: string; readonly title: string };
+    readonly record: { readonly key: string; readonly title: string; readonly task?: true };
   },
 ) {
   const { environmentId, orgId } = props;
@@ -36,7 +36,7 @@ export function useKinAskRecord(
   const result = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
   const agents = kinAskAgents(Option.getOrNull(AsyncResult.value(result)));
   const ask = async (agent: KinAskAgent) => {
-    const draft = kinAskRecordDraft(props.record);
+    const draft = props.record.task ? props.record : kinAskRecordDraft(props.record);
     if (agent.chatId !== null) return openChat(environmentId, orgId, agent.chatId, draft);
     const problem = await openAgentChat(environmentId, orgId, agent.agentId, draft);
     if (problem !== null) toastManager.add({ type: "error", title: problem });

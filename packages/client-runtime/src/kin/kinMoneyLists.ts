@@ -15,12 +15,14 @@ import {
   type KinWorkListResult,
 } from "@t3tools/contracts";
 
+import { mFallback, msg, type M } from "gt-i18n";
 import { kinCount } from "./kinCount.ts";
 import { kinRowEstimate, type KinRates } from "./kinCurrency.ts";
 import { kinCivilDaysBetween } from "./kinDays.ts";
 import {
   kinCategoryLabel,
   kinListChips,
+  kinListNarrowings,
   kinListSameFilter,
   kinMoneyText,
   kinRecordName,
@@ -41,6 +43,49 @@ import { kinWorkDueLabel, kinWorkName } from "./kinWork.ts";
  * each row worded by what it is and where it stands. Counts and sums are the host's; this only
  * words and orders what one page of the list holds.
  */
+
+export function kinInvoiceEmpty(filter: KinListFilter, resolve: M = mFallback) {
+  const client = filter.party?.title;
+  const search = filter.text.trim();
+  const allClients =
+    filter.noParty || filter.party !== null
+      ? {
+          label: resolve(msg("Show all clients")),
+          filter: { ...filter, noParty: false, party: null },
+        }
+      : null;
+  const filtered =
+    filter.late ||
+    filter.show !== "all" ||
+    kinListNarrowings(allClients?.filter ?? filter).length > 0;
+  if (search !== "")
+    return {
+      title: resolve(msg`No invoices match “${{ search }}”`),
+      detail: resolve(msg("Try another search or clear the search box.")),
+      allClients,
+    };
+  if (client !== undefined)
+    return {
+      title: filtered
+        ? resolve(msg`No matching invoices for ${{ client }}`)
+        : resolve(msg`No invoices for ${{ client }}`),
+      detail: filtered
+        ? resolve(msg("Try another status or clear a filter."))
+        : resolve(msg("Try another client or show all clients.")),
+      allClients,
+    };
+  if (filtered || filter.noParty)
+    return {
+      title: resolve(msg("No invoices match these filters")),
+      detail: resolve(msg("Try another status or clear a filter.")),
+      allClients,
+    };
+  return {
+    title: resolve(msg("No invoices yet")),
+    detail: resolve(msg("Invoices will appear here when you save a draft.")),
+    allClients,
+  };
+}
 
 const KIN_MONEY_LISTS = {
   unexplained: "Unexplained",
@@ -87,8 +132,9 @@ export function kinListTabs(
   filter: KinListFilter,
   month: string,
   counts: KinListStateCounts | null,
+  resolve: M = mFallback,
 ): ReadonlyArray<KinListTab> {
-  const chips = kinMoneyListChips(def, filter, month) ?? kinListChips(def, filter);
+  const chips = kinMoneyListChips(def, filter, month, resolve) ?? kinListChips(def, filter);
   const countOf = (id: string): number | undefined => {
     if (counts === null) return undefined;
     if (id === "all") return counts.all;

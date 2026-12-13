@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { KinRates } from "@t3tools/client-runtime/kin/kinCurrency";
@@ -776,7 +777,9 @@ export function KinQuoteActions(
     issue: useAtomValue(kinClient.workIssue.permissionAtom(environmentId)),
     invoice: useAtomValue(kinClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
-  const invoiced = invoicing.invoice ?? kinQuoteInvoice(item.links);
+  const m = useMessages();
+  const invoiced = kinQuoteInvoice(item.links, invoicing.invoice);
+  const openLabel = invoiced?.number == null ? m(KIN_QUOTES.openDraft) : KIN_QUOTES.openInvoice;
   const can = kinQuoteActions(
     quote.state,
     props.def?.numbering !== undefined,
@@ -794,7 +797,7 @@ export function KinQuoteActions(
           tone="primary"
           fullWidth
           icon="doc.text"
-          label={invoicing.busy ? KIN_QUOTES.makingInvoice : KIN_QUOTES.makeInvoice}
+          label={m(invoicing.busy ? KIN_QUOTES.makingInvoice : KIN_QUOTES.makeInvoice)}
           loading={invoicing.busy}
           disabled={busy}
           onPress={() => void invoicing.make(item.key, requestId)}
@@ -805,8 +808,9 @@ export function KinQuoteActions(
         <ListSection>
           <ListRow
             icon="doc.text"
-            label={KIN_QUOTES.invoicedAs(invoiced)}
-            onPress={() => open(invoiced)}
+            label={openLabel}
+            detail={invoiced.number ?? invoiced.key}
+            onPress={() => open(invoiced.key)}
           />
         </ListSection>
       )}

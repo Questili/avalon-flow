@@ -20,7 +20,7 @@ import {
   viewOf,
 } from "./leadWork.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
-import { endOfDay, iso, ownerZone, recordName } from "./recordRows.ts";
+import { daysOverdue, endOfDay, iso, ownerZone, recordName } from "./recordRows.ts";
 import * as Touches from "./touches.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
 
@@ -143,9 +143,10 @@ const runContact = Effect.fnUntraced(function* (lead: Lead, input: typeof Contac
     team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people),
   );
   const last = touches[0] === undefined ? null : Date.parse(touches[0].at);
-  const quiet = Touches.quietLine(last, client.createdAt, now);
+  const days = daysOverdue(last ?? client.createdAt, now, yield* ownerZone(lead.orgId));
+  const quiet = Touches.quietLine(last, days);
   return {
-    lastContact: last === null ? null : { at: iso(last), days: Touches.daysSince(last, now) },
+    lastContact: last === null ? null : { at: iso(last), days },
     ...(quiet === null ? {} : { quiet }),
     touches: touches.map(toShown),
   } satisfies typeof ContactResult.Type;

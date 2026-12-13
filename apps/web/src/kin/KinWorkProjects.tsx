@@ -38,6 +38,7 @@ import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import type {
   KinPersonId,
   KinProjectPage,
+  KinMoney,
   KinProjectState,
   KinRecordKey,
   KinWorkPrincipal,
@@ -70,6 +71,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAskRecord } from "./KinAskRecord";
 import { KinPeoplePickerList } from "./KinPeoplePicker";
 import { KinPinToChatDialog } from "./KinPinToChatDialog";
+import { KinRecordFields } from "./space/RecordFields";
 import { KinAsideNote, KinAttentionSection } from "./KinAttention";
 import { KinFileList } from "./KinFileList";
 import { KinProjectNoteSection } from "./KinProjectNote";
@@ -209,12 +211,15 @@ function ProjectPage(
   const [openResult, setOpenResult] = useState<KinCampaignResultId | null>(null);
   const privateId = useId();
   const shell = useKinShell(props.environmentId);
-  const view = kinProjectPageView(page, names, now, shell);
+  const m = useMessages();
+  const view = kinProjectPageView(page, names, now, shell, m);
+  const confirm = view.hourly?.confirm;
   const { party } = view;
   const opened =
     openResult === null ? null : kinCampaignResultOpens(orgId, view.key, view.name, openResult);
   const change = async (input: {
     readonly state?: KinProjectState;
+    readonly confirmHourly?: KinMoney;
     readonly sensitive?: boolean;
     readonly owner?: KinWorkPrincipal;
   }) => {
@@ -388,6 +393,23 @@ function ProjectPage(
               <KinWorkProblem problem={problem} onOpenExisting={props.onOpenProject} />
             )}
           </div>
+          {view.hourly === null ? null : (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/50 p-3">
+              <div className="min-w-0 flex-1 basis-64 text-sm text-foreground">
+                <p className="font-medium tabular-nums">{view.hourly.title}</p>
+                <p className="mt-1">{view.hourly.detail}</p>
+              </div>
+              {canChange && confirm ? (
+                <Button
+                  variant="outline"
+                  disabled={busy || props.pageStale}
+                  onClick={() => void change({ confirmHourly: confirm.amount })}
+                >
+                  {confirm.label}
+                </Button>
+              ) : null}
+            </div>
+          )}
           {page.results === undefined ? null : (
             <KinCampaignResultsSection
               results={page.results}
@@ -397,6 +419,7 @@ function ProjectPage(
               onOpen={setOpenResult}
             />
           )}
+          <KinRecordFields target={props} record={view.key} list="projects" />
           <KinAsideNote
             environmentId={environmentId}
             orgId={orgId}
@@ -651,7 +674,7 @@ function ProjectPage(
                         </li>
                       ))}
                     </ul>
-                    <p className="text-xs text-muted-foreground">{KIN_PROJECTS.milestoneHint}</p>
+                    <p className="text-xs text-muted-foreground">{m(KIN_PROJECTS.milestoneHint)}</p>
                   </>
                 )}
               </KinWorkSection>

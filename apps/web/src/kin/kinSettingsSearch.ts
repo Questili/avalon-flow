@@ -201,7 +201,9 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     id: "kin-chat-opens-in",
     title: KIN_CHAT_OPENS_IN.label,
     to: "/settings/kin-profile",
-    searchTerms: ["kin open record file side panel main view beside chat full page where"],
+    searchTerms: [
+      "kin open details record file task client project spaces side panel main view beside chat full page where",
+    ],
   },
   {
     id: "kin-sections",

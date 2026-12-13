@@ -1,3 +1,4 @@
+import { kinGoalPreview } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { useMessages } from "gt-react";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import {
@@ -34,6 +35,7 @@ import { KinPinToChatDialog } from "./KinPinToChatDialog";
 import { Field, FormShell } from "./KinWorkForms";
 import { KinWorkSection } from "./KinWorkParts";
 import { useNowMinuteMs } from "./useKinClock";
+import { useKinHomeCurrency } from "./useKinMoney";
 import { useKinGoals } from "./useKinAttention";
 import { useKinPinActions } from "./useKinPins";
 import type { KinWorkTarget } from "./useKinWork";
@@ -121,9 +123,9 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
           const canPinGoal = pinActions.canPin && kinGoalPinnable(goal);
           const body = (
             <>
-              <span className="flex items-baseline justify-between gap-3">
+              <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <span className="truncate text-sm text-foreground">{view.title}</span>
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                <span className="min-w-0 break-words text-xs text-muted-foreground tabular-nums">
                   {view.figure}
                 </span>
               </span>
@@ -202,7 +204,7 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
 /** Add or change a goal: what it measures, its target and its dates. */
 export function KinGoalSheet(props: {
   readonly environmentId: EnvironmentId;
-  readonly orgId?: KinOrgId;
+  readonly orgId: KinOrgId;
   readonly goal: KinGoal | null;
   readonly goals: Goals;
   readonly onClose: () => void;
@@ -216,10 +218,9 @@ export function KinGoalSheet(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const pinActions = useKinPinActions({
     environmentId: props.environmentId,
-    orgId: props.orgId ?? ("" as KinOrgId),
+    orgId: props.orgId,
   });
-  const canPinHere =
-    props.orgId !== undefined && goal !== null && kinGoalPinnable(goal) && pinActions.canPin;
+  const canPinHere = goal !== null && kinGoalPinnable(goal) && pinActions.canPin;
   const ids = {
     name: useId(),
     measure: useId(),
@@ -231,6 +232,7 @@ export function KinGoalSheet(props: {
   };
   const edit = (patch: Partial<KinGoalDraft>) => setDraft({ ...draft, ...patch });
   const manual = draft.measure === "manual";
+  const preview = kinGoalPreview(draft, useKinHomeCurrency(props), useMessages());
   const canSave =
     draft.title.trim() !== "" &&
     draft.target.trim() !== "" &&
@@ -371,6 +373,9 @@ export function KinGoalSheet(props: {
           />
         </Field>
       ) : null}
+      {preview === null ? null : (
+        <p className="break-words text-sm text-muted-foreground">{preview}</p>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Field id={ids.starts} label={KIN_GOALS.startsOn}>
           <Input
@@ -389,7 +394,7 @@ export function KinGoalSheet(props: {
           />
         </Field>
       </div>
-      {pinning && props.orgId !== undefined && goal !== null ? (
+      {pinning && goal !== null ? (
         <KinPinToChatDialog
           open={pinning}
           onOpenChange={setPinning}

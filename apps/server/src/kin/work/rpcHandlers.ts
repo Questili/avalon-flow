@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { KinGroups } from "../chat/KinGroups.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { announceRefreshes, subscribeRefreshes } from "../chat/refreshes.ts";
 import { KinServer } from "../KinServer.ts";
@@ -48,6 +49,8 @@ import * as MoneyStream from "./moneyStream.ts";
 import * as Statements from "./ownerStatements.ts";
 import * as Bills from "./bills.ts";
 import * as Work from "./ownerWork.ts";
+import * as ChatPromises from "./chatPromises.ts";
+import { workFailure } from "./recordRows.ts";
 import * as Operations from "../operations/Operations.ts";
 import * as TaskDiscuss from "./taskDiscuss.ts";
 import * as Comments from "./workComments.ts";
@@ -146,7 +149,17 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         return yield* call((people) => Work.nudge(people, input));
       }),
       "kin.work.discuss": Effect.fn("KinWork.rpc.discuss")(function* (input) {
-        return yield* call((people) => TaskDiscuss.discuss(people, input));
+        if (input.invoice)
+          return yield* call((people) =>
+            Effect.flatMap(KinGroups, (groups) => groups.discussInvoice(people, input)).pipe(
+              workFailure,
+            ),
+          );
+        return yield* call((people) =>
+          Effect.flatMap(KinGroups, (groups) =>
+            TaskDiscuss.discuss(people, input, groups.withPerson),
+          ),
+        );
       }),
       "kin.work.linkAdd": Effect.fn("KinWork.rpc.linkAdd")(function* (input) {
         return yield* call((people) => Work.addLink(people, input));
@@ -183,6 +196,12 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
             return outcome.value;
           }),
         );
+      }),
+      "kin.work.chatPromises": Effect.fn("KinWork.rpc.chatPromises")(function* (input) {
+        return yield* call((people) => ChatPromises.list(people, input).pipe(workFailure));
+      }),
+      "kin.work.changeChatPromise": Effect.fn("KinWork.rpc.changeChatPromise")(function* (input) {
+        return yield* call((people) => ChatPromises.change(people, input).pipe(workFailure));
       }),
       "kin.work.tickStep": Effect.fn("KinWork.rpc.tickStep")(function* (input) {
         return yield* call((people) => Work.tickStep(people, input));
@@ -438,7 +457,9 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         return yield* call((people) => MoneyAnswers.newInvoice(people, input));
       }),
       "kin.work.newExpense": Effect.fn("KinWork.rpc.newExpense")(function* (input) {
-        return yield* call((people) => MoneyAnswers.newExpense(people, input));
+        return yield* call((people) =>
+          MoneyAnswers.newExpense(people, input, sessionUploadOwner(session)),
+        );
       }),
       "kin.work.matchPartner": Effect.fn("KinWork.rpc.matchPartner")(function* (input) {
         return yield* call((people) => MoneyAnswers.matchPartner(people, input));

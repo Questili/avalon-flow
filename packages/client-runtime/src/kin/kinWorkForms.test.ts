@@ -21,6 +21,7 @@ import {
   kinClientDraftOf,
   kinClientDraftWithGstin,
   kinClientGstinNote,
+  kinClientNamesake,
   kinClientUpdateInput,
   kinContactCreateInput,
   kinContactDetailAdd,
@@ -45,11 +46,14 @@ import {
   type KinWorkFormState,
 } from "./kinWorkForms.ts";
 
-const refused = (reason: KinChatError["reason"], message: string) =>
-  AsyncResult.failure(Cause.fail(new KinChatError({ reason, message }))) as AtomCommandResult<
-    string,
-    unknown
-  >;
+const refused = (
+  reason: KinChatError["reason"],
+  message: string,
+  clientMatches?: KinChatError["clientMatches"],
+) =>
+  AsyncResult.failure(
+    Cause.fail(new KinChatError({ reason, message, ...(clientMatches ? { clientMatches } : {}) })),
+  ) as AtomCommandResult<string, unknown>;
 const saved = (value: string): AtomCommandResult<string, unknown> => AsyncResult.success(value);
 
 function clientForm(answers: Array<AtomCommandResult<string, unknown>>, online = true) {
@@ -230,8 +234,17 @@ describe("createKinWorkForm", () => {
   });
 
   it("offers the one already there when the name is taken, and keeps the form", async () => {
-    const { form, state } = clientForm([
+    const legacy = clientForm([
       refused("conflict", "There is already a client named Invented Juniper: C-7."),
+    ]);
+    legacy.form.edit({ name: "Invented Juniper" });
+    expect(await legacy.form.save()).toEqual({ saved: false });
+    expect(legacy.state().problem).toMatchObject({ kind: "duplicate", existing: "C-7" });
+    expect(kinClientNamesake(legacy.state())).toBeNull();
+    const { form, state, sent } = clientForm([
+      refused("conflict", "There is already a client named Invented Juniper: C-7.", [
+        { key: "C-7", detail: "Juniper North" },
+      ]),
     ]);
     form.edit({ name: "Invented Juniper" });
     expect(await form.save()).toEqual({ saved: false });
@@ -239,8 +252,24 @@ describe("createKinWorkForm", () => {
       kind: "duplicate",
       text: "There's already a client called Invented Juniper.",
       existing: "C-7",
+      matches: [{ key: "C-7", title: "Juniper North" }],
     });
     expect(state().draft.name).toBe("Invented Juniper");
+    form.edit({ nickname: " Juniper Pune " });
+    expect(kinClientNamesake(state())).toMatchObject({ key: "C-7", confirmed: false });
+    form.edit({ distinctFrom: "C-7" });
+    expect(kinClientNamesake(state())?.confirmed).toBe(true);
+    expect(await form.save()).toEqual({ saved: true, value: "ok" });
+    expect(sent).toEqual([
+      { rev: 4, name: "Invented Juniper" },
+      { rev: 4, name: "Invented Juniper", nickname: "Juniper Pune", distinctFrom: "C-7" },
+    ]);
+    expect(kinClientCreateInput(state().draft)).toMatchObject({
+      name: "Invented Juniper",
+      nickname: "Juniper Pune",
+      distinctFrom: "C-7",
+    });
+    expect(kinClientUpdateInput({ nickname: " " })).toEqual({ nickname: null });
   });
 
   it("sends nothing while offline, or when nothing was retyped", async () => {
@@ -420,6 +449,29 @@ describe("kinTaskProjectMenu", () => {
 });
 
 describe("kinProjectDraftCheck", () => {
+  it("sends hourly inputs separately without turning a previous value into an agreement", () => {
+    const draft = {
+      ...kinProjectDraftOf(),
+      name: "Survey",
+      billing: "hourly" as const,
+      value: "5000",
+      billableHours: "1.5",
+      hourlyRate: "USD 12",
+      hourlyCap: "USD 20",
+    };
+    expect(kinProjectDraftCheck(draft)).toBeNull();
+    expect(kinProjectDraftCheck({ ...draft, billableHours: "-2" })).not.toBeNull();
+    expect(kinProjectDraftCheck({ ...draft, hourlyCap: "EUR 9" })).not.toBeNull();
+    expect(kinProjectCreateInput(draft)).toEqual({
+      name: "Survey",
+      billing: "hourly",
+      billableHours: "1.5",
+      hourlyRate: { currency: "USD", minor: 1200 },
+      hourlyCap: { currency: "USD", minor: 2000 },
+      agreedTotal: null,
+    });
+    expect(kinProjectUpdateInput({ agreedTotal: "" }, "USD")).toEqual({ agreedTotal: null });
+  });
   it.each([
     ["2026-02-30", "Enter a real date."],
     ["2026-13-01", "Enter a real date."],

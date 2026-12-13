@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
-import { kinDestinationName, type KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
+import {
+  kinDestinationName,
+  kinPrimaryLayout,
+  kinPrimarySpace,
+  type KinDestination,
+} from "@t3tools/client-runtime/kin/kinNavigation";
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
@@ -22,6 +27,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
+import { SPACE_MANAGE } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
 import { useKinSpaces } from "./useKinSpace";
 import {
   SidebarGroup,
@@ -91,7 +97,9 @@ function KinNavList(props: KinWorkTarget) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const current = kinListShownAt(pathname) === "kin" ? kinDestinationAt(pathname) : null;
+  const spaces = useKinSpaces(props);
   const more = useKinNavMore(props, {
+    spaces: spaces.filter((space) => space.archived || !kinPrimarySpace(space.id)),
     money: entries.some((entry) => entry.destination === "money"),
     pathname,
   });
@@ -113,18 +121,22 @@ function KinNavList(props: KinWorkTarget) {
           {entries.map(({ destination, badge }) => {
             const Icon = ICON[destination];
             const active = current === destination;
+            const layout = kinPrimaryLayout(spaces, destination);
             return (
               <SidebarMenuItem key={destination}>
                 <SidebarMenuButton
                   isActive={active}
                   aria-current={active ? "page" : undefined}
                   data-kin-destination={destination}
+                  data-kin-space={layout ? destination : undefined}
                   onClick={close}
-                  render={<Link {...kinDestinationLink(destination, props, isMobile, pathname)} />}
+                  render={
+                    <Link {...kinDestinationLink(destination, props, isMobile, pathname, layout)} />
+                  }
                 >
                   <Icon />
                   <span className="min-w-0 flex-1 truncate">
-                    {kinDestinationName(destination, shell)}
+                    {layout?.customized ? layout.name : kinDestinationName(destination, shell)}
                   </span>
                   {badge === null ? null : (
                     <Badge
@@ -148,7 +160,9 @@ function KinNavList(props: KinWorkTarget) {
               >
                 {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
                 <span className="min-w-0 flex-1 truncate">
-                  {gt({ context: "sidebar, unfolds the less used pages" })`More`}
+                  {more.hasSpaces
+                    ? gt`Spaces & more`
+                    : gt({ context: "sidebar, unfolds the less used pages" })`More`}
                 </span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -185,12 +199,15 @@ function KinNavList(props: KinWorkTarget) {
  */
 function useKinNavMore(
   target: KinWorkTarget,
-  input: { readonly money: boolean; readonly pathname: string },
+  input: {
+    readonly money: boolean;
+    readonly pathname: string;
+    readonly spaces: ReturnType<typeof useKinSpaces>;
+  },
 ) {
   const { environmentId, orgId } = target;
-  const { pathname } = input;
+  const { pathname, spaces } = input;
   const m = useMessages();
-  const spaces = useKinSpaces(target).filter((space) => space.dock);
   const scheduled = useAtomValue(kinScheduled.listRead.permissionAtom(environmentId));
   const lists = useKinListsReach(target, input.money);
   const shell = useKinShell(environmentId);
@@ -203,7 +220,7 @@ function useKinNavMore(
     ...spaces.map((space) => ({
       key: `space:${space.id}`,
       icon: SquareKanbanIcon,
-      name: space.name,
+      name: space.archived ? space.name + " · " + m(SPACE_MANAGE.archived) : space.name,
       active: openSpace === space.id,
       data: { "data-kin-space": space.id },
       to: {
@@ -260,5 +277,5 @@ function useKinNavMore(
           ];
     }),
   ];
-  return { links, active: links.some((link) => link.active) };
+  return { links, hasSpaces: spaces.length > 0, active: links.some((link) => link.active) };
 }

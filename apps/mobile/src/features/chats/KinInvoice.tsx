@@ -48,7 +48,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { type ComponentProps, useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -82,6 +82,7 @@ import {
 } from "./components/KinWorkPieces";
 import { KinLinesFields } from "./KinMoneyAnswers";
 import type { KinMakeStep } from "./kinMakeStep";
+import { useKinOpenChat } from "./state/useKinOpenChat";
 import { kinClient } from "./state/kinClient";
 import {
   useKinCompanyCountry,
@@ -150,6 +151,10 @@ export function KinInvoiceActions(
   },
 ) {
   const { environmentId, invoice, actions, itemKey } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const openChat = useKinOpenChat();
+  const canDiscuss = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
   const can = kinInvoiceActions(invoice, props.def, {
     render: useAtomValue(kinClient.docRender.permissionAtom(environmentId)),
     issue: useAtomValue(kinClient.workIssue.permissionAtom(environmentId)),
@@ -190,7 +195,7 @@ export function KinInvoiceActions(
         ]
       : []),
   ];
-  if (!can.issue && !can.unvoid && more.length === 0) return null;
+  if (!canDiscuss && !can.issue && !can.unvoid && more.length === 0) return null;
   return (
     <View className="gap-2">
       {can.issue ? (
@@ -202,6 +207,17 @@ export function KinInvoiceActions(
           loading={actions.busy || reading}
           disabled={busy}
           onPress={() => void askIssue()}
+        />
+      ) : null}
+      {canDiscuss ? (
+        <Button
+          tone="secondary"
+          fullWidth
+          icon="bubble.left"
+          label={gt`Discuss`}
+          accessibilityHint={m(KIN_INVOICE_PAGE.discussion)}
+          disabled={busy}
+          onPress={() => void actions.discussInvoice(itemKey, openChat)}
         />
       ) : null}
       {can.unvoid ? (

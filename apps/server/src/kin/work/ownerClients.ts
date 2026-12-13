@@ -57,7 +57,7 @@ import {
   viewerOf,
   writerOf,
 } from "./ownerWork.ts";
-import { principalOfText, principalText } from "./projectSpine.ts";
+import { hourlyEstimate, moneyOf, principalOfText, principalText } from "./projectSpine.ts";
 import { keyNamedFor, projectNoteOf } from "./recordComments.ts";
 import {
   iso,
@@ -152,6 +152,8 @@ const nameOnly = (row: KinPartyRow): KinPartyRow => ({
   recordId: row.recordId,
   key: row.key,
   name: row.name,
+  ...(row.nickname === undefined ? {} : { nickname: row.nickname }),
+  ...(row.namesake ? { namesake: true } : {}),
   kind: row.kind,
   owner: row.owner,
   active: row.active,
@@ -820,6 +822,7 @@ export const createParty = Effect.fn("KinWork.createParty")(function* (
     input,
     {
       title: input.name,
+      distinctFrom: input.distinctFrom ?? null,
       owner: input.owner ?? me(person),
       category:
         input.prospect === true && input.kind !== "vendor" ? "prospect" : (input.kind ?? "client"),
@@ -933,6 +936,7 @@ export const updateParty = Effect.fn("KinWork.updateParty")(function* (
       {
         ...defined({
           title: input.name,
+          distinctFrom: input.distinctFrom ?? null,
           category: categoryOf(before, input),
           owner: input.owner,
           notes: input.notes,
@@ -964,9 +968,10 @@ const categoryOf = (
 };
 const tagged = (
   input:
-    | Pick<KinPartyCreateInput, "source" | "tags">
-    | Pick<KinPartyUpdateInput, "source" | "tags">,
+    | Pick<KinPartyCreateInput, "source" | "tags" | "nickname">
+    | Pick<KinPartyUpdateInput, "source" | "tags" | "nickname">,
 ) => ({
+  nickname: input.nickname,
   source: input.source,
   tags:
     input.tags === undefined
@@ -1066,6 +1071,10 @@ const targetOf = Effect.fn("KinWork.crm.target")(function* (
 const spineFields = (input: KinProjectCreateInput | KinProjectUpdateInput) => ({
   billing: input.billing,
   value: input.value,
+  billableHours: input.billableHours,
+  hourlyRate: input.hourlyRate,
+  hourlyCap: input.hourlyCap,
+  agreedTotal: input.agreedTotal,
   startsOn: input.startsOn,
   renewsOn: input.renewsOn,
   noticeDays:
@@ -1078,6 +1087,12 @@ const spineFields = (input: KinProjectCreateInput | KinProjectUpdateInput) => ({
 /** A campaign is a project's one category; `false` makes it an ordinary project again. */
 const campaignOf = (campaign: boolean | undefined) =>
   campaign === undefined ? {} : { category: campaign ? "campaign" : null };
+
+const changesHourly = (input: KinProjectCreateInput | KinProjectUpdateInput) =>
+  input.billableHours !== undefined ||
+  input.hourlyRate !== undefined ||
+  input.hourlyCap !== undefined ||
+  input.agreedTotal !== undefined;
 
 const PEOPLE_REFUSED = new KinChatError({
   reason: "not_allowed",
@@ -1189,6 +1204,7 @@ export const createProject = Effect.fn("KinWork.createProject")(function* (
         input.audience !== undefined ||
         input.billing !== undefined ||
         input.value !== undefined ||
+        changesHourly(input) ||
         input.renewsOn !== undefined ||
         input.noticeDays !== undefined
       )
@@ -1248,6 +1264,8 @@ export const updateProject = Effect.fn("KinWork.updateProject")(function* (
           input.state !== undefined ||
           input.billing !== undefined ||
           input.value !== undefined ||
+          changesHourly(input) ||
+          input.confirmHourly !== undefined ||
           input.renewsOn !== undefined ||
           input.noticeDays !== undefined)
       )
@@ -1256,6 +1274,41 @@ export const updateProject = Effect.fn("KinWork.updateProject")(function* (
       if (viewer.teammate && !(yield* mayLeadWriteProject(input.orgId, person.personId, before))) {
         const visible = yield* inProject(input.orgId, person.personId, before.recordId);
         return yield* visible ? ownerOnly : notFound(input.key);
+      }
+      if (input.confirmHourly !== undefined) {
+        if ((yield* CodingAgentCall) !== undefined) return yield* ownerOnly;
+        if (
+          Object.keys(input).some((key) => !["orgId", "key", "rev", "confirmHourly"].includes(key))
+        )
+          return yield* new KinChatError({
+            reason: "invalid_state",
+            message: "Save project edits before confirming the amount.",
+          });
+        // Issuing an invoice or accepting a quote doesn't move the project's own revision.
+        const estimate = hourlyEstimate(
+          before,
+          yield* moneyOf(input.orgId, before.recordId, KIN_OWNER_LEVEL),
+        );
+        if (
+          estimate === undefined ||
+          "problem" in estimate ||
+          estimate.remaining.minor === 0 ||
+          estimate.remaining.minor !== input.confirmHourly.minor ||
+          estimate.remaining.currency !== input.confirmHourly.currency
+        )
+          return yield* new KinChatError({
+            reason: "conflict",
+            message: "Billing changed. Review the current amount before confirming.",
+          });
+        const row = yield* saved(
+          person,
+          input.orgId,
+          input.key,
+          "projects",
+          { fields: { agreedTotal: estimate.total } },
+          input.rev,
+        );
+        return { before, row };
       }
       const partyId =
         input.party === undefined

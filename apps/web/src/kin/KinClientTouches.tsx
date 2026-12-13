@@ -53,6 +53,7 @@ import type { KinWorkTarget } from "./useKinWork";
 export function KinClientContact(
   props: KinWorkTarget & {
     readonly clientKey: KinRecordKey;
+    readonly zone?: string | null;
     readonly touches: ReadonlyArray<KinTouchView>;
     readonly lastContact: string | null;
     /** How many the log holds, when that is more than `touches`. */
@@ -85,15 +86,19 @@ export function KinClientContact(
   return (
     <div className="flex items-center gap-2">
       <div className="min-w-0 flex-1">
-        <KinWorkSection
-          title={KIN_CLIENT_PAGE.lastContact}
-          fold={{
-            summary: KIN_CLIENT_PAGE.lastContactSummary(props.lastContact, props.total),
-            onOpen: () => setShowing(true),
-          }}
-        >
-          {null}
-        </KinWorkSection>
+        {props.touches.length === 0 ? (
+          <span className="px-2 text-sm text-foreground">{KIN_CLIENT_PAGE.lastContact}</span>
+        ) : (
+          <KinWorkSection
+            title={KIN_CLIENT_PAGE.lastContact}
+            fold={{
+              summary: KIN_CLIENT_PAGE.lastContactSummary(props.lastContact, props.total),
+              onOpen: () => setShowing(true),
+            }}
+          >
+            {null}
+          </KinWorkSection>
+        )}
       </div>
       {props.canChange ? (
         <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
@@ -199,6 +204,7 @@ export function KinClientContact(
 function TouchDialog(
   props: KinWorkTarget & {
     readonly clientKey: KinRecordKey;
+    readonly zone?: string | null;
     readonly onSaved: () => void;
     readonly onClose: () => void;
   },
@@ -207,7 +213,7 @@ function TouchDialog(
   const log = useAtomCommand(kinClient.workTouchLog, { reportFailure: false });
   const [requestId] = useState(randomUUID);
   const [kind, setKind] = useState<KinTouchKind>("call");
-  const [today] = useState(() => kinLocalDay(kinNow()));
+  const [today] = useState(() => kinLocalDay(kinNow(), props.zone));
   const [day, setDay] = useState(today);
   const [note, setNote] = useState("");
   const [nextTitle, setNextTitle] = useState("");
@@ -223,7 +229,7 @@ function TouchDialog(
   );
   const ids = { note: useId(), day: useId(), next: useId(), nextDay: useId() };
   const save = async () => {
-    if (saving || note.trim() === "") return;
+    if (saving || !day || day > today) return;
     const next = kinTouchNext(nextTitle, nextDay);
     if (next !== undefined && "problem" in next) {
       setFailed(next.problem);
@@ -231,14 +237,14 @@ function TouchDialog(
     }
     setSaving(true);
     setFailed(null);
-    const at = kinTouchAt(day, kinNow());
+    const at = kinTouchAt(day, kinNow(), props.zone);
     const result = await log({
       environmentId: props.environmentId,
       input: {
         orgId: props.orgId,
         party: props.clientKey,
         kind,
-        note: note.trim(),
+        ...(note.trim() === "" ? {} : { note: note.trim() }),
         ...(at === undefined ? {} : { at }),
         ...(next === undefined ? {} : { next }),
         clientRequestId: requestId,
@@ -272,6 +278,7 @@ function TouchDialog(
           <DialogPanel>
             <div className="flex flex-col gap-4">
               <ToggleGroup
+                className="max-w-full flex-wrap"
                 aria-label={KIN_CLIENTS.touchKind}
                 value={[kind]}
                 onValueChange={(value) => {
@@ -286,7 +293,18 @@ function TouchDialog(
                 ))}
               </ToggleGroup>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={ids.note}>{KIN_CLIENTS.touchNote}</Label>
+                <Label htmlFor={ids.day}>{KIN_CLIENTS.touchWhen}</Label>
+                <Input
+                  id={ids.day}
+                  type="date"
+                  required
+                  value={day}
+                  max={today}
+                  onChange={(event) => setDay(event.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={ids.note}>{m(KIN_CLIENTS.touchNote)}</Label>
                 <Textarea
                   id={ids.note}
                   rows={3}
@@ -294,16 +312,6 @@ function TouchDialog(
                   maxLength={4_000}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor={ids.day}>{KIN_CLIENTS.touchWhen}</Label>
-                <Input
-                  id={ids.day}
-                  type="date"
-                  value={day}
-                  max={today}
-                  onChange={(event) => setDay(event.target.value)}
                 />
               </div>
               <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:gap-3">
@@ -340,7 +348,7 @@ function TouchDialog(
             <Button type="button" variant="outline" disabled={saving} onClick={discard.close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || note.trim() === ""} aria-busy={saving}>
+            <Button type="submit" disabled={saving || !day || day > today} aria-busy={saving}>
               {KIN_CLIENTS.touchSave}
             </Button>
           </DialogFooter>

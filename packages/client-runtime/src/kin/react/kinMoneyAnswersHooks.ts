@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
+  KinAttachment,
   KinCash,
   KinEntryLines,
   KinMoneyBudgetSetInput,
@@ -11,7 +12,7 @@ import type {
   KinRecordKey,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   kinAmountAsking,
@@ -110,7 +111,7 @@ export function makeKinMoneyAnswersHooks<R, ER>(
     };
   }
 
-  /** "Make invoice" on a quote: the draft invoice from it, and what Kin said. */
+  /** "Create draft invoice" on a quote: the draft invoice from it, and what Kin said. */
   function useKinInvoiceFromQuote(target: KinScreenTarget) {
     const send = useAtomCommand(kinClient.workInvoiceFromQuote, { reportFailure: false });
     const [busy, setBusy] = useState(false);
@@ -168,20 +169,55 @@ export function makeKinMoneyAnswersHooks<R, ER>(
     };
   }
 
+  type Receipt = { readonly file: KinAttachment; readonly release: () => void };
   /** An expense typed by hand: its key, or why nothing was saved, the words kept. */
   function useKinNewExpense(target: KinScreenTarget) {
     const send = useAtomCommand(kinClient.workNewExpense, { reportFailure: false });
     const saving = useAsking(target);
+    const [receipt, setReceipt] = useState<Receipt | null>(null);
+    const [uploading, setUploading] = useState(false);
+    const active = useRef(false);
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release a picker result that arrived after leaving this form
+    useEffect(() => {
+      active.current = true;
+      return () => {
+        active.current = false;
+      };
+    }, []);
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release pending uploads on removal or discard; retain the same upload across retries
+    useEffect(() => () => receipt?.release(), [receipt]);
     return {
-      busy: saving.busy,
+      busy: saving.busy || uploading,
+      uploading,
       problem: saving.problem,
       slip: saving.slip,
-      save: async (input: KinNewExpenseInput, about: string) =>
-        (
-          await saving.send(about, (confirmed) =>
-            send({ environmentId: target.environmentId, input: { ...input, ...confirmed } }),
-          )
-        )?.expense ?? null,
+      receipt: receipt?.file ?? null,
+      removeReceipt: () => setReceipt(null),
+      attach: async (failed: string, pick: () => Promise<Receipt | string | null>) => {
+        if (saving.busy || uploading) return null;
+        setUploading(true);
+        const result = await pick().catch(() => failed);
+        setUploading(false);
+        if (result === null || typeof result === "string") return result;
+        if (active.current) setReceipt(result);
+        else result.release();
+        return null;
+      },
+      save: async (input: KinNewExpenseInput, about: string) => {
+        if (uploading) return null;
+        const direct =
+          receipt === null ? {} : { receipt: [receipt.file.id], receiptUpload: receipt.file };
+        return (
+          (
+            await saving.send(about, (confirmed) =>
+              send({
+                environmentId: target.environmentId,
+                input: { ...input, ...direct, ...confirmed },
+              }),
+            )
+          )?.expense ?? null
+        );
+      },
     };
   }
 

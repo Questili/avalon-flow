@@ -14,6 +14,7 @@ import {
   kinProfileDraft,
   kinProfileShowsTasks,
   kinQuietLine,
+  kinQuietSource,
   type KinProfileDraft,
   type KinProfileHolding,
 } from "@t3tools/client-runtime/kin/kinProfiles";
@@ -68,6 +69,7 @@ import { KIN_PLACE_PATH } from "./kinPlaces";
 import { kinClient } from "./kinClient";
 import { useKinProfiles } from "./kinPictures";
 import { useKinHostAt } from "./useKinHost";
+import { useKinWorkZone } from "./useKinWork";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
@@ -305,8 +307,10 @@ function useKinProfileOf(environmentId: EnvironmentId, orgId: KinOrgId, personId
   const result = useKinProfiles(environmentId, orgId);
   const held = result === null ? null : Option.getOrNull(AsyncResult.value(result));
   const profile = held?.profiles.find((entry) => entry.personId === personId) ?? null;
+  const { zone } = useKinWorkZone({ environmentId, orgId }, profile !== null);
   const holding: KinProfileHolding = {
     companyQuiet: held?.quietHours,
+    companyZone: zone,
     isOwner: held?.ownerPersonId === personId,
   };
   return {
@@ -422,10 +426,11 @@ function KinProfileRows(props: {
   readonly onEdit: (focus: KinProfileFocus) => void;
 }) {
   const { profile, mine, mayEdit } = props;
+  const m = useMessages();
   const hours = kinHoursLine(profile.workHours);
   // Your own settings are where the app's settings search lands.
   const found = (id: KinProfileSearchId) => (mine ? { searchId: id } : {});
-  // How you're spoken to and when Kin holds messages are only yours to change.
+  // Only you can change how you're spoken to and when alerts stay silent.
   const opens = (focus: KinProfileFocus, what: string, value: string) =>
     mayEdit && (mine || (focus !== "talk" && focus !== "quiet"))
       ? {
@@ -448,6 +453,7 @@ function KinProfileRows(props: {
     return (
       <KinSettingsRow
         title={title}
+        wrap={focus === "quiet"}
         detail={shown}
         {...(searchId === undefined ? {} : found(searchId))}
         {...open}
@@ -490,7 +496,7 @@ function KinProfileRows(props: {
       {row(
         "quiet",
         KIN_PROFILE_COPY.quietLabel,
-        kinQuietLine(profile, props.holding),
+        kinQuietLine(profile, props.holding, undefined, m),
         "kin-quiet-hours",
       )}
       {awayShows ? (
@@ -528,7 +534,7 @@ function KinProfileForm(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly profile: KinPersonProfile;
-  /** Only the person says how they like to be spoken to, and when Kin holds messages for them. */
+  /** Only the person sets how they like to be spoken to and when alerts stay silent. */
   readonly mine: boolean;
   readonly holding: KinProfileHolding;
   readonly focus: KinProfileFocus;
@@ -779,7 +785,7 @@ function KinProfileForm(props: {
         <KinSettingsField
           name="quiet"
           label={KIN_PROFILE_COPY.quietLabel}
-          help={KIN_PROFILE_COPY.quietHint}
+          help={`${kinQuietSource(profile, props.holding, undefined, m, draft)}. ${m(KIN_PROFILE_COPY.quietHint)}`}
         >
           {(ids) => (
             <div role="group" aria-labelledby={ids.label} className="flex items-center gap-2">

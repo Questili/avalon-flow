@@ -142,6 +142,7 @@ import { useKinWorkLink } from "./state/kinWorkLink";
 import { useKinGate } from "./state/useKinHost";
 import { KinGateView } from "./components/KinWorkPieces";
 import type { KinSinceLookedView } from "@t3tools/client-runtime/kin/kinSinceLooked";
+import { KinRecordFields } from "./KinRecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine } from "./components/KinSinceLookedLine";
 
@@ -964,6 +965,9 @@ export function KinListEntryBody(
         onPress={() => props.onOpenSinceLooked?.()}
         className="px-2"
       />
+      {invoice === null ? null : (
+        <KinRecordFields target={props} record={item.key} list="invoices" />
+      )}
       {invoice === null ? details : null}
       {invoice !== null ? (
         <>
@@ -1054,7 +1058,7 @@ export function KinListEntryBody(
       )}
       {props.links}
       {props.history}
-      {agent === null ? null : (
+      {invoice !== null || agent === null ? null : (
         <Button
           tone="secondary"
           icon="bubble.left"

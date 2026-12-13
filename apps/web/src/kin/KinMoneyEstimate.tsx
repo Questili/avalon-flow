@@ -35,6 +35,7 @@ import { Label } from "../components/ui/label";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
+import { msg, useMessages } from "gt-react";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
 import { kinHostConnected } from "./useKinHost";
@@ -163,6 +164,7 @@ function KinRatesForm(
   },
 ) {
   const { environmentId, orgId, profile } = props;
+  const m = useMessages();
   const now = new Date(useNowMinuteMs());
   const ids = { currency: useId(), rate: useId(), asOf: useId() };
   const set = useAtomCommand(kinClient.companyProfileSet, { reportFailure: false });
@@ -238,8 +240,8 @@ function KinRatesForm(
                       <span className="text-sm text-foreground">
                         {kinCurrencyName(rate.currency)}
                       </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {kinRateLine(rate, profile.homeCurrency)}
+                      <span className="text-xs text-muted-foreground">
+                        {m(msg("Your override"))} · {kinRateLine(rate, profile.homeCurrency)}
                       </span>
                     </button>
                     <Button
@@ -256,6 +258,19 @@ function KinRatesForm(
               </ul>
             )}
           </section>
+          {profile.referenceRates?.length ? (
+            <details>
+              <summary className="text-sm font-medium">{KIN_CURRENCY.referenceAll}</summary>
+              <ul className="flex flex-col gap-2 py-2 text-sm">
+                {profile.referenceRates.map((rate) => (
+                  <li key={rate.currency}>
+                    {rate.currency} · {rate.source} ·{" "}
+                    {kinRateLine({ ...rate, asOf: rate.day }, profile.homeCurrency)}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           <section className="flex flex-col gap-3">
             <h3 className="text-xs font-medium text-muted-foreground">{KIN_CURRENCY.setRate}</h3>
             <div className="grid grid-cols-[6rem_1fr] gap-3">

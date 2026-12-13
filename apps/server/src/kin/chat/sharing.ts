@@ -1,4 +1,5 @@
 import {
+  KIN_INVOICE_CHAT_TEAM_PREFIX,
   KIN_TEAM_ROOM_TEAM_ID,
   kinIsPeopleChat,
   type KinChat,
@@ -12,8 +13,8 @@ import { isOwnerLevelSql, ownerLevelSql } from "../people/KinAccess.ts";
 
 /**
  * Who runs a group, from the person's level now, never the stored `owner` role alone. Below the
- * owner level: its `owner` member in a plain group a teammate made (`made_by_teammate_id`), and
- * to `clear` its maker too. It grants nothing an agent owner has.
+ * owner level: its `owner` member in a teammate-made plain group or an invoice discussion,
+ * and to `clear` its maker too. It grants nothing an agent owner has.
  */
 export const canManageGroup = Effect.fn("KinChatSharing.canManageGroup")(function* (
   chat: Pick<KinChat, "orgId" | "chatId" | "kind" | "teamId">,
@@ -34,8 +35,10 @@ export const canManageGroup = Effect.fn("KinChatSharing.canManageGroup")(functio
             AND mp.removed_at IS NULL
           WHERE m.org_id = p.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
             AND m.role = 'owner' AND m.left_at IS NULL)
-        ELSE mine.role = 'owner' AND c.made_by_teammate_id IS NOT NULL
-          AND c.team_id IS NULL AND c.task_record_id IS NULL
+        ELSE mine.role = 'owner'
+          AND ((c.team_id IS NULL AND c.made_by_teammate_id IS NOT NULL)
+            OR c.team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"})
+          AND c.task_record_id IS NULL
           AND (${action} = 'manage' OR c.made_by_teammate_id = p.person_id) END
     LIMIT 1`;
   return row !== undefined;

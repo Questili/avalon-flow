@@ -361,7 +361,7 @@ const pageOf = (row: KinDealRow): KinDealPageValue => ({
   seq: 1,
 });
 
-function Space(props: { readonly openKey?: string }) {
+function Space(props: { readonly openKey?: string; readonly opensIn?: "main" | "side" }) {
   const [open, setOpen] = useState<{ page: string; key: KinRecordKey } | null>(
     props.openKey === undefined ? null : { page: "deal", key: KinRecordKey.make(props.openKey) },
   );
@@ -370,6 +370,7 @@ function Space(props: { readonly openKey?: string }) {
       <ToastProvider>
         <div className="flex h-screen flex-col">
           <KinSpacePage
+            opensIn={props.opensIn ?? "side"}
             {...target}
             space="prospects"
             openPage={open?.page ?? null}
@@ -485,6 +486,26 @@ describe("deals in the Prospects space", () => {
       reason: "Invented: chose an in-house tool",
     });
   });
+
+  it.each(["side", "main"] as const)(
+    "uses the %s preference and returns to the same list",
+    async (choice) => {
+      await page.viewport(1100, 900);
+      setup(3);
+      await using _screen = await render(<Space openKey="DL-3" opensIn={choice} />);
+      const detail = page.getByRole("complementary").element();
+      const container = detail.parentElement!;
+      const list = container.firstElementChild!;
+      expect(list.getBoundingClientRect().width > 0).toBe(choice === "side");
+      if (choice === "main")
+        expect(detail.getBoundingClientRect().width).toBe(container.getBoundingClientRect().width);
+      await page.viewport(390, 900);
+      expect(list.getBoundingClientRect().width).toBe(0);
+      await userEvent.click(page.getByRole("button", { name: "Close deal" }));
+      expect(list.isConnected).toBe(true);
+      expect(list.getBoundingClientRect().width).toBeGreaterThan(0);
+    },
+  );
 
   it("closes the deal with its own close button", async () => {
     await page.viewport(1100, 900);

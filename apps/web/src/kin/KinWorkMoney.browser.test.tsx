@@ -102,7 +102,7 @@ vi.mock(import("./useKinMoneyAnswers"), async (importOriginal) => ({
 }));
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinHostAt: (() => ({ _tag: "host", connected: true })) as never,
+  useKinHostAt: (() => ({ _tag: "host", connected: true, probe: { _tag: "loading" } })) as never,
 }));
 vi.mock(import("./useKinWork"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -384,7 +384,7 @@ const back = () => userEvent.click(page.getByRole("button", { name: "Back to Mon
 const bank = () => page.getByRole("region", { name: "In the bank" });
 
 describe("Money's home", () => {
-  it("leads with the bank's own figure, keeps what Kin recorded since beside it, and drops the old home's buttons", async () => {
+  it("puts what is owed before the bank, keeps what Kin recorded since beside its balance, and drops the old home's buttons", async () => {
     setup({ agent: true });
     await page.viewport(1280, 900);
     await using _screen = await mount();
@@ -396,7 +396,13 @@ describe("Money's home", () => {
     expect(page.getByText("Estimate").elements()).toHaveLength(0);
     for (const gone of [KIN_BANK.upload, "Why?", "Exchange rates", "Owed to us", "Overdue"])
       expect(page.getByRole("button", { name: gone, exact: true }).elements()).toHaveLength(0);
-    // Overdue sits inside what clients owe, not ahead of the bank.
+    // Overdue sits inside what clients owe, ahead of the bank in reading and keyboard order.
+    expect(
+      page
+        .getByRole("button", { name: /^Clients owe you/ })
+        .element()
+        .compareDocumentPosition(bank().element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     await expect
       .element(
         page.getByRole("button", { name: /^Clients owe you 6 invoices\s·\s₹60,000\soverdue/ }),

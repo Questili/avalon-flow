@@ -427,7 +427,11 @@ function KinGroupDetails(props: {
         {takesAdds ? (
           <View className="border-t border-border-subtle">
             <ListActionRow
-              label={KIN_GROUP_FORM.addMembers}
+              label={
+                group.invoiceReaders === undefined
+                  ? KIN_GROUP_FORM.addMembers
+                  : resolve(KIN_GROUP_FORM.inviteReaders)
+              }
               icon="plus"
               disabled={busy !== null}
               onPress={() => navigation.navigate("KinGroupForm", { environmentId, orgId, chatId })}

@@ -12,6 +12,8 @@ import {
   type KinRecordKey,
 } from "@t3tools/contracts";
 
+import { mFallback, msg, type M } from "gt-i18n";
+import type { KinGoalDraft } from "./kinAttention.ts";
 import { KIN_RETRY } from "./kinAnswers.ts";
 import { KIN_BILL_TO } from "./kinBillTo.ts";
 import { KIN_GSTIN_WRONG, kinGstinTyped } from "./kinWorkForms.ts";
@@ -29,6 +31,34 @@ import { kinWorkDueLabel } from "./kinWork.ts";
  * The invoice and the expense a person types by hand, the same on web and phone: what each form
  * holds, whether it holds anything worth asking about before it closes, and what the host takes.
  */
+
+export function kinGoalPreview(
+  draft: KinGoalDraft,
+  home: string | undefined,
+  resolve: M = mFallback,
+) {
+  const input = draft.target.trim();
+  if (draft.measure === "revenue_received") {
+    const amount = home === undefined ? null : kinParseMoney(input, home);
+    return amount === null || amount.minor <= 0
+      ? null
+      : resolve(msg`Target: ${{ amount: kinMoneyText(amount) }} received`);
+  }
+  const count = Number(input.replace(/[\s,]/g, ""));
+  if (!Number.isFinite(count) || count <= 0) return null;
+  if (draft.measure === "clients_won")
+    return count === 1
+      ? resolve(msg("Target: 1 client won"))
+      : resolve(msg`Target: ${{ count }} clients won`);
+  if (draft.measure === "tasks_done")
+    return count === 1
+      ? resolve(msg("Target: 1 task done"))
+      : resolve(msg`Target: ${{ count }} tasks done`);
+  const unit = draft.unit.trim();
+  return unit === ""
+    ? resolve(msg`Target: ${{ count }}`)
+    : resolve(msg`Target: ${{ count }} ${{ unit }}`);
+}
 
 export const KIN_MONEY_FORMS = {
   invoice: {
@@ -89,8 +119,12 @@ export const KIN_MONEY_FORMS = {
       "Expenses has no room for Funded by: a list holds at most 20 fields, so who paid with personal money can't be recorded.",
     receipt: "Receipt",
     noReceipt: "No receipt",
-    receiptHint:
-      "A photo or file sent in one of your chats. Send it in a chat first to pick it here.",
+    attachReceipt: msg("Attach receipt"),
+    removeReceipt: msg("Remove receipt"),
+    directHint: msg(
+      "Attach a file without posting it in a chat. Only the owner and co-owners can open it.",
+    ),
+    receiptHint: msg("Anyone who can read the original chat message can still see its file."),
     firstList: "This starts your Expenses list.",
     save: "Save expense",
   },

@@ -9,7 +9,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
-import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KinChatError, KinOrgId, KinPersonId, KinLabelText } from "./kinChat.ts";
 import { KinListId, KinMoney } from "./kinMoney.ts";
 import {
   KinNextPageCursor,
@@ -17,7 +17,7 @@ import {
   KinRequestId,
   KinWorkPageFields,
 } from "./kinSchemas.ts";
-import { KinRecordKey, KinWorkPrincipal } from "./kinWork.ts";
+import { KinRecordKey, KinWorkPrincipal, KinWorkSteps } from "./kinWork.ts";
 
 /**
  * A space: each person's own pages of blocks over the company's records. Every block fits any
@@ -32,7 +32,7 @@ const Label = KinTrimmedText;
 const Value = KinTrimmedText;
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
-export const KIN_SPACE_LISTS = ["clients", "deals"] as const;
+export const KIN_SPACE_LISTS = ["clients", "deals", "work", "projects", "invoices"] as const;
 export const KinSpaceList = Schema.Literals(KIN_SPACE_LISTS);
 export type KinSpaceList = typeof KinSpaceList.Type;
 
@@ -375,6 +375,25 @@ export const KinSpacePage = Schema.Struct({
 });
 export type KinSpacePage = typeof KinSpacePage.Type;
 
+const CustomLabel = KinLabelText.check(Schema.isMaxLength(60));
+const FieldSpec = Schema.Struct({
+  list: KinSpaceList,
+  label: CustomLabel,
+  kind: Schema.Literals(["text", "choice", "step"]),
+  choices: Schema.optional(Schema.Array(CustomLabel).check(Schema.isMaxLength(30))),
+});
+export const KinSpaceCustomField = Schema.Struct({
+  ...FieldSpec.fields,
+  name: KinSpaceFieldName,
+  retired: Schema.optional(Schema.Literal(true)),
+});
+export type KinSpaceCustomField = typeof KinSpaceCustomField.Type;
+const FieldEdit = Schema.Union([
+  Schema.TaggedStruct("add", FieldSpec.fields),
+  Schema.TaggedStruct("rename", { name: KinSpaceFieldName, label: CustomLabel }),
+  Schema.TaggedStruct("retire", { name: KinSpaceFieldName, retired: Schema.Boolean }),
+]);
+
 export const KinSpaceBody = Schema.Struct({
   name: Label,
   version: Schema.Literal(1),
@@ -472,6 +491,15 @@ export const KinSpaceBlockSummary = Schema.Struct({
 export type KinSpaceBlockSummary = typeof KinSpaceBlockSummary.Type;
 
 export const KinSpaceOpenedRecord = Schema.Struct({
+  /** Only the selected record’s detail, never copied into list rows. */
+  brief: Schema.optional(Schema.String),
+  balance: Schema.optional(KinMoney),
+  received: Schema.optional(KinMoney),
+  checklist: Schema.optional(KinWorkSteps),
+  urgent: Schema.optional(Schema.Literal(true)),
+  project: Schema.optional(Schema.String),
+  party: Schema.optional(Schema.String),
+  milestone: Schema.optional(Schema.String),
   list: KinSpaceList,
   row: KinSpaceRow,
 });
@@ -479,6 +507,17 @@ export type KinSpaceOpenedRecord = typeof KinSpaceOpenedRecord.Type;
 
 export const KinSpaceView = Schema.Struct({
   space: KinSpaceId,
+  team: Schema.optional(
+    Schema.Struct({
+      rev: NonNegativeInt,
+      edit: Schema.Boolean,
+      manage: Schema.optional(Schema.Literal(true)),
+      archived: Schema.optional(Schema.Literal(true)),
+      editors: Schema.optional(Schema.Array(KinPersonId)),
+      eligible: Schema.optional(Schema.Array(KinPersonId)),
+      fields: Schema.optional(Schema.Array(KinSpaceCustomField)),
+    }),
+  ),
   /** This person's definition: their own copy, or the starter one until they change it. */
   body: KinSpaceBody,
   from: Schema.Literals(["mine", "starter"]),
@@ -534,6 +573,11 @@ export const KinSpaceInput = Schema.Struct({
   openPage: Schema.optional(PartId),
   openKey: Schema.optional(KinRecordKey),
   narrow: Schema.optional(KinSpaceNarrow),
+  /**
+   * With `openPage` and `openKey`: only that record's lists' fields and its row in `opened`, with
+   * no list rows, summaries, history or `seq`. A host that predates it sends the whole view.
+   */
+  fieldsOnly: Schema.optional(Schema.Literal(true)),
 });
 export type KinSpaceInput = typeof KinSpaceInput.Type;
 
@@ -610,6 +654,13 @@ export const KinSpaceListResult = Schema.Struct({
       rev: NonNegativeInt,
       /** Whether it is their own copy, rather than the starter one. */
       mine: Schema.Boolean,
+      /** Open the stored personal or team layout instead of the built-in full view. */
+      customized: Schema.optional(Schema.Literal(true)),
+      fieldPages: Schema.optional(
+        Schema.Array(Schema.Struct({ list: KinSpaceList, page: Schema.String })),
+      ),
+      shared: Schema.optional(Schema.Literal(true)),
+      archived: Schema.optional(Schema.Literal(true)),
       dock: Schema.Boolean,
     }),
   ),
@@ -685,6 +736,11 @@ export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
 
 export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
+  team: Schema.optional(Schema.Literal(true)),
+  create: Schema.optional(Schema.Struct({ id: KinSpaceId, name: CustomLabel })),
+  archive: Schema.optional(Schema.Boolean),
+  field: Schema.optional(FieldEdit),
+  editor: Schema.optional(Schema.Struct({ personId: KinPersonId, grant: Schema.Boolean })),
   /** The revision the change was made over; left out, the latest. */
   rev: Schema.optional(NonNegativeInt),
   ops: Schema.optional(Schema.Array(KinSpaceOpInput)),

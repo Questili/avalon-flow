@@ -77,6 +77,9 @@ export function KinPeoplePickerMenu(
         </MenuGroup>
       ))}
       {view.empty === null ? null : <MenuItem disabled>{view.empty}</MenuItem>}
+      {view.note === null ? null : (
+        <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">{view.note}</p>
+      )}
     </div>
   );
 }

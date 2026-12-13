@@ -54,9 +54,17 @@ import {
   type Writer,
 } from "./KinRecords.ts";
 import { CodingAgentCall } from "./keyCall.ts";
-import { fieldList, LISTS, type ListName, parseFields, TEAM_LIST_RESERVED } from "./lists.ts";
+import {
+  fieldList,
+  fieldText,
+  LISTS,
+  type ListName,
+  parseFields,
+  TEAM_LIST_RESERVED,
+} from "./lists.ts";
 import * as Looks from "./looks.ts";
-import { milestoneLinks, principalText } from "./projectSpine.ts";
+import { milestoneChoices, visibleMilestoneHistory } from "./milestoneMatching.ts";
+import { milestoneLinks, milestonesOf, principalText } from "./projectSpine.ts";
 import { keyNamedFor, sheetExtras } from "./recordComments.ts";
 import { personSeesRecord } from "./recordSight.ts";
 import { taskDiscussionSummaries } from "./taskDiscuss.ts";
@@ -64,7 +72,7 @@ import { movePage, nudge as nudgeHolder } from "./workMoves.ts";
 import { bankMatches } from "./bankMatches.ts";
 import { dayIn, monthOf, shiftMonth } from "./money.ts";
 import { findBankList } from "./statements/bankList.ts";
-import { checkedFrom, dealFor, dealLink, theirsHolder } from "./promises.ts";
+import { checkedFrom, dealFor, dealLink, fromsOf, theirsHolder } from "./promises.ts";
 import { isBankRegister, isBuiltIn, listDef, listEntryFor, unknownList } from "./registers.ts";
 import { type AssignNotice, movedNotices, tellOnTasks, toldWhenBack } from "./assignNotices.ts";
 import { teamAgent as theTeamAgent } from "../lead/LeadAccess.ts";
@@ -87,6 +95,7 @@ import {
   toRecord,
   unavailable,
   workFailure,
+  mistakenPromise,
 } from "./recordRows.ts";
 import {
   KIN_OWNER_LEVEL,
@@ -573,6 +582,7 @@ const listAs = Effect.fn("KinWork.listAs")(function* (
     ...(input.owner === undefined ? {} : { owner: input.owner }),
     ...(internal.orAlsoOn === true ? { orAlsoOn: true } : {}),
     ...(input.states === undefined ? {} : { states: input.states }),
+    ...(input.mistakenOnly ? { mistakenOnly: true as const } : {}),
     ...(input.open === undefined ? {} : { open: input.open }),
     ...(input.late === undefined ? {} : { late: input.late }),
     ...(input.dueBy === undefined ? {} : { dueBy: yield* millis(input.dueBy, "dueBy") }),
@@ -1089,10 +1099,14 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
     seq,
   );
   const shown = task ? changesPageOf(read, changesBeforeSeq) : read;
-  const { milestone, tasks } = yield* milestoneLinks(
-    row,
-    viewer.teammate ? viewerOfPeople([viewer.person.personId]) : KIN_OWNER_LEVEL,
-  ).pipe(workFailure);
+  const audience = viewer.teammate ? viewerOfPeople(people) : KIN_OWNER_LEVEL;
+  const { milestone, tasks } = yield* milestoneLinks(row, audience).pipe(workFailure);
+  const screen = connection === undefined && (yield* CodingAgentCall) === undefined;
+  const links =
+    screen &&
+    row.projectId !== null &&
+    shown.can?.edit === true &&
+    (task || (row.registerId === "milestones" && row.state === "open"));
   const linked = [
     ...(milestone === undefined ? [] : [milestone.recordId]),
     ...(tasks ?? []).map((task) => task.recordId),
@@ -1100,15 +1114,29 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
   const now = yield* Clock.currentTimeMillis;
   // A teammate reads a task's milestone where they read its project, and only tasks they see.
   const team = viewer.teammate && linked.length > 0;
-  const led = team ? yield* ledIds(viewer) : new Set<string>();
+  const led = team || (links && viewer.teammate) ? yield* ledIds(viewer) : new Set<string>();
   const seen = team
     ? yield* teamVisible(input.orgId, viewer.person.personId, linked).pipe(workFailure)
     : undefined;
   const sees = (recordId: string) => seen === undefined || seen.has(recordId);
-  const mark =
-    connection === undefined && (yield* CodingAgentCall) === undefined
-      ? yield* Looks.lookedAt(input.orgId, viewer.person.personId, row.recordId).pipe(workFailure)
+  const linkedTasks = tasks?.filter((task) => sees(task.recordId));
+  const progress =
+    tasks?.length === 100
+      ? (yield* milestonesOf(input.orgId, { recordId: row.recordId }, now, audience).pipe(
+          workFailure,
+        ))[0]
       : undefined;
+  const fields = parseFields(row.fieldsJson);
+  const canLink =
+    links &&
+    (!viewer.teammate || (row.projectId !== null && led.has(row.projectId))) &&
+    (!task ||
+      fieldText(fields, "milestone") === null ||
+      (milestone !== undefined && sees(milestone.recordId)));
+  const choices = canLink ? yield* milestoneChoices(row, audience).pipe(workFailure) : [];
+  const mark = screen
+    ? yield* Looks.lookedAt(input.orgId, viewer.person.personId, row.recordId).pipe(workFailure)
+    : undefined;
   return {
     ...shown,
     ...(mark === undefined ? {} : { lookedAt: mark === null ? null : iso(mark) }),
@@ -1116,17 +1144,25 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
     !sees(milestone.recordId) ||
     (viewer.teammate && plainTask(row, led))
       ? {}
-      : { milestone }),
-    ...(tasks === undefined
+      : {
+          milestone,
+          ...(fields.automaticMilestone === "true" ? { automaticMilestone: true as const } : {}),
+        }),
+    ...(canLink && (choices.length || milestone !== undefined)
+      ? { milestoneChoices: choices }
+      : {}),
+    ...(linkedTasks === undefined
       ? {}
       : {
-          tasks: tasks
-            .filter((task) => sees(task.recordId))
-            .map((task) =>
-              viewer.teammate && plainTask(task, led)
-                ? teamRecord(toRecord(task, now))
-                : toRecord(task, now),
-            ),
+          milestoneProgress: {
+            done: progress?.done ?? linkedTasks.filter((task) => task.state === "done").length,
+            total: progress?.total ?? linkedTasks.filter((task) => task.state !== "dropped").length,
+          },
+          tasks: linkedTasks.map((task) =>
+            viewer.teammate && plainTask(task, led)
+              ? teamRecord(toRecord(task, now))
+              : toRecord(task, now),
+          ),
         }),
   };
 });
@@ -1166,16 +1202,27 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
     : read;
   const detail = yield* chatLinksFor(read.orgId, viewer.person.personId, {
     ...safe,
-    changes: safe.changes ?? [],
+    changes:
+      row.registerId !== "work"
+        ? (safe.changes ?? [])
+        : (safe.changes ?? []).map((change) => ({
+            ...change,
+            // The typed source is projected separately by fromsOf, including its message visibility check.
+            fields: change.fields.filter((field) => field.field !== "from"),
+          })),
   }).pipe(
     Effect.flatMap((linked) =>
       afterReadingFor(read.orgId, !viewer.teammate, linked, viewer.person.personId),
     ),
     workFailure,
   );
-  const can = (yield* cansOf(viewer, detail.orgId, [{ ...detail, registerId: row.registerId }]))(
-    detail.recordId,
-  );
+  const offered = (yield* cansOf(viewer, detail.orgId, [
+    { ...detail, registerId: row.registerId },
+  ]))(detail.recordId);
+  const can =
+    row.category === "obligation" && !isClosed(row.state) && offered.states.includes("dropped")
+      ? { ...offered, undoPromise: true as const }
+      : offered;
   const back =
     row.registerId === "work"
       ? yield* toldWhenBack(detail.orgId, detail.recordId, detail.owner).pipe(workFailure)
@@ -1186,7 +1233,14 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
           includeEmpty: true,
         }).pipe(workFailure)).get(detail.recordId)
       : undefined;
+  const from =
+    detail.category === "obligation"
+      ? (yield* fromsOf(detail.orgId, [detail.recordId], [viewer.person.personId]).pipe(
+          workFailure,
+        )).get(detail.recordId)
+      : undefined;
   const extras = {
+    ...(from === undefined ? {} : { from }),
     ...(discussion === undefined ? {} : { discussion }),
     ...(back === undefined ? {} : { toldWhenBack: back }),
     ...(yield* sheetExtras(detail.orgId, viewer, detail).pipe(workFailure)),
@@ -1247,7 +1301,12 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
         ? named()
         : detail;
   const sheet = yield* teamDetail(
-    whole && row.registerId === "work" ? yield* clientShown(shown, personId) : shown,
+    whole && row.registerId === "work"
+      ? yield* visibleMilestoneHistory(
+          yield* clientShown(shown, personId),
+          viewerOfPeople([personId]),
+        ).pipe(workFailure)
+      : shown,
     personId,
     number,
     whole,
@@ -1295,7 +1354,7 @@ export const summaryOf = Effect.fn("KinWork.summaryOf")(function* (
   const team = viewer.teammate ? personSees(sql, viewer.person.personId) : sql`1 = 1`;
   const [closed] = yield* sql<{ closed: number }>`SELECT COUNT(*) AS closed FROM kin_records r
     WHERE r.org_id = ${input.orgId} AND r.register_id = 'work' AND r.state IN ('done', 'dropped')
-      AND ${team}`.pipe(Effect.mapError(() => unavailable));
+      AND NOT ${mistakenPromise(sql)} AND ${team}`.pipe(Effect.mapError(() => unavailable));
   const rows = yield* sql<{ ownerKind: string; ownerId: string } & Counts>`
     SELECT r.owner_kind AS "ownerKind", r.owner_id AS "ownerId", COUNT(*) AS open,
       SUM(r.state = 'doing') AS doing, SUM(r.state = 'waiting') AS waiting,
@@ -1383,7 +1442,7 @@ export const create = Effect.fn("KinWork.create")(function* (
   const from =
     input.from === undefined
       ? undefined
-      : yield* checkedFrom(input.orgId, partyId, input.from).pipe(workFailure);
+      : yield* checkedFrom(input.orgId, partyId, input.from, person).pipe(workFailure);
   const projectId = yield* refId(
     viewer,
     input.orgId,
@@ -1635,6 +1694,7 @@ const patchOf = Effect.fn("KinWork.patchOf")(function* (
     ...(input.title === undefined ? {} : { title: input.title }),
     ...(input.notes === undefined ? {} : { notes: input.notes }),
     ...(input.state === undefined ? {} : { state: input.state }),
+    ...(input.mistaken ? { mistaken: true as const } : {}),
     ...(input.waitingOn === undefined ? {} : { waitingOn: input.waitingOn }),
     ...(input.category === undefined ? {} : { category: input.category }),
     ...(partyId === undefined ? {} : { partyId }),
@@ -1688,13 +1748,23 @@ export const update = Effect.fn("KinWork.update")(function* (
       message: `${row.key} is a Work entry; it has no list details or list category.`,
     });
   const sql = yield* SqlClient.SqlClient;
+  const link = input.milestoneLink;
+  if (
+    link !== undefined &&
+    (connection !== undefined ||
+      (yield* CodingAgentCall) !== undefined ||
+      input.rev === undefined ||
+      Object.keys(input).some((key) => !["orgId", "key", "rev", "milestoneLink"].includes(key)))
+  )
+    return yield* TEAM_REFUSED;
   const save = change(
     viewer,
     input.orgId,
     input.key,
-    yield* patchOf(viewer, input),
+    link === undefined ? yield* patchOf(viewer, input) : { fields: { milestone: link.to } },
     input.rev,
     connection,
+    link,
   );
   // The files are checked and kept in one transaction, so none slips in between the two.
   const withFiles =
@@ -1959,6 +2029,7 @@ const change = Effect.fn("KinWork.change")(function* (
   patch: Patch,
   rev: number | undefined,
   connection?: CodingAgentConnection,
+  link?: KinWorkUpdateInput["milestoneLink"],
 ) {
   const records = yield* KinRecords;
   return yield* keyedWrite(viewer, connection, (viewer) =>
@@ -1972,6 +2043,44 @@ const change = Effect.fn("KinWork.change")(function* (
           return yield* notFound(key);
       }
       const before = yield* records.get(orgId, key);
+      if (
+        link === undefined &&
+        before?.registerId === "work" &&
+        patch.fields?.milestone !== undefined
+      )
+        return yield* TEAM_REFUSED;
+      if (link !== undefined) {
+        if (
+          before?.registerId !== "work" ||
+          before.projectId === null ||
+          (viewer.teammate && !(yield* ledIds(viewer)).has(before.projectId))
+        )
+          return yield* TEAM_REFUSED;
+        const ids = [before.recordId];
+        for (const target of [link.from, link.to]) {
+          if (target === null) continue;
+          const milestone = yield* records.get(orgId, target);
+          if (
+            milestone?.registerId !== "milestones" ||
+            milestone.projectId !== before.projectId ||
+            (target === link.to && milestone.state !== "open")
+          )
+            return yield* TEAM_REFUSED;
+          ids.push(milestone.recordId);
+        }
+        if (
+          viewer.teammate &&
+          (yield* teamVisible(orgId, viewer.person.personId, ids).pipe(workFailure)).size !==
+            new Set(ids).size
+        )
+          return yield* TEAM_REFUSED;
+        const current = fieldText(parseFields(before.fieldsJson), "milestone");
+        if (current !== link.from && current !== link.to)
+          return yield* new KinChatError({
+            reason: "conflict",
+            message: "This task’s milestone changed. Check it before moving the task.",
+          });
+      }
       const writer = writerOf(viewer);
       const row = yield* records.update(
         orgId,

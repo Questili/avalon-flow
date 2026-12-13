@@ -23,6 +23,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 // Invented company, people, prospects and deals only.
 const held = vi.hoisted(() => ({
   view: null as unknown,
+  shape: vi.fn(),
   deal: null as unknown,
   figures: "ready" as "ready" | "loading" | "failed",
   numbers: null as unknown,
@@ -77,7 +78,10 @@ vi.mock(import("../useKinSpace"), () => ({
   }) as never,
   useKinSpaceSend: (() => ({
     change: async () => ({ ok: true, value: { key: "CL-1", rev: 2 } }),
-    shape: async () => ({ ok: true, value: { ok: true, rev: 1, receipt: "" } }),
+    shape: async (input: unknown) => {
+      held.shape(input);
+      return { ok: true, value: { ok: true, rev: 1, receipt: "" } };
+    },
     rows: async () => ({
       ok: true,
       value: { rows: [], total: 0, nextCursor: null, seq: 1, asOf: "2026-12-09" },
@@ -515,6 +519,7 @@ function Space(props: {
       <ToastProvider>
         <div className="flex h-screen flex-col">
           <KinSpacePage
+            opensIn="side"
             {...target}
             space="prospects"
             openPage={open?.page ?? null}
@@ -642,6 +647,38 @@ describe("Deals' figures, filters and What we hear in Prospects", () => {
     );
     scrollTo("deal-figures");
     await snap("1-figures");
+  });
+
+  it("applies only a confirmed team layout, never the viewer’s personal layout", async () => {
+    setup();
+    held.shape.mockClear();
+    held.view = {
+      ...viewOf(),
+      team: { rev: 3, edit: true, eligible: [zoya, mira], editors: [mira] },
+    };
+    await using _screen = await render(<Space />);
+    await userEvent.click(page.getByRole("button", { name: "Starter layout" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Team layout" }));
+    const panel = page.getByRole("dialog");
+    await expect.element(panel.getByText("Space editors")).toBeVisible();
+    await expect.element(panel.getByRole("button", { name: "Stages", exact: true })).toBeVisible();
+    await snap("team-layout", [960, 320]);
+    await userEvent.click(
+      panel.getByRole("group", { name: "Pipeline" }).getByRole("button", { name: "Table" }),
+    );
+    expect(held.shape).not.toHaveBeenCalled();
+    await userEvent.click(panel.getByRole("button", { name: "Save for the team" }));
+    expect(held.shape).toHaveBeenCalledWith({
+      team: true,
+      rev: 3,
+      ops: [
+        expect.objectContaining({
+          op: "set",
+          part: "pipeline",
+          props: expect.objectContaining({ layout: "table" }),
+        }),
+      ],
+    });
   });
 
   it("searches prospects and deals together without clearing the selected person", async () => {

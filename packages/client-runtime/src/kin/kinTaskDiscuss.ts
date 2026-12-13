@@ -7,6 +7,9 @@ import type {
   KinChatTaskRef,
   KinChatTaskState,
   KinPersonId,
+  KinRecordKey,
+  KinOrgId,
+  KinWorkPrincipal,
   KinRecordState,
   KinTaskDiscussion,
   KinTaskDiscussionMember,
@@ -14,9 +17,34 @@ import type {
 } from "@t3tools/contracts";
 import { mFallback, msg, part, plural, select, type M } from "gt-i18n";
 
+import { kinAskRecordDraft } from "./kinAskRecord.ts";
 import { kinPinView, type KinPinView, type KinPinZones } from "./kinPins.ts";
 import { formatKinTime, type KinAvatarView } from "./kinScreenState.ts";
 import { kinWorkAvatar, kinWorkDueDays, kinWorkDueText, type KinWorkNames } from "./kinWork.ts";
+
+export const kinTaskDiscussInput = (
+  orgId: KinOrgId,
+  key: KinRecordKey,
+  personId?: KinPersonId,
+) => ({ orgId, key, direct: personId === undefined ? {} : { personId } });
+
+export type KinTaskChatContext = { readonly key: string; readonly title: string };
+
+/** A direct chat may hold unrelated work. Never attach the task to an existing message or file. */
+export function kinTaskDirectDraft(
+  task: KinTaskChatContext,
+  held: { readonly text: string; readonly attachments: number; readonly hasReference: boolean },
+  resolve: M = mFallback,
+) {
+  if (held.text !== "" || held.attachments > 0 || held.hasReference)
+    return {
+      draft: null,
+      notice: resolve(
+        msg`Your draft is unchanged. You opened this chat about ${{ key: task.key }}: ${{ title: task.title }}.`,
+      ),
+    };
+  return { draft: kinAskRecordDraft(task), notice: null };
+}
 
 /** The reader's inbox row for a task's chat: its count and newest message run ahead of the task's. */
 export type KinTaskChatLive = Pick<KinChatSummary, "unread" | "lastMessage" | "lastAuthorName">;
@@ -105,6 +133,7 @@ function kinTaskDiscussLast(
  */
 export function kinTaskDiscussCard(input: {
   readonly discussion: KinTaskDiscussion | undefined;
+  readonly owner?: KinWorkPrincipal;
   readonly state: KinRecordState;
   readonly me: KinPersonId | null;
   /** The host takes `kin.work.discuss` from this reader. */
@@ -126,6 +155,8 @@ export function kinTaskDiscussCard(input: {
     ...(members ?? []).filter((one) => one.principal._tag === "person" && !mine(one.principal)),
     ...(chatId === null ? [] : (members ?? []).filter((one) => one.principal._tag === "agent")),
   ].map((one) => one.name);
+  if (chatId === null && others.length === 0 && input.owner?._tag === "agent" && input.nameOf)
+    others.push(input.nameOf(input.owner));
   // The reader's inbox has a row only for chats they are in.
   const inChat =
     members === undefined ||
@@ -260,7 +291,7 @@ export function kinTaskDiscussStartText(
     return resolve(
       msg({ context: "row: start a task's chat, before anyone is named" })`Start a chat`,
     );
-  if (second === undefined) return resolve(msg`Start a chat with ${{ first }}`);
+  if (second === undefined) return resolve(msg`Open a direct chat with ${{ first }}`);
   if (names.length === 2) return resolve(msg`Start a chat with ${{ first }} and ${{ second }}`);
   const count = names.length - 1;
   return resolve(

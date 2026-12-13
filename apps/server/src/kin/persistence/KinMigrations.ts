@@ -208,6 +208,8 @@ import UnifiedStorage from "./migrations/K294_UnifiedStorage.ts";
 import MoneyLedger from "./migrations/K295_MoneyLedger.ts";
 import SpaceBars from "./migrations/K296_SpaceBars.ts";
 import PulseSnoozes from "./migrations/K297_PulseSnoozes.ts";
+import SpaceEditors from "./migrations/K298_SpaceEditors.ts";
+import ChatPromises from "./migrations/K299_ChatPromises.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -517,6 +519,8 @@ const migrations = {
   "295_MoneyLedger": MoneyLedger,
   "296_SpaceBars": SpaceBars,
   "297_PulseSnoozes": PulseSnoozes,
+  "298_SpaceEditors": SpaceEditors,
+  "299_ChatPromises": ChatPromises,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

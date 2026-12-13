@@ -1,3 +1,6 @@
+import { KIN_CHAT_AGREEMENT } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
+import { msg } from "gt-react-native";
+import { kinPromiseOf } from "@t3tools/client-runtime/kin/kinPromises";
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { useMessages } from "gt-react-native";
@@ -82,6 +85,7 @@ import {
   kinWorkTakeLabel,
   kinWorkUndoInToast,
   type KinWorkAction,
+  type KinWorkEdit,
   type KinWorkNotice,
 } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -168,6 +172,7 @@ import {
   useKinWorkChanges,
   useKinWorkChoices,
   useKinWorkDirectory,
+  useKinMilestoneLinks,
   useKinWorkItemWatch,
   useKinWorkPlace,
   type KinWorkTarget,
@@ -181,6 +186,7 @@ import {
   kinEntrySinceLooked,
 } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { KinScrollView } from "./components/KinScrollView";
+import { KinRecordFields } from "./KinRecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
 import { KinTaskWithRow } from "./components/KinTaskWithRow";
@@ -317,7 +323,13 @@ function KinWorkItemBody(props: ItemTarget) {
     props,
     itemKey,
     state._tag === "ready" ? state.item.seq : null,
-    state._tag === "ready" ? state.item.tasks?.map((task) => task.key) : undefined,
+    state._tag === "ready"
+      ? [
+          ...(state.item.tasks ?? []).map((task) => task.key),
+          ...(state.item.milestoneChoices ?? []).map((choice) => choice.key),
+          ...(state.item.milestone === undefined ? [] : [state.item.milestone.key]),
+        ]
+      : undefined,
   );
   const directory = useKinWorkDirectory(props, true);
   const entryOf = state._tag === "ready" ? (state.item.list ?? null) : null;
@@ -395,7 +407,10 @@ function KinWorkItemBody(props: ItemTarget) {
   };
   const back = () => navigation.goBack();
   const task = state._tag === "ready" && state.item.list === undefined ? state.item : null;
-  const asker = useKinAskRecord(props, task === null ? null : { key: task.key, title: task.title });
+  const asker = useKinAskRecord(
+    props,
+    task === null ? null : { key: task.key, title: task.title, task: true },
+  );
   const pinActions = useKinPinActions(props);
   const [pinning, setPinning] = useState(false);
 
@@ -564,7 +579,9 @@ function KinWorkItemBody(props: ItemTarget) {
     );
   }
   const shown = kinTaskShown(item, changed);
-  const view = kinWorkItemView(shown, names, now, KIN_RECORD_CHANGES_CAP, place);
+  const promise = kinPromiseOf(item);
+  const source = promise?.open;
+  const view = kinWorkItemView(shown, names, now, KIN_RECORD_CHANGES_CAP, place, m);
   const clientStays = hostClients ? kinWorkClientStays(shown, choices.projectClients) : null;
   const saving = changed.pending[itemKey] !== undefined;
   const notice = kinWorkItemNotice(changed, item);
@@ -618,6 +635,60 @@ function KinWorkItemBody(props: ItemTarget) {
     openRecord("KinProject", { environmentId, orgId, project: view.project?.key ?? "" });
   const { edit } = changed;
   const moved = edit === null ? null : kinWorkEditMoved(edit, item);
+  // Rename retypes the title at the top; the brief's Edit keeps the reader where the brief is.
+  const retitling = edit !== null && edit.part !== "brief";
+  const briefBox = (typing: KinWorkEdit) => (
+    <KinWorkFieldBox label={KIN_TASK_RECORD.brief} input={briefField}>
+      <TextInput
+        ref={briefField}
+        accessibilityLabel={KIN_TASK_RECORD.brief}
+        value={typing.notes}
+        editable={!saving}
+        // Opened from the brief's own Edit: the words go there, not into the title.
+        autoFocus={typing.part !== "title"}
+        multiline
+        maxLength={KIN_WORK_NOTES_MAX}
+        onChangeText={(notes) => changes.setEdit({ notes })}
+        textAlignVertical="top"
+        placeholder={KIN_WORK_NEW_COPY.notesPlaceholder}
+        placeholderTextColorClassName="accent-placeholder"
+        className="min-h-24 font-sans text-base text-foreground"
+      />
+    </KinWorkFieldBox>
+  );
+  const editFoot = (typing: KinWorkEdit) => (
+    <>
+      {[
+        moved?.title == null || typing.part === "brief" ? null : KIN_WORK_COPY.nowSays(moved.title),
+        moved?.notes == null || typing.part === "title"
+          ? null
+          : `${KIN_TASK_RECORD.briefMoved} ${moved.notes}`,
+      ].map((line) =>
+        line === null ? null : (
+          <Text key={line} textRole="footnote" className="px-2 text-foreground-muted">
+            {line}
+          </Text>
+        ),
+      )}
+      <View className="flex-row gap-2 px-2">
+        <Button
+          tone="primary"
+          size="compact"
+          label={KIN_WORK_COPY.save}
+          loading={saving}
+          disabled={saving || typing.title.trim() === ""}
+          onPress={() => void saveEdit()}
+        />
+        <Button
+          tone="secondary"
+          size="compact"
+          label={KIN_WORK_COPY.cancel}
+          disabled={saving}
+          onPress={changes.cancelEdit}
+        />
+      </View>
+    </>
+  );
   const saveEdit = async () => {
     if (saving || edit === null || edit.title.trim() === "") return;
     if (await changes.saveEdit(item, names)) appAtomRegistry.refresh(itemAtom);
@@ -688,6 +759,7 @@ function KinWorkItemBody(props: ItemTarget) {
   const discussChat = item.discussion?.chatId;
   const discussCard = kinTaskDiscussCard({
     discussion: item.discussion,
+    owner: item.owner,
     state: view.state,
     me: names.me,
     canDiscuss,
@@ -699,6 +771,15 @@ function KinWorkItemBody(props: ItemTarget) {
   // The less-used moves; each is here only where the host takes it from this viewer.
   // On a solo task, Discuss already offers direct chats alongside the teammate picker.
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
+    ...(reword === null
+      ? []
+      : [
+          {
+            id: "rename",
+            title: KIN_TASK_RECORD.rename,
+            onPress: () => changes.startEdit(item, "title"),
+          },
+        ]),
     ...(discussCard?.kind === "solo" ? [] : asker.menu),
     ...(pinActions.canPin
       ? [{ id: "pin-to-chat", title: KIN_PINS_COPY.pinToChat, onPress: () => setPinning(true) }]
@@ -724,6 +805,15 @@ function KinWorkItemBody(props: ItemTarget) {
             destructive: true,
             onPress: () => act({ type: "state", state: "dropped" }),
           },
+          ...(!item.can?.undoPromise
+            ? []
+            : [
+                {
+                  id: "mistake",
+                  title: m(KIN_CHAT_AGREEMENT.mistake),
+                  onPress: () => act({ type: "state", state: "dropped", mistaken: true }),
+                },
+              ]),
         ]
       : []),
   ];
@@ -809,8 +899,8 @@ function KinWorkItemBody(props: ItemTarget) {
       onBack={back}
       menus={menus}
       form={edit !== null}
-      // The form opens at the top, wherever the page was scrolled to.
-      showTop={edit === null ? null : edit.key}
+      // Rename opens at the top, wherever the page was scrolled to; the brief edits in place.
+      showTop={edit !== null && edit.part !== "brief" ? edit.key : null}
       scrollRef={scrollRef}
       {...(footer === undefined ? {} : { footer })}
     >
@@ -837,7 +927,7 @@ function KinWorkItemBody(props: ItemTarget) {
             </Text>
           )}
         </View>
-        {edit !== null ? null : (
+        {retitling ? null : (
           <Text
             textRole="title"
             accessibilityRole="header"
@@ -847,7 +937,29 @@ function KinWorkItemBody(props: ItemTarget) {
             {view.title}
           </Text>
         )}
-        {edit !== null || setLine === null ? null : (
+        {promise?.from == null ? null : source == null ? (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {promise.from}
+          </Text>
+        ) : (
+          <ListActionRow
+            label={promise.from}
+            onPress={() =>
+              navigation.navigate("KinChat", {
+                environmentId,
+                orgId,
+                chatId: source.chatId,
+                message: source.messageId,
+              })
+            }
+          />
+        )}
+        {view.milestoneSummary === null ? null : (
+          <Text textRole="body" className="text-foreground">
+            {view.milestoneSummary}
+          </Text>
+        )}
+        {retitling || setLine === null ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
             {setLine}
           </Text>
@@ -860,7 +972,7 @@ function KinWorkItemBody(props: ItemTarget) {
       </View>
       <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={itemKey} />
       <KinSinceLookedLine view={sinceLooked} onPress={jumpToHistory} className="px-1" />
-      {edit === null ? null : (
+      {edit === null || !retitling ? null : (
         <View className="gap-3">
           <ListSection>
             <KinWorkFieldBox label={"Title"} input={titleField}>
@@ -869,6 +981,7 @@ function KinWorkItemBody(props: ItemTarget) {
                 accessibilityLabel="Title"
                 value={edit.title}
                 editable={!saving}
+                autoFocus={edit.part === "title"}
                 autoCapitalize="sentences"
                 returnKeyType="done"
                 onChangeText={(title) => changes.setEdit({ title })}
@@ -889,53 +1002,40 @@ function KinWorkItemBody(props: ItemTarget) {
                 </Text>
               )}
             </KinWorkFieldBox>
-            <KinWorkFieldBox label={KIN_TASK_RECORD.brief} input={briefField}>
-              <TextInput
-                ref={briefField}
-                accessibilityLabel={KIN_TASK_RECORD.brief}
-                value={edit.notes}
-                editable={!saving}
-                // Opened from the brief's own Edit: the words go there, not into the title.
-                autoFocus
-                multiline
-                maxLength={KIN_WORK_NOTES_MAX}
-                onChangeText={(notes) => changes.setEdit({ notes })}
-                textAlignVertical="top"
-                placeholder={KIN_WORK_NEW_COPY.notesPlaceholder}
-                placeholderTextColorClassName="accent-placeholder"
-                className="min-h-24 font-sans text-base text-foreground"
-              />
-            </KinWorkFieldBox>
+            {edit.part === "title" ? null : briefBox(edit)}
           </ListSection>
-          {[
-            moved?.title == null ? null : KIN_WORK_COPY.nowSays(moved.title),
-            moved?.notes == null ? null : `The brief now says: ${moved.notes}`,
-          ].map((line) =>
-            line === null ? null : (
-              <Text key={line} textRole="footnote" className="px-2 text-foreground-muted">
-                {line}
-              </Text>
-            ),
-          )}
-          <View className="flex-row gap-2 px-2">
-            <Button
-              tone="primary"
-              size="compact"
-              label={KIN_WORK_COPY.save}
-              loading={saving}
-              disabled={saving || edit.title.trim() === ""}
-              onPress={() => void saveEdit()}
-            />
-            <Button
-              tone="secondary"
-              size="compact"
-              label="Cancel"
-              disabled={saving}
-              onPress={changes.cancelEdit}
-            />
-          </View>
+          {editFoot(edit)}
         </View>
       )}
+      {view.tasks === null ? null : (
+        <ListSection title={m(KIN_WORK_MILESTONE.tasks)}>
+          {view.tasks.length === 0 ? (
+            <ListRowLayout label={m(KIN_WORK_MILESTONE.noTasks)} disabled />
+          ) : (
+            view.tasks.map((row) => (
+              <KinWorkTaskRow
+                key={row.key}
+                row={row}
+                saving={false}
+                inset
+                discussion={rowChat(row.key)}
+                onAct={null}
+                onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
+              />
+            ))
+          )}
+        </ListSection>
+      )}
+      {item.milestone !== undefined || (canChange && (item.milestoneChoices?.length ?? 0) > 0) ? (
+        <MilestoneLinks
+          key={item.key}
+          target={props}
+          item={item}
+          editable={canChange}
+          disabled={saving}
+          onOpen={(key) => openRecord("KinWorkItem", { environmentId, orgId, task: key })}
+        />
+      ) : null}
       <KinNextStep
         step={step}
         busy={saving}
@@ -993,6 +1093,7 @@ function KinWorkItemBody(props: ItemTarget) {
           onDismiss={changes.dismiss}
         />
       )}
+      <KinRecordFields target={props} record={itemKey} list="work" />
       {discussCard === null || edit !== null ? null : (
         <KinTaskDiscussRow
           card={discussCard}
@@ -1119,8 +1220,7 @@ function KinWorkItemBody(props: ItemTarget) {
               <ListRow
                 icon="folder"
                 label={KIN_WORK_NEW_COPY.projectLabel}
-                detail={view.project.title}
-                detailEllipsizeMode="tail"
+                description={view.project.title}
                 onPress={openProject}
               />
             )
@@ -1131,6 +1231,7 @@ function KinWorkItemBody(props: ItemTarget) {
               icon="folder"
               label={KIN_WORK_NEW_COPY.projectLabel}
               held={view.project}
+              wrapHeld
               choices={choices.projects}
               done={choices.doneProjects}
               only={projectsAllowed}
@@ -1145,18 +1246,22 @@ function KinWorkItemBody(props: ItemTarget) {
               <ListRow
                 icon="person.crop.circle"
                 label={KIN_WORK_NEW_COPY.clientLabel}
-                detail={view.party.title}
-                detailEllipsizeMode="tail"
-                {...(view.side === "theirs" ? { description: KIN_WORK_NEW_COPY.sideTheirs } : {})}
+                description={
+                  view.side === "theirs"
+                    ? `${view.party.title}\n${KIN_WORK_NEW_COPY.sideTheirs}`
+                    : view.party.title
+                }
                 onPress={openParty}
               />
             ) : (
               <ListRowLayout
                 icon="person.crop.circle"
                 label={KIN_WORK_NEW_COPY.clientLabel}
-                detail={view.party.title}
-                detailEllipsizeMode="tail"
-                {...(view.side === "theirs" ? { description: KIN_WORK_NEW_COPY.sideTheirs } : {})}
+                description={
+                  view.side === "theirs"
+                    ? `${view.party.title}\n${KIN_WORK_NEW_COPY.sideTheirs}`
+                    : view.party.title
+                }
               />
             )
           ) : (
@@ -1166,6 +1271,7 @@ function KinWorkItemBody(props: ItemTarget) {
               icon="person.crop.circle"
               label={KIN_WORK_NEW_COPY.clientLabel}
               held={view.party}
+              wrapHeld
               choices={choices.clients}
               disabled={saving}
               onPick={(party) => act({ type: "place", party })}
@@ -1177,20 +1283,6 @@ function KinWorkItemBody(props: ItemTarget) {
             <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
               {clientStays}
             </Text>
-          )}
-          {view.milestone === null ? null : (
-            <ListRow
-              icon="list.bullet"
-              label={KIN_WORK_MILESTONE.label}
-              detail={view.milestone.title}
-              onPress={() =>
-                openRecord("KinWorkItem", {
-                  environmentId,
-                  orgId,
-                  task: view.milestone?.key ?? "",
-                })
-              }
-            />
           )}
           {repeats || view.repeat === null ? null : (
             <ListRowLayout
@@ -1212,26 +1304,12 @@ function KinWorkItemBody(props: ItemTarget) {
           )}
         </ListSection>
       </KinPageFold>
-      {view.tasks === null ? null : (
-        <ListSection title={KIN_WORK_MILESTONE.tasks}>
-          {view.tasks.length === 0 ? (
-            <ListRowLayout label={KIN_WORK_MILESTONE.noTasks} disabled />
-          ) : (
-            view.tasks.map((row) => (
-              <KinWorkTaskRow
-                key={row.key}
-                row={row}
-                saving={false}
-                inset
-                discussion={rowChat(row.key)}
-                onAct={null}
-                onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
-              />
-            ))
-          )}
-        </ListSection>
-      )}
-      {edit !== null || brief === null ? null : (
+      {(edit !== null && edit.part !== "brief") || brief === null ? null : edit !== null ? (
+        <View className="gap-3">
+          <ListSection title={KIN_TASK_RECORD.brief}>{briefBox(edit)}</ListSection>
+          {editFoot(edit)}
+        </View>
+      ) : (
         <View className="gap-2">
           <ListSection
             title={KIN_TASK_RECORD.brief}
@@ -1244,7 +1322,7 @@ function KinWorkItemBody(props: ItemTarget) {
                       size="compact"
                       label={KIN_TASK_RECORD.edit}
                       accessibilityLabel={KIN_TASK_RECORD.editBrief}
-                      onPress={() => changes.startEdit(item)}
+                      onPress={() => changes.startEdit(item, "brief")}
                     />
                   ),
                 })}
@@ -1370,6 +1448,7 @@ function KinTaskSteps(props: {
     | null;
 }) {
   const { steps, onTick, onChange, draft, onDraft: setDraft } = props;
+  const m = useMessages();
   const [allOpen, setAllOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
   const held = steps.items.map((item) => ({ title: item.title, done: item.done }));
@@ -1381,7 +1460,7 @@ function KinTaskSteps(props: {
   });
   const add = () => {
     const title = draft.trim();
-    if (onChange === null || title === "" || problem !== null) return;
+    if (onChange === null || props.disabled || title === "" || problem !== null) return;
     onChange([...held, { title, done: false }], "added");
     setDraft("");
   };
@@ -1452,13 +1531,7 @@ function KinTaskSteps(props: {
           />
         )}
         {onChange === null ? null : (
-          <View className="min-h-12 flex-row items-center gap-3 px-4 py-2">
-            <SymbolView
-              name="plus"
-              size={16}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
+          <View className="min-h-12 flex-row flex-wrap items-center gap-2 px-4 py-2">
             <TextInput
               accessibilityLabel={KIN_WORK_STEPS.add}
               value={draft}
@@ -1470,7 +1543,14 @@ function KinTaskSteps(props: {
               onSubmitEditing={add}
               placeholder={KIN_WORK_STEPS.placeholder}
               placeholderTextColorClassName="accent-placeholder"
-              className="min-h-8 min-w-0 flex-1 font-sans text-base text-foreground"
+              className="min-h-11 min-w-28 flex-1 font-sans text-base text-foreground"
+            />
+            <Button
+              tone="text"
+              size="compact"
+              label={m(msg("Add step"))}
+              disabled={props.disabled || draft.trim() === "" || problem !== null}
+              onPress={add}
             />
           </View>
         )}
@@ -1918,5 +1998,51 @@ function KinWorkHistory({ view }: { readonly view: KinWorkItemView }) {
         </Text>
       )}
     </View>
+  );
+}
+
+function MilestoneLinks(props: {
+  target: KinWorkTarget;
+  item: KinRecordDetail;
+  editable: boolean;
+  disabled: boolean;
+  onOpen: (key: string) => void;
+}) {
+  const m = useMessages();
+  const links = useKinMilestoneLinks(props.target, props.item, m);
+  const current = props.item.milestone;
+  return (
+    <ListSection
+      {...(props.item.tasks === undefined ? { title: m(KIN_WORK_MILESTONE.label) } : {})}
+    >
+      {current === undefined ? null : (
+        <ListRow label={current.title} onPress={() => props.onOpen(current.key)} />
+      )}
+      {links.note === null ? null : (
+        <Text textRole="footnote" className="px-4 py-2 text-foreground-muted">
+          {links.note}
+        </Text>
+      )}
+      {!props.editable
+        ? null
+        : links.actions.map((action) => (
+            <ListActionRow
+              key={action.key ?? action.label}
+              label={action.label}
+              tone="accent"
+              disabled={links.busy || props.disabled}
+              onPress={action.run}
+            />
+          ))}
+      {links.problem === null ? null : (
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className="px-4 py-2 text-danger-foreground"
+        >
+          {links.problem}
+        </Text>
+      )}
+    </ListSection>
   );
 }

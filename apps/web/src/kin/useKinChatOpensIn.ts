@@ -5,7 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useKinMe } from "./useKinMe";
 import { useKinProfileResult } from "./useKinWork";
 
-/** Where this person has what they open from a chat show: their own profile's, else beside it. */
+/** Personal placement for chats and work records. Older profiles default to a side panel. */
 export function useKinChatOpensIn(here: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;

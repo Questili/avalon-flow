@@ -32,7 +32,17 @@ const scheduledRunCaps = {
   scheduledRunOwnerDailyCap: { ...scheduledRunCap, default: 60 },
 } as const;
 
-export const KIN_COMPANY_SETTINGS = { ...warnings, ...scheduledRunCaps } as const;
+const milestoneLinking = Schema.Literals(["manual", "suggest", "automatic"]);
+export const KIN_COMPANY_SETTINGS = {
+  ...warnings,
+  ...scheduledRunCaps,
+  milestoneLinking: {
+    type: "choice",
+    default: "suggest",
+    whoMayChange: "owner_level",
+    agentMayPropose: "never",
+  },
+} as const;
 
 const KinWarningPercent = Schema.Union([
   Schema.Int.check(Schema.isBetween({ minimum: warning.floor, maximum: warning.ceiling })),
@@ -49,6 +59,7 @@ const KinScheduledRunCap = Schema.Int.check(
 
 export const KinCompanySettingsValues = Schema.Struct({
   ...Record.map(warnings, withDefault),
+  milestoneLinking: Schema.optionalKey(milestoneLinking),
   // The cap reader supplies defaults. Unset caps stay absent in existing warning documents.
   ...Record.map(scheduledRunCaps, () => Schema.optionalKey(KinScheduledRunCap)),
 });
@@ -63,6 +74,11 @@ export const KinCompanySettingsGetInput = Schema.Struct({ orgId: KinOrgId });
 export type KinCompanySettingsGetInput = typeof KinCompanySettingsGetInput.Type;
 const revisionedOrg = { orgId: KinOrgId, rev: KinCompanySettingsRevision };
 const KinCompanySettingsSetInput = Schema.Union([
+  Schema.Struct({
+    ...revisionedOrg,
+    key: Schema.Literal("milestoneLinking"),
+    value: milestoneLinking,
+  }),
   Schema.Struct({
     ...revisionedOrg,
     key: Schema.Literals(Record.keys(warnings)),

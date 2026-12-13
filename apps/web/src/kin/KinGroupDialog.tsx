@@ -137,13 +137,21 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
         )
       : [],
   );
-  const leads = AsyncResult.isSuccess(leadsResult)
-    ? kinGroupAgentChoices(leadsResult.value).filter((lead) => !inGroup.has(lead.agentId))
-    : [];
+  const invoiceReaders =
+    membersResult !== null && AsyncResult.isSuccess(membersResult)
+      ? membersResult.value.invoiceReaders
+      : undefined;
+  const leads =
+    invoiceReaders === undefined && AsyncResult.isSuccess(leadsResult)
+      ? kinGroupAgentChoices(leadsResult.value).filter((lead) => !inGroup.has(lead.agentId))
+      : [];
   const people = AsyncResult.isSuccess(peopleResult)
     ? kinPickablePeople(
         peopleResult.value.people.filter(
-          (person) => !me.has(person.personId) && !inGroup.has(person.personId),
+          (person) =>
+            !me.has(person.personId) &&
+            !inGroup.has(person.personId) &&
+            (invoiceReaders === undefined || invoiceReaders.includes(person.personId)),
         ),
         peopleResult.value.joined,
         invited,
@@ -218,11 +226,19 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>{creating ? KIN_GROUP_FORM.newGroup : KIN_GROUP_FORM.addTo}</DialogTitle>
+            <DialogTitle>
+              {creating
+                ? KIN_GROUP_FORM.newGroup
+                : invoiceReaders === undefined
+                  ? KIN_GROUP_FORM.addTo
+                  : resolve(KIN_GROUP_FORM.inviteReaders)}
+            </DialogTitle>
             <DialogDescription>
               {creating
                 ? "A chat with any mix of your agents and people. Everyone reads what is said while they are in it."
-                : "They see only what is said after they join, not earlier messages."}
+                : invoiceReaders === undefined
+                  ? "They see only what is said after they join, not earlier messages."
+                  : resolve(KIN_GROUP_FORM.invoiceInvite)}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -309,7 +325,9 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
                     <p className="text-sm text-muted-foreground">
                       {creating
                         ? "No agents or people to add yet. You can make the group and add them later."
-                        : KIN_GROUP_FORM.allAdded}
+                        : invoiceReaders === undefined
+                          ? KIN_GROUP_FORM.allAdded
+                          : resolve(KIN_GROUP_FORM.invoiceFull)}
                     </p>
                   ) : null}
                 </>

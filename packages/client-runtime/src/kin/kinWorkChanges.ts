@@ -1,3 +1,4 @@
+import { mFallback, msg } from "gt-i18n";
 import type {
   KinOrgId,
   KinRecord,
@@ -45,6 +46,7 @@ export type KinWorkAction =
   | {
       readonly type: "state";
       readonly state: KinRecordState;
+      readonly mistaken?: true | undefined;
       /** Who it waits on, with `waiting`. */
       readonly waitingOn?: KinWorkPrincipal | null;
     }
@@ -154,6 +156,7 @@ type Patch = Partial<
   Pick<
     KinRecordDetail,
     | "state"
+    | "mistaken"
     | "waitingOn"
     | "owner"
     | "dueAt"
@@ -184,6 +187,8 @@ export interface KinWorkNotice {
 
 export interface KinWorkEdit {
   readonly key: KinRecordKey;
+  /** What is being retyped where it stands: the title (Rename) or the brief; absent is both. */
+  readonly part?: "title" | "brief";
   readonly title: string;
   readonly notes: string;
   /** What the task said when the owner started typing. */
@@ -207,8 +212,9 @@ const KIN_WORK_NO_CHANGES: KinWorkChangesState = {
   notice: null,
 };
 
-const editOf = (item: KinRecordDetail): KinWorkEdit => ({
+const editOf = (item: KinRecordDetail, part?: KinWorkEdit["part"]): KinWorkEdit => ({
   key: item.key,
+  ...(part === undefined ? {} : { part }),
   title: item.title,
   notes: item.notes,
   from: { title: item.title, notes: item.notes },
@@ -320,6 +326,7 @@ function savedText(
   const told = stops(record, action) ? ` ${holder} was told to stop.` : "";
   switch (action.type) {
     case "state":
+      if (action.mistaken) return `${mFallback(msg("Recorded by mistake"))}.${told}`;
       if (action.state === "done") return `Marked done.${told}`;
       if (action.state === "dropped") return `Dropped.${told}`;
       if (kinWorkClosed(record.state))
@@ -394,9 +401,12 @@ const stepsShown = (steps: ReadonlyArray<KinWorkStep>): Patch => ({
 /** Leaving waiting clears its principal on the host. Restoring it needs both fields. */
 export const kinWorkStatePatch = ({
   state,
+  mistaken,
   waitingOn,
 }: Omit<Extract<KinWorkAction, { type: "state" }>, "type">) =>
-  state === "waiting" ? { state, waitingOn: waitingOn ?? null } : { state };
+  state === "waiting"
+    ? { state, waitingOn: waitingOn ?? null }
+    : { state, ...(mistaken ? { mistaken } : {}) };
 
 /** Closing and re-dating have a way back: to where the task stood. Nothing else needs one. */
 const undoOf = (
@@ -428,6 +438,7 @@ function patchOf(
       const closing = kinWorkClosed(action.state);
       return {
         state: action.state,
+        ...(action.mistaken ? { mistaken: true as const } : {}),
         waitingOn: action.state === "waiting" ? (action.waitingOn ?? null) : null,
         ...(closing ? { late: false, working: false } : {}),
       };
@@ -672,7 +683,8 @@ export function createKinWorkChanges(options: {
       return run(record, notice.undo, names);
     },
     dismiss: () => set({ notice: null }),
-    startEdit: (item: KinRecordDetail) => set({ edit: editOf(item), notice: null }),
+    startEdit: (item: KinRecordDetail, part?: KinWorkEdit["part"]) =>
+      set({ edit: editOf(item, part), notice: null }),
     setEdit: (patch: Partial<Pick<KinWorkEdit, "title" | "notes">>) => {
       if (state.edit !== null) set({ edit: { ...state.edit, ...patch } });
     },

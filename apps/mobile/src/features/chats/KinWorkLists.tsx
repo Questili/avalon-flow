@@ -1,3 +1,4 @@
+import { KinPrimarySpaceSwitch } from "./KinPrimarySpaceSwitch";
 import { useMessages } from "gt-react-native";
 import { KIN_MARKETING, kinContactListOfClients } from "@t3tools/client-runtime/kin/kinMarketing";
 import type { KinMarketing } from "@t3tools/contracts";
@@ -35,6 +36,7 @@ import {
   type KinClientsTab,
   type KinHealthView,
   type KinProjectsFilter,
+  type KinProjectRowView,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
@@ -116,6 +118,7 @@ interface NamedRow {
   readonly tone?: "bad" | "warn" | null;
   readonly nextLate?: boolean;
   readonly health?: KinHealthView | null;
+  readonly risk?: KinProjectRowView["risk"];
   readonly private: boolean;
   readonly accessibilityLabel: string;
 }
@@ -123,12 +126,14 @@ interface NamedRow {
 /** A client or a project as a row that opens it. */
 export function KinWorkNamedRow(props: {
   readonly row: NamedRow;
+  readonly onOpenRisk?: ((risk: NonNullable<KinProjectRowView["risk"]>) => void) | undefined;
   readonly onPress: () => void;
   /** Inside a rounded section the divider keeps to the section's edges. */
   readonly inset?: boolean;
 }) {
   const grows = useKinTextGrows();
   const { row } = props;
+  const { risk } = row;
   return (
     <>
       <Pressable
@@ -196,6 +201,17 @@ export function KinWorkNamedRow(props: {
           </Text>
         ) : null}
       </Pressable>
+      {risk == null || props.onOpenRisk === undefined ? null : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => props.onOpenRisk?.(risk)}
+          className={cn("min-h-11 justify-center active:opacity-60", props.inset ? "px-4" : "px-5")}
+        >
+          <Text textRole="footnote" className="text-primary-text">
+            {risk.label}
+          </Text>
+        </Pressable>
+      )}
       <View className={cn("h-px bg-border-subtle", props.inset ? "ml-4" : "ml-5")} />
     </>
   );
@@ -256,6 +272,7 @@ function NamedList(props: {
   readonly extra: unknown;
   readonly onOpen: (key: KinRecordKey) => void;
   readonly onOpenClient: (key: KinRecordKey) => void;
+  readonly onOpenRisk?: (risk: NonNullable<KinProjectRowView["risk"]>) => void;
   /** Said under the last row once everything has come. */
   readonly end?: string | null;
 }) {
@@ -383,7 +400,11 @@ function NamedList(props: {
             item.type === "group" ? (
               <KinProjectsGroupHeading item={item} onOpen={props.onOpenClient} />
             ) : (
-              <KinWorkNamedRow row={item.row} onPress={() => props.onOpen(item.row.key)} />
+              <KinWorkNamedRow
+                row={item.row}
+                onOpenRisk={props.onOpenRisk}
+                onPress={() => props.onOpen(item.row.key)}
+              />
             )
           }
         />
@@ -612,15 +633,18 @@ export function KinClientsList(
     label: one.id === "deals" && sales ? prospectSpace.name : named(one.label),
   }));
   const header = (
-    <KinSegmentedControl
-      options={options}
-      selected={tab}
-      onSelect={(next) => {
-        appAtomRegistry.set(remembered, next);
-        setTab(next);
-      }}
-      role="tab"
-    />
+    <>
+      {!props.projects && <KinPrimarySpaceSwitch target={props} space="clients" />}
+      <KinSegmentedControl
+        options={options}
+        selected={tab}
+        onSelect={(next) => {
+          appAtomRegistry.set(remembered, next);
+          setTab(next);
+        }}
+        role="tab"
+      />
+    </>
   );
   if (props.searchDeals && seesDeals)
     return (
@@ -804,7 +828,7 @@ function ClientsView(
       items={state.records.map((row) => ({
         type: "row" as const,
         id: row.key,
-        row: kinClientRow(row, props.directory.names, now),
+        row: kinClientRow(row, props.directory.names, now, m),
       }))}
       shown={state.records.length}
       state={state}
@@ -881,7 +905,8 @@ function ProjectsView(
   );
   const { filter } = state;
   const { party } = filter;
-  const items = kinProjectsByClient(state.records, props.directory.names, now).flatMap(
+  const m = useMessages();
+  const items = kinProjectsByClient(state.records, props.directory.names, now, m).flatMap(
     (group): ReadonlyArray<ListItem> => [
       {
         type: "group",
@@ -948,6 +973,11 @@ function ProjectsView(
       loading="Loading projects"
       loadFailed={KIN_PROJECTS.loadFailed}
       onOpen={(project) => navigation.navigate("KinProject", { environmentId, orgId, project })}
+      onOpenRisk={(risk) =>
+        risk.opensClient
+          ? navigation.navigate("KinClient", { environmentId, orgId, party: risk.key })
+          : navigation.navigate("KinWorkItem", { environmentId, orgId, task: risk.key })
+      }
       onOpenClient={(party) => navigation.navigate("KinClient", { environmentId, orgId, party })}
     />
   );

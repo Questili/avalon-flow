@@ -48,26 +48,30 @@ export class KinCompanySettings extends Context.Service<
   }
 >()("t3/kin/companySettings/KinCompanySettings") {}
 
+export const readCompanySettings = Effect.fn("KinCompanySettings.read")(function* (
+  orgId: KinOrgId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ json: string; rev: number }>`
+      SELECT settings_json AS json, rev FROM kin_company_settings WHERE org_id = ${orgId}`;
+  let document: Schema.JsonObject = {};
+  let values: typeof KinCompanySettingsValues.Type = KIN_COMPANY_SETTINGS_DEFAULTS;
+  if (row !== undefined) {
+    yield* Effect.gen(function* () {
+      document = yield* decodeDocument(row.json);
+      values = yield* decodeValues(document);
+    }).pipe(
+      Effect.catch(() => Effect.logWarning("Kin company settings are unreadable. Using defaults.")),
+    );
+  }
+  return { current: { orgId, rev: row?.rev ?? 0, values }, document };
+});
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  const read = Effect.fn("KinCompanySettings.read")(function* (orgId: KinOrgId) {
-    const [row] = yield* sql<{ json: string; rev: number }>`
-      SELECT settings_json AS json, rev FROM kin_company_settings WHERE org_id = ${orgId}`;
-    let document: Schema.JsonObject = {};
-    let values: typeof KinCompanySettingsValues.Type = KIN_COMPANY_SETTINGS_DEFAULTS;
-    if (row !== undefined) {
-      yield* Effect.gen(function* () {
-        document = yield* decodeDocument(row.json);
-        values = yield* decodeValues(document);
-      }).pipe(
-        Effect.catch(() =>
-          Effect.logWarning("Kin company settings are unreadable. Using defaults."),
-        ),
-      );
-    }
-    return { current: { orgId, rev: row?.rev ?? 0, values }, document };
-  });
+  const read = (orgId: KinOrgId) =>
+    readCompanySettings(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
   const get = Effect.fn("KinCompanySettings.get")(function* (orgId: KinOrgId) {
     return (yield* read(orgId)).current;

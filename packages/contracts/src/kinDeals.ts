@@ -364,7 +364,9 @@ export const KinDealStagesResult = Schema.Struct({
   stages: Schema.Array(KinDealStage),
   /** The stages' version; a change names the one it was made on. */
   rev: NonNegativeInt,
-  /** Whether the reader may change them: the owner and co-owners. */
+  /** A Prospects editor may add, rename and reorder, but not remove or set quiet days. */
+  editStages: Schema.optional(Schema.Literal(true)),
+  /** Full controls, including migration and quiet days, for owners and co-owners. */
   can: Schema.Boolean,
   /** Open deals in each stage, by stage id, of every deal in the company. */
   open: Schema.Record(Schema.String, NonNegativeInt),

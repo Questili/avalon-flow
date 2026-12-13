@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import { kinWhenFormat } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+import { isCalendarDay, kinAgreementParts, kinWhenFormat } from "@t3tools/contracts";
 
+import { kinCivilDay, KIN_DAY_MS } from "./kinDays.ts";
 import { kinWorkRow, type KinWorkNames, type KinWorkRowView } from "./kinWork.ts";
 import type {
   KinChatId,
@@ -20,9 +22,11 @@ export const KIN_PROMISES = {
   mark: "Promised",
   title: "Promises",
   add: "Add",
-  addTitle: "Add a promise",
-  ours: "We promise",
-  theirs: "They promise",
+  question: msg("What did you agree?"),
+  example: msg("I’ll send the proof Friday. They’ll send the logos Monday."),
+  clarify: msg("Say who will do what, one sentence per promise."),
+  audience: msg("Recorded promises are visible to people with access to this deal."),
+  saveDraft: msg("Keep draft"),
   oursShort: "We promised",
   theirsShort: "They owe",
   none: "No promises on this deal yet.",
@@ -30,7 +34,7 @@ export const KIN_PROMISES = {
   by: "By",
   where: "Where it was promised",
   wherePlaceholder: "At the site visit",
-  save: "Add promise",
+  save: msg("Record promises"),
   failed: "Couldn't add that promise.",
   contract: "Contract dates",
   noticeDays: "Notice days",
@@ -123,4 +127,34 @@ export function kinDealPromises(
     ours: page.promises.filter((one) => one.side === "ours").map(row),
     theirs: page.promises.filter((one) => one.side === "theirs").map(row),
   };
+}
+
+const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/** Preview exactly the per-promise source and day that will be saved. */
+export function kinDealAgreements(text: string, client: string, now: Date, zone: string | null) {
+  const today = kinCivilDay(now, zone);
+  return kinAgreementParts(text, client).map(({ side, words, title, when }) => {
+    const index = when === null ? -1 : weekdays.indexOf(when);
+    const days =
+      when === "today"
+        ? 0
+        : when === "tomorrow"
+          ? 1
+          : index === -1
+            ? null
+            : (index - today.getUTCDay() + 7) % 7;
+    const day =
+      days !== null
+        ? new Date(today.getTime() + days * KIN_DAY_MS).toISOString().slice(0, 10)
+        : when !== null && isCalendarDay(when)
+          ? when
+          : null;
+    return {
+      side,
+      from: words,
+      title: when !== null && day === null ? words : title,
+      ...(day === null ? {} : { dueAt: day, dueAllDay: true }),
+    };
+  });
 }

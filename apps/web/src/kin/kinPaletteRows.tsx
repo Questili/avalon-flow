@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { type KinInboxState, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
-import type { KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
+import {
+  kinPrimaryLayout,
+  kinPrimarySpace,
+  type KinDestination,
+} from "@t3tools/client-runtime/kin/kinNavigation";
 import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinSynced } from "@t3tools/client-runtime/kin/kinStreams";
@@ -160,30 +164,41 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const listsReach = reachesLists;
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
   return [
-    ...destinations.map((destination, index) => ({
-      ...row(
-        destination,
-        named(m(PLACE[destination].title)),
-        PLACE[destination].icon,
-        // The company's own word for Clients finds it too.
-        ["go", "open", ...PLACE[destination].words.map(named), ...PLACE[destination].words],
-        async () => {
-          await navigate(kinDestinationLink(destination, target));
-        },
+    ...destinations.map((destination, index) => {
+      const layout = kinPrimaryLayout(spaces, destination);
+      return {
+        ...row(
+          destination,
+          layout?.customized ? layout.name : named(m(PLACE[destination].title)),
+          PLACE[destination].icon,
+          // The company's own word for Clients finds it too.
+          [
+            "go",
+            "open",
+            ...(layout ? ["space", layout.name] : []),
+            ...PLACE[destination].words.map(named),
+            ...PLACE[destination].words,
+          ],
+          async () => {
+            await navigate(kinDestinationLink(destination, target, false, null, layout));
+          },
+        ),
+        description: `${mod}${index + 1}`,
+      };
+    }),
+    ...spaces
+      .filter((space) => space.archived || !kinPrimarySpace(space.id))
+      .map((space) =>
+        row(
+          `space-${space.id}`,
+          space.name,
+          SquareKanbanIcon,
+          ["space", space.name, ...(space.id === KIN_PROSPECTS_SPACE ? PROSPECTS_WORDS : [])],
+          async () => {
+            await navigate({ to: KIN_SPACE_PATH, params: { ...target, space: space.id } });
+          },
+        ),
       ),
-      description: `${mod}${index + 1}`,
-    })),
-    ...spaces.map((space) =>
-      row(
-        `space-${space.id}`,
-        space.name,
-        SquareKanbanIcon,
-        ["space", space.name, ...(space.id === KIN_PROSPECTS_SPACE ? PROSPECTS_WORDS : [])],
-        async () => {
-          await navigate({ to: KIN_SPACE_PATH, params: { ...target, space: space.id } });
-        },
-      ),
-    ),
     ...(canSchedule
       ? [
           row(

@@ -12,15 +12,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { type playbookThreshold, playbookThresholds } from "./playbooks.ts";
-import { iso, issuedNumber, keptEntry } from "./recordRows.ts";
+import { daysOverdue, iso, issuedNumber, keptEntry, ownerZone, startOfDay } from "./recordRows.ts";
 import { crmSeenBy, KIN_OWNER_LEVEL, type KinViewer } from "./teamView.ts";
+import { addDays } from "../dayText.ts";
+import { dayIn } from "./money.ts";
 import { DAY_MS, HOUR_MS } from "../durations.ts";
 
-/**
- * Contact with a client: what someone logged, and what Kin already holds (an invoice or quote
- * issued, a payment received, a meeting entry that has passed), read together on every read.
- * A chat that mentions a client is not contact. Last contact is the newest of these.
- */
+// The history includes financial activity. Only personal exchanges reset a check-in.
+const personal = (sql: Sql) => sql`(logged = 1 OR kind = 'meeting')`;
 
 type Sql = SqlClient.SqlClient;
 type TouchSql = {
@@ -71,6 +70,7 @@ const touchUnion = (
   partyIds: ReadonlyArray<string> | "all" | { readonly within: Statement.Fragment },
   now: number,
   viewer: KinViewer,
+  history = false,
 ) => {
   const seen = crmSeenBy(sql, viewer);
   const of = (column: Statement.Fragment) =>
@@ -105,7 +105,7 @@ const touchUnion = (
     JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
     WHERE p.org_id = ${orgId} AND p.voided_at IS NULL AND p.withheld = 0
       AND ${keptEntry(sql)} AND ${of(sql`r.party_id`)} AND ${seen}
-  ) WHERE at <= ${now}`;
+  ) WHERE at <= ${now} AND ${history ? sql`1` : personal(sql)}`;
 };
 
 const toTouch = (row: TouchSql): KinClientTouch => ({
@@ -152,11 +152,18 @@ export const touchesCounted = Effect.fn("KinTouches.counted")(function* (
   viewer: KinViewer = KIN_OWNER_LEVEL,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<TouchSql & { readonly matching: number }>`SELECT *,
-      COUNT(*) OVER () AS matching
-    FROM (${touchUnion(sql, orgId, [partyId], now, viewer)})
-    ORDER BY at DESC, id LIMIT ${limit}`;
-  return { touches: rows.map(toTouch), total: rows[0]?.matching ?? 0 };
+  const rows = yield* sql<TouchSql & { matching: number; contact: number }>`SELECT * FROM (
+    SELECT *, ${personal(sql)} AS contact,
+      COUNT(*) OVER (PARTITION BY ${personal(sql)}) AS matching,
+      ROW_NUMBER() OVER (PARTITION BY ${personal(sql)} ORDER BY at DESC, id) AS position
+    FROM (${touchUnion(sql, orgId, [partyId], now, viewer, true)})
+  ) WHERE position <= ${limit} ORDER BY at DESC, id`;
+  const contacts = rows.filter((row) => row.contact === 1);
+  return {
+    touches: contacts.map(toTouch),
+    total: contacts[0]?.matching ?? 0,
+    activity: rows.filter((row) => row.contact === 0).map(toTouch),
+  };
 });
 
 /** Each client's last contact and its kind; clients with none are absent. */
@@ -165,7 +172,6 @@ const newestContacts = Effect.fn("KinTouches.newest")(function* (
   partyIds: ReadonlyArray<string>,
   now: number,
   viewer: KinViewer,
-  sections = { invoices: true, money: true },
 ) {
   if (partyIds.length === 0) return new Map<string, { at: number; kind: TouchSql["kind"] }>();
   const sql = yield* SqlClient.SqlClient;
@@ -173,8 +179,6 @@ const newestContacts = Effect.fn("KinTouches.newest")(function* (
   const rows = yield* sql<{ partyId: string; at: number; kind: TouchSql["kind"] }>`SELECT
       "partyId", MAX(at) AS at, kind
     FROM (${touchUnion(sql, orgId, partyIds, now, viewer)})
-    WHERE (${sections.invoices} OR kind NOT IN ('invoice', 'quote'))
-      AND (${sections.money} OR kind != 'payment')
     GROUP BY "partyId" ORDER BY "partyId"`;
   return new Map(rows.map((row) => [row.partyId, { at: row.at, kind: row.kind }]));
 });
@@ -200,28 +204,9 @@ export const lastContacts = Effect.fn("KinTouches.last")(function* (
   return new Map([...newest].map(([partyId, one]) => [partyId, one.at]));
 });
 
-export const daysSince = (at: number, now: number) => Math.max(0, Math.floor((now - at) / DAY_MS));
-/** When we last finished a project for this client, epoch ms, as a scalar subquery; null if never. */
-export const lastProjectDone = (
-  sql: Sql,
-  org: Statement.Fragment,
-  party: Statement.Fragment,
-  now: number,
-) => sql`(SELECT MAX(dp.closed_at) FROM kin_records dp WHERE dp.org_id = ${org}
-    AND dp.register_id = 'projects' AND dp.party_id = ${party} AND dp.state = 'done'
-    AND dp.closed_at <= ${now})`;
-
-/** `daysSince(at, now) >= days` in SQL, for days of 1 or more. */
-export const quietFor = (sql: Sql, at: Statement.Fragment, now: number, days: Statement.Fragment) =>
-  sql`${now} - ${at} >= ${DAY_MS} * ${days}`;
-
-/** "No logged contact for 12 days", or null while contact is recent. */
-export const quietLine = (lastAt: number | null, createdAt: number, now: number) => {
-  const days = daysSince(lastAt ?? createdAt, now);
-  if (days < 7) return null;
-  return lastAt === null
-    ? `No contact logged since they were added ${days} days ago`
-    : `No logged contact for ${days} days`;
+export const quietLine = (lastAt: number | null, days: number) => {
+  if (lastAt === null) return "No personal contact logged.";
+  return days < 7 ? null : `No personal contact logged for ${days} days`;
 };
 
 export const logTouch = Effect.fn("KinTouches.log")(function* (
@@ -302,8 +287,7 @@ export type ClientSense = {
   readonly lastAt: number | null;
   readonly lastKind: KinClientTouch["kind"] | null;
   readonly days: number;
-  /** What `days` counts from: the last contact, the last project we finished, or their adding. */
-  readonly from: "contact" | "project" | "added";
+  readonly from: "contact" | "added";
   /** When it became true, epoch ms. */
   readonly since: number;
   /** What makes this one episode: a new contact starts another. */
@@ -332,18 +316,13 @@ export const clientRows = Effect.fn("KinTouches.clientRows")(function* (
     prospect: number;
     createdAt: number;
     openProjects: number;
-    lastProjectAt: number | null;
     dueAt: number | null;
   }>`SELECT c.record_id AS "partyId", c.key, c.title, c.sensitive, c.created_at AS "createdAt",
       COALESCE(c.category, 'client') = 'prospect' AS prospect,
-      p.last_at AS "lastProjectAt", COALESCE(p.open, 0) AS "openProjects", w.due_at AS "dueAt"
+      COALESCE(p.open, 0) AS "openProjects", w.due_at AS "dueAt"
     FROM kin_records c
-    LEFT JOIN (SELECT party_id,
-        -- lastProjectDone, grouped once per register; project health reads the same rule.
-        MAX(CASE WHEN state = 'done' AND closed_at <= ${now} THEN closed_at END) AS last_at,
-        SUM(state = 'open') AS open
-      FROM kin_records WHERE org_id = ${orgId} AND register_id = 'projects'
-        AND state IN ('done', 'open')
+    LEFT JOIN (SELECT party_id, COUNT(*) AS open
+      FROM kin_records WHERE org_id = ${orgId} AND register_id = 'projects' AND state = 'open'
       GROUP BY party_id) p ON p.party_id = c.record_id
     LEFT JOIN (SELECT party_id, MIN(due_at) AS due_at FROM kin_records
       WHERE org_id = ${orgId} AND register_id = 'work' AND side = 'ours'
@@ -357,14 +336,15 @@ export const clientRows = Effect.fn("KinTouches.clientRows")(function* (
 /**
  * The client senses on each client's playbook values: cold (`client_cold_after_days`, no open
  * project), quiet (`client_checkin_days`, during one), waiting on us (`reply_owed_hours` past an
- * obligation's due). Days count from the last contact or finished project, else its adding. A
+ * obligation's due). Days count from personal contact, else when the client was added. A
  * prospect is no client yet: never cold or quiet, though what we owe it still waits on us.
  */
 export const clientSenses = Effect.fn("KinTouches.senses")(function* (
   orgId: KinOrgId,
   now: number,
-  sections?: { readonly invoices: boolean; readonly money: boolean },
+  companyZone?: string,
 ) {
+  const zone = companyZone ?? (yield* ownerZone(orgId));
   const clients = yield* clientRows(orgId, now);
   const lookup = yield* playbookThresholds(orgId);
   const last = yield* newestContacts(
@@ -372,19 +352,14 @@ export const clientSenses = Effect.fn("KinTouches.senses")(function* (
     clients.map((client) => client.partyId),
     now,
     KIN_OWNER_LEVEL,
-    sections,
   );
   const senses: Array<ClientSense> = [];
   for (const client of clients) {
     const newest = last.get(client.partyId);
     const lastAt = newest?.at ?? null;
-    // Work we finished for them is contact too: silence counts from whichever came last, and
-    // from when the client was added only with neither (one added with its history isn't new).
-    const from =
-      lastAt === null && client.lastProjectAt === null
-        ? client.createdAt
-        : Math.max(lastAt ?? 0, client.lastProjectAt ?? 0);
-    const days = daysSince(from, now);
+    const from = lastAt ?? client.createdAt;
+    const days = daysOverdue(from, now, zone);
+    const checkInAt = (after: number) => startOfDay(addDays(dayIn(from, zone), after), zone);
     const base = {
       partyId: client.partyId,
       key: client.key,
@@ -393,12 +368,7 @@ export const clientSenses = Effect.fn("KinTouches.senses")(function* (
       lastAt,
       lastKind: newest?.kind ?? null,
       days,
-      from:
-        lastAt === null && client.lastProjectAt === null
-          ? ("added" as const)
-          : (client.lastProjectAt ?? 0) > (lastAt ?? 0)
-            ? ("project" as const)
-            : ("contact" as const),
+      from: lastAt === null ? ("added" as const) : ("contact" as const),
       episode: `${client.key}:${lastAt ?? "never"}`,
     };
     const limit = (key: ClientLimitKey) => lookup(key, client.partyId);
@@ -408,7 +378,7 @@ export const clientSenses = Effect.fn("KinTouches.senses")(function* (
       senses.push({
         ...base,
         sense: "client_quiet",
-        since: from + quiet.value * DAY_MS,
+        since: checkInAt(quiet.value),
         limit: quiet,
       });
     const cold =
@@ -419,7 +389,7 @@ export const clientSenses = Effect.fn("KinTouches.senses")(function* (
       senses.push({
         ...base,
         sense: "client_cold",
-        since: from + cold.value * DAY_MS,
+        since: checkInAt(cold.value),
         limit: cold,
       });
     if (client.dueAt === null) continue;
@@ -454,7 +424,7 @@ export const touchesBetween = Effect.fn("KinTouches.between")(function* (
       u."recordId", u.key, u.title, c.key AS "clientKey", c.title AS "clientName",
       EXISTS (SELECT 1 FROM kin_client_touches t WHERE t.org_id = ${orgId} AND t.touch_id = u.id
         AND ${sql.literal(keyRequestSql("t.origin_key"))}) AS keyed
-    FROM (${touchUnion(sql, orgId, "all", until, KIN_OWNER_LEVEL)}) u
+    FROM (${touchUnion(sql, orgId, "all", until, KIN_OWNER_LEVEL, true)}) u
     JOIN kin_records c ON c.org_id = ${orgId} AND c.record_id = u."partyId"
     WHERE (u.at > ${from} OR u.recorded > ${from}) AND u.recorded <= ${until}
     ORDER BY u.at, u.id`;

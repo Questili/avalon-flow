@@ -2130,6 +2130,12 @@ export const make = Effect.gen(function* () {
           );
           if (changed.length === 0) return yield* missing;
           yield* scopesMoved(input.orgId, "KinPeople.setPlacesScopes");
+          if (input.money === false)
+            yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId], "all").pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository, repo),
+              Effect.provideService(KinChatHub, hub),
+            );
           yield* viewMoved(input.orgId, input.personId);
           yield* refresh.touch(input.orgId, "people");
           // Their own screens read places from `kin.access.me`, which follows `leads`.

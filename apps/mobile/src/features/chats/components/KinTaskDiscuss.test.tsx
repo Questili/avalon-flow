@@ -308,7 +308,7 @@ function Harness(props: {
 }) {
   const asker = useKinAskRecord(
     { environmentId, orgId },
-    { key: itemKey, title: "Finalize the picker screens" },
+    { key: itemKey, title: "Finalize the picker screens", task: true },
   );
   const discuss = useKinTaskDiscuss({
     environmentId,
@@ -370,7 +370,7 @@ describe("opening a task's chat", () => {
     const card = cardOf({ discussion: discussion({ chatId: null, unread: 0, lastMessage: null }) });
     await render(<Harness card={card} onOpened={opened} />);
     await press("Start a chat with");
-    expect(rpc.calls).toEqual([{ environmentId, input: { orgId, key: itemKey } }]);
+    expect(rpc.calls).toEqual([{ environmentId, input: { orgId, key: itemKey, direct: {} } }]);
     expect(opened).toHaveBeenCalledOnce();
     expect(pushed()).toEqual([`KinChat:${chatId}`]);
   });
@@ -399,13 +399,41 @@ describe("opening a task's chat", () => {
     expect(sheet?.innerHTML).toContain("Priya Nair");
     // The reader never picks themself.
     expect(sheet?.innerHTML).not.toContain("Mira Chen");
-    rpc.answer = AsyncResult.success({ _tag: "chat", chat: { chatId }, created: true });
+    rpc.answer = AsyncResult.success({
+      _tag: "direct",
+      chatId,
+      task: { key: itemKey, title: "Finalize the picker screens" },
+    });
     await press("Priya Nair");
     expect(rpc.calls.at(-1)).toEqual({
       environmentId,
-      input: { orgId, key: itemKey, withPersonId: priya },
+      input: { orgId, key: itemKey, direct: { personId: priya } },
     });
     expect(pushed()).toEqual([`KinChat:${chatId}`]);
+    expect(host.querySelector("dialog")).toBeNull();
+  });
+
+  it("opens the holder agent directly, never a different recently used chat", async () => {
+    const owner = { _tag: "agent" as const, agentId: KinAgentId.make("agent-finance") };
+    rpc.answer = AsyncResult.success({
+      _tag: "solo",
+      agentChatId: KinChatId.make("chat-milo"),
+      agentId: KinAgentId.make("agent-milo"),
+      task: { key: itemKey, title: "Review estimate", holder: owner },
+    });
+    const card = cardOf({
+      owner,
+      nameOf: () => "Finance",
+      discussion: discussion({
+        chatId: null,
+        unread: 0,
+        lastMessage: null,
+        members: [member(me, "Mira")],
+      }),
+    });
+    await render(<Harness card={card} />);
+    await press("Open a direct chat with Finance");
+    expect(pushed()).toEqual(["KinChat:made-agent-finance"]);
     expect(host.querySelector("dialog")).toBeNull();
   });
 
@@ -438,7 +466,7 @@ describe("opening a task's chat", () => {
     expect(pushed()).toEqual([`KinChat:${agentChat}`]);
     // It opens ready to talk about the task: the task is named in the box.
     const { params } = nav.dispatched[0] as { params: { draft?: string } };
-    expect(params.draft).toContain("W-12");
+    expect(params.draft).toMatchObject({ key: itemKey, title: "Finalize the picker screens" });
   });
 
   it.each(["discussion", "directory"])(
@@ -471,7 +499,7 @@ describe("opening a task's chat", () => {
       await press("Milo");
       expect(pushed()).toEqual(["KinChat:made-agent-milo"]);
       const { params } = nav.dispatched[0] as { params: { draft?: string } };
-      expect(params.draft).toContain("W-12");
+      expect(params.draft).toMatchObject({ key: itemKey, title: "Finalize the picker screens" });
     },
   );
 

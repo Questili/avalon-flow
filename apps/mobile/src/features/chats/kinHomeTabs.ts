@@ -1,4 +1,5 @@
 import { kinHostSignedOut, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
+import { kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import { kinListOfSection } from "@t3tools/client-runtime/kin/kinShell";
 import { type EnvironmentId, KinSpaceId } from "@t3tools/contracts";
@@ -28,14 +29,17 @@ export function kinMountedTabs<Id extends string>(
  */
 export function kinHomeTabBody(input: {
   readonly tab: string;
+  readonly customized?: boolean;
   readonly accessEnded: boolean;
   readonly work: boolean;
 }) {
   const { tab } = input;
   if (input.accessEnded) return { _tag: "accessEnded" } as const;
   if (!input.work) return { _tag: "chats" } as const;
-  if (tab === "tasks" || tab === "clients" || tab === "money" || tab === "files")
-    return { _tag: "place", place: tab, searchDeals: false } as const;
+  const primary = kinPrimarySpace(tab);
+  if (primary && input.customized) return { _tag: "space", space: primary } as const;
+  if (primary || tab === "files")
+    return { _tag: "place", place: primary ?? "files", searchDeals: false } as const;
   if (tab === "deals") return { _tag: "place", place: "clients", searchDeals: true } as const;
   const list = kinListOfSection(tab);
   if (list !== null) return { _tag: "list", list } as const;

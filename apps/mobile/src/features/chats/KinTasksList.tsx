@@ -1,3 +1,7 @@
+import { KinPrimarySpaceSwitch } from "./KinPrimarySpaceSwitch";
+import { kinChatAgreementResult } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
+import { KinChatPromises } from "./KinChatPromises";
+import { KIN_CLOSED_RESULTS } from "@t3tools/client-runtime/kin/kinWork";
 import { useGT, useMessages } from "gt-react-native";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { useAtomValue } from "@effect/atom-react";
@@ -31,6 +35,7 @@ import {
   kinTasksGroupedBy,
   kinTasksSharedAbout,
   kinTasksTick,
+  kinTasksWithFacts,
   kinTasksWithTicked,
   type KinTaskTicked,
   type KinTasksItem,
@@ -379,6 +384,12 @@ export function KinTasksList(
   });
   const groupBy = kinTasksGroupBy(filter);
   const searching = within === undefined && filter.text.trim() !== "";
+  const [delegatedOpen, setDelegatedOpen] = useState(false);
+  // A client, project or search keeps the decisions waiting on the reader there.
+  const matchingFacts =
+    within === undefined && !kinWorkByMove(filter)
+      ? kinTasksDealFacts({ ownerLevel, names, now, pulse, filter })
+      : [];
   // Team drops a whole heading with its last open row. Group by the row's original fields,
   // then draw the answer there until its check settles.
   const groupRows = (by: Exclude<typeof groupBy, "me">) => {
@@ -411,18 +422,22 @@ export function KinTasksList(
           facts,
           read: listState.seq !== null,
           mine: kinWorkByMove(filter),
+          delegatedOpen,
         })
-      : within === undefined && groupBy !== "me" && !searching
-        ? groupRows(groupBy)
-        : records.map((record, index) => ({
-            type: "task" as const,
-            key: record.key,
-            record,
-            move: null,
-            inProject: within !== undefined,
-            first: index === 0,
-            last: index === records.length - 1,
-          }));
+      : kinTasksWithFacts(
+          within === undefined && groupBy !== "me" && !searching
+            ? groupRows(groupBy)
+            : records.map((record, index) => ({
+                type: "task" as const,
+                key: record.key,
+                record,
+                move: null,
+                inProject: within !== undefined,
+                first: index === 0,
+                last: index === records.length - 1,
+              })),
+          listState.seq === null ? [] : matchingFacts,
+        );
   const items = shown !== "rows" ? [] : kinTasksWithTicked(listed, held, apply);
   const act = async (key: KinRecordKey, action: KinWorkAction) => {
     const shown = items.find((item) => item.type === "task" && item.key === key);
@@ -522,6 +537,7 @@ export function KinTasksList(
     named,
     onChange: (next) => list.setFilter(next),
   });
+  const chatResult = within === undefined ? kinChatAgreementResult(filter) : null;
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -606,7 +622,7 @@ export function KinTasksList(
               className="gap-3 pt-2"
               style={{ paddingBottom: Platform.OS === "android" ? 8 : 0 }}
             >
-              {within?.header}
+              {within ? within.header : <KinPrimarySpaceSwitch target={props} space="tasks" />}
               {reminders === null ? null : (
                 <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
                   <KinAttentionHandled {...reminders} handler={answers} />
@@ -647,6 +663,26 @@ export function KinTasksList(
                   />
                 </View>
               )}
+              {filter.view === "closed" ? (
+                <View className="flex-row flex-wrap gap-2 px-4">
+                  {KIN_CLOSED_RESULTS.map(({ id, label }) => (
+                    <Chip
+                      key={id}
+                      selected={(filter.result ?? "both") === id}
+                      label={resolve(label)}
+                      onPress={() => list.setFilter({ ...filter, result: id })}
+                    />
+                  ))}
+                </View>
+              ) : null}
+              {chatResult ? (
+                <KinChatPromises
+                  key={chatResult}
+                  environmentId={environmentId}
+                  orgId={orgId}
+                  result={chatResult}
+                />
+              ) : null}
               {narrowed === null && grouped === null ? null : (
                 <View className="flex-row flex-wrap gap-2 px-4">
                   {grouped === null ? null : (
@@ -739,6 +775,21 @@ export function KinTasksList(
                 </View>
               )}
               {elsewhere ? (
+                <View className="items-start gap-1 px-5 pt-4">
+                  <Button
+                    tone="secondary"
+                    size="compact"
+                    label={KIN_TASKS.searchAll(filter.text.trim())}
+                    onPress={() =>
+                      navigation.navigate("KinSearch", { ...base, text: filter.text.trim() })
+                    }
+                  />
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {KIN_TASKS.searchAllNote}
+                  </Text>
+                </View>
+              ) : null}
+              {elsewhere ? (
                 <View className="gap-2 pt-4">
                   <View className="px-4">
                     <ListSection
@@ -772,6 +823,7 @@ export function KinTasksList(
                 return (
                   <KinTasksHeading
                     item={item}
+                    onFold={() => setDelegatedOpen((open) => !open)}
                     onOpenProject={(project) =>
                       navigation.navigate("KinProject", { ...base, project: project.key })
                     }
@@ -783,7 +835,7 @@ export function KinTasksList(
                 return (
                   <KinTasksDoneRow
                     count={item.count}
-                    onPress={() => list.setFilter({ ...filter, view: "closed" })}
+                    onPress={() => list.setFilter({ ...filter, view: "closed", result: "both" })}
                   />
                 );
               case "foot":
@@ -916,11 +968,14 @@ export function KinTasksList(
 function KinTasksHeading(props: {
   readonly item: Extract<KinTasksItem<KinRecord>, { readonly type: "heading" }>;
   readonly onOpenProject: (project: { readonly key: string; readonly title: string }) => void;
+  /** Opens or folds a heading that folds (`item.fold`). */
+  readonly onFold: () => void;
 }) {
   const gt = useGT();
   const { item } = props;
   const { project } = item;
   const grows = useKinTextGrows();
+  const title = item.key === "group:waiting" ? gt`With teammates` : item.title;
   const body = (
     <View className={cn("min-w-0 flex-row items-baseline gap-1.5", !grows && "flex-1")}>
       <Text
@@ -928,16 +983,16 @@ function KinTasksHeading(props: {
         numberOfLines={kinLines(1, grows)}
         className="shrink text-foreground"
       >
-        {item.key === "group:waiting" ? gt`With teammates` : item.title}
+        {title}
       </Text>
       {item.count === null ? null : (
         <Text textRole="body" className="text-foreground-muted">
           {item.count}
         </Text>
       )}
-      {project === null ? null : (
+      {project === null && item.fold === undefined ? null : (
         <SymbolView
-          name="chevron.right"
+          name={item.fold?.open === true ? "chevron.down" : "chevron.right"}
           size={12}
           tintColorClassName="accent-icon-muted"
           type="monochrome"
@@ -954,6 +1009,19 @@ function KinTasksHeading(props: {
       >
         {item.aside}
       </Text>
+    );
+  if (item.fold !== undefined)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[title, item.count].filter((part) => part !== null).join(", ")}
+        accessibilityState={{ expanded: item.fold.open }}
+        accessibilityHint={item.fold.open ? KIN_TASKS.hideDelegated : KIN_TASKS.showDelegated}
+        onPress={props.onFold}
+        className="flex-row items-baseline px-5 pt-5 pb-2 active:opacity-60"
+      >
+        {body}
+      </Pressable>
     );
   return project === null ? (
     <View className={cn("px-5 pt-5 pb-2", grows ? "gap-0.5" : "flex-row items-baseline gap-3")}>

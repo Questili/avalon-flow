@@ -64,6 +64,7 @@ import {
   type KinMarketingInput,
   type KinDealsInput,
   type KinDealPageInput,
+  type KinChatPromisesInput,
   type KinDealStagesInput,
   type KinImportRunsInput,
   type KinWorkGetInput,
@@ -396,6 +397,11 @@ export function makeKinClient<R, ER>(
     execute: kinWorkListLean,
   });
   const readWorkList = kinGuardedRead(workListRead);
+  const chatPromises = createKinRpcCommand(runtime, {
+    label: "kin:work:chatPromises:read",
+    tag: "kin.work.chatPromises",
+  });
+  const readChatPromises = kinGuardedRead(chatPromises);
   const workItemRead = createKinRpcCommand(runtime, {
     label: "kin:work:item:read",
     tag: "kin.work.get",
@@ -1779,6 +1785,18 @@ export function makeKinClient<R, ER>(
     workRead: workSummaryRead,
     /** One page of a filter; the list's controller decides when. */
     workList: workListRead,
+    chatPromises: createKinQueryAtomFamily(runtime, {
+      label: "kin:work:chatPromises",
+      execute: Effect.fn("KinClient.chatPromises")(function* (input: KinChatPromisesInput) {
+        return yield* readChatPromises(input);
+      }),
+      staleTimeMs: 0,
+      refreshTrigger: kinRefreshOn("people"),
+    }),
+    changeChatPromise: createKinRpcCommand(runtime, {
+      label: "kin:work:changeChatPromise",
+      tag: "kin.work.changeChatPromise",
+    }),
     /** Tasks' counts by move, for the badge on a host whose Needs attention doesn't carry them. */
     workMoveCounts: createKinQueryAtomFamily(runtime, {
       label: "kin:work:move-counts",
@@ -2178,11 +2196,15 @@ export function makeKinClient<R, ER>(
       tag: "kin.work.nudge",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
     }),
-    /** Open or lazily create a task's discussion chat (returns `solo` for a one-person task). */
+    /** A teammate pick must never reuse a simultaneous request for a different audience. */
     workDiscuss: createKinRpcCommand(runtime, {
       label: "kin:work:discuss",
       tag: "kin.work.discuss",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) =>
+          JSON.stringify([input.orgId, input.key, input.invoice, input.direct, input.withPersonId]),
+      },
     }),
     /** Direct read of one entry (also used to page older changes with `changesBeforeSeq`). */
     workGet: workItemRead,

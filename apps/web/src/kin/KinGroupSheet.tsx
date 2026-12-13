@@ -283,7 +283,9 @@ export function KinGroupSheet(props: {
                   appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId });
                 }}
               >
-                {KIN_GROUP_FORM.addMembers}
+                {group.invoiceReaders === undefined
+                  ? KIN_GROUP_FORM.addMembers
+                  : resolve(KIN_GROUP_FORM.inviteReaders)}
               </Button>
             ) : null}
           </Section>

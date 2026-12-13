@@ -1,4 +1,4 @@
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 import {
   KIN_CAMPAIGN_SOURCE,
   KIN_CONTACT_DETAILS_MAX,
@@ -7,6 +7,7 @@ import {
   KIN_DEFAULT_HOME_CURRENCY,
   KIN_GST_STATES,
   KIN_GSTIN_PATTERN,
+  KinBillableHours,
   KinRecordKey,
   KinRepoName,
   kinRealDay,
@@ -61,6 +62,8 @@ export const KIN_WORK_FORM_COPY = {
     editTitle: "Edit client",
     add: "Add client",
     name: "Client name",
+    nickname: msg("Nickname (optional)"),
+    nicknameExample: msg("For example, Willow Pune"),
     kind: "Type",
     kindProspect: "Prospect",
     kindClient: "Client",
@@ -170,6 +173,8 @@ export function kinClientKindsShown(
 
 export interface KinClientDraft {
   readonly name: string;
+  readonly nickname: string;
+  readonly distinctFrom: KinRecordKey | null;
   readonly kind: KinClientDraftKind;
   readonly source: string;
   /** As typed: words separated by commas. */
@@ -228,6 +233,7 @@ export const kinClientDraftOf = (
   party?: Pick<
     KinPartyDetail,
     | "name"
+    | "nickname"
     | "kind"
     | "prospect"
     | "source"
@@ -248,6 +254,8 @@ export const kinClientDraftOf = (
   const state = kinGstStateName(place);
   return {
     name: party?.name ?? "",
+    nickname: party?.nickname ?? "",
+    distinctFrom: null,
     kind:
       party === undefined
         ? start
@@ -351,6 +359,7 @@ export const kinClientDraftCheck = (
   return draft.name.trim() === ""
     ? "Give them a name."
     : (tooLong(draft.name, NAME_MAX, "the name") ??
+        tooLong(draft.nickname, NAME_MAX, "the nickname") ??
         tooLong(draft.source, SOURCE_MAX, "where they came from") ??
         tagsCheck(draft.tags) ??
         tooLong(draft.terms, NOTES_MAX, "the terms") ??
@@ -380,6 +389,8 @@ export const kinClientCreateInput = (
 };
 const kinPartyInput = (draft: KinClientDraft, india: boolean) => ({
   name: draft.name.trim(),
+  ...(draft.nickname.trim() === "" ? {} : { nickname: draft.nickname.trim() }),
+  ...(draft.distinctFrom === null ? {} : { distinctFrom: draft.distinctFrom }),
   ...(draft.kind === "vendor" ? { kind: "vendor" as const } : {}),
   ...(draft.kind === "prospect" ? { prospect: true } : {}),
   ...(draft.source.trim() === "" ? {} : { source: draft.source.trim() }),
@@ -412,6 +423,8 @@ export const kinClientUpdateInput = (
   const india = options?.india !== false;
   return {
     ...(changed.name === undefined ? {} : { name: changed.name.trim() }),
+    ...(changed.nickname === undefined ? {} : { nickname: changed.nickname.trim() || null }),
+    ...(changed.distinctFrom == null ? {} : { distinctFrom: changed.distinctFrom }),
     ...(changed.kind === undefined ? {} : KIND_INPUT[changed.kind]),
     ...(changed.source === undefined ? {} : { source: changed.source.trim() || null }),
     ...(changed.tags === undefined ? {} : { tags: kinClientTags(changed.tags) }),
@@ -575,6 +588,10 @@ export interface KinProjectDraft {
   readonly notes: string;
   readonly private: boolean;
   readonly billing: KinProjectBilling | null;
+  readonly billableHours: string;
+  readonly hourlyRate: string;
+  readonly hourlyCap: string;
+  readonly agreedTotal: string;
   /** As typed: "600000", "$12,000"; empty for none. */
   readonly value: string;
   /** What a value that names no currency is in: the company's home currency. */
@@ -593,6 +610,16 @@ export const KIN_PROJECT_BILLING_LABELS: Readonly<Record<KinProjectBilling, stri
   hourly: "Hourly",
   retainer: "Retainer",
 };
+
+export const kinProjectBillingFields = (billing: KinProjectBilling | null, resolve: M) =>
+  billing === "hourly"
+    ? ([
+        { key: "billableHours", label: resolve(msg("Billable hours to date")) },
+        { key: "hourlyRate", label: resolve(msg("Hourly rate")) },
+        { key: "hourlyCap", label: resolve(msg("Project cap (optional)")) },
+        { key: "agreedTotal", label: resolve(msg("Agreed total (leave blank for a suggestion)")) },
+      ] as const)
+    : ([{ key: "value", label: KIN_WORK_FORM_COPY.project.value }] as const);
 
 export const kinProjectDraftOf = (
   project?: KinProjectDetail,
@@ -615,6 +642,10 @@ export const kinProjectDraftOf = (
   notes: project?.notes ?? "",
   private: project?.sensitive ?? false,
   billing: project?.billing ?? null,
+  billableHours: project?.billableHours ?? "",
+  hourlyRate: project?.hourlyRate ? kinMoneyDraft(project.hourlyRate, home) : "",
+  hourlyCap: project?.hourlyCap ? kinMoneyDraft(project.hourlyCap, home) : "",
+  agreedTotal: project?.agreedTotal ? kinMoneyDraft(project.agreedTotal, home) : "",
   value:
     project?.value === undefined || project.value === null
       ? ""
@@ -632,6 +663,7 @@ export const kinProjectDraftOf = (
 const valueOf = (text: string, currency: string) =>
   text.trim() === "" ? null : kinParseMoney(text.trim(), currency);
 
+const isBillableHours = Schema.is(KinBillableHours);
 const isRepo = Schema.is(KinRepoName);
 const reposOf = (text: string) =>
   text
@@ -647,7 +679,10 @@ export const kinProjectTargetHint = (target: string | null): string | null => {
   return kinRealDay(target) ? null : NOT_A_DAY;
 };
 
-export const kinProjectDraftCheck = (draft: KinProjectDraft): string | null => {
+export const kinProjectDraftCheck = (
+  draft: KinProjectDraft,
+  resolve: M = mFallback,
+): string | null => {
   if (draft.name.trim() === "") return "Give the project a name.";
   const repos = reposOf(draft.repos);
   if (!repos.every((repo) => isRepo(repo))) return "Write each repo as owner/name, one per line.";
@@ -657,7 +692,18 @@ export const kinProjectDraftCheck = (draft: KinProjectDraft): string | null => {
   if (draft.renewsOn !== null && !kinRealDay(draft.renewsOn)) return NOT_A_DAY;
   const notice = kinNoticeDays(draft.noticeDays);
   if (typeof notice === "object" && notice !== null) return notice.problem;
-  if (draft.value.trim() !== "" && valueOf(draft.value, draft.currency) === null)
+  if (draft.billing === "hourly") {
+    const hours = draft.billableHours.trim();
+    if (hours !== "" && !isBillableHours(hours))
+      return resolve(msg("Enter billable hours as a number, such as 4 or 4.5."));
+    for (const field of [draft.hourlyRate, draft.hourlyCap, draft.agreedTotal])
+      if (field.trim() !== "" && valueOf(field, draft.currency) === null)
+        return resolve(msg("Enter each hourly billing amount with a valid currency."));
+    const rate = valueOf(draft.hourlyRate, draft.currency);
+    const cap = valueOf(draft.hourlyCap, draft.currency);
+    if (rate && cap && rate.currency !== cap.currency)
+      return resolve(msg("Use the same currency for the hourly rate and cap."));
+  } else if (draft.value.trim() !== "" && valueOf(draft.value, draft.currency) === null)
     return "Write the value as an amount, such as 600000 or $12,000.";
   return (
     tooLong(draft.name, NAME_MAX, "the name") ??
@@ -667,6 +713,21 @@ export const kinProjectDraftCheck = (draft: KinProjectDraft): string | null => {
 };
 
 const repoNames = (text: string) => reposOf(text).filter((repo) => isRepo(repo));
+
+function hourlyInput(fields: Changed<KinProjectDraft>, currency: string) {
+  return {
+    ...(fields.billableHours === undefined
+      ? {}
+      : { billableHours: fields.billableHours.trim() || null }),
+    ...(fields.hourlyRate === undefined
+      ? {}
+      : { hourlyRate: valueOf(fields.hourlyRate, currency) }),
+    ...(fields.hourlyCap === undefined ? {} : { hourlyCap: valueOf(fields.hourlyCap, currency) }),
+    ...(fields.agreedTotal === undefined
+      ? {}
+      : { agreedTotal: valueOf(fields.agreedTotal, currency) }),
+  };
+}
 
 export const kinProjectCreateInput = (
   draft: KinProjectDraft,
@@ -678,9 +739,11 @@ export const kinProjectCreateInput = (
   ...(draft.notes.trim() === "" ? {} : { notes: draft.notes.trim() }),
   ...(draft.private ? { sensitive: true } : {}),
   ...(draft.billing === null ? {} : { billing: draft.billing }),
-  ...(valueOf(draft.value, draft.currency) === null
-    ? {}
-    : { value: valueOf(draft.value, draft.currency) }),
+  ...(draft.billing === "hourly"
+    ? hourlyInput(draft, draft.currency)
+    : valueOf(draft.value, draft.currency) === null
+      ? {}
+      : { value: valueOf(draft.value, draft.currency) }),
   ...(draft.startsOn === null ? {} : { startsOn: draft.startsOn }),
   ...(draft.renewsOn === null ? {} : { renewsOn: draft.renewsOn }),
   ...(typeof kinNoticeDays(draft.noticeDays) === "number"
@@ -693,6 +756,7 @@ export const kinProjectCreateInput = (
 export const kinProjectUpdateInput = (
   changed: Changed<KinProjectDraft>,
   currency: string,
+  billing = changed.billing,
 ): Omit<KinProjectUpdateInput, "orgId" | "key" | "rev"> => ({
   ...(changed.name === undefined ? {} : { name: changed.name.trim() }),
   ...(changed.party === undefined ? {} : { party: changed.party?.key ?? null }),
@@ -705,7 +769,10 @@ export const kinProjectUpdateInput = (
   ...(changed.notes === undefined ? {} : { notes: changed.notes.trim() }),
   ...(changed.private === undefined ? {} : { sensitive: changed.private }),
   ...(changed.billing === undefined ? {} : { billing: changed.billing }),
-  ...(changed.value === undefined ? {} : { value: valueOf(changed.value, currency) }),
+  ...(billing === "hourly" || changed.value === undefined
+    ? {}
+    : { value: valueOf(changed.value, currency) }),
+  ...(billing === undefined || billing === "hourly" ? hourlyInput(changed, currency) : {}),
   ...(changed.startsOn === undefined ? {} : { startsOn: changed.startsOn }),
   ...(changed.renewsOn === undefined ? {} : { renewsOn: changed.renewsOn }),
   ...(changed.noticeDays === undefined ? {} : { noticeDays: noticeOrNull(changed.noticeDays) }),
@@ -727,7 +794,12 @@ export type KinWorkFormProblem =
   /** Someone changed it meanwhile. What was typed is kept; saving again sends it. */
   | { readonly kind: "conflict"; readonly text: string }
   /** Another active one has this name; `existing` opens it. */
-  | { readonly kind: "duplicate"; readonly text: string; readonly existing: KinRecordKey }
+  | {
+      readonly kind: "duplicate";
+      readonly text: string;
+      readonly existing: KinRecordKey;
+      readonly matches?: ReadonlyArray<KinWorkRef>;
+    }
   /** Closing was refused because open work still points at it. */
   | { readonly kind: "open_work"; readonly text: string }
   | { readonly kind: "failed"; readonly text: string };
@@ -784,12 +856,16 @@ function kinWorkFormProblem(
   },
 ): KinWorkFormProblem {
   if (isKinChatError(error) && error.reason === "conflict") {
-    const existing = existingKey(error.message);
+    const matches = error.clientMatches
+      ?.filter((one) => isKey(one.key))
+      .map(({ key, detail }) => ({ key, title: detail }));
+    const existing = matches?.[0]?.key ?? existingKey(error.message);
     return existing !== null && existing !== about.own
       ? {
           kind: "duplicate",
           text: `There's already a ${about.noun} called ${about.name.trim()}.`,
           existing,
+          ...(matches?.length ? { matches } : {}),
         }
       : { kind: "conflict", text: KIN_WORK_FORM_CHANGED };
   }
@@ -873,6 +949,25 @@ export interface KinWorkFormState<D> {
   readonly problem: KinWorkFormProblem | null;
 }
 
+export function kinClientNamesake(
+  { draft, problem }: KinWorkFormState<KinClientDraft>,
+  resolve: M = mFallback,
+) {
+  const matches = problem?.kind === "duplicate" ? problem.matches : undefined;
+  const key = matches?.[0]?.key ?? draft.distinctFrom;
+  if (draft.kind === "vendor" || key === null) return null;
+  return {
+    key,
+    matches: (matches ?? []).map(({ key, title }) => ({
+      key,
+      label: [resolve(msg`Open ${{ key }}`), title].filter(Boolean).join(" · "),
+    })),
+    confirmed: draft.distinctFrom === key,
+    label: resolve(msg("This is a different client.")),
+    note: resolve(msg("A nickname helps tell them apart without changing the name on invoices.")),
+  };
+}
+
 /** The fields the owner retyped: what a save sends, so someone else's other changes stay. */
 function kinWorkFormChanged<D extends Draft>(state: Pick<KinWorkFormState<D>, "draft" | "from">) {
   const changed: { [K in keyof D]?: D[K] } = {};
@@ -947,7 +1042,16 @@ export function createKinWorkForm<D extends Draft, A>(options: {
   };
   return {
     getState: () => state,
-    edit: (patch: Partial<D>) => set({ draft: { ...state.draft, ...patch }, problem: null }),
+    edit: (patch: Partial<D>) =>
+      set({
+        draft: { ...state.draft, ...patch },
+        problem:
+          options.noun === "client" &&
+          state.problem?.kind === "duplicate" &&
+          !("name" in patch || "kind" in patch)
+            ? state.problem
+            : null,
+      }),
     configure: (next: Pick<typeof options, "check" | "send">) => {
       check = next.check;
       send = next.send;

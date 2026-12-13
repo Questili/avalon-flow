@@ -1,5 +1,7 @@
 import {
   KIN_CODING_AGENT_UNNAMED,
+  KIN_INVOICE_CHAT_TEAM_PREFIX,
+  kinInvoiceChatRecordId,
   KIN_TASK_DISCUSSION_DETAIL_PREVIEW_MAX,
   KIN_TASK_DISCUSSION_PREVIEW_MAX,
   KinAgentId,
@@ -24,12 +26,16 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { afterPersonLeft } from "../chat/groupOwner.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import type { KinGroups } from "../chat/KinGroups.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { isKeySent } from "../chat/keySent.ts";
-import { actingPeopleForAgent, taskChatRoleFor } from "../chat/memberAccess.ts";
+import { actingPeopleForAgent, sightOf, taskChatRoleFor } from "../chat/memberAccess.ts";
 import { readableFrom, taskViewerFloor, visibleToPeople } from "../chat/sharing.ts";
+import { KinStop } from "../lead/KinStop.ts";
+import { KinPresence } from "../reply/KinPresence.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { shortHash } from "../shortHash.ts";
@@ -114,6 +120,7 @@ const taskPeopleIds = Effect.fn("KinTaskDiscuss.taskPeopleIds")(function* (
 const personAgentChat = Effect.fn("KinTaskDiscuss.personAgentChat")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
+  holder?: KinAgentId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{
@@ -130,13 +137,14 @@ const personAgentChat = Effect.fn("KinTaskDiscuss.personAgentChat")(function* (
       AND a.retired_at IS NULL
     LEFT JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE c.org_id = ${orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
+      ${holder === undefined ? sql`` : sql`AND am.agent_id = ${holder}`}
     ORDER BY CASE WHEN l.domain = ${CHIEF_OF_STAFF_DOMAIN} THEN 0 ELSE 1 END,
       c.last_message_at DESC, c.created_at ASC
     LIMIT 1`.pipe(workFailure);
   const first = rows[0];
   return {
     agentChatId: first === undefined ? null : KinChatId.make(first.chatId),
-    agentId: first === undefined ? null : KinAgentId.make(first.agentId),
+    agentId: first === undefined ? (holder ?? null) : KinAgentId.make(first.agentId),
   };
 });
 
@@ -211,9 +219,30 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
   return member;
 });
 
+const privateTaskRefusal = Effect.fn("KinTaskDiscuss.privateTaskRefusal")(function* (
+  orgId: KinOrgId,
+  row: RecordRow,
+  me: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const holderName =
+    row.ownerKind === "person" && row.ownerId !== me
+      ? (yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = ${row.ownerId} AND removed_at IS NULL
+          LIMIT 1`.pipe(workFailure))[0]?.name
+      : undefined;
+  return new KinChatError({
+    reason: "not_allowed",
+    message:
+      row.inheritedSensitive === 1
+        ? "This task is a promise on a private deal, so they can't see it or its chat."
+        : `This task is private. Ask ${holderName ?? "the owner or a co-owner"} to add them.`,
+  });
+});
+
 /**
- * Puts someone on a task (`alsoOn`), as whoever adds them: how Discuss's teammate picker and
- * adding someone to a task's chat both bring them in, whether or not they could already see it.
+ * Explicitly adding someone to a task's group chat puts them on the task (`alsoOn`),
+ * whether or not they could already see it. Discuss alone never grants access.
  * The change is an ordinary task change. Refused, with what to do, only where a private task stays
  * shut to them.
  */
@@ -224,7 +253,6 @@ export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* (
   personId: KinPersonId,
 ) {
   const records = yield* KinRecords;
-  const sql = yield* SqlClient.SqlClient;
   const viewer = yield* viewerOf(people, orgId);
   const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
   const tag = principalText({ _tag: "person", personId });
@@ -249,19 +277,7 @@ export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* (
       );
   }
   const privateTask = row.sensitive === 1 || row.inheritedSensitive === 1;
-  const holderName =
-    row.ownerKind === "person" && row.ownerId !== viewer.person.personId
-      ? (yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
-          WHERE org_id = ${orgId} AND person_id = ${row.ownerId} AND removed_at IS NULL
-          LIMIT 1`.pipe(workFailure))[0]?.name
-      : undefined;
-  const shut = new KinChatError({
-    reason: "not_allowed",
-    message:
-      row.inheritedSensitive === 1
-        ? "This task is a promise on a private deal, so they can't see it or its chat."
-        : `This task is private. Ask ${holderName ?? "the owner or a co-owner"} to add them.`,
-  });
+  const shut = yield* privateTaskRefusal(orgId, row, viewer.person.personId);
   // A promise on a private deal stays hidden from them however the task's people change.
   if (row.inheritedSensitive === 1) return yield* shut;
   const updated =
@@ -292,13 +308,13 @@ export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* (
 });
 
 /**
- * Open or lazily create the discussion chat for a task.
- * A task with only one person never creates a one-member group; it returns `solo` with the
- * caller's existing agent chat so the client can open that or let them pick a teammate.
+ * Preserve existing discussions. New clients opt into direct chats for pairs; older clients and
+ * task-scoped coding keys can only open task groups, never someone's private chat.
  */
 export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinWorkDiscussInput,
+  withPerson?: KinGroups["Service"]["withPerson"],
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
   const { orgId } = input;
@@ -308,12 +324,12 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
   const hub = yield* KinChatHub;
   const sql = yield* SqlClient.SqlClient;
 
-  let row = yield* records.get(orgId, input.key);
+  const row = yield* records.get(orgId, input.key);
   if (row === undefined || row.registerId !== "work") return yield* notFound(input.key);
   if (viewer.teammate && !(yield* personSeesRecord(orgId, me, row.recordId).pipe(workFailure)))
     return yield* notFound(input.key);
 
-  const withPersonId = input.withPersonId;
+  const withPersonId = input.direct?.personId ?? input.withPersonId;
   if (withPersonId !== undefined) {
     if (withPersonId === me)
       return yield* new KinChatError({
@@ -329,7 +345,14 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
         reason: "not_found",
         message: "That teammate isn't on the team any more.",
       });
-    row = yield* putOnTask(people, orgId, row, withPersonId);
+    if (!(yield* personSeesRecord(orgId, withPersonId, row.recordId).pipe(workFailure))) {
+      if (row.sensitive === 1 || row.inheritedSensitive === 1)
+        return yield* yield* privateTaskRefusal(orgId, row, me);
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "They can't see this task. Pick someone who can, or have them added first.",
+      });
+    }
   }
 
   const nowMs = yield* Clock.currentTimeMillis;
@@ -339,6 +362,12 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
   const existing = yield* repo
     .getChatByTask({ orgId, taskRecordId: row.recordId })
     .pipe(Effect.mapError(() => unavailable));
+
+  if (input.direct?.personId !== undefined && Option.isSome(existing))
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "This task now has a discussion. Reopen the task to see it.",
+    });
 
   if (Option.isSome(existing)) {
     const wasArchived = existing.value.archivedAt !== null;
@@ -383,12 +412,34 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
   }
 
   const members = yield* taskPeopleIds(orgId, row, extraPeople);
-  if (members.length <= 1) {
-    const agent = yield* personAgentChat(orgId, me);
+  const other = members.find((member) => member.personId !== me);
+  const pair = input.direct !== undefined && members.length === 2 && other !== undefined;
+  if (input.direct?.personId !== undefined && (!pair || other?.personId !== input.direct.personId))
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "The people on this task changed. Reopen the task to see them.",
+    });
+  if (members.length <= 1 || pair) {
     const task = yield* repo
       .taskRef({ orgId, recordId: row.recordId })
       .pipe(Effect.mapError(() => unavailable));
     if (Option.isNone(task)) return yield* notFound(row.key);
+    if (pair) {
+      if (withPerson === undefined) return yield* unavailable;
+      const chat = yield* withPerson(people, { orgId, personId: other.personId }).pipe(workFailure);
+      return {
+        _tag: "direct" as const,
+        chatId: chat.chatId,
+        task: task.value,
+      } satisfies KinWorkDiscussResult;
+    }
+    const agent = yield* personAgentChat(
+      orgId,
+      me,
+      input.direct !== undefined && row.ownerKind === "agent"
+        ? KinAgentId.make(row.ownerId)
+        : undefined,
+    );
     return {
       _tag: "solo" as const,
       agentChatId: agent.agentChatId,
@@ -475,7 +526,7 @@ export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(fun
   key: KinWorkDiscussInput["key"],
 ) {
   const result = yield* discuss(people, { orgId, key });
-  if (result._tag === "solo") {
+  if (result._tag !== "chat") {
     return yield* new KinChatError({
       reason: "invalid_state",
       message: `Task ${key} only has one person on it, so it has no group chat yet. Add a teammate to the task (or open Discuss in Avalon Flow and pick someone), or use ask_agent to talk with your agent about it.`,
@@ -749,11 +800,15 @@ export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfter
 );
 
 /**
- * Removes people from any task chat whose task they can no longer see (called when someone is
+ * Removes people from task or invoice chats whose records they can no longer see (when someone is
  * removed from a project, removed from the company, or a project/client becomes private).
  */
 export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAccess")(
-  function* (orgId: KinOrgId, personIds?: ReadonlyArray<KinPersonId>) {
+  function* (
+    orgId: KinOrgId,
+    personIds?: ReadonlyArray<KinPersonId>,
+    invoicesOnly?: "all" | { readonly recordId: string },
+  ) {
     const repoOpt = yield* Effect.serviceOption(KinChatRepository);
     const hubOpt = yield* Effect.serviceOption(KinChatHub);
     if (Option.isNone(repoOpt) || Option.isNone(hubOpt)) return;
@@ -766,12 +821,13 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
       chatId: string;
       memberId: string;
       personId: string;
-      taskRecordId: string;
+      taskRecordId: string | null;
+      teamId: string | null;
       removedAt: unknown;
       ownerLevel: number;
     }>`SELECT m.chat_id AS "chatId", m.member_id AS "memberId",
         COALESCE(m.person_id, a.owner_person_id) AS "personId",
-        c.task_record_id AS "taskRecordId", p.removed_at AS "removedAt",
+        c.team_id AS "teamId", c.task_record_id AS "taskRecordId", p.removed_at AS "removedAt",
         CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 1 ELSE 0 END AS "ownerLevel"
       FROM kin_chat_members m
       JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
@@ -780,7 +836,13 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
       JOIN kin_people p ON p.org_id = m.org_id
         AND p.person_id = COALESCE(m.person_id, a.owner_person_id)
       WHERE m.org_id = ${orgId} AND m.left_at IS NULL
-        AND c.task_record_id IS NOT NULL
+        AND ${
+          invoicesOnly === undefined
+            ? sql`(c.task_record_id IS NOT NULL OR c.team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"})`
+            : invoicesOnly === "all"
+              ? sql`c.team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"}`
+              : sql`c.team_id = ${KIN_INVOICE_CHAT_TEAM_PREFIX + invoicesOnly.recordId}`
+        }
         ${
           personIds === undefined
             ? sql``
@@ -788,12 +850,18 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
         }`;
 
     if (memberships.length === 0) return;
+    const invoiceGroups = new Set<KinChatId>();
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
     for (const row of memberships) {
       const pid = KinPersonId.make(row.personId);
       const lostAccess =
         row.removedAt !== null ||
-        (row.ownerLevel !== 1 && !(yield* personSeesRecord(orgId, pid, row.taskRecordId)));
+        (row.ownerLevel !== 1 &&
+          !(yield* sightOf(
+            { _tag: "person", orgId, personId: pid },
+            row.teamId,
+            row.taskRecordId,
+          )));
       if (!lostAccess) continue;
       const chatId = KinChatId.make(row.chatId);
       const memberId = KinMemberId.make(row.memberId);
@@ -802,11 +870,22 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
         yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
       }
       const removed = yield* repo.getMember({ orgId, memberId });
+      if (kinInvoiceChatRecordId(row.teamId) !== null) invoiceGroups.add(chatId);
       if (Option.isSome(removed)) {
         yield* sql.afterCommit(
           hub.publish({ type: "member.removed", orgId, member: removed.value }),
         );
       }
+    }
+    // Finish the whole access change before choosing a successor: several people can lose the same invoice.
+    for (const chatId of invoiceGroups) {
+      yield* afterPersonLeft(orgId, chatId, nowIso, {
+        stop: yield* Effect.serviceOption(KinStop),
+        presence: yield* Effect.serviceOption(KinPresence),
+      }).pipe(
+        Effect.provideService(KinChatRepository, repo),
+        Effect.provideService(KinChatHub, hub),
+      );
     }
   },
   Effect.catchCause((cause) =>
@@ -829,7 +908,8 @@ export const closeTaskChatsOf = Effect.fn("KinTaskDiscuss.closeForRemoved")(func
   const hub = hubOpt.value;
   const sql = yield* SqlClient.SqlClient;
   const chats = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
-    WHERE org_id = ${orgId} AND task_record_id IN ${sql.in(recordIds)} AND archived_at IS NULL`;
+    WHERE org_id = ${orgId} AND (task_record_id IN ${sql.in(recordIds)}
+      OR team_id IN ${sql.in(recordIds.map((id) => KIN_INVOICE_CHAT_TEAM_PREFIX + id))}) AND archived_at IS NULL`;
   if (chats.length === 0) return;
   const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
   for (const row of chats) {

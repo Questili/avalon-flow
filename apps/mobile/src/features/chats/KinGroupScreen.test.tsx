@@ -219,6 +219,13 @@ describe("the phone's group details", () => {
     );
   });
 
+  it("offers invoice-reader invitations instead of unrestricted group additions", () => {
+    const held = { ...group(true, "invoice:inv-42"), invoiceReaders: [KinPersonId.make("ana")] };
+    const actions = offered(held, "ana", true);
+    expect(actions).toContain("Invite invoice readers");
+    expect(actions).not.toContain("Add agents or people");
+  });
+
   it("offers no Remove on a member the host keeps in", () => {
     const kept = { ...group(true), keptIn: ["m-tess"] } as unknown as KinChatMembersResult;
     expect(offered(kept, "cole", false)).toEqual(all.filter((one) => one !== "Remove Tess Lin"));

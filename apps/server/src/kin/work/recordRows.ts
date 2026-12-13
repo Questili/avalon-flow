@@ -167,6 +167,9 @@ export const workFailure = <A, E extends { readonly _tag: string }, R>(
     Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
   );
 export { iso } from "../dayText.ts";
+export const mistakenPromise = (sql: SqlClient.SqlClient) =>
+  sql`(r.register_id = 'work' AND r.state = 'dropped' AND json_extract(r.fields_json, '$.mistaken') IS 'yes')`;
+
 export const isClosed = (state: KinRecordState) => state === "done" || state === "dropped";
 export const principal = (kind: string | null, id: string | null): Principal | null =>
   id === null
@@ -603,6 +606,11 @@ export const toRecord = (row: RecordRow, now: number, showMoney = true): KinReco
     key: row.key,
     title: row.title as KinRecord["title"],
     state: row.state,
+    ...(row.registerId === "work" &&
+    row.state === "dropped" &&
+    parseFields(row.fieldsJson).mistaken === "yes"
+      ? { mistaken: true as const }
+      : {}),
     waitingOn: row.state === "waiting" ? principal(row.waitingOnKind, row.waitingOnId) : null,
     owner: principal(row.ownerKind, row.ownerId) ?? {
       _tag: "agent",

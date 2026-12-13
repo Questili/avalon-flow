@@ -16,6 +16,7 @@ import {
   KinWidgetId,
   isCalendarDay,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -704,6 +705,12 @@ export const describe = (spec: FieldDef) =>
                   ? "yes or no"
                   : "a line of text";
 
+// Only the owner-level save that just claimed this upload may introduce it as a receipt.
+// Knowing a stored file id is never enough, even inside the same company.
+export const ClaimedExpenseReceipt = Context.Reference<
+  { readonly orgId: KinOrgId; readonly id: string } | undefined
+>("t3/kin/work/ClaimedExpenseReceipt", { defaultValue: () => undefined });
+
 /**
  * The ids a defined list's fields hold, against rows of this org, inside the caller's write:
  * a person or agent here, a client or project here, a file on a message here. A file the entry
@@ -743,6 +750,10 @@ export const verifyRefs = Effect.fn("KinRegisters.verifyRefs")(function* (
         (id) => !(Array.isArray(held) && held.includes(id)),
       );
       if (ids.length === 0) continue;
+      if (def.id === "expenses" && key === "receipt" && ids.length === 1) {
+        const fresh = yield* ClaimedExpenseReceipt;
+        if (fresh?.orgId === orgId && fresh.id === ids[0]) continue;
+      }
       const rows = yield* sql`SELECT a.attachment_id FROM kin_message_attachments a
         JOIN kin_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
         WHERE a.org_id = ${orgId} AND a.attachment_id IN ${sql.in(ids)} AND m.status <> 'deleted'`;

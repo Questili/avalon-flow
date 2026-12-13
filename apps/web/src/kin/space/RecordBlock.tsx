@@ -1,3 +1,4 @@
+import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
 import {
   kinSpaceValueKey,
@@ -22,7 +23,7 @@ import {
 import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
-import { UNDO_FOR, type Kit } from "./kit";
+import { UNDO_FOR, type FieldKit, type Kit } from "./kit";
 import { SpaceNote } from "./surfaces";
 import { ChoiceValue, FieldValue, NoValue, PersonValue } from "./values";
 
@@ -39,9 +40,8 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
   const { m, view } = kit;
   const [removing, setRemoving] = useState(false);
   const { fields, rows } = kinSpaceListView(view, block.list);
-  const row =
-    view.opened?.find((one) => one.list === block.list && one.row.key === kit.param)?.row ??
-    rows.find((one) => one.key === kit.param);
+  const selected = view.opened?.find((one) => one.list === block.list && one.row.key === kit.param);
+  const row = selected?.row ?? rows.find((one) => one.key === kit.param);
   // Removed, stale or hidden: still a way back, since a phone shows nothing else.
   if (row === undefined)
     return (
@@ -52,7 +52,13 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
         {kit.close === undefined ? null : <CloseRecord kit={kit} />}
       </div>
     );
-  const [first, ...rest] = block.fields;
+  const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
+  const [first, ...rest] = [
+    ...new Set([
+      ...block.fields,
+      ...fields.filter((field) => field.name.startsWith("xSpace")).map((field) => field.name),
+    ]),
+  ];
   const titleField = fields.find((field) => field.name === first);
   const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
   const remove = async () => {
@@ -106,7 +112,9 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
                 />
               </span>
             ) : (
-              <h2 className="text-xl font-semibold tracking-tight text-foreground">{title}</h2>
+              <h2 className="text-xl font-semibold tracking-tight text-foreground wrap-anywhere">
+                {title}
+              </h2>
             )}
           </div>
           {row.can.remove ? (
@@ -124,28 +132,15 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
           {kit.close === undefined ? null : <CloseRecord kit={kit} />}
         </div>
       </div>
-      <dl className="grid grid-cols-[minmax(6rem,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
-        {rest.map((name) => {
-          const field = fields.find((one) => one.name === name);
-          if (field === undefined) return null;
-          const id = `${row.key}-${name}`;
-          const editable = field.writes && row.can.edit;
-          return (
-            <div key={name} className="contents">
-              <dt className="flex min-h-9 items-center text-xs font-medium text-muted-foreground">
-                <label htmlFor={editable ? id : undefined}>{field.label}</label>
-              </dt>
-              <dd className="flex min-h-9 min-w-0 items-center text-sm text-foreground">
-                {editable ? (
-                  <FieldEditor kit={kit} list={block.list} row={row} field={field} id={id} />
-                ) : (
-                  <ReadValue kit={kit} row={row} field={field} />
-                )}
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
+      {recordText && (
+        <p className="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere">{recordText}</p>
+      )}
+      <RecordProperties
+        kit={kit}
+        list={block.list}
+        row={row}
+        fields={rest.flatMap((name) => fields.filter((field) => field.name === name))}
+      />
     </section>
   );
 }
@@ -165,7 +160,7 @@ function CloseRecord(props: { readonly kit: Kit }) {
 }
 
 function ReadValue(props: {
-  readonly kit: Kit;
+  readonly kit: FieldKit;
   readonly row: KinSpaceRow;
   readonly field: KinSpaceField;
 }) {
@@ -180,7 +175,7 @@ function ReadValue(props: {
 }
 
 function FieldEditor(props: {
-  readonly kit: Kit;
+  readonly kit: FieldKit;
   readonly list: KinSpaceList;
   readonly row: KinSpaceRow;
   readonly field: KinSpaceField;
@@ -210,6 +205,9 @@ function FieldEditor(props: {
             </SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
+            {field.name.startsWith("xSpace") ? (
+              <SelectItem value="">{kit.m(KIN_SPACE_COPY.none)}</SelectItem>
+            ) : null}
             {items.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
@@ -284,5 +282,37 @@ function TextEditor(props: {
         if (event.key === "Enter") event.currentTarget.blur();
       }}
     />
+  );
+}
+
+export function RecordProperties(props: {
+  readonly kit: FieldKit;
+  readonly list: KinSpaceList;
+  readonly row: KinSpaceRow;
+  readonly fields: readonly KinSpaceField[];
+}) {
+  const { kit, list, row, fields } = props;
+  return (
+    <dl className="grid grid-cols-[minmax(6rem,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
+      {fields.map((field) => {
+        const name = field.name;
+        const id = `${row.key}-${name}`;
+        const editable = field.writes && row.can.edit;
+        return (
+          <div key={name} className="contents">
+            <dt className="flex min-h-9 items-center text-xs font-medium text-muted-foreground wrap-anywhere">
+              <label htmlFor={editable ? id : undefined}>{field.label}</label>
+            </dt>
+            <dd className="flex min-h-9 min-w-0 items-center text-sm text-foreground">
+              {editable ? (
+                <FieldEditor kit={kit} list={list} row={row} field={field} id={id} />
+              ) : (
+                <ReadValue kit={kit} row={row} field={field} />
+              )}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }

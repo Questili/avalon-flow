@@ -23,11 +23,14 @@ export function kinLinkPlace(
   opened: KinLinkRoute,
 ): { readonly keep: number; readonly again: boolean } {
   const field = KEY_PARAM[opened.name];
+  // A link from a Space must not pop the Space to reuse a page further down the stack.
+  const space = routes.findLastIndex((route) => route.name === "KinSpace");
   const at =
     field === undefined || param(opened, field) === undefined
       ? -1
       : routes.findIndex(
-          (route) =>
+          (route, index) =>
+            index > space &&
             route.name === opened.name &&
             param(route, "environmentId") === param(opened, "environmentId") &&
             param(route, "orgId") === param(opened, "orgId") &&

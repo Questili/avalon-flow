@@ -1360,6 +1360,8 @@ export const KinChatMembersResult = Schema.Struct({
   canDelete: Schema.optional(Schema.Boolean),
   /** Members the caller may not take out: owner-level people, for a teammate. Absent from older hosts. */
   keptIn: Schema.optional(Schema.Array(KinMemberId)),
+  /** Only people who can already read this invoice may be invited to its discussion. */
+  invoiceReaders: Schema.optional(Schema.Array(KinPersonId)),
   /** The host would let the caller stop agents working here. Absent from older hosts. */
   canStopAgents: Schema.optional(Schema.Boolean),
 });
@@ -1405,6 +1407,13 @@ export type KinGroupRenameInput = typeof KinGroupRenameInput.Type;
 export const KinGroupDeleteInput = Schema.Struct({ chatId: KinChatId });
 export type KinGroupDeleteInput = typeof KinGroupDeleteInput.Type;
 export const KinGroupDone = Schema.Struct({});
+/** Unlike task chats, these groups require active membership as well as record access. */
+export const KIN_INVOICE_CHAT_TEAM_PREFIX = "invoice:";
+export const kinInvoiceChatRecordId = (teamId: string | null) =>
+  teamId?.startsWith(KIN_INVOICE_CHAT_TEAM_PREFIX)
+    ? teamId.slice(KIN_INVOICE_CHAT_TEAM_PREFIX.length)
+    : null;
+
 /** `KinChat.teamId` of the company chat while it is on: the one group everyone on the team is in. */
 export const KIN_COMPANY_CHAT_TEAM_ID = "company";
 /**
@@ -1609,6 +1618,10 @@ export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatErr
     "no_models",
   ]),
   message: Schema.String,
+  /** Visible namesakes on a client form, with a short distinguishing detail where available. */
+  clientMatches: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ key: Schema.String, detail: Schema.String })),
+  ),
   /** On a send refused for its sent-mail tick: the try, for the words that were refused. */
   mayHaveGone: Schema.optionalKey(KinSendTry),
   /** On a person's save whose amount reads like a slip: the list and its largest entry, if any. */

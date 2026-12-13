@@ -15,10 +15,10 @@ import {
   kinCheckInPipeline,
   kinClockChoices,
   kinCoveredLine,
+  kinCheckInTime,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { KIN_SET_UP_ON_COMPUTER } from "@t3tools/client-runtime/kin/kinNavigation";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
-import { kinClockText } from "@t3tools/client-runtime/kin/kinTimeZone";
 import { useKinPendingGuard } from "@t3tools/client-runtime/kin/react/kinPendingGuard";
 import type {
   KinCheckIn,
@@ -74,7 +74,9 @@ export function useCheckIns(target: Target) {
  * Check-ins as Settings rows, each opening its sheet; a long press offers Run now, Change time and
  * Pause. Adding one is on the computer.
  */
-export function KinCheckInRows(props: Target & { readonly beyond: ReadonlyArray<KinCheckIn> }) {
+export function KinCheckInRows(
+  props: Target & { readonly beyond: ReadonlyArray<KinCheckIn>; readonly zone: string | null },
+) {
   const navigation = useNavigation();
   const act = useAtomCommand(kinClient.checkInAct, { reportFailure: false });
   const pending = useKinPendingGuard();
@@ -142,8 +144,9 @@ export function KinCheckInRows(props: Target & { readonly beyond: ReadonlyArray<
               valuePosition="below"
               value={[
                 checkIn.on
-                  ? kinCheckInLine(checkIn, nameAgents)
-                  : `${m(KIN_SCHEDULED.paused)} · ${kinCheckInLine(checkIn, nameAgents)}`,
+                  ? kinCheckInLine(checkIn, nameAgents, undefined, m)
+                  : `${m(KIN_SCHEDULED.paused)} · ${kinCheckInLine(checkIn, nameAgents, undefined, m)}`,
+                props.zone === null ? null : KIN_CHECK_INS.zone(props.zone),
                 kinCoveredLine(checkIn),
               ]
                 .filter((line) => line !== null)
@@ -168,14 +171,17 @@ export type KinCheckInFormParams = {
 export function KinClockRow(props: {
   readonly label: string;
   readonly at: string;
+  readonly around: boolean;
   readonly disabled: boolean;
   readonly onPick: (at: string) => void;
 }) {
+  const m = useMessages();
+  const time = (at: string) => kinCheckInTime(at, props.around, m);
   return (
     <Menu
       actions={kinClockChoices(props.at).map((at) => ({
         id: at,
-        title: kinClockText(at),
+        title: time(at),
         state: at === props.at ? ("on" as const) : ("off" as const),
       }))}
       onPressAction={({ nativeEvent }) => {
@@ -186,8 +192,8 @@ export function KinClockRow(props: {
         labelWholeWords
         icon="clock"
         label={props.label}
-        value={kinClockText(props.at)}
-        valuePosition="trailing"
+        value={time(props.at)}
+        valuePosition={props.around ? "below" : "trailing"}
         disabled={props.disabled}
       />
     </Menu>
@@ -328,6 +334,7 @@ function CheckInForm(
         ) : null}
         <KinClockRow
           label={KIN_CHECK_INS.time}
+          around={checkIn.around === true}
           at={draft.at}
           disabled={saving}
           onPick={(at) => setDraft({ ...draft, at })}

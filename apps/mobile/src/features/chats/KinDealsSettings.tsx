@@ -103,6 +103,7 @@ function StagesEditor(
 ) {
   const navigation = useNavigation();
   const { held } = props;
+  const editable = held.can || held.editStages === true;
   const gt = useGT();
   const save = useKinDealStagesSet(props);
   const [rows, setRows] = useState<ReadonlyArray<Row>>(() =>
@@ -122,8 +123,15 @@ function StagesEditor(
       (row, index) =>
         row.id !== held.stages[index]?.id || row.name.trim() !== held.stages[index]?.name,
     );
-  useKinAskBeforeDiscard(held.can && dirty && !busy);
-  const openOf = (row: Row) => (row.id === null ? 0 : (held.open[row.id] ?? 0));
+  useKinAskBeforeDiscard(editable && dirty && !busy);
+  const openOf = (row: Row) => {
+    if (row.id === null) return 0;
+    let count = held.open[row.id] ?? 0;
+    for (const [from, to] of Object.entries(moveTo)) {
+      if (to === row.id) count += held.open[from] ?? 0;
+    }
+    return count;
+  };
   const shift = (index: number, step: -1 | 1) =>
     setRows((current) => {
       const next = [...current];
@@ -136,7 +144,14 @@ function StagesEditor(
     setRows((current) => current.filter((one) => one.key !== row.key));
     if (row.id !== null && to !== null) {
       const id = row.id;
-      setMoveTo((current) => ({ ...current, [id]: to }));
+      // A draft can remove the destination of an earlier move. The host needs final stage ids.
+      setMoveTo((current) => {
+        const next = { ...current, [id]: to };
+        for (const [from, destination] of Object.entries(current)) {
+          if (destination === id) next[from] = to;
+        }
+        return next;
+      });
     }
     setRemoving(null);
   };
@@ -187,14 +202,14 @@ function StagesEditor(
     <KinWorkFrame
       title={KIN_DEAL_STAGES.title}
       onBack={() => navigation.goBack()}
-      form={held.can}
-      guardBack={held.can && dirty && !busy}
+      form={editable}
+      guardBack={editable && dirty && !busy}
       showTop={removing?.key ?? problem ?? (dirty ? invalid : null)}
-      {...(held.can
+      {...(editable
         ? {}
         : { refresh: { accessibilityLabel: gt`Refresh`, onPress: props.onRefresh } })}
       // Save shows only once a stage changed: an untouched page has nothing to save.
-      {...(held.can && (dirty || busy)
+      {...(editable && (dirty || busy)
         ? {
             confirm: {
               label: KIN_DEAL_STAGES.save,
@@ -220,7 +235,7 @@ function StagesEditor(
       )}
       <DealsOff {...props} />
       <QuietDays {...props} held={held} />
-      {!held.can ? (
+      {!editable ? (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {KIN_DEAL_STAGES.readOnly}
         </Text>
@@ -233,7 +248,7 @@ function StagesEditor(
             : rows.map((row) => row.name).join(" → ")
         }
       >
-        {held.can && !busy && removing === null ? (
+        {editable && !busy && removing === null ? (
           <ListSection title={KIN_DEAL_STAGES.detail} footer={KIN_DEAL_STAGES.hint}>
             {rows.map((row, index) => (
               <Menu
@@ -253,7 +268,10 @@ function StagesEditor(
                   {
                     id: ACTIONS.remove,
                     title: KIN_DEAL_STAGES.remove,
-                    attributes: { destructive: true, disabled: rows.length === 1 },
+                    attributes: {
+                      destructive: true,
+                      disabled: rows.length === 1 || (!held.can && row.id !== null),
+                    },
                   },
                 ]}
                 onPressAction={({ nativeEvent: { event } }) => {
@@ -261,7 +279,11 @@ function StagesEditor(
                   if (event === ACTIONS.rename) rename(row);
                   else if (event === ACTIONS.up && index > 0) shift(index, -1);
                   else if (event === ACTIONS.down && index < rows.length - 1) shift(index, 1);
-                  else if (event === ACTIONS.remove && rows.length > 1) {
+                  else if (
+                    event === ACTIONS.remove &&
+                    rows.length > 1 &&
+                    (held.can || row.id === null)
+                  ) {
                     if (openOf(row) === 0) remove(row, null);
                     else setRemoving(row);
                   }
@@ -389,7 +411,13 @@ function RemoveStage(props: {
       title={KIN_DEAL_STAGES.removeTitle(props.row.name)}
       footer={KIN_DEAL_STAGES.removeNote}
     >
-      <ListRowLayout label={KIN_DEAL_STAGES.removeDetail(props.open)} />
+      <ListRowLayout
+        label={
+          props.others.length === 0
+            ? gt`Save the new stages before moving deals to them.`
+            : KIN_DEAL_STAGES.removeDetail(props.open)
+        }
+      />
       {props.others.map((row) =>
         row.id === null ? null : (
           <ListChoiceRow

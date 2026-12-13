@@ -584,6 +584,10 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.work.assign": ["update_task"],
   "kin.work.update": ["update_task", "set_task_state", "close_promise", "update_entry"],
   "kin.work.tickStep": ["tick_task_step"],
+  "kin.work.chatPromises":
+    "stays in the app: 3 (private promises belong only to the author of the message)",
+  "kin.work.changeChatPromise":
+    "stays in the app: 3 (only the original author may correct a private promise)",
   "kin.work.handBack": ["hand_task_back"],
   "kin.work.nudge": ["nudge_task"],
   "kin.work.handOver": ["hand_over_tasks"],

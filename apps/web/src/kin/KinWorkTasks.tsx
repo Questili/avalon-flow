@@ -1,3 +1,7 @@
+import { kinChatAgreementResult } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
+import { KinChatPromises } from "./KinChatPromises";
+import { msg } from "gt-react";
+import { KIN_CLOSED_RESULTS } from "@t3tools/client-runtime/kin/kinWork";
 import { useMessages } from "gt-react";
 import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
@@ -31,6 +35,7 @@ import {
   kinTasksGroupedBy,
   kinTasksTick,
   kinTasksTickedShown,
+  kinTasksWithFacts,
   kinTasksWithTicked,
   type KinTaskTicked,
   type KinTaskLine,
@@ -99,6 +104,7 @@ import {
   FlagIcon,
   MessageSquareTextIcon,
   PlusIcon,
+  SearchIcon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -192,6 +198,8 @@ export function KinWorkTaskList(
     /** On a project's page the list is only that project's, under the project's own summary. */
     readonly within?: "project";
     readonly header?: React.ReactNode;
+    /** Opens the one search box over every Space with these words; this list stays as it is. */
+    readonly onSearchAll?: (text: string) => void;
   },
 ) {
   const { environmentId, orgId, live, within } = props;
@@ -318,7 +326,13 @@ export function KinWorkTaskList(
   const searching = within === undefined && filter.text.trim() !== "";
   const notice = kinWorkListNotice(changed, props.openKey);
   const [ticked, setTicked] = useState<ReadonlyArray<KinTaskTicked<KinRecord>>>([]);
+  const [delegatedOpen, setDelegatedOpen] = useState(false);
   const held = kinTasksTickedShown(ticked, changed, notice);
+  // A client, project or search keeps the decisions waiting on the reader there.
+  const matchingFacts =
+    within === undefined && !kinWorkByMove(filter)
+      ? kinTasksDealFacts({ ownerLevel, names, now, pulse, filter })
+      : [];
   const listed: ReadonlyArray<KinTasksItem<KinRecord>> =
     within === undefined &&
     (kinWorkByMove(filter) || (!clientsOn && groupBy === "project" && !searching))
@@ -334,18 +348,22 @@ export function KinWorkTaskList(
           facts,
           read: listState.seq !== null,
           mine: kinWorkByMove(filter),
+          delegatedOpen,
         })
-      : within === undefined && groupBy !== "me" && !searching
-        ? kinTasksGroupedBy({ records, groupBy, summary: live.summary, names, now })
-        : records.map((record, index) => ({
-            type: "task" as const,
-            key: record.key,
-            record,
-            move: null,
-            inProject: within !== undefined,
-            first: index === 0,
-            last: index === records.length - 1,
-          }));
+      : kinTasksWithFacts(
+          within === undefined && groupBy !== "me" && !searching
+            ? kinTasksGroupedBy({ records, groupBy, summary: live.summary, names, now })
+            : records.map((record, index) => ({
+                type: "task" as const,
+                key: record.key,
+                record,
+                move: null,
+                inProject: within !== undefined,
+                first: index === 0,
+                last: index === records.length - 1,
+              })),
+          listState.seq === null ? [] : matchingFacts,
+        );
   const items =
     shown !== "rows"
       ? []
@@ -383,6 +401,7 @@ export function KinWorkTaskList(
     items.flatMap((item) => (item.type === "task" ? [item.record] : [])),
   );
   const grouped = kinTaskGroupedChip(within === undefined ? filter.groupBy : undefined);
+  const chatResult = within === undefined ? kinChatAgreementResult(filter) : null;
   return (
     <>
       <LegendList<KinTasksItem<KinRecord>>
@@ -421,6 +440,33 @@ export function KinWorkTaskList(
               named={named}
               onChange={setFilter}
             />
+            {filter.view === "closed" ? (
+              <div
+                role="group"
+                aria-label={resolve(msg("Closed results"))}
+                className="flex flex-wrap gap-1"
+              >
+                {KIN_CLOSED_RESULTS.map(({ id, label }) => (
+                  <Button
+                    key={id}
+                    size="sm"
+                    variant={(filter.result ?? "both") === id ? "secondary" : "ghost"}
+                    aria-pressed={(filter.result ?? "both") === id}
+                    onClick={() => setFilter({ ...filter, result: id })}
+                  >
+                    {resolve(label)}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            {chatResult ? (
+              <KinChatPromises
+                key={chatResult}
+                environmentId={environmentId}
+                orgId={orgId}
+                result={chatResult}
+              />
+            ) : null}
             {notice === null || notice.undo !== null ? null : (
               <KinWorkListNotice
                 notice={notice}
@@ -472,22 +518,37 @@ export function KinWorkTaskList(
           )
         }
         ListFooterComponent={
-          footer === null ? null : (
-            <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-6 py-3">
-              <p className="text-xs text-muted-foreground" role="status">
-                {listState.moreFailed ? resolve(KIN_MORE_FAILED) : footer}
-              </p>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={listState.loadingMore}
-                aria-busy={listState.loadingMore}
-                onClick={() => void list.loadMore()}
-              >
-                {listState.moreFailed ? resolve(KIN_RETRY) : "Show more"}
-              </Button>
-            </div>
-          )
+          <>
+            {footer === null ? null : (
+              <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-6 py-3">
+                <p className="text-xs text-muted-foreground" role="status">
+                  {listState.moreFailed ? resolve(KIN_MORE_FAILED) : footer}
+                </p>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={listState.loadingMore}
+                  aria-busy={listState.loadingMore}
+                  onClick={() => void list.loadMore()}
+                >
+                  {listState.moreFailed ? resolve(KIN_RETRY) : "Show more"}
+                </Button>
+              </div>
+            )}
+            {!searching || props.onSearchAll === undefined ? null : (
+              <div className="mx-auto flex w-full max-w-5xl flex-col items-start gap-1 px-6 py-3">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => props.onSearchAll?.(filter.text.trim())}
+                >
+                  <SearchIcon />
+                  {KIN_TASKS.searchAll(filter.text.trim())}
+                </Button>
+                <p className="text-xs text-muted-foreground">{KIN_TASKS.searchAllNote}</p>
+              </div>
+            )}
+          </>
         }
         renderItem={({ item, index, data }) => {
           // Rows between two headings are one raised group; each row draws its own part of it.
@@ -500,7 +561,28 @@ export function KinWorkTaskList(
             case "heading":
               return (
                 <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-5 pt-3.5 pb-1.5">
-                  {item.project === null || props.onOpenProject === undefined ? (
+                  {item.fold !== undefined ? (
+                    <>
+                      <h3 className="-ms-2 min-w-0">
+                        <button
+                          type="button"
+                          aria-expanded={item.fold.open}
+                          onClick={() => setDelegatedOpen((open) => !open)}
+                          className="flex min-h-7 min-w-0 items-center gap-1 rounded-md px-2 text-start text-sm font-semibold text-foreground outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+                        >
+                          <span className="min-w-0 truncate">{item.title}</span>
+                          <ChevronRightIcon
+                            aria-hidden
+                            className={cn(
+                              "size-4 shrink-0 text-muted-foreground",
+                              item.fold.open && "rotate-90",
+                            )}
+                          />
+                        </button>
+                      </h3>
+                      {item.count === null ? null : <SpaceCount count={item.count} />}
+                    </>
+                  ) : item.project === null || props.onOpenProject === undefined ? (
                     <SpaceHeading
                       title={item.title}
                       count={item.count}
@@ -548,7 +630,7 @@ export function KinWorkTaskList(
                 <div className="mx-auto w-full max-w-5xl px-4 pt-3">
                   <button
                     type="button"
-                    onClick={() => setFilter({ ...filter, view: "closed" })}
+                    onClick={() => setFilter({ ...filter, view: "closed", result: "both" })}
                     className={cn(
                       "flex w-full items-center gap-3 rounded-xl px-4 py-3 text-start",
                       SPACE_RAISED,
@@ -777,9 +859,9 @@ function KinTaskRow(props: {
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 pb-1">
         <button
           type="button"
-          aria-label={
-            line.with === null ? row.accessibilityLabel : `${row.accessibilityLabel}, ${line.with}`
-          }
+          aria-label={[row.accessibilityLabel, line.with, line.audience]
+            .filter((part) => part !== null)
+            .join(", ")}
           aria-current={props.selected ? true : undefined}
           // Where focus goes back to when the task it opened closes.
           data-kin-row={row.key}
@@ -817,9 +899,17 @@ function KinTaskRow(props: {
                 {line.with}
               </span>
             )}
+            {line.audience === null ? null : (
+              <span className="shrink-0">
+                {line.holder === null && line.with === null ? null : <span aria-hidden>· </span>}
+                {line.audience}
+              </span>
+            )}
             {tail ? (
               <span className="min-w-0 truncate">
-                {line.holder === null && line.with === null ? null : <span aria-hidden>· </span>}
+                {line.holder === null && line.with === null && line.audience === null ? null : (
+                  <span aria-hidden>· </span>
+                )}
                 {line.lead === null ? null : (
                   <span className={cn("font-medium", LEAD_TONE[line.lead.tone])}>
                     {line.lead.text}

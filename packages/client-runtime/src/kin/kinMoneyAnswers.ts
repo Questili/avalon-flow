@@ -20,6 +20,7 @@ import {
   type KinShell,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
 
 import { kinEstimate, kinRateDay, type KinRates } from "./kinCurrency.ts";
 import {
@@ -202,12 +203,12 @@ export const KIN_QUOTES = {
     declined: "Declined",
     expired: "Expired",
   },
-  makeInvoice: "Make invoice",
-  makingInvoice: "Making the invoice…",
+  makeInvoice: msg("Create draft invoice"),
+  makingInvoice: msg("Creating draft…"),
   invoiceMade: (key: string) => `Invoice ${key} made from this quote, with the same lines.`,
   invoiceProblems: "The draft invoice stands, but Avalon Flow couldn't make its PDF:",
   openInvoice: "Open invoice",
-  invoicedAs: (key: string) => `Invoiced as ${key}.`,
+  openDraft: msg("Open draft"),
   send: "Mark sent",
   sendTitle: "Mark this quote sent?",
   sendDetail: "It gets the next quote number, for good.",
@@ -811,11 +812,14 @@ export function kinQuotesSummary(
 const INVOICE_KEY = /^INV-\d+$/;
 
 /** The invoice made from this quote, which the host links back to it; null until there is one. */
-export function kinQuoteInvoice(links: ReadonlyArray<KinRecordLink>): KinRecordKey | null {
+export function kinQuoteInvoice(
+  links: ReadonlyArray<KinRecordLink>,
+  created: KinRecordKey | null = null,
+) {
   for (const link of links)
     if (link.kind === "record" && link.record !== undefined && INVOICE_KEY.test(link.record.key))
-      return link.record.key;
-  return null;
+      return { key: link.record.key, number: link.number ?? null };
+  return created === null ? null : { key: created, number: null };
 }
 
 /** A quote invoiced once offers its invoice, not another one. */

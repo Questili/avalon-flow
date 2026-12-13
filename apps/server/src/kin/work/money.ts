@@ -226,6 +226,16 @@ export const askSlip = Effect.fn("KinMoney.askSlip")(function* (
   });
 });
 
+/** One unit price times its decimal quantity, rounded half up once in minor units. */
+export const pricedQuantity = (text: string, minor: number) => {
+  const quantity = /^(\d{1,9})(?:\.(\d{1,3}))?$/u.exec(text);
+  if (quantity === null) return undefined;
+  const places = quantity[2] ?? "";
+  const den = 10n ** BigInt(places.length);
+  const product = BigInt(minor) * BigInt(`${quantity[1]}${places}`);
+  return product / den + (2n * (product % den) >= den ? 1n : 0n);
+};
+
 /** What typed lines come to before tax, each quantity times rate rounded half up; none if unread. */
 export const linesBeforeTax = (
   lines: ReadonlyArray<{ readonly quantity: string; readonly rate: string }>,
@@ -234,12 +244,10 @@ export const linesBeforeTax = (
   let total = 0n;
   for (const line of lines) {
     const rate = parseAmount(line.rate, currency);
-    const quantity = /^(\d{1,9})(?:\.(\d{1,3}))?$/u.exec(line.quantity);
-    if ("error" in rate || rate.money.currency !== currency || quantity === null) return undefined;
-    const places = quantity[2] ?? "";
-    const den = 10n ** BigInt(places.length);
-    const product = BigInt(rate.money.minor) * BigInt(`${quantity[1]}${places}`);
-    total += product / den + (2n * (product % den) >= den ? 1n : 0n);
+    if ("error" in rate || rate.money.currency !== currency) return undefined;
+    const amount = pricedQuantity(line.quantity, rate.money.minor);
+    if (amount === undefined) return undefined;
+    total += amount;
   }
   return total > BigInt(Number.MAX_SAFE_INTEGER) ? undefined : { minor: Number(total), currency };
 };

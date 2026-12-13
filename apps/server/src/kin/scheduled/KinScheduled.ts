@@ -210,6 +210,12 @@ const make = Effect.gen(function* () {
     lastRun: KinScheduledRow["lastRun"],
   ): Effect.fn.Return<KinScheduledRow, Schema.SchemaError> {
     const schedule = yield* decodeSchedule(row.schedule);
+    const looseAt =
+      row.kind === "native" &&
+      schedule.type === "fixed_time" &&
+      Native.isAround(schedule, row.looseAt)
+        ? row.looseAt
+        : null;
     const checkIn = row.checkIn === 1 ? nativeTiming(row, schedule) : undefined;
     const own =
       checkIn !== undefined && zone !== undefined
@@ -233,12 +239,15 @@ const make = Effect.gen(function* () {
       createdAt: iso(row.createdAt),
       schedule:
         own === undefined
-          ? schedule
+          ? looseAt !== null && schedule.type === "fixed_time"
+            ? { ...schedule, timeOfDay: looseAt }
+            : schedule
           : {
               type: "fixed_time",
               timeOfDay: own.at,
               weekdays: own.days,
             },
+      ...(looseAt !== null ? { around: true } : {}),
       timeZone: own === undefined ? row.zone : (zone ?? row.zone),
       nextAt:
         isPaused || row.completed

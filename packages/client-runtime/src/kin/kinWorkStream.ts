@@ -145,7 +145,7 @@ export const KIN_WORK_DEAL_LISTS = ["work", "deals", "clients", "quotes"] as con
 /** Lists that can move a Tasks view: tasks themselves, plus client and project labels shown on them. */
 export const KIN_WORK_TASK_LISTS = ["work", "clients", "projects"] as const;
 
-// Last contact includes issued quotes, meetings and payments on custom lists. A tick
+// Client activity includes issued quotes, meetings and payments on custom lists. A tick
 // names the register but not its definition, so exclude only known unrelated registers.
 export const KIN_WORK_CRM_LISTS = {
   except: ["expenses", "deals", "credit_notes", "receipts"],

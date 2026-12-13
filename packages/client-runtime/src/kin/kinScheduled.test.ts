@@ -16,6 +16,7 @@ import {
   kinScheduledEditInput,
   kinScheduledEmpty,
   kinScheduledLine,
+  kinScheduledListZone,
   kinScheduledOffersEveryone,
   kinScheduledPauseNoteShown,
   kinScheduledRefusal,
@@ -128,9 +129,44 @@ describe("Scheduled rows", () => {
       text: "Not while paused",
       full: null,
     });
-    expect(kinScheduledRepeat(row("d").schedule, undefined, "en-GB")).toBe("Weekdays at 09:30");
-    expect(kinScheduledRepeat({ type: "interval", everyMs: 7_200_000 })).toBe("Every 2 h");
-    expect(kinScheduledRepeat({ type: "once", runAt: "2026-12-07T09:30:00Z" })).toBe("Once");
+    const zone = "Europe/London";
+    expect(kinScheduledRepeat(row("d"), zone, undefined, "en-GB")).toBe("Weekdays at 09:30");
+    expect(
+      kinScheduledRepeat(row("e", { schedule: { type: "interval", everyMs: 7_200_000 } }), zone),
+    ).toBe("Every 2 h");
+    expect(
+      kinScheduledRepeat(
+        row("f", { schedule: { type: "once", runAt: "2026-12-07T09:30:00Z" } }),
+        zone,
+      ),
+    ).toBe("Once");
+    const checkIn = row("morning", {
+      around: true,
+      timeZone: "Asia/Kolkata",
+      nextAt: "2026-12-07T03:55:00Z",
+    });
+    const other = row("other", { timeZone: "UTC" });
+    const list = kinScheduledListZone(
+      [other, checkIn, row("alias", { timeZone: "Asia/Calcutta" })],
+      undefined,
+      "en-US",
+    );
+    expect(list.note).toBe("Times are in India Standard Time unless noted.");
+    expect(kinScheduledRepeat(other, list.zone, undefined, "en-US")).toBe(
+      "Weekdays at 9:30 AM · UTC",
+    );
+    expect(kinScheduledRepeat(checkIn, list.zone, undefined, "en-US")).toBe(
+      "Around 9:30 AM · Weekdays",
+    );
+    expect(kinScheduledRepeat(checkIn, null, undefined, "en-US")).toBe(
+      "Around 9:30 AM · Weekdays · India Standard Time",
+    );
+    expect(kinScheduledWhen(checkIn, now, undefined, "en-US").full).toMatch(
+      /^Window opens: .*9:25 AM, India Standard Time$/,
+    );
+    expect(
+      kinScheduledWhen({ ...checkIn, waitsUntil: checkIn.nextAt }, now, undefined, "en-US").full,
+    ).not.toContain("Window opens");
   });
 
   it("names the agent and chat, and whose it is on Everyone's", () => {

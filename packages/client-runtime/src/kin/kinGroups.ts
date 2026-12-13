@@ -430,6 +430,11 @@ export const KIN_GROUP_FORM = {
   addTo: "Add to group",
   readers: msg("Who can read new messages"),
   addMembers: "Add agents or people",
+  inviteReaders: msg("Invite invoice readers"),
+  invoiceInvite: msg(
+    "Only people who can read this invoice can join. They see messages sent after they join.",
+  ),
+  invoiceFull: msg("No other invoice readers to invite."),
   nameAnother: "Name another agent with @ in a message to ask it instead.",
   noAgent: "No agent is in this group, so messages here get no answer from one.",
   closeDetail: "The group closes for everyone in it. This can't be undone.",

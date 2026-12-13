@@ -401,7 +401,11 @@ const HANDED = "kin-assign-";
 const NOTICE_KEY = /\b([A-Z]{1,4})-(\d{1,6})\b/;
 /** The one entry a hand-off notice names, to open from it; a list of several opens none. */
 const kinNoticeOpen = (message: Pick<KinMessage, "messageId" | "body">) => {
-  if (!message.messageId.startsWith(HANDED) || message.body.includes("\n")) return null;
+  if (
+    (!message.messageId.startsWith(HANDED) && !message.messageId.startsWith("kin-task-move-")) ||
+    message.body.includes("\n")
+  )
+    return null;
   const found = NOTICE_KEY.exec(message.body);
   if (found === null) return null;
   const key: KinRecordKey = `${found[1]}-${found[2]}`;

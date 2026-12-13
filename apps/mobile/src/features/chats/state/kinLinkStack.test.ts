@@ -20,6 +20,13 @@ const opened = (routes: ReadonlyArray<KinLinkRoute>, next: KinLinkRoute) => {
 describe("kinLinkPlace", () => {
   it("opens a record over the page it was followed from, so Back retraces each step", () => {
     expect(opened([route("Home")], route("KinClient", "C-1"))).toEqual(["Home", "KinClient:C-1"]);
+    const client = route("KinClient", "C-1");
+    expect(opened([route("Home"), client, route("KinSpace")], client)).toEqual([
+      "Home",
+      "KinClient:C-1",
+      "KinSpace",
+      "KinClient:C-1",
+    ]);
     // Search result, then its project, then a doc: Back goes doc, project, task, Tasks.
     expect(
       opened(

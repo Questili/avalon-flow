@@ -38,6 +38,7 @@ import type {
 
 import { kinLinkToOpen } from "./kinChatFeed.ts";
 import { kinMoneyText, kinRecordName, kinTotalsText } from "./kinLists.ts";
+import { kinOwedInvoicesFor, type KinListOpen } from "./kinMoney.ts";
 import { kinContractLine, kinPromiseOf, type KinPromiseView } from "./kinPromises.ts";
 import { formatKinTime, type KinAvatarView } from "./kinScreenState.ts";
 import { KIN_SCOPE_ALL, kinNothingShown, type KinViewerScope } from "./kinViewerScope.ts";
@@ -58,7 +59,8 @@ import {
   type KinWorkRowView,
 } from "./kinWork.ts";
 import { kinCount } from "./kinCount.ts";
-import { kinDaysAgo, kinDaysBetween } from "./kinDays.ts";
+import * as DateTime from "effect/DateTime";
+import { kinCivilDay, kinDaysAgo, kinDaysBetween } from "./kinDays.ts";
 import { kinFold } from "./kinFold.ts";
 import { kinSectionNamed, kinSectionOn } from "./kinShell.ts";
 import { Atom } from "effect/reactivity";
@@ -221,7 +223,8 @@ export const KIN_CLIENTS = {
   logContact: "Log contact",
   noneLogged: "None logged",
   noTouches: "Nothing logged yet. Log a call, meeting or email here, or tell an agent about it.",
-  touchNote: "What happened",
+  touchNote: msg("What happened (optional)"),
+  activity: msg("Recent invoices, quotes and payments"),
   touchWhen: "When",
   touchKind: "How",
   touchSave: "Log it",
@@ -374,7 +377,7 @@ export const KIN_PROJECTS = {
   codeHint: "Where this project's code is kept",
   nextMilestone: "Next",
   milestone: "Milestone",
-  milestoneHint: "To put a task under a milestone, open the task.",
+  milestoneHint: msg("Link tasks from a milestone or from the task itself."),
   nothingOwed: "nothing owed now",
   pinLine: "Pick a chat; it stays at the top there",
 };
@@ -420,49 +423,57 @@ const TOUCH_TITLES: Record<KinClientTouch["kind"], string> = {
   payment: "Payment received",
 };
 
-/** Calendar days on this device since `at`, as the "today / yesterday / N days ago" lines count. */
-const daysBetween = (at: string, now: Date) => Math.max(0, kinDaysBetween(new Date(at), now));
+const daysBetween = (at: string, now: Date, zone: string | null = null) =>
+  Math.max(0, kinDaysBetween(new Date(at), now, zone));
 
-/**
- * A client page's one line on contact, counted as the pulse counts it: the last one, when and what
- * it was ("Last contact 1 Oct, 46 days ago: Invoice: INV-3"), or none since they were added. Null
- * from a host before contact logs.
- */
+const contactDate = (at: string, now: Date, zone: string | null) => {
+  const then = kinCivilDay(new Date(at), zone);
+  const sameYear = then.getUTCFullYear() === kinCivilDay(now, zone).getUTCFullYear();
+  return formatKinWhen(then, sameYear ? "date" : "dateYear", { zone: "UTC" });
+};
+
+export function kinLastContactLine(
+  at: string | null | undefined,
+  now: Date,
+  zone: string | null = null,
+  resolve: M = mFallback,
+): string | null {
+  if (at === undefined) return null;
+  if (at === null) return resolve(msg("No personal contact logged."));
+  return resolve(
+    msg`Last contact ${{ date: contactDate(at, now, zone) }}, ${{ age: kinDaysAgo(daysBetween(at, now, zone)) }}`,
+  );
+}
+
 export function kinClientContactLine(
   party: Pick<KinPartyPage["party"], "lastContactAt" | "createdAt">,
   latest: KinTouchView | undefined,
   now: Date,
+  zone: string | null = null,
+  resolve: M = mFallback,
 ): string | null {
-  const at = party.lastContactAt;
-  if (at === undefined) return null;
-  const days = daysBetween(at ?? party.createdAt, now);
-  const ago = days === 0 ? "" : `, ${kinCount(days, "day")} ago`;
-  if (at === null)
-    return `No contact logged since they were added ${formatKinTime(new Date(party.createdAt), now)}${ago}`;
-  return `Last contact ${formatKinTime(new Date(at), now)}${ago}${latest === undefined ? "" : `: ${latest.title}`}`;
+  const line = kinLastContactLine(party.lastContactAt, now, zone, resolve);
+  return party.lastContactAt == null || latest === undefined ? line : `${line}: ${latest.title}`;
 }
 
-/**
- * "Last contact 3 days ago", or "No logged contact for 52 days" once a week has passed. Null
- * from a host before contact logs. Only what was logged counts, so it never says "no contact".
- */
-export function kinLastContactLine(lastAt: string | null | undefined, now: Date): string | null {
-  if (lastAt === undefined) return null;
-  if (lastAt === null) return "No logged contact yet";
-  const days = daysBetween(lastAt, now);
-  if (days >= 7) return `No logged contact for ${days} days`;
-  return `Last contact ${kinDaysAgo(days)}`;
-}
+/** Date fields and the check-in clock share the company calendar. */
+export const kinLocalDay = (date: Date, zone: string | null = null, back = 0) => {
+  const day = kinCivilDay(date, zone);
+  day.setUTCDate(day.getUTCDate() - back);
+  return day.toISOString().slice(0, 10);
+};
 
-/** The device's own day, as a date field holds it. */
-export const kinLocalDay = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-
-/** When a touch logged for `day` happened: now for today, else midday that day, never ahead. */
-export function kinTouchAt(day: string, now: Date): string | undefined {
-  if (day === "" || day >= kinLocalDay(now)) return undefined;
+/** The host supplies now for today. A previous day means noon on that calendar. */
+export function kinTouchAt(day: string, now: Date, zone: string | null = null): string | undefined {
+  if (day === "" || day >= kinLocalDay(now, zone)) return undefined;
   const [year, month, date] = day.split("-").map(Number);
-  return new Date(year!, month! - 1, date!, 12).toISOString();
+  if (zone === null) return new Date(year!, month! - 1, date!, 12).toISOString();
+  return DateTime.formatIso(
+    DateTime.makeZonedUnsafe(
+      { year: year!, month: month!, day: date!, hour: 12 },
+      { timeZone: zone, adjustForTimeZone: true },
+    ),
+  );
 }
 
 const NEXT_STEP_MAX = 280;
@@ -492,7 +503,7 @@ export interface KinTouchView {
   readonly removable: boolean;
 }
 
-function kinTouchView(touch: KinClientTouch, now: Date): KinTouchView {
+function kinTouchView(touch: KinClientTouch, now: Date, zone: string | null): KinTouchView {
   const base = TOUCH_TITLES[touch.kind];
   const note = touch.note.trim();
   return {
@@ -501,7 +512,7 @@ function kinTouchView(touch: KinClientTouch, now: Date): KinTouchView {
       ? `${base}${touch.who === null ? "" : ` · ${touch.who}`}`
       : `${base}${touch.record === null ? "" : `: ${kinRecordName(touch.record.key, touch.number)}`}`,
     note: touch.logged ? (note === "" ? null : note) : (touch.record?.title ?? null),
-    when: formatKinTime(new Date(touch.at), now),
+    when: contactDate(touch.at, now, zone),
     removable: touch.logged,
   };
 }
@@ -784,14 +795,24 @@ export interface KinClientRowView {
 /** Days without logged contact after which a client's row says so in amber. */
 const QUIET_DAYS = 30;
 
-export function kinClientRow(row: KinPartyRow, names: KinWorkNames, now: Date): KinClientRowView {
+const clientLabel = (row: Pick<KinPartyRow, "key" | "name" | "nickname" | "namesake">) =>
+  [row.namesake ? row.key : undefined, row.nickname, row.name].filter(Boolean).join(" · ");
+
+export function kinClientRow(
+  row: KinPartyRow,
+  names: KinWorkNames,
+  now: Date,
+  resolve: M = mFallback,
+): KinClientRowView {
   const prospect = row.prospect === true;
   const who = kinWorkName(row.owner, names);
   // A teammate's row comes without counts (and without a contact day): it names, it doesn't count.
   const counted = row.lastContactAt !== undefined;
   const overdue = row.owedOverdue ?? [];
   const quiet =
-    row.lastContactAt == null ? null : daysBetween(row.lastContactAt, now) >= QUIET_DAYS;
+    row.lastContactAt == null
+      ? null
+      : daysBetween(row.lastContactAt, now, names.zone) >= QUIET_DAYS;
   // One fact the row leads with: overdue money, else a month or more without contact.
   const tone: KinClientRowView["tone"] = !row.active
     ? null
@@ -812,9 +833,7 @@ export function kinClientRow(row: KinPartyRow, names: KinWorkNames, now: Date): 
           ? null
           : kinOwedLine(row),
     row.active && row.kind === "client" && !prospect && tone !== "bad"
-      ? tone === "warn"
-        ? `Last contact ${kinDaysAgo(daysBetween(row.lastContactAt!, now))}`
-        : kinLastContactLine(row.lastContactAt, now)
+      ? kinLastContactLine(row.lastContactAt, now, names.zone, resolve)
       : null,
   ]
     .filter((part) => part !== null)
@@ -830,9 +849,10 @@ export function kinClientRow(row: KinPartyRow, names: KinWorkNames, now: Date): 
         : null;
   const late = row.late > 0 || row.overdue > 0;
   const mark = prospect ? KIN_CLIENTS.kindProspect : null;
+  const name = clientLabel(row);
   return {
     key: row.key,
-    name: row.name,
+    name,
     mark,
     line,
     next,
@@ -842,7 +862,7 @@ export function kinClientRow(row: KinPartyRow, names: KinWorkNames, now: Date): 
     nextLate: row.next?.late === true,
     private: row.sensitive,
     closed: !row.active,
-    accessibilityLabel: [row.name, mark, line, next, row.sensitive ? "Private" : null]
+    accessibilityLabel: [name, mark, line, next, row.sensitive ? "Private" : null]
       .filter((part) => part !== null && part !== "")
       .join(". "),
   };
@@ -1089,6 +1109,7 @@ export interface KinClientPageView {
   readonly notes: string | null;
   /** Newest first; null from a host before contact logs. */
   readonly touches: ReadonlyArray<KinTouchView> | null;
+  readonly activity: ReadonlyArray<KinTouchView & { key: KinRecordKey }>;
   readonly lastContact: string | null;
   /** Unapplied advance credits this reader may see, oldest first; empty when none or hidden. */
   readonly credit: ReadonlyArray<KinClientCreditView>;
@@ -1109,10 +1130,11 @@ export function kinClientPageView(
   country?: string | null,
   /** How many projects show before "All N projects": the phone shows 3, the web 5. */
   projectsShown: number = KIN_CLIENT_PAGE_SHOWN,
+  resolve: M = mFallback,
 ): KinClientPageView {
   const india = country === undefined || country === "IN";
   const { party } = page;
-  const ref = { key: party.key, title: party.name };
+  const ref = kinWorkRefOf(party);
   const weOwe = page.weOwe.records.map((record) =>
     kinWorkRow(record, names, now, { party: ref, project: null, sided: true }),
   );
@@ -1129,8 +1151,18 @@ export function kinClientPageView(
   const source = party.source?.trim() || null;
   const notes = party.notes.trim();
   const terms = party.terms?.trim() ?? "";
-  const touches =
-    page.touches === undefined ? null : page.touches.map((touch) => kinTouchView(touch, now));
+  const contacts = page.touches?.filter((touch) => touch.logged || touch.kind === "meeting");
+  const touches = contacts?.map((touch) => kinTouchView(touch, now, names.zone)) ?? null;
+  const activity = (page.recentActivity ?? page.touches ?? []).flatMap((touch) => {
+    if (
+      touch.record === null ||
+      touch.kind === "meeting" ||
+      touch.logged ||
+      !kinSectionOn(shell, touch.kind === "payment" ? "money" : "invoices")
+    )
+      return [];
+    return [{ ...kinTouchView(touch, now, names.zone), key: touch.record.key }];
+  });
   const can = page.can ?? (ownerLevel ? CAN_ALL : CAN_NONE);
   const lookedAfter = kinWorkName(party.owner, names);
   const contactsTotal = page.contactsTotal ?? page.contacts.length;
@@ -1139,7 +1171,7 @@ export function kinClientPageView(
     key: party.key,
     rev: party.rev,
     ref,
-    name: party.name,
+    name: ref.title,
     adds: kinSectionOn(shell, "clients"),
     vendor,
     prospect,
@@ -1170,7 +1202,7 @@ export function kinClientPageView(
     contract: kinContractLine(page.contract),
     projects: page.projects
       .slice(0, projectsShown)
-      .map((row) => kinProjectRow(row, names, now, ref)),
+      .map((row) => kinProjectRow(row, names, now, ref, resolve)),
     projectsMore: projectsTotal > projectsShown ? KIN_CLIENTS.allProjects(projectsTotal) : null,
     contacts: page.contacts.map(kinContactView),
     // Contacts are edited here, so all of them unfold in place; only past what came do they open
@@ -1197,9 +1229,11 @@ export function kinClientPageView(
       party.accountsForTax === true ? kinSectionNamed(shell, KIN_CLIENTS.accountsForTax) : null,
     notes: notes === "" ? null : notes,
     touches,
+    activity,
     lastContact:
-      (party.kind === "client" ? kinClientContactLine(party, touches?.[0], now) : null) ??
-      (touches?.length === 0 ? KIN_CLIENTS.noneLogged : null),
+      (party.kind === "client"
+        ? kinClientContactLine(party, touches?.[0], now, names.zone, resolve)
+        : null) ?? (touches?.length === 0 ? KIN_CLIENTS.noneLogged : null),
     credit: (page.credit ?? []).map((one) => ({
       key: one.key,
       line: KIN_CLIENTS.creditFrom(
@@ -1333,7 +1367,7 @@ export function kinClientNextList(
   now: Date,
   shown: number = KIN_CLIENT_NEXT_SHOWN,
 ): KinClientNextList {
-  const ref = { key: page.party.key, title: page.party.name };
+  const ref = kinWorkRefOf(page.party);
   const due = (record: KinRecord) =>
     record.dueAt === null ? Number.POSITIVE_INFINITY : Date.parse(record.dueAt);
   const ordered = [...page.weOwe.records, ...page.theyOwe.records].sort(
@@ -1366,12 +1400,21 @@ export function kinClientNextList(
   };
 }
 
+export function kinClientHasDetails(view: KinClientPageView): boolean {
+  return (
+    view.address !== null ||
+    (view.can.log && (view.source !== null || view.tags.length > 0 || view.notes !== null)) ||
+    (view.can.owner && (view.tax !== null || view.accountsForTax !== null || view.terms !== null))
+  );
+}
+
 /** Who to call first: the first contact still there; null with none. */
 export const kinClientMainContact = (
   contacts: ReadonlyArray<KinContactView>,
 ): KinContactView | null => contacts.find((contact) => !contact.closed) ?? null;
 
 export interface KinClientOwesView {
+  readonly open?: KinRecordKey | KinListOpen;
   /** "Owes ₹2,48,000", or "Nothing owed". */
   readonly line: string;
   /** "₹96,000 overdue by 18 days", in red; null when nothing is overdue. */
@@ -1383,7 +1426,18 @@ export interface KinClientOwesView {
  * reader doesn't see Money: they get no line, not a "Nothing owed" that may not be true.
  */
 export function kinClientOwes(
-  party: Pick<KinPartyPage["party"], "kind" | "owed" | "owedOverdue" | "oldestOverdueDays">,
+  party: Pick<
+    KinPartyPage["party"],
+    | "key"
+    | "name"
+    | "nickname"
+    | "namesake"
+    | "kind"
+    | "owed"
+    | "onlyOwedInvoice"
+    | "owedOverdue"
+    | "oldestOverdueDays"
+  >,
   seesMoney: boolean,
 ): KinClientOwesView | null {
   if (party.kind === "vendor" || !seesMoney) return null;
@@ -1392,6 +1446,7 @@ export function kinClientOwes(
   const overdue = party.owedOverdue ?? [];
   return {
     line: KIN_CLIENT_PAGE.owes(kinTotalsText(owed)),
+    open: party.onlyOwedInvoice ?? kinOwedInvoicesFor(kinWorkRefOf(party)),
     overdue:
       overdue.length === 0
         ? null
@@ -1501,6 +1556,11 @@ export interface KinProjectRowView {
   readonly name: string;
   /** Null once the project is done or dropped. */
   readonly health: KinHealthView | null;
+  readonly risk: {
+    readonly key: KinRecordKey;
+    readonly opensClient: boolean;
+    readonly label: string;
+  } | null;
   /** "Acme · Meera · 5 open · 1 late · target Fri 14 Nov": client, lead, counts, target. */
   readonly line: string;
   readonly private: boolean;
@@ -1512,10 +1572,27 @@ function kinProjectRow(
   names: KinWorkNames,
   now: Date,
   /** The client whose page the row is on, which it needn't repeat. */
-  within?: KinWorkRef,
+  within: KinWorkRef | undefined,
+  resolve: M,
 ): KinProjectRowView {
   const target = kinWorkDueText({ dueAt: row.targetAt, dueAllDay: row.targetAllDay }, names, now);
   const health = row.health === null ? null : HEALTH[row.health];
+  const reason = row.risk;
+  const risk =
+    reason === undefined || row.health !== "at_risk"
+      ? null
+      : {
+          key: reason.key,
+          opensClient: reason.kind === "contact",
+          label:
+            reason.kind === "contact"
+              ? kinLastContactLine(reason.lastContactAt ?? null, now, names.zone, resolve)!
+              : reason.kind === "invoice"
+                ? resolve(msg`Invoice ${{ key: reason.key }} is overdue`)
+                : reason.kind === "waiting"
+                  ? resolve(msg`${{ key: reason.key }} has waited over a week`)
+                  : resolve(msg`Task ${{ key: reason.key }} is late`),
+        };
   const line = [
     row.party === null || row.party.key === within?.key ? null : row.party.title,
     kinWorkName(row.owner, names),
@@ -1531,6 +1608,7 @@ function kinProjectRow(
     key: row.key,
     name: row.name,
     health,
+    risk,
     line,
     private: isPrivate,
     accessibilityLabel: [row.name, health?.label ?? null, line, isPrivate ? "Private" : null]
@@ -1607,6 +1685,7 @@ export function kinProjectsByClient(
   rows: ReadonlyArray<KinProjectRow>,
   names: KinWorkNames,
   now: Date,
+  resolve: M = mFallback,
 ): ReadonlyArray<KinProjectsGroupView> {
   const groups = new Map<
     string,
@@ -1620,7 +1699,7 @@ export function kinProjectsByClient(
       rows: [],
     };
     // Under its client's heading, the row needn't name the client again.
-    group.rows.push(kinProjectRow(row, names, now, row.party ?? undefined));
+    group.rows.push(kinProjectRow(row, names, now, row.party ?? undefined, resolve));
     groups.set(id, group);
   }
   return [...groups.entries()]
@@ -1766,6 +1845,7 @@ export interface KinProjectPageView {
   readonly nextMilestone: KinMilestoneView | null;
   /** Money as one folded row: "Client owes €9,625" when owed, else value and "nothing owed now". */
   readonly moneyLine: { readonly text: string; readonly owed: boolean } | null;
+  readonly hourly: ReturnType<typeof hourlyView>;
   /** Its open tasks by the host's count, what "All N open tasks" says. */
   readonly openTasks: number;
   /** "27 done and dropped" with "25 done · 2 dropped"; null when none are. */
@@ -1799,12 +1879,62 @@ const dayText = (day: string) =>
 export const kinFormDayText = (day: string) =>
   formatKinWhen(new Date(`${day}T12:00:00Z`), "dateYear", { zone: "UTC" });
 
-function projectTerms(project: KinProjectPage["project"], target: string | null): string | null {
+function hourlyView({ project, hourlyEstimate }: KinProjectPage, resolve: M) {
+  if (hourlyEstimate === undefined) return null;
+  if ("problem" in hourlyEstimate) {
+    const problems = {
+      hoursAndRate: msg("Edit the project to add billable hours and an hourly rate."),
+      hours: msg("Edit the project to add billable hours."),
+      rate: msg("Edit the project to add an hourly rate."),
+      currency: msg("Use the same currency for the hourly rate and cap."),
+      overflow: msg("Check the hours and rate. The amount is too large."),
+    };
+    return {
+      title: resolve(msg("Hourly estimate")),
+      detail: resolve(problems[hourlyEstimate.problem]),
+      confirm: null,
+    };
+  }
+  if (!project.billableHours || !project.hourlyRate) return null;
+  const { total, invoiced, remaining } = hourlyEstimate;
+  const hours = project.billableHours;
+  const rate = kinMoneyText(project.hourlyRate);
+  const billed = kinMoneyText(invoiced);
+  const amount = kinMoneyText(remaining);
+  const calculation = project.hourlyCap
+    ? resolve(
+        msg`${{ hours }} h × ${{ rate }}, capped at ${{ cap: kinMoneyText(project.hourlyCap) }}, less ${{ billed }} invoiced.`,
+      )
+    : resolve(msg`${{ hours }} h × ${{ rate }} − ${{ billed }} invoiced.`);
+  if (remaining.minor === 0)
+    return { title: resolve(msg("Nothing left to bill")), detail: calculation, confirm: null };
+  const note = resolve(
+    msg`Confirming sets the project total to ${{ total: kinMoneyText(total) }}. No invoice is issued or sent.`,
+  );
+  return {
+    title: resolve(msg`Suggested ${{ amount }} · Awaiting confirmation`),
+    detail: `${calculation} ${note}`,
+    confirm: { label: resolve(msg("Confirm amount")), amount: remaining },
+  };
+}
+
+function projectTerms(
+  project: KinProjectPage["project"],
+  target: string | null,
+  resolve: M,
+): string | null {
   const parts = [
     project.billing === undefined || project.billing === null ? null : BILLING[project.billing],
     project.value === undefined || project.value === null
       ? null
-      : `${kinMoneyText(project.value)}${project.billing === "retainer" ? " a period" : ""}`,
+      : project.billing === "hourly"
+        ? resolve(
+            msg`Previous value: ${{ amount: kinMoneyText(project.value) }} (not used for hourly billing)`,
+          )
+        : `${kinMoneyText(project.value)}${project.billing === "retainer" ? " a period" : ""}`,
+    project.billing === "hourly" && project.agreedTotal
+      ? resolve(msg`Agreed total: ${{ amount: kinMoneyText(project.agreedTotal) }}`)
+      : null,
     project.startsOn === undefined || project.startsOn === null
       ? null
       : target === null
@@ -1877,12 +2007,12 @@ export function kinProjectPageView(
   now: Date,
   /** The company's sections: with Invoices and quotes off, the money it took leaves the page. */
   shell?: KinShell | null,
+  resolve: M = mFallback,
 ): KinProjectPageView {
   const { project, counts } = page;
   const invoices = kinSectionOn(shell, "invoices");
   const ref = { key: project.key, title: project.name };
   const because = project.healthBecause;
-  const client = project.party?.title ?? "the client";
   const why =
     project.health === null
       ? []
@@ -1899,9 +2029,7 @@ export function kinProjectPageView(
             : null,
           because.noContact === undefined
             ? null
-            : because.noContact.lastContactAt === null
-              ? `No contact recorded with ${client}.`
-              : `No contact with ${client} for ${kinCount(because.noContact.days, "day")}.`,
+            : kinLastContactLine(because.noContact.lastContactAt, now, names.zone, resolve),
         ].filter((part) => part !== null);
   const target = kinWorkDueText(
     { dueAt: project.targetAt, dueAllDay: project.targetAllDay },
@@ -2004,7 +2132,8 @@ export function kinProjectPageView(
     changedMore: more > 0 ? `and ${more} more` : null,
     repos: project.repos,
     notes: notes === "" ? null : notes,
-    terms: projectTerms(project, target),
+    terms: projectTerms(project, target, resolve),
+    hourly: invoices ? hourlyView(page, resolve) : null,
     milestones,
     changesPeople: page.can?.people === true,
     people: (page.people ?? []).map((one) => ({
@@ -2038,7 +2167,13 @@ export function kinProjectPageView(
         ? []
         : (
             [
-              ["Value", page.money.quoted],
+              [
+                page.money.awaitingAcceptance === undefined
+                  ? "Value"
+                  : resolve(msg("Accepted quotes")),
+                page.money.quoted,
+              ],
+              [resolve(msg("Awaiting acceptance")), page.money.awaitingAcceptance ?? []],
               ["Invoiced", page.money.invoiced],
               ["Received", page.money.received],
               ["Client owes", page.money.unpaid],
@@ -2129,10 +2264,9 @@ export function kinTaskProjectsAllowed(
 }
 
 /** A client or project as a filter, a form or a picker holds it. */
-export const kinWorkRefOf = (row: {
-  readonly key: KinRecordKey;
-  readonly name: string;
-}): KinWorkRef => ({ key: row.key, title: row.name });
+export const kinWorkRefOf = (
+  row: Pick<KinPartyRow, "key" | "name" | "nickname" | "namesake">,
+): KinWorkRef => ({ key: row.key, title: clientLabel(row) });
 
 /** Each project's client by project key, for "Client stays" on a moved task (`kinWorkClientStays`). */
 export const kinProjectClients = (
@@ -2186,8 +2320,8 @@ const SHORT_FORM_FIELDS = {
     },
   },
   touch: {
-    first: ["kind", "note"],
-    more: { when: "when", next: "next step" },
+    first: ["kind", "when", "note"],
+    more: { next: "next step" },
   },
 } as const;
 

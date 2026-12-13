@@ -46,6 +46,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRecords from "./KinRecords.ts";
+import * as CompanySettings from "../companySettings/KinCompanySettings.ts";
 import { CodingAgentCall } from "./keyCall.ts";
 import * as LeadClients from "./leadClients.ts";
 import * as ShellMcp from "../shell/mcp.ts";
@@ -1478,6 +1479,9 @@ it.effect("a project lead edits only their own project's details, not its access
       orgId,
       name: "Invented first project",
       owner: mate,
+      billing: "hourly",
+      billableHours: "4",
+      hourlyRate: { minor: 350_000, currency: "INR" },
       clientRequestId: "first-project",
     });
     const other = yield* Clients.createProject([owner], {
@@ -1532,7 +1536,16 @@ it.effect("a project lead edits only their own project's details, not its access
       "reason",
       "not_allowed",
     );
-    for (const patch of [{ sensitive: false }, { value: { minor: 100, currency: "USD" } }] as const)
+    const leadView = yield* Clients.project([mate], { orgId, key: own.key });
+    assert.isUndefined(leadView.hourlyEstimate);
+    assert.isUndefined(leadView.project.hourlyRate);
+    for (const patch of [
+      { sensitive: false },
+      { value: { minor: 100, currency: "USD" } },
+      { billableHours: "10" },
+      { agreedTotal: { minor: 100, currency: "USD" } },
+      { confirmHourly: { minor: 1_400_000, currency: "INR" } },
+    ] as const)
       assert.propertyVal(
         yield* Clients.updateProject([mate], {
           orgId,
@@ -1804,7 +1817,9 @@ it.effect("an overdue invoice or a long silence with the client puts a project a
     ]);
     // Every surface reads the same rule: the list, the Work summary and the lead's own read.
     const listed = yield* Clients.projects([owner], { orgId });
-    assert.strictEqual(listed.projects.find((row) => row.key === build.key)?.health, "at_risk");
+    const listedBuild = listed.projects.find((row) => row.key === build.key);
+    assert.strictEqual(listedBuild?.health, "at_risk");
+    assert.deepStrictEqual(listedBuild?.risk, { kind: "invoice", key: made.records[1]!.key });
     const summary = yield* OwnerWork.summary([owner], { orgId });
     assert.deepInclude(
       summary.projects!.find((one) => one.project.key === build.key),
@@ -1838,14 +1853,23 @@ it.effect("an overdue invoice or a long silence with the client puts a project a
       clientRequestId: "viom-app",
     });
     assert.include(yield* health(second.key), { health: "on_track" });
-    // No contact past the client's check-in days (14 by default) puts both at risk.
-    yield* TestClock.adjust(11 * DAY);
+    // At the start of day 14 in the company calendar, fewer than 14 full days have elapsed.
+    const threshold = Date.parse("1970-01-15T00:00:00+05:30");
+    yield* TestClock.setTime(threshold - 1);
+    assert.strictEqual((yield* health(second.key)).health, "on_track");
+    yield* TestClock.adjust(1);
+    assert.strictEqual((yield* health(second.key)).healthBecause.noContact?.days, 14);
+    const checkIn = (yield* Touches.clientSenses(orgId, threshold)).find(
+      (one) => one.key === client.key && one.sense === "client_quiet",
+    );
+    assert.include(checkIn, { since: threshold, days: 14, lastAt: 0 });
+    yield* TestClock.setTime(15 * DAY);
     const quiet = yield* health(build.key);
     assert.include(quiet, { health: "at_risk" });
-    // Issuing the invoices was the last contact, dated the end of that day.
+    // Issuing invoices did not reset the kickoff call.
     assert.deepStrictEqual(quiet.healthBecause.noContact, {
-      lastContactAt: "1970-01-01T18:29:59.999Z",
-      days: 14,
+      lastContactAt: "1970-01-01T00:00:00.000Z",
+      days: 15,
     });
     // The client's own playbook gives them longer than the company's 14 days.
     const viom = (yield* Clients.party([owner], { orgId, key: client.key })).party;
@@ -1906,7 +1930,7 @@ it.effect("an overdue invoice or a long silence with the client puts a project a
       crowded.find((one) => one.project.key === silentBuild.key),
       { health: "at_risk" },
     );
-    // A returning client: the project we finished last week counts as contact, as client_quiet reads it.
+    // Finishing a project is not personal contact.
     const back = yield* Clients.createParty([owner], {
       orgId,
       name: "Invented Returning Co",
@@ -1934,8 +1958,9 @@ it.effect("an overdue invoice or a long silence with the client puts a project a
     });
     yield* TestClock.adjust(7 * DAY);
     const returning = yield* health(again.key);
-    assert.include(returning, { health: "on_track" });
-    assert.isUndefined(returning.healthBecause.noContact);
+    assert.include(returning, { health: "at_risk" });
+    assert.strictEqual(returning.healthBecause.noContact?.days, 30);
+    assert.deepInclude(returning.risk, { kind: "contact", key: back.key });
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1946,10 +1971,12 @@ it.effect("a client row carries its overdue money and oldest overdue days", () =
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
         created_at, definition_json)
       VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0, ${JSON.stringify(presetDefinition("invoices", "INR"))})`;
+    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
     yield* scopesNamed(orgId);
     const client = yield* Clients.createParty([owner], {
       orgId,
       name: "Invented Larkspur",
+      owner: { _tag: "person", personId: mateId },
       clientRequestId: "larkspur",
     });
     const invoice = (title: string, amount: string, due: string) => ({
@@ -1968,7 +1995,14 @@ it.effect("a client row carries its overdue money and oldest overdue days", () =
         invoice("Invented Larkspur final", "50000", "1970-01-30"),
       ],
     });
-    yield* issuedByLead(...made.records.map((one) => one.key));
+    const [first, ...rest] = made.records;
+    yield* issuedByLead(first!.key);
+    const single = yield* Clients.party([owner], { orgId, key: client.key });
+    assert.strictEqual(single.party.onlyOwedInvoice, first!.key);
+    const restricted = yield* Clients.party([mate], { orgId, key: client.key });
+    assert.isUndefined(restricted.party.owed);
+    assert.isUndefined(restricted.party.onlyOwedInvoice);
+    yield* issuedByLead(...rest.map((one) => one.key));
     const rowOf = Effect.map(Clients.parties([owner], { orgId }), (directory) =>
       directory.parties.find((row) => row.key === client.key),
     );
@@ -1986,6 +2020,7 @@ it.effect("a client row carries its overdue money and oldest overdue days", () =
     // The client's page reads the same row.
     const page = (yield* Clients.party([owner], { orgId, key: client.key })).party;
     assert.deepStrictEqual(page.owedOverdue, late?.owedOverdue);
+    assert.isUndefined(page.onlyOwedInvoice);
     assert.strictEqual(page.oldestOverdueDays, 8);
   }).pipe(Effect.provide(layer)),
 );
@@ -2264,6 +2299,93 @@ it.effect(
 );
 
 it.effect(
+  "namesake clients need distinct confirmation and an ambiguous agent write never picks one",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const name = "Invented Willow";
+      const first = yield* Clients.createParty([owner], {
+        orgId,
+        name,
+        address: "North Road\nOffice 7",
+        clientRequestId: "first",
+      });
+      const second = {
+        orgId,
+        name,
+        prospect: true,
+        nickname: "Willow Pune",
+        clientRequestId: "second",
+      };
+      for (const request of [second, { ...second, distinctFrom: "C-999" }]) {
+        const refused = yield* Effect.flip(Clients.createParty([owner], request));
+        assert.strictEqual(refused.reason, "conflict");
+        assert.include(refused.message, first.key);
+      }
+      const confirmed = { ...second, distinctFrom: first.key };
+      const made = yield* Clients.createParty([owner], confirmed);
+      assert.notStrictEqual(made.key, first.key);
+      assert.include(made, { name, nickname: second.nickname, namesake: true });
+      assert.strictEqual((yield* Clients.createParty([owner], confirmed)).key, made.key);
+      const third = { orgId, name: name.toLowerCase(), clientRequestId: "third" };
+      assert.deepStrictEqual(
+        (yield* Effect.flip(Clients.createParty([owner], third))).clientMatches,
+        [
+          { key: first.key, detail: "North Road" },
+          { key: made.key, detail: second.nickname },
+        ],
+      );
+      assert.strictEqual(
+        (yield* Effect.flip(Clients.createParty([mate], { ...third, distinctFrom: first.key })))
+          .reason,
+        "not_allowed",
+      );
+      assert.deepStrictEqual(
+        (yield* Clients.parties([owner], { orgId, text: "Pune" })).parties.map((one) => one.key),
+        [made.key],
+      );
+      for (const record of [
+        { list: "clients", title: name },
+        { title: "Call", client: name },
+      ]) {
+        const refused = yield* Effect.flip(
+          LeadWork.create(scope, { sourceEventId: "ask-event", records: [record] }),
+        );
+        assert.include(refused.message, "Ask which one");
+        assert.include(refused.message, second.nickname);
+        assert.include(refused.message, first.key);
+        assert.include(refused.message, made.key);
+      }
+      const call = yield* LeadWork.create(scope, {
+        sourceEventId: "again-event",
+        records: [{ title: "Call", client: second.nickname }],
+      });
+      assert.include(yield* LeadWork.get(scope, { key: call.records[0]!.key }), {
+        client: `${name} (${made.key})`,
+      });
+      const update = (rev: number) => ({ orgId, key: made.key, rev });
+      const promoted = yield* Clients.updateParty([owner], {
+        ...update(made.rev),
+        prospect: false,
+        nickname: null,
+      });
+      assert.isUndefined(promoted.nickname);
+      const renamed = yield* Clients.updateParty([owner], {
+        ...update(promoted.rev),
+        name: "Invented Birch",
+      });
+      const revert = { ...update(renamed.rev), name };
+      assert.strictEqual(
+        (yield* Effect.flip(Clients.updateParty([owner], revert))).reason,
+        "conflict",
+      );
+      assert.include(yield* Clients.updateParty([owner], { ...revert, distinctFrom: first.key }), {
+        name,
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "the owner edits clients and contacts by revision, field by field, and closes by rule",
   () =>
     Effect.gen(function* () {
@@ -2299,17 +2421,19 @@ it.effect(
         { reason: "not_allowed" },
       );
       // K199: a vendor and a client may share a name; two vendors may not.
-      assert.include(
-        yield* Effect.flip(
-          Clients.createParty([owner], {
-            orgId,
-            name: "invented juniper",
-            kind: "vendor",
-            clientRequestId: "k",
-          }),
-        ),
-        { reason: "conflict" },
-      );
+      for (const extra of [{}, { distinctFrom: created.key }])
+        assert.include(
+          yield* Effect.flip(
+            Clients.createParty([owner], {
+              orgId,
+              name: "invented juniper",
+              kind: "vendor",
+              ...extra,
+              clientRequestId: "k",
+            }),
+          ),
+          { reason: "conflict" },
+        );
       const edited = yield* Clients.updateParty([owner], {
         orgId,
         key: "C-1",
@@ -4043,6 +4167,7 @@ it.effect(
       const quiet = yield* Clients.createParty([owner], {
         orgId,
         name: "Invented Quiet Co",
+        nickname: "Unlisted Hill",
         sensitive: true,
         clientRequestId: "quiet",
       });
@@ -4067,6 +4192,21 @@ it.effect(
         clientRequestId: "twin-quiet",
       });
       assert.notStrictEqual(twinCo.key, quiet.key);
+      assert.isUndefined(twinCo.namesake);
+      assert.lengthOf(
+        (yield* Clients.parties([mate], { orgId, text: "Unlisted Hill" })).parties,
+        0,
+      );
+      assert.deepStrictEqual(
+        (yield* Effect.flip(
+          Clients.createParty([mate], {
+            orgId,
+            name: "Invented Quiet Co",
+            clientRequestId: "quiet-again",
+          }),
+        )).clientMatches,
+        [{ key: twinCo.key, detail: "" }],
+      );
       const spare = yield* Clients.createParty([mate], {
         orgId,
         name: "Invented Spare Co",
@@ -4577,6 +4717,15 @@ it.effect(
         ...titles,
         ...keys,
       ]);
+      // An invoice can explain risk only if the reader may see it. A name-only reader
+      // must not learn about the client's personal contact log from project health either.
+      const hiddenInvoice = yield* Clients.project([who("onLead")], { orgId, key: projectA.key });
+      assert.strictEqual(hiddenInvoice.project.healthBecause.overdueInvoices, 0);
+      assert.strictEqual(hiddenInvoice.project.risk?.kind, "contact");
+      const nameOnly = yield* Clients.project([who("offLead")], { orgId, key: projectB.key });
+      assert.strictEqual(nameOnly.project.health, "on_track");
+      assert.isUndefined(nameOnly.project.risk);
+      assert.isUndefined(nameOnly.project.healthBecause.noContact);
       // Money off: none of it, whichever of its projects they lead, Clients on or off.
       for (const id of ["onLead", "offLead", "mate"]) {
         assert.deepStrictEqual(money(yield* pageReads(who(id))), [], id);
@@ -5520,7 +5669,7 @@ it.effect(
 );
 
 it.effect(
-  "contact is what people logged and what Kin issued or received, never a draft or a chat",
+  "personal contact resets check-ins; invoices, payments and finished projects stay separate",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -5567,7 +5716,7 @@ it.effect(
         (yield* Touches.touchesBetween(orgId, loggedAt - 1, loggedAt)).map((one) => one.note),
         [call.note],
       );
-      // An issued invoice and a payment against it count by themselves.
+      // Newer invoices and payments stay visible without replacing the call.
       yield* LeadWork.create(scope, {
         sourceEventId: "ask-event",
         records: [
@@ -5590,13 +5739,16 @@ it.effect(
         paidOn: "1970-01-10",
         clientRequestId: "invented-received",
       });
-      const page = yield* Clients.party([owner], { orgId, key: "C-1" });
-      assert.deepStrictEqual(page.touches?.map((touch) => touch.kind).toSorted(), [
-        "call",
+      const page: KinPartyPage = yield* Clients.party([owner], { orgId, key: "C-1" });
+      assert.deepStrictEqual(
+        page.touches?.map((touch) => touch.kind),
+        ["call"],
+      );
+      assert.deepStrictEqual(page.recentActivity?.map((touch) => touch.kind).toSorted(), [
         "invoice",
         "payment",
       ]);
-      assert.isNotNull(page.party.lastContactAt);
+      assert.strictEqual(page.party.lastContactAt, logged.touch.at);
       assert.notInclude(yield* senses("C-1"), "client_quiet");
 
       // The owner takes the logged call back; what Kin knows from its records stays.
@@ -5607,36 +5759,51 @@ it.effect(
       assert.deepStrictEqual(yield* Clients.removeTouch([owner], { orgId, touchId }), {
         removed: false,
       });
-      const after = yield* Clients.party([owner], { orgId, key: "C-1" });
-      assert.deepStrictEqual(after.touches?.map((touch) => touch.kind).toSorted(), [
+      const after: KinPartyPage = yield* Clients.party([owner], { orgId, key: "C-1" });
+      assert.deepStrictEqual(after.touches, []);
+      assert.strictEqual(after.party.lastContactAt, null);
+      assert.include(yield* senses("C-1"), "client_quiet");
+      assert.deepStrictEqual(after.recentActivity?.map((touch) => touch.kind).toSorted(), [
         "invoice",
         "payment",
       ]);
       // The agent's retry of that call answers, and leaves it removed.
       assert.include((yield* LeadClients.logTouch(scope, call)).touch, { kind: "call" });
       // An edit to the invoice later, such as a payment, is no new contact.
-      const invoiceAt = after.touches!.find((touch) => touch.kind === "invoice")!.at;
+      const invoiceAt = after.recentActivity!.find((touch) => touch.kind === "invoice")!.at;
       yield* sql`UPDATE kin_records SET updated_at = updated_at + ${5 * DAY} WHERE key = 'INV-1'`;
       // Once it is issued, the client page names it by its number.
       yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', 'AM/1')
         WHERE key = 'INV-1'`;
       yield* scopesNamed(orgId);
-      const edited = yield* Clients.party([owner], { orgId, key: "C-1" });
+      const edited: KinPartyPage = yield* Clients.party([owner], { orgId, key: "C-1" });
       assert.deepStrictEqual(
-        edited.touches?.filter((touch) => touch.record !== null).map((touch) => touch.number),
+        edited.recentActivity
+          ?.filter((touch) => touch.record !== null)
+          .map((touch) => touch.number),
         ["AM/1", "AM/1"],
       );
       const read = yield* LeadClients.contact(scope, { key: "C-1" });
+      assert.strictEqual(read.lastContact, null);
+      assert.deepStrictEqual(read.touches, []);
       assert.deepStrictEqual(
-        read.touches.flatMap((touch) => ("from" in touch ? [touch.from] : [])),
-        ["AM/1 (INV-1)", "AM/1 (INV-1)"],
-      );
-      assert.deepStrictEqual(
-        edited.touches?.map((touch) => [touch.kind, touch.kind === "invoice" ? touch.at : ""]),
-        after.touches?.map((touch) => [touch.kind, touch.kind === "invoice" ? invoiceAt : ""]),
+        edited.recentActivity?.map((touch) => [
+          touch.kind,
+          touch.kind === "invoice" ? touch.at : "",
+        ]),
+        after.recentActivity?.map((touch) => [
+          touch.kind,
+          touch.kind === "invoice" ? invoiceAt : "",
+        ]),
       );
 
-      // With no open project, cold at the playbook's 30 days: one episode per last contact.
+      // A message needs no note. Its date starts one episode when it goes cold.
+      yield* Clients.logTouch([owner], {
+        orgId,
+        party: "C-1",
+        kind: "message",
+        clientRequestId: "message",
+      });
       yield* sql`UPDATE kin_records SET state = 'done' WHERE register_id = 'projects'`;
       yield* scopesNamed(orgId);
       yield* TestClock.adjust(29 * DAY);
@@ -5669,7 +5836,7 @@ it.effect(
         /^AM\/1 \(INV-1\): .*500.* overdue for \d+ days$/,
       );
 
-      // A client added today with work that ended long ago reads cold from that day, and a typed
+      // A client added today with work that ended long ago is not cold yet, and a typed
       // name finds it: any case, a start of it, or a close spelling.
       yield* LeadWork.create(scope, {
         sourceEventId: "ask-event",
@@ -5685,13 +5852,11 @@ it.effect(
         ],
       });
       const harbour = (yield* LeadWork.get(scope, { key: "C-2" })).key;
-      assert.include(yield* senses(harbour), "client_cold");
-      // Its fact says what the days count from, as the client page does.
-      const harbourCold = (yield* Touches.clientSenses(
-        orgId,
-        yield* Effect.clockWith((clock) => clock.currentTimeMillis),
-      )).find((one) => one.key === harbour && one.sense === "client_cold");
-      assert.strictEqual(harbourCold?.from, "project");
+      assert.notInclude(yield* senses(harbour), "client_cold");
+      const harbourCold = (yield* Touches.clientSenses(orgId, now + 30 * DAY)).find(
+        (one) => one.key === harbour && one.sense === "client_cold",
+      );
+      assert.strictEqual(harbourCold?.from, "added");
       // A prospect is no client yet: it never goes cold, though what we owe it still waits on us.
       const prospect = yield* Clients.createParty([owner], {
         orgId,
@@ -5751,9 +5916,6 @@ it.effect(
               (SELECT COUNT(*) FROM kin_records p WHERE p.org_id = c.org_id
                 AND p.register_id = 'projects' AND p.party_id = c.record_id AND p.state = 'open')
                 AS "openProjects",
-              (SELECT MAX(p.closed_at) FROM kin_records p WHERE p.org_id = c.org_id
-                AND p.register_id = 'projects' AND p.party_id = c.record_id AND p.state = 'done'
-                AND p.closed_at <= ${at}) AS "lastProjectAt",
               (SELECT MIN(w.due_at) FROM kin_records w WHERE w.org_id = c.org_id
                 AND w.register_id = 'work' AND w.party_id = c.record_id AND w.side = 'ours'
                 AND w.category = 'obligation' AND w.state IN ('open', 'doing', 'waiting')
@@ -5869,6 +6031,125 @@ it.effect("a project summary counts visible changes by others before limiting th
       assert.notProperty(keyed, "sinceLooked");
     }
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "milestone links suggest by default, respect access and never move existing work automatically",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('s-mate', ${orgId}, ${mateId}, 0)`;
+      const settings = yield* CompanySettings.KinCompanySettings;
+      const project = yield* Clients.createProject([owner], {
+        orgId,
+        name: "Juniper",
+        clientRequestId: "juniper",
+        members: [{ _tag: "person", personId: mateId }],
+      });
+      const other = yield* Clients.createProject([owner], {
+        orgId,
+        name: "Harbour",
+        clientRequestId: "harbour",
+      });
+      const create = (
+        title: string,
+        clientRequestId: string,
+        milestone = false,
+        key = project.key,
+      ) =>
+        OwnerWork.create([owner], {
+          orgId,
+          title,
+          clientRequestId,
+          project: key,
+          ...(milestone ? { list: "milestones" } : {}),
+        });
+      const get = (key: string) => OwnerWork.get([owner], { orgId, key });
+      const alpha = yield* create("Public release", "alpha", true);
+      const beta = yield* create("App rollout", "beta", true);
+      const foreign = yield* create("Public release", "foreign", true, other.key);
+      const first = yield* create("Check public release notes", "first");
+      const before = yield* get(first.key);
+      assert.isUndefined(before.milestone);
+      assert.deepEqual(
+        before.milestoneChoices?.map((item) => [item.key, item.suggested]),
+        [
+          [alpha.key, true],
+          [beta.key, false],
+        ],
+      );
+      assert.equal((yield* get(alpha.key)).milestoneChoices?.[0]?.key, first.key);
+      const policy = { orgId, rev: 0, key: "milestoneLinking", value: "automatic" } as const;
+      assert.include(yield* Effect.flip(settings.set([mate], policy)), { reason: "not_allowed" });
+      yield* settings.set([owner], policy);
+      const link = (key: string, rev: number, from: string | null, to: string | null) =>
+        OwnerWork.update([owner], { orgId, key, rev, milestoneLink: { from, to } });
+      yield* Effect.flip(link(first.key, first.rev, null, foreign.key));
+      yield* link(first.key, first.rev, null, beta.key);
+      assert.equal((yield* get(first.key)).milestone?.key, beta.key);
+      const clear = yield* create("Approve public release notes", "clear");
+      const auto = yield* get(clear.key);
+      assert.equal(auto.milestone?.key, alpha.key);
+      assert.isTrue(auto.automaticMilestone);
+      assert.isUndefined(
+        (yield* OwnerWork.get([mate], { orgId, key: clear.key })).milestoneChoices,
+      );
+      yield* Effect.flip(
+        OwnerWork.update([mate], {
+          orgId,
+          key: clear.key,
+          rev: auto.rev,
+          milestoneLink: { from: alpha.key, to: null },
+        }),
+      );
+      yield* Effect.flip(link(clear.key, auto.rev, null, beta.key));
+      yield* link(clear.key, auto.rev, alpha.key, null);
+      assert.isUndefined((yield* get(clear.key)).milestone);
+      const ambiguous = yield* create("Public release and app rollout", "ambiguous");
+      assert.isUndefined((yield* get(ambiguous.key)).milestone);
+      yield* OwnerWork.update([owner], { orgId, key: alpha.key, rev: alpha.rev, sensitive: true });
+      const hidden = yield* create("Public release schedule", "hidden");
+      assert.isUndefined((yield* get(hidden.key)).milestone);
+      assert.deepEqual((yield* get(beta.key)).milestoneProgress, { done: 0, total: 1 });
+      yield* settings.set([owner], { ...policy, rev: 1, value: "manual" });
+      const manual = yield* create("App rollout checklist", "manual");
+      const unlinked = yield* get(manual.key);
+      assert.isUndefined(unlinked.milestone);
+      assert.isFalse(unlinked.milestoneChoices?.some((item) => item.suggested));
+      yield* Clients.updateProject([owner], {
+        orgId,
+        key: project.key,
+        rev: project.rev,
+        owner: mate,
+      });
+      const led = yield* OwnerWork.get([mate], { orgId, key: manual.key });
+      assert.deepEqual(
+        led.milestoneChoices?.map((item) => item.key),
+        [beta.key],
+      );
+      yield* Effect.flip(
+        OwnerWork.update([mate], {
+          orgId,
+          key: manual.key,
+          rev: led.rev,
+          milestoneLink: { from: null, to: alpha.key },
+        }),
+      );
+      yield* OwnerWork.update([mate], {
+        orgId,
+        key: manual.key,
+        rev: led.rev,
+        milestoneLink: { from: null, to: beta.key },
+      });
+      const moved = yield* get(manual.key);
+      assert.equal(moved.milestone?.key, beta.key);
+      yield* link(manual.key, moved.rev, beta.key, alpha.key);
+      assert.equal((yield* get(manual.key)).milestone?.key, alpha.key);
+      const restricted = yield* OwnerWork.get([mate], { orgId, key: manual.key });
+      assert.notInclude(JSON.stringify(restricted), alpha.key);
+    }).pipe(Effect.provide(CompanySettings.layer.pipe(Layer.provideMerge(layer)))),
 );
 
 it.effect(

@@ -17,7 +17,11 @@ import { shellFor } from "../shell/listSections.ts";
 import { KIN_OWNER_LEVEL, placesOf, viewerOfPeople } from "../work/teamView.ts";
 import { KIN_SPACE_PRESETS } from "./presets.ts";
 
-type Spaces = ReadonlyArray<{ readonly id: string }>;
+type Spaces = ReadonlyArray<{
+  readonly id: string;
+  readonly shared?: true;
+  readonly archived?: true;
+}>;
 const TabsJson = Schema.fromJsonString(KinSpaceSetBarInput.fields.tabs);
 const decode = Schema.decodeUnknownEffect(TabsJson);
 const encode = Schema.encodeEffect(TabsJson);
@@ -49,8 +53,11 @@ const visible = (spaces: Spaces, bar: KinSpaceBar, shell?: KinShell) => {
       return shell?.sections.some((section) => section.id === tab && section.on) === true;
     if (!tab.startsWith("space:")) return true;
     const id = tab.slice(6);
-    return (
-      (!team || Object.hasOwn(KIN_SPACE_PRESETS, id)) && spaces.some((space) => space.id === id)
+    return spaces.some(
+      (space) =>
+        space.id === id &&
+        !space.archived &&
+        (!team || Object.hasOwn(KIN_SPACE_PRESETS, id) || space.shared),
     );
   };
   const choice = (value: KinSpaceBar["team"], team: boolean) => ({

@@ -348,7 +348,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Teammates never read the room, whoever its members are. The outcome line's link opens it.",
+    "note": "Not listed in Chats. Only owners and co-owners can open the discussion history from its outcome.",
     "form": false
   },
   {
@@ -827,12 +827,12 @@ export const KIN_PLACES = [
     "web": [
       "tasks",
       "?task",
-      "section:Activity"
+      "section:Discuss"
     ],
     "phone": [
       "tab:tasks",
       "KinWorkItem",
-      "section:Activity"
+      "section:Discuss"
     ],
     "roles": {
       "owner": "both",
@@ -840,7 +840,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Opening Discuss lazily opens a task group chat with the task's people (never a one-member group on a solo task). Messages, files, unread counts, pushes and search reuse Chats.",
+    "note": "Discuss opens a direct chat for two, a task discussion for a group. Existing groups keep their history. Picking someone never grants task access.",
     "form": false
   },
   {
@@ -1655,12 +1655,12 @@ export const KIN_PLACES = [
       "KinDealStages"
     ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
-    "note": "The owner and co-owners rename, reorder, add and remove stages; removing one with open deals moves them first. A member with Clients on reads them. The phone's Settings leaves them to the computer; the phone screen opens only from an old link.",
+    "note": "Owners and Prospects editors can add, rename and reorder stages. On a phone, editors open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals or set reminder timing.",
     "form": false
   },
   {
@@ -2890,19 +2890,23 @@ export const KIN_PLACES = [
   },
   {
     "id": "spaces-off-bar",
-    "name": "Open a place that is not on the bottom bar",
-    "web": [],
+    "name": "Open a Space that is not pinned",
+    "web": [
+      "home",
+      "button:Spaces & more"
+    ],
     "phone": [
-      "SettingsKin",
+      "tab:chats",
+      "button:All spaces",
       "KinBarPlaces"
     ],
     "roles": {
-      "owner": "phone",
-      "co_owner": "phone",
-      "lead": "phone",
-      "member": "phone"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
-    "note": "",
+    "note": "Tasks, Projects, Clients, Money and Prospects are Spaces. Owners can start another team Space. Owners and editors change shared fields, steps and layouts; personal views stay separate. A layout never grants access or changes notification or delegation rules.",
     "form": false
   },
   {

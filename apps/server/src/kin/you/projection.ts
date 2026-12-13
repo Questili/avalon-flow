@@ -298,6 +298,7 @@ export const clientRows = (rows: ReadonlyArray<KinPartyRow>, next: string | null
   clients: rows.map((one) => ({
     key: one.key,
     name: one.name,
+    ...(one.nickname === undefined ? {} : { nickname: one.nickname }),
     kind: one.kind,
     prospect: one.prospect === true,
     active: one.active,
@@ -320,6 +321,7 @@ export const clientSheet = Effect.fn("KinYouProjection.clientSheet")(function* (
   return {
     key: party.key,
     name: party.name,
+    ...(party.nickname === undefined ? {} : { nickname: party.nickname }),
     kind: party.kind,
     prospect: party.prospect === true,
     active: party.active,

@@ -59,18 +59,30 @@ describe("kinProfiles", () => {
     expect(kinProfileChanges(profile, { ...draft, displayName: " " }).ok).toBe(false);
     expect(kinProfileChanges(profile, { ...draft, start: "9am" }).ok).toBe(false);
     // Quiet hours go only from their own form, and only when they change.
-    const company = { companyQuiet: { from: "21:00", to: "08:00" }, isOwner: false };
+    const company = {
+      companyQuiet: { from: "21:00", to: "08:00" },
+      isOwner: false,
+      companyZone: "UTC",
+    };
     const own = kinProfileDraft(profile, company);
     expect([own.quietFrom, own.quietTo]).toEqual(["21:00", "08:00"]);
-    // Settings › Notifications says whose quiet hours apply.
-    expect(kinQuietSource(profile, company, "en-US")).toBe(
-      "The company's quiet hours, 9:00 PM to 8:00 AM",
-    );
+    // Company hours follow the person's clock, except for the owner.
+    expect(kinQuietSource(profile, company, "en-US")).toBe("Company default · India Standard Time");
     const set = { ...profile, quietHours: { from: "23:00", to: "06:30" } };
-    expect(kinQuietSource(set, company, "en-US")).toBe("Your quiet hours, 11:00 PM to 6:30 AM");
-    // A profile's row says whose the hours are only when they are the company's.
-    expect(kinQuietLine(profile, company, "en-GB")).toBe("The company's, 21:00 – 08:00");
-    expect(kinQuietLine(set, company, "en-GB")).toBe("23:00 – 06:30");
+    expect(kinQuietSource(set, company, "en-US")).toBe("Custom hours · India Standard Time");
+    expect(kinQuietLine(profile, company, "en-GB")).toBe(
+      "21:00 – 08:00 · Company default · India Standard Time",
+    );
+    expect(kinQuietLine(set, { ...company, isOwner: true }, "en-GB")).toBe(
+      "23:00 – 06:30 · Custom hours · UTC",
+    );
+    expect(
+      kinQuietSource(profile, company, "en-GB", undefined, {
+        ...own,
+        quietFrom: "20:00",
+        timeZone: "",
+      }),
+    ).toBe("Custom hours · UTC");
     const mine = { ...company, mine: true };
     expect(kinProfileChanges(profile, own, mine)).toEqual({ ok: true, changes: {} });
     expect(kinProfileChanges(profile, { ...own, quietTo: "07:00" }, mine)).toEqual({

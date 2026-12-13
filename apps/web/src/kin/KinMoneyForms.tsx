@@ -42,6 +42,8 @@ import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkDayOf } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { KIN_DEFAULT_HOME_CURRENCY, type KinFileRef, type KinRecordKey } from "@t3tools/contracts";
+import { KIN_FILES, kinFilesUploadRefused } from "@t3tools/client-runtime/kin/kinFiles";
+import { useMessages } from "gt-react";
 import { ChevronDownIcon, FileIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
@@ -81,6 +83,8 @@ import {
 } from "../components/ui/select";
 import { Spinner } from "../components/ui/spinner";
 import { Textarea } from "../components/ui/textarea";
+import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
+import { uploadKinFile } from "./useKinFiles";
 import { randomUUID } from "../lib/utils";
 import { KinLinesEditor } from "./KinMoneyAnswers";
 import { KinPlaceCombobox } from "./KinPlaceCombobox";
@@ -876,6 +880,29 @@ export function KinNewExpenseDialog(
   const [problem, setProblem] = useState<string | null>(null);
   const [requestId] = useState(randomUUID);
   const saving = useKinNewExpense(props);
+  const m = useMessages();
+  const picker = useRef<HTMLInputElement>(null);
+  const attach = async (file: File) => {
+    setProblem(null);
+    const error = await saving.attach(m(KIN_FILES.uploadFailed), async () => {
+      const refused = kinFilesUploadRefused([file], m);
+      if (refused !== null) return refused;
+      const held = new Set<string>();
+      const release = () => {
+        for (const id of held) releaseAttachmentUpload(id);
+      };
+      const failed = m(KIN_FILES.uploadFailed);
+      const uploaded = await uploadKinFile(props.environmentId, file, held, failed).catch(
+        () => null,
+      );
+      if (uploaded === null) {
+        release();
+        return failed;
+      }
+      return { file: uploaded, release };
+    });
+    setProblem(error);
+  };
   const currency = useKinHomeCurrency(props) ?? KIN_DEFAULT_HOME_CURRENCY;
   const lists = useKinLists(props, { enabled: true });
   const directory = useKinWorkDirectory(props, true);
@@ -952,7 +979,7 @@ export function KinNewExpenseDialog(
     <FormDialog
       title={KIN_MONEY_FORMS.expense.title}
       {...(choices.first ? { detail: KIN_MONEY_FORMS.expense.firstList } : {})}
-      typed={kinExpenseTyped(draft, opened)}
+      typed={saving.receipt !== null || kinExpenseTyped(draft, opened)}
       busy={saving.busy}
       discardTitle={KIN_MONEY_FORMS.discard.expense}
       saveLabel={slip === null ? KIN_MONEY_FORMS.expense.save : KIN_AMOUNT_SLIP.save}
@@ -1064,16 +1091,64 @@ export function KinNewExpenseDialog(
       )}
       {choices.receipt ? (
         <div className="flex flex-col gap-1.5">
-          {pick(
-            ids.receipt,
-            KIN_MONEY_FORMS.expense.receipt,
-            draft.receipt ?? "",
-            KIN_MONEY_FORMS.expense.noReceipt,
-            held.slice(0, 30).map((file) => ({ value: file.attachmentId, label: file.name })),
-            (receipt) => set({ receipt: receipt === "" ? null : receipt }),
+          {saving.receipt !== null ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 break-all text-sm">{saving.receipt.name}</span>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving.busy}
+                onClick={saving.removeReceipt}
+              >
+                {m(KIN_MONEY_FORMS.expense.removeReceipt)}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <input
+                type="file"
+                ref={picker}
+                hidden
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file !== undefined) void attach(file);
+                }}
+              />
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving.busy}
+                  onClick={() => picker.current?.click()}
+                >
+                  <FileIcon />
+                  {m(
+                    saving.uploading ? KIN_FILES.uploading : KIN_MONEY_FORMS.expense.attachReceipt,
+                  )}
+                </Button>
+              </div>
+              {held.length === 0
+                ? null
+                : pick(
+                    ids.receipt,
+                    KIN_MONEY_FORMS.expense.receipt,
+                    draft.receipt ?? "",
+                    KIN_MONEY_FORMS.expense.noReceipt,
+                    held
+                      .slice(0, 30)
+                      .map((file) => ({ value: file.attachmentId, label: file.name })),
+                    (receipt) => set({ receipt: receipt === "" ? null : receipt }),
+                  )}
+              {held.length === 0 ? null : (
+                <span className="text-xs text-muted-foreground">
+                  {m(KIN_MONEY_FORMS.expense.receiptHint)}
+                </span>
+              )}
+            </>
           )}
           <span className="text-xs text-muted-foreground">
-            {KIN_MONEY_FORMS.expense.receiptHint}
+            {m(KIN_MONEY_FORMS.expense.directHint)}
           </span>
         </div>
       ) : null}

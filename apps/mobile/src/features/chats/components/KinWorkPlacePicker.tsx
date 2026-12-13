@@ -51,6 +51,8 @@ export function KinWorkPlacePicker(given: {
   /** Whether "None" is offered: the host may let a value change but not be cleared. */
   readonly clearable?: boolean;
   readonly onOpen?: () => void;
+  /** Says the held name whole under the label, wrapping, instead of cut at the row's end. */
+  readonly wrapHeld?: boolean;
   /** A client's: who owes the task, us or them. */
   readonly side?: {
     readonly value: "ours" | "theirs";
@@ -134,11 +136,20 @@ export function KinWorkPlacePicker(given: {
       <ListRow
         icon={props.icon}
         label={props.label}
-        detail={held?.title ?? none}
-        detailEllipsizeMode="tail"
-        {...(held !== null && side?.value === "theirs"
-          ? { description: KIN_WORK_NEW_COPY.sideTheirs }
-          : {})}
+        {...(props.wrapHeld === true && held !== null
+          ? {
+              description:
+                side?.value === "theirs"
+                  ? `${held.title}\n${KIN_WORK_NEW_COPY.sideTheirs}`
+                  : held.title,
+            }
+          : {
+              detail: held?.title ?? none,
+              detailEllipsizeMode: "tail" as const,
+              ...(held !== null && side?.value === "theirs"
+                ? { description: KIN_WORK_NEW_COPY.sideTheirs }
+                : {}),
+            })}
         disabled={props.disabled}
         onPress={() => (open ? close() : setOpen(true))}
       />

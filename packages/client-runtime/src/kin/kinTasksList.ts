@@ -94,6 +94,13 @@ export const KIN_TASKS = {
   with: (name: string) => `with ${name}`,
   withCount: (count: number) => `with ${count}`,
   withYou: "with you",
+  /** A row's audience, said only where it isn't its project's usual one (`kinTaskAudienceWord`). */
+  audience: { team: "Shared with team", me: "Private" },
+  /** What tapping a folded heading does, said to a screen reader and as a pointer's hint. */
+  showDelegated: "Shows these tasks",
+  hideDelegated: "Hides these tasks",
+  searchAll: (text: string) => `Search all Spaces for “${text}”`,
+  searchAllNote: "Only what you can open. Back returns to these filters.",
 } as const;
 
 export const KIN_TASK_GROUP_BY: ReadonlyArray<{
@@ -114,7 +121,7 @@ export const KIN_TASK_FILTER = {
   scope: "Whose list",
   status: "Show",
   open: "Open",
-  done: "Done",
+  done: "Closed",
   only: "Only show",
   any: "Anything open",
   week: "Due this week",
@@ -225,7 +232,7 @@ export function kinTaskFilter(input: {
       label: view === "open" ? KIN_TASK_FILTER.open : KIN_TASK_FILTER.done,
       count: count(view),
       selected: view === "closed" ? done : !done,
-      next: { ...filter, view } satisfies KinWorkFilter,
+      next: { ...filter, view, result: "both" } satisfies KinWorkFilter,
     })),
     only: done
       ? []
@@ -280,6 +287,8 @@ export const kinNeedsYouCount = (input: {
 export interface KinTaskLine {
   /** Null on the reader's own Tasks for a task they hold: the list is theirs. */
   readonly holder: string | null;
+  /** Who sees it, beside the holder, only where that isn't its project's usual audience. */
+  readonly audience: string | null;
   /** Who else is on it, after the holder: "with Asha", "with 2", or "with you" for the reader. */
   readonly with: string | null;
   readonly lead: { readonly text: string; readonly tone: "late" | "soon" | "working" } | null;
@@ -337,6 +346,7 @@ export function kinTaskLine(
   const only = on[0];
   return {
     holder: options.ownList === true && mine ? null : kinWorkName(record.owner, names),
+    audience: kinTaskAudienceWord(record),
     with: on.some((who) => who._tag === "person" && who.personId === names.me)
       ? KIN_TASKS.withYou
       : only === undefined
@@ -350,6 +360,7 @@ export function kinTaskLine(
             ),
     lead,
     rest: [
+      closed ? kinWorkStatusText(record, names) : null,
       waiting,
       due,
       record.steps === undefined ? null : KIN_WORK_STEPS.count(record.steps),
@@ -359,6 +370,19 @@ export function kinTaskLine(
       .join(" · "),
     urgent: record.urgent === true && !closed,
   };
+}
+
+/**
+ * A task's audience in a row's words where it differs from the usual one: its people and its
+ * project's (`kinWorkAudience`). Private by its project or client is that project's usual, so
+ * only its own private mark or sharing with the team is said; the task's page says it in full.
+ */
+export function kinTaskAudienceWord(
+  record: Pick<KinRecord, "sensitive" | "sensitiveInherited" | "shared" | "state">,
+): string | null {
+  if (kinWorkClosed(record.state) || record.sensitiveInherited === true) return null;
+  if (record.sensitive) return KIN_TASKS.audience.me;
+  return record.shared === true ? KIN_TASKS.audience.team : null;
 }
 
 /** The client (else project) every one of several tasks names, which their rows needn't repeat. */
@@ -508,6 +532,8 @@ export type KinTasksItem<R extends KinRecord> =
       readonly aside: string | null;
       /** A project heading opens the project. */
       readonly project: { readonly key: string; readonly title: string } | null;
+      /** A heading that folds its rows away: Mine's tasks waiting on others. */
+      readonly fold?: { readonly open: boolean };
     }
   | { readonly type: "clear"; readonly key: string }
   /** A deal or prospect that stopped moving, with the client page's answers to it. */
@@ -676,15 +702,53 @@ export function kinTasksDealFactsOf(
   );
 }
 
-/** `kinTasksDealFactsOf` as rows, with the client page's answers. */
+/**
+ * Of the reader's facts, those a narrowed or searched Tasks still shows: about its client or
+ * project, and with every word searched in what it is about. They wait on the reader, so a list of
+ * someone else's tasks, closed ones, or one Only show view has none.
+ */
+function kinTasksFactsMatching(
+  facts: ReadonlyArray<KinPulseFact>,
+  filter: KinWorkFilter,
+  me: KinWorkNames["me"],
+): ReadonlyArray<KinPulseFact> {
+  if (filter.view !== "open") return [];
+  if (filter.owner !== null && !(filter.owner._tag === "person" && filter.owner.personId === me))
+    return [];
+  const words = filter.text
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => word !== "");
+  return facts.filter((fact) => {
+    if (filter.party !== null && fact.scope.clientKey !== filter.party.key) return false;
+    if (filter.project !== null && fact.scope.projectKey !== filter.project.key) return false;
+    const about = [
+      fact.subject.title,
+      fact.subject.key,
+      fact.subject.number,
+      fact.scope.clientTitle,
+      fact.scope.projectTitle,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" ")
+      .toLowerCase();
+    return words.every((word) => about.includes(word));
+  });
+}
+
+/** `kinTasksDealFactsOf` as rows, with the client page's answers; narrowed to `filter` when given. */
 export function kinTasksDealFacts(input: {
   readonly ownerLevel: boolean;
   readonly names: KinWorkNames;
   readonly now: Date;
   readonly pulse?: KinPulseScreenRead | null | undefined;
+  /** A narrowed or searched list's filter (`kinTasksFactsMatching`). */
+  readonly filter?: KinWorkFilter;
 }): ReadonlyArray<KinAttentionRow> {
   const { names, ownerLevel } = input;
-  const facts = kinTasksDealFactsOf(input.pulse, { ownerLevel, me: names.me });
+  const mine = kinTasksDealFactsOf(input.pulse, { ownerLevel, me: names.me });
+  const facts =
+    input.filter === undefined ? mine : kinTasksFactsMatching(mine, input.filter, names.me);
   const asOf = input.pulse?.asOf;
   if (facts.length === 0 || asOf === undefined) return [];
   return kinAttention(
@@ -697,11 +761,13 @@ export function kinTasksDealFacts(input: {
   ).open;
 }
 
+/** Mine puts the reader's own work first and what waits on others below it, folded. */
+const MINE_PLACES: ReadonlyArray<KinWorkMovePlace> = ["needsYou", "comingUp", "noDate", "waiting"];
+
 /**
- * Tasks grouped by whose move: Needs you, Waiting on others, your own due past the coming week,
- * then your own with no date, then the rest of the team (a teammate's projects), each in the host's
- * order, headed by the host's counts; then the Done row, and a teammate's note on what they see.
- * An all-clear is for an empty list, not a section above other work.
+ * Tasks by whose move, each group in the host's order under its count, then Done and a teammate's
+ * note. Mine puts the reader's own work first and folds Waiting on others below until opened (the
+ * host moves one that needs the reader again into Needs you); Team adds the rest of the team.
  */
 export function kinTasksByMove<R extends KinRecord>(input: {
   readonly records: ReadonlyArray<R>;
@@ -721,6 +787,8 @@ export function kinTasksByMove<R extends KinRecord>(input: {
   readonly held?: ReadonlyArray<KinTaskTicked<R>>;
   /** Mine leaves the rest of the team's tasks to Team. */
   readonly mine?: boolean;
+  /** Mine's Waiting on others is unfolded. */
+  readonly delegatedOpen?: boolean;
 }): ReadonlyArray<KinTasksItem<R>> {
   const { records, moves, counts, names, ownerLevel } = input;
   if (!input.read) return [];
@@ -747,16 +815,33 @@ export function kinTasksByMove<R extends KinRecord>(input: {
           ? KIN_TASKS.yourProjects
           : KIN_TASKS.groups[place];
   const items: Array<KinTasksItem<R>> = [];
-  const visiblePlaces = KIN_WORK_MOVE_PLACES.filter((place) => place !== "rest" || !input.mine);
+  const visiblePlaces = input.mine === true ? MINE_PLACES : KIN_WORK_MOVE_PLACES;
+  const folded = (place: KinWorkMovePlace) =>
+    input.mine === true && place === "waiting" && input.delegatedOpen !== true;
   const allClear =
     facts.length === 0 && (counts?.needsYou ?? 0) === 0 && (input.needsYou ?? 0) === 0;
   const anchors = new Set(input.held?.map((held) => held.after));
   const hasTasks = visiblePlaces.some(
-    (place) => placed.get(place)!.length > 0 || anchors.has(`group:${place}`),
+    (place) => !folded(place) && (placed.get(place)!.length > 0 || anchors.has(`group:${place}`)),
   );
   for (const place of visiblePlaces) {
     const rows = placed.get(place)!;
     const count = place === "needsYou" ? input.needsYou : (counts?.[place] ?? null);
+    if (input.mine === true && place === "waiting") {
+      // Folded or open, the heading stays while anything waits, so the way back is in view.
+      if (rows.length === 0 && (count ?? 0) === 0 && !anchors.has(`group:${place}`)) continue;
+      items.push({
+        type: "heading",
+        key: `group:${place}`,
+        title: title(place),
+        count: fromHost ? count : rows.length,
+        aside: null,
+        project: null,
+        fold: { open: !folded(place) },
+      });
+      if (!folded(place)) pushTasks(items, rows, false);
+      continue;
+    }
     // A group counted but not on the pages read yet waits for Show more rather than heading nothing.
     if (
       rows.length === 0 &&
@@ -801,6 +886,49 @@ export function kinTasksByMove<R extends KinRecord>(input: {
         input.clientsOn === false ? KIN_TASKS.teammateFootWithoutClients : KIN_TASKS.teammateFoot,
     });
   return items;
+}
+
+/**
+ * A narrowed or searched list with the reader's matching decisions above its tasks, under Needs
+ * you's heading, so a client with no tasks still shows what waits on the reader there.
+ */
+export function kinTasksWithFacts<R extends KinRecord>(
+  items: ReadonlyArray<KinTasksItem<R>>,
+  facts: ReadonlyArray<KinAttentionRow>,
+): ReadonlyArray<KinTasksItem<R>> {
+  if (facts.length === 0) return items;
+  const head: Array<KinTasksItem<R>> = [
+    {
+      type: "heading",
+      key: "group:needsYou",
+      title: KIN_TASKS.groups.needsYou,
+      count: facts.length,
+      aside: null,
+      project: null,
+    },
+    ...facts.map((row, index) => ({
+      type: "fact" as const,
+      key: row.factKey,
+      row,
+      first: index === 0,
+      last: index === facts.length - 1,
+    })),
+  ];
+  if (items.length === 0) return head;
+  return items[0]?.type === "heading"
+    ? [...head, ...items]
+    : [
+        ...head,
+        {
+          type: "heading",
+          key: "tasks",
+          title: KIN_PERSON_TASKS.title,
+          count: null,
+          aside: null,
+          project: null,
+        },
+        ...items,
+      ];
 }
 
 type Bucket = {

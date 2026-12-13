@@ -78,7 +78,16 @@ export const LISTS: Record<ListName, List> = {
     categories: ["client", "vendor", "prospect"],
     // Tax ids are configuration for invoices; computing tax is not Kin's. `source` is where it
     // came from and `tags` the company's own words for it.
-    fields: ["terms", "address", "gstin", "accountsForTax", "placeOfSupply", "source", "tags"],
+    fields: [
+      "terms",
+      "address",
+      "gstin",
+      "accountsForTax",
+      "placeOfSupply",
+      "source",
+      "tags",
+      "nickname",
+    ],
   },
   contacts: {
     name: "Contacts",
@@ -103,6 +112,10 @@ export const LISTS: Record<ListName, List> = {
       "repos",
       "billing",
       "value",
+      "billableHours",
+      "hourlyRate",
+      "hourlyCap",
+      "agreedTotal",
       "startsOn",
       "renewsOn",
       "noticeDays",

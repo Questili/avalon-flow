@@ -92,6 +92,11 @@ export function KinPeoplePicker(
           {view.empty}
         </Text>
       )}
+      {view.note === null ? null : (
+        <Text textRole="footnote" className="px-4 text-foreground-muted">
+          {view.note}
+        </Text>
+      )}
     </View>
   );
 }

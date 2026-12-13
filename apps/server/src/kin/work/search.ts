@@ -18,6 +18,7 @@ import {
   isSuggestion,
   keptEntry,
   sensitiveNow,
+  mistakenPromise,
 } from "./recordRows.ts";
 import {
   docKindWords,
@@ -192,6 +193,7 @@ export const search = Effect.fn("KinSearch.search")(function* (
   const allKeys = input.allKeys ?? (input.kinds === undefined || input.kinds.length === 0);
   const onTeamList = shared.length === 0 ? sql`0 = 1` : sql`r.register_id IN ${sql.in(shared)}`;
   const visible = [
+    sql`NOT ${mistakenPromise(sql)}`,
     sql`r.org_id = ${stableBinding(sql, orgId)}`,
     // The bank's rows only through the bank opt-in, whatever kind or key was asked for.
     bank === undefined

@@ -162,6 +162,24 @@ describe("kinWorkListQuery", () => {
     ).toEqual({ orgId, ...expected });
   });
 
+  it("keeps mistakes out of both normal outcomes and only requests them explicitly", () => {
+    const closed = { ...KIN_WORK_DEFAULT_FILTER, view: "closed" as const };
+    expect(kinWorkListQuery(orgId, { ...closed, result: "both" }, now.getTime(), true)).toEqual({
+      orgId,
+      open: false,
+    });
+    expect(kinWorkListQuery(orgId, { ...closed, result: "mistake" }, now.getTime(), true)).toEqual({
+      orgId,
+      open: false,
+      mistakenOnly: true,
+    });
+    for (const result of ["done", "dropped"] as const)
+      expect(kinWorkListQuery(orgId, { ...closed, result }, now.getTime(), true)).toEqual({
+        orgId,
+        open: false,
+        states: [result],
+      });
+  });
   it("adds whose it is and the words searched for, trimmed", () => {
     expect(
       kinWorkListQuery(
@@ -1133,6 +1151,19 @@ describe("kinWorkRow", () => {
     try {
       for (const device of [held, "Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
         if (device !== undefined) process.env.TZ = device;
+        const milestone = kinWorkItemView(
+          detail({
+            ...due,
+            key: "M-1",
+            tasks: [record({ state: "done" }), record({ state: "dropped" })],
+          }),
+          where,
+          after,
+          50,
+          place,
+        );
+        expect(milestone.heading).toBe("Milestone");
+        expect(milestone.milestoneSummary).toBe("Due Fri, Dec 4, 2026 · 1 of 1 completed");
         expect([read(before), read(after)]).toEqual([
           {
             row: "Due tomorrow",

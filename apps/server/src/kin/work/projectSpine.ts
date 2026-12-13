@@ -4,6 +4,7 @@ import {
   type KinMoney,
   type KinOrgId,
   type KinProjectMoney,
+  type KinProjectPage,
   type KinProjectPerson,
   type KinRecord,
   type KinRecordRef,
@@ -16,7 +17,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { sectionsOf } from "./docBody.ts";
 import { latestOf } from "./docs.ts";
 import { KinRecords } from "./KinRecords.ts";
-import { fieldList, fieldText, parseFields } from "./lists.ts";
+import { fieldList, fieldText, isMoney, parseFields, type FieldValues } from "./lists.ts";
+import { pricedQuantity } from "./money.ts";
 import { iso, principal, type RecordRow, selectRecords, toRecord } from "./recordRows.ts";
 import { playbookThreshold } from "./playbooks.ts";
 import { listDef } from "./registers.ts";
@@ -297,9 +299,51 @@ export const moneyOf = Effect.fn("KinProjectSpine.money")(function* (
   const receipts = yield* sums("receipts", false);
   const of = (money: ReadonlyArray<KinMoney> | undefined) => [...(money ?? [])];
   return {
-    quoted: of(quotes?.total),
+    quoted: of(quotes?.accepted),
+    awaitingAcceptance: of(quotes?.sent),
     invoiced: of(invoices?.total),
     received: of(receipts?.total),
     unpaid: of(invoices?.owed),
   } satisfies KinProjectMoney;
 });
+
+export function hourlyTerms(fields: FieldValues) {
+  const amount = (key: string) => {
+    const value = fields[key];
+    return value !== undefined && isMoney(value) ? value : null;
+  };
+  return {
+    billableHours: fieldText(fields, "billableHours"),
+    hourlyRate: amount("hourlyRate"),
+    hourlyCap: amount("hourlyCap"),
+    agreedTotal: amount("agreedTotal"),
+  };
+}
+
+/** All hours and invoices are cumulative for this project. Its legacy value is neither rate nor cap. */
+export function hourlyEstimate(
+  row: RecordRow,
+  money: KinProjectMoney,
+): KinProjectPage["hourlyEstimate"] {
+  if (row.state !== "open" || !row.confirmed || money.quoted.length > 0) return undefined;
+  const fields = parseFields(row.fieldsJson);
+  if (fields.billing !== "hourly" || fields.agreedTotal !== undefined) return undefined;
+  const { billableHours, hourlyRate, hourlyCap } = hourlyTerms(fields);
+  if (billableHours === null) return { problem: hourlyRate === null ? "hoursAndRate" : "hours" };
+  if (hourlyRate === null) return { problem: "rate" };
+  const { currency } = hourlyRate;
+  if (hourlyCap !== null && hourlyCap.currency !== currency) return { problem: "currency" };
+  const product = pricedQuantity(billableHours, hourlyRate.minor);
+  if (product === undefined || product > BigInt(Number.MAX_SAFE_INTEGER))
+    return { problem: "overflow" };
+  const minor = Math.min(Number(product), hourlyCap?.minor ?? Number.MAX_SAFE_INTEGER);
+  const invoiced = money.invoiced.find((one) => one.currency === currency) ?? {
+    minor: 0,
+    currency,
+  };
+  return {
+    total: { minor, currency },
+    invoiced,
+    remaining: { minor: Math.max(0, minor - invoiced.minor), currency },
+  };
+}

@@ -35,9 +35,11 @@ import * as KinShell from "../shell/KinShell.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Deals from "../work/deals.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
 import * as Work from "../work/ownerWork.ts";
+import { presetDefinition } from "../work/registers.ts";
 import { KIN_OWNER_LEVEL, keyedViewer, viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
@@ -155,7 +157,7 @@ describe("a sales teammate's money in a space", () => {
         const catalogue = yield* KinSpaces.catalogue(who("zoya"), orgId);
         assert.deepStrictEqual(
           catalogue.sources.map((one) => one.list),
-          ["clients", "deals"],
+          ["clients", "deals", "work", "projects"],
         );
         assert.isTrue(catalogue.sources.every((one) => KIN_SPACE_LISTS.includes(one.list)));
         const value = catalogue.sources
@@ -183,13 +185,20 @@ describe("access lives only in the data", () => {
           blocks: catalogue.blocks.length,
         };
       });
-      const all = { catalogue: ["clients", "deals"], view: ["clients", "deals"], blocks: 8 };
+      const all = {
+        catalogue: ["clients", "deals", "work", "projects", "invoices"],
+        view: ["clients", "deals"],
+        blocks: 8,
+      };
       assert.deepStrictEqual(yield* lists("rhea"), all);
       assert.deepStrictEqual(yield* lists("meera"), all);
-      assert.deepStrictEqual(yield* lists("zoya"), all);
+      assert.deepStrictEqual(yield* lists("zoya"), {
+        ...all,
+        catalogue: ["clients", "deals", "work", "projects"],
+      });
       assert.deepStrictEqual(yield* lists("mira"), all);
       // Without Clients, neither list exists for Dev: not named, not read, and refused in a part.
-      assert.deepStrictEqual(yield* lists("dev"), { catalogue: [], view: [], blocks: 8 });
+      assert.deepStrictEqual(yield* lists("dev"), { catalogue: ["work"], view: [], blocks: 8 });
       const refused = yield* shape("dev", {
         ops: [
           {
@@ -655,7 +664,12 @@ it.effect("a space shows nothing of a section the company switched off, and stay
         assert.deepStrictEqual(yield* lists(name), [...left], `${name} without ${off}`);
         assert.deepStrictEqual(
           (yield* KinSpaces.catalogue(who(name), orgId)).sources.map((one) => one.list),
-          [...left],
+          [
+            ...left,
+            "work",
+            ...(off === "clients" ? [] : ["projects"]),
+            ...(name === "rhea" ? ["invoices"] : []),
+          ],
         );
       }
     }
@@ -1992,3 +2006,675 @@ describe("Looked after by scopes deals and their visible prospects", () => {
     }).pipe(Effect.provide(layer)),
   );
 });
+
+describe("team starter and personal layouts", () => {
+  it.effect(
+    "a named team space reads live records without copying private layouts or widening access",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const space = "team-90abcdef12345678";
+        const create = {
+          orgId,
+          space: "prospects",
+          team: true as const,
+          rev: 0,
+          create: { id: space, name: "Wholesale" },
+        };
+        const view = (name: string) => KinSpaces.view(who(name), { orgId, space });
+        yield* shape("rhea", { ops: [{ op: "name", name: "Personal leads" }] });
+        yield* Effect.flip(KinSpaces.shape(caller("zoya"), create));
+        assert.isTrue((yield* KinSpaces.shape(caller("rhea"), create)).ok);
+        yield* Effect.flip(KinSpaces.shape(caller("rhea"), create));
+        const added = yield* view("zoya");
+        assert.strictEqual(added.body.name, "Wholesale");
+        assert.deepStrictEqual(
+          added.lists,
+          (yield* KinSpaces.view(who("zoya"), { orgId, space: "prospects" })).lists,
+        );
+        assert.isFalse(
+          (yield* KinSpaces.list(who("dev"), orgId)).spaces.some((item) => item.id === space),
+        );
+        const picked = yield* KinSpaces.setBar(who("rhea"), {
+          orgId,
+          scope: "team",
+          rev: 0,
+          tabs: ["space:" + space],
+        });
+        assert.deepStrictEqual(picked.team.tabs, ["space:" + space]);
+        const team = { orgId, space, team: true as const };
+        yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: 1,
+          editor: { personId: id("zoya"), grant: true },
+        });
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("zoya"), {
+            ...team,
+            rev: 1,
+            ops: [{ op: "name", name: "Shops" }],
+          })).ok,
+        );
+        assert.strictEqual((yield* view("rhea")).body.name, "Shops");
+        yield* Effect.flip(KinSpaces.shape(caller("zoya"), { ...team, rev: 2, archive: true }));
+        yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: 2,
+          field: { _tag: "add", list: "clients", kind: "step", label: "Review" },
+        });
+        const beforeArchive = yield* view("rhea");
+        const field = beforeArchive.team!.fields![0]!;
+        const { key, rev } = beforeArchive.lists.find((one) => one.list === "clients")!.rows[0]!;
+        yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 3, archive: true });
+        yield* Effect.flip(
+          KinSpaces.change(caller("rhea"), {
+            orgId,
+            space,
+            change: { _tag: "edit", list: "clients", key, rev, values: { [field.name]: "Done" } },
+          }),
+        );
+        yield* Effect.flip(view("zoya"));
+        assert.deepStrictEqual((yield* KinSpaces.list(who("zoya"), orgId)).bar.team.tabs, []);
+        yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 4, archive: false });
+        assert.strictEqual((yield* view("zoya")).body.name, "Shops");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "only an owner delegates; editor changes never overwrite a personal layout or widen record access",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const view = (name: string) => KinSpaces.view(who(name), { orgId, space: "prospects" });
+        const rename = (name: string) => [{ op: "name" as const, name }];
+        const team = { team: true as const, rev: 0 };
+        const edit = { ...team, ops: rename("New business") };
+        const reason = (error: unknown) => (isChatError(error) ? error.reason : "unexpected");
+        const grant = { ...team, editor: { personId: id("zoya"), grant: true } };
+        assert.strictEqual(reason(yield* Effect.flip(shape("zoya", edit))), "not_allowed");
+        assert.isTrue((yield* shape("rhea", grant)).ok);
+        assert.isTrue((yield* view("zoya")).team?.edit);
+        assert.isUndefined((yield* view("zoya")).team?.editors);
+        assert.strictEqual(
+          reason(
+            yield* Effect.flip(
+              shape("zoya", { ...team, editor: { personId: id("dev"), grant: true } }),
+            ),
+          ),
+          "not_allowed",
+        );
+        assert.isTrue((yield* shape("mira", { ops: rename("My leads") })).ok);
+        const before = yield* view("dev");
+        assert.isTrue((yield* shape("zoya", edit)).ok);
+        assert.strictEqual((yield* view("rhea")).body.name, "New business");
+        assert.strictEqual((yield* view("mira")).body.name, "My leads");
+        assert.deepStrictEqual((yield* view("dev")).lists, before.lists);
+        assert.isFalse((yield* shape("rhea", edit)).ok);
+        assert.isTrue((yield* shape("mira", { restore: 0 })).ok);
+        assert.strictEqual((yield* view("mira")).body.name, "New business");
+        assert.isTrue(
+          (yield* shape("rhea", {
+            team: true,
+            rev: 1,
+            editor: { personId: id("zoya"), grant: false },
+          })).ok,
+        );
+        assert.strictEqual(
+          reason(yield* Effect.flip(shape("zoya", { team: true, rev: 1, undo: true }))),
+          "not_allowed",
+        );
+        assert.isTrue((yield* shape("rhea", { team: true, rev: 1, undo: true })).ok);
+        assert.strictEqual((yield* view("mira")).body.name, "Prospects");
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+it.effect(
+  "Tasks reads the same work record through the viewer’s live scope, not a Space copy",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const task = yield* Work.create([owner], {
+        orgId,
+        clientRequestId: "secret",
+        title: "A private task",
+      });
+      const input = { orgId, space: "tasks" };
+      const page = yield* KinSpaces.view(who("rhea"), input);
+      assert.strictEqual(page.lists[0]?.rows[0]?.key, task.key);
+      assert.strictEqual(page.lists[0]?.rows[0]?.rev, task.rev);
+      assert.isFalse(
+        (yield* KinSpaces.rows(who("dev"), { ...input, part: "entries" })).rows.some(
+          (row) => row.key === task.key,
+        ),
+      );
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller("rhea"), {
+          ...input,
+          ops: [{ op: "set", part: "entries", props: { layout: "table" } }],
+        })).ok,
+      );
+      assert.strictEqual(
+        (yield* KinSpaces.view(who("rhea"), input)).lists[0]?.rows[0]?.key,
+        task.key,
+      );
+      assert.strictEqual((yield* KinSpaces.view(who("dev"), input)).from, "starter");
+      const listed = (name: string) =>
+        Effect.map(KinSpaces.list(who(name), orgId), ({ spaces }) =>
+          spaces.find((item) => item.id === input.space),
+        );
+      assert.isTrue((yield* listed("rhea"))?.customized);
+      assert.isUndefined((yield* listed("dev"))?.customized);
+      const team = { ...input, team: true as const };
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: 0,
+          ops: [{ op: "name", name: "Team work" }],
+        })).ok,
+      );
+      assert.isTrue((yield* listed("dev"))?.customized);
+      assert.strictEqual((yield* listed("dev"))?.name, "Team work");
+      assert.strictEqual((yield* listed("rhea"))?.name, "Tasks");
+      assert.isTrue((yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 1, undo: true })).ok);
+      assert.isUndefined((yield* listed("dev"))?.customized);
+      assert.isTrue((yield* listed("rhea"))?.customized);
+      assert.isTrue(
+        (yield* KinSpaces.shape(caller("rhea"), {
+          ...team,
+          rev: 2,
+          field: { _tag: "add", list: "work", kind: "step", label: "Check proof" },
+        })).ok,
+      );
+      const withStep = yield* listed("dev");
+      assert.isUndefined(withStep?.customized);
+      assert.deepStrictEqual(withStep?.fieldPages, [{ list: "work", page: "entry" }]);
+      assert.isTrue((yield* listed("rhea"))?.customized);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "pages the open Tasks starter, includes a later record by key and refreshes the whole requested prefix",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* Work.create([owner], { orgId, clientRequestId: "work", title: "First" });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`WITH RECURSIVE many(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM many WHERE n<5000)
+    INSERT INTO kin_records (org_id,record_id,register_id,key,title,state,owner_kind,owner_id,side,category,sensitive,confirmed,notes,fields_json,rev,created_by_kind,created_by_id,origin_key,created_at,updated_at)
+    SELECT ${orgId}, 'work-'||n, 'work', 'W-'||(n+1),'Example '||n,CASE WHEN n%2=0 THEN 'done' ELSE 'open' END,
+      'person','rhea','ours','task',0,1,'','{}',1,'person','rhea','example-'||n,n,n FROM many`;
+      yield* sql`UPDATE kin_records SET notes='Confirm the appointment before sending.', urgent=1, steps_json='[{"title":"Verify time","done":true}]' WHERE org_id=${orgId} AND key='W-2'`;
+      const input = { orgId, space: "tasks", part: "entries" };
+      const view = yield* KinSpaces.view([owner], { ...input, openPage: "entry", openKey: "W-2" });
+      assert.lengthOf(view.lists[0]!.rows, 50);
+      assert.strictEqual(view.lists[0]?.total, 2501);
+      assert.strictEqual(view.summaries?.[0]?.count, 2501);
+      assert.strictEqual(view.opened?.[0]?.row.key, "W-2");
+      assert.strictEqual(view.opened?.[0]?.brief, "Confirm the appointment before sending.");
+      assert.isTrue(view.opened?.[0]?.urgent);
+      assert.deepStrictEqual(view.opened?.[0]?.checklist, [{ title: "Verify time", done: true }]);
+      assert.isFalse(JSON.stringify(view.lists).includes("Verify time"));
+      assert.isFalse(JSON.stringify(view.lists).includes("Confirm the appointment"));
+      assert.isUndefined(
+        (yield* KinSpaces.view(who("dev"), { ...input, openPage: "entry", openKey: "W-2" }))
+          .opened?.[0],
+      );
+      const two = yield* KinSpaces.rows([owner], { ...input, cursor: "o:50" });
+      assert.strictEqual(two.nextCursor, "o:100");
+      const refresh = yield* KinSpaces.rows([owner], {
+        ...input,
+        sinceSeq: two.seq,
+        window: 100,
+        limit: 50,
+      });
+      assert.deepStrictEqual(refresh.rows, [...view.lists[0]!.rows, ...two.rows]);
+      yield* KinSpaces.shape(caller("rhea"), {
+        ...input,
+        ops: [{ op: "set", part: "entries", props: { layout: "table" } }],
+      });
+      const personal = yield* KinSpaces.view([owner], input);
+      assert.equal(personal.from, "mine");
+      assert.strictEqual(personal.lists[0]?.total, 2501);
+      assert.deepStrictEqual(
+        (yield* KinSpaces.rows([owner], { ...input, cursor: "o:50" })).rows,
+        two.rows,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a team field uses the existing record revision and survives retire, restore and a personal layout",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const space = { orgId, space: "tasks" };
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('dev-session', ${orgId}, 'dev', 0), ('zoya-session', ${orgId}, 'zoya', 0)`;
+      const task = yield* Work.create([owner], {
+        orgId,
+        title: "Proof",
+        clientRequestId: "proof",
+        owner: { _tag: "person", personId: id("dev") },
+        alsoOn: [{ _tag: "person", personId: id("zoya") }],
+      });
+      const view = () => KinSpaces.view([owner], space);
+      const team = { ...space, team: true as const, rev: 0 };
+      const add = {
+        ...team,
+        field: {
+          _tag: "add" as const,
+          list: "work" as const,
+          kind: "choice" as const,
+          label: "Print finish",
+          choices: ["Matte", "Gloss"],
+        },
+      };
+      yield* Effect.flip(KinSpaces.shape(caller("zoya"), add));
+      yield* KinSpaces.shape(caller("rhea"), {
+        ...team,
+        editor: { personId: id("zoya"), grant: true },
+      });
+      yield* KinSpaces.shape(caller("rhea"), { ...space, ops: [{ op: "name", name: "My view" }] });
+      assert.isTrue((yield* KinSpaces.shape(caller("zoya"), add)).ok);
+      const before = yield* view();
+      assert.strictEqual(before.body.name, "My view");
+      const field = before.team!.fields![0]!;
+      const assigned = yield* KinSpaces.view(who("dev"), space);
+      assert.isFalse(assigned.team!.edit);
+      assert.isTrue(assigned.lists[0]!.rows[0]!.can.edit);
+      assert.isTrue(assigned.lists[0]!.fields.find((one) => one.name === field.name)?.writes);
+      assert.isFalse((yield* KinSpaces.view(who("zoya"), space)).lists[0]!.rows[0]!.can.edit);
+      const write = (name: string, value: string, rev = task.rev, actor = "rhea") =>
+        KinSpaces.change(caller(actor), {
+          ...space,
+          change: { _tag: "edit", list: "work", key: task.key, rev, values: { [name]: value } },
+        });
+      yield* Effect.flip(write(field.name, "Other", task.rev, "dev"));
+      yield* Effect.flip(write(field.name, "Gloss", task.rev, "zoya"));
+      yield* Effect.flip(write(field.name, "Gloss", task.rev, "mira"));
+      yield* Effect.flip(
+        write(field.name, "Gloss", task.rev, "dev").pipe(
+          Effect.provideService(CodingAgentCall, "dev-key"),
+        ),
+      );
+      yield* Effect.flip(write("xSpace00000000000000", "Gloss"));
+      const changed = yield* write(field.name, "Gloss", task.rev, "dev");
+      assert.strictEqual(changed.rev, task.rev + 1);
+      yield* Effect.flip(write(field.name, "Matte"));
+      const entry = () => view().pipe(Effect.map((result) => result.lists[0]!.rows[0]!));
+      assert.strictEqual((yield* entry()).values[field.name], "Gloss");
+      const retire = {
+        ...team,
+        rev: 1,
+        field: { _tag: "retire" as const, name: field.name, retired: true },
+      };
+      assert.isTrue((yield* KinSpaces.shape(caller("zoya"), retire)).ok);
+      assert.isUndefined((yield* entry()).values[field.name]);
+      yield* Effect.flip(write(field.name, "Matte", changed.rev));
+      assert.isTrue((yield* KinSpaces.shape(caller("rhea"), { ...team, rev: 2, undo: true })).ok);
+      assert.strictEqual((yield* entry()).values[field.name], "Gloss");
+      const step = yield* KinSpaces.shape(caller("rhea"), {
+        ...team,
+        rev: 3,
+        field: { _tag: "add", list: "work", kind: "step", label: "Check proof" },
+      });
+      assert.isTrue(step.ok);
+      const stepName = (yield* view()).team!.fields![1]!.name;
+      const done = yield* write(stepName, "Done", changed.rev, "dev");
+      assert.strictEqual((yield* entry()).values[stepName], "Done");
+      assert.strictEqual((yield* entry()).values.state, "open");
+      yield* sql`UPDATE kin_session_bindings SET revoked_at = 1 WHERE session_id = 'dev-session'`;
+      yield* Effect.flip(write(stepName, "To do", done.rev, "dev"));
+      yield* write(stepName, "To do", done.rev);
+      assert.strictEqual((yield* entry()).values[stepName], "To do");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "space steps follow CRM keepers and project leads, never a reader or an issued invoice",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('mira-session', ${orgId}, 'mira', 0), ('zoya-session', ${orgId}, 'zoya', 0)`;
+      const lead = { _tag: "person" as const, personId: id("mira") };
+      yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Summit",
+        owner: lead,
+        clientRequestId: "summit",
+      });
+      const project = yield* Clients.createProject([owner], {
+        orgId,
+        name: "Invented Route",
+        notes: "Lead-only estimate",
+        owner: lead,
+        clientRequestId: "route",
+      });
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+        VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0, ${JSON.stringify(presetDefinition("invoices", "EUR"))})`;
+      const records = yield* KinRecords.KinRecords;
+      for (const state of ["open", "waiting"] as const) {
+        yield* records.create(orgId, Work.ownerWriter(owner), {
+          list: "invoices",
+          originKey: state,
+          title: state,
+          state,
+          owner: { _tag: "person", personId: id("rhea") },
+          projectId: project.recordId,
+          amount: { minor: 20000, currency: "EUR" },
+        });
+      }
+      for (const [space, list, title, holder, other] of [
+        ["clients", "clients", "Invented Summit", "mira", "zoya"],
+        ["prospects", "deals", "Invented studio site", "zoya", "mira"],
+        ["projects", "projects", "Invented Route", "mira", "zoya"],
+        ["money", "invoices", "open", "mira", "zoya"],
+      ] as const) {
+        assert.isTrue(
+          (yield* KinSpaces.shape(caller("rhea"), {
+            orgId,
+            space,
+            team: true,
+            rev: 0,
+            field: { _tag: "add", list, kind: "step", label: "Check spelling" },
+          })).ok,
+        );
+        const view = yield* KinSpaces.view(who(holder), { orgId, space });
+        const name = view.team!.fields![0]!.name;
+        const source = view.lists.find((one) => one.list === list)!;
+        const row = source.rows.find((one) => one.values.title === title)!;
+        assert.isTrue(source.fields.find((one) => one.name === name)?.writes, list);
+        assert.isTrue(row.can.edit, list);
+        const tick = (person: string, { key, rev }: KinSpaceRow) =>
+          KinSpaces.change(caller(person), {
+            orgId,
+            space,
+            change: { _tag: "edit", list, key, rev, values: { [name]: "Done" } },
+          });
+        yield* Effect.flip(tick(other, row));
+        assert.strictEqual((yield* tick(holder, row)).rev, row.rev + 1);
+        yield* sql`UPDATE kin_session_bindings SET revoked_at=1 WHERE person_id=${holder} AND org_id=${orgId}`;
+        yield* Effect.flip(tick(holder, { ...row, rev: row.rev + 1 }));
+        yield* sql`UPDATE kin_session_bindings SET revoked_at=NULL WHERE person_id=${holder} AND org_id=${orgId}`;
+        if (list === "projects") {
+          const input = { orgId, space, openPage: "entry", openKey: row.key };
+          assert.strictEqual(
+            (yield* KinSpaces.view(who(holder), input)).opened?.[0]?.brief,
+            "Lead-only estimate",
+          );
+          assert.isUndefined((yield* KinSpaces.view(who(other), input)).opened?.[0]?.brief);
+        }
+        if (list === "invoices") {
+          const issued = source.rows.find((one) => one.values.title === "waiting")!;
+          const opened = (key: string) =>
+            KinSpaces.view(who(holder), { orgId, space, openPage: "entry", openKey: key });
+          const detail = (yield* opened(issued.key)).opened?.[0];
+          assert.strictEqual(detail?.project, "Invented Route");
+          assert.deepStrictEqual(detail?.balance, { minor: 20000, currency: "EUR" });
+          assert.isUndefined((yield* opened(row.key)).opened?.[0]?.balance);
+          assert.isFalse(issued.can.edit);
+          yield* Effect.flip(tick(holder, issued));
+        }
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "opened work records gate parent client, project and milestone titles on access, lead role and the Clients section",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const person = (name: string) => ({ _tag: "person" as const, personId: id(name) });
+      const harbor = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Harbor Co",
+        clientRequestId: "harbor-co",
+      });
+      const cedar = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Cedar Labs",
+        clientRequestId: "cedar-labs",
+      });
+      const privateClient = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Private Client",
+        sensitive: true,
+        clientRequestId: "private-client",
+      });
+      const ledProject = yield* Clients.createProject([owner], {
+        orgId,
+        name: "Invented Harbor Build",
+        party: harbor.key,
+        owner: person("dev"),
+        members: [person("zoya")],
+        clientRequestId: "harbor-build",
+      });
+      const sideProject = yield* Clients.createProject([owner], {
+        orgId,
+        name: "Invented Side Project",
+        party: harbor.key,
+        owner: person("rhea"),
+        members: [person("dev")],
+        clientRequestId: "side-project",
+      });
+      const cedarProject = yield* Clients.createProject([owner], {
+        orgId,
+        name: "Invented Cedar Audit",
+        party: cedar.key,
+        owner: person("rhea"),
+        members: [person("dev")],
+        clientRequestId: "cedar-audit",
+      });
+      const sensitiveLedProject = yield* Clients.createProject([owner], {
+        orgId,
+        name: "Invented Stealth Build",
+        party: harbor.key,
+        owner: person("dev"),
+        sensitive: true,
+        clientRequestId: "stealth-build",
+      });
+      const records = yield* KinRecords.KinRecords;
+      const phaseOne = yield* Work.create([owner], {
+        orgId,
+        list: "milestones",
+        title: "Invented Phase One",
+        project: ledProject.key,
+        clientRequestId: "phase-one",
+      });
+      const secretPhase = (yield* records.create(orgId, Work.ownerWriter(owner), {
+        list: "milestones",
+        originKey: "secret-phase",
+        title: "Invented Secret Phase",
+        owner: person("rhea"),
+        projectId: ledProject.recordId,
+        sensitive: true,
+      })).row;
+      const sideMilestone = yield* Work.create([owner], {
+        orgId,
+        list: "milestones",
+        title: "Invented Side Milestone",
+        project: sideProject.key,
+        clientRequestId: "side-milestone",
+      });
+      const stealthMilestone = (yield* records.create(orgId, Work.ownerWriter(owner), {
+        list: "milestones",
+        originKey: "stealth-milestone",
+        title: "Invented Stealth Milestone",
+        owner: person("rhea"),
+        projectId: sensitiveLedProject.recordId,
+      })).row;
+      const stealthTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+        originKey: "stealth-task",
+        title: "Prepare stealth build",
+        projectId: sensitiveLedProject.recordId,
+        owner: person("dev"),
+        fields: { milestone: stealthMilestone.key },
+      })).row;
+      const ledTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+        originKey: "led-task",
+        title: "Ship phase one",
+        notes: "Check harbour specs",
+        partyId: harbor.recordId,
+        projectId: ledProject.recordId,
+        owner: person("zoya"),
+        fields: { milestone: phaseOne.key },
+      })).row;
+      const secretMilestoneTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+        originKey: "secret-milestone-task",
+        title: "Private phase check",
+        partyId: harbor.recordId,
+        projectId: ledProject.recordId,
+        owner: person("dev"),
+        fields: { milestone: secretPhase.key },
+      })).row;
+      const memberPlainTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+        originKey: "member-plain-task",
+        title: "Build side module",
+        partyId: harbor.recordId,
+        projectId: sideProject.recordId,
+        owner: person("dev"),
+        fields: { milestone: sideMilestone.key },
+      })).row;
+      const outsideTask = (yield* records.create(orgId, Work.ownerWriter(owner), {
+        originKey: "outside-task",
+        title: "Review side copy",
+        partyId: harbor.recordId,
+        projectId: sideProject.recordId,
+        owner: person("mira"),
+        fields: { milestone: sideMilestone.key },
+      })).row;
+      const sensitivePartyTask = yield* Work.create([owner], {
+        orgId,
+        title: "Prepare confidential brief",
+        party: privateClient.key,
+        owner: person("zoya"),
+        clientRequestId: "sensitive-party-task",
+      });
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+        VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0, ${JSON.stringify(presetDefinition("invoices", "EUR"))})`;
+      const invoice = (yield* records.create(orgId, Work.ownerWriter(owner), {
+        list: "invoices",
+        originKey: "harbor-inv",
+        title: "Harbor invoice",
+        state: "waiting",
+        team: true,
+        owner: person("rhea"),
+        partyId: harbor.recordId,
+        projectId: ledProject.recordId,
+        amount: { minor: 45_000, currency: "EUR" },
+      })).row;
+
+      const openIn = (name: string, space: "tasks" | "projects" | "money", key: string) =>
+        Effect.map(
+          KinSpaces.view(who(name), { orgId, space, openPage: "entry", openKey: key }),
+          (view) => view.opened?.[0],
+        );
+
+      // Owner sees full parent and milestone detail on a task.
+      const ownerLed = yield* openIn("rhea", "tasks", ledTask.key);
+      assert.strictEqual(ownerLed?.brief, "Check harbour specs");
+      assert.strictEqual(ownerLed?.project, "Invented Harbor Build");
+      assert.strictEqual(ownerLed?.party, "Invented Harbor Co");
+      assert.strictEqual(ownerLed?.milestone, "Invented Phase One");
+
+      // Project lead without Clients switch sees their led project, its client and unlabelled milestone.
+      const leadView = yield* openIn("dev", "tasks", ledTask.key);
+      assert.strictEqual(leadView?.project, "Invented Harbor Build");
+      assert.strictEqual(leadView?.party, "Invented Harbor Co");
+      assert.strictEqual(leadView?.milestone, "Invented Phase One");
+
+      // Project lead never sees a sensitive milestone on their led project.
+      const leadSecretMs = yield* openIn("dev", "tasks", secretMilestoneTask.key);
+      assert.strictEqual(leadSecretMs?.project, "Invented Harbor Build");
+      assert.strictEqual(leadSecretMs?.party, "Invented Harbor Co");
+      assert.isUndefined(leadSecretMs?.milestone);
+      assert.strictEqual(
+        (yield* openIn("rhea", "tasks", secretMilestoneTask.key))?.milestone,
+        "Invented Secret Phase",
+      );
+
+      // Non-lead project member with Clients switch sees project and client, never milestone.
+      const memberWithClients = yield* openIn("zoya", "tasks", ledTask.key);
+      assert.strictEqual(memberWithClients?.project, "Invented Harbor Build");
+      assert.strictEqual(memberWithClients?.party, "Invented Harbor Co");
+      assert.isUndefined(memberWithClients?.milestone);
+
+      // Non-lead project member without Clients switch sees project only — never client (even when
+      // leading another project for that same client) and never milestone.
+      const memberWithoutClients = yield* openIn("dev", "tasks", memberPlainTask.key);
+      assert.strictEqual(memberWithoutClients?.project, "Invented Side Project");
+      assert.isUndefined(memberWithoutClients?.party);
+      assert.isUndefined(memberWithoutClients?.milestone);
+
+      // Task holder outside the project with Clients switch sees client only, never project or milestone.
+      const outsideHolder = yield* openIn("mira", "tasks", outsideTask.key);
+      assert.isUndefined(outsideHolder?.project);
+      assert.strictEqual(outsideHolder?.party, "Invented Harbor Co");
+      assert.isUndefined(outsideHolder?.milestone);
+
+      // Sensitive client never surfaces to a teammate with Clients switch.
+      assert.isUndefined((yield* openIn("zoya", "tasks", sensitivePartyTask.key))?.party);
+      assert.strictEqual(
+        (yield* openIn("rhea", "tasks", sensitivePartyTask.key))?.party,
+        "Invented Private Client",
+      );
+
+      // Sensitive project hides both project and milestone even from its lead.
+      const leadStealth = yield* openIn("dev", "tasks", stealthTask.key);
+      assert.isUndefined(leadStealth?.project);
+      assert.isUndefined(leadStealth?.milestone);
+      const ownerStealth = yield* openIn("rhea", "tasks", stealthTask.key);
+      assert.strictEqual(ownerStealth?.project, "Invented Stealth Build");
+      assert.strictEqual(ownerStealth?.milestone, "Invented Stealth Milestone");
+
+      // Opening a project shows its client to its lead and owners, never to a non-lead member without Clients.
+      assert.strictEqual(
+        (yield* openIn("dev", "projects", ledProject.key))?.party,
+        "Invented Harbor Co",
+      );
+      assert.isUndefined((yield* openIn("dev", "projects", cedarProject.key))?.party);
+      assert.strictEqual(
+        (yield* openIn("rhea", "projects", cedarProject.key))?.party,
+        "Invented Cedar Labs",
+      );
+
+      // Invoice parent titles follow viewer access (money-only teammate without Clients or project membership sees neither).
+      const ownerInvoice = yield* openIn("rhea", "money", invoice.key);
+      assert.strictEqual(ownerInvoice?.project, "Invented Harbor Build");
+      assert.strictEqual(ownerInvoice?.party, "Invented Harbor Co");
+      assert.deepStrictEqual(ownerInvoice?.balance, { minor: 45_000, currency: "EUR" });
+
+      yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = 'mira'`;
+      yield* scopesNamed(orgId);
+      const moneyOnlyInvoice = yield* openIn("mira", "money", invoice.key);
+      assert.isUndefined(moneyOnlyInvoice?.project);
+      assert.isUndefined(moneyOnlyInvoice?.party);
+      assert.deepStrictEqual(moneyOnlyInvoice?.balance, { minor: 45_000, currency: "EUR" });
+
+      // With Clients section switched off, no task or invoice surfaces project, party or milestone (even to owners).
+      const shell = yield* KinShell.KinShell;
+      const { rev } = yield* shell.get(orgId);
+      yield* shell.set(orgId, id("rhea"), rev, [{ id: "clients", on: false }]);
+
+      const ownerClientsOff = yield* openIn("rhea", "tasks", ledTask.key);
+      assert.strictEqual(ownerClientsOff?.brief, "Check harbour specs");
+      assert.isUndefined(ownerClientsOff?.project);
+      assert.isUndefined(ownerClientsOff?.party);
+      assert.isUndefined(ownerClientsOff?.milestone);
+
+      const leadClientsOff = yield* openIn("dev", "tasks", ledTask.key);
+      assert.isUndefined(leadClientsOff?.project);
+      assert.isUndefined(leadClientsOff?.party);
+      assert.isUndefined(leadClientsOff?.milestone);
+
+      const invoiceClientsOff = yield* openIn("rhea", "money", invoice.key);
+      assert.deepStrictEqual(invoiceClientsOff?.balance, { minor: 45_000, currency: "EUR" });
+      assert.isUndefined(invoiceClientsOff?.project);
+      assert.isUndefined(invoiceClientsOff?.party);
+    }).pipe(Effect.provide(layer)),
+);

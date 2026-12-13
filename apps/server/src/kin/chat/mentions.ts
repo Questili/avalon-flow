@@ -1,5 +1,6 @@
 import {
   KIN_TEAM_ROOM_TEAM_ID,
+  kinInvoiceChatRecordId,
   KinMemberId,
   KinPersonId,
   type KinChatId,
@@ -86,7 +87,9 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
     FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId} LIMIT 1`;
   // Only those who may see the chat itself can be named: in a task's chat its viewers (an agent
   // by whom it works for), in the Team room its owner-level people and any agent placed there.
-  const taskChat = linked !== undefined && linked.taskRecordId !== null;
+  const recordChat =
+    linked !== undefined &&
+    (linked.taskRecordId !== null || kinInvoiceChatRecordId(linked.teamId) !== null);
   const teamRoom = linked?.teamId === KIN_TEAM_ROOM_TEAM_ID;
   const rows = yield* sql<{
     memberId: string;
@@ -115,7 +118,7 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
     ORDER BY m.joined_at, CASE m.principal_kind WHEN 'agent' THEN 0 ELSE 1 END, m.member_id`;
   const candidates: Array<MentionCandidate> = [];
   for (const row of rows) {
-    if (taskChat || (teamRoom && row.kind === "person")) {
+    if (recordChat || (teamRoom && row.kind === "person")) {
       if (row.personId === null) continue;
       const canSee = yield* actorCanSeeChat(
         { _tag: "person", orgId, personId: KinPersonId.make(row.personId) },

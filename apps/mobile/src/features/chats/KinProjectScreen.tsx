@@ -36,6 +36,7 @@ import {
   KinOrgId,
   KinRecordKey,
   type KinProjectPage,
+  type KinMoney,
   type KinProjectState,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -94,6 +95,7 @@ import {
   type KinWorkDirectory,
   type KinWorkTarget,
 } from "./state/useKinWork";
+import { KinRecordFields } from "./KinRecordFields";
 import { KinAsideNote, KinAttentionSection } from "./KinAttention";
 import { KinProjectNoteSection } from "./components/KinProjectNote";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
@@ -248,7 +250,7 @@ function KinProjectBody(
   const [moreOpen, setMoreOpen] = useState(false);
   const scrollRef = useRef<ComponentRef<typeof ScreenScrollView> | null>(null);
   const changedY = useRef<number | null>(null);
-  const view = kinProjectPageView(props.page, props.directory.names, now, shell);
+  const view = kinProjectPageView(props.page, props.directory.names, now, shell, useMessages());
   // A project goes with Clients: opened by its link while that is off, it says so.
   const offLine = kinSectionOffLine(shell, "clients", ownerLevel);
   // A project's lead adds its milestones too; the host checks they still lead it.
@@ -258,6 +260,7 @@ function KinProjectBody(
 
   const change = async (input: {
     readonly state?: KinProjectState;
+    readonly confirmHourly?: KinMoney;
     readonly sensitive?: boolean;
   }) => {
     if (busy) return;
@@ -404,6 +407,8 @@ function KinProjectBody(
           }}
           problem={problem}
           onDismissProblem={() => setProblem(null)}
+          onConfirmHourly={canChange ? (confirmHourly) => void change({ confirmHourly }) : null}
+          hourlyDisabled={busy || props.stale}
           onOpenTask={openTask}
           onOpenClient={(to) => openRecord("KinClient", { environmentId, orgId, party: to })}
           onSeeWaiting={() =>
@@ -509,6 +514,7 @@ function KinProjectBody(
           }
           attention={
             <>
+              <KinRecordFields target={props} record={view.key} list="projects" />
               <KinAsideNote
                 environmentId={environmentId}
                 orgId={orgId}
@@ -715,6 +721,8 @@ function KinProjectSummary(props: {
   readonly onOpenSinceLooked: () => void;
   readonly problem: KinWorkFormProblem | null;
   readonly onDismissProblem: () => void;
+  readonly onConfirmHourly: ((amount: KinMoney) => void) | null;
+  readonly hourlyDisabled: boolean;
   readonly onOpenTask: (key: KinRecordKey) => void;
   readonly onOpenClient: (key: KinRecordKey) => void;
   readonly onAddMilestone: (() => void) | null;
@@ -743,8 +751,10 @@ function KinProjectSummary(props: {
   /** Its note for every task, behind More. */
   readonly note: ReactNode;
 }) {
+  const m = useMessages();
   const { view } = props;
   const { party } = view;
+  const confirm = view.hourly?.confirm;
   const count = KIN_PROJECTS.count;
   const leadRow = view.people.some((row) => row.lead);
   return (
@@ -809,6 +819,20 @@ function KinProjectSummary(props: {
       </View>
       {props.problem === null ? null : (
         <KinWorkProblemNotice problem={props.problem} onDismiss={props.onDismissProblem} />
+      )}
+      {view.hourly === null ? null : (
+        <View className="gap-2 rounded-lg bg-subtle p-3">
+          <Text className="font-t3-medium text-foreground tabular-nums">{view.hourly.title}</Text>
+          <Text className="text-foreground">{view.hourly.detail}</Text>
+          {confirm && props.onConfirmHourly ? (
+            <Button
+              tone="secondary"
+              label={confirm.label}
+              disabled={props.hourlyDisabled}
+              onPress={() => props.onConfirmHourly?.(confirm.amount)}
+            />
+          ) : null}
+        </View>
       )}
       {props.results}
       {props.attention}
@@ -918,7 +942,7 @@ function KinProjectSummary(props: {
         <>
           <ListSection
             title={KIN_PROJECTS.milestones}
-            {...(view.milestones.length === 0 ? {} : { footer: KIN_PROJECTS.milestoneHint })}
+            {...(view.milestones.length === 0 ? {} : { footer: m(KIN_PROJECTS.milestoneHint) })}
           >
             {view.milestones.length === 0 ? (
               <ListRowLayout

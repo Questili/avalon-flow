@@ -13,8 +13,10 @@ import {
   KIN_CLIENT_REFUSED,
   KIN_CLIENT_GONE,
   KIN_PROJECTS,
+  KIN_PROJECT_SHOWN,
   KIN_CLIENT_PAGE,
   KIN_CLIENT_PROJECTS_SHOWN,
+  kinClientHasDetails,
   kinClientMainContact,
   kinClientNextList,
   kinClientOwes,
@@ -27,7 +29,6 @@ import {
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import {
   KIN_WORK_FORM_COPY,
-  kinIndiaFields,
   kinWorkSend,
   type KinWorkFormProblem,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -106,8 +107,9 @@ import {
   type KinWorkTarget,
 } from "./state/useKinWork";
 import { KinAsideNote } from "./KinAttention";
-import { useKinOpenPlace } from "./state/kinHomeTab";
+import { useKinOpenPlace, useKinOpenPlaceList } from "./state/kinHomeTab";
 import { useKinWorkLink } from "./state/kinWorkLink";
+import { KinRecordFields } from "./KinRecordFields";
 import { KinWatchLine } from "./KinWatchLine";
 import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 import { useKinProspectsShown } from "./state/useKinSpaces";
@@ -210,13 +212,13 @@ function KinClientBody(
   const target = { environmentId, orgId };
   const rowChat = useKinTaskRowChat(environmentId, orgId);
   const openPlace = useKinOpenPlace(target);
+  const openList = useKinOpenPlaceList(target);
   const work = useKinWork(target);
   const directory = useKinWorkDirectory(target, true);
   const { names } = directory;
   const { state: changed, changes } = useKinWorkChanges(target);
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const country = useKinCompanyCountry(target);
-  const india = kinIndiaFields(country);
   const canAddTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
   const KIN_CLIENTS = useKinSectionWords(environmentId, KIN_CLIENTS_WORDS);
   const prospects = useKinProspectsShown(target);
@@ -285,6 +287,7 @@ function KinClientBody(
     shell,
     country,
     KIN_CLIENT_PROJECTS_SHOWN.phone,
+    m,
   );
   const { can } = view;
   // Clients on, or the owner level: what's owed, the contact log, notes and history show.
@@ -302,6 +305,11 @@ function KinClientBody(
   const main = kinClientMainContact(view.contacts);
   const invoicesOn = kinSectionOn(shell, "invoices");
   const owes = full && invoicesOn ? kinClientOwes(page.party, seesMoney) : null;
+  const balance = owes?.open;
+  const canAddProject = can.owner && view.adds && !view.closed;
+  const hasDetails = kinClientHasDetails(view);
+  const hasHistory =
+    history.state.loading || history.state.failed !== null || history.state.records.length > 0;
   const contactsTotal = page.contactsTotal ?? page.contacts.length;
   const projectsTotal = page.projectsTotal ?? page.projects.length;
   const canAdd = canAddTask && view.adds && !view.closed;
@@ -313,15 +321,18 @@ function KinClientBody(
       partyName: view.name,
       side,
     });
-  // Adding sits under ＋, each offered to whoever today's page offered it to.
+  const addProject = () =>
+    navigation.navigate("KinProjectForm", { ...target, party: view.key, partyName: view.name });
+  const addContact = () => navigation.navigate("KinContactForm", { ...target, party: view.key });
+  const logContact = () =>
+    navigation.navigate("KinTouchForm", { ...target, party: view.key, zone: names.zone });
   const addItems = [
     ...(full && !view.closed
       ? [
           {
             id: "log",
             title: KIN_CLIENTS.logContact,
-            onPress: () =>
-              navigation.navigate("KinTouchForm", { environmentId, orgId, party: view.key }),
+            onPress: logContact,
           },
         ]
       : []),
@@ -338,23 +349,16 @@ function KinClientBody(
           {
             id: "contact",
             title: KIN_CLIENTS.addContact,
-            onPress: () =>
-              navigation.navigate("KinContactForm", { environmentId, orgId, party: view.key }),
+            onPress: addContact,
           },
         ]
       : []),
-    ...(can.owner && view.adds && !view.closed
+    ...(canAddProject
       ? [
           {
             id: "project",
             title: KIN_PROJECTS.add,
-            onPress: () =>
-              navigation.navigate("KinProjectForm", {
-                environmentId,
-                orgId,
-                party: view.key,
-                partyName: view.name,
-              }),
+            onPress: addProject,
           },
         ]
       : []),
@@ -657,9 +661,10 @@ function KinClientBody(
       {problem === null ? null : (
         <KinWorkProblemNotice problem={problem} onDismiss={() => setProblem(null)} />
       )}
+      <KinRecordFields target={props} record={view.key} list="clients" />
       <KinAsideNote {...target} record={view.key} names={names} />
       <KinWatchLine {...target} recordKey={view.key} />
-      {main === null && owes === null ? null : (
+      {main === null && balance === undefined ? null : (
         <ListSection>
           {main === null ? null : (
             <View className="gap-2 bg-grouped-card px-4 py-3">
@@ -699,21 +704,20 @@ function KinClientBody(
               )}
             </View>
           )}
-          {owes === null ? null : (
-            <View className="gap-0.5 bg-grouped-card px-4 py-3">
-              <Text textRole="body" selectable className="tabular-nums text-foreground">
-                {owes.line}
-              </Text>
-              {owes.overdue === null ? null : (
-                <Text textRole="footnote" className="tabular-nums text-danger-foreground">
-                  {owes.overdue}
-                </Text>
-              )}
-            </View>
+          {owes === null || balance === undefined ? null : (
+            <ListRow
+              label={owes.line}
+              {...(owes.overdue === null ? {} : { description: owes.overdue })}
+              onPress={() =>
+                typeof balance === "string"
+                  ? openRecord("KinWorkItem", { ...target, task: balance })
+                  : openList(balance)
+              }
+            />
           )}
         </ListSection>
       )}
-      {!full || view.vendor ? null : (
+      {!full || view.vendor || (next.rows.length === 0 && !canAdd) ? null : (
         <ListSection title={KIN_CLIENT_PAGE.next}>
           {next.rows.length === 0 ? (
             <>
@@ -747,13 +751,13 @@ function KinClientBody(
         </ListSection>
       )}
       {/* A vendor has what we owe them only, as before. */}
-      {full && view.vendor
+      {full && view.vendor && (view.weOwe.total > 0 || canAdd)
         ? owed(KIN_CLIENTS.weOwe, view.weOwe, KIN_CLIENTS.nothingOwed, {
             label: KIN_CLIENTS.addWeOwe,
             side: "ours",
           })
         : null}
-      {!full && view.projects.length === 0 ? null : (
+      {!canAddProject && view.projects.length === 0 ? null : (
         <ListSection
           title={
             projectsTotal === 0
@@ -762,7 +766,7 @@ function KinClientBody(
           }
         >
           {view.projects.length === 0 ? (
-            <ListRowLayout label={KIN_CLIENTS.noProjects} disabled />
+            <ListActionRow label={KIN_PROJECTS.add} onPress={addProject} />
           ) : (
             view.projects.map((row) => (
               <KinWorkNamedRow
@@ -770,6 +774,11 @@ function KinClientBody(
                 inset
                 row={row}
                 onPress={() => openRecord("KinProject", { environmentId, orgId, project: row.key })}
+                onOpenRisk={(risk) =>
+                  risk.opensClient
+                    ? openRecord("KinClient", { environmentId, orgId, party: risk.key })
+                    : openRecord("KinWorkItem", { environmentId, orgId, task: risk.key })
+                }
               />
             ))
           )}
@@ -794,64 +803,65 @@ function KinClientBody(
       {unopened === null ? null : <Notice message={unopened} onDismiss={() => setUnopened(null)} />}
       {refused === null ? null : <Notice message={refused} onDismiss={() => setRefused(null)} />}
       <View className="gap-2">
-        <KinFoldSection
-          title={KIN_CLIENTS.contacts}
-          summary={
-            contactsTotal === 0
-              ? keepsContacts && view.adds
-                ? KIN_CLIENTS.noContacts
-                : KIN_CLIENTS.noContactsYet
-              : KIN_CLIENT_PAGE.contactsSummary(
-                  view.contacts.map((contact) => contact.name),
-                  contactsTotal,
-                )
-          }
-        >
-          {(view.contactsMore === null || allContacts
-            ? view.contacts
-            : view.contacts.slice(0, view.contactsMore.shown)
-          ).map((contact) => (
-            <KinContactRows
-              key={contact.key}
-              contact={contact}
-              onOpen={(href, what) => void open(href, what)}
-              onTag={(tag) =>
-                navigation.navigate("KinMarketingList", { environmentId, orgId, title: tag, tag })
-              }
-              onEdit={
-                keepsContacts
-                  ? () =>
-                      navigation.navigate("KinContactForm", {
+        {contactsTotal > 0 || (keepsContacts && view.adds) ? (
+          <KinFoldSection
+            title={KIN_CLIENTS.contacts}
+            {...(contactsTotal === 0 ? { onOpen: addContact } : {})}
+            summary={
+              contactsTotal === 0
+                ? KIN_CLIENTS.addContact
+                : KIN_CLIENT_PAGE.contactsSummary(
+                    view.contacts.map((contact) => contact.name),
+                    contactsTotal,
+                  )
+            }
+          >
+            {(view.contactsMore === null || allContacts
+              ? view.contacts
+              : view.contacts.slice(0, view.contactsMore.shown)
+            ).map((contact) => (
+              <KinContactRows
+                key={contact.key}
+                contact={contact}
+                onOpen={(href, what) => void open(href, what)}
+                onTag={(tag) =>
+                  navigation.navigate("KinMarketingList", { environmentId, orgId, title: tag, tag })
+                }
+                onEdit={
+                  keepsContacts
+                    ? () =>
+                        navigation.navigate("KinContactForm", {
+                          environmentId,
+                          orgId,
+                          party: view.key,
+                          contact: contact.key,
+                        })
+                    : null
+                }
+              />
+            ))}
+            {view.contactsMore === null || allContacts ? null : (
+              <ListActionRow
+                label={view.contactsMore.label}
+                onPress={() =>
+                  view.contactsMore?.list
+                    ? navigation.navigate("KinMarketingList", {
                         environmentId,
                         orgId,
+                        title: view.name,
                         party: view.key,
-                        contact: contact.key,
                       })
-                  : null
-              }
-            />
-          ))}
-          {view.contactsMore === null || allContacts ? null : (
-            <ListActionRow
-              label={view.contactsMore.label}
-              onPress={() =>
-                view.contactsMore?.list
-                  ? navigation.navigate("KinMarketingList", {
-                      environmentId,
-                      orgId,
-                      title: view.name,
-                      party: view.key,
-                    })
-                  : setAllContacts(true)
-              }
-            />
-          )}
-          {contactsFooter === "" ? null : (
-            <Text textRole="footnote" className="bg-grouped-card px-4 py-3 text-foreground-muted">
-              {contactsFooter}
-            </Text>
-          )}
-        </KinFoldSection>
+                    : setAllContacts(true)
+                }
+              />
+            )}
+            {contactsFooter === "" ? null : (
+              <Text textRole="footnote" className="bg-grouped-card px-4 py-3 text-foreground-muted">
+                {contactsFooter}
+              </Text>
+            )}
+          </KinFoldSection>
+        ) : null}
         {view.vendor || !dealsOn ? null : (
           <KinClientDeals
             {...target}
@@ -861,7 +871,7 @@ function KinClientBody(
             names={names}
           />
         )}
-        {view.vendor || !invoicesOn || !full ? null : (
+        {view.vendor || !invoicesOn || !full || !seesMoney ? null : (
           <KinPlaceOwedRow
             {...target}
             place={{ party: view.ref }}
@@ -870,34 +880,53 @@ function KinClientBody(
             directory={directory}
           />
         )}
-        <KinFileList {...target} names={names} filedUnder={view.key} row />
-        {view.touches === null || !full ? null : (
+        <KinFileList
+          {...target}
+          names={names}
+          filedUnder={view.key}
+          fold
+          shown={KIN_PROJECT_SHOWN.phone.docs}
+        />
+        {view.activity.length === 0 || !full ? null : (
+          <KinFoldSection title={m(KIN_CLIENTS.activity)} summary={view.activity[0]!.title}>
+            {view.activity.map((item) => (
+              <ListRow
+                key={item.id}
+                label={item.title}
+                detail={item.when}
+                onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: item.key })}
+              />
+            ))}
+          </KinFoldSection>
+        )}
+        {view.touches === null || !full || (view.closed && view.touches.length === 0) ? null : (
           <KinFoldSection
             title={KIN_CLIENT_PAGE.lastContact}
-            summary={KIN_CLIENT_PAGE.lastContactSummary(view.lastContact, page.touchesTotal)}
+            summary={
+              view.touches.length === 0
+                ? KIN_CLIENTS.logContact
+                : KIN_CLIENT_PAGE.lastContactSummary(view.lastContact, page.touchesTotal)
+            }
+            {...(view.touches.length === 0 ? { onOpen: logContact } : {})}
           >
-            {view.touches.length === 0 ? (
-              <ListRowLayout label={KIN_CLIENTS.noTouches} disabled />
-            ) : (
-              view.touches.map((touch) =>
-                touch.removable ? (
-                  <ListRow
-                    key={touch.id}
-                    label={touch.title}
-                    {...(touch.note === null ? {} : { description: touch.note })}
-                    detail={touch.when}
-                    onPress={() => askRemoveTouch(touch)}
-                  />
-                ) : (
-                  <ListRowLayout
-                    key={touch.id}
-                    label={touch.title}
-                    {...(touch.note === null ? {} : { description: touch.note })}
-                    detail={touch.when}
-                    disabled
-                  />
-                ),
-              )
+            {view.touches.map((touch) =>
+              touch.removable ? (
+                <ListRow
+                  key={touch.id}
+                  label={touch.title}
+                  {...(touch.note === null ? {} : { description: touch.note })}
+                  detail={touch.when}
+                  onPress={() => askRemoveTouch(touch)}
+                />
+              ) : (
+                <ListRowLayout
+                  key={touch.id}
+                  label={touch.title}
+                  {...(touch.note === null ? {} : { description: touch.note })}
+                  detail={touch.when}
+                  disabled
+                />
+              ),
             )}
             {page.touchesTotal === undefined ? null : (
               <ListRowLayout
@@ -928,10 +957,10 @@ function KinClientBody(
         owed={false}
       />
       <View className="gap-2">
-        {!full && view.address === null ? null : (
+        {!can.owner && !hasDetails ? null : (
           <KinFoldSection
             title={KIN_CLIENTS.details}
-            summary={can.owner ? KIN_CLIENTS.detailsSummary : null}
+            summary={can.owner && hasDetails ? KIN_CLIENTS.detailsSummary : null}
           >
             <View className="gap-3 bg-grouped-card px-4 py-3">
               {!full || view.source === null ? null : (
@@ -966,22 +995,14 @@ function KinClientBody(
               )}
               {!can.owner ? null : (
                 <>
-                  {(view.vendor || !india) &&
-                  view.tax === null &&
-                  view.accountsForTax === null ? null : (
+                  {view.tax === null && view.accountsForTax === null ? null : (
                     <View className="gap-1">
                       <Text textRole="footnote" className="text-foreground-muted">
                         {KIN_CLIENTS.tax}
                       </Text>
-                      {view.tax === null && !india ? null : (
-                        <Text
-                          textRole="body"
-                          selectable
-                          className={
-                            view.tax === null ? "text-foreground-muted" : "text-foreground"
-                          }
-                        >
-                          {view.tax ?? KIN_CLIENTS.noTax}
+                      {view.tax === null ? null : (
+                        <Text textRole="body" selectable className="text-foreground">
+                          {view.tax}
                         </Text>
                       )}
                       {view.accountsForTax === null ? null : (
@@ -991,37 +1012,31 @@ function KinClientBody(
                       )}
                     </View>
                   )}
-                  <View className="gap-1">
-                    <View className="flex-row items-center justify-between">
-                      <Text textRole="footnote" className="text-foreground-muted">
-                        {KIN_CLIENTS.terms}
+                  {view.terms === null ? null : (
+                    <View className="gap-1">
+                      <View className="flex-row items-center justify-between">
+                        <Text textRole="footnote" className="text-foreground-muted">
+                          {KIN_CLIENTS.terms}
+                        </Text>
+                        <KinWorkPrivateMark />
+                      </View>
+                      <Text textRole="body" selectable className="text-foreground">
+                        {view.terms}
                       </Text>
-                      <KinWorkPrivateMark />
+                      <Text textRole="footnote" className="text-foreground-muted">
+                        {KIN_CLIENTS.termsPrivate}
+                      </Text>
                     </View>
-                    <Text
-                      textRole="body"
-                      selectable
-                      className={view.terms === null ? "text-foreground-muted" : "text-foreground"}
-                    >
-                      {view.terms ?? KIN_CLIENTS.noTerms}
-                    </Text>
-                    <Text textRole="footnote" className="text-foreground-muted">
-                      {KIN_CLIENTS.termsPrivate}
-                    </Text>
-                  </View>
+                  )}
                 </>
               )}
-              {!full ? null : (
+              {!full || view.notes === null ? null : (
                 <View className="gap-1">
                   <Text textRole="footnote" className="text-foreground-muted">
                     {KIN_CLIENTS.notes}
                   </Text>
-                  <Text
-                    textRole="body"
-                    selectable
-                    className={view.notes === null ? "text-foreground-muted" : "text-foreground"}
-                  >
-                    {view.notes ?? KIN_CLIENTS.noNotes}
+                  <Text textRole="body" selectable className="text-foreground">
+                    {view.notes}
                   </Text>
                 </View>
               )}
@@ -1038,7 +1053,7 @@ function KinClientBody(
             ) : null}
           </KinFoldSection>
         )}
-        {!full ? null : (
+        {!full || !hasHistory ? null : (
           <KinFoldSection title={KIN_CLIENTS.history} summary={null}>
             <View className="gap-2 bg-grouped-card px-4 py-3">
               {history.state.loading ? (
@@ -1055,10 +1070,6 @@ function KinClientBody(
                     onPress={history.list.refresh}
                   />
                 </View>
-              ) : history.state.records.length === 0 ? (
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {KIN_CLIENTS.noHistory}
-                </Text>
               ) : (
                 <KinWorkTimelineLines
                   lines={kinWorkTimeline(history.state.records, names, now, view.key)}

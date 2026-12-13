@@ -1,3 +1,5 @@
+import { makeKinAgreement } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
+import { kinHookApp } from "./kinHookApp";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_DEALS,
@@ -10,7 +12,9 @@ import {
   kinDealPill,
   kinDealQuoteChoices,
   kinDealStageName,
+  kinDealSteps,
   kinDealStrip,
+  kinDealWinQuestion,
   kinDealWithoutConcern,
   kinDealWhen,
   kinDealChangeWhen,
@@ -20,7 +24,6 @@ import { kinMoneyText } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_PROMISES, kinDealPromises } from "@t3tools/client-runtime/kin/kinPromises";
 import {
   kinWorkAssignees,
-  kinWorkDraftFor,
   kinWorkDueText,
   kinWorkName,
   type KinWorkDraft,
@@ -34,6 +37,7 @@ import {
   type KinDealUpdateInput,
   type KinRecordKey,
 } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { useMessages } from "gt-react";
 import {
   ArrowRightIcon,
@@ -51,14 +55,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
-import {
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuTrigger,
-} from "../components/ui/menu";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../components/ui/menu";
 import {
   Select,
   SelectItem,
@@ -70,8 +67,9 @@ import { randomUUID } from "../lib/utils";
 import { KinAsideNote } from "./KinAttention";
 import { KinWatchLine } from "./KinWatchLine";
 import { kinClient } from "./kinClient";
+import { KinConfirm } from "./KinConfirm";
 import { KinDealNextLine } from "./KinDealRow";
-import { KinDealLostDialog, KinDealMoveMenu } from "./KinDeals";
+import { KinDealLostDialog, KinDealMoveMenu, KinDealStepDay } from "./KinDeals";
 import { Field, FormShell, oneParagraph, PrivateSwitch } from "./KinWorkForms";
 import { GiveItems } from "./KinWorkItemSheet";
 import {
@@ -92,9 +90,12 @@ import { useKinInvoiceFromQuote } from "./useKinMoneyAnswers";
 import { useKinHomeCurrency } from "./useKinMoney";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 
+const useKinAgreement = makeKinAgreement(kinHookApp);
+
 type DealPageProps = KinWorkTarget & {
   readonly dealKey: KinRecordKey;
   readonly frame: "sheet" | "pane" | "page";
+  readonly fields?: React.ReactNode;
   readonly directory: KinWorkDirectory;
   readonly onOpenTask: (key: KinRecordKey) => void;
   readonly onOpenClient: (key: KinRecordKey) => void;
@@ -152,7 +153,7 @@ export function KinDealPage(props: DealPageProps) {
               {offLine}
             </p>
           )}
-          <DealBody {...props} page={state.value} />
+          <DealBody key={state.value.deal.key} {...props} page={state.value} />
         </>
       )}
       {props.frame === "page" ? null : (
@@ -183,16 +184,22 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const busy = pending.busy;
   const [problem, setProblem] = useState<string | null>(null);
   const [losing, setLosing] = useState(false);
+  const [winning, setWinning] = useState(false);
   const [editing, setEditing] = useState(false);
   const [becameClient, setBecameClient] = useState(false);
   const [requestId] = useState(randomUUID);
 
-  const move = (to: KinDealMove) =>
+  const winQuestion = kinDealWinQuestion(deal, named("client"), useMessages());
+  const move = (to: KinDealMove) => {
+    if (to._tag === "won" && winQuestion !== null) return setWinning(true);
+    return commitMove(to);
+  };
+  const commitMove = (to: KinDealMove) =>
     pending.run(async () => {
       setProblem(null);
       const outcome = await send.move(deal, to);
       if (!outcome.ok) return setProblem(outcome.problem);
-      if (outcome.value.becameClient === true) setBecameClient(true);
+      setBecameClient(outcome.value.becameClient === true);
       setLosing(false);
       props.onMoved?.(outcome.value.deal, to);
     });
@@ -205,6 +212,7 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
   const nextStage = kinDealNextStage(deal, stages);
   const when = kinDealWhen(deal, names, now);
   const next = kinDealNext(deal, names, now);
+  const steps = kinDealSteps(page);
   const lastStage = kinDealStageName(stages, deal.stage);
   const quotes = kinDealQuoteChoices(page);
   const { orgId } = props;
@@ -233,6 +241,7 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
         <KinWatchLine environmentId={props.environmentId} orgId={orgId} recordKey={deal.key} />
       </div>
 
+      {deal.state === "open" ? props.fields : null}
       {deal.state !== "open" ? null : (
         <ol
           className="grid gap-1"
@@ -390,6 +399,10 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
             </div>
           )}
         </section>
+      ) : deal.state === "won" && becameClient ? (
+        <p role="status" className="text-sm">
+          {KIN_DEALS.becameClient(deal.party.title)}
+        </p>
       ) : null}
 
       {deal.state === "lost" && deal.lostReason !== undefined ? (
@@ -398,13 +411,13 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
         </section>
       ) : null}
 
-      {deal.state !== "open" ? null : (
+      {steps === null ? null : (
         <KinWorkSection title={KIN_DEALS.nextStep}>
           {page.steps.length === 0 ? (
             <KinDealNextLine next={next} />
-          ) : (
+          ) : steps.length === 0 ? null : (
             <ul className="-mx-2 flex flex-col">
-              {page.steps.map((step) => {
+              {steps.map((step) => {
                 const due = kinWorkDueText(
                   { dueAt: step.dueAt, dueAllDay: step.dueAllDay },
                   names,
@@ -435,11 +448,11 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
               })}
             </ul>
           )}
-          {deal.can.edit ? <AddStep {...props} deal={deal} onProblem={setProblem} /> : null}
+          {deal.can.edit ? <AddStep {...props} deal={deal} zone={names.zone} /> : null}
         </KinWorkSection>
       )}
 
-      <DealPromises {...props} />
+      <DealPromises key={props.directory.names.me} {...props} />
       {deal.concerns === undefined ? null : (
         <KinWorkSection title={KIN_DEALS.concernsRaised}>
           <ul className="flex flex-col gap-2 text-sm">
@@ -513,12 +526,6 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
               </Menu>
             )}
           </dd>
-          {deal.state === "open" && next !== null ? (
-            <>
-              <dt className="text-muted-foreground">{KIN_DEALS.nextStep}</dt>
-              <dd>{deal.next?.title ?? next.text}</dd>
-            </>
-          ) : null}
           {deal.source === undefined ? null : (
             <>
               <dt className="text-muted-foreground">{KIN_DEALS.cameFrom}</dt>
@@ -617,6 +624,14 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
         </KinWorkSection>
       )}
 
+      {winning && winQuestion !== null ? (
+        <KinConfirm
+          ask={winQuestion}
+          notReady={busy}
+          onConfirm={() => void commitMove({ _tag: "won" })}
+          onClose={() => setWinning(false)}
+        />
+      ) : null}
       {!losing ? null : (
         <KinDealLostDialog
           title={deal.title}
@@ -637,16 +652,24 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
 function AddStep(
   props: KinWorkTarget & {
     readonly deal: KinDealRow;
-    readonly onProblem: (problem: string) => void;
+    readonly zone: string | null;
   },
 ) {
   const send = useKinDealSend(props);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [day, setDay] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [requestId, setRequestId] = useState(randomUUID);
   const id = useId();
+  const close = () => {
+    setTitle("");
+    setDay("");
+    setProblem(null);
+    setRequestId(randomUUID());
+    setOpen(false);
+  };
   if (!open)
     return (
       <Button size="xs" variant="ghost" className="self-start" onClick={() => setOpen(true)}>
@@ -659,19 +682,17 @@ function AddStep(
       className="flex flex-wrap items-end gap-2"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (title.trim() === "") return;
+        if (busy || title.trim() === "") return;
         setBusy(true);
+        setProblem(null);
         const outcome = await send.step(
           props.deal.key,
           { title: title.trim(), ...(day === "" ? {} : { dueAt: day, dueAllDay: true }) },
           requestId,
         );
         setBusy(false);
-        if (!outcome.ok) return props.onProblem(outcome.problem);
-        setTitle("");
-        setDay("");
-        setRequestId(randomUUID());
-        setOpen(false);
+        if (!outcome.ok) return setProblem(outcome.problem);
+        close();
       }}
     >
       <label htmlFor={id} className="sr-only">
@@ -681,29 +702,23 @@ function AddStep(
         id={id}
         autoFocus
         className="min-w-48 flex-1"
+        disabled={busy}
         maxLength={280}
         value={title}
         onChange={(event) => setTitle(event.target.value)}
       />
-      <Input
-        type="date"
-        aria-label="Next step's day"
-        className="w-40"
-        value={day}
-        onChange={(event) => setDay(event.target.value)}
-      />
+      <KinDealStepDay day={day} zone={props.zone} disabled={busy} onPick={setDay} />
       <Button type="submit" size="sm" disabled={busy || title.trim() === ""} aria-busy={busy}>
         {KIN_DEALS.addStep}
       </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        disabled={busy}
-        onClick={() => setOpen(false)}
-      >
+      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={close}>
         Cancel
       </Button>
+      {problem === null ? null : (
+        <Alert variant="error">
+          <AlertDescription>{problem}</AlertDescription>
+        </Alert>
+      )}
     </form>
   );
 }
@@ -870,10 +885,9 @@ function DealPromises(props: DealPageProps & { readonly page: KinDealPageValue }
   const { deal } = page;
   const now = new Date(useNowMinuteMs());
   const promises = kinDealPromises(page, props.directory.names, now);
+  const m = useMessages();
+  const form = useKinAgreement(props, deal, props.directory.names, now);
   if (promises === null) return null;
-  const party = { key: deal.party.key, title: deal.party.title };
-  const add = (side: "ours" | "theirs") =>
-    props.onAddTask?.(kinWorkDraftFor({ party, side, deal: { key: deal.key, title: deal.title } }));
   const rows = [
     ...promises.ours.map((row) => ({ row, mark: KIN_PROMISES.oursShort })),
     ...promises.theirs.map((row) => ({ row, mark: KIN_PROMISES.theirsShort })),
@@ -882,20 +896,75 @@ function DealPromises(props: DealPageProps & { readonly page: KinDealPageValue }
     <KinWorkSection
       title={KIN_PROMISES.title}
       action={
-        props.onAddTask == null ? undefined : (
-          <Menu>
-            <MenuTrigger render={<Button size="xs" variant="ghost" />}>
-              <PlusIcon />
-              {KIN_PROMISES.add}
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={() => add("ours")}>{KIN_PROMISES.ours}</MenuItem>
-              <MenuItem onClick={() => add("theirs")}>{KIN_PROMISES.theirs}</MenuItem>
-            </MenuPopup>
-          </Menu>
+        props.onAddTask == null || form.open ? undefined : (
+          <Button size="sm" variant="ghost" onClick={() => form.setOpen(true)}>
+            <PlusIcon />
+            {form.text ? m(msg("Resume draft")) : KIN_PROMISES.add}
+          </Button>
         )
       }
     >
+      {form.open && props.onAddTask != null ? (
+        <div className="flex flex-col gap-2 pb-3">
+          <label className="flex flex-col gap-1 text-sm">
+            {m(KIN_PROMISES.question)}
+            <Textarea
+              value={form.text}
+              onChange={(event) => form.setText(event.target.value)}
+              maxLength={4000}
+              disabled={form.busy}
+              placeholder={m(KIN_PROMISES.example)}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">{m(KIN_PROMISES.audience)}</p>
+          {form.text && !form.preview.length ? (
+            <p className="text-sm">{m(KIN_PROMISES.clarify)}</p>
+          ) : null}
+          {form.preview.map((line) => (
+            <p key={line} className="text-sm wrap-anywhere">
+              {line}
+            </p>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={form.disabled} onClick={() => void form.save()}>
+              {m(KIN_PROMISES.save)}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={form.busy}
+              onClick={() => form.setOpen(false)}
+            >
+              {form.text ? m(KIN_PROMISES.saveDraft) : m(msg("Cancel"))}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {form.problem ? (
+        <p role="alert" className="text-sm text-destructive">
+          {form.problem}
+        </p>
+      ) : null}
+      {form.recorded.map((item) => (
+        <div key={item.key} role="status" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1 wrap-anywhere">
+            {m(msg`Recorded: ${{ title: item.title }}`)}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => props.onOpenTask(item.key)}>
+            {m(msg("Correct"))}
+          </Button>
+          {item.can?.undoPromise ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={form.busy}
+              onClick={() => void form.undo(item)}
+            >
+              {m(msg("Undo"))}
+            </Button>
+          ) : null}
+        </div>
+      ))}
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{KIN_PROMISES.none}</p>
       ) : (

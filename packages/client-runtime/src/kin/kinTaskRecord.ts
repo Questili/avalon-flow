@@ -1,3 +1,4 @@
+import { mFallback, msg } from "gt-i18n";
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import {
   KIN_CODING_AGENT_UNNAMED,
@@ -41,6 +42,8 @@ import { KIN_WORK_COPY, kinWorkStatusOffer } from "./kinWorkChanges.ts";
 
 export const KIN_TASK_RECORD = {
   editBrief: "Edit the brief",
+  rename: "Rename",
+  renameTask: "Rename the task",
   details: "Details",
   askedBy: "Asked by",
   heldBy: "Held by",
@@ -448,7 +451,11 @@ export function kinRecordChip(
   now: Date,
 ): { readonly tone: KinRecordChipTone; readonly label: string } {
   if (item.state === "done") return { tone: "done", label: "Done" };
-  if (item.state === "dropped") return { tone: "plain", label: "Dropped" };
+  if (item.state === "dropped")
+    return {
+      tone: "plain",
+      label: item.mistaken ? mFallback(msg("Recorded by mistake")) : "Dropped",
+    };
   if (item.late && item.dueAt !== null)
     return { tone: "late", label: kinLateWords(item, names, now) };
   // Waiting on this viewer is theirs to move, never a pause (`kinWorkWaitsOnMe`).

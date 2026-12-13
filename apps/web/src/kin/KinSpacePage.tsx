@@ -1,14 +1,22 @@
-import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
+import { TeamLayout } from "./space/TeamLayout";
+import {
+  KIN_SPACE_COPY,
+  kinSpaceBlockTitle,
+  kinSpaceFullRecord,
+} from "@t3tools/client-runtime/kin/kinSpace";
 import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import type {
   KinRecordKey,
+  KinChatOpensIn,
   KinSpacePage as KinSpacePageBody,
   KinSpaceView,
   KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
-import { LayoutPanelTopIcon, XIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
+import { PanelsTopLeftIcon, LayoutPanelTopIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { RenderErrorBoundary } from "../components/RenderErrorBoundary";
@@ -26,7 +34,8 @@ import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
 import { ActionsBlock } from "./space/ActionsBlock";
 import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
 import { leadingActions, SpaceBlocks } from "./space/SpaceBlocks";
-import { KIN_SPACE_DEAL_PAGE } from "./kinPlaces";
+import { useKinDestinations } from "./useKinPlaces";
+import { KIN_PLACE_PATH, KIN_SPACE_DEAL_PAGE, kinRecordPlace } from "./kinPlaces";
 import { CompactTip } from "./space/SpaceDeal";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS } from "./space/surfaces";
@@ -34,6 +43,7 @@ import { useKinSpace, useKinSpaceSend } from "./useKinSpace";
 import type { KinWorkTarget } from "./useKinWork";
 
 type Opening = {
+  readonly opensIn: KinChatOpensIn;
   readonly openPage: string | null;
   readonly openKey: KinRecordKey | null;
   readonly onOpen: (to: { readonly page: string; readonly key: KinRecordKey } | null) => void;
@@ -90,7 +100,7 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
         resetKeys={[view.rev]}
         fallback={
           <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
-            <SpaceHeader name={view.body.name} />
+            <SpaceHeader target={target} space={props.space} name={view.body.name} />
             <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
               <KinWorkNotice
                 title={m(KIN_SPACE_COPY.drawFailed)}
@@ -106,7 +116,7 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
-      <SpaceHeader name="" loading={state._tag === "loading"} />
+      <SpaceHeader target={target} space={props.space} name="" loading={state._tag === "loading"} />
       {props.owner !== null && state._tag !== "loading" ? (
         // Narrowed and refused: the way out is the choice, never the starter layout.
         <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
@@ -154,11 +164,19 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
 }
 
 function SpaceHeader(props: {
+  readonly target: KinWorkTarget;
+  readonly space: string;
   readonly name: string;
   /** The space is on its way: its name and buttons are drawn as their outlines. */
   readonly loading?: boolean;
+  readonly record?: ReturnType<typeof kinSpaceFullRecord>;
   readonly children?: React.ReactNode;
 }) {
+  const m = useMessages();
+  const { destinations } = useKinDestinations(props.target);
+  const place = kinPrimarySpace(props.space);
+  const record = props.record;
+  const { environmentId, orgId } = props.target;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
       <WorkspaceBreadcrumb ariaLabel={props.name}>
@@ -170,25 +188,56 @@ function SpaceHeader(props: {
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {props.loading === true ? (
+      {props.loading === true && !place ? (
         <div className="ms-auto flex shrink-0 items-center gap-2" aria-hidden>
           <Skeleton className="h-8 w-28 sm:h-7" />
           <Skeleton className="h-8 w-8 sm:h-7 sm:w-28" />
         </div>
-      ) : props.children === undefined ? null : (
-        <div className="ms-auto flex shrink-0 items-center gap-2">{props.children}</div>
+      ) : (
+        <div className="ms-auto flex shrink-0 items-center gap-2">
+          {record || (place && destinations.includes(place)) ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={m(KIN_SPACE_COPY.fullView)}
+              render={
+                record ? (
+                  <Link
+                    {...kinRecordPlace(record)}
+                    params={{ environmentId, orgId }}
+                    state={
+                      record.kind === "task" || record.kind === "entry"
+                        ? { kinTasks: 1 }
+                        : { kinRecordPushed: true }
+                    }
+                  />
+                ) : (
+                  <Link to={KIN_PLACE_PATH[place!]} params={{ environmentId, orgId }} />
+                )
+              }
+            >
+              <PanelsTopLeftIcon />
+              <span className="max-sm:hidden">{m(KIN_SPACE_COPY.fullView)}</span>
+            </Button>
+          ) : null}
+          {props.children}
+        </div>
       )}
     </WorkspacePageHeader>
   );
 }
 
-function SpaceCanvas(props: { readonly hidden?: boolean; readonly children: React.ReactNode }) {
+function SpaceCanvas(props: {
+  readonly main?: boolean;
+  readonly hidden?: boolean;
+  readonly children: React.ReactNode;
+}) {
   return (
     <div
       className={cn(
         "min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both",
         SPACE_CANVAS,
-        props.hidden === true && "hidden md:block",
+        props.hidden && (props.main ? "hidden" : "hidden lg:block"),
       )}
     >
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-3 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:px-8">
@@ -209,6 +258,7 @@ function ReadySpace(
     Opening & { readonly view: KinSpaceView; readonly send: Send; readonly busy: boolean },
 ) {
   const kit = useKit(props.view, props.send, props);
+  const main = props.opensIn === "main";
   const { body } = props.view;
   const home = body.pages.find((page) => page.param === undefined) ?? body.pages[0];
   const lead = leadingActions(home, kit);
@@ -226,14 +276,19 @@ function ReadySpace(
   const rest = dealFirst ? opened!.blocks.filter((block) => block !== first) : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS} aria-busy={props.busy}>
-      <SpaceHeader name={body.name}>
+      <SpaceHeader
+        target={props}
+        space={props.view.space}
+        name={body.name}
+        record={kinSpaceFullRecord(props.view, props.openKey)}
+      >
         {lead === null ? null : (
           <ActionsBlock block={lead} kit={{ ...kit, param: undefined }} inHeader />
         )}
         <SpaceLayoutMenu view={props.view} send={props.send} />
       </SpaceHeader>
       <div className="flex min-h-0 flex-1">
-        <SpaceCanvas hidden={opened !== undefined}>
+        <SpaceCanvas hidden={opened !== undefined} main={main}>
           {home === undefined ? null : (
             <SpaceBlocks page={home} kit={{ ...kit, param: undefined }} skip={lead?.id ?? null} />
           )}
@@ -242,7 +297,9 @@ function ReadySpace(
           <aside
             aria-label={kinSpaceBlockTitle({ ...opened, type: "container" })}
             className={cn(
-              "flex min-h-0 w-full flex-col overflow-y-auto md:w-[27rem] md:shrink-0 md:border-s md:border-border md:shadow-lg/5 lg:w-[30rem] dark:md:border-foreground/10",
+              "flex min-h-0 w-full flex-col overflow-y-auto scrollbar-gutter-both",
+              !main &&
+                "lg:w-[30rem] lg:shrink-0 lg:border-s lg:border-border lg:shadow-lg/5 dark:lg:border-foreground/10",
               SPACE_FILL,
             )}
           >
@@ -266,7 +323,11 @@ function ReadySpace(
             ) : null}
             {dealFirst && rest.length === 0 ? null : (
               <div
-                className={cn("flex flex-col gap-8 px-5 pb-8 sm:px-6", closesInRecord && "pt-5")}
+                className={cn(
+                  "flex flex-col gap-8 px-5 pb-8 sm:px-6",
+                  main && "mx-auto w-full max-w-3xl",
+                  closesInRecord && "pt-5",
+                )}
               >
                 <SpaceBlocks
                   page={dealFirst ? { ...opened, blocks: rest } : opened}
@@ -325,6 +386,7 @@ function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Se
   const m = useMessages();
   const { view, send } = props;
   useAgentReceipt(view, send);
+  const [team, setTeam] = useState(false);
   const shape = (change: { readonly undo: true } | { readonly restore: 0 }) =>
     void send.shape(change).then((out) => {
       const problem = shapeProblem(out);
@@ -341,29 +403,37 @@ function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Se
     });
   const label = m(view.from === "mine" ? KIN_SPACE_COPY.yours : KIN_SPACE_COPY.starter);
   return (
-    <Menu>
-      <CompactTip label={label} compact>
-        <MenuTrigger
-          render={
-            <Button size="sm" variant="outline" aria-label={label}>
-              <LayoutPanelTopIcon />
-              <span className="max-sm:hidden">{label}</span>
-            </Button>
-          }
-        />
-      </CompactTip>
-      <MenuPopup align="end">
-        <MenuItem disabled={view.rev === 0} onClick={() => shape({ undo: true })}>
-          {m(KIN_SPACE_COPY.undoLayout)}
-        </MenuItem>
-        <MenuItem disabled={view.from === "starter"} onClick={() => shape({ restore: 0 })}>
-          {m(KIN_SPACE_COPY.reset)}
-        </MenuItem>
-        <MenuSeparator />
-        <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
-          {m(KIN_SPACE_COPY.askAgent)}
-        </p>
-      </MenuPopup>
-    </Menu>
+    <>
+      <Menu>
+        <CompactTip label={label} compact>
+          <MenuTrigger
+            render={
+              <Button size="sm" variant="outline" aria-label={label}>
+                <LayoutPanelTopIcon />
+                <span className="max-sm:hidden">{label}</span>
+              </Button>
+            }
+          />
+        </CompactTip>
+        <MenuPopup align="end">
+          <MenuItem disabled={view.rev === 0} onClick={() => shape({ undo: true })}>
+            {m(KIN_SPACE_COPY.undoLayout)}
+          </MenuItem>
+          <MenuItem disabled={view.from === "starter"} onClick={() => shape({ restore: 0 })}>
+            {m(KIN_SPACE_COPY.reset)}
+          </MenuItem>
+          {view.team?.edit && (
+            <MenuItem onClick={() => setTeam(true)}>{m(KIN_SPACE_COPY.teamLayout)}</MenuItem>
+          )}
+          <MenuSeparator />
+          <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
+            {m(KIN_SPACE_COPY.askAgent)}
+          </p>
+        </MenuPopup>
+      </Menu>
+      {team && view.team?.edit && (
+        <TeamLayout view={view} send={send} close={() => setTeam(false)} />
+      )}
+    </>
   );
 }

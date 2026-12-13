@@ -1,0 +1,355 @@
+import { useRouter } from "@tanstack/react-router";
+import { KIN_DEAL_STAGES } from "@t3tools/client-runtime/kin/kinDeals";
+import { openKinSettings } from "../kinSettingsAddress";
+import { randomUUID } from "../../lib/utils";
+import { CheckIcon } from "lucide-react";
+import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
+import { TEAM_FIELDS_COPY as fieldsCopy } from "@t3tools/client-runtime/kin/react/kinTeamFields";
+import { useTeamLayout } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
+import type { KinSpaceView } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
+import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogPopup,
+  DialogHeader,
+  DialogPanel,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "../../components/ui/dialog";
+import type { Send } from "./kit";
+
+export function TeamLayout({
+  view,
+  send,
+  close,
+}: {
+  view: KinSpaceView;
+  send: Send;
+  close: () => void;
+}) {
+  const m = useMessages();
+  const router = useRouter();
+  const edit = useTeamLayout(view, send.shape, close, m, randomUUID);
+  const dialog = edit.dialog;
+  if (dialog)
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !edit.busy) dialog.cancel();
+        }}
+      >
+        <DialogPopup showCloseButton={!edit.busy}>
+          <DialogHeader>
+            <DialogTitle>{dialog.title}</DialogTitle>
+            {dialog.hint && <DialogDescription>{dialog.hint}</DialogDescription>}
+          </DialogHeader>
+          <DialogPanel>
+            {dialog.input && (
+              <label className="flex flex-col gap-2 text-sm">
+                {dialog.input.label}
+                <Input
+                  autoFocus
+                  maxLength={60}
+                  value={dialog.input.value}
+                  onChange={(e) => dialog.input?.change(e.target.value)}
+                  disabled={edit.busy}
+                />
+              </label>
+            )}
+            {edit.problem && (
+              <p role="alert" className="text-sm text-destructive-foreground">
+                {edit.problem}
+              </p>
+            )}
+          </DialogPanel>
+          <DialogFooter>
+            <Button variant="outline" disabled={edit.busy} onClick={dialog.cancel}>
+              {m(copy.cancel)}
+            </Button>
+            <Button disabled={edit.busy || !dialog.valid} onClick={dialog.save}>
+              {dialog.submit}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    );
+  const form = edit.fields?.form;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !edit.busy) close();
+      }}
+    >
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>{m(copy.teamLayout)}</DialogTitle>
+          <DialogDescription>
+            {m(view.from === "mine" ? copy.personalHint : copy.teamHint)}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="flex flex-col gap-4">
+            {edit.blocks.map((block) => (
+              <LayoutOptions
+                key={block.id}
+                title={block.title}
+                options={block.modes}
+                disabled={edit.busy}
+              />
+            ))}
+            {edit.canUndo ? (
+              <div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={edit.busy || edit.changed}
+                  onClick={edit.undo}
+                >
+                  {m(copy.undoTeam)}
+                </Button>
+              </div>
+            ) : null}
+            {edit.fields && (
+              <section className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-medium">{m(fieldsCopy.heading)}</h3>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={edit.busy}
+                    onClick={edit.fields.add}
+                  >
+                    {m(fieldsCopy.add)}
+                  </Button>
+                </div>
+                {edit.fields.items.map((item) => (
+                  <div
+                    key={item.name}
+                    role="group"
+                    aria-label={item.label}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 text-sm wrap-anywhere">
+                      <p>{item.label}</p>
+                      <p className="text-muted-foreground">{item.detail}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {!item.retired && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={edit.busy}
+                          onClick={item.rename}
+                        >
+                          {m(fieldsCopy.rename)}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={edit.busy}
+                        onClick={item.toggle}
+                      >
+                        {m(item.retired ? fieldsCopy.restore : fieldsCopy.retire)}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+            {edit.editors.length > 0 && !edit.changed ? (
+              <section className="flex flex-col gap-2">
+                <h3 className="text-sm font-medium">{m(copy.editors)}</h3>
+                <p className="text-sm text-muted-foreground">{m(copy.editorHint)}</p>
+                {edit.editors.map((one) => (
+                  <div
+                    key={one.personId}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="text-sm wrap-anywhere">{one.name}</span>
+                    <Button
+                      size="sm"
+                      disabled={edit.busy}
+                      variant={one.confirm ? "default" : "outline"}
+                      aria-label={
+                        m(one.grant ? copy.addEditor : copy.removeEditor) +
+                        ": " +
+                        one.name +
+                        (one.confirm ? " · " + m(copy.confirmEditor) : "")
+                      }
+                      onClick={one.choose}
+                    >
+                      {one.confirm
+                        ? m(copy.confirmEditor)
+                        : m(one.grant ? copy.addEditor : copy.removeEditor)}
+                    </Button>
+                  </div>
+                ))}
+              </section>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {view.space === "prospects" && !edit.changed && !form && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={edit.busy}
+                  onClick={() => {
+                    close();
+                    openKinSettings(router.history, "deals");
+                  }}
+                >
+                  {KIN_DEAL_STAGES.stages}
+                </Button>
+              )}
+              {edit.manage.map((item) => (
+                <Button
+                  key={item.label}
+                  size="sm"
+                  variant="outline"
+                  disabled={edit.busy}
+                  onClick={item.run}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </DialogPanel>
+        {!form && edit.problem && (
+          <p role="alert" className="px-6 text-sm text-destructive-foreground">
+            {edit.problem}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" disabled={edit.busy} onClick={close}>
+            {m(copy.cancel)}
+          </Button>
+          {edit.blocks.length > 0 && (
+            <Button disabled={edit.busy || !edit.changed} onClick={edit.save}>
+              {m(copy.teamSave)}
+            </Button>
+          )}
+        </DialogFooter>
+        {form && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open && !edit.busy) form.cancel();
+            }}
+          >
+            <DialogPopup showCloseButton={!edit.busy}>
+              <DialogHeader>
+                <DialogTitle>{form.title}</DialogTitle>
+                <DialogDescription>{form.hint}</DialogDescription>
+              </DialogHeader>
+              <DialogPanel>
+                <div className="flex flex-col gap-4 text-sm">
+                  {form.lists ? (
+                    <LayoutOptions
+                      title={m(fieldsCopy.list)}
+                      options={form.lists}
+                      disabled={edit.busy}
+                    />
+                  ) : (
+                    <p className="wrap-anywhere">
+                      {form.list}
+                      {form.target && (
+                        <>
+                          {" "}
+                          · <strong>{form.target}</strong>
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {form.name && (
+                    <label className="flex flex-col gap-1">
+                      {m(fieldsCopy.name)}
+                      <Input
+                        disabled={edit.busy}
+                        value={form.name.value}
+                        maxLength={60}
+                        onValueChange={form.name.change}
+                      />
+                    </label>
+                  )}
+                  {form.kinds && (
+                    <LayoutOptions
+                      title={m(fieldsCopy.type)}
+                      options={form.kinds}
+                      disabled={edit.busy}
+                    />
+                  )}
+                  {form.choices && (
+                    <label className="flex flex-col gap-1">
+                      {m(fieldsCopy.choices)}
+                      <Textarea
+                        disabled={edit.busy}
+                        value={form.choices.value}
+                        onChange={(event) => form.choices?.change(event.currentTarget.value)}
+                      />
+                    </label>
+                  )}
+                  {form.step && <p className="text-muted-foreground">{m(fieldsCopy.step)}</p>}
+                  {form.issue && (
+                    <p aria-live="polite" className="text-muted-foreground">
+                      {form.issue}
+                    </p>
+                  )}
+                </div>
+              </DialogPanel>
+              {edit.problem && (
+                <p role="alert" className="px-6 text-sm text-destructive-foreground">
+                  {edit.problem}
+                </p>
+              )}
+              <DialogFooter>
+                <Button variant="outline" disabled={edit.busy} onClick={form.cancel}>
+                  {m(copy.cancel)}
+                </Button>
+                <Button disabled={edit.busy || !form.valid} onClick={form.submit}>
+                  {form.title}
+                </Button>
+              </DialogFooter>
+            </DialogPopup>
+          </Dialog>
+        )}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function LayoutOptions({
+  title,
+  options,
+  disabled,
+}: {
+  title: string;
+  options: ReadonlyArray<{ label: string; selected: boolean; choose: () => void }>;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset disabled={disabled} className="min-w-0">
+      <legend className="mb-1 text-sm font-medium wrap-anywhere">{title}</legend>
+      <div className="flex flex-wrap gap-1">
+        {options.map((option) => (
+          <Button
+            key={option.label}
+            size="sm"
+            variant={option.selected ? "secondary" : "outline"}
+            aria-pressed={option.selected}
+            onClick={option.choose}
+          >
+            {option.selected && <CheckIcon aria-hidden="true" />}
+            {option.label}
+          </Button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}

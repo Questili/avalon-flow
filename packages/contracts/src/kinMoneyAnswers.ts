@@ -5,7 +5,7 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinRequestId } from "./kinSchemas.ts";
 import { KinMonth as month } from "./kinChart.ts";
-import { KinChatError, KinOrgId, KinPersonId, KinTrimmedText } from "./kinChat.ts";
+import { KinAttachment, KinChatError, KinOrgId, KinPersonId, KinTrimmedText } from "./kinChat.ts";
 import { KinSacCode } from "./kinFinance.ts";
 import {
   KinBankKnown,
@@ -412,7 +412,9 @@ export const KinNewExpenseInput = Schema.Struct({
   paidWith: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(60))),
   /** The partner who paid from their own money; left out, the company did. */
   fundedBy: Schema.optional(KinPersonId),
-  /** Files already in the person's chats (`kin.work.files`). */
+  /** A fresh upload. Also send its pending id in receipt so an older host refuses rather than dropping the file. */
+  receiptUpload: Schema.optional(KinAttachment),
+  /** Files already in the person's chats (`kin.work.files`), or the one pending upload's id. */
   receipt: Schema.optional(
     Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).check(Schema.isMaxLength(5)),
   ),

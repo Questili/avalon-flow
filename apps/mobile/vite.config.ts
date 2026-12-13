@@ -58,6 +58,7 @@ const reactTests = [
   "src/features/connection/ConnectionsNewRouteScreen.test.tsx",
   "src/features/devices/device-stream.browser.test.ts",
   "src/features/keyboard/keyboardControllerState.test.tsx",
+  "src/features/layout/workspace/AndroidWorkspaceNavigation.android.kin.test.tsx",
   "src/widgets/SubscriptionUsageCoordinator.test.tsx",
   "src/features/chats/widgets/KinChoiceCard.test.tsx",
   "src/features/chats/widgets/KinHostTroubleCard.test.tsx",

@@ -8,13 +8,14 @@ import {
   kinBriefTitle,
   kinBriefTurnsOff,
   kinCoveredLine,
+  kinCheckInTime,
   kinBriefProblem,
   kinBriefSave,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinFormTyped, kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { EnvironmentId, KinBrief, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
@@ -53,6 +54,7 @@ export function KinBriefsSetting(props: {
   const saving = useKinSettingsSave();
   const [editing, setEditing] = useState<KinBrief | null>(null);
   const gt = useGT();
+  const m = useMessages();
   const searchableSetting = useSearchableSetting();
   const value = Option.getOrNull(AsyncResult.value(result));
   const read = kinWorkReadState(result);
@@ -107,7 +109,7 @@ export function KinBriefsSetting(props: {
             key={brief.kind}
             title={kinBriefTitle(brief)}
             // The switch says on or off; the line says when.
-            detail={kinBriefLine({ ...brief, on: true })}
+            detail={kinBriefLine({ ...brief, on: true }, undefined, m)}
             status={
               brief.on && kinCoveredLine(brief) !== null ? (
                 <KinSettingsStatus tone="quiet">{KIN_CHECK_INS.coveredToday}</KinSettingsStatus>
@@ -152,6 +154,7 @@ function BriefDialog(props: {
   readonly onSave: (brief: KinBrief) => Promise<boolean>;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   const [opened] = useState(props.brief);
   const [draft, setDraft] = useState(props.brief);
   const [busy, setBusy] = useState(false);
@@ -178,7 +181,10 @@ function BriefDialog(props: {
       }}
       onClose={props.onClose}
     >
-      <KinSettingsField label={KIN_BRIEFS.time}>
+      <KinSettingsField
+        label={KIN_BRIEFS.time}
+        help={draft.around ? kinCheckInTime(draft.at, true, m) : undefined}
+      >
         {(ids) => (
           <Input
             type="time"

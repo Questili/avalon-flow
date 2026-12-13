@@ -34,6 +34,7 @@ import {
   kinClientDraftCheck,
   kinClientDraftOf,
   kinClientDraftWithGstin,
+  kinClientNamesake,
   kinClientGstinNote,
   kinIndiaFields,
   kinClientUpdateInput,
@@ -45,6 +46,7 @@ import {
   kinContactDraftCheck,
   kinContactDraftOf,
   kinContactUpdateInput,
+  kinProjectBillingFields,
   kinProjectCreateInput,
   kinProjectDraftCheck,
   KIN_PROJECT_BILLING_LABELS,
@@ -320,6 +322,7 @@ const NO_PLACE = "none";
 const ABROAD = "abroad";
 
 function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
+  const m = useMessages();
   const named = useKinSectionNamed(props.environmentId);
   const COPY = useKinSectionWords(props.environmentId, KIN_WORK_FORM_COPY);
   const navigation = useNavigation();
@@ -388,6 +391,7 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
     },
   );
   const { draft } = state;
+  const namesake = kinClientNamesake(state, m);
   const moved = kinWorkFormMoved(state);
   const leave = useKinAskBeforeDiscard(kinFormTyped(state.from, draft) || amount.trim() !== "");
   // A teammate's own entry is any of the three; its terms and tax stay the owner level's.
@@ -473,7 +477,7 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
                   label={kindLabel[kind]}
                   selected={draft.kind === kind}
                   disabled={state.saving}
-                  onPress={() => form.edit({ kind })}
+                  onPress={() => form.edit({ kind, distinctFrom: null })}
                 />
               ))}
             </View>
@@ -661,9 +665,9 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
       }
       submit={editing !== null ? COPY.save : newProspect ? KIN_CLIENTS.addProspect : COPY.party.add}
       saving={state.saving}
-      canSave={draft.name.trim() !== "" && !amountBad}
+      canSave={draft.name.trim() !== "" && !amountBad && namesake?.confirmed !== false}
       problem={state.problem}
-      onOpenExisting={openClient}
+      {...(namesake === null ? { onOpenExisting: openClient } : {})}
       onSave={() => void save()}
     >
       <ListSection>
@@ -674,7 +678,32 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
           disabled={state.saving}
           maxLength={KIN_WORK_FORM_LIMITS.name}
           moved={moved.name}
-          onChangeText={(name) => form.edit({ name })}
+          onChangeText={(name) => form.edit({ name, distinctFrom: null })}
+        />
+        {namesake?.matches.map((match) => (
+          <ListActionRow
+            key={match.key}
+            label={match.label}
+            onPress={() => openClient(match.key)}
+          />
+        ))}
+        {namesake === null ? null : (
+          <KinWorkToggleRow
+            label={named(namesake.label)}
+            description={namesake.note}
+            value={namesake.confirmed}
+            disabled={state.saving}
+            onValueChange={(checked) => form.edit({ distinctFrom: checked ? namesake.key : null })}
+          />
+        )}
+        <KinWorkTextField
+          label={m(COPY.party.nickname)}
+          value={draft.nickname}
+          placeholder={m(COPY.party.nicknameExample)}
+          maxLength={KIN_WORK_FORM_LIMITS.name}
+          disabled={state.saving}
+          moved={moved.nickname}
+          onChangeText={(nickname) => form.edit({ nickname })}
         />
       </ListSection>
       {editing === null ? (
@@ -1202,6 +1231,7 @@ function ProjectForm(
   const [peopleOpen, setPeopleOpen] = useState(false);
   // The form keeps its first `send`, so it reads who was picked from here at save time.
   const picked = useRef(members);
+  const m = useMessages();
   const create = useAtomCommand(kinClient.workProjectCreate, { reportFailure: false });
   const update = useAtomCommand(kinClient.workProjectUpdate, { reportFailure: false });
   const [requestId] = useState(uuidv4);
@@ -1216,7 +1246,7 @@ function ProjectForm(
     latest:
       editing === null ? null : kinProjectDraftOf(editing.project, editing.targetDay, null, home),
     nameOf: (draft) => draft.name,
-    check: kinProjectDraftCheck,
+    check: (draft) => kinProjectDraftCheck(draft, m),
     send: (change) =>
       change.type === "create"
         ? create({
@@ -1234,7 +1264,7 @@ function ProjectForm(
               orgId,
               key: change.key,
               rev: change.rev,
-              ...kinProjectUpdateInput(change.changed, change.draft.currency),
+              ...kinProjectUpdateInput(change.changed, change.draft.currency, change.draft.billing),
             },
           }),
     reread: () => {
@@ -1350,17 +1380,20 @@ function ProjectForm(
             ))}
           </ListSection>
           <ListSection>
-            <KinCountryFirstField target={props} label={COPY.project.value}>
-              <KinWorkTextField
-                label={COPY.project.value}
-                value={draft.value}
-                keyboard="numbers"
-                disabled={state.saving}
-                maxLength={40}
-                placeholder={COPY.project.valuePlaceholder}
-                moved={moved.value}
-                onChangeText={(value) => form.edit({ value })}
-              />
+            <KinCountryFirstField target={props} label={COPY.project.billing}>
+              {kinProjectBillingFields(draft.billing, m).map(({ key, label }) => (
+                <KinWorkTextField
+                  key={key}
+                  label={label}
+                  value={draft[key]}
+                  keyboard="numbers"
+                  disabled={state.saving}
+                  maxLength={40}
+                  placeholder={key === "billableHours" ? undefined : COPY.project.valuePlaceholder}
+                  moved={moved[key]}
+                  onChangeText={(value) => form.edit({ [key]: value })}
+                />
+              ))}
             </KinCountryFirstField>
           </ListSection>
         </>

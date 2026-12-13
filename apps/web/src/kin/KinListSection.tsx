@@ -5,15 +5,21 @@ import {
   kinWorkOnlyOwner,
 } from "@t3tools/client-runtime/kin/kinWork";
 import type { KinListId, KinRecordKey } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { useEffect, useRef } from "react";
+import { ArrowLeftIcon } from "lucide-react";
 
+import { Button } from "../components/ui/button";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { retryKinAccess } from "./kinClient";
 import { KinWorkItemSheet } from "./KinWorkItemSheet";
 import { KinWorkListPage } from "./KinWorkLists";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
+import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import { kinListsOf, useKinLists } from "./useKinMoney";
 import { useKinSectionOn } from "./useKinShell";
 import {
@@ -36,8 +42,7 @@ export interface KinListSectionGo {
 }
 
 /**
- * A company list shown as a section: the list's own page as a place of the sidebar, its entries
- * opening over it. The list's own rules decide who reads it, as they do under Lists.
+ * A company list shown as a section. The list's own rules decide who reads it, as under Lists.
  */
 export function KinListSectionPage(
   props: KinWorkTarget &
@@ -46,7 +51,20 @@ export function KinListSectionPage(
       readonly openKey: KinRecordKey | null;
     },
 ) {
+  const gt = useGT();
   const target = { environmentId: props.environmentId, orgId: props.orgId };
+  const wide = useMediaQuery("lg");
+  const beside = useKinChatOpensIn(target) === "side" && wide;
+  const fullPage = props.openKey !== null && !beside;
+  const close = () => props.onOpenKey(null);
+  const previous = useRef(props.openKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Back or Escape returns keyboard focus to the row.
+  useEffect(() => {
+    const key = previous.current;
+    previous.current = props.openKey;
+    if (key && !props.openKey)
+      document.querySelector<HTMLElement>(`[data-kin-row="${key}"]`)?.focus();
+  }, [props.openKey]);
   const state = useKinWork(target);
   const ready = state._tag === "ready";
   const directory = useKinWorkDirectory(target, ready);
@@ -58,6 +76,16 @@ export function KinListSectionPage(
   return (
     <>
       <WorkspacePageHeader electron={hasDesktopWindowChrome}>
+        {fullPage ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Back to ${{ place: name }}`}
+            onClick={close}
+          >
+            <ArrowLeftIcon />
+          </Button>
+        ) : null}
         <WorkspaceBreadcrumb ariaLabel={name}>
           <WorkspaceBreadcrumbItem current>
             <h1 className="truncate">{name}</h1>
@@ -83,34 +111,47 @@ export function KinListSectionPage(
           <KinWorkRowSkeletons />
         </div>
       ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <KinWorkListPage
-            {...target}
-            list={props.list}
-            live={state.live}
-            stale={state.stale}
-            directory={directory}
-            initial={KIN_LIST_DEFAULT_FILTER}
-            openKey={props.openKey}
-            onOpenKey={props.onOpenKey}
-            onGone={props.onGone}
-            titled
-          />
-          {props.openKey === null ? null : (
-            <KinWorkItemSheet
-              key={props.openKey}
+        <div className="flex min-h-0 min-w-0 flex-1">
+          {/* Keep the list mounted so returning restores its filters and scroll position. */}
+          <div
+            className={
+              fullPage
+                ? "hidden"
+                : props.openKey === null
+                  ? "flex min-h-0 min-w-0 flex-1 flex-col"
+                  : "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
+            }
+          >
+            <KinWorkListPage
               {...target}
-              itemKey={props.openKey}
-              frame="sheet"
+              list={props.list}
+              live={state.live}
+              stale={state.stale}
               directory={directory}
-              changes={changes}
-              choices={clientsOn ? choices : null}
+              initial={KIN_LIST_DEFAULT_FILTER}
+              openKey={props.openKey}
               onOpenKey={props.onOpenKey}
-              onOpenClient={props.onOpenClient}
-              onOpenProject={props.onOpenProject}
-              onOpenDoc={props.onOpenDoc}
-              onClose={() => props.onOpenKey(null)}
+              onGone={props.onGone}
+              titled
             />
+          </div>
+          {props.openKey === null ? null : (
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <KinWorkItemSheet
+                key={props.openKey}
+                {...target}
+                itemKey={props.openKey}
+                frame={beside ? "pane" : "page"}
+                directory={directory}
+                changes={changes}
+                choices={clientsOn ? choices : null}
+                onOpenKey={props.onOpenKey}
+                onOpenClient={props.onOpenClient}
+                onOpenProject={props.onOpenProject}
+                onOpenDoc={props.onOpenDoc}
+                onClose={close}
+              />
+            </div>
           )}
         </div>
       )}

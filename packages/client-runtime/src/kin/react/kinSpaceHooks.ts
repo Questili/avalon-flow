@@ -57,12 +57,16 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
 
   /**
    * One space, live: the definition this viewer is shown and the rows they may read, narrowed to
-   * whose deals they picked.
+   * whose deals they picked. With `fieldsOnly`, just the opened record's fields and row.
    */
   function useKinSpace(
     target: KinScreenTarget,
     space: string,
-    open?: { readonly page: string | null; readonly key: KinRecordKey | null },
+    open?: {
+      readonly page: string | null;
+      readonly key: KinRecordKey | null;
+      readonly fieldsOnly?: true;
+    },
     narrow?: KinSpaceNarrow,
   ) {
     const atom = kinClient.spaceLive({
@@ -71,7 +75,11 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
         orgId: target.orgId,
         space,
         ...(open?.page != null && open?.key != null
-          ? { openPage: open.page, openKey: open.key }
+          ? {
+              openPage: open.page,
+              openKey: open.key,
+              ...(open.fieldsOnly ? { fieldsOnly: true as const } : {}),
+            }
           : {}),
         ...(narrow?.owner === undefined ? {} : { narrow: { owner: narrow.owner } }),
       },
@@ -99,11 +107,15 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
           online,
           send: () => change({ environmentId, input: { orgId, space, change: one } }),
         }),
-      shape: (one: Omit<KinSpaceShapeInput, "orgId" | "space">) =>
-        kinListSend({
+      shape: async (one: Omit<KinSpaceShapeInput, "orgId" | "space">) => {
+        const result = await kinListSend({
           online,
           send: () => shape({ environmentId, input: { orgId, space, ...one } }),
-        }),
+        });
+        if (result.ok && result.value.ok)
+          app.registry.refresh(kinClient.spacesList({ environmentId, input: { orgId } }));
+        return result;
+      },
       rows: (one: Omit<KinSpaceRowsInput, "orgId" | "space">) =>
         kinListSend({
           online,

@@ -1,6 +1,6 @@
-import { KIN_DEALS } from "@t3tools/client-runtime/kin/kinDeals";
+import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
+import { KinSpaceFieldValues } from "./KinSpaceFieldValues";
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
-import { KIN_CLIENTS } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   kinSpaceCurrencyOf,
   kinSpaceGroups,
@@ -14,7 +14,6 @@ import {
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { KinWorkPrivateMark } from "./components/KinWorkPieces";
 import {
@@ -24,7 +23,6 @@ import {
   sumText,
   type KinSpaceKit,
 } from "./state/kinSpaceKit";
-import { useKinWorkLink } from "./state/kinWorkLink";
 import { useKinSectionOn } from "./state/useKinShell";
 
 type List = KinSpaceView["lists"][number];
@@ -139,13 +137,11 @@ export function KinSpaceRecordBlock({
   readonly kit: KinSpaceKit;
   readonly block: RecordBlock;
 }) {
-  const open = useKinWorkLink();
   if (block.hidden) return null;
-  const { view, param, target, m } = kit;
+  const { view, param, m } = kit;
   const list = view.lists.find((one) => one.list === block.list);
-  const row =
-    view.opened?.find((one) => one.list === block.list && one.row.key === param)?.row ??
-    list?.rows.find((one) => one.key === param);
+  const selected = view.opened?.find((one) => one.list === block.list && one.row.key === param);
+  const row = selected?.row ?? list?.rows.find((one) => one.key === param);
   if (list === undefined || row === undefined)
     return (
       <Text textRole="footnote" className="text-foreground-muted">
@@ -153,10 +149,11 @@ export function KinSpaceRecordBlock({
       </Text>
     );
   const fields = new Map(list.fields.map((field) => [field.name, field]));
-  const [first, ...rest] = block.fields;
+  const custom = list.fields.filter((field) => field.name.startsWith("xSpace"));
+  const [first, ...rest] = block.fields.filter((name) => !name.startsWith("xSpace"));
   const heading = fields.get(first ?? "");
   const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
-  const details = block.list === "clients" ? KIN_CLIENTS.details : KIN_DEALS.details;
+  const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
   return (
     <ListSection>
       <View className="gap-3 px-4 py-3">
@@ -164,6 +161,11 @@ export function KinSpaceRecordBlock({
         <Text textRole="headline" accessibilityRole="header" className="font-t3-medium">
           {title}
         </Text>
+        {recordText ? (
+          <Text textRole="body" selectable>
+            {recordText}
+          </Text>
+        ) : null}
         {rest.map((name) => {
           const field = fields.get(name);
           if (field === undefined) return null;
@@ -181,16 +183,13 @@ export function KinSpaceRecordBlock({
           );
         })}
       </View>
-      {row.can.edit ? (
-        <ListActionRow
-          tone="accent"
-          label={details}
-          accessibilityLabel={`${details}: ${title}`}
-          onPress={() =>
-            block.list === "clients"
-              ? open("KinClient", { ...target, party: row.key })
-              : open("KinDeal", { ...target, deal: row.key })
-          }
+      {custom.length ? (
+        <KinSpaceFieldValues
+          key={row.key}
+          row={row}
+          list={block.list}
+          fields={custom}
+          send={kit.send}
         />
       ) : null}
     </ListSection>

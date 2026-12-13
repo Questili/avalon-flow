@@ -74,8 +74,7 @@ type MoneyProps = KinWorkTarget & {
 };
 
 /**
- * Money: the bank's own figure first, then what moved, what is owed either way and the partners,
- * each opening its own page. The host adds everything up; this only lays it out.
+ * The host adds everything up; this only lays it out.
  */
 export function KinWorkMoney(props: MoneyProps) {
   return (
@@ -106,8 +105,7 @@ function WaitingMoney(props: MoneyProps) {
 }
 
 /**
- * The home's two columns on a wide window: the bank, what to look at and what moved on the left;
- * owed, partners, the month and More on the right. Narrower, the left stacks over the right, so the
+ * Outstanding work on the left, balances on the right. Narrower, the left stacks over the right, so the
  * order on screen is the order of the page, and the keyboard's, at every width.
  */
 function Columns(props: {
@@ -124,14 +122,13 @@ function Columns(props: {
   return (
     <div className="@container">
       <div className="flex flex-col gap-4 @4xl:flex-row @4xl:items-start @4xl:gap-6">
-        {/* A viewer the bank is kept from has nothing on the left; the right column then reads alone. */}
         <div className="flex min-w-0 flex-col gap-4 @4xl:flex-[3] [&:not(:has(>:not(:empty)))]:hidden">
-          <div className={slot}>{props.bank}</div>
+          <div className={slot}>{props.owed}</div>
           <div className={slot}>{props.look}</div>
-          <div className={slot}>{props.recent}</div>
         </div>
         <div className="flex min-w-0 flex-col gap-4 @4xl:max-w-3xl @4xl:flex-[2]">
-          <div className={slot}>{props.owed}</div>
+          <div className={slot}>{props.bank}</div>
+          <div className={slot}>{props.recent}</div>
           <div className={slot}>{props.partners}</div>
           <div className={slot}>{props.month}</div>
           <div className={slot}>{props.more}</div>

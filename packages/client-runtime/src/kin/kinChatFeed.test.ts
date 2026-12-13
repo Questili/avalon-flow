@@ -770,11 +770,13 @@ describe("rows", () => {
     });
     expect(
       systemRows([
+        { ...notice(8, "kin-task-move-abc"), body: "Rhea gave you W-5 SMS reminders" },
         handed(9, "A teammate added you to P-2 Sample retainer."),
         handed(10, "A teammate gave you W-7 Sample logo files, due Fri 20 Nov."),
         handed(11, "A teammate gave you 2 tasks:\n• W-8 Sample a\n• W-9 Sample b"),
       ]).map((row) => (row.type === "system" ? row.open : undefined)),
     ).toEqual([
+      { key: "W-5", kind: "task", label: "Open task" },
       { key: "P-2", kind: "project", label: "Open project" },
       { key: "W-7", kind: "task", label: "Open task" },
       null,

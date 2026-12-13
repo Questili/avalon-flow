@@ -1,6 +1,14 @@
+import {
+  kinTaskDirectDraft,
+  type KinTaskChatContext,
+} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import { useMessages } from "gt-react";
+import { toastManager } from "../components/ui/toast";
+import { useComposerDraftStore } from "../composerDraftStore";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import {
   kinAskDraft,
+  kinComposerDraftKey,
   kinPickPhotosAtom,
   kinReadiedDraftAtom,
 } from "@t3tools/client-runtime/kin/kinDraft";
@@ -17,9 +25,34 @@ import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
 /** Opens a Kin chat, with `draft` ready in its box when given: an Ask of its own (`kinAskDraft`). */
 export function useKinOpenChat() {
+  const m = useMessages();
   const navigate = useNavigate();
-  return (environmentId: EnvironmentId, orgId: KinOrgId, chatId: KinChatId, draft?: string) => {
-    if (draft !== undefined) {
+  return (
+    environmentId: EnvironmentId,
+    orgId: KinOrgId,
+    chatId: KinChatId,
+    draft?: string | KinTaskChatContext,
+  ) => {
+    if (typeof draft === "object") {
+      const key = kinDraftKey(environmentId, orgId, chatId);
+      const held = useComposerDraftStore.getState().draftsByThreadKey[kinComposerDraftKey(key)];
+      const ready = kinTaskDirectDraft(
+        draft,
+        {
+          text: held?.prompt ?? "",
+          attachments: held === undefined ? 0 : held.images.length + held.files.length,
+          hasReference:
+            appAtomRegistry.get(kinPendingRefAtom(kinPendingRefKey(environmentId, chatId))) !==
+            null,
+        },
+        m,
+      );
+      if (ready.draft === null) toastManager.add({ type: "info", title: ready.notice });
+      else {
+        appAtomRegistry.set(kinDraftAtom(key), ready.draft);
+        appAtomRegistry.set(kinReadiedDraftAtom(key), ready.draft);
+      }
+    } else if (draft !== undefined) {
       const key = kinDraftKey(environmentId, orgId, chatId);
       const atom = kinDraftAtom(key);
       const readied = kinReadiedDraftAtom(key);
@@ -46,7 +79,7 @@ export function useKinOpenAgentChat() {
     environmentId: EnvironmentId,
     orgId: KinOrgId,
     agentId: KinAgentId,
-    draft?: string,
+    draft?: string | KinTaskChatContext,
     /** Readies the chat's box further before it opens. */
     ready?: (chatId: KinChatId) => void,
   ) => {

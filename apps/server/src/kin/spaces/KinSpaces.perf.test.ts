@@ -154,6 +154,7 @@ const seedMany = (count: number, kind: "prospect" | "client") =>
   });
 
 const decodeRowsInput = Schema.decodeUnknownEffect(KinSpaceRowsInput);
+const isChatError = Schema.is(KinChatError);
 
 const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
@@ -268,6 +269,70 @@ describe("Prospects with thousands of invented records (numbers kept with KIN_PE
       const again = yield* timed(KinSpaces.view(who("rhea"), { orgId, space: "prospects" }));
       report.afterWrite = `owner's view after one prospect changed ${again.ms.toFixed(1)} ms`;
       yield* keep("prospects", report);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("reads an opened record's fields without the space's rows or summaries", () =>
+    Effect.gen(function* () {
+      const size = yield* SIZE;
+      yield* seedMany(size, "prospect");
+      const caller = KinSpaces.personCaller(who("rhea"), orgId, "kin.spaces.shape");
+      if (isChatError(caller)) return yield* caller;
+      const added = yield* KinSpaces.shape(caller, {
+        orgId,
+        space: "prospects",
+        team: true,
+        rev: 0,
+        field: { _tag: "add", list: "deals", kind: "choice", label: "Tier", choices: ["A", "B"] },
+      });
+      assert.isTrue(added.ok);
+      const input = {
+        orgId,
+        space: "prospects",
+        openPage: "deal",
+        openKey: KinRecordKey.make("DL-501"),
+      };
+      const report: Record<string, string> = { size: `${size} prospects, ${dealsFor(size)} deals` };
+      for (const name of ["rhea", "zoya"]) {
+        const full = yield* timed(KinSpaces.view(who(name), input));
+        const only = yield* timed(KinSpaces.view(who(name), { ...input, fieldsOnly: true }));
+        // The same governed row and fields the whole view gives this reader, and nothing else.
+        assert.isDefined(only.value.opened?.find((one) => one.list === "deals"));
+        assert.deepStrictEqual(only.value.opened, full.value.opened);
+        for (const one of only.value.lists) {
+          assert.deepStrictEqual(one.rows, []);
+          assert.deepStrictEqual(
+            one.fields,
+            full.value.lists.find((whole) => whole.list === one.list)?.fields,
+          );
+        }
+        assert.isTrue(
+          only.value.lists.some((one) => one.fields.some((f) => f.name.startsWith("xSpace"))),
+        );
+        assert.isUndefined(only.value.summaries);
+        assert.isUndefined(only.value.seq);
+        assert.deepStrictEqual(only.value.history, []);
+        assert.strictEqual(only.value.rev, full.value.rev);
+        assert.strictEqual(only.value.team?.rev, full.value.team?.rev);
+        report[name] =
+          `whole view ${full.ms.toFixed(1)} ms, ${JSON.stringify(full.value).length} bytes; ` +
+          `fields only ${only.ms.toFixed(1)} ms, ${JSON.stringify(only.value).length} bytes`;
+      }
+      // Another record written leaves the fields view as it was, so the stream sends nothing.
+      const before = yield* KinSpaces.view(who("rhea"), { ...input, fieldsOnly: true });
+      const wholeBefore = yield* KinSpaces.view(who("rhea"), input);
+      yield* Clients.updateParty([owner], {
+        orgId,
+        key: KinRecordKey.make("CL-2"),
+        rev: 1,
+        notes: "Invented note",
+      });
+      assert.deepStrictEqual(
+        yield* KinSpaces.view(who("rhea"), { ...input, fieldsOnly: true }),
+        before,
+      );
+      assert.notStrictEqual((yield* KinSpaces.view(who("rhea"), input)).seq, wholeBefore.seq);
+      yield* keep("fields", report);
     }).pipe(Effect.provide(layer)),
   );
 

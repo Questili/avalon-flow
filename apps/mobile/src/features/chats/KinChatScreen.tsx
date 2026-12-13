@@ -1,3 +1,5 @@
+import { kinChatAgreementCandidate } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
+import { KinChatPromises } from "./KinChatPromises";
 import { msg, useLocale, useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
@@ -1972,58 +1974,69 @@ function KinChatFeed(props: {
       message.status === "posted" &&
       (message.widgetId === null || (widget !== undefined && REACTABLE_WIDGETS.has(widget.type)));
     return (
-      <KinMessageBubble
-        row={item}
-        markdownStyle={markdownStyle}
-        ownMarkdownStyle={ownMarkdownStyle}
-        updateMarkdownStyle={updateMarkdownStyle}
-        direct={props.direct}
-        onPressPreview={setPreviewFile}
-        onOpenPerson={(personId) =>
-          navigation.navigate("KinProfile", {
-            environmentId: props.environmentId,
-            orgId: props.orgId,
-            personId,
-          })
-        }
-        onOpenActions={
-          message.status !== "deleted" && (reactable || message.body.trim().length > 0)
-            ? () => openActions(message.messageId)
-            : null
-        }
-        onOpenReceipt={() => setReceiptFor(message.messageId)}
-        onLinkPress={onLinkPress}
-        widget={widget}
-        environmentId={props.environmentId}
-        viewerPersonId={props.viewer.personId}
-        firstName={props.viewer.firstName ?? null}
-        heldFor={kinHeldCardAgent(message.author, props.viewer, props.retired?.name ?? null)}
-        readOnly={readOnly !== null}
-        agentNames={props.viewer.agentNames}
-        reactions={chips}
-        onReact={
-          reactable
-            ? (emoji: KinReactionEmoji) =>
-                void react({
-                  environmentId: props.environmentId,
-                  input: kinReactionToggle(chips, message.messageId, emoji),
-                })
-            : null
-        }
-        {...(group === undefined
-          ? {}
-          : {
-              group: {
-                question:
-                  group.question?.message.widgetId == null
-                    ? undefined
-                    : widgets.get(group.question.message.widgetId),
-                tasks: group.tasks.map((task) =>
-                  task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
-                ),
-              },
-            })}
-      />
+      <>
+        <KinMessageBubble
+          row={item}
+          markdownStyle={markdownStyle}
+          ownMarkdownStyle={ownMarkdownStyle}
+          updateMarkdownStyle={updateMarkdownStyle}
+          direct={props.direct}
+          onPressPreview={setPreviewFile}
+          onOpenPerson={(personId) =>
+            navigation.navigate("KinProfile", {
+              environmentId: props.environmentId,
+              orgId: props.orgId,
+              personId,
+            })
+          }
+          onOpenActions={
+            message.status !== "deleted" && (reactable || message.body.trim().length > 0)
+              ? () => openActions(message.messageId)
+              : null
+          }
+          onOpenReceipt={() => setReceiptFor(message.messageId)}
+          onLinkPress={onLinkPress}
+          widget={widget}
+          environmentId={props.environmentId}
+          viewerPersonId={props.viewer.personId}
+          firstName={props.viewer.firstName ?? null}
+          heldFor={kinHeldCardAgent(message.author, props.viewer, props.retired?.name ?? null)}
+          readOnly={readOnly !== null}
+          agentNames={props.viewer.agentNames}
+          reactions={chips}
+          onReact={
+            reactable
+              ? (emoji: KinReactionEmoji) =>
+                  void react({
+                    environmentId: props.environmentId,
+                    input: kinReactionToggle(chips, message.messageId, emoji),
+                  })
+              : null
+          }
+          {...(group === undefined
+            ? {}
+            : {
+                group: {
+                  question:
+                    group.question?.message.widgetId == null
+                      ? undefined
+                      : widgets.get(group.question.message.widgetId),
+                  tasks: group.tasks.map((task) =>
+                    task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
+                  ),
+                },
+              })}
+        />
+        {kinChatAgreementCandidate(message, props.viewer.personId) ? (
+          <KinChatPromises
+            key={message.messageId}
+            environmentId={props.environmentId}
+            orgId={message.orgId}
+            result="open"
+            messageId={message.messageId}
+          />
+        ) : null}
+      </>
     );
   };
 

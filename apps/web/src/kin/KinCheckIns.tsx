@@ -10,6 +10,7 @@ import {
   kinCheckInLine,
   kinCheckInsNameAgents,
   kinCoveredLine,
+  kinCheckInTime,
   kinCheckInProblem,
   type KinCheckInDraft,
 } from "@t3tools/client-runtime/kin/kinCheckIns";
@@ -150,7 +151,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
                     {refused.text}
                   </span>
                 ) : (
-                  kinCheckInLine(checkIn, kinCheckInsNameAgents(value.checkIns))
+                  kinCheckInLine(checkIn, kinCheckInsNameAgents(value.checkIns), undefined, m)
                 )
               }
               openLabel={`${KIN_CHECK_INS.edit}: ${checkIn.title}`}
@@ -280,6 +281,7 @@ export function CheckInDialog(props: {
   readonly onClose: () => void;
 }) {
   const { checkIn, result } = props;
+  const m = useMessages();
   const [opened] = useState(() => kinCheckInDraft(checkIn, result.agents[0]?.agentId ?? null));
   const [draft, setDraft] = useState(opened);
   const [busy, setBusy] = useState(false);
@@ -373,7 +375,12 @@ export function CheckInDialog(props: {
           )}
         </KinSettingsField>
         <div className="flex flex-wrap items-start gap-4">
-          <KinSettingsField label={KIN_CHECK_INS.time}>
+          <KinSettingsField
+            label={KIN_CHECK_INS.time}
+            help={
+              checkIn === null || checkIn.around ? kinCheckInTime(draft.at, true, m) : undefined
+            }
+          >
             {(ids) => (
               <Input
                 type="time"

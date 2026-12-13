@@ -161,6 +161,24 @@ export const KIN_DEALS = {
   close: "Close",
 } as const;
 
+export function kinDealWinQuestion(deal: KinDealRow, client: string, resolve: M) {
+  if (!deal.can.move || deal.state !== "open" || !deal.party.prospect) return null;
+  return {
+    title: resolve(msg`Mark as won and make ${{ party: deal.party.title }} a ${{ client }}.`),
+    detail: resolve(msg("Reopening the deal won’t undo this change.")),
+    action: KIN_DEALS.markWon,
+  };
+}
+
+/** An open promise of ours is also a step. Show it once, with its source under Promises. */
+export function kinDealSteps(page: KinDealPage) {
+  if (page.deal.state !== "open") return null;
+  if (!page.promises?.length || !page.steps.length) return page.steps;
+  const promises = new Set(page.promises.map((promise) => promise.key));
+  const steps = page.steps.filter((step) => !promises.has(step.key));
+  return steps.length || page.deal.can.edit ? steps : null;
+}
+
 /** Under a new deal's next step while Add deal waits on it: a step or None yet. */
 export function kinDealStepHint(step: string, noneYet: boolean) {
   return noneYet || step.trim() !== "" ? undefined : KIN_DEALS.stepNeeded;
@@ -198,7 +216,8 @@ export function kinDealConcernRows(concerns: KinDealsResult["concerns"]) {
 /** Settings → Deals. */
 export const KIN_DEAL_STAGES = {
   title: "Deals",
-  detail: "How every deal in the company moves. Only you and co-owners change this.",
+  detail:
+    "Owners and Prospects editors can add, rename and reorder stages. Only owners can remove them.",
   stages: "Stages",
   ends: "Closing stages",
   add: "Add a stage",
@@ -208,7 +227,7 @@ export const KIN_DEAL_STAGES = {
   down: "Move down",
   save: "Save stages",
   hint: "Renaming keeps every deal where it is. Removing a stage asks where its deals go first.",
-  readOnly: "The owner and co-owners set the stages. Ask them to change one.",
+  readOnly: "Ask an owner or a Prospects editor to change a stage.",
   openDeals: (n: number) => (n === 1 ? "1 open deal" : `${n} open deals`),
   removeTitle: (stage: string) => `Remove “${stage}”?`,
   removeDetail: (n: number) =>
@@ -222,7 +241,7 @@ export const KIN_DEAL_STAGES = {
 
 /** Settings → Deals on the web: each stage changes in its own dialog. */
 export const KIN_DEAL_STAGES_SETTINGS = {
-  purposeReadOnly: "How every deal in the company moves. The owner and co-owners set it.",
+  purposeReadOnly: "Owners and Prospects editors set the stages for the team.",
   addSubmit: "Add stage",
   add: "Add stage",
   edit: "Edit stage",

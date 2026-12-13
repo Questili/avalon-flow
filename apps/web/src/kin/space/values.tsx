@@ -3,7 +3,7 @@ import type { KinSpaceField, KinSpaceRow } from "@t3tools/contracts";
 import { Badge } from "../../components/ui/badge";
 import { cn } from "../../lib/utils";
 import { KinInitials } from "../KinAvatar";
-import type { Kit } from "./kit";
+import type { FieldKit } from "./kit";
 
 /**
  * A choice's place among its options, as a shade of the product blue: the first option is the
@@ -142,7 +142,7 @@ export const isNumeric = (field: KinSpaceField | undefined) =>
 
 /** One cell of a record, drawn by what kind of value it is; null when it has none. */
 export function FieldValue(props: {
-  readonly kit: Kit;
+  readonly kit: FieldKit;
   readonly field: KinSpaceField | undefined;
   readonly row: KinSpaceRow;
   readonly name: string;

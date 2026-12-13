@@ -3,6 +3,7 @@ import {
   KinChatError,
   KinDocumentLine,
   KinEntryLines,
+  type KinAttachment,
   type KinCashInput,
   type KinEntryLinesInput,
   type KinInvoiceFromQuoteInput,
@@ -11,6 +12,7 @@ import {
   type KinNewInvoiceInput,
   type KinMoneyBudgetsInput,
   type KinOrgId,
+  type KinRecordKey,
   type KinOutlookInput,
   type KinMatchPartnerInput,
   KinPersonId,
@@ -21,6 +23,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
+import { keptFileId } from "../chat/attachmentIds.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { entryInputs, keepTypedInvoiceInputs } from "../gendocs/entryInputs.ts";
 import { makeDocument } from "../gendocs/make.ts";
@@ -45,7 +50,7 @@ import { answeredByHand } from "./bills.ts";
 import { asViewer, dueMillis, ownFiles, ownerAtSave, ownerWriter, theOwner } from "./ownerWork.ts";
 import { isOwnerOnly, iso, notFound, type RecordRow, workFailure } from "./recordRows.ts";
 import { matchPartner as matchPartnerOf, partnersOwed } from "./partnersOwed.ts";
-import { listDef, presetList } from "./registers.ts";
+import { ClaimedExpenseReceipt, listDef, presetList } from "./registers.ts";
 
 /** Money's answers as the owner's apps read them: the agent's own figures, never re-added here. */
 
@@ -542,48 +547,94 @@ const sameWord = (choices: ReadonlyArray<string>, given: string | undefined) =>
 export const newExpense = Effect.fn("KinMoneyAnswers.rpc.newExpense")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinNewExpenseInput,
+  uploader?: PendingUploadOwner,
 ) {
   const person = yield* theOwner(people, input.orgId);
   const { amountConfirmed, ...request } = input;
   yield* countryFirst(input.orgId);
-  return yield* asViewer(
+  const upload = input.receiptUpload;
+  const sql = yield* SqlClient.SqlClient;
+  const originKey = `owner:${input.clientRequestId}`;
+  const requestHash = requestHashOf(request);
+  const save = (file?: KinAttachment) =>
+    asViewer(
+      person,
+      Effect.gen(function* () {
+        const def = yield* presetList(input.orgId, "expenses", yield* Clock.currentTimeMillis);
+        if (def === undefined)
+          return yield* invalid("Avalon Flow couldn't make the Expenses list.");
+        const paidWith = def.fields.find((field) => field.key === "paidWith")?.choices ?? [];
+        const fields = {
+          ...(input.vendor === undefined ? {} : { vendor: input.vendor }),
+          ...(input.paidWith === undefined
+            ? {}
+            : { paidWith: sameWord(paidWith, input.paidWith)! }),
+          ...(input.fundedBy === undefined
+            ? {}
+            : { fundedBy: `person:${input.fundedBy}`, reimbursement: "owed" }),
+          ...(file !== undefined
+            ? { receipt: [file.id] }
+            : input.receipt === undefined || input.receipt.length === 0
+              ? {}
+              : { receipt: [...input.receipt] }),
+        };
+        const category = sameWord(def.categories, input.category);
+        const dateAt = yield* dueMillis(input.orgId, input.paidOn, true);
+        const create = (yield* KinRecords).create(input.orgId, ownerWriter(person), {
+          list: "expenses",
+          originKey,
+          requestHash,
+          title: input.title,
+          owner: { _tag: "person", personId: person.personId },
+          amount: input.amount,
+          ...(amountConfirmed === false ? { askSlip: true } : {}),
+          dateAt,
+          dateAllDay: true,
+          ...(category === undefined ? {} : { category }),
+          ...(Object.keys(fields).length === 0 ? {} : { fields }),
+        });
+        if (file === undefined) yield* ownFiles(person, "{}", fields);
+        const { row, created } = yield* file === undefined
+          ? create
+          : create.pipe(
+              Effect.provideService(ClaimedExpenseReceipt, { orgId: input.orgId, id: file.id }),
+            );
+        if (file === undefined)
+          yield* answeredByHand(input.orgId, row.recordId, input.receipt ?? []);
+        else if (created)
+          yield* sql`INSERT INTO kin_kept_files
+          (attachment_id, org_id, name, mime_type, size_bytes, kept_at)
+          VALUES (${keptFileId(file.id)}, ${input.orgId}, ${file.name}, ${file.mimeType},
+            ${file.sizeBytes}, ${yield* Clock.currentTimeMillis})`;
+        return { expense: row.key, created };
+      }),
+    );
+  if (upload === undefined) return { expense: (yield* save()).expense };
+  if (input.receipt?.length !== 1 || input.receipt[0] !== upload.id)
+    return yield* invalid("Choose one receipt for this expense.");
+  const store = yield* Effect.serviceOption(KinAttachmentStore);
+  if (Option.isNone(store) || uploader === undefined)
+    return yield* invalid("Receipts can't be uploaded here.");
+  // After a lost reply the first claim has already consumed the pending upload.
+  const [saved] = yield* asViewer(
     person,
+    sql<{ expense: KinRecordKey }>`
+    SELECT key AS expense FROM kin_records WHERE org_id = ${input.orgId}
+    AND register_id = 'expenses' AND origin_key = ${originKey} AND request_hash = ${requestHash}`,
+  );
+  if (saved !== undefined) return saved;
+  return yield* Effect.uninterruptible(
     Effect.gen(function* () {
-      const def = yield* presetList(input.orgId, "expenses", yield* Clock.currentTimeMillis);
-      if (def === undefined) return yield* invalid("Avalon Flow couldn't make the Expenses list.");
-      const paidWith = def.fields.find((field) => field.key === "paidWith")?.choices ?? [];
-      const fields = {
-        ...(input.vendor === undefined ? {} : { vendor: input.vendor }),
-        ...(input.paidWith === undefined ? {} : { paidWith: sameWord(paidWith, input.paidWith)! }),
-        ...(input.fundedBy === undefined
-          ? {}
-          : { fundedBy: `person:${input.fundedBy}`, reimbursement: "owed" }),
-        ...(input.receipt === undefined || input.receipt.length === 0
-          ? {}
-          : { receipt: [...input.receipt] }),
-      };
-      const category = sameWord(def.categories, input.category);
-      const dateAt = yield* dueMillis(input.orgId, input.paidOn, true);
-      const create = (yield* KinRecords).create(input.orgId, ownerWriter(person), {
-        list: "expenses",
-        originKey: `owner:${input.clientRequestId}`,
-        requestHash: requestHashOf(request),
-        title: input.title,
-        owner: { _tag: "person", personId: person.personId },
-        amount: input.amount,
-        ...(amountConfirmed === false ? { askSlip: true } : {}),
-        dateAt,
-        dateAllDay: true,
-        ...(category === undefined ? {} : { category }),
-        ...(Object.keys(fields).length === 0 ? {} : { fields }),
-      });
-      // The files are checked and kept in one transaction, so none slips in between the two. A
-      // bill's file answers that bill (`bills.ts`).
-      const { row } = yield* ownFiles(person, "{}", fields).pipe(
-        Effect.andThen(create),
-        Effect.tap(({ row }) => answeredByHand(input.orgId, row.recordId, input.receipt ?? [])),
-      );
-      return { expense: row.key };
+      const claimed = yield* store.value.claim([upload], uploader, "expenseReceipt");
+      const [file] = claimed.attachments;
+      if (file === undefined) {
+        yield* store.value.release(claimed);
+        return yield* invalid("The receipt didn't upload.");
+      }
+      const result = yield* save(file).pipe(Effect.onError(() => store.value.release(claimed)));
+      if (result.created) yield* store.value.discardPending([upload]);
+      else yield* store.value.release(claimed);
+      return { expense: result.expense };
     }),
   );
 }, workFailure);

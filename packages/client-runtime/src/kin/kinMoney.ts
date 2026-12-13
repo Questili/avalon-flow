@@ -8,6 +8,7 @@ import type {
   KinShell,
 } from "@t3tools/contracts";
 
+import { mFallback, msg, type M } from "gt-i18n";
 import { kinBilledName } from "./kinBillTo.ts";
 import {
   KIN_LIST_DEFAULT_FILTER,
@@ -103,17 +104,13 @@ export const KIN_MONEY = {
     totals.length === 0 ? "Nothing spent this month" : `${kinTotalsText(totals)} spent this month`,
 };
 
-/**
- * Money's home, top to bottom: its ledgers, the bank's own figure, the first things to look at, the
- * bank's newest lines, what is owed either way, partners, then one card for the month, the next 30
- * days and Reports.
- */
+/** Outstanding work stays above optional bank setup, including before the first statement. */
 export const KIN_MONEY_BLOCKS = [
   "ledgers",
-  "bank",
-  "look",
-  "recent",
   "owed",
+  "look",
+  "bank",
+  "recent",
   "partners",
   "folds",
 ] as const;
@@ -135,6 +132,20 @@ export const kinListSettingsOnPhone = (def: Pick<KinListDefinition, "list" | "bu
 export interface KinListOpen {
   readonly list: KinListId;
   readonly filter: KinListFilter;
+}
+
+/** The unpaid invoices behind a balance, whether opened in Clients or Money. */
+export function kinOwedInvoicesFor(party: KinListFilter["party"]): KinListOpen {
+  return {
+    list: INVOICES,
+    filter: {
+      ...KIN_LIST_DEFAULT_FILTER,
+      kept: true,
+      show: "waiting",
+      party,
+      noParty: party === null,
+    },
+  };
 }
 
 export interface KinMoneyFigure {
@@ -160,12 +171,33 @@ export interface KinMoneyClientView {
 }
 
 export interface KinMoneyMonthView {
+  readonly empty: boolean;
   readonly month: string;
   readonly label: string;
   readonly received: string;
   readonly spent: string;
   readonly openReceived: KinListOpen | null;
   readonly openSpent: KinListOpen | null;
+}
+
+export function kinReportMonths(
+  months: ReadonlyArray<KinMoneyMonthView>,
+  expanded: boolean,
+  resolve: M = mFallback,
+) {
+  const active = months.filter((month) => !month.empty);
+  const count = months.length - active.length;
+  return {
+    rows: expanded ? months : active,
+    toggle:
+      count === 0
+        ? null
+        : expanded
+          ? resolve(msg("Hide empty months"))
+          : count === 1
+            ? resolve(msg("Show 1 month with no receipts or spending"))
+            : resolve(msg`Show ${{ count }} months with no receipts or spending`),
+  };
 }
 
 /** An entry an agent suggested, for the owner to keep or decline where Money shows it. */
@@ -355,12 +387,12 @@ export function kinMoneyView(
           ? null
           : `${kinTotalsText(client.overdue)} overdue by ${kinCount(client.oldestOverdueDays, "day")}`,
       invoices: kinCount(client.invoices, "invoice"),
-      open: open(invoices, {
-        ...owing,
-        ...(client.party === null
-          ? { noParty: true }
-          : { party: { key: client.party.key, title: client.party.title } }),
-      }),
+      open:
+        invoices === undefined
+          ? null
+          : kinOwedInvoicesFor(
+              client.party === null ? null : { key: client.party.key, title: client.party.title },
+            ),
     })),
     clientsMore:
       (summary.owed.byClientMore ?? 0) === 0
@@ -456,6 +488,7 @@ export function kinMoneyView(
       const period = kinMonthPeriod(point.month);
       return {
         month: point.month,
+        empty: point.received.length === 0 && point.spent.length === 0,
         label: kinMonthLabel(point.month, true),
         received: kinTotalsText(point.received, "–"),
         spent: kinTotalsText(point.spent, "–"),
@@ -506,7 +539,7 @@ const KIN_MONEY_TABS = {
   owing: "Owing",
   drafts: "Drafts",
   paid: "Paid",
-  waiting: "Waiting",
+  waiting: msg("Awaiting acceptance"),
   accepted: "Accepted",
   closed: "Closed",
   toPay: "To pay",
@@ -548,6 +581,7 @@ export function kinMoneyListChips(
   def: KinListDefinition,
   filter: KinListFilter,
   month: string,
+  resolve: M = mFallback,
 ): ReadonlyArray<KinListChip> | null {
   const tabs = MONEY_TABS[def.list];
   if (tabs === undefined) return null;
@@ -569,7 +603,7 @@ export function kinMoneyListChips(
           }
         : {
             id: tab.id,
-            label: tab.label,
+            label: resolve(tab.label),
             selected:
               !filter.late &&
               (def.list !== "expenses" || filter.spent === null) &&

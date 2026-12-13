@@ -1,3 +1,4 @@
+import { msg } from "gt-i18n";
 import {
   formatKinWhen,
   KIN_TEXT_LOCALE,
@@ -803,6 +804,7 @@ export function kinInvoiceFileDoc(
 
 /** The words of an invoice's own page: one main button, the rest under More. */
 export const KIN_INVOICE_PAGE = {
+  discussion: msg("Open a separate chat with Finance. Invite invoice readers from chat details."),
   due: "due",
   dueLine: (due: string, late: boolean) => (late ? `Overdue · was due ${due}` : `Due ${due}`),
   receivedOf: (received: string, total: string) => `${received} received of ${total}`,

@@ -15,6 +15,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
+import { kinSameTimeZone } from "@t3tools/client-runtime/kin/kinTimeZone";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinBrief, KinCheckInsResult, KinOrgId } from "@t3tools/contracts";
@@ -97,13 +98,15 @@ function Briefs(
   const loading =
     (value === null && !AsyncResult.isFailure(result)) || props.checkIns === undefined;
   if (!loading && briefs.length === 0 && weekly === null) return null;
-  const zone = value?.zone ?? checkIns?.zone ?? null;
+  const zone = briefs.length === 0 ? (checkIns?.zone ?? null) : (value?.zone ?? null);
+  const separateZone =
+    weekly !== null && checkIns !== null && zone !== null && !kinSameTimeZone(zone, checkIns.zone);
   const detail =
     briefs.length === 0 && checkIns !== null ? KIN_CHECK_INS.detail : KIN_BRIEFS.detail;
   return (
     <SettingsSection
       title={KIN_BRIEFS.title}
-      footer={zone === null ? detail : `${detail} ${KIN_CHECK_INS.zone(zone)}`}
+      footer={zone === null || separateZone ? detail : `${detail} ${KIN_CHECK_INS.zone(zone)}`}
     >
       {loading ? (
         <SettingsRow
@@ -125,8 +128,9 @@ function Briefs(
               // Off reads "Paused", as Scheduled calls the same item.
               value={[
                 brief.on
-                  ? kinBriefLine(brief)
-                  : `${m(KIN_SCHEDULED.paused)} · ${kinBriefLine({ ...brief, on: true })}`,
+                  ? kinBriefLine(brief, undefined, m)
+                  : `${m(KIN_SCHEDULED.paused)} · ${kinBriefLine({ ...brief, on: true }, undefined, m)}`,
+                separateZone && zone !== null ? KIN_CHECK_INS.zone(zone) : null,
                 kinCoveredLine(brief),
               ]
                 .filter((line) => line !== null)
@@ -140,7 +144,13 @@ function Briefs(
               }
             />
           ))}
-          {weekly === null ? null : <KinCheckInRows {...props} beyond={[weekly]} />}
+          {weekly === null ? null : (
+            <KinCheckInRows
+              {...props}
+              beyond={[weekly]}
+              zone={separateZone ? checkIns.zone : null}
+            />
+          )}
         </>
       )}
     </SettingsSection>
@@ -255,6 +265,7 @@ function BriefForm(
         ) : null}
         <KinClockRow
           label={KIN_BRIEFS.time}
+          around={draft.around}
           at={draft.at}
           disabled={saving}
           onPick={(at) => setDraft({ ...draft, at })}

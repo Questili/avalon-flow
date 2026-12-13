@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
-import { View, type ScrollViewProps } from "react-native";
+import { Pressable, View, type ScrollViewProps } from "react-native";
 
 import { AppBar } from "./components/KinAppBar";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -36,7 +36,7 @@ import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { useAppActive } from "../../lib/appState";
 import { KIN_ONLY } from "../../lib/kinOnly";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { ThreadListV2SettledShelfHeader } from "../threads/thread-list-v2-items";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
 import { KinTeamEntry } from "./KinTeamScreen";
@@ -362,6 +362,7 @@ function useKinChatsBar(
   const navigation = useNavigation();
   const gt = useGT();
   const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
+  const canOpenSpaces = useAtomValue(kinClient.workRead.permissionAtom(environmentId));
   const canAddGroup = useAtomValue(kinClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
   const base = { title: "Avalon Flow", ...bar };
@@ -400,6 +401,16 @@ function useKinChatsBar(
     actions: [
       ...(items.length === 1
         ? [{ ...add, accessibilityLabel: message.title, onPress: message.onPress }]
+        : []),
+      ...(canOpenSpaces
+        ? [
+            {
+              icon: "square.grid.2x2" as const,
+              accessibilityLabel: gt`All spaces`,
+              primary: true,
+              onPress: () => navigation.navigate("KinBarPlaces", target),
+            },
+          ]
         : []),
       ...(bar.actions ?? []),
     ],
@@ -709,19 +720,28 @@ function KinChatsFoldedList(props: {
         renderItem={({ item, index }) => {
           if (item.type === "settled")
             return (
-              <View>
-                <ThreadListV2SettledShelfHeader
-                  count={item.count}
-                  expanded={open}
-                  onToggle={() => {
-                    setOpenNow(!open);
-                    saveOpen(!open);
-                  }}
-                />
-                <Text textRole="caption" className="px-5 pb-1 text-foreground-muted">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: open }}
+                className="min-h-[48px] justify-center gap-1 px-5 py-2 active:opacity-60"
+                onPress={() => {
+                  setOpenNow(!open);
+                  saveOpen(!open);
+                }}
+              >
+                <View className="flex-row items-center gap-2">
+                  <Text className="min-w-0 flex-1 text-xs font-t3-medium text-foreground-muted">{gt`Settled`}</Text>
+                  <Text className="text-xs tabular-nums text-foreground-muted">{item.count}</Text>
+                  <SymbolView
+                    name={open ? "chevron.up" : "chevron.down"}
+                    size={12}
+                    tintColorClassName="accent-icon-muted"
+                  />
+                </View>
+                <Text textRole="caption" className="text-foreground-muted">
                   {m(kinChatsSettledLine(props.settleAfterHours))}
                 </Text>
-              </View>
+              </Pressable>
             );
           const pin = item.pinnable ? pinOf(item.row) : undefined;
           const onMarkUnread = markUnreadOf(item.row);
