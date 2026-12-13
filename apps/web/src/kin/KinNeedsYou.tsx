@@ -153,6 +153,7 @@ function useKinNeedsRows(
   const attention = kinAttention(attentionRead, {
     scope: { type: "all" },
     names: attentionNames,
+    zone: names.zone,
     now,
   });
   const ready =

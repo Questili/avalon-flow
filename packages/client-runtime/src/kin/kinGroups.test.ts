@@ -138,6 +138,33 @@ describe("kin group mentions", () => {
       null,
     );
     expect(runs.map((view) => [view.name, view.detail])).toEqual([["Arjun", "Runs this group"]]);
+    const visible = kinGroupMemberViews(
+      {
+        chat: { leadAgentId: null },
+        members: [{ ...members[1]!, role: "owner" }, members[0]],
+      } as unknown as KinChatMembersResult,
+      null,
+      undefined,
+      undefined,
+      [
+        {
+          personId: KinPersonId.make("arjun"),
+          displayName: "Arjun",
+          handle: "arjun",
+          access: "member",
+        },
+        {
+          personId: KinPersonId.make("zoya"),
+          displayName: "Zoya",
+          handle: "zoya",
+          access: "co_owner",
+        },
+      ],
+    );
+    expect(visible.map((view) => [view.name, view.detail])).toEqual([
+      ["Arjun", "Member · Runs this group"],
+      ["Zoya", "Co-owner"],
+    ]);
   });
 
   it("holds back a name the host would refuse", () => {

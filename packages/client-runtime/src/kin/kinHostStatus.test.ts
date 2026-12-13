@@ -1,7 +1,13 @@
 import { KinChatError, type KinHostStatusRow } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinHostStatusFailure, kinHostStatusView, kinRestartHandledLine } from "./kinHostStatus.ts";
+import {
+  kinComputerNeedsAttention,
+  kinComputerNotices,
+  kinHostStatusFailure,
+  kinHostStatusView,
+  kinRestartHandledLine,
+} from "./kinHostStatus.ts";
 
 const NOW = Date.parse("2026-12-06T10:00:00.000Z");
 const fine = (area: KinHostStatusRow["area"], sentence = "Fine here."): KinHostStatusRow => ({
@@ -32,6 +38,7 @@ const replace = (row: KinHostStatusRow) =>
 
 describe("kinHostStatusView", () => {
   it("says one quiet line when every area is fine, keeping the last restart's sentence", () => {
+    expect(kinComputerNeedsAttention(allFine)).toBe(false);
     const view = kinHostStatusView(allFine, NOW, can);
     expect(view.rows).toEqual([]);
     expect(view.allFine).toMatch(/^Everything is working\. Checked .+\.$/);
@@ -56,6 +63,10 @@ describe("kinHostStatusView", () => {
             episode: "1796000000000",
           }
         : row,
+    );
+    expect(kinComputerNeedsAttention(rows.filter((row) => row.state !== "failing"))).toBe(true);
+    expect(kinComputerNeedsAttention(rows.filter((row) => row.state !== "needs_attention"))).toBe(
+      true,
     );
     const view = kinHostStatusView(rows, NOW, can);
     expect(view.allFine).toBeNull();
@@ -105,6 +116,41 @@ describe("kinHostStatusView", () => {
 
   it("is not all-fine when the server sent nothing", () => {
     expect(kinHostStatusView([], NOW, can)).toEqual({ rows: [], allFine: null, lastRestart: null });
+  });
+});
+
+describe("computer notices", () => {
+  it("keeps the original time and words but drops a stale action on recovery", () => {
+    const event = {
+      messageId: "kin-no-lead:org:since:1" as never,
+      createdAt: "2026-12-06T07:15:00.000Z",
+      body: "No agent is running",
+      waiting: true,
+    };
+    const down = replace({ ...fine("agents"), state: "failing", action: "Resume an agent." });
+    const [before] = kinComputerNotices([event], down, NOW, can);
+    const [after] = kinComputerNotices([{ ...event, waiting: false }], allFine, NOW, can);
+    expect(before).toMatchObject({
+      status: "Now: Failing",
+      openAgents: true,
+      action: "Resume an agent.",
+    });
+    expect(after).toMatchObject({
+      body: event.body,
+      when: before?.when,
+      status: "Now: Fine",
+      openAgents: false,
+      action: null,
+    });
+    expect(after?.active).toBeUndefined();
+    const restart = replace({ ...fine("last_restart"), state: "needs_attention", episode: "22" });
+    const events = ["11", "22"].map((episode) => ({
+      ...event,
+      messageId: `kin-offline:${episode}` as never,
+    }));
+    expect(
+      kinComputerNotices(events, restart, NOW, can).map((notice) => notice.active?.control),
+    ).toEqual([undefined, "mark_handled"]);
   });
 });
 

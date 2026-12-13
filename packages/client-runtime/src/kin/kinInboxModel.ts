@@ -9,6 +9,9 @@ import {
   KinWaitingItem,
   KinWidget,
   kinInboxGroupFaces,
+  kinChatWaiting,
+  kinComputerNoticeId,
+  kinNoticesOnlyChat,
   kinPreviewText,
   type KinChatId,
   type KinChatListEvent,
@@ -56,7 +59,11 @@ export const emptyKinInbox: KinInboxState = { chats: [], waiting: [] };
  * you has its own place in the list and isn't unread.
  */
 export const kinBadgeCount = (state: KinInboxState) =>
-  state.chats.reduce((total, chat) => total + (chat.archivedAt === null ? chat.unread : 0), 0);
+  state.chats.reduce(
+    (total, chat) =>
+      total + (chat.archivedAt === null && !kinNoticesOnlyChat(chat) ? chat.unread : 0),
+    0,
+  );
 
 /** Nothing in this chat is unread for the viewer, or they left it: its banners can go. */
 export const kinChatSettled = (state: KinInboxState, chatId: KinChatId) =>
@@ -287,6 +294,7 @@ export const kinCountedWaiting = (
 ) =>
   waiting.filter(
     (item) =>
+      kinChatWaiting(item) &&
       item.waitsFor === undefined &&
       (item.ordinaryTurnAsk === undefined ||
         !kinWaitingAskHeld(item, kinWaitingChat(item, chats)?.activeWakeups)),
@@ -309,7 +317,12 @@ export function kinChatWaitingMessage(
   let oldest: KinWaitingItem | null = null;
   for (const item of waiting) {
     // The host only sets `waitsFor` when a card waits on someone other than the viewer.
-    if (item.waitsFor !== undefined || item.resolvedAt !== null || item.messageId === null)
+    if (
+      !kinChatWaiting(item) ||
+      item.waitsFor !== undefined ||
+      item.resolvedAt !== null ||
+      item.messageId === null
+    )
       continue;
     if (item.orgId !== chat.orgId || item.chatId !== chat.chatId) continue;
     if (
@@ -336,10 +349,12 @@ function kinInboxFold(chat: KinChatSummary, waitingCount: number): KinInboxFold 
 export function selectKinInboxView(state: KinInboxState): KinInboxView {
   const byAge = (a: KinWaitingItem, b: KinWaitingItem) =>
     a.createdAt.localeCompare(b.createdAt) || a.waitingId.localeCompare(b.waitingId);
-  const waiting = state.waiting.filter((item) => item.waitsFor === undefined);
+  const waiting = state.waiting.filter(
+    (item) => kinChatWaiting(item) && item.waitsFor === undefined,
+  );
   const groups = new Map<string, { name: string; items: Array<KinWaitingItem> }>();
   for (const item of state.waiting) {
-    if (item.waitsFor === undefined) continue;
+    if (item.waitsFor === undefined || !kinChatWaiting(item)) continue;
     const group = groups.get(item.waitsFor.personId) ?? { name: item.waitsFor.name, items: [] };
     group.items.push(item);
     groups.set(item.waitsFor.personId, group);
@@ -350,8 +365,14 @@ export function selectKinInboxView(state: KinInboxState): KinInboxView {
   }
   const folds = { needsYou: 0, working: 0, rest: 0 };
   const rows = state.chats
-    .filter((chat) => chat.archivedAt === null)
-    .map((chat) => {
+    .filter((chat) => chat.archivedAt === null && !kinNoticesOnlyChat(chat))
+    .map((source) => {
+      // An old host or offline snapshot may still have a computer event as its preview.
+      const chat =
+        source.lastMessage?.author._tag === "system" &&
+        kinComputerNoticeId(source.lastMessage.messageId)
+          ? { ...source, lastMessage: null, lastMessageAt: null }
+          : source;
       const waitingCount = waitingByChat.get(chat.chatId) ?? 0;
       const fold = kinInboxFold(chat, waitingCount);
       folds[fold] += 1;

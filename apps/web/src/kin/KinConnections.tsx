@@ -11,6 +11,7 @@ import {
   KIN_OWNER_CLIENT_SETUP,
   kinAddableServices,
   kinCompanyMail,
+  kinRuleMailboxes,
   kinConnectionDraft,
   kinConnectionDraftTyped,
   kinConnectionProvider,
@@ -300,11 +301,7 @@ function ConnectionsBody(
         <KinGitHubPage environmentId={environmentId} orgId={orgId} />
       </KinSettingsSubpage>
     );
-  const ruleMailboxes = accounts.flatMap((one) =>
-    one.state === "active" && !one.paused
-      ? [{ connectionId: one.connectionId, name: one.accountLabel ?? one.label }]
-      : [],
-  );
+  const ruleMailboxes = kinRuleMailboxes(accounts);
   if (open?.kind === "mailRules")
     return (
       <KinSettingsSubpage title={RULES.allTitle} backTo={m(COPY.title)} onBack={back}>

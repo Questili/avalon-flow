@@ -334,7 +334,7 @@ export const retiredLeadInChat = (sql: SqlClient.SqlClient, orgId: KinOrgId, cha
   );
 
 export const answerersForMessage = Effect.fn("KinChatWake.answerersForMessage")(function* (
-  message: Pick<KinMessage, "orgId" | "chatId" | "mentions">,
+  message: Pick<KinMessage, "orgId" | "chatId" | "mentions" | "author" | "replyTo">,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [chatMeta] = yield* sql<{
@@ -366,19 +366,24 @@ export const answerersForMessage = Effect.fn("KinChatWake.answerersForMessage")(
     ORDER BY ${speakerOrder(sql)}`.pipe(
     Effect.mapError(toPersistenceSqlError("KinChatWake.leads")),
   );
-  const targets = selectAnswerers(
+  const selected = yield* selectAnswerers(
+    sql,
+    message,
     chatMeta.kind,
     chatMeta.defaultAnswerer !== 0,
-    message.mentions,
     agents,
-  ).flatMap((agent) => (agent.name === null ? [] : [{ ...agent, name: agent.name }]));
+  ).pipe(Effect.mapError(toPersistenceSqlError("KinChatWake.mentions")));
+  if (selected === null) return { chatMeta: undefined, targets: [] as const };
+  const targets = selected.flatMap((agent) =>
+    agent.name === null ? [] : [{ ...agent, name: agent.name }],
+  );
   return { chatMeta, targets };
 });
 
 /**
  * The single server rule for who answers a person's message and queueing their wake-up events.
  * Runs inside the send transaction (and idempotently on restart catch-up).
- * Named agents answer; when none are named, the group's default answerer answers unless the group
+ * Named agents answer; when nobody is named, the group's default answerer answers unless the group
  * has `default_answerer = 0` (no default answerer). Direct chats always wake their agent.
  */
 export const queueForMessage = Effect.fn("KinChatWake.queueForMessage")(function* (

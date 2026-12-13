@@ -8,7 +8,14 @@ import {
 } from "./auth.ts";
 import { IsoDateTime, KinText, KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinFourDigitDay } from "./kinMoney.ts";
-import { KinAgentId, KinChatError, KinOrgId, KinWidgetId } from "./kinChat.ts";
+import {
+  KinAgentId,
+  KinChatError,
+  KinMessageId,
+  KinOrgId,
+  KinWidgetId,
+  type KinWaitingItem,
+} from "./kinChat.ts";
 
 /**
  * Why an agent's turn could not run, read by the server from the error itself, never from a
@@ -327,11 +334,41 @@ export const KinHostUsage = Schema.Struct({
 });
 export type KinHostUsage = typeof KinHostUsage.Type;
 
+/** Host events, not conversation traffic (which also uses system authors for cards and relays). */
+export const KIN_COMPUTER_NOTICE_PREFIXES = [
+  "kin-no-lead:",
+  "kin-host:",
+  "kin-trouble:",
+  "kin-offline:",
+  "kin-dream-failed:",
+  "kin-memory-write:",
+  "kin-memory:",
+  "kin-reminder-failed:",
+  "kin-running-spend:",
+] as const;
+export const kinNoticesOnlyChat = (chat: { readonly chatId: string } | undefined) =>
+  chat?.chatId?.startsWith("kin-notices:") === true;
+
+export const kinComputerNoticeId = (id: string | null | undefined) =>
+  id != null && KIN_COMPUTER_NOTICE_PREFIXES.some((prefix) => id.startsWith(prefix));
+
+export const kinChatWaiting = (item: KinWaitingItem) =>
+  !kinNoticesOnlyChat(item) && !kinComputerNoticeId(item.messageId);
+
+export const KinComputerNotice = Schema.Struct({
+  messageId: KinMessageId,
+  createdAt: IsoDateTime,
+  body: Schema.String,
+  waiting: Schema.Boolean,
+});
+export type KinComputerNotice = typeof KinComputerNotice.Type;
+
 /**
  * Settings › Kin's computer. `host` is false on a dev or desktop server (no `KIN_CHECKOUT`): it has
  * no nightly backup and no hourly clean, so those parts are absent.
  */
 export const KinHostStatus = Schema.Struct({
+  notices: Schema.optionalKey(Schema.Array(KinComputerNotice)),
   host: Schema.Boolean,
   space: Schema.NullOr(
     Schema.Struct({

@@ -8,6 +8,7 @@ import {
   kinSectionName,
   kinSectionNamed,
   kinSectionNameProblem,
+  kinSectionNamePreview,
   kinSectionNoun,
   kinSectionOn,
   kinSectionRenamed,
@@ -64,11 +65,12 @@ function KinSectionRow(props: {
   readonly shell: KinShell;
   readonly waiting?: string;
 }) {
+  const m = useMessages();
   const words = KIN_SECTION_SWITCHES[props.id];
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const heldOff = kinSectionHeldOffLine(props.shell, props.id);
-  const detail = kinSectionNamed(props.shell, heldOff ?? words.detail);
+  const detail = kinSectionNamed(props.shell, heldOff ?? m(words.detail));
   const send = async (change: KinSectionChange) => {
     setBusy(true);
     setProblem(null);
@@ -103,6 +105,7 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const notReady = kinSectionNameProblem(name, noun);
+  const preview = kinSectionNamePreview(name, noun, useMessages());
   const save = async (plural: string, one: string) => {
     setBusy(true);
     setProblem(null);
@@ -116,7 +119,12 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
         <RowPressable
           accessibilityRole="button"
           accessibilityLabel={`${words.rename}: ${kinSectionName(props.shell, "clients")}`}
-          onPress={() => setEditing(true)}
+          onPress={() => {
+            setName(renamed ? kinSectionName(props.shell, "clients") : "");
+            setNoun(renamed ? kinSectionNoun(props.shell, "clients") : "");
+            setProblem(null);
+            setEditing(true);
+          }}
           className="bg-grouped-card"
         >
           <ListRowLayout
@@ -152,6 +160,15 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
           disabled={busy}
           onChangeText={setNoun}
         />
+        {preview === null ? null : (
+          <Text
+            textRole="footnote"
+            accessibilityLiveRegion="polite"
+            className="text-foreground-muted"
+          >
+            {preview}
+          </Text>
+        )}
         {notReady === null || name.trim() === "" ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
             {notReady}

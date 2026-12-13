@@ -20,6 +20,8 @@ export interface WatchRow {
   readonly agentId: string | null;
   readonly latestBy: number | null;
   readonly lookedAt: number | null;
+  readonly lastOutcome: string | null;
+  readonly lastLine: string | null;
   readonly createdAt: number;
 }
 
@@ -48,7 +50,7 @@ export type CodeOutcome =
   | { readonly _tag: "closed"; readonly how: string; readonly evidence: Evidence }
   | { readonly _tag: "problem"; readonly line: string; readonly evidence: Evidence }
   | { readonly _tag: "changed"; readonly line: string; readonly evidence: Evidence }
-  | { readonly _tag: "nothing_new"; readonly evidence: Evidence }
+  | { readonly _tag: "nothing_new"; readonly evidence: Evidence; readonly line?: string }
   | { readonly _tag: "cant_tell"; readonly line: string }
   | { readonly _tag: "read" };
 
@@ -67,6 +69,8 @@ export interface WatchKind {
   readonly checksWork: boolean;
   /** Sources Kin's own rows show now; idempotent by `sourceKey`. */
   readonly find: (ctx: WatchContext) => Read<ReadonlyArray<Found>>;
+  /** Previously auto-closed watches whose condition is open again (for example, a reversed payment). */
+  readonly reopen?: (ctx: WatchContext) => Read<ReadonlyArray<string>>;
   /** Watches whose subject moved since their last look: due at once, back-off reset. */
   readonly moved?: (
     ctx: WatchContext,

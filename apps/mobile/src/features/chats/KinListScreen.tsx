@@ -95,7 +95,7 @@ import * as Schema from "effect/Schema";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar } from "./components/KinAppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";

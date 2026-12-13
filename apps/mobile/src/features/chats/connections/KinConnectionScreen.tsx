@@ -14,6 +14,7 @@ import {
   kinConnectionChange,
   kinConnectionStatus,
   kinIsMailConnection,
+  kinRuleMailboxes,
   kinSuggestedModes,
   kinToolAudienceOptionLabel,
   kinToolCopy,
@@ -337,6 +338,7 @@ function ConnectionRecord(props: {
 
           {kinIsMailConnection(connection) ? (
             <KinMailRulesSection
+              mailboxes={kinRuleMailboxes([connection])}
               environmentId={environmentId}
               orgId={orgId}
               connectionId={props.connectionId}

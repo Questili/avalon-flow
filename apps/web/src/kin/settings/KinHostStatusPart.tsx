@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_HOST_STATUS_COPY as COPY,
   kinHostStatusControlLabel,
+  kinComputerNotices,
   kinHostStatusFailure,
   kinHostStatusView,
   kinRestartHandledLine,
@@ -11,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinHostStatus";
 import { kinHostFailed } from "@t3tools/client-runtime/kin/kinHostCare";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
+import type { EnvironmentId, KinOrgId, KinComputerNotice } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -54,6 +55,7 @@ type Done = { readonly line: string; readonly failed: boolean } | null;
 export function KinHostStatusPart(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
+  readonly notices?: ReadonlyArray<KinComputerNotice>;
   readonly can: KinHostStatusAbilities | null;
   readonly taps: Readonly<Record<PageControl, KinHostPageTap>> | null;
 }) {
@@ -180,25 +182,62 @@ export function KinHostStatusPart(props: {
     );
   })();
 
+  const notices = kinComputerNotices(props.notices ?? [], rows, now, props.can, m);
   return (
-    <KinSettingsSection
-      title={m(COPY.title)}
-      problem={done?.failed ? done.line : null}
-      said={done !== null && !done.failed ? done.line : null}
-      action={
-        <Button size="xs" variant="ghost" onClick={refresh} aria-label={m(COPY.refresh)}>
-          <RefreshCwIcon />
-          {m(COPY.refresh)}
-        </Button>
-      }
-    >
-      {connected || rows === null ? null : (
-        <p role="status" className="px-4 pt-3 text-xs text-muted-foreground">
-          {m(COPY.reconnecting)}
-        </p>
+    <>
+      <KinSettingsSection
+        title={m(COPY.title)}
+        problem={done?.failed ? done.line : null}
+        said={done !== null && !done.failed ? done.line : null}
+        action={
+          <Button size="xs" variant="ghost" onClick={refresh} aria-label={m(COPY.refresh)}>
+            <RefreshCwIcon />
+            {m(COPY.refresh)}
+          </Button>
+        }
+      >
+        {connected || rows === null ? null : (
+          <p role="status" className="px-4 pt-3 text-xs text-muted-foreground">
+            {m(COPY.reconnecting)}
+          </p>
+        )}
+        {body}
+      </KinSettingsSection>
+      {notices.length === 0 ? null : (
+        <KinSettingsSection title={m(COPY.notices)}>
+          <div className="divide-y divide-border/50">
+            {notices.map((notice) => (
+              <details key={notice.id} className="px-4">
+                <summary className="py-3 text-sm font-medium">
+                  {notice.title}
+                  <span className="ms-2 text-xs font-normal text-muted-foreground">
+                    {notice.when}
+                  </span>
+                </summary>
+                <div className="flex flex-col items-start gap-2 pb-4">
+                  <p className="whitespace-pre-wrap text-sm wrap-anywhere">{notice.body}</p>
+                  <p className="text-sm font-medium">{notice.status}</p>
+                  {notice.action === null ? null : (
+                    <p className="text-sm text-muted-foreground">{notice.action}</p>
+                  )}
+                  {notice.openAgents ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openKinSettings(router.history, "agents")}
+                    >
+                      {m(COPY.openAgents)}
+                    </Button>
+                  ) : notice.active === undefined ? null : (
+                    control(notice.active)
+                  )}
+                </div>
+              </details>
+            ))}
+          </div>
+        </KinSettingsSection>
       )}
-      {body}
-    </KinSettingsSection>
+    </>
   );
 }
 

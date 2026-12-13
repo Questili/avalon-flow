@@ -132,6 +132,7 @@ function Frame(props: {
 function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
   const navigation = useNavigation();
   const team = useKinTeam(props);
+  const m = useMessages();
   // Held here and nowhere else; closing the sheet drops it.
   const [made, setMade] = useState<KinMadeInvite | null>(null);
   const close = () => navigation.goBack();
@@ -153,7 +154,7 @@ function KinTeammateBody(props: KinTeamTarget & { readonly rowKey: string }) {
   const teammate =
     team.list === null
       ? null
-      : (kinTeamView(team.list, team.edits, team.ownerPersonId).find(
+      : (kinTeamView(team.list, team.edits, team.ownerPersonId, m).find(
           (row) => row.key === props.rowKey,
         ) ?? null);
   if (team.list === null || teammate === null) {
@@ -334,7 +335,7 @@ function KinTeammateDetails(props: {
         <KinFoldSection
           key={kind}
           title={teammate.backAs === null ? KIN_TEAM_COPY.canDo : KIN_TEAM_COPY.canDoBack}
-          summary={`${currentRole.label} · ${named(m(currentRole.detail))}`}
+          summary={`${m(currentRole.label)} · ${named(m(currentRole.detail))}`}
         >
           {KIN_ACCESS_CHOICES.map((choice) => {
             if (choice.access === kind) return null;

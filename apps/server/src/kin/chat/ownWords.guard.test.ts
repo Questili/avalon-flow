@@ -27,7 +27,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/connections/Sending.ts": [1, 0, 0, SHOWN],
   "kin/connections/privateTurn.ts": [0, 2, 0, OWN_WORD],
   "kin/dreaming/material.ts": [1, 0, 0, SHOWN],
-  "kin/floor/KinFloor.ts": [1, 1, 0, SHOWN],
+  // Reply routing compares attributed people (including key sends) only to silence the default agent.
+  "kin/floor/KinFloor.ts": [3, 1, 0, WAKES],
   "kin/host/runningSpend.ts": [0, 2, 0, SHOWN],
   "kin/lead/Audience.ts": [1, 4, 0, AUDIENCE],
   "kin/lead/ChatSharing.ts": [2, 2, 0, AUDIENCE],

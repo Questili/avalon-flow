@@ -1,3 +1,5 @@
+import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
+import { KinComputerAttention } from "./components/KinAppBar";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
@@ -57,7 +59,7 @@ import { KinTabContext, kinTabFoot } from "./components/KinTab";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinAccessEnded, useKinAppShell, useKinRevoked } from "./state/kinChatOnly";
 import { CONNECT_TO_TEAM, KIN_JOIN_TEAM, KIN_SIGNED_OUT } from "./kinOnlyCopy";
-import { kinCachedDockAtom, saveKinDockAtom } from "./state/kinClient";
+import { kinClient, kinCachedDockAtom, saveKinDockAtom } from "./state/kinClient";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
 import { useKinBar } from "./state/useKinBar";
@@ -230,6 +232,7 @@ function KinHomeTabs(props: {
   const bottomClearance = docked ? kinDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
   const unread = useKinUnreadBadge();
+  const attention = useKinComputerAttention(kinClient, ended === null ? workTarget : null);
   const select = (next: KinDockTab) => appAtomRegistry.set(kinHomeTabAtom, { tab: next });
   const back = kinDockBack(tab);
   useHardwareBack(docked && back !== null, () => {
@@ -302,16 +305,18 @@ function KinHomeTabs(props: {
           unstable_headerToolbarItems: undefined,
         }}
       />
-      <KinTabContext value={docked ? { bottomClearance, settings, holdDraft } : null}>
-        {nextMounted.map((id) => (
-          <Activity
-            key={`${id}:${nextThemes.fresh[id] ?? 0}`}
-            mode={id === tab ? "visible" : "hidden"}
-          >
-            <View className="flex-1">{renderTab(id)}</View>
-          </Activity>
-        ))}
-      </KinTabContext>
+      <KinComputerAttention value={attention}>
+        <KinTabContext value={docked ? { bottomClearance, settings, holdDraft } : null}>
+          {nextMounted.map((id) => (
+            <Activity
+              key={`${id}:${nextThemes.fresh[id] ?? 0}`}
+              mode={id === tab ? "visible" : "hidden"}
+            >
+              <View className="flex-1">{renderTab(id)}</View>
+            </Activity>
+          ))}
+        </KinTabContext>
+      </KinComputerAttention>
       {props.hostOlder && !hostOlderDismissed ? (
         <View
           pointerEvents="box-none"

@@ -2,6 +2,12 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
 import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinRuleMailboxes } from "@t3tools/client-runtime/kin/kinConnections";
+import {
+  KIN_MAIL_RULE_DRAFT as DRAFT,
+  type KinMailRuleMailbox,
+} from "@t3tools/client-runtime/kin/kinMailRuleDraft";
+import { KIN_FORM_DISCARD } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import {
@@ -51,7 +57,12 @@ import { useKinListPull } from "../components/useKinListPull";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { SettingsRow } from "../../settings/components/SettingsRow";
-import { KinFoldSection, KinWorkLoading } from "../components/KinWorkPieces";
+import {
+  KinFoldSection,
+  KinWorkLoading,
+  KinWorkTextField,
+  useKinAskBeforeDiscard,
+} from "../components/KinWorkPieces";
 import { kinClient, retryKinAccess } from "../state/kinClient";
 import { kinHookApp } from "../state/kinHookApp";
 import { kinHostConnected } from "../state/useKinHost";
@@ -74,8 +85,13 @@ export type KinMailRuleParams = KinConnectionsParams & {
 };
 
 const HISTORY_FIRST = 20;
-const { useMailRulePermissions, useMailRuleLeads, useMailRuleSends, useMailRuleSettle } =
-  makeKinMailRulesHooks(kinHookApp);
+const {
+  useMailRuleRequest,
+  useMailRulePermissions,
+  useMailRuleLeads,
+  useMailRuleSends,
+  useMailRuleSettle,
+} = makeKinMailRulesHooks(kinHookApp);
 
 const breakable = kinPhoneBreakable;
 
@@ -148,8 +164,13 @@ function RuleRows(props: {
 }
 
 /** A company mailbox's Rules on its Connection screen; absent for a teammate or an older host. */
-export function KinMailRulesSection(props: Target & { readonly connectionId: string }) {
-  const { block, reload, leads } = useMailRules(props, props.connectionId);
+export function KinMailRulesSection(
+  props: Target & {
+    readonly connectionId: string;
+    readonly mailboxes: ReadonlyArray<KinMailRuleMailbox>;
+  },
+) {
+  const { block, can, reload, leads } = useMailRules(props, props.connectionId);
   // Removed rules are read only while their group is open, never on every screen load.
   const [showRemoved, setShowRemoved] = useState(false);
   const removed = useMailRules(props, props.connectionId, { removed: true, wanted: showRemoved });
@@ -180,6 +201,9 @@ export function KinMailRulesSection(props: Target & { readonly connectionId: str
           />
         ) : null}
       </ListSection>
+      {listed && can.create ? (
+        <MailRuleRequest target={props} mailboxes={props.mailboxes} leads={leads} />
+      ) : null}
       {listed && showRemoved ? (
         <ListSection title={COPY.removedTitle}>
           {removed.block._tag === "loading" ? (
@@ -295,6 +319,15 @@ function AllRules(props: { readonly target: Target }) {
           <Text textRole="footnote" className="px-2 text-foreground-muted">
             {COPY.allDescription}
           </Text>
+          {can.create &&
+          connections !== null &&
+          (block._tag === "empty" || block._tag === "ready") ? (
+            <MailRuleRequest
+              target={target}
+              mailboxes={kinRuleMailboxes(connections.connections)}
+              leads={leads}
+            />
+          ) : null}
           {block._tag === "absent" ? (
             <ListSection>
               <View className="bg-grouped-card">
@@ -348,6 +381,100 @@ function AllRules(props: { readonly target: Target }) {
         </KinScrollView>
       </ScreenContent>
     </View>
+  );
+}
+
+type MailRuleRequestProps = {
+  readonly target: Target;
+  readonly mailboxes: ReadonlyArray<KinMailRuleMailbox>;
+  readonly leads: ReadonlyArray<KinMailRuleLead>;
+};
+
+function MailRuleRequest(props: MailRuleRequestProps) {
+  const m = useMessages();
+  const [opened, setOpened] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
+  if (opened)
+    return (
+      <MailRuleRequestEditor
+        {...props}
+        onClose={(message) => {
+          setOpened(false);
+          setSent(message);
+        }}
+      />
+    );
+  return props.mailboxes.length === 0 ? (
+    <Text textRole="footnote" className="px-2 text-foreground-muted">
+      {m(DRAFT.connect)}
+    </Text>
+  ) : (
+    <ListSection {...(sent === null ? {} : { footer: sent })}>
+      <ListActionRow tone="accent" label={m(DRAFT.request)} onPress={() => setOpened(true)} />
+    </ListSection>
+  );
+}
+
+function MailRuleRequestEditor(
+  props: MailRuleRequestProps & { readonly onClose: (message: string | null) => void },
+) {
+  const m = useMessages();
+  const request = useMailRuleRequest(props.target, props.mailboxes, props.leads, m);
+  const typed = request.text.trim() !== "";
+  useKinAskBeforeDiscard(typed);
+  const cancel = () => {
+    if (!typed) return props.onClose(null);
+    Dialog.alert(KIN_FORM_DISCARD.title, undefined, [
+      { text: KIN_FORM_DISCARD.keep, style: "cancel" },
+      { text: KIN_FORM_DISCARD.discard, style: "destructive", onPress: () => props.onClose(null) },
+    ]);
+  };
+  return (
+    <>
+      {request.choices.map((choice) => (
+        <ListSection title={choice.label} key={choice.label}>
+          {choice.options.map((option) => (
+            <ListChoiceRow
+              key={option.value}
+              label={option.label}
+              selected={choice.value === option.value}
+              disabled={request.busy}
+              onPress={() => choice.choose(option.value)}
+            />
+          ))}
+        </ListSection>
+      ))}
+      <ListSection title={m(DRAFT.request)} footer={m(DRAFT.requestHelp)}>
+        <View className="p-3">
+          <KinWorkTextField
+            label={m(DRAFT.requestText)}
+            value={request.text}
+            multiline
+            disabled={request.busy}
+            placeholder={m(DRAFT.requestExample)}
+            onChangeText={request.setText}
+          />
+          {request.problem ? <ErrorBanner message={request.problem} /> : null}
+          {request.notReady ? (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {request.notReady}
+            </Text>
+          ) : null}
+        </View>
+        <ListActionRow
+          tone="accent"
+          label={m(DRAFT.sendRequest)}
+          disabled={request.busy || request.notReady !== null}
+          loading={request.busy}
+          onPress={() =>
+            void request.submit().then((sent) => {
+              if (sent !== null) props.onClose(sent);
+            })
+          }
+        />
+        <ListActionRow disabled={request.busy} label={m(DRAFT.cancel)} onPress={cancel} />
+      </ListSection>
+    </>
   );
 }
 

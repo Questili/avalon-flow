@@ -15,6 +15,8 @@ import {
   kinMailRuleCreateSend,
   kinMailRuleUpdateSend,
   type KinMailRuleDraftInput,
+  type KinMailRuleMailbox,
+  KIN_MAIL_RULE_DRAFT,
 } from "../kinMailRuleDraft.ts";
 import {
   kinMailRulePermissions,
@@ -23,6 +25,7 @@ import {
   type KinMailRuleLead,
 } from "../kinMailRules.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
+import { makeKinAgentRequest } from "./kinAgentRequest.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
 
 const NO_LEADS: Atom.Atom<AsyncResult.AsyncResult<KinLeadsListResult, unknown>> = Atom.make(
@@ -31,6 +34,68 @@ const NO_LEADS: Atom.Atom<AsyncResult.AsyncResult<KinLeadsListResult, unknown>> 
 
 export function makeKinMailRulesHooks<R, ER>(app: KinHookApp<R, ER>) {
   const { kinClient, useAtomCommand, kinHostConnected, newId } = app;
+
+  const useKinAgentRequest = makeKinAgentRequest(app);
+
+  function useMailRuleRequest(
+    target: KinScreenTarget,
+    mailboxes: ReadonlyArray<KinMailRuleMailbox>,
+    leads: ReadonlyArray<KinMailRuleLead>,
+    resolve: M,
+  ) {
+    const request = useKinAgentRequest(target);
+    const active = leads.filter((lead) => lead.retired === undefined || lead.retired === false);
+    const [text, setText] = useState("");
+    const [connectionId, chooseMailbox] = useState<string | null>(
+      mailboxes.length === 1 ? mailboxes[0]!.connectionId : null,
+    );
+    const [agentId, chooseAgent] = useState<string | null>(
+      active.length === 1 ? active[0]!.agentId : null,
+    );
+    const mailbox = mailboxes.find((one) => one.connectionId === connectionId);
+    const lead = active.find((one) => one.agentId === agentId);
+    const notReady = !request.allowed
+      ? resolve(KIN_MAIL_RULE_DRAFT.cannotSend)
+      : !mailboxes.length
+        ? resolve(KIN_MAIL_RULE_DRAFT.connect)
+        : !active.length
+          ? resolve(KIN_MAIL_RULE_DRAFT.noLeads)
+          : !lead || !mailbox || !text.trim()
+            ? ""
+            : null;
+    const submit = async () => {
+      if (!mailbox || !lead || notReady !== null) return null;
+      const chatId = await request.send(
+        lead.agentId as KinAgentId,
+        `${mailbox.name}\n${text.trim()}`,
+      );
+      return chatId === null ? null : resolve(KIN_MAIL_RULE_DRAFT.sent(lead.name));
+    };
+    return {
+      busy: request.busy,
+      problem: request.problem,
+      text,
+      setText,
+      notReady,
+      submit,
+      choices: [
+        {
+          label: resolve(KIN_MAIL_RULE_DRAFT.mailbox),
+          placeholder: resolve(KIN_MAIL_RULE_DRAFT.mailboxChoose),
+          options: mailboxes.map((one) => ({ value: one.connectionId, label: one.name })),
+          value: mailbox?.connectionId ?? null,
+          choose: chooseMailbox,
+        },
+        {
+          label: resolve(KIN_MAIL_RULE_DRAFT.lead),
+          placeholder: resolve(KIN_MAIL_RULE_DRAFT.leadChoose),
+          options: active.map((one) => ({ value: one.agentId, label: one.name })),
+          value: lead?.agentId ?? null,
+          choose: chooseAgent,
+        },
+      ],
+    };
+  }
 
   function useMailRulePermissions(environmentId: EnvironmentId) {
     const list = useAtomValue(kinClient.mailRulesList.permissionStateAtom(environmentId));
@@ -113,5 +178,11 @@ export function makeKinMailRulesHooks<R, ER>(app: KinHookApp<R, ER>) {
     return { busy, problem, settle };
   }
 
-  return { useMailRulePermissions, useMailRuleLeads, useMailRuleSends, useMailRuleSettle };
+  return {
+    useMailRuleRequest,
+    useMailRulePermissions,
+    useMailRuleLeads,
+    useMailRuleSends,
+    useMailRuleSettle,
+  };
 }

@@ -1,3 +1,5 @@
+import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
+import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
 import { KIN_THIS_PHONE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, useRoute } from "@react-navigation/native";
@@ -147,6 +149,7 @@ export function KinSettings(props: {
   const scheduled = useAtomValue(
     kinScheduled.listRead.permissionAtom(host._tag === "host" ? host.environmentId : null),
   );
+  const attention = useKinComputerAttention(kinClient, company);
   const rows = kinPhoneSettingsRows({ ownerLevel: company !== null, rules });
   // What Kin checked is everyone's: a teammate's holds the watches on their own things.
   const here =
@@ -192,6 +195,9 @@ export function KinSettings(props: {
               key={page}
               icon={row.icon}
               label={m(row.title)}
+              {...(page === "host" && attention
+                ? { value: m(KIN_HOST_STATUS_COPY.attention), valuePosition: "below" }
+                : {})}
               onPress={() => navigation.navigate(row.route, here)}
             />
           );

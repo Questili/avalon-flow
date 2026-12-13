@@ -24,6 +24,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -60,6 +61,7 @@ export function KinLeadDialogHost() {
 
 function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
   const { environmentId, orgId, lead, suggested } = props.target;
+  const m = useMessages();
   const navigate = useNavigate();
   const create = useAtomCommand(kinClient.leadCreate, { reportFailure: false });
   const update = useAtomCommand(kinClient.leadUpdate, { reportFailure: false });
@@ -230,10 +232,17 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                 </div>
               ) : null}
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={nameId}>Name</Label>
+                <div className="flex items-baseline justify-between gap-2">
+                  <Label htmlFor={nameId}>Name</Label>
+                  <span className="text-xs text-muted-foreground">
+                    {m(KIN_AGENTS_COPY.required)}
+                  </span>
+                </div>
                 <Input
                   id={nameId}
                   value={name}
+                  required
+                  aria-required
                   maxLength={KIN_LEAD_NAME_MAX}
                   autoFocus
                   onChange={(event) => setName(event.target.value)}
@@ -277,7 +286,7 @@ function KinLeadDialog(props: { readonly target: KinLeadFormTarget }) {
                 >
                   {charter.length > KIN_LEAD_CHARTER_MAX
                     ? `${charter.length - KIN_LEAD_CHARTER_MAX} characters too long.`
-                    : "The agent reads this before every reply. You can change it later."}
+                    : m(KIN_AGENTS_COPY.charterHint)}
                 </p>
               </div>
               {lead === null ? (

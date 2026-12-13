@@ -12,6 +12,7 @@ import {
   type KinWidget,
   type KinWidgetId,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import { kinRateDay } from "./kinCurrency.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -30,8 +31,13 @@ export const KIN_COMPANY = {
   cancel: "Cancel",
   saved: "Saved.",
   notSet: "Not set",
-  /** Under a section with a gap: what the gap blocks. */
-  invoicesNeed: "Invoices need what's marked Not set.",
+  countryRequired: msg("Choose a country before saving a draft with an amount."),
+  templateName: msg("The starter invoice template needs a legal name."),
+  templateOptional: msg(
+    "Address and bank details are optional for the starter invoice. Other templates may ask for different fields.",
+  ),
+  finishOnComputer: msg("Add missing details in Settings › Company details on your computer."),
+  optional: msg("Optional for the starter invoice"),
   notRegistered: "Not registered for GST",
   timeZone: "Time zone",
   timeZoneUse: "Check-ins, due days and your agents' times follow it.",
@@ -41,8 +47,6 @@ export const KIN_COMPANY = {
   timeZoneFromHost:
     "None set yet, so Avalon Flow uses the computer's. Open Avalon Flow on your phone to set yours.",
   empty: "Nothing here yet. Add what goes on your invoices.",
-  /** The phone reads these; they are changed on the computer. */
-  onComputer: "Change these, the brand and the templates in Avalon Flow on your computer.",
   /** A new company's suggested country, the device's, which it takes only with a tap. */
   useCountry: (name: string) => `Use ${name}?`,
   country: "Country",
@@ -79,7 +83,6 @@ export const KIN_COMPANY_SETTINGS = {
   company: "Company",
   companyDetail: "Agents read these only for work that needs them, like an invoice.",
   bank: "Bank account",
-  bankNeeded: "Invoices need it",
   legalName: "Name and address",
   notSet: "Not set",
   editTitle: "Edit company details",
@@ -133,7 +136,7 @@ interface FieldSpec {
   readonly problem?: string;
   /** Shown only for a company in India, or only for one elsewhere. */
   readonly india?: boolean;
-  /** An invoice needs it: read as "Not set" while empty, so a gap is seen. */
+  /** Common on invoices: show blanks even for fields the starter template can omit. */
   readonly invoice?: true;
   /** A yes-or-no choice: the draft holds "yes" or "". */
   readonly choice?: true;
@@ -704,7 +707,7 @@ export function kinCompanyRead(profile: KinCompanyProfile): ReadonlyArray<{
     readonly id: KinCompanyFieldId;
     readonly label: string;
     readonly value: string;
-    /** Empty, and an invoice needs it: `value` is "Not set". */
+    /** Empty, but included on this screen: `value` is "Not set". */
     readonly missing: boolean;
   }>;
 }> {

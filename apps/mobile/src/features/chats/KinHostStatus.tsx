@@ -1,3 +1,4 @@
+import type { KinComputerNotice } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -5,6 +6,7 @@ import { kinHostFailed } from "@t3tools/client-runtime/kin/kinHostCare";
 import {
   KIN_HOST_STATUS_COPY as COPY,
   kinHostStatusControlLabel,
+  kinComputerNotices,
   kinHostStatusFailure,
   kinHostStatusView,
   kinRestartHandledLine,
@@ -44,6 +46,7 @@ type Done = { readonly line: string; readonly failed: boolean } | null;
 /** Kin's computer › Status on the phone: the same rows, order and taps as on web. */
 export function KinHostStatus(props: {
   readonly target: KinWorkTarget;
+  readonly notices?: ReadonlyArray<KinComputerNotice>;
   readonly can: KinHostStatusAbilities | null;
   readonly taps: Readonly<Record<ScreenControl, KinHostScreenTap>> | null;
 }) {
@@ -55,6 +58,7 @@ export function KinHostStatus(props: {
   const connected = host._tag === "host" && host.connected;
   const now = useNowMinuteMs();
   const handled = useAtomCommand(kinClient.hostRestartHandled, { reportFailure: false });
+  const [opened, setOpened] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [marking, setMarking] = useState(false);
   const [done, setDone] = useState<Done>(null);
@@ -224,16 +228,52 @@ export function KinHostStatus(props: {
     );
   })();
 
+  const notices = kinComputerNotices(props.notices ?? [], rows, now, props.can, m);
   return (
-    <ListSection title={m(COPY.title)}>
-      {connected || rows === null ? null : <Quiet text={m(COPY.reconnecting)} />}
-      {body}
-      {done === null ? null : (
-        <View className="px-4 pb-3">
-          <DoneLine done={done} />
-        </View>
+    <>
+      <ListSection title={m(COPY.title)}>
+        {connected || rows === null ? null : <Quiet text={m(COPY.reconnecting)} />}
+        {body}
+        {done === null ? null : (
+          <View className="px-4 pb-3">
+            <DoneLine done={done} />
+          </View>
+        )}
+      </ListSection>
+      {notices.length === 0 ? null : (
+        <ListSection title={m(COPY.notices)}>
+          {notices.map((notice) => (
+            <View key={notice.id}>
+              <ListActionRow
+                label={notice.title}
+                description={notice.when}
+                icon={opened === notice.id ? "chevron.down" : "chevron.right"}
+                onPress={() => setOpened(opened === notice.id ? null : notice.id)}
+              />
+              {opened !== notice.id ? null : (
+                <View className="gap-2 px-4 pb-4">
+                  <Text textRole="body" className="text-foreground">
+                    {notice.body}
+                  </Text>
+                  <Text className="font-t3-medium text-foreground">{notice.status}</Text>
+                  {notice.action === null ? null : <Quiet text={notice.action} />}
+                  {notice.openAgents ? (
+                    <Button
+                      size="compact"
+                      tone="outline"
+                      label={m(COPY.openAgents)}
+                      onPress={() => navigation.navigate("KinAgents", props.target)}
+                    />
+                  ) : notice.active === undefined ? null : (
+                    control(notice.active)
+                  )}
+                </View>
+              )}
+            </View>
+          ))}
+        </ListSection>
       )}
-    </ListSection>
+    </>
   );
 }
 

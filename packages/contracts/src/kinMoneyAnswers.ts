@@ -251,6 +251,8 @@ export const KinOutlook = Schema.Struct({
   pastDueOut: Schema.Array(KinOutlookItem),
   /** Overdue invoices: listed, never counted as coming in. */
   overdueIn: Schema.Array(KinOutlookItem),
+  /** Overdue invoices beyond the preview above. Absent from older hosts, or when all are listed. */
+  moreOverdueIn: Schema.optional(NonNegativeInt),
   /**
    * What partners are owed back, per currency: a positive balance counts going out now, a negative
    * one (refunds they hold) coming in; never netted across partners. Absent from older hosts.

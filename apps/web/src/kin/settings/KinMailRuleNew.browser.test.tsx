@@ -9,7 +9,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { kinDraftAtom, kinDraftKey } from "../kinDraft";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { KinMailRuleEdit, KinMailRuleNew } from "./KinMailRuleNew";
 import { KinMailRulesBlock } from "./KinMailRules";
 
@@ -17,6 +18,7 @@ const host = vi.hoisted(() => ({
   allowed: true,
   leads: [] as Array<{ agentId: string; name: string; retired?: true }>,
   created: [] as Array<unknown>,
+  messages: [] as Array<unknown>,
   updated: [] as Array<unknown>,
   chats: [] as Array<unknown>,
   refuse: null as string | null,
@@ -71,7 +73,15 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
           return R.success({ ...(input as object) });
         },
       }),
+      send: fake(real.kinClient.send, {
+        permissionAtom: () => allowed,
+        run: async (_registry: unknown, { input }: { readonly input: unknown }) => {
+          host.messages.push(input);
+          return R.success({});
+        },
+      }),
       chatWithAgent: fake(real.kinClient.chatWithAgent, {
+        permissionAtom: () => allowed,
         run: async (_registry: unknown, { input }: { readonly input: unknown }) => {
           host.chats.push(input);
           return R.success({ chatId: "chat_direct" });
@@ -97,6 +107,7 @@ function setup(leads: typeof host.leads = [{ agentId: "agent_finance", name: "Le
   host.allowed = true;
   host.leads = leads;
   host.created = [];
+  host.messages = [];
   host.updated = [];
   host.chats = [];
   host.refuse = null;
@@ -111,6 +122,47 @@ const screen = () => (
 );
 
 describe("KinMailRuleNew: Settings' New rule", () => {
+  it("sends only a reviewed request to the chosen lead, never a rule or an email", async () => {
+    setup([
+      { agentId: "agent_finance", name: "Ledger" },
+      { agentId: "agent_ops", name: "Ops" },
+    ]);
+    await using _view = await render(
+      <AppAtomRegistryProvider>
+        <KinMailRulesBlock
+          {...target}
+          mailboxes={[{ connectionId: "conn_mail", name: "accounts@example.org" }]}
+          onOpen={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const draft = kinDraftAtom(kinDraftKey(target.environmentId, target.orgId, "chat_direct"));
+    appAtomRegistry.set(draft, "Unfinished direct message");
+    await page.getByRole("button", { name: "Draft a mail rule" }).click();
+    await page.getByRole("combobox", { name: "Lead" }).click();
+    await page.getByRole("option", { name: "Ops" }).click();
+    await userEvent.fill(page.getByLabelText("Your request"), "Propose a rule to flag invoices.");
+    expect(host.chats).toEqual([]);
+    expect(host.messages).toEqual([]);
+    expect(appAtomRegistry.get(draft)).toBe("Unfinished direct message");
+    expect(host.created).toEqual([]);
+    await page.getByRole("button", { name: "Send request" }).click();
+    await expect
+      .element(page.getByText("Request sent. Check your chat with Ops for the proposal."))
+      .toBeVisible();
+    expect(host.chats).toEqual([{ orgId: target.orgId, agentId: "agent_ops" }]);
+    expect(host.messages).toEqual([
+      {
+        chatId: "chat_direct",
+        clientMessageId: expect.any(String),
+        body: "accounts@example.org\nPropose a rule to flag invoices.",
+      },
+    ]);
+    expect(host.created).toEqual([]);
+    expect(appAtomRegistry.get(draft)).toBe("Unfinished direct message");
+    appAtomRegistry.set(draft, "");
+  });
+
   it("turns a rule on from the card's fields, in the viewer's chat with the lead", async () => {
     setup();
     await using _view = await render(screen());

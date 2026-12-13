@@ -25,6 +25,7 @@ export const invoiceAsides = Effect.fn("KinInvoiceAsides.read")(function* (input
   readonly orgId: KinOrgId;
   readonly at: number;
   readonly viewer: KinViewer;
+  readonly personId?: string | null | undefined;
   readonly invoices: ReadonlyArray<{
     readonly recordId: string;
     readonly key: string;
@@ -45,9 +46,11 @@ export const invoiceAsides = Effect.fn("KinInvoiceAsides.read")(function* (input
   );
   const nameOf = (kind: string, id: string) => names.get(`${kind}:${id}`) ?? "someone";
   const reader =
-    input.viewer._tag === "ownerLevel"
-      ? ({ _tag: "owner" } as const)
-      : ({ _tag: "people", people: input.viewer.people } as const);
+    input.personId !== undefined
+      ? { _tag: "people" as const, people: input.personId === null ? [] : [input.personId] }
+      : input.viewer._tag === "ownerLevel"
+        ? ({ _tag: "owner" } as const)
+        : ({ _tag: "people", people: input.viewer.people } as const);
   const holds = yield* liveHolds(orgId, at);
   const scopes = yield* sql<{
     recordId: string;
@@ -139,6 +142,7 @@ export const setAsideOverdue = Effect.fn("KinInvoiceAsides.overdue")(function* (
   readonly orgId: KinOrgId;
   readonly now: number;
   readonly viewer: KinViewer;
+  readonly personId?: string | null | undefined;
   readonly clientsOn?: boolean;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -151,6 +155,7 @@ export const setAsideOverdue = Effect.fn("KinInvoiceAsides.overdue")(function* (
     orgId: input.orgId,
     at: input.now,
     viewer: input.viewer,
+    personId: input.personId,
     invoices: owed,
   });
   const zone = yield* ownerZone(input.orgId);

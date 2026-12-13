@@ -12,6 +12,7 @@ import {
   kinSpaceCurrencyOf,
   kinSpaceDateBucket,
   kinSpaceDayIn,
+  kinProspectMatches,
   kinSpaceFits,
   kinSpaceGroups,
   kinSpaceListsRead,
@@ -556,6 +557,7 @@ const readClientsForViewer = Effect.fn("KinSpaces.readClients")(function* (
   viewer: KinViewer,
   me: string,
   _params: KinSpaceSourceParams,
+  owner: KinWorkPrincipal | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const ownerLevel = viewer._tag === "ownerLevel";
@@ -568,7 +570,23 @@ const readClientsForViewer = Effect.fn("KinSpaces.readClients")(function* (
       if (!(yield* placesOf(orgId, personId)).clients) works = false;
     }
   }
+  if (owner !== undefined && !works) return null;
   const where = yield* partiesWhere(orgId, { active: true }, viewer);
+  if (owner !== undefined) {
+    // A visible deal brings its prospect with it, never the prospect's other deals.
+    const id = owner._tag === "person" ? owner.personId : owner.agentId;
+    const linked = yield* sectionOnFor(orgId, "deals");
+    where.push(sql`((c.owner_kind = ${owner._tag} AND c.owner_id = ${id})
+      OR ${
+        linked
+          ? sql`(c.category = 'prospect' AND c.record_id IN (
+        SELECT r.party_id FROM kin_records r
+        WHERE r.org_id = ${orgId} AND r.register_id = 'deals' AND r.state = 'open'
+          AND r.owner_kind = ${owner._tag} AND r.owner_id = ${id} AND ${crmSeenBy(sql, viewer)}
+      ))`
+          : sql`0`
+      })`);
+  }
   const stored = yield* sql<ClientRow>`SELECT c.key, c.rev, c.title, c.category, c.notes,
       c.owner_kind AS "ownerKind", c.owner_id AS "ownerId", c.fields_json AS "fieldsJson",
       c.sensitive, c.created_at AS "createdAt", c.updated_at AS "updatedAt"
@@ -729,7 +747,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const narrowedTo =
-    narrow.owner === undefined || !lists.includes("deals")
+    narrow.owner === undefined || (!lists.includes("deals") && !lists.includes("clients"))
       ? undefined
       : `${narrow.owner._tag}:${narrow.owner._tag === "person" ? narrow.owner.personId : narrow.owner.agentId}`;
   // Only someone in this company, as every space's people list names them, narrows anything:
@@ -750,8 +768,8 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   const cache = cacheFor(sql, orgId, viewerKeyOf(viewer, me), orgToken, token, now);
   const out: Array<LoadedList> = [];
   for (const list of lists) {
-    const id = list === "deals" && narrowedTo !== undefined ? `${list}@${narrowedTo}` : list;
-    const owner = list === "deals" ? narrow.owner : undefined;
+    const id = narrowedTo !== undefined ? `${list}@${narrowedTo}` : list;
+    const owner = narrow.owner;
     if (cache.lists.has(id)) {
       const hit = cache.lists.get(id);
       if (hit !== null && hit !== undefined) out.push(hit);
@@ -763,7 +781,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       continue;
     }
     if (list === "clients") {
-      const read = yield* readClientsForViewer(orgId, viewer, me, params).pipe(
+      const read = yield* readClientsForViewer(orgId, viewer, me, params, owner).pipe(
         Effect.catchIf(refusedRead, () => Effect.succeed(null)),
       );
       if (read === null) {
@@ -1439,6 +1457,11 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
       kept = allKept.filter((row) => kinSpaceValueKey(row.values[groupBy]) === input.groupValue);
     }
   }
+  if (input.prospectSearch !== undefined) {
+    const folded = input.prospectSearch.trim().toLowerCase();
+    kept =
+      block.source.list === "clients" ? kept.filter((row) => kinProspectMatches(row, folded)) : [];
+  }
   const page = (from: number, size: number): KinSpaceRowsResult => {
     const slice = kept.slice(from, from + size);
     const next = from + slice.length;
@@ -1451,7 +1474,8 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
       asOf: isoOf(now),
     };
   };
-  if (input.sinceSeq === undefined || offset !== 0) return page(offset, limit);
+  if (input.prospectSearch !== undefined || input.sinceSeq === undefined || offset !== 0)
+    return page(offset, limit);
   const windowSize = Math.max(1, input.window ?? input.limit ?? SPACE_LIST_PAGE);
   const again = () => page(0, Math.min(windowSize, KIN_RECORDS_PAGE_CAP));
   if (input.sinceStamp !== stamp) return again();

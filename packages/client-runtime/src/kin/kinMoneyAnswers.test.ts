@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   KIN_OUTLOOK,
+  KIN_OUTLOOK_MORE,
   kinBudgetDraftOf,
   kinBudgetInput,
   kinBudgetRemoval,
@@ -422,12 +423,95 @@ describe("kinOutlookView", () => {
       view.comingIn,
       view.incoming.map((row) => [row.title, row.amount, row.key]),
       view.partners,
+      view.overdue,
     ]).toEqual([
       ["₹100"],
       [["Owed back to Meera Rao", "₹100", null]],
       ["₹30"],
       [["Refunds Zoya Sheikh holds, coming back", "₹30", null]],
       [],
+      null,
     ]);
+  });
+
+  it("shows the full excluded overdue count past 20, links to 1 or many overdue invoices, and preserves totals and old hosts", () => {
+    const overdueItem = (index: number) => ({
+      key: `INV-${index + 1}` as KinOutlook["overdueIn"][number]["key"],
+      title: `Invented overdue ${index + 1}`,
+      list: "Invoices",
+      on: "2026-10-01",
+      money: inr(10_000),
+      repeats: false,
+    });
+    const base: KinOutlook = {
+      today: "2026-11-15",
+      days: 30,
+      through: "2026-12-14",
+      expectedIn: [inr(320_000)],
+      expectedOut: [],
+      net: [inr(320_000)],
+      comingIn: [
+        {
+          key: "INV-99" as KinOutlook["comingIn"][number]["key"],
+          title: "Future invoice",
+          list: "Invoices",
+          on: "2026-12-01",
+          money: inr(320_000),
+          repeats: false,
+        },
+      ],
+      moreComingIn: 0,
+      goingOut: [],
+      moreGoingOut: 0,
+      pastDueOut: [],
+      overdueIn: [],
+      incomplete: [],
+      runway: [],
+    };
+    const single = kinOutlookView({ ...base, overdueIn: [overdueItem(0)] }, rates, now);
+    expect(single.overdue).toEqual({
+      count: 1,
+      note: "1 overdue invoice isn't counted as coming in.",
+      action: "Open overdue invoice",
+      open: { _tag: "record", key: "INV-1" },
+    });
+    expect(single.notes).toEqual([]);
+    expect(single.comingIn).toEqual(["₹3,200"]);
+
+    const preview20 = Array.from({ length: 20 }, (_, i) => overdueItem(i));
+    const twentyOne = kinOutlookView(
+      { ...base, overdueIn: preview20, moreOverdueIn: 1 },
+      rates,
+      now,
+    );
+    expect(twentyOne.overdue).toEqual({
+      count: 21,
+      note: "21 overdue invoices aren't counted as coming in.",
+      action: "See overdue invoices",
+      open: { _tag: "list", list: KIN_OUTLOOK_MORE.overdue },
+    });
+
+    const fiftyOne = kinOutlookView(
+      { ...base, overdueIn: preview20, moreOverdueIn: 31 },
+      rates,
+      now,
+    );
+    expect(fiftyOne.overdue).toEqual({
+      count: 51,
+      note: "51 overdue invoices aren't counted as coming in.",
+      action: "See overdue invoices",
+      open: { _tag: "list", list: KIN_OUTLOOK_MORE.overdue },
+    });
+    expect(fiftyOne.comingIn).toEqual(["₹3,200"]);
+    expect(fiftyOne.net).toEqual(["₹3,200"]);
+
+    // Older hosts omit `moreOverdueIn`: keep the preview count and list link without failing.
+    const oldHost = kinOutlookView({ ...base, overdueIn: preview20 }, rates, now);
+    expect(oldHost.overdue).toEqual({
+      count: 20,
+      note: "20 overdue invoices aren't counted as coming in.",
+      action: "See overdue invoices",
+      open: { _tag: "list", list: KIN_OUTLOOK_MORE.overdue },
+    });
   });
 });

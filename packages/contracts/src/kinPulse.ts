@@ -149,6 +149,7 @@ export const KinPulseAside = Schema.Struct({
   note: Schema.NullOr(Schema.String.check(Schema.isMaxLength(500))),
   /** Whether this reader may lift it. */
   liftable: Schema.Boolean,
+  canResumeTeam: Schema.optional(Schema.Literal(true)),
   /** This reader set it, or it was set on this reader's word. */
   byYou: Schema.Boolean,
   yourWord: Schema.Boolean,
@@ -329,6 +330,8 @@ export const KinPulseHandleInput = Schema.Struct({
   orgId: KinOrgId,
   factKey: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
   action: KinPulseHandleAction,
+  /** Undo only the handling the screen showed, not a newer answer or one underneath a snooze. */
+  undoHandled: Schema.optional(KinPulseHandled),
   /** For `got_it`: hidden until the start of this day in the owner's time zone; default 3 days. */
   until: Schema.optional(KinDay),
 });
@@ -338,7 +341,7 @@ export type KinPulseHandleInput = typeof KinPulseHandleInput.Type;
 export const KinPulseAsideInput = Schema.Struct({
   orgId: KinOrgId,
   record: KinRecordKey,
-  action: Schema.Literals(["set", "lift"]),
+  action: Schema.Literals(["set", "lift", "resume_team"]),
   /** For `set`: until the start of this day in the owner's time zone; absent, until lifted. */
   until: Schema.optional(KinDay),
 });

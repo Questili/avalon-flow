@@ -140,14 +140,19 @@ export const PulseNudgeResult = Schema.Struct({
 const viewerOf = Effect.fn("KinPulseTools.viewer")(function* (
   lead: Pick<Lead, "orgId" | "agentId" | "wakeupId">,
 ) {
-  if ((yield* effectiveAudience(lead)) === "owner_only") return { _tag: "owner" } as const;
+  const personId = yield* mailboxPerson(lead);
+  if ((yield* effectiveAudience(lead)) === "owner_only")
+    return { viewer: { _tag: "owner" }, personId } as const;
   const behind = yield* turnPeople(lead);
   if (behind === undefined || behind.people.length === 0)
     return yield* new KinChatError({ reason: "not_allowed", message: SHARED_REFUSAL });
   return {
-    _tag: "people",
-    people: behind.people,
-    excludeOwnMail: behind.people.length !== 1 || (yield* mailboxPerson(lead)) !== behind.people[0],
+    viewer: {
+      _tag: "people",
+      people: behind.people,
+      excludeOwnMail: behind.people.length !== 1 || personId !== behind.people[0],
+    },
+    personId,
   } as const;
 });
 
@@ -208,7 +213,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseRead
   const { setAside, ...read } = yield* KinPulse.read({
     orgId: lead.orgId,
     at: yield* Clock.currentTimeMillis,
-    viewer: yield* viewerOf(lead),
+    ...(yield* viewerOf(lead)),
     scope: { project: input.project, client: input.client, family: input.family },
     includeHandled: input.includeHandled,
     withAside: true,
@@ -236,7 +241,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseRead
 const NOT_ON_WORD =
   "Only a person can set something aside or lift it: in their own message to you, or from Needs attention. This turn was not woken by a person's own message, so nothing changed.";
 
-/** The company's hold on an owner-level person's word; a teammate's own on theirs. */
+/** A request to snooze belongs to the person who made it, regardless of role. */
 const holdingOf = Effect.fn("KinPulseTools.holding")(function* (
   lead: Pick<Lead, "orgId" | "agentId" | "wakeupId">,
 ) {
@@ -249,7 +254,7 @@ const holdingOf = Effect.fn("KinPulseTools.holding")(function* (
     ? ({ _tag: "refused", message: NOT_ON_WORD } satisfies KinPulse.Holding)
     : ({
         _tag: "may",
-        forPersonId: word.ownerLevel ? null : word.personId,
+        forPersonId: word.personId,
         onWordOf: word.personId,
       } satisfies KinPulse.Holding);
 });
@@ -267,8 +272,9 @@ export const runHandle = Effect.fnUntraced(function* (
   input: typeof PulseHandleInput.Type,
 ) {
   const at = yield* Clock.currentTimeMillis;
-  const viewer = yield* viewerOf(lead);
+  const { viewer, personId } = yield* viewerOf(lead);
   const action = input.action ?? "got_it";
+  let undoFact: KinPulseFact | undefined;
   if (action === "declined" || action === "undo") {
     const { orgId } = lead;
     const current =
@@ -278,6 +284,7 @@ export const runHandle = Effect.fnUntraced(function* (
             orgId,
             at,
             viewer,
+            personId,
             includeHandled: true,
             limit: 200,
             ...(input.factKey === undefined ? {} : { factKeys: new Set([input.factKey]) }),
@@ -305,6 +312,7 @@ export const runHandle = Effect.fnUntraced(function* (
       };
     if (viewer._tag !== "owner")
       return yield* new KinChatError({ reason: "not_allowed", message: SHARED_REFUSAL });
+    undoFact = current.find((fact) => fact.key === input.factKey);
   }
   const by = { _tag: "agent" as const, agentId: lead.agentId };
   const until =
@@ -349,6 +357,7 @@ export const runHandle = Effect.fnUntraced(function* (
     by,
     factKey: input.factKey,
     action: aside ? "set_aside" : action,
+    undoHandled: undoFact?.handled ?? undefined,
     until,
     note: input.note,
     holding,
@@ -356,14 +365,14 @@ export const runHandle = Effect.fnUntraced(function* (
   });
   if (fact.aside !== undefined && (aside || action === "undo"))
     return { setAside: fact.aside, said: saidOf(fact.aside, fact.aside.record.key, zone) };
-  if (action === "undo" && fact.subject.kind === "record")
+  if (action === "undo" && !fact.handled && fact.subject.kind === "record")
     return { setAside: null, said: saidOf(null, fact.subject.key, zone) };
   return fact;
 });
 
 const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNudgeInput.Type) {
   // In a turn others read, only about a fact every person behind it sees as well.
-  const viewer = yield* viewerOf(lead);
+  const { viewer } = yield* viewerOf(lead);
   const kin = yield* KinServer;
   if (Option.isNone(kin.services))
     return yield* new KinChatError({

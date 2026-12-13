@@ -46,7 +46,7 @@ import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar } from "./components/KinAppBar";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";

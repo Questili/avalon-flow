@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   KIN_CHATS_UP_AT_LEAST,
+  kinChatDraftLine,
   kinChatListAgents,
   kinChatListFold,
   kinChatListMatches,
@@ -493,13 +494,13 @@ describe("kinChatListFold", () => {
       settled: [],
     },
     {
-      name: "the muted Team room with new words comes up, though it has no count",
+      name: "the retired Team room stays out of Chats even with new words",
       rows: [
         chief,
         row("team", said, { kind: "team_group", teamId: "team-room", fresh: true, mine: muted }),
       ],
       settleAfterHours: 0,
-      up: ["chief", "team"],
+      up: ["chief"],
       settled: [],
     },
     {
@@ -657,6 +658,13 @@ describe("kinChatListFold", () => {
     expect(kinChatListRowLabel(pinnedRow!, () => "9:30")).toMatch(/Pinned\.$/);
   });
 
+  it("says the viewer's draft in place of the last line", () => {
+    const [held] = list([row("sales", { body: "Good afternoon" })]);
+    const label = kinChatListRowLabel(held!, () => "9:30", "Draft: Send the proof");
+    expect(label).toContain("Draft: Send the proof.");
+    expect(label).not.toContain("Good afternoon");
+  });
+
   it("keeps a read open task chat up while recent and settles done ones unless written to after", () => {
     const recentAt = "2026-11-20T11:55:00.000Z";
     const closedAt = "2026-11-20T11:30:00.000Z";
@@ -766,5 +774,23 @@ describe("kinChatListRowMarksUnread", () => {
     expect(kinChatListRowMarksUnread(row(0, false))).toBe(true);
     expect(kinChatListRowMarksUnread(row(3, false))).toBe(false);
     expect(kinChatListRowMarksUnread(row(0, true))).toBe(false);
+  });
+});
+
+describe("kinChatDraftLine", () => {
+  it.each([
+    {
+      name: "the first written line",
+      text: "\n  Send the proof Friday \nThen logos",
+      files: [],
+      line: "Send the proof Friday",
+    },
+    { name: "a photo with no words", text: "  ", files: ["image"], line: "Photo" },
+    { name: "a file with no words", text: "", files: ["file"], line: "File" },
+    { name: "several photos", text: "", files: ["image", "image"], line: "2 photos" },
+    { name: "mixed files", text: "", files: ["image", "file"], line: "2 attachments" },
+    { name: "nothing after a send or deletion", text: " \n ", files: [], line: null },
+  ])("shows $name", ({ text, files, line }) => {
+    expect(kinChatDraftLine({ text, attachments: files.map((type) => ({ type })) })).toBe(line);
   });
 });

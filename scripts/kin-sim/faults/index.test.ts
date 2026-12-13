@@ -110,7 +110,7 @@ it("cites shared adapters and the web and mobile code that consumes them", () =>
   const inventory = new Map(methods().map((method) => [method.method, method]));
   for (const [method, web, mobile, shared] of [
     ["kin.messages.send", "KinChatFeed", "KinComposer", "kinOutboxDelivery.ts"],
-    ["kin.chat.subscribe", "KinChatView", "KinLiveChat", "kinStreams.ts"],
+    ["kin.chat.subscribe", "Conversation", "KinLiveChat", "kinStreams.ts"],
     ["kin.mailRules.history", "KinMailRulePage", "RulePage", "kinMailRules.ts"],
   ] as const) {
     const entry = inventory.get(method);

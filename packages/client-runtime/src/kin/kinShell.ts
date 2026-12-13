@@ -1,5 +1,5 @@
 import type { KinShell } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 
 /** The company's built-in sections, in the host's fixed order. */
 export type KinSectionId = "clients" | "deals" | "money" | "invoices" | "docs";
@@ -515,12 +515,13 @@ const sectionWords = (
 export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSectionSwitchWords>> = {
   clients: sectionWords(
     "clients",
-    "Shows Clients and Projects to everyone, with their pickers and Avalon Flow's nudges. Deals need it.",
+    msg("Turning this off hides Clients, Projects, their pickers and Deals."),
   ),
   deals: {
     title: "Deals",
-    detail:
-      "Shows deals: the pipeline, deals on client and project pages and in search, and Avalon Flow's deal nudges.",
+    detail: msg(
+      "Turning this off hides the pipeline and deals in search and on client and project pages.",
+    ),
     kept: KEPT,
     inactive: "Deals is off, so these settings aren't used until you turn it back on.",
     off: "Deals is turned off for this company.",
@@ -529,11 +530,15 @@ export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSect
   },
   money: sectionWords(
     "money",
-    "Shows Money to everyone, with invoices and quotes. While off, bank alerts are still recorded and no bills are read from mail.",
+    msg(
+      "Turning this off hides Money, invoices and quotes. Bank alerts are still recorded, but bills are no longer read from mail.",
+    ),
   ),
   invoices: sectionWords(
     "invoices",
-    "Shows invoices and quotes to everyone, with Avalon Flow's overdue-invoice nudges.",
+    msg(
+      "Turning this off hides invoices and quotes and pauses overdue reminders. The rest of Money keeps working.",
+    ),
   ),
 };
 
@@ -541,7 +546,7 @@ export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSect
 export const KIN_SECTIONS_PAGE = {
   title: "Sections",
   intro: msg(
-    "The parts of Avalon Flow your company uses. Turning one off hides it for everyone; nothing is deleted. Chats, Tasks and Files are always on.",
+    "Turning a feature off hides it for everyone and pauses its follow-ups. Records stay. Chats, Files and other enabled features keep working.",
   ),
   olderHost: "This computer's Avalon Flow is too old for sections. Update it to choose them.",
   onlyOwner: {
@@ -566,6 +571,13 @@ export const KIN_SECTIONS_PAGE = {
     oneLine: "A name is one line of plain text.",
   },
 } as const;
+
+export function kinSectionNamePreview(name: string, noun: string, resolve: M = mFallback) {
+  if (!name.trim() || kinSectionNameProblem(name, noun) !== null) return null;
+  return resolve(
+    msg`New ${{ singular: noun.trim() }} · Search ${{ plural: lowerFirst(name.trim()) }}`,
+  );
+}
 
 /** Why a section reads as off though its own switch is on; null when nothing holds it off. */
 export function kinSectionHeldOffLine(

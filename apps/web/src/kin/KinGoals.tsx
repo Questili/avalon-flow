@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import {
   KIN_GOALS,
@@ -66,6 +67,7 @@ function GoalBar(props: {
 
 /** The company's goals, one folded line in Money that opens to each against its line. */
 export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
+  const m = useMessages();
   const own = useKinGoals(props, { enabled: props.goals === undefined });
   const goals = props.goals ?? own;
   const pinActions = useKinPinActions({ environmentId: props.environmentId, orgId: props.orgId });
@@ -89,7 +91,7 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
   if (list.length === 0)
     return (
       <KinWorkSection
-        title={KIN_GOALS.title}
+        title={m(KIN_GOALS.title)}
         action={
           <Button size="xs" variant="ghost" onClick={() => setEditing("new")}>
             <PlusIcon />
@@ -102,7 +104,7 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
     );
   return (
     <KinWorkSection
-      title={KIN_GOALS.title}
+      title={m(KIN_GOALS.title)}
       fold={{ summary: kinGoalsSummary(list.map((goal) => kinGoalView(goal, now))) }}
       action={
         goals.canSave ? (
@@ -140,7 +142,7 @@ export function KinGoals(props: KinWorkTarget & { readonly goals?: Goals }) {
                   view.status === "behind"
                     ? KIN_GOALS.behind
                     : view.status === "reached"
-                      ? KIN_GOALS.reachedLabel
+                      ? m(KIN_GOALS.reachedLabel)
                       : null,
                   view.detail || null,
                 ]

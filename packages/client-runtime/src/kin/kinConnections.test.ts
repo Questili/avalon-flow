@@ -24,6 +24,7 @@ import {
   kinConnectionAddCheck,
   kinConnectionDraft,
   kinCompanyMail,
+  kinRuleMailboxes,
   kinCompanyMailLine,
   kinConnectionStatus,
   kinMailNeedingSignIn,
@@ -649,6 +650,9 @@ describe("Connections, grouped", () => {
   it("says a stopped sign-in first and keeps it in Company mail, first", () => {
     const all = [fine, posthog, broken, paused];
     expect(kinMailNeedingSignIn(all).map((one) => one.connectionId)).toEqual(["c2"]);
+    expect(kinRuleMailboxes([...all, { ...paused, state: "active" }])).toEqual([
+      { connectionId: "c1", name: "accounts@studio.example" },
+    ]);
     expect(kinCompanyMail(all).map((one) => one.connectionId)).toEqual(["c2", "c1", "c3"]);
     expect(kinCompanyMailLine(broken)).toEqual({
       text: "Microsoft · needs sign-in",

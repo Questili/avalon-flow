@@ -28,6 +28,8 @@ import { useId, useRef, useState } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
 import { Button } from "../../components/ui/button";
+import { Textarea } from "../../components/ui/textarea";
+import { KinSettingsField, KinSettingsFormDialog } from "./KinSettingsControls";
 import { Input } from "../../components/ui/input";
 import {
   Select,
@@ -70,8 +72,13 @@ const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
 
 const HISTORY_FIRST = 20;
-const { useMailRulePermissions, useMailRuleLeads, useMailRuleSends, useMailRuleSettle } =
-  makeKinMailRulesHooks(kinHookApp);
+const {
+  useMailRuleRequest,
+  useMailRulePermissions,
+  useMailRuleLeads,
+  useMailRuleSends,
+  useMailRuleSettle,
+} = makeKinMailRulesHooks(kinHookApp);
 
 /** Pause, Resume (asking which lead only when its own is gone) and Remove (asking once), for list and page. */
 function useMailRuleControls(
@@ -320,12 +327,23 @@ export function KinMailRulesBlock(
       </div>
     ) : null;
 
+  const request =
+    can.create && props.mailboxes && (block._tag === "empty" || block._tag === "ready") ? (
+      <MailRuleRequest
+        key={`${environmentId}:${orgId}:${connectionId ?? ""}`}
+        target={props}
+        mailboxes={props.mailboxes}
+        leads={leads}
+      />
+    ) : null;
+
   if (all && block._tag === "ready") {
     const grouped = kinMailRuleList(block.rules, { query, leads, mailboxName });
     const total = block.rules.length;
     const searching = query.trim() !== "";
     return (
       <>
+        {request}
         {total < LIST.searchFrom ? null : (
           <Input
             type="search"
@@ -379,6 +397,7 @@ export function KinMailRulesBlock(
 
   return (
     <>
+      {request}
       <KinSettingsSection
         {...(all
           ? {}
@@ -416,6 +435,103 @@ export function KinMailRulesBlock(
       {removedGroup}
       {controls.dialogs}
     </>
+  );
+}
+
+function MailRuleRequest(props: {
+  readonly target: Target;
+  readonly mailboxes: ReadonlyArray<KinMailRuleMailbox>;
+  readonly leads: ReadonlyArray<KinMailRuleLead>;
+}) {
+  const m = useMessages();
+  const [opened, setOpened] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
+  const copy = KIN_MAIL_RULE_DRAFT;
+  return (
+    <KinSettingsSection plain said={sent}>
+      {props.mailboxes.length === 0 ? (
+        <KinSettingsEmpty>{m(copy.connect)}</KinSettingsEmpty>
+      ) : (
+        <Button
+          className="self-start"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setOpened(true);
+            setSent(null);
+          }}
+        >
+          {m(copy.request)}
+        </Button>
+      )}
+      {opened ? (
+        <MailRuleRequestDialog
+          {...props}
+          onClose={(message) => {
+            setOpened(false);
+            setSent(message);
+          }}
+        />
+      ) : null}
+    </KinSettingsSection>
+  );
+}
+
+function MailRuleRequestDialog(props: {
+  readonly target: Target;
+  readonly mailboxes: ReadonlyArray<KinMailRuleMailbox>;
+  readonly leads: ReadonlyArray<KinMailRuleLead>;
+  readonly onClose: (sent: string | null) => void;
+}) {
+  const m = useMessages();
+  const copy = KIN_MAIL_RULE_DRAFT;
+  const request = useMailRuleRequest(props.target, props.mailboxes, props.leads, m);
+  return (
+    <KinSettingsFormDialog
+      title={m(copy.request)}
+      description={m(copy.requestHelp)}
+      submitLabel={m(copy.sendRequest)}
+      busy={request.busy}
+      problem={request.problem}
+      notReady={request.notReady}
+      typed={request.text.trim() !== ""}
+      onSubmit={() =>
+        void request.submit().then((sent) => {
+          if (sent !== null) props.onClose(sent);
+        })
+      }
+      onClose={() => props.onClose(null)}
+    >
+      {request.choices.map((choice) => (
+        <KinSettingsField key={choice.label} label={choice.label}>
+          {({ control }) => (
+            <Select items={choice.options} value={choice.value} onValueChange={choice.choose}>
+              <SelectTrigger id={control} disabled={request.busy}>
+                <SelectValue placeholder={choice.placeholder} />
+              </SelectTrigger>
+              <SelectPopup>
+                {choice.options.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          )}
+        </KinSettingsField>
+      ))}
+      <KinSettingsField label={m(copy.requestText)}>
+        {({ control }) => (
+          <Textarea
+            id={control}
+            value={request.text}
+            placeholder={m(copy.requestExample)}
+            disabled={request.busy}
+            onChange={(event) => request.setText(event.target.value)}
+          />
+        )}
+      </KinSettingsField>
+    </KinSettingsFormDialog>
   );
 }
 

@@ -14,6 +14,7 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRetention from "../persistence/KinRetention.ts";
 import { context } from "../pulse/KinPulse.ts";
+import { setHold } from "../pulse/holds.ts";
 import { KinWatchdogGithubReader, type GithubItemState } from "../triggers/watchdogs.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -251,7 +252,7 @@ describe("Kin watches", () => {
           about: "Brightwell Labs' INV/26/011",
           steps: [
             [Effect.void, T0, "nothing_new"],
-            [pay(T0 + HOUR, 5_000_000), T0 + HOUR, "nothing_new"],
+            [pay(T0 + HOUR, 5_000_000), T0 + HOUR, "changed: ₹45,000 still owed"],
             [pay(T0 + 2 * HOUR, 4_500_000), T0 + 2 * HOUR, "closed: INV/26/011 was paid on 25 Nov"],
             [
               sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'r-INV-11'`,
@@ -516,6 +517,29 @@ describe("Kin watches", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a personal reminder hold cannot pause the company’s payment watch", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* setHold({
+        orgId,
+        at: T0 - HOUR,
+        recordKey: "INV-11",
+        forPersonId: rhea,
+        by: { _tag: "person", personId: rhea },
+        onWordOf: null,
+        until: T0 + 2 * DAY,
+        note: null,
+        covered: () => [],
+      });
+      yield* runAt(T0);
+      assert.deepStrictEqual(
+        (yield* looks).map((one) => one.outcome),
+        ["nothing_new"],
+      );
+      assert.isNull((yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.aside);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a set-aside invoice sleeps, then wakes when its hold ends", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -537,6 +561,176 @@ describe("Kin watches", () => {
       );
       assert.isNull((yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.aside);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "reminder hold pauses routine checks (including partial payment) but does not prevent closure when paid in full",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seed;
+        yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, until_at, set_by_kind,
+            set_by_id, set_at)
+          VALUES ('hold-pay', ${orgId}, 'r-INV-11', ${T0 + 2 * DAY}, 'person', ${rhea}, ${T0 - HOUR})`;
+        yield* runAt(T0);
+        assert.deepStrictEqual(yield* looks, []);
+        assert.deepStrictEqual((yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.aside, {
+          until: iso(T0 + 2 * DAY),
+        });
+        // Partial payment while held keeps the hold active and avoids noisy reminder checks.
+        yield* pay(T0 + HOUR, 5_000_000);
+        yield* runAt(T0 + HOUR + MINUTE);
+        assert.strictEqual((yield* watches)[0]!.state, "open");
+        assert.strictEqual((yield* watches)[0]!.aside, 1);
+        assert.deepStrictEqual(yield* looks, []);
+        // Full payment while the hold is still active closes the watch immediately.
+        yield* pay(T0 + 2 * HOUR, 4_500_000);
+        yield* runAt(T0 + 2 * HOUR + MINUTE);
+        assert.deepInclude((yield* watches)[0], {
+          state: "closed",
+          closedHow: "INV/26/011 was paid on 25 Nov",
+          aside: 0,
+        });
+        assert.deepInclude((yield* looks).at(-1), { outcome: "closed", did: "closed" });
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "keeps remaining balance across partial payment and fallback checks, reopens auto-closed watches on payment void, preserves explicit stops and retired agents, and makes no unauthorized mutations",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seed;
+        yield* runAt(T0);
+        assert.deepInclude((yield* looks)[0], { outcome: "nothing_new", line: "nothing new" });
+
+        // Partial payment of ₹50,000 on ₹95,000 keeps the watch open with ₹45,000 remaining.
+        const tPartial = T0 + 10 * MINUTE;
+        yield* pay(tPartial, 5_000_000);
+        yield* runAt(tPartial + MINUTE);
+        assert.deepInclude((yield* watches)[0], {
+          state: "open",
+          lastOutcome: "changed",
+          intervalMs: 90 * MINUTE,
+        });
+        assert.strictEqual(
+          (yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.lastLine,
+          "₹45,000 still owed",
+        );
+        assert.deepInclude((yield* looks).at(-1), {
+          outcome: "changed",
+          did: "checked_work",
+          line: "₹45,000 still owed",
+        });
+
+        // Quiet fallback check backs off and logs nothing_new while keeping remaining balance on the line.
+        const nextFallback = (yield* watches)[0]!.nextLookAt;
+        yield* runAt(nextFallback, false);
+        assert.deepInclude((yield* watches)[0], {
+          state: "open",
+          lastOutcome: "nothing_new",
+          intervalMs: 180 * MINUTE,
+        });
+        assert.strictEqual(
+          (yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.lastLine,
+          "₹45,000 still owed",
+        );
+        assert.deepInclude((yield* looks).at(-1), {
+          outcome: "nothing_new",
+          did: "nothing_new",
+          line: "₹45,000 still owed",
+        });
+
+        // Full payment closes the watch automatically.
+        const tFull = nextFallback + 5 * MINUTE;
+        yield* pay(tFull, 4_500_000);
+        yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+        yield* sql`UPDATE kin_pulse_facts SET cleared_at = ${tFull} WHERE org_id = ${orgId}`;
+        yield* runAt(tFull + MINUTE);
+        assert.deepInclude((yield* watches)[0], {
+          state: "closed",
+          closedHow: "INV/26/011 was paid on 25 Nov",
+        });
+
+        // Voiding the second payment reopens the auto-closed watch even with pulse fact cleared.
+        const tVoidPartial = tFull + 10 * MINUTE;
+        yield* sql`UPDATE kin_record_payments SET voided_at = ${tVoidPartial}
+          WHERE org_id = ${orgId} AND payment_id = ${`pay-${tFull}`}`;
+        yield* sql`UPDATE kin_records SET state = 'waiting' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+        yield* touchRecord(tVoidPartial);
+        yield* runAt(tVoidPartial + MINUTE);
+        assert.deepInclude((yield* watches)[0], {
+          state: "open",
+          lastOutcome: "changed",
+          closedHow: null,
+        });
+        assert.strictEqual(
+          (yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.lastLine,
+          "payment reversed, ₹45,000 still owed",
+        );
+
+        // Pay again, close, then void ALL payments -> full ₹95,000 owed again.
+        const tFull2 = tVoidPartial + 10 * MINUTE;
+        yield* pay(tFull2, 4_500_000);
+        yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+        yield* runAt(tFull2 + MINUTE);
+        assert.strictEqual((yield* watches)[0]!.state, "closed");
+
+        const tVoidAll = tFull2 + 10 * MINUTE;
+        yield* sql`UPDATE kin_record_payments SET voided_at = ${tVoidAll}
+          WHERE org_id = ${orgId} AND record_id = 'r-INV-11' AND voided_at IS NULL`;
+        yield* sql`UPDATE kin_records SET state = 'waiting' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+        yield* touchRecord(tVoidAll);
+        yield* runAt(tVoidAll + MINUTE);
+        assert.strictEqual((yield* watches)[0]!.state, "open");
+        assert.strictEqual(
+          (yield* WatchReads.lineOn(orgId, owner, "r-INV-11"))?.lastLine,
+          "payment reversed, ₹95,000 still owed",
+        );
+
+        // Role/scope check: member still cannot see or act on the reopened money watch.
+        assert.deepStrictEqual((yield* WatchReads.list(orgId, member, {})).watches, []);
+        assert.isUndefined(yield* WatchReads.lineOn(orgId, member, "r-INV-11"));
+
+        // Explicit stop is NEVER reopened by later payments or voids.
+        const [w] = (yield* WatchReads.list(orgId, owner, {})).watches;
+        yield* TestClock.setTime(tVoidAll + 5 * MINUTE);
+        yield* KinWatches.stop(orgId, owner, w!.watchId);
+        assert.strictEqual((yield* watches)[0]!.state, "stopped");
+        const tAfterStop = tVoidAll + 10 * MINUTE;
+        yield* pay(tAfterStop, 9_500_000);
+        yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+        yield* runAt(tAfterStop + MINUTE);
+        assert.strictEqual((yield* watches)[0]!.state, "stopped");
+        yield* sql`UPDATE kin_record_payments SET voided_at = ${tAfterStop + 2 * MINUTE}
+          WHERE org_id = ${orgId} AND payment_id = ${`pay-${tAfterStop}`}`;
+        yield* sql`UPDATE kin_records SET state = 'waiting' WHERE org_id = ${orgId} AND record_id = 'r-INV-11'`;
+        yield* touchRecord(tAfterStop + 2 * MINUTE);
+        yield* runAt(tAfterStop + 3 * MINUTE);
+        assert.strictEqual((yield* watches)[0]!.state, "stopped");
+
+        // Retired agent's closed watch is NOT reopened by payment void.
+        yield* TestClock.setTime(tAfterStop + 4 * MINUTE);
+        yield* KinWatches.again(orgId, owner, w!.watchId);
+        yield* sql`UPDATE kin_agents SET retired_at = ${iso(tAfterStop + 5 * MINUTE)}
+          WHERE org_id = ${orgId} AND agent_id = 'finance'`;
+        yield* KinWatches.closeRetired(orgId, "finance" as never, tAfterStop + 5 * MINUTE);
+        yield* touchRecord(tAfterStop + 6 * MINUTE);
+        yield* runAt(tAfterStop + 7 * MINUTE);
+        assert.deepInclude((yield* watches)[0], {
+          state: "closed",
+          closedHow: "its agent was retired",
+        });
+
+        // Watch rounds never post chat messages or record payments on their own.
+        const [{ messages } = { messages: 0 }] = yield* sql<{ messages: number }>`
+          SELECT COUNT(*) AS messages FROM kin_messages WHERE org_id = ${orgId}`;
+        assert.strictEqual(messages, 0);
+        const [{ agentPayments } = { agentPayments: 0 }] = yield* sql<{ agentPayments: number }>`
+          SELECT COUNT(*) AS "agentPayments" FROM kin_record_payments
+          WHERE org_id = ${orgId} AND created_by_kind <> 'person'`;
+        assert.strictEqual(agentPayments, 0);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("the watch list pages past 500, saying how many more there are", () =>

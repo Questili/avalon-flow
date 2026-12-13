@@ -218,7 +218,8 @@ function KinTeamBody(props: KinTeamTarget) {
   };
 
   const { list } = team;
-  const rows = list === null ? null : kinTeamView(list, edits, team.ownerPersonId);
+  const m = useMessages();
+  const rows = list === null ? null : kinTeamView(list, edits, team.ownerPersonId, m);
   const open = rows?.find((row) => row.key === openKey) ?? null;
   const alone = rows !== null && rows.every((row) => row.state === "you");
   const grouped = kinTeamGroups(rows ?? []);
@@ -471,7 +472,7 @@ function KinTeammatePage(props: {
                 disabled={busy}
                 options={KIN_ACCESS_CHOICES.map((choice) => ({
                   value: choice.access,
-                  label: choice.label,
+                  label: m(choice.label),
                 }))}
                 onChange={setKindAsked}
               />

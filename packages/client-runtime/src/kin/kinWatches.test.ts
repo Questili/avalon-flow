@@ -55,21 +55,35 @@ describe("the watch line", () => {
       "open, nothing new",
       {},
       now,
-      "Avalon Flow is watching for the payment · looked 14:10, nothing new · next look about 14:55",
+      "Avalon Flow is watching for a recorded payment · looked 14:10, nothing new · next look about 14:55",
+      ["look", "stop"],
+    ],
+    [
+      "open, partial payment remaining balance kept on quiet fallback check",
+      { lastOutcome: "nothing_new", lastLine: "₹45,000 still owed" },
+      now,
+      "Avalon Flow is watching for a recorded payment · looked 14:10, ₹45,000 still owed · next look about 14:55",
+      ["look", "stop"],
+    ],
+    [
+      "open, partial payment changed",
+      { lastOutcome: "changed", lastLine: "₹45,000 still owed" },
+      now,
+      "Avalon Flow is watching for a recorded payment · 14:10: ₹45,000 still owed · next look about 14:55",
       ["look", "stop"],
     ],
     [
       "looked on another day",
       { lookedAt: at("23:40", "2026-11-23"), nextLookAt: at("09:10", "2026-11-26") },
       now,
-      "Avalon Flow is watching for the payment · looked Mon 23:40, nothing new · next look about Thu 09:10",
+      "Avalon Flow is watching for a recorded payment · looked Mon 23:40, nothing new · next look about Thu 09:10",
       ["look", "stop"],
     ],
     [
       "never looked yet",
       { lookedAt: null, lastOutcome: null, lastLine: null },
       now,
-      "Avalon Flow is watching for the payment · next look about 14:55",
+      "Avalon Flow is watching for a recorded payment · next look about 14:55",
       ["look", "stop"],
     ],
     [
@@ -86,27 +100,34 @@ describe("the watch line", () => {
         lastLine: "no mail account that gets bank alerts is connected",
       },
       now,
-      "Avalon Flow is watching for the payment · can't check yet: no mail account that gets bank alerts is connected",
+      "Avalon Flow is watching for a recorded payment · can't check yet: no mail account that gets bank alerts is connected",
       ["look", "stop"],
     ],
     [
       "the daily limit",
       { lastOutcome: "skipped_limit" },
       now,
-      "Avalon Flow is watching for the payment · next look after today's daily limit resets",
+      "Avalon Flow is watching for a recorded payment · next look after today's daily limit resets",
       ["look", "stop"],
     ],
     ["looking", { looking: true }, now, "Avalon Flow is looking now", ["stop"]],
     [
-      "set aside to a day",
+      "set aside to a day (invoice payment)",
       { aside: { until: at("00:00", "2026-12-04") } },
       now,
-      "Avalon Flow will look again after the hold ends on 4 Dec",
+      "Avalon Flow will look again after the hold ends on 4 Dec · closes if paid",
       ["stop"],
     ],
     [
-      "set aside until lifted",
+      "set aside until lifted (invoice payment)",
       { aside: { until: null } },
+      now,
+      "Avalon Flow will look again after the hold is lifted · closes if paid",
+      ["stop"],
+    ],
+    [
+      "set aside until lifted (non-invoice)",
+      { kind: "task_out", aside: { until: null } },
       now,
       "Avalon Flow will look again after the hold is lifted",
       ["stop"],
@@ -170,7 +191,7 @@ describe("the watch line", () => {
   });
 
   it.each([
-    ["invoice_paid", "", "watching for the payment"],
+    ["invoice_paid", "", "watching for a recorded payment"],
     ["reply_owed", "Ana", "watching for Ana's reply"],
     ["task_out", "", "watching this work"],
     ["pr", "", "watching for the merge"],
@@ -245,6 +266,23 @@ describe("the log", () => {
         ),
       ),
     ).toEqual([["41 checks, nothing new", "03:15"]]);
+    expect(
+      read(
+        kinWatchLogLines(
+          [
+            {
+              _tag: "look",
+              look: look("12:00", {
+                did: "checked_work",
+                outcome: "changed",
+                line: "₹45,000 still owed",
+              }),
+            },
+          ],
+          words,
+        ),
+      ),
+    ).toEqual([["Brightwell Labs' INV-11", "12:00 · Updated: ₹45,000 still owed"]]);
     expect(read(kinWatchLogLines([{ _tag: "look", look: look("11:10") }], words))).toEqual([
       ["Brightwell Labs' INV-11", "11:10 · Nothing new"],
     ]);
@@ -277,8 +315,9 @@ describe("the log", () => {
   it("says the limit, and each empty state", () => {
     expect([KIN_WATCH_LOG_TITLE, KIN_WATCH_LOG_INTRO]).toEqual([
       "What Avalon Flow checked",
-      "Avalon Flow checks unfinished work every 45 minutes, day and night.",
+      "Avalon Flow checks unfinished work when records change, and spaces out fallback checks when nothing moves.",
     ]);
+    expect(KIN_WATCH_LOG_INTRO).not.toContain("45 minutes");
     expect(kinWatchLimitLine(Date.parse(at("18:20")), words)).toBe(
       "From 18:20 Avalon Flow only did the checks that need no model: today's daily limit was reached.",
     );

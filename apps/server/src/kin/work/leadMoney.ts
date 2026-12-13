@@ -27,6 +27,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { KinToolText } from "./leadSchemas.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -1054,7 +1055,15 @@ const runMoney = Effect.fnUntraced(function* (lead: Lead, _input: unknown) {
   const section = moneySection(
     summary,
     summary.timeZone,
-    invoices ? yield* setAsideOverdue({ orgId: lead.orgId, now, viewer, clientsOn }) : [],
+    invoices
+      ? yield* setAsideOverdue({
+          orgId: lead.orgId,
+          now,
+          viewer,
+          personId: yield* mailboxPerson(lead),
+          clientsOn,
+        })
+      : [],
     clientsOn,
   );
   const toInvoice =

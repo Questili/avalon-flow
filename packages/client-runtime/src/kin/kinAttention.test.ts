@@ -24,6 +24,7 @@ import {
   kinNotNowCall,
   kinPlainDates,
   kinSetAsideDays,
+  kinTaskReminders,
   kinTasksAttention,
   kinTasksBadgeCount,
   kinTasksBlock,
@@ -120,6 +121,28 @@ describe("kinAttention", () => {
         { names: named, now },
       )?.detail,
     ).toBe("Set aside until lifted · by you");
+    const mine = {
+      ...aside,
+      mine: true,
+      byYou: true,
+      by: { _tag: "person" as const, personId: KinPersonId.make("owner") },
+      onWordOf: null,
+      yourWord: false,
+      until: DateTime.makeUnsafe("2026-12-16T18:30:00Z"),
+    };
+    const reminders = kinTaskReminders(
+      { ...read([]), setAside: [aside, mine] },
+      {
+        agents: new Map(),
+        people: named,
+        me: mine.by.personId,
+        zone: "Asia/Kolkata",
+      },
+      now,
+    );
+    expect(reminders?.asides.map((row) => [row.record, row.detail, row.liftable])).toEqual([
+      ["C-1", "Snoozed for you until Dec 17", true],
+    ]);
     // From an older host, which sends no list of holds, its facts are handled rows as before.
     expect(
       kinAttention(read(facts), { scope: { type: "all" }, names: named, now }).handled,
@@ -167,7 +190,7 @@ describe("kinAttention", () => {
       "About INV-8 Invented INV-8",
     ]);
     expect(project.handled.map((row) => row.handled)).toEqual([
-      expect.stringMatching(/^Arjun has it until /),
+      expect.stringMatching(/^Reminder paused until .+ · Arjun$/),
     ]);
     // A client's page keeps its own matters and lists its late and due tasks, no other task facts.
     const client = kinAttention(
@@ -393,9 +416,9 @@ describe("kinAttention", () => {
         .filter((choice) => choice.id !== "pick_day")
         .map((choice) => [choice.label, choice.until]),
     ).toEqual([
-      ["Tomorrow", "2026-11-16"],
-      ["Monday", "2026-11-16"],
-      ["A week", "2026-11-22"],
+      ["Tomorrow · Nov 16", "2026-11-16"],
+      ["Monday · Nov 16", "2026-11-16"],
+      ["A week · Nov 22", "2026-11-22"],
     ]);
     const mondayChoices = kinAttentionMenu(recordRow, new Date(2026, 10, 16)).later.choices;
     expect(mondayChoices[1]?.id === "monday" ? mondayChoices[1].until : null).toBe("2026-11-23");
@@ -406,20 +429,20 @@ describe("kinAttention", () => {
         .later.choices.filter((choice) => choice.id !== "pick_day")
         .map((choice) => [choice.label, choice.until]),
     ).toEqual([
-      ["Tomorrow", "2026-11-17"],
-      ["Monday", "2026-11-23"],
-      ["A week", "2026-11-23"],
+      ["Tomorrow · Nov 17", "2026-11-17"],
+      ["Monday · Nov 23", "2026-11-23"],
+      ["A week · Nov 23", "2026-11-23"],
     ]);
     expect(kinSetAsideDays(lateSunday, "Pacific/Kiritimati")).toEqual({
       min: "2026-11-17",
       initial: "2026-12-16",
     });
     expect(kinSetAsideDays(lateSunday, null).min).toBe("2026-11-16");
-    expect(recordMenu.later.label).toBe("Later");
+    expect(recordMenu.later.label).toBe("Later · just for me");
     expect(recordMenu.later.choices.map((choice) => choice.label)).toEqual([
-      "Tomorrow",
-      "Monday",
-      "A week",
+      "Tomorrow · Nov 16",
+      "Monday · Nov 16",
+      "A week · Nov 22",
       "Pick a day",
     ]);
     expect(
@@ -445,7 +468,7 @@ describe("kinAttention", () => {
       factKey: "task_late:W-2",
     });
     expect(recordMenu.notNeeded).toEqual({
-      label: "Not needed",
+      label: "Dismiss reminder",
       call: { kind: "handle", factKey: "task_late:W-2", action: "not_a_problem" },
     });
     expect(kinGotItCall(recordRow)).toEqual({
@@ -501,7 +524,7 @@ describe("kinAttention", () => {
     });
     expect(plainPick.callForDay(undefined)).toBeNull();
     expect(plainMenu.notNeeded).toEqual({
-      label: "Not needed",
+      label: "Dismiss reminder",
       call: { kind: "handle", factKey: "budget_over:BUD-1", action: "not_a_problem" },
     });
 
@@ -533,8 +556,10 @@ describe("kinAttention", () => {
       ]),
       { scope: { type: "all" }, names, now },
     );
-    expect(dismissed.handled[0]?.handled).toBe("Arjun: not needed");
-    expect(KIN_ATTENTION.menu("Send the deck")).toBe("Later or not needed for Send the deck");
+    expect(dismissed.handled[0]?.handled).toBe("Reminder dismissed by Arjun");
+    expect(KIN_ATTENTION.menu("Send the deck")).toBe(
+      "Snooze or dismiss reminder for Send the deck",
+    );
   });
 
   it("draws a goal against its straight line", () => {

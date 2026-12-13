@@ -53,6 +53,21 @@ const MAX_WHAT = 2000;
 
 export const KIN_MAIL_RULE_DRAFT = {
   newRule: msg("New rule"),
+  request: msg("Draft a mail rule"),
+  requestHelp: msg(
+    "The agent receives the mailbox name and your request in your direct chat. Your existing draft stays put. A proposal sends no mail and stays off until an owner or co-owner confirms it.",
+  ),
+  requestText: msg("Your request"),
+  requestExample: msg(
+    "Ask for a rule, for example: Propose a rule to flag invoices from suppliers.",
+  ),
+  sendRequest: msg("Send request"),
+  sent: (name: string) => msg`Request sent. Check your chat with ${{ name }} for the proposal.`,
+  connect: msg(
+    "Connect or resume a company mailbox in Settings › Connections to draft a mail rule. Personal mailboxes can’t use rules.",
+  ),
+  cannotSend: msg("This device can’t send a request to an agent."),
+  cancel: msg("Cancel"),
   /** An empty Rules list, to someone who has New rule beside it. */
   empty: msg("No rules yet. Make one with New rule, or ask an agent in chat."),
   /** An empty list of every mailbox's rules when no company mailbox is on, so New rule is hidden. */

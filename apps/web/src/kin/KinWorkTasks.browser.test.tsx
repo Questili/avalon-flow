@@ -429,7 +429,9 @@ describe("Tasks on the web, by whose move", () => {
     await expect.element(page.getByText(bakeryForm.title)).toBeVisible();
     expect(page.getByText("Harbourline pilot", { exact: true }).elements()).toHaveLength(0);
     expect(page.getByText("No tasks need you right now").elements()).toHaveLength(0);
-    await expect.element(page.getByRole("button", { name: "Not now" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /^Not now · [A-Z][a-z]{2} \d{1,2}(?:,? \d{4})?$/ }))
+      .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "What's next?" }));
     expect(onOpen).toHaveBeenCalledWith("DL-1");
   });

@@ -118,6 +118,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
     <KinSettingsPage purpose={KIN_HOST_COPY.purpose}>
       <KinHostStatusPart
         {...props}
+        notices={status.notices ?? []}
         can={{
           canFreeSpace: view.canFreeSpace,
           canBackUp: view.backup?.canBackUp === true,

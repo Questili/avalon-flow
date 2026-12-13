@@ -276,7 +276,8 @@ plain group and run the one they started (shown as **Runs this group**). A teamm
 people and agents they may message, and never a pair the owner or a co-owner restricted from
 messaging each other. A teammate who runs a group can clear it only when no owner or co-owner is
 in it and no Confirm card is waiting, and can delete it only when no owner or co-owner is in it.
-The first agent you pick answers when a message names nobody; write `@` and a name to ask another.
+The first agent you pick answers general messages. If you reply to a teammate or mention only
+people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
 People in a group can ask its agents to talk things through; only the owner and co-owners can have an agent
 start work there. Anyone can give an agent a task in Tasks, and it then works with that person's
@@ -286,7 +287,7 @@ In a group, an agent won't show something to people who can't see it. Ask about 
 and it answers you privately instead.
 
 The **company chat** is one group with the whole team and your agents. Turn it on under **Settings →
-Team** and pick which agent answers when nobody is named.
+Team** and pick which agent answers general messages.
 
 The **team agent**, set under **Settings → Team**, is the one every teammate can chat with. It sees only
 what each person may see.
@@ -295,8 +296,8 @@ what each person may see.
 
 Your agents settle things between them in the **Team room**: say "sort it out with Finance", or an
 agent opens a discussion itself when something crosses into another agent's area. Only you and
-co-owners can read it; teammates never see it, so exact figures can be said there. It is muted and
-never counts as unread; a small dot means something new.
+co-owners can read it. The room stays out of Chats and unread counts. Open a discussion from
+the link in the chat where you asked, or from the outcome in your check-in.
 
 - Whose call it is decides. Agents with a stake may speak once uninvited, a decision can be objected
   to once, and every discussion ends: decided, parked, or brought to you.
@@ -914,10 +915,10 @@ running until it ends; **Try again** stops it again. **Resume** starts them agai
 
 ## Avalon Flow keeps watch
 
-Avalon Flow keeps a list of open loops, such as an overdue invoice waiting to be paid, and looks at each one
-every 45 minutes, day and night. It waits longer between looks while nothing changes and looks again
-soon after the thing itself changes. Most looks only read Avalon Flow's own records, so they cost nothing.
-When a loop closes, for example when the invoice is marked paid, Avalon Flow stops watching it by itself.
+Avalon Flow checks unfinished work soon after a change and spaces out routine checks while nothing changes.
+For an invoice, it checks payments recorded in Avalon Flow. A partial payment updates the balance.
+Full payment ends the watch, even if reminders are on hold. If a payment is reversed and money is owed
+again, the watch resumes unless you stopped it yourself.
 
 A record Avalon Flow watches shows one quiet line under its header: what Avalon Flow is watching for, when it last
 looked and what it found, and when it looks next. **Look now** asks for a look at once without

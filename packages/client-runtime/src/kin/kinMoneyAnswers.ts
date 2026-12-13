@@ -101,6 +101,7 @@ export const KIN_OUTLOOK = {
     count === 1
       ? "1 overdue invoice isn't counted as coming in."
       : `${count} overdue invoices aren't counted as coming in.`,
+  overdueLink: (count: number) => (count === 1 ? "Open overdue invoice" : "See overdue invoices"),
   pastDue: "Past due, counted as going out",
   more: (count: number) => `${count} more`,
   short: "Some bills repeat more often than Avalon Flow looks ahead, so going out may be short.",
@@ -400,6 +401,17 @@ export interface KinOutlookRowView {
   readonly estimate: string | null;
 }
 
+export type KinOutlookOverdueOpen =
+  | { readonly _tag: "record"; readonly key: KinRecordKey }
+  | { readonly _tag: "list"; readonly list: KinListOpen };
+
+export interface KinOutlookOverdueView {
+  readonly count: number;
+  readonly note: string;
+  readonly action: string;
+  readonly open: KinOutlookOverdueOpen;
+}
+
 export interface KinOutlookView {
   readonly empty: boolean;
   readonly comingIn: ReadonlyArray<string>;
@@ -409,6 +421,7 @@ export interface KinOutlookView {
   readonly incoming: ReadonlyArray<KinOutlookRowView>;
   readonly outgoing: ReadonlyArray<KinOutlookRowView>;
   readonly more: { readonly incoming: number; readonly outgoing: number };
+  readonly overdue: KinOutlookOverdueView | null;
   readonly notes: ReadonlyArray<string>;
   readonly runway: ReadonlyArray<{ readonly currency: string; readonly text: string }>;
   /**
@@ -439,7 +452,7 @@ export type KinPartnerSeen = NonNullable<KinMatchPartnerInput["seen"]>;
  * Where the outlook's "N more" leads: owed invoices, or unpaid expenses, as Money counts them.
  * Going out can also hold another list's entries; Expenses is where most of them live.
  */
-export const KIN_OUTLOOK_MORE: Record<"incoming" | "outgoing", KinListOpen> = {
+export const KIN_OUTLOOK_MORE: Record<"incoming" | "outgoing" | "overdue", KinListOpen> = {
   incoming: {
     list: "invoices",
     filter: { ...KIN_LIST_DEFAULT_FILTER, kept: true, show: "waiting" },
@@ -447,6 +460,10 @@ export const KIN_OUTLOOK_MORE: Record<"incoming" | "outgoing", KinListOpen> = {
   outgoing: {
     list: "expenses",
     filter: { ...KIN_LIST_DEFAULT_FILTER, kept: true, show: "notClosed" },
+  },
+  overdue: {
+    list: "invoices",
+    filter: { ...KIN_LIST_DEFAULT_FILTER, kept: true, show: "waiting", late: true },
   },
 };
 
@@ -513,11 +530,22 @@ export function kinOutlookView(
     ...outlook.goingOut.map((one, index) => row("out")(one, outlook.pastDueOut.length + index)),
     ...balances.filter(({ money }) => money.minor > 0).map(partnerRow),
   ];
+  const overdueCount = outlook.overdueIn.length + (outlook.moreOverdueIn ?? 0);
+  const overdue: KinOutlookOverdueView | null =
+    overdueCount === 0
+      ? null
+      : {
+          count: overdueCount,
+          note: KIN_OUTLOOK.overdueIn(overdueCount),
+          action: KIN_OUTLOOK.overdueLink(overdueCount),
+          open:
+            overdueCount === 1 && outlook.overdueIn.length === 1
+              ? { _tag: "record", key: outlook.overdueIn[0]!.key }
+              : { _tag: "list", list: KIN_OUTLOOK_MORE.overdue },
+        };
   return {
     empty:
-      outlook.expectedIn.length === 0 &&
-      outlook.expectedOut.length === 0 &&
-      outlook.overdueIn.length === 0,
+      outlook.expectedIn.length === 0 && outlook.expectedOut.length === 0 && overdueCount === 0,
     comingIn: kinTotalsLines(outlook.expectedIn),
     goingOut: kinTotalsLines(outlook.expectedOut),
     net: outlook.net.map((one) => kinSignedText(one, false)),
@@ -528,10 +556,8 @@ export function kinOutlookView(
     ],
     outgoing,
     more: { incoming: outlook.moreComingIn, outgoing: outlook.moreGoingOut },
-    notes: [
-      ...(outlook.overdueIn.length === 0 ? [] : [KIN_OUTLOOK.overdueIn(outlook.overdueIn.length)]),
-      ...(outlook.incomplete.length === 0 ? [] : [KIN_OUTLOOK.short]),
-    ],
+    overdue,
+    notes: outlook.incomplete.length === 0 ? [] : [KIN_OUTLOOK.short],
     runway: outlook.runway.map((one) => ({ currency: one.currency, text: kinRunwayText(one) })),
     // Only who still needs a person named: every balance is already a row above.
     partners: (outlook.owedToPartners ?? [])

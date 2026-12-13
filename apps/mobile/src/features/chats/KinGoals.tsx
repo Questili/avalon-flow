@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_GOALS,
@@ -57,6 +58,7 @@ function GoalBar(props: {
 
 /** The company's goals, one folded row in Money; absent with none (Money's Add makes one). */
 export function KinGoals(props: KinWorkTarget & { readonly seq: number | null }) {
+  const m = useMessages();
   const navigation = useNavigation();
   const goals = useKinGoals(props, { enabled: true, money: true });
   const pinActions = useKinPinActions(props);
@@ -69,7 +71,7 @@ export function KinGoals(props: KinWorkTarget & { readonly seq: number | null })
   // With none yet, only the way to set the first one.
   if (list.length === 0)
     return (
-      <ListSection title={KIN_GOALS.title}>
+      <ListSection title={m(KIN_GOALS.title)}>
         <ListActionRow
           icon="plus"
           label={KIN_GOALS.add}
@@ -87,7 +89,7 @@ export function KinGoals(props: KinWorkTarget & { readonly seq: number | null })
   return (
     <>
       <KinFoldSection
-        title={KIN_GOALS.title}
+        title={m(KIN_GOALS.title)}
         summary={kinGoalsSummary(list.map((goal) => kinGoalView(goal, now)))}
       >
         {list.map((goal) => {
@@ -97,7 +99,7 @@ export function KinGoals(props: KinWorkTarget & { readonly seq: number | null })
             view.status === "behind"
               ? KIN_GOALS.behind
               : view.status === "reached"
-                ? KIN_GOALS.reachedLabel
+                ? m(KIN_GOALS.reachedLabel)
                 : null;
           return (
             <Fragment key={goal.key}>

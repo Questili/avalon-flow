@@ -1,4 +1,4 @@
-import { KinChatError, KinHostRpcs, type KinOrgId } from "@t3tools/contracts";
+import { KinChatError, KinHostRpcs, type KinOrgId, type KinPersonId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -33,13 +33,14 @@ export const makeKinHostHandlers = Effect.fn("makeKinHostHandlers")(function* (
   const run = Effect.fn("KinHostCare.rpc")(
     function* <A, E>(
       orgId: KinOrgId,
-      method: (care: KinHostCare["Service"]) => Effect.Effect<A, E>,
+      method: (care: KinHostCare["Service"], personId: KinPersonId) => Effect.Effect<A, E>,
     ) {
       const services = Option.flatMap(kin, (k) => k.services);
       if (Option.isNone(services)) return yield* unavailable;
       const people = yield* Context.get(services.value, KinIdentity).resolve(session);
-      if (!people.some((one) => one.orgId === orgId)) return yield* notFound;
-      return yield* method(Context.get(services.value, KinHostCare));
+      const viewer = people.find((one) => one.orgId === orgId);
+      if (viewer === undefined) return yield* notFound;
+      return yield* method(Context.get(services.value, KinHostCare), viewer.personId);
     },
     Effect.mapError((error) => (isKinError(error) ? error : unavailable)),
   );
@@ -63,7 +64,8 @@ export const makeKinHostHandlers = Effect.fn("makeKinHostHandlers")(function* (
             Effect.provideService(UsageService.UsageService, daily.usage),
             Effect.mapError(() => unavailable),
           ),
-    "kin.host.status": (input) => run(input.orgId, (care) => care.status(input.orgId)),
+    "kin.host.status": (input) =>
+      run(input.orgId, (care, personId) => care.status(input.orgId, personId)),
     "kin.host.statusList": (input) => run(input.orgId, (care) => care.statusList(input.orgId)),
     "kin.host.freeSpace": (input) => run(input.orgId, (care) => care.freeSpace(input.orgId)),
     "kin.host.backUpNow": (input) => run(input.orgId, (care) => care.backUpNow(input.orgId)),

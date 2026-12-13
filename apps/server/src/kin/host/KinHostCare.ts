@@ -1,3 +1,4 @@
+import { recentComputerNotices } from "./computerNotices.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { lapsesAtDeadline } from "../lead/cardTapDeliveries.ts";
 import { capText } from "../text.ts";
@@ -283,7 +284,10 @@ export class KinHostCare extends Context.Service<
       orgId: KinOrgId,
       notice: OfflineCounts & { readonly from: number; readonly to: number },
     ) => Effect.Effect<boolean, KinChatError>;
-    readonly status: (orgId: KinOrgId) => Effect.Effect<KinHostStatus, KinChatError>;
+    readonly status: (
+      orgId: KinOrgId,
+      personId?: KinPersonId,
+    ) => Effect.Effect<KinHostStatus, KinChatError>;
     readonly statusList: (
       orgId: KinOrgId,
     ) => Effect.Effect<ReadonlyArray<KinHostStatusRow>, KinChatError>;
@@ -1292,7 +1296,7 @@ const make = Effect.gen(function* () {
   });
 
   const status = Effect.fn("KinHostCare.status")(
-    function* (orgId: KinOrgId) {
+    function* (orgId: KinOrgId, personId?: KinPersonId) {
       yield* measure();
       const space = yield* readSpace();
       const [counts] = yield* sql<{ running: number; held: number }>`SELECT
@@ -1307,6 +1311,13 @@ const make = Effect.gen(function* () {
       const heldByTroubles = troubles.reduce((total, one) => total + one.card.count, 0);
       return {
         host,
+        ...(personId === undefined
+          ? {}
+          : {
+              notices: yield* recentComputerNotices(orgId, personId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
+            }),
         space: Option.isNone(space)
           ? null
           : {

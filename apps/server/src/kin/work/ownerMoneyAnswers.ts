@@ -178,6 +178,9 @@ export const outlook = Effect.fn("KinMoneyAnswers.rpc.outlook")(function* (
       money: one.money,
       repeats: false,
     })),
+    ...(view.overdueIn.length > ITEMS_SHOWN
+      ? { moreOverdueIn: view.overdueIn.length - ITEMS_SHOWN }
+      : {}),
     ...(view.partners.length === 0
       ? {}
       : {

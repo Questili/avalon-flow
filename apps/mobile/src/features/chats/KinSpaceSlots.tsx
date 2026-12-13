@@ -1,3 +1,4 @@
+import { useProspectMatches } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -244,7 +245,9 @@ export function useProspectSearch(
           onChangeText: setText,
           placement: "top",
           compactToolbar: false,
-          placeholder: KIN_DEALS.search,
+          placeholder: reads(kit, "clients")
+            ? kit.m(KIN_SPACE_COPY.searchProspects)
+            : KIN_DEALS.search,
           closeAccessibilityLabel: kit.m(msg("Close search")),
           clearAccessibilityLabel: kit.m(msg("Clear search")),
         }
@@ -269,7 +272,7 @@ export function useProspectSearch(
       won.refresh();
       lost.refresh();
     },
-    results: query ? <DealMatches key={query} kit={kit} query={query} active={active} /> : null,
+    results: query ? <DealMatches kit={kit} query={query} active={active} /> : null,
   };
 }
 
@@ -283,7 +286,7 @@ function DealMatches({
   active: DealsRead[];
 }) {
   const { names } = useKinWorkDirectory(kit.target, true);
-  const [shown, setShown] = useState(CLOSED_PAGE);
+  const prospects = useProspectMatches(kit, query);
   const rows = [];
   let more = 0;
   for (const read of active) {
@@ -300,24 +303,62 @@ function DealMatches({
   const now = new Date(kit.now);
   return (
     <>
-      {rows.length === 0 ? (
-        <Text className="text-foreground-muted">{kit.m(msg("No results"))}</Text>
-      ) : (
+      <DealFilters kit={kit} />
+      {prospects.rows.length ? (
         <ListSection>
-          {rows.slice(0, shown).map(({ deal, stages }) => (
+          {prospects.rows.map((row) => (
+            <ListActionRow
+              key={row.key}
+              label={
+                kit.m(KIN_SPACE_COPY.prospectMatch) + " · " + String(row.values.title ?? row.key)
+              }
+              onPress={() => {
+                if (prospects.openPage) kit.open(prospects.openPage, row.key);
+              }}
+            />
+          ))}
+        </ListSection>
+      ) : null}
+      {prospects.waiting ? (
+        <KinSkeletonBlock className="h-12 w-full" />
+      ) : prospects.problem ? (
+        <>
+          <Text accessibilityLiveRegion="polite" className="text-foreground-muted">
+            {prospects.problem}
+          </Text>
+          {prospects.retry ? (
+            <ListActionRow label={kit.m(KIN_READ_COPY.retry)} onPress={prospects.retry} />
+          ) : null}
+        </>
+      ) : prospects.more ? (
+        <ListActionRow label={kit.m(KIN_SPACE_COPY.showMore)} onPress={prospects.more} />
+      ) : null}
+      {!rows.length &&
+      !prospects.rows.length &&
+      !prospects.waiting &&
+      !prospects.problem &&
+      !prospects.more ? (
+        <Text className="text-foreground-muted">{kit.m(KIN_SPACE_COPY.noMatches)}</Text>
+      ) : null}
+      {rows.length === 0 ? null : (
+        <ListSection>
+          {rows.slice(0, prospects.dealLimit).map(({ deal, stages }) => (
             <KinDealRowButton
               key={deal.key}
               inset
-              row={kinDealRow(deal, names, now)}
+              row={{
+                ...kinDealRow(deal, names, now),
+                title: kit.m(KIN_SPACE_COPY.dealMatch) + " · " + deal.title,
+              }}
               pill={kinDealPill(deal, stages)}
               onPress={() => kit.open("deal", deal.key)}
             />
           ))}
-          {shown < rows.length ? (
+          {prospects.dealLimit < rows.length ? (
             <ListActionRow
               tone="accent"
               label={kit.m(KIN_SPACE_COPY.showMore)}
-              onPress={() => setShown(shown + CLOSED_PAGE)}
+              onPress={prospects.moreDeals}
             />
           ) : null}
         </ListSection>

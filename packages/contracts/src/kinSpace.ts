@@ -407,6 +407,14 @@ export const KinSpaceRow = Schema.Struct({
 });
 export type KinSpaceRow = typeof KinSpaceRow.Type;
 
+export function kinProspectMatches(row: KinSpaceRow, folded: string) {
+  return (
+    row.values.kind === "prospect" &&
+    (row.key.toLowerCase() === folded ||
+      (typeof row.values.title === "string" && row.values.title.toLowerCase().includes(folded)))
+  );
+}
+
 /** One change to a person's definition, as its history and receipt show it. */
 export const KinSpaceChangeNote = Schema.Struct({
   rev: NonNegativeInt,
@@ -514,7 +522,7 @@ export type KinSpaceView = typeof KinSpaceView.Type;
 
 /**
  * What one reader narrowed the space to for now, never stored in the definition: the deals one
- * person or agent looks after, in every block and slot over deals.
+ * person or agent looks after, their prospects and those linked to their visible deals.
  */
 export const KinSpaceNarrow = Schema.Struct({ owner: Schema.optional(KinWorkPrincipal) });
 export type KinSpaceNarrow = typeof KinSpaceNarrow.Type;
@@ -534,6 +542,7 @@ export const KinSpaceRowsInput = Schema.Struct({
   space: KinSpaceId,
   part: PartId,
   param: Schema.optional(Schema.String),
+  prospectSearch: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   /** When set, page only the rows belonging to this group value (e.g. one board column). */
   groupValue: Schema.optional(Schema.NullOr(Schema.String)),
   /** When set, return only rows changed/removed since this records seq within the loaded prefix. */

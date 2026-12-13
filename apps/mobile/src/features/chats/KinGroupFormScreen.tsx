@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useKinPreventRemove } from "./kinFormNavigation";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -104,6 +105,7 @@ function GroupForm(props: {
   const navigation = useNavigation();
   const { environmentId, orgId, chatId } = props;
   const creating = chatId === null;
+  const resolve = useMessages();
   const host = useKinHostAt(environmentId);
   const me = new Set(
     host._tag === "host" && host.probe._tag === "ready"
@@ -309,7 +311,7 @@ function GroupForm(props: {
               {leads.length === 0 ? null : (
                 <ListSection
                   title="Agents"
-                  footer={creating ? KIN_GROUP_FORM.answersHint : undefined}
+                  footer={creating ? resolve(KIN_GROUP_FORM.answersHint) : undefined}
                 >
                   {leads.map((lead, index) => (
                     <SelectionRow
@@ -318,7 +320,7 @@ function GroupForm(props: {
                       title={lead.name}
                       subtitle={
                         agentIds[0] === lead.agentId && creating
-                          ? KIN_GROUP_FORM.answers
+                          ? resolve(KIN_GROUP_FORM.answers)
                           : lead.domain === null
                             ? undefined
                             : kinDomainLabel(lead.domain)

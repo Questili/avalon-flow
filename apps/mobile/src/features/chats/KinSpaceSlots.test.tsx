@@ -92,7 +92,7 @@ vi.mock("./KinDealsList", () => ({
     )),
 }));
 
-function Slots({ allowed }: { allowed: boolean }) {
+function Slots({ allowed, rows }: { allowed: boolean; rows?: KinSpaceKit["send"]["rows"] }) {
   const [owner, narrowTo] = useState<KinWorkPrincipal | null>(null);
   const kit: KinSpaceKit = {
     m: mFallback,
@@ -103,21 +103,63 @@ function Slots({ allowed }: { allowed: boolean }) {
     amount: String,
     settling: false,
     reshape: vi.fn(),
-    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
+    send: { rows: rows ?? vi.fn(), change: vi.fn(), shape: vi.fn() },
     openKey: null,
     open: vi.fn(),
     owner,
     narrowTo,
     view: {
       space: "prospects",
-      body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [] }] },
+      body: {
+        name: "Prospects",
+        version: 1,
+        pages: [
+          {
+            id: "home",
+            blocks: [
+              {
+                type: "list",
+                id: "prospects",
+                layout: "rows",
+                columns: ["title"],
+                source: { list: "clients" },
+                opens: "prospect",
+              },
+            ],
+          },
+        ],
+      },
+      seq: 1,
       rev: 0,
       from: "starter",
       history: [],
       can: { add: [] },
       me: "person:me",
       people: [{ id: "agent:pat", name: "Pat" }],
-      lists: allowed ? [{ list: "deals", fields: [], rows: [], more: 0 }] : [],
+      lists: allowed
+        ? [
+            {
+              list: "clients",
+              fields: [],
+              more: rows ? 1 : 0,
+              rows: [
+                {
+                  key: "CL-1",
+                  rev: 1,
+                  values: { title: "Standalone 51", kind: "prospect" },
+                  can: { edit: false, remove: false },
+                },
+                {
+                  key: "CL-2",
+                  rev: 1,
+                  values: { title: "Existing client 51", kind: "client" },
+                  can: { edit: false, remove: false },
+                },
+              ],
+            },
+            { list: "deals", fields: [], rows: [], more: 0 },
+          ]
+        : [],
     },
   };
   const slots = ["dealFilters", "dealFigures", "dealConcerns", "closedDeals"].map((slot) => ({
@@ -214,8 +256,10 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
     await click("Show more");
     expect(container.textContent).toContain("Pat deal 51");
     expect(container.textContent).not.toContain("Show more");
-    await click("Search deals");
-    expect(container.textContent).toContain("Pat open 51");
+    await click("Search prospects and deals");
+    expect(container.textContent).toContain("Deal · Pat open 51");
+    expect(container.textContent).toContain("Prospect · Standalone 51");
+    expect(container.textContent).not.toContain("Existing client 51");
     expect(container.textContent).toContain("Pat deal 51");
     expect(container.textContent).toContain("Pat lost 51");
     expect(container.textContent).not.toContain("Pat deal 50");
@@ -226,18 +270,99 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
     expect(container.textContent).not.toContain("Pat deal");
     expect(container.textContent).toContain("89 won this month");
     expect(container.textContent).toContain("Price");
-    await click("Search deals");
+    await click("Search prospects and deals");
     expect(container.textContent).toContain("All deal 51");
     host.read.mockClear();
     await act(async () => root.render(<Slots allowed={false} />));
     expect(container.textContent).toBe("");
     expect(host.read).not.toHaveBeenCalled();
     await act(async () => root.render(<Slots allowed />));
-    expect(container.textContent).toContain("Search deals");
+    expect(container.textContent).toContain("Search prospects and deals");
     expect(container.textContent).not.toContain("Close search");
     expect(container.textContent).not.toContain("All deal 51");
   } finally {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("retries only the missing prospect page, re-reads on cursor drift and clears refused rows", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  host.read.mockReturnValue({
+    state: {
+      _tag: "ready",
+      value: {
+        deals: [],
+        stages: [],
+        more: 0,
+        concerns: [],
+        numbers: { wonThisMonth: { count: 0 } },
+        open: { count: 0, values: [] },
+      },
+      stale: false,
+    },
+  });
+  const page = (seq: number, title: string) => ({
+    ok: true as const,
+    value: {
+      seq,
+      stamp: "scope",
+      total: 3,
+      nextCursor: "o:1",
+      asOf: "2026-12-09T00:00:00Z",
+      rows: [
+        {
+          key: "CL-51",
+          rev: seq,
+          values: { title, kind: "prospect" },
+          can: { edit: false, remove: false },
+        },
+      ],
+    },
+  });
+  const rows = vi
+    .fn<KinSpaceKit["send"]["rows"]>()
+    .mockResolvedValueOnce(page(1, "First 51"))
+    .mockResolvedValueOnce({ ok: false, changed: false, problem: "Busy", retry: true })
+    .mockResolvedValueOnce(page(2, "Wrong offset 51"))
+    .mockResolvedValueOnce(page(2, "Fresh 51"))
+    .mockResolvedValueOnce({ ok: false, changed: false, problem: "Not allowed" });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const click = async (label: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (one) => one.textContent === label,
+    );
+    if (!button) throw new Error("Missing " + label);
+    await act(async () => button.click());
+    await act(async () => vi.advanceTimersByTimeAsync(180));
+  };
+  try {
+    await act(async () => root.render(<Slots allowed rows={rows} />));
+    await click("Search prospects and deals");
+    expect(container.textContent).toContain("First 51");
+    await click("Show more");
+    expect(container.textContent).toContain("First 51");
+    await click("Try again");
+    expect(container.textContent).toContain("Fresh 51");
+    expect(container.textContent).not.toContain("Wrong offset");
+    expect(rows.mock.calls.map(([request]) => request.cursor)).toEqual([
+      undefined,
+      "o:1",
+      "o:1",
+      undefined,
+    ]);
+    await click("Show more");
+    expect(container.textContent).toContain("Not allowed");
+    expect(container.textContent).not.toContain("Fresh 51");
+    expect(container.textContent).not.toContain("Try again");
+    expect([...container.querySelectorAll("button")].map((one) => one.textContent)).not.toContain(
+      "Not allowed",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });

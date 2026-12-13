@@ -21,10 +21,11 @@ import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { list as workList } from "../work/ownerWork.ts";
+import { placeMoves } from "../work/workMoves.ts";
 import { mayActAsOwner } from "../people/KinAccess.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
+import { asideRecords, holdsFor, liveHolds, type Hold } from "./holds.ts";
 import type { SensedFact } from "./senses/shared.ts";
 
 /** "Needs attention" on people's screens: the same read and handling agents use, as that person. */
@@ -96,15 +97,18 @@ export const screenFacts = <F extends KinPulseFact>(
     .map(({ measure: _measure, ...fact }) => fact);
 };
 
-export const read = Effect.fn("KinPulsePeople.read")(function* (
+const readFor = Effect.fn("KinPulsePeople.read")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPulseListInput,
   sensed?: ReadonlyArray<SensedFact>,
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
+  const at = yield* Clock.currentTimeMillis;
+  const holds = yield* liveHolds(input.orgId, at).pipe(Effect.catch(unavailableOn));
   const read = yield* KinPulse.read({
     orgId: input.orgId,
-    at: yield* Clock.currentTimeMillis,
+    at,
+    holds,
     viewer,
     sensed,
     personId: person.personId,
@@ -114,26 +118,58 @@ export const read = Effect.fn("KinPulsePeople.read")(function* (
     limit: SCREEN_CAP,
   }).pipe(Effect.catchTags({ SqlError: unavailableOn }));
   const facts = screenFacts(read.facts, input.acceptSenses);
-  return input.limit === undefined
-    ? { ...read, facts }
-    : { ...read, ...kinPulsePage(facts, input.limit) };
+  const page: KinPulseScreenRead =
+    input.limit === undefined
+      ? { ...read, facts }
+      : { ...read, ...kinPulsePage(facts, input.limit) };
+  return { page, at, holds, ownerLevel: viewer._tag === "owner" };
 });
+
+export const read = (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinPulseListInput,
+  sensed?: ReadonlyArray<SensedFact>,
+) => readFor(people, input, sensed).pipe(Effect.map(({ page }) => page));
 
 /** Names a page by what a screen shows of it (not `asOf`). */
 const pulseHash = (read: KinPulseScreenRead) =>
   viewHash(
-    JSON.stringify(
-      read.tasksNeedsYou === undefined
-        ? [read.total, read.facts, read.outline ?? null]
-        : [read.total, read.facts, read.outline ?? null, read.tasksNeedsYou],
-    ),
+    JSON.stringify([
+      read.total,
+      read.facts,
+      read.outline ?? null,
+      read.setAside ?? [],
+      read.tasksNeedsYou,
+    ]),
   );
 
-/** Tasks' Needs you count, read as the Tasks screen reads it. */
-const tasksNeedsYou = (people: ReadonlyArray<PersonIdentity>, orgId: KinOrgId) =>
-  workList(people, { orgId, open: true, byMove: true, limit: 1, acceptCompactRows: true }).pipe(
-    Effect.map((page) => page.counts?.needsYou ?? 0),
-  );
+/** The reminder count and open rows omit snoozed work. A separate waiting card still counts. */
+export const attentionTasks = Effect.fn("KinPulsePeople.attentionTasks")(function* (
+  orgId: KinOrgId,
+  personId: PersonIdentity["personId"],
+  ownerLevel: boolean,
+  at: number,
+  holds: ReadonlyArray<Hold>,
+) {
+  const { placed, cards } = yield* placeMoves({
+    orgId,
+    personId,
+    ownerLevel,
+    filter: { at, ...(ownerLevel ? {} : { team: personId }) },
+    at,
+  });
+  const needs = placed.filter((one) => one.group === "needsYou" && one.under === null);
+  const aside = yield* asideRecords({
+    orgId,
+    personId,
+    holds,
+    recordIds: needs.map((one) => one.row.recordId),
+  });
+  return {
+    counted: needs.filter(({ row }) => !aside.has(row.recordId) || cards.has(row.recordId)),
+    cards,
+  };
+});
 
 /** What a Work change asks of a pulse stream: its page sensed afresh, or only Tasks' count. */
 const RESENSE = -1;
@@ -192,6 +228,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
       // member's Work change is sensed afresh, so it shows at once.
       let shownAt: number | undefined;
       let count: number | undefined;
+      let asides: string | undefined;
       return coalesced(Stream.merge(pulse, work), (asked) =>
         Effect.gen(function* () {
           const tick = KinPulse.lastTick(input.orgId);
@@ -201,20 +238,42 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
             tick !== undefined &&
             tick.at >= shownAt;
           shownAt = reuse ? tick.at : yield* Clock.currentTimeMillis;
-          const page = yield* read(people, listInput, reuse ? tick.facts : undefined);
+          const { page, at, holds, ownerLevel } = yield* readFor(
+            people,
+            listInput,
+            reuse ? tick.facts : undefined,
+          );
           if (counting !== true) return live.next(page);
-          if (count === undefined || asked.includes(RESENSE) || asked.includes(RECOUNT))
-            count = yield* tasksNeedsYou(people, input.orgId);
+          const nextAsides = holdsFor(holds, { _tag: "people", people: [person.personId] })
+            .map((one) => one.holdId)
+            .join(",");
+          if (
+            count === undefined ||
+            member === ownerLevel ||
+            asides !== nextAsides ||
+            asked.includes(RESENSE) ||
+            asked.includes(RECOUNT)
+          ) {
+            member = !ownerLevel;
+            count = (yield* attentionTasks(
+              input.orgId,
+              person.personId,
+              ownerLevel,
+              at,
+              holds,
+            ).pipe(Effect.catchTags({ SqlError: unavailableOn, SchemaError: unavailableOn })))
+              .counted.length;
+            asides = nextAsides;
+          }
           return live.next({ ...page, tasksNeedsYou: count });
         }),
       );
     }),
   );
 
-/** An owner-level person's hold is the company's; a teammate's hides it for them alone. */
-const holdingOf = (viewer: KinPulse.Viewer, person: PersonIdentity): KinPulse.Holding => ({
+const holdingOf = (person: PersonIdentity): KinPulse.Holding => ({
   _tag: "may",
-  forPersonId: viewer._tag === "owner" ? null : person.personId,
+  forPersonId: person.personId,
   onWordOf: null,
 });
 
@@ -224,13 +283,16 @@ export const handle = Effect.fn("KinPulsePeople.handle")(function* (
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
   return yield* KinPulse.handle({
-    holding: holdingOf(viewer, person),
+    holding: holdingOf(person),
     orgId: input.orgId,
     at: yield* Clock.currentTimeMillis,
     viewer,
     by: { _tag: "person", personId: person.personId },
     factKey: input.factKey,
-    action: input.action,
+    undoHandled: input.undoHandled,
+    // Older clients use dated got_it for Later, including on records.
+    action: input.action === "got_it" && input.until !== undefined ? "set_aside" : input.action,
+    orPlain: input.action === "got_it",
     until:
       input.until === undefined
         ? undefined
@@ -244,19 +306,25 @@ export const aside = Effect.fn("KinPulsePeople.aside")(function* (
   input: KinPulseAsideInput,
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
+  const shared = input.action === "resume_team";
+  if (shared && viewer._tag !== "owner")
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: "Only an owner can resume reminders for everyone.",
+    });
   const held = yield* KinPulse.aside({
     orgId: input.orgId,
     at: yield* Clock.currentTimeMillis,
     viewer,
     by: { _tag: "person", personId: person.personId },
     recordKey: input.record,
-    action: input.action,
+    action: input.action === "set" ? "set" : "lift",
     until:
-      input.until === undefined || input.action === "lift"
+      input.until === undefined || input.action !== "set"
         ? null
         : startOfDay(input.until, yield* ownerZone(input.orgId)),
     note: null,
-    holding: holdingOf(viewer, person),
+    holding: shared ? { _tag: "may", forPersonId: null, onWordOf: null } : holdingOf(person),
   }).pipe(Effect.catchTags({ SqlError: unavailableOn }));
   return { aside: held };
 });

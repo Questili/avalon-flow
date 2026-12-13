@@ -1316,7 +1316,7 @@ export function kinUseRow(
 export const KIN_MY_MAILBOX_COPY = {
   title: msg("Your mailboxes"),
   none: msg(
-    "Connect your own Google or Microsoft mail, and Avalon Flow drafts your follow-ups from it. Nothing is sent until you tap Confirm, and only you see what is in it.",
+    "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners and co-owners can see the address and connection status, not your mail.",
   ),
   connected: (address: string, resolve: M = mFallback) =>
     resolve(
@@ -1399,9 +1399,9 @@ export const kinOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Agents read it only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
+            "=1": "Agents read it only in your direct chats with them, never for company monitoring. Owners and co-owners can see the address and connection status, not your mail. Only you can confirm a send.",
             other:
-              "Agents read these only in your own direct chat with them. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company.",
+              "Agents read these only in your direct chats with them, never for company monitoring. Owners and co-owners can see the addresses and connection status, not your mail. Only you can confirm a send.",
           },
         )}`,
       );
@@ -1497,6 +1497,14 @@ export function kinCompanyMail(connections: ReadonlyArray<KinConnection>) {
         address(a).localeCompare(address(b)),
     );
 }
+
+/** Only active company mailboxes can receive a mail rule. Personal mailboxes have their own read. */
+export const kinRuleMailboxes = (connections: ReadonlyArray<KinConnection>) =>
+  connections.flatMap((one) =>
+    kinIsMailConnection(one) && one.state === "active" && !one.paused
+      ? [{ connectionId: one.connectionId, name: one.accountLabel ?? one.label }]
+      : [],
+  );
 
 /** A company mail account's line: its provider, then what is wrong, if anything. */
 export function kinCompanyMailLine(

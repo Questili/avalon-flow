@@ -222,28 +222,25 @@ const ORDER: Record<KinTeammateState, number> = {
 };
 
 /** The words for each kind, as the Team screens say them. */
-const KIN_ACCESS_LABELS: Record<KinPersonAccess, string> = {
-  owner: "Owner",
-  co_owner: "Co-owner",
-  member: "Member",
+export const KIN_ACCESS_LABELS: Record<KinPersonAccess, string> = {
+  owner: msg("Owner"),
+  co_owner: msg("Co-owner"),
+  member: msg("Member"),
 };
 
 /** "Co-owner · Design", "You", "Leads Atlas": who they are, never whether they joined. */
 const kinTeammateLine = (
   roles: string,
   state: KinTeammateState,
-  access: KinPersonAccess,
+  access: KinPersonAccess | undefined,
   places: KinPersonPlaces | null,
+  resolve: M,
 ) => {
   const kind =
-    state === "you"
-      ? "You"
-      : state === "owner"
-        ? KIN_ACCESS_LABELS.owner
-        : access === "co_owner"
-          ? KIN_ACCESS_LABELS.co_owner
-          : "";
-  return [kind, roles].filter((part) => part !== "").join(" · ") || kinLeadsLine(places);
+    access !== undefined && state !== "no_access" ? resolve(KIN_ACCESS_LABELS[access]) : "";
+  return [state === "you" ? resolve(msg("You")) : "", kind, roles || kinLeadsLine(places)]
+    .filter(Boolean)
+    .join(" · ");
 };
 
 /** Everyone on the team, joined or not, with the owner first. */
@@ -251,6 +248,7 @@ export function kinTeamView(
   list: KinTeamList,
   edits: KinTeamEdits,
   ownerPersonId: string | null,
+  resolve: M = mFallback,
 ): ReadonlyArray<KinTeammate> {
   const joined = new Set<string>(list.joined);
   const invites = list.invites.filter((invite) => !edits.cancelled.has(invite.inviteId));
@@ -303,7 +301,7 @@ export function kinTeamView(
       places,
       removed: gone !== undefined,
       backAs,
-      line: [namesake ?? "", kinTeammateLine(roleLine, state, access, places)]
+      line: [namesake ?? "", kinTeammateLine(roleLine, state, person.access, places, resolve)]
         .filter((part) => part !== "")
         .join(" · "),
       status:
@@ -318,9 +316,9 @@ export function kinTeamView(
         state === "you"
           ? "You"
           : state === "owner"
-            ? KIN_ACCESS_LABELS.owner
+            ? resolve(KIN_ACCESS_LABELS.owner)
             : state === "joined"
-              ? `${access === "co_owner" ? "Co-owner" : kinLeadsLine(places) || "Joined"}${
+              ? `${access === "co_owner" ? resolve(KIN_ACCESS_LABELS.co_owner) : kinLeadsLine(places) || "Joined"}${
                   invite === undefined
                     ? ""
                     : `. A link for another device hasn't been opened; it works until ${until}.`

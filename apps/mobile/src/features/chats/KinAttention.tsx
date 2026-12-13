@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import {
   KIN_ATTENTION,
   kinAsideOf,
@@ -5,6 +6,7 @@ import {
   kinAttentionMenu,
   kinGotItCall,
   kinNotNowCall,
+  kinNotNowLabel,
   kinPickDayCopy,
   kinSetAsideDays,
   runKinAttentionCall,
@@ -55,7 +57,7 @@ function KinSetAsidePicker(props: {
 }) {
   const now = new Date(useNowMinuteMs());
   const days = kinSetAsideDays(now, props.names.zone);
-  const copy = kinPickDayCopy(props.allowUntilLifted);
+  const copy = kinPickDayCopy(props.allowUntilLifted, useMessages());
   const [month, setMonth] = useState(days.initial.slice(0, 7));
   const grid = kinDatesMonth(month, [], props.names, now, undefined, kinPhoneWeekStartsOn());
   return (
@@ -95,7 +97,7 @@ export function KinAttentionItem(
   const asker = useKinAskAbout(props)(row.agentId);
   const ripple = useResolveClassNames("bg-subtle-strong");
   const busy = handler.busy === row.factKey;
-  const menu = kinAttentionMenu(row, now, props.names.zone);
+  const menu = kinAttentionMenu(row, now, props.names.zone, useMessages());
   const pickDay = menu.later.choices.find((choice) => choice.id === "pick_day")!;
   const description =
     row.about === null ? row.detail : `${row.detail.replace(/\.$/, "")} · ${row.about}`;
@@ -135,7 +137,7 @@ export function KinAttentionItem(
               ? []
               : [
                   { id: WHATS_NEXT, title: KIN_ATTENTION.whatsNext, image: "arrow.up.right" },
-                  { id: NOT_NOW, title: KIN_ATTENTION.notNow, image: "clock" },
+                  { id: NOT_NOW, title: kinNotNowLabel(now, props.names.zone), image: "clock" },
                 ]),
             { id: GOT_IT, title: KIN_ATTENTION.gotIt, image: "hand.raised" },
             {
@@ -148,7 +150,7 @@ export function KinAttentionItem(
                 image: choice.id === "pick_day" ? "calendar" : "clock",
               })),
             },
-            { id: NOT_NEEDED, title: menu.notNeeded.label, image: "checkmark" },
+            { id: NOT_NEEDED, title: menu.notNeeded.label, image: "xmark" },
             ...(asker === null
               ? []
               : [{ id: ASK, title: KIN_ATTENTION.ask(asker.name), image: "bubble.left" }]),
@@ -157,7 +159,8 @@ export function KinAttentionItem(
             if (busy) return;
             const deal = row.whatsNext;
             if (event === WHATS_NEXT && deal !== null) props.onOpen({ type: "record", key: deal });
-            else if (event === NOT_NOW) runKinAttentionCall(handler, kinNotNowCall(row, now));
+            else if (event === NOT_NOW)
+              runKinAttentionCall(handler, kinNotNowCall(row, now, props.names.zone));
             else if (event === GOT_IT) runKinAttentionCall(handler, kinGotItCall(row));
             else if (event === NOT_NEEDED) runKinAttentionCall(handler, menu.notNeeded.call);
             else if (event === ASK) asker?.ask(row.askDraft);
@@ -201,6 +204,7 @@ function KinHandledRow(props: {
   readonly title: string;
   readonly detail: string | null;
   readonly busy: boolean;
+  readonly resume?: string | undefined;
   readonly onUndo: (() => void) | null;
 }) {
   return (
@@ -215,8 +219,8 @@ function KinHandledRow(props: {
       {props.onUndo === null ? null : (
         <View className="pe-4">
           <Button
-            label={KIN_ATTENTION.undo}
-            accessibilityLabel={KIN_ATTENTION.undoFor(props.title)}
+            label={props.resume ?? KIN_ATTENTION.undo}
+            accessibilityLabel={props.resume ?? KIN_ATTENTION.undoFor(props.title)}
             tone="outline"
             size="compact"
             loading={props.busy}
@@ -229,19 +233,20 @@ function KinHandledRow(props: {
 }
 
 /** What someone already has in hand or set aside, folded away, each with its Undo. */
-function KinAttentionHandled(props: {
+export function KinAttentionHandled(props: {
   readonly rows: ReadonlyArray<KinAttentionRow>;
   readonly asides: ReadonlyArray<KinAsideRow>;
   readonly handler: Handler;
 }) {
   const [open, setOpen] = useState(false);
+  const m = useMessages();
   const count = props.rows.length + props.asides.length;
   if (count === 0) return null;
   return (
     <>
       <ListActionRow
         icon="clock"
-        label={`${KIN_ATTENTION.handled} (${count})`}
+        label={`${m(KIN_ATTENTION.handled)} (${count})`}
         onPress={() => setOpen((held) => !held)}
       />
       {open
@@ -251,7 +256,14 @@ function KinAttentionHandled(props: {
               title={row.title}
               detail={row.detail}
               busy={props.handler.busy === row.record}
-              onUndo={row.liftable ? () => void props.handler.aside(row.record, "lift") : null}
+              resume={row.canResumeTeam ? m(KIN_ATTENTION.resumeTeam) : undefined}
+              onUndo={
+                row.canResumeTeam
+                  ? () => void props.handler.aside(row.record, "resume_team")
+                  : row.liftable
+                    ? () => void props.handler.aside(row.record, "lift")
+                    : null
+              }
             />
           ))
         : null}
@@ -262,7 +274,9 @@ function KinAttentionHandled(props: {
               title={row.title}
               detail={row.handled}
               busy={props.handler.busy === row.factKey}
-              onUndo={() => void props.handler.send(row.factKey, "undo")}
+              onUndo={() =>
+                void props.handler.send(row.factKey, "undo", undefined, row.undoHandled)
+              }
             />
           ))
         : null}
@@ -294,9 +308,10 @@ export function KinAttentionSection(
   const { open, handled, asides, more } = kinAttention(read, {
     scope: props.scope,
     names: kinAttentionNames(props.names),
+    zone: props.names.zone,
     now,
   });
-  if (open.length === 0 && asides.length === 0) return null;
+  if (open.length === 0 && asides.length === 0 && handled.length === 0) return null;
   // Only Money's scope carries these, and this section already sits on Money.
   const notListed = more.map((line) => line.text).join("\n");
   return (
@@ -330,17 +345,22 @@ export function KinAsideNote(
   const read = useKinAttention(props);
   const handler = useKinAttentionHandle(props);
   const now = new Date(useNowMinuteMs());
-  const row = kinAsideOf(read, props.record, { names: kinAttentionNames(props.names), now });
+  const m = useMessages();
+  const row = kinAsideOf(read, props.record, {
+    names: kinAttentionNames(props.names),
+    zone: props.names.zone,
+    now,
+  });
   if (row === null) return null;
   return (
     <ListSection>
-      {row.liftable ? (
+      {row.liftable || row.canResumeTeam ? (
         <ListActionRow
           icon="clock"
           label={row.detail}
-          detail={KIN_ATTENTION.undo}
+          detail={row.canResumeTeam ? m(KIN_ATTENTION.resumeTeam) : KIN_ATTENTION.undo}
           loading={handler.busy === row.record}
-          onPress={() => void handler.aside(row.record, "lift")}
+          onPress={() => void handler.aside(row.record, row.canResumeTeam ? "resume_team" : "lift")}
         />
       ) : (
         <View className="bg-grouped-card">

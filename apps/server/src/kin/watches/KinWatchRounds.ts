@@ -47,6 +47,17 @@ export const round = Effect.fn("KinWatchRounds.round")(function* (
         ),
       );
       yield* KinWatches.upsert({ orgId, at, kind, found });
+      if (kind.reopen !== undefined) {
+        const watchIds = yield* kind.reopen(ctx).pipe(
+          NodeSqliteClient.readOnly,
+          Effect.catch((cause) =>
+            Effect.logWarning("Kin watch reopen failed", { orgId, kind: kind.kind, cause }).pipe(
+              Effect.as([]),
+            ),
+          ),
+        );
+        yield* KinWatches.reopenAutoClosed({ orgId, at, watchIds });
+      }
     }
   const before = yield* KinWatches.openWatches(orgId);
   const moved = new Set<string>();

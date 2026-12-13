@@ -1,8 +1,8 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { KIN_AGENT_PAGE } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   EnvironmentId,
   KinOrgId,
@@ -133,6 +133,7 @@ function KinLeadBody(props: {
   readonly agentId: string;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const navigation = useNavigation();
   const { environmentId, orgId, agentId } = props;
   // The owner's list keeps their retired agents, so one still has details and a way back.
@@ -217,7 +218,21 @@ function KinLeadBody(props: {
                 }
               />
               {props.fromChat ? (
-                notifications
+                <>
+                  <ListSection>
+                    <ListActionRow
+                      label={gt`All agent details`}
+                      description={gt`Who can message it, its check-ins, connections and more.`}
+                      icon="info.circle"
+                      onPress={() =>
+                        navigation.dispatch(
+                          StackActions.push("KinLead", { environmentId, orgId, agentId }),
+                        )
+                      }
+                    />
+                  </ListSection>
+                  {notifications}
+                </>
               ) : (
                 <KinAgentSections
                   environmentId={environmentId}

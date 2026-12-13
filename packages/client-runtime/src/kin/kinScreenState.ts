@@ -2,6 +2,7 @@
 import { kinNow, kinNowMs } from "./kinNow.ts";
 import {
   EnvironmentAuthorizationError,
+  kinChatWaiting,
   kinIsPeopleChat,
   kinIsMarkdownTableRule,
   kinPreviewText,
@@ -572,7 +573,8 @@ export function kinWaitingBannerView(
   chats: ReadonlyArray<KinChatSummary> = [],
 ): KinWaitingBannerView | null {
   const others = waitsFor.filter((group) => group.items.length > 0);
-  if (waiting.length === 0 && others.length === 0) return null;
+  const hasMine = waiting.some(kinChatWaiting);
+  if (!hasMine && others.length === 0) return null;
   const counted = kinCountedWaiting(waiting, chats);
   const counts = new Map<KinWaitingKind, number>();
   for (const item of counted) {
@@ -588,9 +590,9 @@ export function kinWaitingBannerView(
   const items = counted.length === 1 ? "1 item" : `${counted.length} items`;
   const mine =
     counted.length === 0
-      ? waiting.length === 0
-        ? "nothing on you"
-        : null
+      ? hasMine
+        ? null
+        : "nothing on you"
       : `${items}: ${parts.join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`;
   return {
     count: counted.length,

@@ -92,18 +92,33 @@ export const speakerOrder = (sql: SqlClient.SqlClient) =>
   sql`CASE WHEN a.agent_id = c.lead_agent_id THEN 0 ELSE 1 END,
     CASE a.role WHEN 'lead' THEN 0 ELSE 1 END, m.joined_at, m.rowid`;
 
-/** Single rule for who answers a person's message: direct chat's agent, else named agents, else default answerer if enabled. */
-export const selectAnswerers = <T extends { readonly memberId: string }>(
+/** A human-directed message returns null: even catch-up owes no reply or retirement notice. */
+export const selectAnswerers = Effect.fn("KinFloor.selectAnswerers")(function* <
+  T extends { readonly memberId: string },
+>(
+  sql: SqlClient.SqlClient,
+  message: Pick<KinMessage, "orgId" | "chatId" | "mentions" | "author" | "replyTo">,
   kind: string,
   defaultAnswerer: boolean,
-  mentions: ReadonlyArray<string>,
   agents: ReadonlyArray<T>,
-): ReadonlyArray<T> => {
-  if (agents.length === 0) return [];
+) {
   if (kind === "direct") return agents.slice(0, 1);
-  const named = agents.filter((agent) => mentions.includes(agent.memberId));
-  return named.length > 0 ? named : defaultAnswerer ? agents.slice(0, 1) : [];
-};
+  if (message.mentions.length) {
+    const named = agents.filter((agent) => message.mentions.some((id) => id === agent.memberId));
+    if (named.length || !defaultAnswerer) return named;
+    const [person] = yield* sql`SELECT 1 FROM kin_chat_members
+      WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND principal_kind='person'
+        AND member_id IN ${sql.in(message.mentions)} LIMIT 1`;
+    if (person) return null;
+  }
+  if (defaultAnswerer && message.replyTo && message.author._tag === "human") {
+    const [other] = yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${message.orgId}
+      AND chat_id = ${message.chatId} AND message_id = ${message.replyTo}
+      AND author_kind = 'human' AND author_person_id <> ${message.author.personId} LIMIT 1`;
+    if (other) return null;
+  }
+  return defaultAnswerer ? agents.slice(0, 1) : [];
+});
 /** `owed`: a notice post someone waits on, outside the hourly notice limit. */
 type Authorization = { readonly runId: string | null; readonly owed?: boolean };
 export class KinFloor extends Context.Service<
@@ -219,15 +234,16 @@ const make = Effect.gen(function* () {
       WHERE m.org_id = ${message.orgId} AND m.chat_id = ${message.chatId}
         AND m.left_at IS NULL AND a.retired_at IS NULL
       ORDER BY ${speakerOrder(sql)}`.pipe(Effect.flatMap(decodeMembers));
-      const asked = selectAnswerers(
+      const asked = yield* selectAnswerers(
+        sql,
+        message,
         chat.kind,
         chat.defaultAnswerer !== false,
-        message.mentions,
         agents.map((agent) => ({ ...agent, memberId: agent.member_id })),
-      ).map((agent) => agent.agent_id);
+      );
       const speakers = [
         ...new Set([
-          ...asked,
+          ...(asked ?? []).map((agent) => agent.agent_id),
           ...agents
             .map((agent) => agent.agent_id)
             .filter((agentId) => owed.some((row) => row.agentId === agentId)),

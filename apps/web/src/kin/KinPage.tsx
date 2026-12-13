@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { SettingsIcon } from "lucide-react";
+import { useMessages } from "gt-react";
+import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
+import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
+import { KinComputerAttention, KinSettingsIcon } from "./KinSettingsIcon";
+import { kinClient } from "./kinClient";
 
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
@@ -80,15 +84,19 @@ export function KinDialogsWhenOpen() {
 function KinSettingsButton() {
   const router = useRouter();
   const target = kinNewLeadTarget(useKinHost());
+  const attention = useKinComputerAttention(kinClient, target);
+  const m = useMessages();
   if (target === null) return null;
   return (
     <Button
       size="icon-xs"
       variant="ghost"
-      aria-label={KIN_SETTINGS_TITLE}
+      aria-label={attention ? m(KIN_HOST_STATUS_COPY.settingsAttention) : KIN_SETTINGS_TITLE}
       onClick={() => openKinSettings(router.history)}
     >
-      <SettingsIcon />
+      <KinComputerAttention value={attention}>
+        <KinSettingsIcon />
+      </KinComputerAttention>
     </Button>
   );
 }

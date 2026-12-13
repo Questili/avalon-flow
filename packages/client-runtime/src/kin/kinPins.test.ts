@@ -382,7 +382,6 @@ describe("pinned cards", () => {
     });
     expect(picked.map((one) => ({ chatId: one.chatId, title: one.title }))).toEqual([
       { chatId: "chat-company", title: "Tidewater Freight" },
-      { chatId: "chat-room", title: "Team room" },
       { chatId: "chat-direct", title: "Chief of staff" },
     ]);
   });

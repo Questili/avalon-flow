@@ -1,4 +1,5 @@
 import { kinNow } from "./kinNow.ts";
+import { msg } from "gt-i18n";
 import type {
   KinAgentId,
   KinChatSummary,
@@ -317,8 +318,7 @@ export function kinChatReadOnly(
 }
 
 /** The chat the host opens for its own notices when the owner has no agent to post them in. */
-export const kinNoticesOnlyChat = (chat: Pick<KinChatSummary, "chatId"> | undefined) =>
-  chat?.chatId.startsWith("kin-notices:") === true;
+export { kinNoticesOnlyChat } from "@t3tools/contracts";
 
 /** Where the composer was in Kin's notices chat: nobody there reads a reply. */
 export const KIN_NOTICES_ONLY_LINE =
@@ -428,6 +428,10 @@ export const KIN_AGENTS_COPY = {
   seesIntro: (intro: string) => `They see its name and this: ${intro}`,
   charterExample: "Handles billing questions and invoices.",
   charterLabel: "What it's responsible for",
+  /** Under the charter: the agent reads it, and teammates who may only message it don't. */
+  charterHint: msg("The agent reads this before every reply. Teammates don't see it."),
+  /** Where a field must be filled before Create is offered. */
+  required: msg({ context: "a form field that must be filled in" })`Required`,
   nameOnly: "They see its name only. Add what teammates see when you edit this agent.",
   none: "You have no agents yet.",
   explain:

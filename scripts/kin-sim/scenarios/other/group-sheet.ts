@@ -94,7 +94,7 @@ export function groupAgents(count: 0 | 1): SimScenario {
       text:
         count === 0
           ? "No agent is in this group, so messages here get no answer from one."
-          : "Members",
+          : "Who can read new messages",
     },
   };
 }

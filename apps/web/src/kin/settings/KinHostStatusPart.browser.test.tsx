@@ -152,6 +152,40 @@ const part = (
 const rows = () => page.getByRole("list", { name: "Status" }).getByRole("listitem");
 
 describe("KinHostStatusPart", () => {
+  it("opens the event with the current action and retires that action on recovery", async () => {
+    const body = "No agent was running at the time.";
+    answer({ rows: [{ ...fine("agents"), state: "failing", action: "Resume an agent." }] });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinHostStatusPart
+          environmentId={"env-1" as never}
+          orgId={"org-1" as never}
+          can={null}
+          taps={null}
+          notices={[
+            {
+              messageId: "kin-no-lead:org-1:since:1" as never,
+              body,
+              createdAt: "2026-12-06T09:00:00.000Z",
+              waiting: true,
+            },
+          ]}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const section = page.getByRole("region", { name: "Recent notices" });
+    await section.getByText(/^Agents/).click();
+    await expect.element(section.getByText(body)).toBeVisible();
+    await expect.element(section.getByText("Now: Failing")).toBeVisible();
+    await expect.element(section.getByRole("button", { name: "Open Agents" })).toBeVisible();
+    answer({ rows: [fine("agents")] });
+    await expect.element(section.getByText("Now: Fine")).toBeVisible();
+    await expect
+      .element(section.getByRole("button", { name: "Open Agents" }))
+      .not.toBeInTheDocument();
+    expect(screen.container.querySelector("details[open]")).not.toBeNull();
+  });
+
   it("shows one quiet line when every area is fine, with the last restart", async () => {
     answer({ rows: AREAS.map(fine) });
     await using _screen = await render(part);

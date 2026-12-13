@@ -111,6 +111,7 @@ import {
   WorkspaceBreadcrumbSeparator,
 } from "../components/WorkspaceBreadcrumb";
 import { releaseAttachmentUpload } from "../lib/attachmentUploadQueue";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { cn } from "../lib/utils";
 import { KinFilesDisplayControls } from "./KinFilesDisplayControls";
 import { KinConfirm } from "./KinConfirm";
@@ -463,14 +464,22 @@ export function KinFilesPage(
                   className="hidden @2xl:flex"
                 />,
                 <WorkspaceBreadcrumbItem key={crumb.id} className="hidden @2xl:flex">
-                  <button
-                    type="button"
-                    aria-label={crumb.name}
-                    className="outline-none hover:text-foreground focus-visible:underline"
-                    onClick={() => openFolder(crumb.id)}
+                  <SharedTooltipTrigger
+                    label={crumbs
+                      .slice(1, -2)
+                      .map((hidden) => hidden.name)
+                      .join(" › ")}
+                    render={
+                      <button
+                        type="button"
+                        aria-label={crumb.name}
+                        className="outline-none hover:text-foreground focus-visible:underline"
+                        onClick={() => openFolder(crumb.id)}
+                      />
+                    }
                   >
                     …
-                  </button>
+                  </SharedTooltipTrigger>
                 </WorkspaceBreadcrumbItem>,
               ];
             }
@@ -486,15 +495,26 @@ export function KinFilesPage(
                 className={cn("min-w-0 shrink", hidden)}
               >
                 {last ? (
-                  <span className="truncate">{crumb.name}</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="max-w-24 truncate outline-none hover:text-foreground focus-visible:underline sm:max-w-40"
-                    onClick={() => openFolder(crumb.top ? null : crumb.id)}
+                  // The whole path, where narrow windows show only the nearest folders.
+                  <SharedTooltipTrigger
+                    label={crumbs.map((step) => step.name).join(" › ")}
+                    render={<span className="truncate" />}
                   >
                     {crumb.name}
-                  </button>
+                  </SharedTooltipTrigger>
+                ) : (
+                  <SharedTooltipTrigger
+                    label={crumb.name}
+                    render={
+                      <button
+                        type="button"
+                        className="max-w-24 truncate outline-none hover:text-foreground focus-visible:underline sm:max-w-40"
+                        onClick={() => openFolder(crumb.top ? null : crumb.id)}
+                      />
+                    }
+                  >
+                    {crumb.name}
+                  </SharedTooltipTrigger>
                 )}
               </WorkspaceBreadcrumbItem>,
             ];

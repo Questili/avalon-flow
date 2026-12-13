@@ -2,6 +2,7 @@
 import { kinIsChiefOfStaff } from "./kinSetUp.ts";
 import {
   KIN_TEAM_ROOM_TEAM_ID,
+  kinComputerNoticeId,
   type KinChatId,
   type KinChatMembersResult,
   type KinChatSummary,
@@ -20,7 +21,6 @@ import { kinFeedMessages } from "./kinCardPresentation.ts";
 import {
   buildKinFeedRows,
   kinEarlierPage,
-  kinNoAgentNoticeOver,
   kinUnseenCount,
   latestKinSeq,
   mergeKinFeed,
@@ -391,10 +391,10 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
   const { acked, pending, echoed } = splitKinOutbox(input.outbox, streamed.messages);
   const { messages } = mergeKinFeed(streamed, { ...emptyKinChat, messages: acked });
   const held = kinHeldAskCards(messages, live.presence);
-  const waiting = input.waiting ?? null;
   const visibleMessages = messages.filter(
     (message) =>
-      held?.ids.has(message.messageId) !== true && !kinNoAgentNoticeOver(message, waiting),
+      held?.ids.has(message.messageId) !== true &&
+      !(message.author._tag === "system" && kinComputerNoticeId(message.messageId)),
   );
   const widgets = new Map(streamed.widgets.map((widget) => [widget.widgetId, widget]));
   // A chat opened on a message shows everything, so paging back can reach it.

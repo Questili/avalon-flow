@@ -1,3 +1,4 @@
+import { KinSettingsIcon, useKinSettingsLabel } from "../../kin/KinSettingsIcon";
 import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -259,6 +260,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const { isMobile, setOpenMobile } = useSidebarMobile();
   // A list with its own Settings is a main list, not a utility page: it keeps the everyday footer.
   const noCoding = openSettings !== undefined;
+  const kinSettingsLabel = useKinSettingsLabel(gt`Settings`);
   const isOnUtilityPage = useLocation({
     select: (location) => !noCoding && isSidebarUtilityPage(location.pathname),
   });
@@ -313,8 +315,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
         </SidebarMenuItem>
       ) : noCoding ? (
         <SidebarUtilityItem
-          icon={<SettingsIcon />}
-          label={gt`Settings`}
+          icon={<KinSettingsIcon />}
+          label={kinSettingsLabel}
           onClick={handleSettingsClick}
         />
       ) : (

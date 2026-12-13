@@ -872,6 +872,75 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a private owner snooze does not suppress the same fact in a shared check-in", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* record({ key: "W-2", list: "work", title: "Invented brochure", dueAt: MONDAY - DAY });
+      yield* KinPulse.aside({
+        orgId,
+        at: SLOT - HOUR,
+        viewer: { _tag: "owner" },
+        by: { _tag: "person", personId: owner },
+        recordKey: "W-2",
+        action: "set",
+        until: SLOT + 2 * DAY,
+        note: null,
+        holding: { _tag: "may", forPersonId: owner, onWordOf: null },
+      });
+      assert.deepStrictEqual(yield* checkIn(SLOT), { _tag: "nothing_new" });
+      const brief = (personId?: string) =>
+        buildPulseSection({ orgId, agentId: chief, now: SLOT, wokeFor: [], personId });
+      assert.isUndefined(yield* brief(owner));
+      assert.isDefined(yield* brief());
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at) VALUES ('other-reader', ${orgId}, ${`chat-${chief}`}, 'person', ${mate}, 'member', ${stamp})`;
+      const shared = yield* checkIn(SLOT + DAY);
+      assert.strictEqual(shared._tag === "queued" ? shared.facts : 0, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("an owner can ask the agent to undo a dismissal made in the app", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* TestClock.setTime(SLOT);
+      const sql = yield* SqlClient.SqlClient;
+      yield* record({ key: "W-2", list: "work", title: "Invented brochure", dueAt: MONDAY - DAY });
+      const viewer = { _tag: "owner" } as const;
+      const read = () => KinPulse.read({ orgId, at: SLOT, viewer });
+      const [fact] = (yield* read()).facts;
+      if (!fact) return assert.fail("no fact");
+      yield* KinPulse.handle({
+        orgId,
+        at: SLOT,
+        viewer,
+        by: { _tag: "person", personId: owner },
+        action: "not_a_problem",
+        factKey: fact.key,
+      });
+      assert.isFalse((yield* read()).facts.some((row) => row.key === fact.key));
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+        event_ids, audience)
+        VALUES ('undo-turn', ${orgId}, ${chief}, 'test', ${SLOT}, 'running', '[]', 'owner_only')`;
+      const chat = `chat-${chief}`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, agent_id, role, joined_at)
+        VALUES (${`member-${owner}`}, ${orgId}, ${chat}, 'person', ${owner}, NULL, 'owner', ${stamp}),
+          (${`lead-${chief}`}, ${orgId}, ${chat}, 'agent', NULL, ${chief}, 'member', ${stamp})`;
+      yield* chatLine({ id: "undo", to: chief, person: owner, seq: 1, at: SLOT });
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('undo-event', ${orgId}, ${chief}, 'chat.message', 'P0',
+          ${JSON.stringify({ _tag: "chat.message", chatId: chat, messageId: "undo" })},
+          ${SLOT}, ${SLOT}, 'claimed', 'undo-turn')`;
+      yield* runHandle(
+        { orgId, agentId: chief, wakeupId: "undo-turn" },
+        { action: "undo", factKey: fact.key },
+      );
+      assert.isTrue((yield* read()).facts.some((row) => row.key === fact.key));
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a fact someone has in hand brings no check-in, and is told once when it is back", () =>
     Effect.gen(function* () {
       yield* seed;

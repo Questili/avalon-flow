@@ -40,6 +40,10 @@ export const kinSpaceLiveStream = (input: KinSpaceInput) =>
   );
 
 export const KIN_SPACE_COPY = {
+  searchProspects: msg("Search prospects and deals"),
+  prospectMatch: msg("Prospect"),
+  dealMatch: msg("Deal"),
+  noMatches: msg("No results"),
   loadFailed: msg("Couldn't load this space"),
   drawFailed: msg("Your layout couldn't be drawn"),
   drawFailedDetail: msg("Go back to the starter layout. Undo brings this one back."),
