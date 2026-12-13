@@ -2087,16 +2087,24 @@ export const KinChatPromise = Schema.Struct({
   rev: NonNegativeInt,
 });
 export type KinChatPromise = typeof KinChatPromise.Type;
+export const KIN_CHAT_PROMISE_BATCH = 32;
 export const KinChatPromisesInput = Schema.Struct({
+  additional: Schema.optional(
+    Schema.Array(KinMessageId).check(Schema.isMaxLength(KIN_CHAT_PROMISE_BATCH - 1)),
+  ),
   orgId: KinOrgId,
   messageId: Schema.optional(KinMessageId),
   result: Schema.Literals(["open", "both", "done", "dropped", "mistake"]),
   before: Schema.optional(NonNegativeInt),
 });
 export type KinChatPromisesInput = typeof KinChatPromisesInput.Type;
-export const KinChatPromisesResult = Schema.Struct({
+const ChatPromisePage = {
   promises: Schema.Array(KinChatPromise),
   next: Schema.optional(NonNegativeInt),
+};
+export const KinChatPromisesResult = Schema.Struct({
+  ...ChatPromisePage,
+  additional: Schema.optional(Schema.Array(Schema.Struct(ChatPromisePage))),
 });
 export const KinChangeChatPromiseInput = Schema.Struct({
   orgId: KinOrgId,
