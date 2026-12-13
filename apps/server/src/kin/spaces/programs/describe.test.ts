@@ -69,7 +69,7 @@ it("spells out every part of a workflow before it is turned on", () => {
       '    3.2. Do routine "notify".',
       '    3.3. Do routine "missing" (no routine has this name).',
       '  4. For each of "north", "south", calling it "region":',
-      '    4.1. Suggest an entry for list "visits", titled saved "region", with the record’s "due" set to empty.',
+      '    4.1. Add an entry to list "visits", titled saved "region", with the record’s "due" set to empty.',
       "  5. Wait 1 day 1 hour.",
       "  6. Wait until not (yes or no). Stop if still waiting after 1 hour.",
       '  7. Ask for your approval before continuing: "Send the invoice?"',

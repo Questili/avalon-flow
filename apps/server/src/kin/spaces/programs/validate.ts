@@ -933,7 +933,7 @@ export const processGuide = [
   "Steps:",
   "- {action, with:{...}, saveAs?}:",
   "  - createTask: shared task with title, optional notes",
-  '  - createEntry: suggest on a shared list ("list:<id>"), title and plain fields',
+  '  - createEntry: add to a shared list ("list:<id>"), title and plain fields',
   "  - updateRecord: key, rev, plus state and/or title",
   "  - linkRecords: key, other",
   "  - requestApproval: question (human review of the run; never grants extra authority)",

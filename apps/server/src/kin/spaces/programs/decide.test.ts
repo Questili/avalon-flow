@@ -466,14 +466,14 @@ describe("decide", () => {
     if (d2False.kind !== "wait") return;
     expect(d2False.at).toBe(BASE_NOW + 180_000);
 
-    expect(() =>
+    expect(
       decide(process, { state: "pending" }, BASE_NOW + 180_000, roundTrip(d2False.checkpoint)),
-    ).toThrow(/timed out/i);
+    ).toEqual({ kind: "expired" });
 
     // Strictly past absolute deadline times out even if condition later flipped true
-    expect(() =>
+    expect(
       decide(process, { state: "approved" }, BASE_NOW + 180_001, roundTrip(d2False.checkpoint)),
-    ).toThrow(/timed out/i);
+    ).toEqual({ kind: "expired" });
   });
 
   it("enforces transitions on updateRecord state changes while permitting title-only updates", () => {

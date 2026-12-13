@@ -73,6 +73,7 @@ export interface Checkpoint {
 }
 
 export type Decision =
+  | { readonly kind: "expired" }
   | { readonly kind: "done"; readonly variables: Values }
   | { readonly kind: "wait"; readonly at: number; readonly checkpoint: Checkpoint }
   | { readonly kind: "action"; readonly effect: PendingAction; readonly checkpoint: Checkpoint };
@@ -586,7 +587,7 @@ export function decide(
         throw new Error("Invalid execution checkpoint: expected waitUntil step");
       }
       if (now > waiting.deadline) {
-        throw new Error("Wait condition timed out");
+        return { kind: "expired" };
       }
       const waitStep = step as Extract<Step, { readonly waitUntil: Term }>;
       const ready = evaluateBoolean(waitStep.waitUntil, fields, variables, "Wait condition");
@@ -595,7 +596,7 @@ export function decide(
         frames[frames.length - 1] = advanceFrame(currentFrame);
       } else {
         if (now >= waiting.deadline) {
-          throw new Error("Wait condition timed out");
+          return { kind: "expired" };
         }
         consumeWait(budget);
         const nextPollAt =

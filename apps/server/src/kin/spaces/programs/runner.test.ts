@@ -339,3 +339,66 @@ it.effect("an approval cannot silently apply to a different record revision", ()
     }),
   ),
 );
+
+it.effect("rejects a bad source before saving, and timeouts end rather than retry forever", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const flow = {
+        name: "Review",
+        start: { when: "changed", list: "work", field: "ammount" },
+        steps: [{ stop: true }],
+      } as const;
+      const rejected = yield* Effect.flip(propose(actor(ctx), "bad", { draft: flow }));
+      assert.strictEqual(reasonOf(rejected), "not_allowed");
+      assert.isEmpty(yield* cards(person(ctx)));
+      const { id, rev } = yield* activated(ctx, {
+        name: "Review period",
+        start: { when: "button" },
+        steps: [
+          { waitUntil: false, timeoutMinutes: 2 },
+          { action: "createTask", with: { title: "Should never appear" } },
+        ],
+      });
+      yield* control(person(ctx), { id, rev, action: "run", requestId: "timer" });
+      yield* tick(ctx.orgId);
+      yield* TestClock.adjust("3 minutes");
+      yield* tick(ctx.orgId);
+      assert.strictEqual((yield* runs(ctx, id))[0]?.status, "stopped");
+      assert.isUndefined((yield* cards(person(ctx)))[0]?.retry);
+      assert.isEmpty(yield* tasks(ctx, "Should never appear"));
+    }),
+  ),
+);
+
+it.effect("retries a failed write from its saved step without repeating earlier work", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { id, rev } = yield* activated(ctx, {
+        name: "Two checks",
+        start: { when: "button" },
+        steps: [
+          { action: "createTask", with: { title: "First check" } },
+          { action: "createTask", with: { title: "Second check" } },
+        ],
+      });
+      yield* ctx.sql`CREATE TRIGGER fail_second BEFORE INSERT ON kin_records WHEN NEW.title='Second check'
+      BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
+      yield* control(person(ctx), { id, rev, action: "run", requestId: "two" });
+      yield* tick(ctx.orgId);
+      const failed = (yield* runs(ctx, id))[0]!;
+      assert.strictEqual(failed.status, "failed");
+      assert.strictEqual(failed.step, 1);
+      assert.isNotNull(failed.checkpoint);
+      assert.lengthOf(yield* tasks(ctx, "First check"), 1);
+      assert.isEmpty(yield* tasks(ctx, "Second check"));
+      const retry = (yield* cards(person(ctx)))[0]?.retry;
+      assert.isDefined(retry);
+      yield* ctx.sql`DROP TRIGGER fail_second`;
+      yield* control(person(ctx), { id, rev, action: "retry", run: retry!, requestId: "fix" });
+      yield* tick(ctx.orgId);
+      assert.strictEqual((yield* runs(ctx, id))[0]?.status, "done");
+      assert.lengthOf(yield* tasks(ctx, "First check"), 1);
+      assert.lengthOf(yield* tasks(ctx, "Second check"), 1);
+    }),
+  ),
+);

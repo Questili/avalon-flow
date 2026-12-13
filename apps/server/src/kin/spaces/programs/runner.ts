@@ -70,6 +70,8 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
             () => Effect.succeed(null),
           ),
         );
+  if (!fields && job.checkpoint !== null)
+    return { status: "stopped", outcome: "The entry is no longer available." } as const;
   if (!fields) return { status: "skipped", outcome: "The change did not match." } as const;
   // An approved question refers to the version shown, not an edit made while it was open.
   if (job.review_rev !== null && job.review_rev !== fields.rev)
@@ -83,6 +85,8 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
     try: () => decide(process, fields, now, checkpoint),
     catch: () => invalid("Check the step and its inputs."),
   });
+  if (decision.kind === "expired")
+    return { status: "stopped", outcome: "The wait ended before the condition was met." } as const;
   if (decision.kind === "done") {
     const figures = yield* Effect.try({
       try: () =>

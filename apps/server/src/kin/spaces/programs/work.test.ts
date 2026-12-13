@@ -127,10 +127,11 @@ describe("process work steps", () => {
         action: "createEntry",
         values: { list, title: "Invented lathe", assetTag: "L-7", severity: "Low" },
       });
-      const [entry] = yield* sql<{ registerId: string; fields: string }>`SELECT
-          register_id AS "registerId", fields_json AS fields
+      const [entry] = yield* sql<{ registerId: string; fields: string; confirmed: number }>`SELECT
+          register_id AS "registerId", fields_json AS fields, confirmed
         FROM kin_records WHERE org_id = ${orgId} AND key = ${made}`;
       assert.strictEqual(entry?.registerId, shared.id);
+      assert.strictEqual(entry?.confirmed, 1);
       assert.deepStrictEqual(JSON.parse(entry?.fields ?? "{}"), {
         assetTag: "L-7",
         severity: "Low",

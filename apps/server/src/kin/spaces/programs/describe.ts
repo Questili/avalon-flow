@@ -140,7 +140,7 @@ function action(
       const list = args.list;
       const where = typeof list === "string" ? `list ${listName(list)}` : `the list ${arg("list")}`;
       return {
-        text: `Suggest an entry for ${where}, titled ${arg("title")}`,
+        text: `Add an entry to ${where}, titled ${arg("title")}`,
         used: new Set(["list", "title"]),
       };
     }

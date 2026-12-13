@@ -1,3 +1,4 @@
+import { validateInputs } from "./source.ts";
 import { encode } from "./store.ts";
 import { KinSpaceId, type KinSpaceShapeInput } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -68,6 +69,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
     return yield* invalid("Choose one workflow change.");
   if (input.preview !== undefined) {
     const def = yield* checked(input.preview);
+    yield* validateInputs(orgId, def);
     return {
       rev: 0,
       receipt: "Preview only. Nothing saved or sent.",
@@ -105,6 +107,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
     original = yield* decode(old.body);
   }
   const def = yield* checked(original);
+  yield* validateInputs(orgId, def);
   const id =
     existing?.process_id ??
     "flow-" + shortHash([orgId, personId, space, wake, def.name].join("\0"), 24);
@@ -165,6 +168,7 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
   const def = yield* decode(row.body);
   if (action === "activate") {
     if (row.status === "active") return yield* stale;
+    yield* validateInputs(orgId, def);
     yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1,next_at=${schedule(def, now)},changed_at=${now}
       WHERE org_id=${orgId} AND process_id=${id}`;
     yield* notify(person);

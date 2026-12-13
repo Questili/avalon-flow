@@ -203,6 +203,32 @@ const resolveSource = Effect.fn("KinPrograms.resolveSource")(function* (
   } satisfies ResolvedSource;
 });
 
+const checkedSource = Effect.fn("SpaceProcesses.checkedSource")(function* (
+  orgId: KinOrgId,
+  process: Process,
+  list: string,
+) {
+  const source = yield* resolveSource(orgId, list);
+  for (const field of referencedFields(process)) {
+    if (!source.allowedFields.has(field)) {
+      return yield* refused(`Field "${field.slice(0, 40)}" is not accessible to this workflow.`);
+    }
+  }
+
+  return source;
+});
+
+export const validateInputs = Effect.fn("SpaceProcesses.validateInputs")(function* (
+  orgId: KinOrgId,
+  process: Process,
+) {
+  if ("list" in process.start) {
+    yield* checkedSource(orgId, process, process.start.list);
+  } else if (referencedFields(process).size) {
+    return yield* invalid("Choose a record change to use record fields in this workflow.");
+  }
+});
+
 type SafeLinks = ReadonlyMap<string, string>;
 
 const resolveSafeLinks = Effect.fn("KinPrograms.resolveSafeLinks")(function* (
@@ -318,13 +344,7 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
       return yield* refused("Only an active owner or co-owner can run this workflow.");
     }
 
-    const source = yield* resolveSource(orgId, start.list);
-    for (const field of referencedFields(process)) {
-      if (!source.allowedFields.has(field)) {
-        return yield* refused(`Field "${field.slice(0, 40)}" is not accessible to this workflow.`);
-      }
-    }
-
+    const source = yield* checkedSource(orgId, process, start.list);
     const [change] = yield* sql<{
       seq: number;
       recordId: string;
