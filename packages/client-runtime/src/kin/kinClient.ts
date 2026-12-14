@@ -801,9 +801,8 @@ export function makeKinClient<R, ER>(
         return result;
       }),
       staleTimeMs: 60_000,
-      // A failed probe reruns when the next session comes up, not only after the stale time; agent
-      // names come from here, so it is read again when an org's agents change too.
-      refreshTrigger: createKinDirectoryTrigger(runtime),
+      // A new session retries a failed probe. The directory also holds agent and company names.
+      refreshTrigger: createKinDirectoryTrigger(runtime, "leads", "company"),
     }),
     leads,
     leadCreate: createKinRpcCommand(runtime, {

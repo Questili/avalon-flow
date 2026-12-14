@@ -23,6 +23,7 @@ import { HttpClient } from "effect/http";
 import { ServerConfig } from "../../config.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+import { companyName } from "../work/companyProfile.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { readStoredApp, removeStoredApp, writeSeedTaken, writeStoredApp } from "./appStore.ts";
 import { knownRepos } from "./githubWatchStore.ts";
@@ -190,8 +191,10 @@ export const make = Effect.gen(function* () {
       return yield* refuse(
         "Avalon Flow already has a GitHub App. Disconnect it first to make another.",
       );
-    const [company] = yield* sql<{ name: string }>`SELECT name FROM kin_orgs
-      WHERE org_id = ${orgId}`.pipe(Effect.orElseSucceed(() => []));
+    const company = yield* companyName(orgId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orElseSucceed(() => undefined),
+    );
     const known = yield* knownRepos(orgId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.orElseSucceed(() => []),
@@ -199,9 +202,7 @@ export const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     for (const [key, entry] of pending) if (entry.expiresAt <= now) pending.delete(key);
     const state = NodeCrypto.randomBytes(24).toString("base64url");
-    const defaultName = `Avalon Flow for ${company?.name ?? "my company"}`
-      .slice(0, NAME_MAX)
-      .trim();
+    const defaultName = `Avalon Flow for ${company ?? "my company"}`.slice(0, NAME_MAX).trim();
     pending.set(state, {
       orgId,
       by,

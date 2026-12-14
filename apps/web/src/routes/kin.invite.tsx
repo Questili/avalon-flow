@@ -85,12 +85,11 @@ async function checkStandingAndJoin(
 
 const decodeAppResult = Schema.decodeUnknownOption(KinInviteAppResult);
 
-/** The scheme of the app this host's teammates install, or null when the host doesn't say. */
-async function hostAppScheme(): Promise<string | null> {
+async function inviteApp(): Promise<KinInviteAppResult | null> {
   try {
     const response = await fetch(KIN_INVITE_APP_ROUTE, { credentials: "same-origin" });
     if (!response.ok) return null;
-    return Option.getOrNull(decodeAppResult(await response.json()))?.appScheme ?? null;
+    return Option.getOrNull(decodeAppResult(await response.json()));
   } catch {
     return null;
   }
@@ -133,7 +132,7 @@ function inviteLocale(): string | null {
 
 interface InviteStart {
   readonly step: InviteStep;
-  readonly appScheme: string | null;
+  readonly app: KinInviteAppResult | null;
 }
 
 export const Route = createFileRoute("/kin/invite")({
@@ -141,35 +140,54 @@ export const Route = createFileRoute("/kin/invite")({
   beforeLoad: async (): Promise<{
     readonly link: string;
     readonly start: Promise<InviteStart>;
+    readonly app: Promise<KinInviteAppResult | null>;
     readonly locale: string | null;
   }> => {
     const link = window.location.href;
     const locale = inviteLocale();
     // Loaded before the page draws, so it opens in that language rather than switching from English.
     if (locale !== null) await getTranslationsSnapshot(locale).catch(() => undefined);
-    return { link, start: startInvite(link), locale };
+    const app = inviteApp();
+    return { link, app, start: startInvite(link, app), locale };
   },
   component: KinInviteRoute,
 });
 
-async function startInvite(link: string): Promise<InviteStart> {
+async function startInvite(
+  link: string,
+  app: Promise<KinInviteAppResult | null>,
+): Promise<InviteStart> {
   const read = inspectKinJoinLink(link, { exact: true });
   if (read._tag !== "Link") {
     // Read exactly, the page's own address is never ambiguous; any other refusal is a damaged link.
-    return { step: read._tag === "Insecure" ? "insecure" : "broken", appScheme: null };
+    return { step: read._tag === "Insecure" ? "insecure" : "broken", app: null };
   }
   // The phone app may be installed, and opening the link here would spend it before it got there.
   if (kinJoinOffersApp(navigator.userAgent)) {
-    return { step: "choose", appScheme: await hostAppScheme() };
+    return { step: "choose", app: await app };
   }
-  return { step: await checkStandingAndJoin(link), appScheme: null };
+  return { step: await checkStandingAndJoin(link), app: null };
 }
+
+function InviteCompany() {
+  const { app } = Route.useRouteContext();
+  const name = use(app)?.companyName;
+  return name ? <span className="wrap-anywhere">{name}</span> : null;
+}
+
+// A slow host description must never delay a browser join.
+const company = (
+  <Suspense fallback={null}>
+    <InviteCompany />
+  </Suspense>
+);
 
 // In the page's language: GT shows the line once that catalog has loaded, never English first.
 // A phone browser hasn't joined yet: it is still finding out whether to offer the app.
 function KinInvitePending() {
   return (
     <StandalonePage>
+      {kinJoinOffersApp(navigator.userAgent) ? null : company}
       <p className="text-sm text-muted-foreground">
         {kinJoinOffersApp(navigator.userAgent) ? <T>One moment.</T> : <T>Joining your team…</T>}
       </p>
@@ -208,6 +226,7 @@ function KinInviteView() {
       ) : step === "fullAccess" ? (
         <>
           <StandalonePageHeader
+            context={company}
             title={m(standingCopy.fullAccessTitle)}
             description={m(standingCopy.fullAccessDetail)}
           />
@@ -218,6 +237,7 @@ function KinInviteView() {
       ) : step === "member" ? (
         <>
           <StandalonePageHeader
+            context={company}
             title={m(standingCopy.alreadyInTitle)}
             description={m(switchCopy.already)}
           />
@@ -257,6 +277,7 @@ function KinInviteView() {
       ) : step === "conflict" ? (
         <>
           <StandalonePageHeader
+            context={company}
             title={m(standingCopy.alreadyInTitle)}
             description={m(standingCopy.conflictDetail)}
           />
@@ -313,9 +334,10 @@ function KinInviteView() {
       ) : (
         <>
           <StandalonePageHeader
+            context={company}
             title={<T>Join your team</T>}
             description={
-              start.appScheme === null ? (
+              start.app === null ? (
                 <T>This link works once.</T>
               ) : (
                 <T>
@@ -326,11 +348,11 @@ function KinInviteView() {
             }
           />
           <div className="mt-6 flex flex-wrap gap-2">
-            {start.appScheme === null ? null : (
+            {start.app === null ? null : (
               <Button
                 render={
                   <a
-                    href={buildKinJoinAppLink(start.appScheme, window.location.href)}
+                    href={buildKinJoinAppLink(start.app.appScheme, window.location.href)}
                     onClick={() => setTriedApp(true)}
                   />
                 }

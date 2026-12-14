@@ -457,7 +457,7 @@ const make = Effect.gen(function* () {
                     workspaceRoot: pinned.read,
                     orgName: lead.orgName,
                     name: lead.name,
-                  }),
+                  }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
                 ),
               ),
         ),

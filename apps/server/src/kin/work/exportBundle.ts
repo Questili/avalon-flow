@@ -35,6 +35,7 @@ import type {
   ImportList,
   ImportProject,
 } from "./importFormat.ts";
+import { companyName } from "./companyProfile.ts";
 import { LISTS, parseFields, type FieldValues } from "./lists.ts";
 import { dayIn } from "./money.ts";
 import { iso, ownerZone, stepsOf, workFailure } from "./recordRows.ts";
@@ -49,10 +50,8 @@ import {
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
- * Everything the owner can take away: the company's clients, projects and entries as the JSONL
- * `kin import` reads, its docs as files, and the files its entries and docs hold, as one zip
- * streamed page by page. Memory stays in its own repository. Only these tables are read, so no
- * connection token, key, session, pairing code, invite or push token can be in it.
+ * Only these tables supply records for the zip. Company details contribute just the public
+ * name on the download. No connection token, key, session, pairing code or invite can be in it.
  */
 export const EXPORT_READS = [
   "kin_orgs",
@@ -121,10 +120,7 @@ export const exportLink = Effect.fn("KinExport.link")(function* (
   input: KinExportLinkInput,
 ) {
   yield* theOrgOwner(people, input.orgId);
-  const sql = yield* SqlClient.SqlClient;
-  const [org] = yield* sql<{
-    name: string;
-  }>`SELECT name FROM kin_orgs WHERE org_id = ${input.orgId}`;
+  const name = yield* companyName(input.orgId);
   const now = yield* Clock.currentTimeMillis;
   const expiresAt = now + LINK_TTL_MS;
   const payload = base64UrlEncode(
@@ -140,7 +136,7 @@ export const exportLink = Effect.fn("KinExport.link")(function* (
         }),
     ),
   );
-  const fileName = fileNameFor(org?.name ?? "", now, yield* ownerZone(input.orgId));
+  const fileName = fileNameFor(name ?? "", now, yield* ownerZone(input.orgId));
   return {
     url: `${KIN_EXPORT_ROUTE}/${payload}.${signature}/${encodeURIComponent(fileName)}`,
     fileName,
@@ -257,7 +253,7 @@ const make = Effect.fn("KinExport.make")(function* (
   const fs = yield* FileSystem.FileSystem;
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const zone = yield* ownerZone(orgId);
-  const [org] = yield* sql<{ name: string }>`SELECT name FROM kin_orgs WHERE org_id = ${orgId}`;
+  const company = yield* companyName(orgId);
   const lists = yield* allLists(orgId);
   const defined = [...lists.values()].filter((def) => def.builtIn === null);
   const parties = new Map(
@@ -341,7 +337,7 @@ const make = Effect.fn("KinExport.make")(function* (
     format: "kin-import",
     version: 1,
     batch: "kin-export",
-    ...some("source", capText(org?.name ?? "", 60).trim()),
+    ...some("source", capText(company ?? "", 60).trim()),
     ...(defined.length === 0 ? {} : { lists: defined.map(listSpec) }),
   };
   const clientRows = pages(["clients"], false).pipe(
@@ -612,7 +608,7 @@ const make = Effect.fn("KinExport.make")(function* (
   );
 
   const readme = [
-    `Everything Avalon Flow keeps for ${org?.name ?? "the company"}, taken out on ${dayIn(yield* Clock.currentTimeMillis, zone)}.`,
+    `Everything Avalon Flow keeps for ${company ?? "the company"}, taken out on ${dayIn(yield* Clock.currentTimeMillis, zone)}.`,
     "",
     KIN_EXPORT_HOLDS,
     "",
