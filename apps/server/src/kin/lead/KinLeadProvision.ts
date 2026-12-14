@@ -238,10 +238,7 @@ const creatorFor = Effect.fn("KinLeadProvision.creatorFor")(function* (creator: 
   if (creator._tag === "session") {
     const [person] = yield* identity.resolve(creator.session);
     if (person === undefined)
-      return yield* refuse(
-        "not_owner",
-        "That session doesn't map to the Avalon Flow owner. Pair a client with the standard scopes, or pass --person.",
-      );
+      return yield* refuse("not_owner", "Please sign in again as an owner to manage agents.");
     return person;
   }
   return { _tag: "person", orgId: identity.owner.orgId, personId: creator.personId } as const;
@@ -282,7 +279,10 @@ const defaultModel = Effect.fn("KinLeadProvision.defaultModel")(function* (orgId
   if (chosen !== null) return chosen;
   const [first] = yield* leadsIn(orgId, { liveOnly: true });
   if (first === undefined)
-    return yield* refuse("no_models", "This org has no agent to copy a model from. Pass --model.");
+    return yield* refuse(
+      "no_models",
+      "Sign in to an AI account in Settings → Providers, or ask the owner to sign in.",
+    );
   return first.model;
 });
 

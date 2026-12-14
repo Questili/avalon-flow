@@ -1969,7 +1969,7 @@ export const make = Effect.gen(function* () {
       );
       if (identity.role !== "agent")
         return yield* new DeviceSimlockIdentityError({
-          reason: `That is a ${identity.role} token. Create one with --role agent.`,
+          reason: "Enter a Simlock agent token for this environment.",
         });
       return { gatewayUrl, signedInAs: identity.name, tokenSource: token.source };
     },

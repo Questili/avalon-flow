@@ -1051,7 +1051,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         if (isInstallationError(cause)) return cause;
         const stderr = isAcpProcessExitedError(cause) ? (cause.stderr ?? "") : "";
         const detail = /\b(?:AF_INET6|enforce_kernel_ipv6_support)\b/.test(stderr)
-          ? "Antigravity requires IPv6 socket support. Enable IPv6 in this environment. On WSL, remove ipv6.disable=1 from .wslconfig and run wsl --shutdown."
+          ? "Choose another provider in Settings or ask the owner to enable IPv6 for Antigravity."
           : /page-size\.cc|Compile-time page size does not match/.test(stderr)
             ? LARGE_PAGE_KERNEL_MESSAGE
             : "The downloaded Antigravity runtime could not start in this environment.";

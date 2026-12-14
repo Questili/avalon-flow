@@ -125,7 +125,7 @@ export function classifyReachability(
       "edge_unreachable",
       `Cloudflare's tunnel port (${TUNNEL_EDGE_PORT}) times out from this machine.`,
       exitNode
-        ? `tailscale set --exit-node=   (or allow outbound ${TUNNEL_EDGE_PORT} on that network)`
+        ? "Ask the owner to turn off the Tailscale exit node, then reconnect."
         : `Allow outbound TCP and UDP port ${TUNNEL_EDGE_PORT}, or turn off the VPN or firewall that blocks it.`,
       exitNodeHint(exitNode) ?? "A VPN, proxy, or firewall may block it.",
     );

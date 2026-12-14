@@ -288,7 +288,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     });
     if (status.stdout !== "" || status.stdoutTruncated)
       return yield* refuse(
-        `'${worktreePath}' contains modified or untracked files, use --force to delete it`,
+        `'${worktreePath}' contains modified or untracked files, so save your changes in a commit before removing it.`,
       );
   }
 
