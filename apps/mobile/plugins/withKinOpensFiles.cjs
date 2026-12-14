@@ -1,6 +1,6 @@
 const { AndroidConfig, withAndroidManifest, withInfoPlist } = require("expo/config-plugins");
 
-// The types kinSharedFile.ts sends to an import screen (kinSharedFileInbox opens them).
+// The types kinSharedFile.ts offers an import screen; "Open with" lists Kin for these only.
 const MIME_TYPES = [
   "application/pdf",
   "image/*",
@@ -9,7 +9,9 @@ const MIME_TYPES = [
   "application/csv",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ];
+// Any file can be saved to Files or sent to a chat, so Share and "Open in" list Kin for all.
 const IOS_TYPES = [
+  "public.data",
   "com.adobe.pdf",
   "public.image",
   "public.comma-separated-values-text",
@@ -24,8 +26,8 @@ const filter = (action, data) => ({
 
 /**
  * Lists Kin under "Open in" (iOS, which hands over a copy, not the file in place) and under
- * Share and Open with (Android: SEND, read through expo-sharing's payloads, and VIEW) for the
- * files Kin's import screens read. No share extension.
+ * Share (Android: SEND, read through expo-sharing's payloads) for any file, and Open with
+ * (VIEW) for the files Kin's import screens read. No share extension.
  */
 module.exports = function withKinOpensFiles(config) {
   const withIos = withInfoPlist(config, (next) => {
@@ -48,10 +50,7 @@ module.exports = function withKinOpensFiles(config) {
     const activity = AndroidConfig.Manifest.getMainActivityOrThrow(next.modResults);
     activity["intent-filter"] = [
       ...(activity["intent-filter"] ?? []),
-      filter(
-        "SEND",
-        MIME_TYPES.map((mimeType) => ({ "android:mimeType": mimeType })),
-      ),
+      filter("SEND", [{ "android:mimeType": "*/*" }]),
       filter(
         "VIEW",
         MIME_TYPES.map((mimeType) => ({
