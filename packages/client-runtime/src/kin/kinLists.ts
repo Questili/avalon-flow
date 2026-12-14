@@ -25,7 +25,7 @@ import type {
   KinWorkPrincipal,
   KinPersonAccess,
 } from "@t3tools/contracts";
-import { kinOwnerLevel } from "@t3tools/contracts";
+import { KIN_RECORD_STATE_WORDS, KIN_TASK_STATE_WORDS, kinOwnerLevel } from "@t3tools/contracts";
 import {
   KIN_BILL_TO_NAME,
   kinBillToEditable,
@@ -456,19 +456,13 @@ export function kinPeriodLabel(period: KinPeriod): string {
 
 // Definitions
 
-const STATE_NAMES: Record<KinRecordState, string> = {
-  open: "Open",
-  doing: "Doing",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-};
-
 /** What a list calls a state, or the plain word when it never renamed it. */
 export const kinListStateLabel = (
-  def: Pick<KinListDefinition, "stateLabels"> | null,
+  def: (Pick<KinListDefinition, "stateLabels"> & { readonly list?: string }) | null,
   state: KinRecordState,
-) => def?.stateLabels[state] ?? STATE_NAMES[state];
+) =>
+  def?.stateLabels[state] ??
+  (def?.list === "work" ? KIN_TASK_STATE_WORDS : KIN_RECORD_STATE_WORDS)[state];
 
 export const KIN_SUGGESTED = "Suggested";
 /**

@@ -1,4 +1,4 @@
-import { KinChatError, KinRecordState } from "@t3tools/contracts";
+import { KIN_RECORD_STATE_WORDS, KinChatError, KinRecordState } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 export const ListStateMove = Schema.Struct({
@@ -15,20 +15,12 @@ export type MoveListDef = {
   readonly moves?: ReadonlyArray<ListStateMove> | undefined;
 };
 
-const STATE_NAMES: Readonly<Record<KinRecordState, string>> = {
-  open: "Open",
-  doing: "Doing",
-  waiting: "Waiting",
-  done: "Done",
-  dropped: "Dropped",
-};
-
 const isClosedState = (state: KinRecordState) => state === "done" || state === "dropped";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 const labelOf = (stateLabels: MoveListDef["stateLabels"], state: KinRecordState) =>
-  stateLabels[state] ?? STATE_NAMES[state];
+  stateLabels[state] ?? KIN_RECORD_STATE_WORDS[state];
 
 const namedState = (stateLabels: MoveListDef["stateLabels"], state: KinRecordState) => {
   const label = labelOf(stateLabels, state);

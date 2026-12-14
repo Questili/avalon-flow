@@ -66,6 +66,19 @@ export type KinRecordKey = typeof KinRecordKey.Type;
 const KIN_RECORD_STATES = ["open", "doing", "waiting", "done", "dropped"] as const;
 export const KinRecordState = Schema.Literals(KIN_RECORD_STATES);
 export type KinRecordState = typeof KinRecordState.Type;
+/** What every screen calls a state its list never renamed; the stored and tool value stays the id. */
+export const KIN_RECORD_STATE_WORDS: Readonly<Record<KinRecordState, string>> = {
+  open: "Open",
+  doing: "In progress",
+  waiting: "Waiting",
+  done: "Done",
+  dropped: "Dropped",
+};
+/** A task not started isn't "Open": Tasks' Open view also holds the ones in progress or waiting. */
+export const KIN_TASK_STATE_WORDS: Readonly<Record<KinRecordState, string>> = {
+  ...KIN_RECORD_STATE_WORDS,
+  open: "Not started",
+};
 /** The Work list's kinds: one field, so a request that turns out to be a bug keeps its key. */
 /** A `meeting` has its start as `dateAt` and the people in it as `attendees`. */
 export const KinRecordCategory = Schema.Literals(["task", "issue", "obligation", "meeting"]);
