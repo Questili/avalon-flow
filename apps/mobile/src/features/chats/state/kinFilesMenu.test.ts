@@ -1,11 +1,11 @@
-import type { KinFileItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kinFileMenuActions, kinFilePreviewKind } from "./kinFilesMenu";
 
-const file: Pick<KinFileItem, "kind" | "doc" | "trashed" | "parentId"> = {
+const file: Parameters<typeof kinFileMenuActions>[0] = {
   kind: "file",
   parentId: "F-1",
+  audience: "team",
 };
 const shown = (actions: ReturnType<typeof kinFileMenuActions>) =>
   actions.map((one) => (one.attributes.disabled ? `${one.title} (off)` : one.title));

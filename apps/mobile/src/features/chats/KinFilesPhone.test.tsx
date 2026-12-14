@@ -53,6 +53,9 @@ const { state } = vi.hoisted(() => ({
     undoPlans: [] as Array<string | undefined>,
     moves: [] as Array<{ readonly to: string; readonly whenWider?: string }>,
     moveSays: [] as Array<unknown>,
+    canLabel: false,
+    labels: [] as Array<{ readonly id: string; readonly on: boolean; readonly plan?: string }>,
+    labelSays: [] as Array<unknown>,
     doneSet: [] as Array<unknown>,
     alerts: [] as Array<{
       readonly title: string;
@@ -176,6 +179,11 @@ vi.mock("./state/useKinFiles", async () => {
     useKinFilesChanges: () => ({
       canChange: true,
       canEmpty: true,
+      canLabel: state.canLabel,
+      ownersOnly: async (one: { readonly id: string }, on: boolean, plan?: string) => {
+        state.labels.push({ id: one.id, on, ...(plan === undefined ? {} : { plan }) });
+        return state.labelSays.shift() ?? { _tag: "done", text: "", batchId: "b-label" };
+      },
       emptyTrash: state.emptyTrash,
       undo: async (batchId: string, plan?: string) => {
         state.undoPlans.push(plan);
@@ -385,7 +393,29 @@ vi.mock("../../components/ui/Menu", () => ({
         )}
       </div>
     ) : (
-      <div data-file-menu={String(props.title)} />
+      // A row's menu: its actions are found by id, without text that a row's own words would match.
+      <div data-file-menu={String(props.title)}>
+        {(
+          props.actions as ReadonlyArray<{
+            readonly id: string;
+            readonly state?: string;
+            readonly subtitle?: string;
+            readonly attributes?: { readonly disabled?: boolean };
+          }>
+        ).map((one) => (
+          <button
+            key={one.id}
+            type="button"
+            data-file-action={one.id}
+            data-state={one.state ?? ""}
+            data-subtitle={one.subtitle ?? ""}
+            disabled={one.attributes?.disabled === true}
+            onClick={() =>
+              (props.onPressAction as (e: unknown) => void)({ nativeEvent: { event: one.id } })
+            }
+          />
+        ))}
+      </div>
     ),
 }));
 vi.mock("../../components/ui/Notice", () => ({
@@ -557,6 +587,9 @@ afterEach(async () => {
   state.undoPlans = [];
   state.moves = [];
   state.moveSays = [];
+  state.canLabel = false;
+  state.labels = [];
+  state.labelSays = [];
   state.doneSet = [];
   state.alerts = [];
 });
@@ -829,6 +862,91 @@ describe("a web Files link opened on the phone", () => {
     state.list = { path: [], items: [{ ...company, trashed: { by: { _tag: "system" } } }] };
     const trash = await opened({ view: "trash" });
     expect(trash.textContent).toContain("Items in Trash are deleted for good after 30 days.");
+  });
+});
+
+describe("who sees a file, on the phone", () => {
+  const folderOf = (items: ReadonlyArray<KinFileItem>) => ({ folder: company, path: [], items });
+  const owners = (screen: HTMLElement, id: string) =>
+    screen.querySelector<HTMLButtonElement>(
+      `[data-file-menu="${id}"] [data-file-action="ownersOnly"]`,
+    );
+  const page = () => <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />;
+
+  it("offers Owners only to an owner, on files and folders, and not to a member", async () => {
+    const brief = item({ id: "F-4", name: "Brief.txt" });
+    const plans = item({ id: "F-5", name: "Plans", kind: "folder" });
+    state.list = folderOf([brief, plans]);
+    const screen = await render(page());
+    expect(owners(screen, "Brief.txt")).toBeNull();
+    expect(owners(screen, "Plans")).toBeNull();
+    state.canLabel = true;
+    await redraw(page());
+    expect(owners(screen, "Brief.txt")?.dataset.state).toBe("off");
+    expect(owners(screen, "Plans")?.dataset.state).toBe("off");
+  });
+
+  it("restricts a file to the owners, then the row says so", async () => {
+    state.canLabel = true;
+    state.list = folderOf([item({ id: "F-4", name: "Brief.txt" })]);
+    const screen = await render(page());
+    expect(screen.textContent).not.toContain("Owners only");
+    await act(async () => owners(screen, "Brief.txt")!.click());
+    expect(state.labels).toEqual([{ id: "F-4", on: true }]);
+    state.list = folderOf([
+      item({ id: "F-4", name: "Brief.txt", audience: "owners", narrower: true }),
+    ]);
+    await redraw(page());
+    expect(screen.textContent).toContain("Owners only");
+    expect(owners(screen, "Brief.txt")?.dataset.state).toBe("on");
+  });
+
+  it("shares back with the team only after saying who would see it", async () => {
+    state.canLabel = true;
+    state.list = folderOf([
+      item({ id: "F-4", name: "Brief.txt", audience: "owners", narrower: true }),
+    ]);
+    state.labelSays = [
+      {
+        _tag: "wider",
+        text: "Meera Iyer would be able to open it there.",
+        gains: [{ personId: "p-meera", name: "Meera Iyer" }],
+        planId: "plan-2",
+      },
+    ];
+    const screen = await render(page());
+    await act(async () => owners(screen, "Brief.txt")!.click());
+    expect(state.alerts.map((one) => one.buttons.map((button) => button.text))).toEqual([
+      ["Cancel", "Let them see it"],
+    ]);
+    expect(state.labels).toEqual([{ id: "F-4", on: false }]);
+    await act(async () => state.alerts[0]!.buttons[1]!.onPress!());
+    expect(state.labels).toEqual([
+      { id: "F-4", on: false },
+      { id: "F-4", on: false, plan: "plan-2" },
+    ]);
+  });
+
+  it("shows the host's refusal in its words, and offers no switch where the folder decides", async () => {
+    state.canLabel = true;
+    state.list = folderOf([
+      item({ id: "F-4", name: "Brief.txt" }),
+      item({ id: "F-6", name: "Notes.txt", audience: "owners" }),
+      item({ id: "F-7", name: "Invoice.pdf", role: "money" }),
+    ]);
+    state.labelSays = [{ _tag: "refused", text: "Only an owner can change who sees this." }];
+    const screen = await render(page());
+    await act(async () => owners(screen, "Brief.txt")!.click());
+    expect(screen.querySelector('[role="alert"]')?.textContent).toBe(
+      "Only an owner can change who sees this.",
+    );
+    const held = owners(screen, "Notes.txt")!;
+    expect([held.disabled, held.dataset.state, held.dataset.subtitle]).toEqual([
+      true,
+      "on",
+      "Its folder is owners only.",
+    ]);
+    expect(owners(screen, "Invoice.pdf")).toBeNull();
   });
 });
 
