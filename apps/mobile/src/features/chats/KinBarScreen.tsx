@@ -18,7 +18,7 @@ import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinPreventRemove } from "./kinFormNavigation";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
-import { kinBarChoiceSymbol, kinBarOrder, kinSpaceIdOfTab } from "./kinBar";
+import { kinBarChoiceSymbol, kinBarOrder, kinDockIcons, kinSpaceIdOfTab } from "./kinBar";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -92,11 +92,8 @@ function KinBarEditor(target: KinWorkTarget) {
   const tabs = kinBarOrder(order, collapse)
     .filter((id) => eligible.some((choice) => choice.id === id))
     .slice(0, 3);
+  const icons = kinDockIcons(spaces);
   const spaceById = new Map(spaces.map((space) => [space.id, space]));
-  const iconOf = (id: string): AppSymbolName => {
-    const spaceId = kinSpaceIdOfTab(id);
-    return kinBarChoiceSymbol(id, spaceId === null ? undefined : spaceById.get(spaceId)?.icon);
-  };
   const sharedOf = (id: string): boolean => {
     const spaceId = kinSpaceIdOfTab(id);
     return spaceId !== null && spaceById.get(spaceId)?.shared === true;
@@ -201,7 +198,7 @@ function KinBarEditor(target: KinWorkTarget) {
         {tabs.map((id, index) => (
           <BarTab
             key={id}
-            icon={iconOf(id)}
+            icon={kinBarChoiceSymbol(id, icons[id])}
             shared={sharedOf(id)}
             title={eligible.find((choice) => choice.id === id)?.title ?? gt`Unavailable tab`}
             index={index}

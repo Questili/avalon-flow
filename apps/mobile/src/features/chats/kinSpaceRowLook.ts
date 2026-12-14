@@ -1,11 +1,4 @@
-import {
-  KIN_SPACE_MOVES,
-  KIN_SPACE_MOVE_TITLE,
-  kinSpaceMoveGroups,
-  kinSpaceMoveOrder,
-  kinSpaceMoveRank,
-  type KinSpaceMove,
-} from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
+import { kinSpaceMoveRank, type KinSpaceMove } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import type { KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
   KIN_TASK_FILTER,
@@ -30,14 +23,6 @@ import * as Schema from "effect/Schema";
 import { kinSpaceOwnerOf } from "./state/kinSpaceKit";
 
 const isRecordState = Schema.is(KinRecordState);
-
-export {
-  KIN_SPACE_MOVES,
-  KIN_SPACE_MOVE_TITLE,
-  kinSpaceMoveGroups,
-  kinSpaceMoveOrder,
-  type KinSpaceMove,
-};
 
 export interface KinSpaceRowContext {
   readonly list: KinSpaceList;

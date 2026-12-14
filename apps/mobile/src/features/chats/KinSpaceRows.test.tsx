@@ -153,10 +153,65 @@ const page = (title: string, nextCursor: string | null): Awaited<ReturnType<Read
   },
 });
 
-it("pages the sorted block, preserves whole-group totals and drops in-flight rows on an owner switch", async () => {
+const DAY = 86_400_000;
+const NOW = Date.parse("2026-12-14T12:00:00.000Z");
+
+function makeKit(
+  space: KinSpaceView,
+  patch: Partial<Omit<KinSpaceKit, "send">> & { readonly send?: Partial<KinSpaceKit["send"]> } = {},
+): KinSpaceKit {
+  const { send, ...rest } = patch;
+  return {
+    view: space,
+    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
+    text: (field, value) => kinSpaceValueText(space, field, value, { day: String, locale: "en" }),
+    amount: String,
+    m: mFallback,
+    now: NOW,
+    param: undefined,
+    openKey: null,
+    owner: null,
+    settling: false,
+    narrowTo: vi.fn(),
+    reshape: vi.fn(),
+    open: vi.fn(),
+    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn(), ...send },
+    ...rest,
+  };
+}
+
+function makeFocus(patch: Partial<SpaceFocus> = {}): SpaceFocus {
+  return {
+    focus: undefined,
+    searchOpen: false,
+    toggleSearch: vi.fn(),
+    search: vi.fn(),
+    mine: vi.fn(),
+    filter: vi.fn(),
+    clear: vi.fn(),
+    active: () => false,
+    select: vi.fn(),
+    ...patch,
+  };
+}
+
+function mountRows() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
+  const render = (node: ReactNode) => act(async () => root.render(node));
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  const press = (label: string) => act(async () => button(label).click());
+  const close = async () => {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  };
+  return { container, render, button, press, close };
+}
+
+it("pages the sorted block, preserves whole-group totals and drops in-flight rows on an owner switch", async () => {
+  const { container, render, press, close } = mountRows();
   const late = Promise.withResolvers<Awaited<ReturnType<Read>>>();
   const rows = vi
     .fn<Read>()
@@ -165,28 +220,9 @@ it("pages the sorted block, preserves whole-group totals and drops in-flight row
     .mockResolvedValueOnce(page("Narrowed", "cursor"))
     .mockResolvedValueOnce({ ok: false, changed: false, problem: "Disconnected" })
     .mockResolvedValueOnce(page("Next", null));
-  const kit: KinSpaceKit = {
-    view,
-    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
-    text: (field, value) => kinSpaceValueText(view, field, value, { day: String, locale: "en" }),
-    amount: String,
-    m: mFallback,
-    now: 0,
-    param: undefined,
-    openKey: null,
-    owner: null,
-    settling: false,
-    narrowTo: vi.fn(),
-    reshape: vi.fn(),
-    open: vi.fn(),
-    send: { rows, change: vi.fn(), shape: vi.fn() },
-  };
-  const press = (label: string) =>
-    act(async () => {
-      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
-    });
+  const kit = makeKit(view, { now: 0, send: { rows } });
   try {
-    await act(async () => root.render(<KinSpaceRows block={block} kit={kit} />));
+    await render(<KinSpaceRows block={block} kit={kit} />);
     expect(container.textContent).toContain("Everyone");
     expect(container.textContent).not.toContain("Unsorted");
     // One stage is one group: the title keeps the count and no band repeats it.
@@ -194,7 +230,7 @@ it("pages the sorted block, preserves whole-group totals and drops in-flight row
     expect(container.textContent).not.toContain("New (2)");
     await press("Show more");
     const owner = { _tag: "agent" as const, agentId: KinAgentId.make("agent-1") };
-    await act(async () => root.render(<KinSpaceRows block={block} kit={{ ...kit, owner }} />));
+    await render(<KinSpaceRows block={block} kit={{ ...kit, owner }} />);
     await act(async () => late.resolve(page("Old owner", null)));
     expect(container.textContent).not.toMatch(/Everyone|Old owner/);
     expect(container.textContent).toContain("Narrowed");
@@ -206,20 +242,15 @@ it("pages the sorted block, preserves whole-group totals and drops in-flight row
     expect(container.textContent).not.toMatch(/Disconnected|Show more/);
     await press("Next. 20");
     expect(kit.open).toHaveBeenCalledWith("deal", "Next");
-    await act(async () =>
-      root.render(
-        <KinSpaceRows block={block} kit={{ ...kit, owner, view: { ...view, lists: [] } }} />,
-      ),
+    await render(
+      <KinSpaceRows block={block} kit={{ ...kit, owner, view: { ...view, lists: [] } }} />,
     );
     expect(container.textContent).not.toMatch(/Narrowed|Next|67/);
   } finally {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
+    await close();
   }
 });
 
-const DAY = 86_400_000;
-const NOW = Date.parse("2026-12-14T12:00:00.000Z");
 const tasks: KinSpaceListBlock = {
   id: "tasks",
   type: "list",
@@ -280,9 +311,7 @@ const work = (rows: ReadonlyArray<KinSpaceRow>, nextCursor?: string): KinSpaceVi
 });
 
 it("groups tasks by whose move, ticks one through the space and starts its pages again when the focus changes", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  const root = createRoot(container);
+  const { container, render, press, close } = mountRows();
   const yesterday = new Date(NOW - DAY).toISOString();
   const shown = work([
     task("Review proof", "person:me", "open", yesterday, "asked"),
@@ -304,47 +333,20 @@ it("groups tasks by whose move, ticks one through the space and starts its pages
       asOf: "2026-01-01T00:00:00.000Z",
     },
   });
-  const focus: SpaceFocus = {
-    focus: undefined,
-    searchOpen: false,
-    toggleSearch: vi.fn(),
-    search: vi.fn(),
-    mine: vi.fn(),
-    filter: vi.fn(),
-    clear: vi.fn(),
-    active: () => false,
-    select: vi.fn(),
-  };
-  const kit = (space: KinSpaceView): KinSpaceKit => ({
-    view: space,
-    pageControls: kinSpacePageControls(space.body.pages[0]?.blocks ?? [], space.lists),
-    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
-    text: (field, value) => kinSpaceValueText(space, field, value, { day: String, locale: "en" }),
-    amount: String,
-    m: mFallback,
-    now: NOW,
-    param: undefined,
-    openKey: null,
-    owner: null,
-    settling: false,
-    mayChange: true,
-    narrowTo: vi.fn(),
-    reshape: vi.fn(),
-    open: vi.fn(),
-    send: { rows, change, shape: vi.fn() },
-  });
+  const focus = makeFocus();
   const draw = (space: KinSpaceView, held: SpaceFocus) =>
-    act(async () =>
-      root.render(
-        <SpaceFocusContext.Provider value={held}>
-          <KinSpaceRows block={tasks} kit={kit(space)} />
-        </SpaceFocusContext.Provider>,
-      ),
+    render(
+      <SpaceFocusContext.Provider value={held}>
+        <KinSpaceRows
+          block={tasks}
+          kit={makeKit(space, {
+            pageControls: kinSpacePageControls(space.body.pages[0]?.blocks ?? [], space.lists),
+            mayChange: true,
+            send: { rows, change },
+          })}
+        />
+      </SpaceFocusContext.Provider>,
     );
-  const press = (label: string) =>
-    act(async () => {
-      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
-    });
   try {
     await draw(
       {
@@ -409,34 +411,15 @@ it("groups tasks by whose move, ticks one through the space and starts its pages
     expect(container.textContent).not.toContain("Page two");
     expect(container.textContent).toContain("Mine first");
   } finally {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
+    await close();
   }
 });
 
 it("opens a task from a list that names no record page on its own screen, over the Space", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  const shown = work([task("W-7", "person:me", "open", null)]);
-  const kit: KinSpaceKit = {
-    view: shown,
-    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
-    text: (field, value) => kinSpaceValueText(shown, field, value, { day: String, locale: "en" }),
-    amount: String,
-    m: mFallback,
-    now: NOW,
-    param: undefined,
-    openKey: null,
-    owner: null,
-    settling: false,
-    narrowTo: vi.fn(),
-    reshape: vi.fn(),
-    open: vi.fn(),
-    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
-  };
+  const { container, render, close } = mountRows();
+  const kit = makeKit(work([task("W-7", "person:me", "open", null)]));
   try {
-    await act(async () => root.render(<KinSpaceRows block={tasks} kit={kit} />));
+    await render(<KinSpaceRows block={tasks} kit={kit} />);
     const row = [...container.querySelectorAll("button")].find((one) =>
       one.textContent?.startsWith("W-7"),
     );
@@ -444,15 +427,12 @@ it("opens a task from a list that names no record page on its own screen, over t
     expect(pushed).toHaveBeenCalledWith("task", "W-7");
     expect(kit.open).not.toHaveBeenCalled();
   } finally {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
+    await close();
   }
 });
 
 it("handles pending search stamp mismatch without transient error or mixing prior rows into an empty result", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  const root = createRoot(container);
+  const { container, render, press, close } = mountRows();
   const rows = vi
     .fn<Read>()
     .mockResolvedValueOnce({
@@ -488,45 +468,13 @@ it("handles pending search stamp mismatch without transient error or mixing prio
         asOf: "2026-12-14T00:00:00.000Z",
       },
     });
-  const baseFocus: SpaceFocus = {
-    focus: { list: "deals", query: "match" },
-    searchOpen: true,
-    toggleSearch: vi.fn(),
-    search: vi.fn(),
-    mine: vi.fn(),
-    filter: vi.fn(),
-    clear: vi.fn(),
-    active: () => false,
-    select: vi.fn(),
-  };
-  const makeKit = (space: KinSpaceView): KinSpaceKit => ({
-    view: space,
-    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
-    text: (field, value) => kinSpaceValueText(space, field, value, { day: String, locale: "en" }),
-    amount: String,
-    m: mFallback,
-    now: NOW,
-    param: undefined,
-    openKey: null,
-    owner: null,
-    settling: false,
-    narrowTo: vi.fn(),
-    reshape: vi.fn(),
-    open: vi.fn(),
-    send: { rows, change: vi.fn(), shape: vi.fn() },
-  });
+  const baseFocus = makeFocus({ focus: { list: "deals", query: "match" }, searchOpen: true });
   const draw = (targetBlock: KinSpaceListBlock, space: KinSpaceView, held: SpaceFocus) =>
-    act(async () =>
-      root.render(
-        <SpaceFocusContext.Provider value={held}>
-          <KinSpaceRows block={targetBlock} kit={makeKit(space)} />
-        </SpaceFocusContext.Provider>,
-      ),
+    render(
+      <SpaceFocusContext.Provider value={held}>
+        <KinSpaceRows block={targetBlock} kit={makeKit(space, { send: { rows } })} />
+      </SpaceFocusContext.Provider>,
     );
-  const press = (label: string) =>
-    act(async () => {
-      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
-    });
   try {
     // 1. Parent reports pending: hold off firing send.rows against old view.stamp and show loading.
     await draw(block, view, { ...baseFocus, pending: true } as SpaceFocus);
@@ -553,8 +501,7 @@ it("handles pending search stamp mismatch without transient error or mixing prio
     expect(container.textContent).not.toContain("Stale task");
     expect(container.textContent).not.toContain("Couldn't load");
   } finally {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
+    await close();
   }
 });
 
@@ -577,37 +524,10 @@ function MenuItems({ items }: { readonly items: ReadonlyArray<AppBarMenuItem> })
 }
 
 it("puts a lone list's tools in the bar's one menu, with no heading, and a live saved layout still wins", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  const root = createRoot(container);
+  const { container, render, press, close } = mountRows();
   const shown = work([task("Write notes", "person:me", "open", null)]);
-  const focus: SpaceFocus = {
-    focus: undefined,
-    searchOpen: false,
-    toggleSearch: vi.fn(),
-    search: vi.fn(),
-    mine: vi.fn(),
-    filter: vi.fn(),
-    clear: vi.fn(),
-    active: () => false,
-    select: vi.fn(),
-  };
-  const base: KinSpaceKit = {
-    view: shown,
-    target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
-    text: (field, value) => kinSpaceValueText(shown, field, value, { day: String, locale: "en" }),
-    amount: String,
-    m: mFallback,
-    now: NOW,
-    param: undefined,
-    openKey: null,
-    owner: null,
-    settling: false,
-    narrowTo: vi.fn(),
-    reshape: vi.fn(),
-    open: vi.fn(),
-    send: { rows: vi.fn(), change: vi.fn(), shape: vi.fn() },
-  };
+  const focus = makeFocus();
+  const base = makeKit(shown);
   // The screen keys picks by the layout revision, which a saved change moves.
   function Page({ block, rev }: { readonly block: KinSpaceListBlock; readonly rev: number }) {
     const views = useKinSpacePageViews(rev);
@@ -621,9 +541,7 @@ it("puts a lone list's tools in the bar's one menu, with no heading, and a live 
     );
   }
   const renderBlock = (current: KinSpaceListBlock, rev = 0) =>
-    act(async () => root.render(<Page block={current} rev={rev} />));
-  const button = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    render(<Page block={current} rev={rev} />);
   const pressed = () =>
     [...container.querySelectorAll('[aria-label="Show as"] button[aria-pressed="true"]')].map(
       (one) => one.getAttribute("aria-label"),
@@ -645,13 +563,13 @@ it("puts a lone list's tools in the bar's one menu, with no heading, and a live 
     ).toEqual(["List", "Board", "Calendar"]);
     expect(pressed()).toEqual(["List"]);
 
-    await act(async () => button("Only mine").click());
+    await press("Only mine");
     expect(focus.mine).toHaveBeenCalledWith("work", true);
-    await act(async () => button("Late").click());
+    await press("Late");
     expect(focus.filter).toHaveBeenCalledWith("work", [expect.objectContaining({ field: "due" })]);
 
     // Reader picks board locally.
-    await act(async () => button("Board").click());
+    await press("Board");
     expect(pressed()).toEqual(["Board"]);
 
     // Live saved layout change to calendar wins over the reader's local pick.
@@ -674,7 +592,6 @@ it("puts a lone list's tools in the bar's one menu, with no heading, and a live 
       ["Show as"],
     ]);
   } finally {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
+    await close();
   }
 });

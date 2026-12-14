@@ -24,7 +24,7 @@ import {
   kinAllSpacesModel,
   kinBarChoiceSymbol,
   kinBarPersonalMutation,
-  kinSpaceIdOfTab,
+  kinDockIcons,
   type KinBarPersonalAction,
   type KinBarTab,
 } from "./kinBar";
@@ -114,12 +114,8 @@ function PlacesContent({
     pinned: model.pinned,
   });
 
-  const spaceById = new Map(spaces.map((space) => [space.id, space]));
+  const icons = kinDockIcons(spaces);
   const choiceById = new Map(choices.map((choice) => [choice.id, choice]));
-  const iconOf = (id: KinBarTab): AppSymbolName => {
-    const spaceId = kinSpaceIdOfTab(id);
-    return kinBarChoiceSymbol(id, spaceId === null ? undefined : spaceById.get(spaceId)?.icon);
-  };
 
   const applyPersonal = async (key: string, action: KinBarPersonalAction, onFull?: () => void) => {
     if (busy.current) return;
@@ -266,10 +262,11 @@ function PlacesContent({
             {model.archived.map((space, index) => (
               <Fragment key={space.id}>
                 {index === 0 ? null : <View className="ml-13 h-px bg-border-subtle" />}
-                <ArchivedSpaceRow
+                <SpaceDirectoryRow
                   symbol={space.symbol}
-                  name={space.name}
+                  title={space.name}
                   shared={space.shared}
+                  archived
                   onOpen={() =>
                     navigation.dispatch(
                       StackActions.push("KinSpace", { ...target, space: space.id }),
@@ -294,7 +291,7 @@ function PlacesContent({
                   <Fragment key={pinnedId}>
                     {index === 0 ? null : <View className="ml-13 h-px bg-border-subtle" />}
                     <ListActionRow
-                      icon={iconOf(pinnedId)}
+                      icon={kinBarChoiceSymbol(pinnedId, icons[pinnedId])}
                       label={gt`Replace ${{ title: pinnedTitle }}`}
                       disabled={saving !== null}
                       onPress={() => replacePin(pinnedId, activeReplace.id)}
@@ -326,24 +323,26 @@ function SpaceDirectoryRow({
   symbol,
   title,
   shared,
-  badge,
-  pinned,
-  canPin,
-  busy,
-  savingThis,
+  badge = null,
+  pinned = false,
+  canPin = false,
+  busy = false,
+  savingThis = false,
+  archived = false,
   onOpen,
   onTogglePin,
 }: {
   readonly symbol: AppSymbolName;
   readonly title: string;
   readonly shared: boolean;
-  readonly badge: string | null;
-  readonly pinned: boolean;
-  readonly canPin: boolean;
-  readonly busy: boolean;
-  readonly savingThis: boolean;
+  readonly badge?: string | null;
+  readonly pinned?: boolean;
+  readonly canPin?: boolean;
+  readonly busy?: boolean;
+  readonly savingThis?: boolean;
+  readonly archived?: boolean;
   readonly onOpen: () => void;
-  readonly onTogglePin: () => void;
+  readonly onTogglePin?: () => void;
 }) {
   const gt = useGT();
   const grows = useKinTextGrows();
@@ -353,6 +352,7 @@ function SpaceDirectoryRow({
     shared ? gt`Shared with team` : null,
     badge === null ? null : gt`${{ count: badge }} need you`,
     pinned ? gt`Pinned to bottom bar` : null,
+    archived ? gt`Archived` : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -392,7 +392,7 @@ function SpaceDirectoryRow({
               <SymbolView
                 name={symbol}
                 size={Platform.OS === "android" ? 24 : 22}
-                tintColorClassName="accent-icon"
+                tintColorClassName={archived ? "accent-icon-muted" : "accent-icon"}
                 type="monochrome"
                 weight="regular"
               />
@@ -400,8 +400,12 @@ function SpaceDirectoryRow({
             <View className="min-w-0 flex-1 flex-row items-center gap-2">
               <Text
                 textRole="body"
-                numberOfLines={grows ? undefined : 1}
-                className="min-w-0 shrink text-foreground"
+                numberOfLines={archived || grows ? undefined : 1}
+                className={
+                  archived
+                    ? "min-w-0 shrink text-foreground-muted"
+                    : "min-w-0 shrink text-foreground"
+                }
               >
                 {title}
               </Text>
@@ -447,66 +451,5 @@ function SpaceDirectoryRow({
         )}
       </View>
     </View>
-  );
-}
-
-function ArchivedSpaceRow({
-  symbol,
-  name,
-  shared,
-  onOpen,
-}: {
-  readonly symbol: AppSymbolName;
-  readonly name: string;
-  readonly shared: boolean;
-  readonly onOpen: () => void;
-}) {
-  const gt = useGT();
-  const rippleStyle = useResolveClassNames("bg-subtle-strong");
-  const openLabel = [name, shared ? gt`Shared with team` : null, gt`Archived`]
-    .filter(Boolean)
-    .join(", ");
-  return (
-    <RowPressable
-      accessibilityRole="button"
-      accessibilityLabel={openLabel}
-      onPress={onOpen}
-      android_ripple={{ color: rippleStyle.backgroundColor }}
-      unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
-      className="bg-grouped-card"
-    >
-      <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
-        <View className="size-6 items-center justify-center">
-          <SymbolView
-            name={symbol}
-            size={Platform.OS === "android" ? 24 : 22}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-            weight="regular"
-          />
-        </View>
-        <View className="min-w-0 flex-1 flex-row items-center gap-2">
-          <Text textRole="body" className="min-w-0 shrink text-foreground-muted">
-            {name}
-          </Text>
-          {shared ? (
-            <SymbolView
-              name="person.2"
-              size={14}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-              accessibilityLabel={gt`Shared with team`}
-            />
-          ) : null}
-        </View>
-        <SymbolView
-          name="chevron.right"
-          size={16}
-          tintColorClassName="accent-chevron"
-          type="monochrome"
-          weight="semibold"
-        />
-      </View>
-    </RowPressable>
   );
 }

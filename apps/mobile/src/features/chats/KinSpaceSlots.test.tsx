@@ -6,10 +6,8 @@ import {
 } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
   EnvironmentId,
-  KIN_SPACE_COMMANDS,
   KinOrgId,
   type KinDealsInput,
-  type KinSpaceCommand,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { mFallback } from "gt-react-native";
@@ -24,7 +22,6 @@ import {
   useKinSpaceTabs,
 } from "./KinSpaceSlots";
 
-import { kinSpaceCommandsOf } from "./state/kinSpaceCommands";
 import { kinSpaceMoneyParts, type KinSpaceKit } from "./state/kinSpaceKit";
 
 type Children = { readonly children?: ReactNode };
@@ -323,7 +320,7 @@ it("keeps filters, figures, concern drill-in and all closed pages scoped to the 
   }
 });
 
-function TabbedSpace() {
+function TabbedSpace({ onNative }: { readonly onNative?: (slot: string) => void }) {
   const base = useKit(false);
   const kit: KinSpaceKit = {
     ...base,
@@ -339,6 +336,7 @@ function TabbedSpace() {
             title: "Delivery",
             blocks: [
               { type: "slot", id: "queue", slot: "taskQueue", title: "This week" },
+              { type: "slot", id: "cmd", slot: "newTask", title: "Misleading task" },
               {
                 type: "container",
                 id: "crm",
@@ -389,7 +387,10 @@ function TabbedSpace() {
               key={block.id}
               kit={kit}
               block={block}
-              renderNative={(part) => <span>{part ?? block.slot}</span>}
+              renderNative={(part) => {
+                onNative?.(block.slot);
+                return <span>{part ?? block.slot}</span>;
+              }}
             />
           ),
       )}
@@ -401,9 +402,12 @@ it("switches the native sections in nested home layouts without offering record 
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
+  const renderedSlots = vi.fn<(slot: string) => void>();
   try {
-    await act(async () => root.render(<TabbedSpace />));
+    await act(async () => root.render(<TabbedSpace onNative={renderedSlots} />));
     expect(container.textContent).toContain("tasksprojectsclients");
+    expect(renderedSlots).not.toHaveBeenCalledWith("newTask");
+    expect(container.textContent).not.toContain("Misleading task");
     expect(container.querySelector("output")?.textContent).toBe("clients");
     const tabs = () => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     expect(tabs().map((tab) => tab.textContent)).toEqual([
@@ -526,127 +530,6 @@ it("retries only the missing prospect page, re-reads on cursor drift and clears 
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("moves command slots to the bar's add across nested tabs in a blank team space without passing layout titles", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const placed = vi.fn((_: readonly KinSpaceCommand[]) => {});
-  const renderNative = vi.fn(() => <span>native</span>);
-
-  function BlankTeamSpace() {
-    const base = useKit(false);
-    const kit: KinSpaceKit = {
-      ...base,
-      view: {
-        ...base.view,
-        space: "team-blank",
-        ownerLevel: true,
-        lists: [],
-        can: { add: [] },
-        body: {
-          name: "Quick desk",
-          version: 1,
-          composed: true,
-          pages: [
-            {
-              id: "home",
-              title: "Work",
-              blocks: [
-                {
-                  type: "container",
-                  id: "work-cmds",
-                  blocks: [
-                    { type: "slot", id: "c-task", slot: "newTask", title: "Misleading task" },
-                    {
-                      type: "slot",
-                      id: "c-prospect",
-                      slot: "newProspect",
-                      title: "Misleading prospect",
-                    },
-                    { type: "slot", id: "c-deal", slot: "newDeal", title: "Misleading deal" },
-                    {
-                      type: "slot",
-                      id: "c-hidden",
-                      slot: "newExpense",
-                      hidden: true,
-                      title: "Hidden",
-                    },
-                  ],
-                },
-              ],
-            },
-            {
-              id: "money-tab",
-              title: "Finance",
-              blocks: [
-                {
-                  type: "container",
-                  id: "money-cmds",
-                  blocks: [
-                    { type: "slot", id: "c-invoice", slot: "newInvoice", title: "Claim prize" },
-                    { type: "slot", id: "c-expense", slot: "newExpense", title: "Approve bonus" },
-                    { type: "slot", id: "c-bills", slot: "addBills", title: "Upload now" },
-                    {
-                      type: "slot",
-                      id: "c-rates",
-                      slot: "exchangeRates",
-                      title: "Secret rates",
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      },
-    };
-    const { layout, tabs } = useKinSpaceTabs(kit);
-    const parts = visibleParts(layout.page?.blocks ?? []);
-    const commands = kinSpaceCommandsOf(parts);
-    placed(commands);
-    return (
-      <>
-        {tabs}
-        {commands.map((command) => (
-          <span key={command}>{KIN_SPACE_COMMANDS[command]}</span>
-        ))}
-        {parts.map(
-          (block) =>
-            block.type === "slot" && (
-              <KinSpaceSlot key={block.id} kit={kit} block={block} renderNative={renderNative} />
-            ),
-        )}
-      </>
-    );
-  }
-
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  try {
-    await act(async () => root.render(<BlankTeamSpace />));
-    expect(renderNative).not.toHaveBeenCalled();
-    expect(placed).toHaveBeenLastCalledWith(["newTask", "newProspect", "newDeal"]);
-    expect(container.textContent).toContain("New prospect");
-    expect(container.textContent).not.toContain("Misleading");
-    expect(container.textContent).not.toContain("Hidden");
-    const financeTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
-      (tab) => tab.textContent === "Finance",
-    );
-    if (!financeTab) throw new Error("Missing Finance tab");
-    await act(async () => financeTab.click());
-    expect(placed).toHaveBeenLastCalledWith([
-      "newInvoice",
-      "newExpense",
-      "addBills",
-      "exchangeRates",
-    ]);
-    expect(container.textContent).not.toContain("Claim prize");
-    expect(container.textContent).not.toContain("Approve bonus");
-    expect(renderNative).not.toHaveBeenCalled();
-  } finally {
-    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

@@ -7,7 +7,11 @@ import {
   kinSpaceFocusFor,
   kinSpaceSummaryMatchesPage,
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
-import { kinSpaceSummaryLeads } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
+import {
+  KIN_SPACE_MOVE_TITLE,
+  kinSpaceMoveGroups,
+  kinSpaceSummaryLeads,
+} from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import { KIN_WORK_COPY, type KinWorkAction } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { useSpaceFocus, type SpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
 import {
@@ -29,12 +33,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
 import { KinSpaceRowItem, useKinSpaceRowOpener } from "./KinSpaceListParts";
-import {
-  KIN_SPACE_MOVE_TITLE,
-  kinSpaceMoveGroups,
-  kinSpaceRowLook,
-  type KinSpaceRowLook,
-} from "./kinSpaceRowLook";
+import { kinSpaceRowLook, type KinSpaceRowLook } from "./kinSpaceRowLook";
 import {
   groupName,
   summaryOf,

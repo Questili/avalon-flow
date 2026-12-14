@@ -36,12 +36,7 @@ export type KinSpaceCommandAction =
     }
   | {
       readonly _tag: "navigate";
-      readonly screen: "KinDealNew";
-      readonly params: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
-    }
-  | {
-      readonly _tag: "navigate";
-      readonly screen: "KinImport";
+      readonly screen: "KinDealNew" | "KinImport";
       readonly params: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
     }
   | {
@@ -118,116 +113,74 @@ export function kinMoneyCommandReady(
   return allowed;
 }
 
-export function kinNewClientCommand(input: {
-  readonly target: KinSpaceCommandTarget;
-  readonly clientsOn: boolean;
-  readonly ownerLevel: boolean;
-  readonly viewOwnerLevel: boolean | undefined;
-  readonly canCreate: boolean;
-  readonly named: (text: string) => string;
-}): KinSpaceCommandSpec | null {
-  if (!input.clientsOn || !input.ownerLevel || input.viewOwnerLevel === false || !input.canCreate)
-    return null;
-  return {
-    command: "newClient",
-    label: input.named(KIN_SPACE_COMMANDS.newClient),
+const OWNER_CLIENT_COMMANDS = {
+  newClient: {
     icon: "plus",
-    requiresConnection: true,
-    action: {
+    action: (params: KinSpaceCommandTarget): KinSpaceCommandAction => ({
       _tag: "navigate",
       screen: "KinClientForm",
-      params: { environmentId: input.target.environmentId, orgId: input.target.orgId },
-    },
-  };
-}
-
-export function kinNewProspectCommand(input: {
-  readonly target: KinSpaceCommandTarget;
-  readonly clientsOn: boolean;
-  readonly seesClients: boolean | null;
-  readonly canCreate: boolean;
-}): KinSpaceCommandSpec | null {
-  if (!input.clientsOn || input.seesClients !== true || !input.canCreate) return null;
-  return {
-    command: "newProspect",
-    label: KIN_SPACE_COMMANDS.newProspect,
-    icon: "plus",
-    requiresConnection: true,
-    action: {
-      _tag: "navigate",
-      screen: "KinClientForm",
-      params: {
-        environmentId: input.target.environmentId,
-        orgId: input.target.orgId,
-        prospect: true,
-      },
-    },
-  };
-}
-
-export function kinNewDealCommand(input: {
-  readonly target: KinSpaceCommandTarget;
-  readonly dealsOn: boolean;
-  readonly seesClients: boolean | null;
-  readonly canAddDeal: boolean;
-}): KinSpaceCommandSpec | null {
-  if (!input.dealsOn || input.seesClients !== true || !input.canAddDeal) return null;
-  return {
-    command: "newDeal",
-    label: KIN_SPACE_COMMANDS.newDeal,
-    icon: "plus",
-    requiresConnection: true,
-    action: {
-      _tag: "navigate",
-      screen: "KinDealNew",
-      params: { environmentId: input.target.environmentId, orgId: input.target.orgId },
-    },
-  };
-}
-
-export function kinImportClientsCommand(input: {
-  readonly target: KinSpaceCommandTarget;
-  readonly clientsOn: boolean;
-  readonly ownerLevel: boolean;
-  readonly viewOwnerLevel: boolean | undefined;
-  readonly canImport: boolean;
-  readonly named: (text: string) => string;
-}): KinSpaceCommandSpec | null {
-  if (!input.clientsOn || !input.ownerLevel || input.viewOwnerLevel === false || !input.canImport)
-    return null;
-  return {
-    command: "importClients",
-    label: input.named(KIN_SPACE_COMMANDS.importClients),
+      params,
+    }),
+  },
+  importClients: {
     icon: "tray.and.arrow.down",
-    requiresConnection: true,
-    action: {
+    action: (params: KinSpaceCommandTarget): KinSpaceCommandAction => ({
       _tag: "navigate",
       screen: "KinImport",
-      params: { environmentId: input.target.environmentId, orgId: input.target.orgId },
-    },
-  };
-}
+      params,
+    }),
+  },
+  exportClients: {
+    icon: "square.and.arrow.up",
+    action: (params: KinSpaceCommandTarget): KinSpaceCommandAction => ({
+      _tag: "exportClients",
+      ...params,
+    }),
+  },
+} as const;
+export type OwnerClientCommand = keyof typeof OWNER_CLIENT_COMMANDS;
 
-export function kinExportClientsCommand(input: {
+export function kinOwnerClientCommand(input: {
   readonly target: KinSpaceCommandTarget;
+  readonly command: OwnerClientCommand;
   readonly clientsOn: boolean;
   readonly ownerLevel: boolean;
   readonly viewOwnerLevel: boolean | undefined;
-  readonly canExport: boolean;
+  readonly permitted: boolean;
   readonly named: (text: string) => string;
 }): KinSpaceCommandSpec | null {
-  if (!input.clientsOn || !input.ownerLevel || input.viewOwnerLevel === false || !input.canExport)
+  if (!input.clientsOn || !input.ownerLevel || input.viewOwnerLevel === false || !input.permitted)
     return null;
+  const { icon, action } = OWNER_CLIENT_COMMANDS[input.command];
   return {
-    command: "exportClients",
-    label: input.named(KIN_SPACE_COMMANDS.exportClients),
-    icon: "square.and.arrow.up",
+    command: input.command,
+    label: input.named(KIN_SPACE_COMMANDS[input.command]),
+    icon,
     requiresConnection: true,
-    action: {
-      _tag: "exportClients",
-      environmentId: input.target.environmentId,
-      orgId: input.target.orgId,
-    },
+    action: action({ environmentId: input.target.environmentId, orgId: input.target.orgId }),
+  };
+}
+
+export type PipelineCommand = "newProspect" | "newDeal";
+
+export function kinPipelineCommand(input: {
+  readonly target: KinSpaceCommandTarget;
+  readonly command: PipelineCommand;
+  readonly enabled: boolean;
+  readonly seesClients: boolean | null;
+  readonly permitted: boolean;
+}): KinSpaceCommandSpec | null {
+  if (!input.enabled || input.seesClients !== true || !input.permitted) return null;
+  const params = { environmentId: input.target.environmentId, orgId: input.target.orgId };
+  return {
+    command: input.command,
+    label: KIN_SPACE_COMMANDS[input.command],
+    icon: "plus",
+    requiresConnection: true,
+    action:
+      input.command === "newProspect"
+        ? { _tag: "navigate", screen: "KinClientForm", params: { ...params, prospect: true } }
+        : { _tag: "navigate", screen: "KinDealNew", params },
   };
 }
 
@@ -397,7 +350,7 @@ export interface KinSpaceAdd {
 
 /** Turns a resolved command spec into a bar entry with consistent offline/busy gating and dedupe key. */
 export function kinSpaceCommandAdd(
-  spec: KinSpaceCommandSpec,
+  spec: Pick<KinSpaceCommandSpec, "command" | "label" | "icon" | "requiresConnection">,
   options: {
     readonly connected: boolean;
     readonly busy?: boolean;

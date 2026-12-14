@@ -199,40 +199,34 @@ function KinClientStates(props: ClientTarget) {
   if (state._tag === "ready") {
     return <KinClientBody {...props} page={state.value} stale={state.stale} onRefresh={refresh} />;
   }
+  const loadingView = (
+    <KinLoading
+      label={kinSectionNamed(shell, "Loading client")}
+      onRetry={refresh}
+      skeleton={<KinDetailSkeleton />}
+    />
+  );
+  const failedView = (
+    <EmptyState
+      variant="plain"
+      {...kinSectionNamedWords(shell, KIN_CLIENT_FAILED)}
+      action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
+    />
+  );
   if (props.inline) {
     if (state._tag === "gone" || state._tag === "refused") return null;
-    return state._tag === "loading" ? (
-      <KinLoading
-        label={kinSectionNamed(shell, "Loading client")}
-        onRetry={refresh}
-        skeleton={<KinDetailSkeleton />}
-      />
-    ) : (
-      <EmptyState
-        variant="plain"
-        {...kinSectionNamedWords(shell, KIN_CLIENT_FAILED)}
-        action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
-      />
-    );
+    return state._tag === "loading" ? loadingView : failedView;
   }
   return (
     <KinWorkFrame title={KIN_CLIENTS.title} onBack={() => navigation.goBack()}>
       {state._tag === "loading" ? (
-        <KinLoading
-          label={kinSectionNamed(shell, "Loading client")}
-          onRetry={refresh}
-          skeleton={<KinDetailSkeleton />}
-        />
+        loadingView
       ) : state._tag === "gone" ? (
         <EmptyState variant="plain" {...kinSectionNamedWords(shell, KIN_CLIENT_GONE)} />
       ) : state._tag === "refused" ? (
         <EmptyState variant="plain" {...kinSectionNamedWords(shell, KIN_CLIENT_REFUSED)} />
       ) : (
-        <EmptyState
-          variant="plain"
-          {...kinSectionNamedWords(shell, KIN_CLIENT_FAILED)}
-          action={<Button tone="secondary" label={m(KIN_RETRY)} onPress={refresh} />}
-        />
+        failedView
       )}
     </KinWorkFrame>
   );

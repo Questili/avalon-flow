@@ -22,19 +22,17 @@ import { kinClient } from "./state/kinClient";
 import {
   kinAddBillsCommand,
   kinBillsReaderTarget,
-  kinExportClientsCommand,
-  kinImportClientsCommand,
   kinMoneyFormCommand,
   kinMoneyGoalsNeeded,
   kinMoneyListsNeeded,
   kinMoneyPageCommand,
-  kinNewClientCommand,
-  kinNewDealCommand,
-  kinNewProspectCommand,
+  kinOwnerClientCommand,
+  kinPipelineCommand,
   kinSpaceCommandAdd,
   kinSpaceDedupeAdds,
   type KinSpaceAdd,
   type KinSpaceCommandSpec,
+  type OwnerClientCommand,
 } from "./state/kinSpaceCommands";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 import { useKinGoals } from "./state/useKinAttention";
@@ -98,15 +96,18 @@ export function useKinSpaceCommandAdds(
     enabled: kinMoneyGoalsNeeded({ commands, access, viewOwnerLevel }),
     money: true,
   });
+  const ownerClient = (command: OwnerClientCommand, permitted: boolean) =>
+    kinOwnerClientCommand({
+      command,
+      target,
+      clientsOn,
+      ownerLevel,
+      viewOwnerLevel,
+      permitted,
+      named,
+    });
   const exportClientsSpec = commands.includes("exportClients")
-    ? kinExportClientsCommand({
-        target,
-        clientsOn,
-        ownerLevel,
-        viewOwnerLevel,
-        canExport,
-        named,
-      })
+    ? ownerClient("exportClients", canExport)
     : null;
   const directory = useKinWorkDirectory(target, exportClientsSpec !== null);
   const prospectsHome = useKinProspectsHome(target);
@@ -204,61 +205,51 @@ export function useKinSpaceCommandAdds(
       case "newTask":
         return newTask === null
           ? null
-          : {
-              id: command,
-              same: command,
-              title: KIN_SPACE_COMMANDS.newTask,
-              icon: newTask.icon,
-              disabled: newTask.disabled === true || !connected,
-              onPress: () => {
-                if (newTask.disabled === true || !connected) return;
-                newTask.onPress();
+          : kinSpaceCommandAdd(
+              {
+                command,
+                label: KIN_SPACE_COMMANDS.newTask,
+                icon: newTask.icon,
+                requiresConnection: true,
               },
-            };
+              { connected, busy: newTask.disabled === true, onPress: newTask.onPress },
+            );
       case "newProject":
         return !clientsOn || newProject === null
           ? null
-          : {
-              id: command,
-              same: command,
-              title: KIN_SPACE_COMMANDS.newProject,
-              icon: "plus",
-              disabled: !connected,
-              onPress: () => {
-                if (!connected) return;
-                newProject.onPress();
+          : kinSpaceCommandAdd(
+              {
+                command,
+                label: KIN_SPACE_COMMANDS.newProject,
+                icon: "plus",
+                requiresConnection: true,
               },
-            };
+              { connected, onPress: newProject.onPress },
+            );
       case "newClient":
-        return fromSpec(
-          kinNewClientCommand({
-            target,
-            clientsOn,
-            ownerLevel,
-            viewOwnerLevel,
-            canCreate: canCreateClient,
-            named,
-          }),
-        );
+        return fromSpec(ownerClient(command, canCreateClient));
       case "newProspect":
         return fromSpec(
-          kinNewProspectCommand({ target, clientsOn, seesClients, canCreate: canCreateClient }),
+          kinPipelineCommand({
+            command,
+            target,
+            enabled: clientsOn,
+            seesClients,
+            permitted: canCreateClient,
+          }),
         );
       case "newDeal":
         return fromSpec(
-          kinNewDealCommand({ target, dealsOn: dealsOn && clientsOn, seesClients, canAddDeal }),
-        );
-      case "importClients":
-        return fromSpec(
-          kinImportClientsCommand({
+          kinPipelineCommand({
+            command,
             target,
-            clientsOn,
-            ownerLevel,
-            viewOwnerLevel,
-            canImport,
-            named,
+            enabled: dealsOn && clientsOn,
+            seesClients,
+            permitted: canAddDeal,
           }),
         );
+      case "importClients":
+        return fromSpec(ownerClient(command, canImport));
       case "exportClients":
         return fromSpec(exportClientsSpec);
       case "newInvoice":

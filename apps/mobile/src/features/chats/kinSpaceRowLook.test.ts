@@ -2,12 +2,7 @@ import { kinSpaceValueText } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinSpaceField, KinSpaceList, KinSpaceRow } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  kinSpaceFilterChoices,
-  kinSpaceMoveGroups,
-  kinSpaceRowLook,
-  type KinSpaceRowLook,
-} from "./kinSpaceRowLook";
+import { kinSpaceFilterChoices, kinSpaceRowLook } from "./kinSpaceRowLook";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-14T12:00:00.000Z");
@@ -86,28 +81,6 @@ describe("kinSpaceRowLook", () => {
     ).toBeNull();
     const deal = look(row("A deal", { owner: "person:me", state: "won" }), "deals");
     expect([deal.stated, deal.row.tick]).toEqual([false, null]);
-  });
-
-  it("groups by whose move: yours due soon, others' in motion, the rest coming up, late first", () => {
-    const rows = [
-      row("Later", { owner: "person:me", state: "open", due: at(20) }),
-      row("Soon", { owner: "person:me", state: "open", due: at(2) }),
-      row("Overdue", { owner: "person:me", state: "open", due: at(-1) }),
-      row("With client", { owner: "person:me", state: "waiting", due: at(1) }),
-      row("Zoya doing", { owner: "person:zoya", state: "doing" }),
-      row("Zoya open", { owner: "person:zoya", state: "open" }),
-    ];
-    const looks = new Map<string, KinSpaceRowLook>(rows.map((one) => [one.key, look(one)]));
-    const groups = kinSpaceMoveGroups(rows, (one) => looks.get(one.key)!, false).map((group) => [
-      group.move,
-      group.rows.map((one) => one.key),
-    ]);
-    expect(groups).toEqual([
-      ["needsYou", ["Overdue", "Soon"]],
-      ["waiting", ["With client", "Zoya doing"]],
-      ["comingUp", ["Later", "Zoya open"]],
-      ["closed", []],
-    ]);
   });
 
   it("offers only the values the block lets through, and late or due soon by the due date", () => {

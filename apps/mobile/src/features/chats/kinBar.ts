@@ -127,61 +127,33 @@ export function kinBarMiddleTabs(tabs: readonly KinDockTab[]): readonly KinBarTa
   return tabs.filter((tab): tab is KinBarTab => tab !== "chats" && tab !== "files");
 }
 
-export type KinBarPinResult =
-  | { readonly kind: "save"; readonly tabs: readonly KinBarTab[] }
-  | { readonly kind: "full"; readonly current: readonly KinBarTab[] };
-
-/** Toggle a personal bottom-bar pin while keeping existing tab order and the 3-slot cap. */
-export function kinBarTogglePin(input: {
-  readonly current: readonly KinBarTab[];
-  readonly tab: KinBarTab;
-  readonly replace?: KinBarTab;
-}): KinBarPinResult {
-  const { current, tab, replace } = input;
-  if (current.includes(tab)) {
-    return { kind: "save", tabs: current.filter((id) => id !== tab) };
-  }
-  if (current.length < 3) {
-    return { kind: "save", tabs: [...current, tab] };
-  }
-  if (replace !== undefined && current.includes(replace)) {
-    return { kind: "save", tabs: current.map((id) => (id === replace ? tab : id)) };
-  }
-  return { kind: "full", current };
-}
-
 export type KinBarPersonalAction =
   | { readonly kind: "toggle"; readonly tab: KinBarTab }
   | { readonly kind: "replace"; readonly replace: KinBarTab; readonly add: KinBarTab }
   | { readonly kind: "reset" };
-
-export type KinBarPersonalMutation =
-  | {
-      readonly kind: "save";
-      readonly scope: "personal";
-      readonly rev: number;
-      readonly tabs: readonly KinBarTab[] | null;
-    }
-  | { readonly kind: "full"; readonly current: readonly KinBarTab[] }
-  | { readonly kind: "noop" };
 
 /** Compute a personal bottom-bar mutation without ever touching team defaults. */
 export function kinBarPersonalMutation(input: {
   readonly bar: KinSpaceBar | null;
   readonly current: readonly KinBarTab[];
   readonly action: KinBarPersonalAction;
-}): KinBarPersonalMutation {
+}) {
   const { bar, current, action } = input;
-  if (bar === null) return { kind: "noop" };
-  if (action.kind === "reset") {
-    return { kind: "save", scope: "personal", rev: bar.personal.rev, tabs: null };
+  if (bar === null) return { kind: "noop" as const };
+  const save = (tabs: readonly KinBarTab[] | null) => ({
+    kind: "save" as const,
+    scope: "personal" as const,
+    rev: bar.personal.rev,
+    tabs,
+  });
+  if (action.kind === "reset") return save(null);
+  const tab = action.kind === "toggle" ? action.tab : action.add;
+  if (current.includes(tab)) return save(current.filter((id) => id !== tab));
+  if (current.length < 3) return save([...current, tab]);
+  if (action.kind === "replace" && current.includes(action.replace)) {
+    return save(current.map((id) => (id === action.replace ? tab : id)));
   }
-  const next =
-    action.kind === "toggle"
-      ? kinBarTogglePin({ current, tab: action.tab })
-      : kinBarTogglePin({ current, tab: action.add, replace: action.replace });
-  if (next.kind === "full") return next;
-  return { kind: "save", scope: "personal", rev: bar.personal.rev, tabs: next.tabs };
+  return { kind: "full" as const, current };
 }
 
 /** Keep a pending full-bar replacement target open only while live state still needs it. */
@@ -202,18 +174,10 @@ export function kinAllSpacesAccessState(input: {
   readonly answered: boolean;
   readonly status: "loading" | "unavailable" | "ready";
   readonly work: boolean;
-  readonly bar: KinSpaceBar | null;
-}):
-  | { readonly kind: "loading" }
-  | { readonly kind: "unavailable" }
-  | { readonly kind: "ready"; readonly canPin: boolean; readonly personalCustomized: boolean } {
+}): { readonly kind: "loading" | "unavailable" | "ready" } {
   if (!input.answered || input.status === "loading") return { kind: "loading" };
   if (!input.work) return { kind: "unavailable" };
-  return {
-    kind: "ready",
-    canPin: input.bar !== null,
-    personalCustomized: input.bar !== null && input.bar.personal.tabs !== null,
-  };
+  return { kind: "ready" };
 }
 
 export function kinBarSpaceNeedsYou(
