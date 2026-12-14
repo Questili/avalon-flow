@@ -25517,5 +25517,7 @@
     "O dinheiro registrado em ",
     ["projects"],
     " aparece aqui. Ainda não há nenhum."
-  ]
+  ],
+  "0ad9235df250bfc5": "Criado por um fluxo de trabalho",
+  "01668d2f3d2961e4": ["Criado pelo fluxo de trabalho ", ["name"]]
 }

@@ -499,6 +499,15 @@ export const KinRecordAfterReading = Schema.Struct({
 });
 export type KinRecordAfterReading = typeof KinRecordAfterReading.Type;
 
+/** Which workflow created a task; name, Space and status only when the reader may open it. */
+export const KinWorkflowOrigin = Schema.Struct({
+  name: Schema.optional(KinTrimmedText),
+  space: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))),
+  spaceName: Schema.optional(KinTrimmedText),
+  status: Schema.optional(Schema.Literals(["active", "paused", "draft"])),
+});
+export type KinWorkflowOrigin = typeof KinWorkflowOrigin.Type;
+
 /** An entry with everything the entry sheet shows. */
 export const KinRecordDetail = Schema.Struct({
   creditOffer: Schema.optionalKey(
@@ -540,6 +549,8 @@ export const KinRecordDetail = Schema.Struct({
   /** The one line on why its holder was picked. */
   reason: Schema.optional(KinText),
   createdBy: KinWorkActor,
+  /** Set when a Space workflow created this task; absent on hand-made or older tasks. */
+  workflow: Schema.optional(KinWorkflowOrigin),
   links: Schema.Array(KinRecordLink),
   ...KinLinkedFromFields,
   /** Newest first, at most `KIN_RECORD_CHANGES_CAP`. */
