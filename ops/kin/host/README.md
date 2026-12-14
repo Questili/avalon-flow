@@ -4,6 +4,8 @@ The code keeps the earlier name "Kin" in its identifiers (commands, file and fol
 
 Runs the Avalon Flow server from a source build on the always-on Linux machine, as the dedicated `kin` user. Design and reasons: [triggers spec, "Running on the Avalon Flow host"](../../../docs/kin/specs/triggers.md#running-on-the-avalon-flow-host).
 
+Running a client company's host (day one, updates, a lost device, restores, moves, a client leaving): [Running a client's Avalon Flow host](../../../docs/operations/kin-client-hosts.md).
+
 | File                                               | What it does                                                                                                                                                                                                                                            |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `setup.sh`                                         | As root, from `/root/kin-ops`: creates `kin` and the powerless `kin-agent` user, installs sandbox tools (`bubblewrap`, `socat`, `ripgrep`), handles AppArmor, turns on linger, masks sleep, installs units and policy, prints a checklist.              |
