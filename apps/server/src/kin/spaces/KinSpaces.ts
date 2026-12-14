@@ -2302,7 +2302,11 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
   if (authoring?.team && now$.archived && !(yield* ownerLevel(orgId, person.personId)))
     return yield* unknownSpace;
   const { body, rev, from, bodyHash } = now$;
-  if (!(yield* spaceOpenTo(person, viewer, now$))) return yield* unknownSpace;
+  // A granted editor can repair an empty team layout. The copied home's own gate still applies.
+  const open = authoring?.team
+    ? yield* homeOpenTo(orgId, viewer, input.space)
+    : yield* spaceOpenTo(person, viewer, now$);
+  if (!open) return yield* unknownSpace;
   if (input.homeOnly && input.space === "prospects" && !(yield* fullClients(orgId, viewer)))
     return yield* unknownSpace;
   const openedPage =
