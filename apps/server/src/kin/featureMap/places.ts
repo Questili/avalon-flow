@@ -1905,12 +1905,15 @@ export const KIN_PLACES = [
       "menu:Send to chat",
       "dialog:Send to a chat"
     ],
-    "phone": [],
+    "phone": [
+      "tab:files",
+      "menu:Send to chat"
+    ],
     "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "web",
-      "member": "web"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "Lists the chats the person can post in. An owners-only file asks one line first; who may open the original does not change, and nothing is posted until the person presses Send.",
     "form": false
