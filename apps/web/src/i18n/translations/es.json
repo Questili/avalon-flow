@@ -25502,5 +25502,20 @@
     "Aún no está listo en ",
     ["environment"],
     ". Pide a quien lo gestiona que lo configure."
-  ]
+  ],
+  "9ae4000ba3327b70": "Solo las cifras compartidas con el equipo.",
+  "4e915f07f7dc803c": [
+    "Solo las cifras compartidas con el equipo y el dinero archivado en ",
+    ["projects"],
+    "."
+  ],
+  "1123b8fd42e6a61f": ["Solo el dinero archivado en ", ["projects"], "."],
+  "0eea9719fe9b2c5f": "No hay nada compartido contigo",
+  "2a148ee9e40bf4c6": "El propietario o un copropietario comparte facturas, pagos y gastos con el equipo. Todavía no hay nada compartido.",
+  "8df3ec986228741b": [
+    "El propietario o un copropietario comparte cifras con el equipo, y el dinero archivado en ",
+    ["projects"],
+    " aparece aquí. Todavía no hay."
+  ],
+  "fbe236c89d9bafd3": ["El dinero archivado en ", ["projects"], " aparece aquí. Todavía no hay."]
 }
