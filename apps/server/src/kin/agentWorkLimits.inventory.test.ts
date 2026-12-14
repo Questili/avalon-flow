@@ -13,8 +13,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "arrivals/ArrivalFeed.ts": "BACK_OFF_MAX_MS",
   "arrivals/ArrivalStore.ts": "PARKED_PER_READ",
   "arrivals/mailGapCatchUp.ts": "SENDER_FAILURE_LIMIT",
-  // Failed sign-ins with recovery codes on the host: abuse control, not agent work.
-  "auth/recoveryCodes.ts": "RECOVERY_FAILURE_LIMIT",
+  // The unauthenticated recovery redeem: a wire cap on a 34-character code, not agent work.
+  "auth/recoveryHttp.ts": "MAX_BODY_BYTES",
   "blocks/KinBlocks.ts": "ATTEMPTS",
   "chat/attachmentTile.ts": "MAX_BYTES",
   // Ephemeral typing fan-out per chat: a wire throttle, not agent work.
@@ -180,7 +180,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "spaces/programs/model.ts": "PROCESS_LIMITS",
   "spaces/programs/validate.ts":
     "MAX_BYTES MAX_STEPS MAX_STEP_DEPTH MAX_FOR_EACH_DEPTH MAX_FOR_EACH_ITEMS MAX_TERM_DEPTH MAX_CALC_VALUES MAX_ROUTINES MAX_ROUTINE_DEPTH MAX_EXPANDED_STEPS MAX_TRANSITIONS MAX_FIGURES MAX_ENTRY_FIELDS MAX_STRING_LENGTH MAX_NAME_LENGTH MAX_MINUTES MAX_NODES",
-  "spaces/programs/work.ts": "TITLE_MAX NOTES_MAX",
+  // TEAMMATE_TASKS_PER_DAY guards teammates from one workflow's flood; past it the maker gets the task.
+  "spaces/programs/work.ts": "TITLE_MAX NOTES_MAX TEAMMATE_TASKS_PER_DAY",
   // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
   "storage/ScopedMemoryStore.ts":
     "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",

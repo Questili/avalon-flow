@@ -1,6 +1,8 @@
 import { kinOwnerLevel, type KinAccessMeResult } from "@t3tools/contracts";
 import { mFallback, msg, type M } from "gt-i18n";
 
+import { formatConjunctionList } from "../listFormat.ts";
+
 /**
  * What part of the company a viewer is looking at. The owner and co-owners see everything, so an
  * empty place means nothing is there. Anyone else sees what is shared with them, so an empty place
@@ -28,11 +30,6 @@ export function kinViewerScope(
   };
 }
 
-const listed = (names: ReadonlyArray<string>) =>
-  names.length <= 1
-    ? (names[0] ?? "")
-    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-
 export type KinScopedPlace = "money" | "clients" | "projects" | "docs" | "tasks" | "search";
 
 /** One line under a place's title saying what a teammate is looking at; null for the owner level. */
@@ -40,9 +37,10 @@ export function kinScopeNote(
   place: KinScopedPlace,
   scope: KinViewerScope,
   resolve: M = mFallback,
+  locale = "en-US",
 ): string | null {
   if (scope.all) return null;
-  const led = scope.leads.length === 0 ? null : listed(scope.leads);
+  const led = scope.leads.length === 0 ? null : formatConjunctionList(scope.leads, locale, resolve);
   switch (place) {
     case "money":
       return led === null
@@ -72,9 +70,10 @@ export function kinNothingShown(
   place: KinScopedPlace,
   scope: KinViewerScope,
   resolve: M = mFallback,
+  locale = "en-US",
 ): { readonly title: string; readonly detail: string } | null {
   if (scope.all) return null;
-  const led = scope.leads.length === 0 ? null : listed(scope.leads);
+  const led = scope.leads.length === 0 ? null : formatConjunctionList(scope.leads, locale, resolve);
   switch (place) {
     case "money":
       return {

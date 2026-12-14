@@ -8784,7 +8784,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -16381,5 +16380,14 @@
     "Geld, das unter ",
     ["projects"],
     " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ]
+  ],
+  "0ad9235df250bfc5": "Erstellt durch einen Workflow",
+  "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
+  "fd11d2b11236decf": "Hilfe erhalten",
+  "11069e5870f8cc3e": "Kopiere die Details und füge sie deiner Nachricht hinzu.",
+  "189f361bd61303aa": "Kopiere die Details und schicke sie der Person, die Avalon Flow für dein Unternehmen eingerichtet hat.",
+  "2a25d4c2e2692f29": "Hilfeseite öffnen",
+  "2964c187d48cd6e9": "Die Details konnten nicht kopiert werden. Erlaube dieser App den Zugriff auf die Zwischenablage und kopiere sie dann noch einmal.",
+  "236089fd38075728": "Diese Regel kann nicht ausgeführt werden",
+  "c36edd4ab93edc3a": "Bearbeite diese Regel, um eine andere Bedingung zu wählen, oder entferne sie."
 }

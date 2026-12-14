@@ -22,6 +22,7 @@ import {
   gateFor,
   KIN_REQUIRED_PHONE_LEVEL,
   gateKinFile,
+  loadAppHelp,
   loadAppRequirement,
   recordClientBuild,
   TOO_OLD,
@@ -271,5 +272,53 @@ it.effect("the owner's own phone, paired the standard way, is listed under the o
       (yield* builds(handlers)).phones.map(({ person, level }) => ({ person, level })),
       [{ person: name?.display_name ?? "(no owner name)", level: 1 }],
     );
+  }).pipe(Effect.provide(kin)),
+);
+
+const helpWith = (env: Record<string, string>) =>
+  loadAppHelp().pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))));
+
+it.effect(
+  "Get help shows the host's support contact only when it is a plain email or web link",
+  () =>
+    Effect.gen(function* () {
+      const set = yield* helpWith({
+        KIN_SUPPORT_EMAIL: " help@example.com ",
+        KIN_SUPPORT_URL: "https://support.example.com/avalon",
+        KIN_BUILD_COMMIT: "a".repeat(40),
+      });
+      assert.deepStrictEqual(set.support, {
+        email: "help@example.com",
+        url: "https://support.example.com/avalon",
+      });
+      assert.strictEqual(set.hostCommit, "a".repeat(40));
+      assert.deepStrictEqual((yield* helpWith({})).support, { email: null, url: null });
+      for (const [email, url] of [
+        ["help@example.com?subject=hi", "javascript:alert(1)"],
+        ["mailto:help@example.com", "data:text/html,hi"],
+        ["Help Desk <help@example.com>", "file:///etc/passwd"],
+        ["not an address", "support.example.com"],
+      ] as const) {
+        const help = yield* helpWith({ KIN_SUPPORT_EMAIL: email, KIN_SUPPORT_URL: url });
+        assert.deepStrictEqual(help.support, { email: null, url: null }, `${email} ${url}`);
+      }
+      assert.isNull((yield* helpWith({ KIN_BUILD_COMMIT: "$(rm -rf ~)" })).hostCommit);
+    }),
+);
+
+it.effect("every signed-in person reads Get help, with the host's migration level", () =>
+  Effect.gen(function* () {
+    yield* pairSession(session.sessionId);
+    const handlers = yield* makeKinHandlers(
+      session,
+      undefined,
+      atMinimum(null, { surface: "web" }),
+    );
+    const help = yield* call(handlers, "kin.app.help") as Effect.Effect<{
+      hostVersion: string;
+      migrationLevel: number | null;
+    }>;
+    assert.isNotEmpty(help.hostVersion);
+    assert.isAbove(help.migrationLevel ?? 0, 0);
   }).pipe(Effect.provide(kin)),
 );

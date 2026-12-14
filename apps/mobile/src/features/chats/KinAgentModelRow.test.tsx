@@ -1,11 +1,22 @@
 import { KIN_MODEL_COST } from "@t3tools/client-runtime/kin/kinModelCost";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { mFallback } from "gt-react-native";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import type { ModelOption } from "../../lib/modelOptions";
-import { KinAgentEffortAdvice } from "./KinAgentModelRow";
+import { KinAgentEffortAdvice, useKinAgentModelOptions } from "./KinAgentModelRow";
+
+const { serverConfig } = vi.hoisted(() => ({
+  serverConfig: { current: null as ServerConfig | null },
+}));
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
@@ -22,7 +33,9 @@ vi.mock("../../components/ui/AppText", () => ({
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Menu", () => ({ Menu: ({ children }: Props) => <>{children}</> }));
-vi.mock("../../state/entities", () => ({ useEnvironmentServerConfig: () => null }));
+vi.mock("../../state/entities", () => ({
+  useEnvironmentServerConfig: () => serverConfig.current,
+}));
 
 const option = (driver: string, model: string) =>
   ({
@@ -65,4 +78,40 @@ it("tells the owner a heavy model uses up the allowance and where to pair a ligh
 it("says nothing about cost for a lighter model", async () => {
   const container = await render("claude-haiku-5-5");
   expect(container.textContent).toBe("");
+});
+
+it("lists only signed-in providers in the phone model picker", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const provider = (id: string, authStatus: "authenticated" | "unauthenticated", slug: string) => ({
+    instanceId: ProviderInstanceId.make(id),
+    driver: ProviderDriverKind.make(id),
+    enabled: true,
+    installed: true,
+    version: "1.0.0",
+    status: authStatus === "authenticated" ? ("ready" as const) : ("error" as const),
+    auth: { status: authStatus },
+    models: [{ slug, name: slug, isCustom: false, capabilities: null }],
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    skills: [],
+    slashCommands: [],
+  });
+  serverConfig.current = {
+    settings: { ...DEFAULT_SERVER_SETTINGS, kinNonClaudeAgents: true },
+    providers: [
+      provider("claudeAgent", "authenticated", "claude-sonnet-4-6"),
+      provider("codex", "unauthenticated", "gpt-5.3-codex"),
+    ],
+  } as unknown as ServerConfig;
+  let seen: ReadonlyArray<string> = [];
+  function Probe() {
+    const { modelOptions } = useKinAgentModelOptions(EnvironmentId.make("env-1"));
+    seen = modelOptions.map((item) => item.selection.instanceId);
+    return null;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => root.render(<Probe />));
+  unmount = () => act(async () => root.unmount());
+  expect(seen).toEqual(["claudeAgent"]);
+  serverConfig.current = null;
 });

@@ -139,6 +139,9 @@ import { RegistryContext } from "@effect/atom-react";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { environmentSession } from "../../state/session";
 import { KinSpacePage } from "../KinSpacePage";
+// The header's commands are a lazy part. Loaded here, its first fetch from the dev server never
+// lands inside a one-second wait.
+import "./SpaceCommand";
 
 const zoya = KinPersonId.make("person-zoya");
 const DIRECTORY = {
@@ -660,6 +663,7 @@ describe("a Space's adds in its header", () => {
       .toBe("New deal");
     const first = adds.getByRole("button").first().element().textContent;
     await userEvent.click(page.getByRole("button", { name: "More ways to add" }));
+    await expect.element(page.getByRole("menuitem").first()).toBeVisible();
     const rest = page
       .getByRole("menuitem")
       .elements()

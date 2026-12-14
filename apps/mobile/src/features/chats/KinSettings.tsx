@@ -44,6 +44,7 @@ import { KinDeveloperSettings } from "./KinDeveloperScreen";
 import { KinMailRulesSettingsRow } from "./connections/KinMailRules";
 import { KinRulesSettingsRow } from "./KinRulesScreen";
 import { KinDealsSettingsRow } from "./KinDealsSettings";
+import { KinGetHelp } from "./KinGetHelp";
 import { KinChatsSettleRows } from "./KinChatsSettleRows";
 import { kinClient } from "./state/kinClient";
 import { KinQuietHoursRows } from "./KinQuietHoursRows";
@@ -363,6 +364,9 @@ export function KinSettings(props: {
           ])}
           {companySection(gt`Activity`, ["watches", "host"])}
           {company !== null && rows.company.includes("stop") ? <KinStopRows {...company} /> : null}
+          {host._tag === "host" ? (
+            <KinGetHelp environmentId={host.environmentId} orgId={orgId} />
+          ) : null}
           {company === null ? null : <KinDeveloperSettings {...company} />}
         </KinScrollView>
       </ScreenContent>

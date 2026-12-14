@@ -1,20 +1,25 @@
 import { KIN_RECOVERY_REDEEM_ROUTE, KinRecoveryRedeemRequest } from "@t3tools/contracts";
+import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
 import { KinServer } from "../KinServer.ts";
 import * as Recovery from "./recoveryCodes.ts";
 
 const decode = Schema.decodeUnknownEffect(KinRecoveryRedeemRequest);
-const noStore = { "cache-control": "no-store" };
+// A code is 34 characters; anything near this size is not one.
+const MAX_BODY_BYTES = 1024;
+const answer = (status: number) =>
+  HttpServerResponse.empty({ status, headers: { "cache-control": "no-store" } });
 
 /**
  * Redeems a recovery code with no session. It answers with a one-time credential the client
  * spends through the person's usual sign-in, so this route mints no session itself. Nothing here
- * logs the body, and every refusal reads the same.
+ * logs the body, and every refusal of a code reads the same.
  */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -24,10 +29,20 @@ export const layer = Layer.effectDiscard(
       "POST",
       KIN_RECOVERY_REDEEM_ROUTE,
       Effect.gen(function* () {
-        const kin = yield* KinServer;
-        if (Option.isNone(kin.services)) return HttpServerResponse.empty({ status: 503 });
         const request = yield* HttpServerRequest.HttpServerRequest;
+        // The phone sends no Origin; a page elsewhere may not spend a code it was shown.
+        if (!(yield* auth.isBrowserOriginAllowed(request))) return answer(403);
+        // A JSON body also keeps plain cross-site forms out.
+        if (
+          request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !==
+          "application/json"
+        )
+          return answer(415);
+        if (Number(request.headers["content-length"] ?? "0") > MAX_BODY_BYTES) return answer(413);
+        const kin = yield* KinServer;
+        if (Option.isNone(kin.services)) return answer(503);
         const input = yield* request.json.pipe(
+          Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
           Effect.flatMap(decode),
           Effect.orElseSucceed(() => ({ code: "" })),
         );
@@ -36,12 +51,11 @@ export const layer = Layer.effectDiscard(
           Effect.provideService(EnvironmentAuth, auth),
           Effect.provideContext(kin.services.value),
         );
-        if (outcome._tag === "locked")
-          return HttpServerResponse.empty({ status: 429, headers: noStore });
-        if (outcome._tag === "refused")
-          return HttpServerResponse.empty({ status: 400, headers: noStore });
-        return yield* HttpServerResponse.json(outcome.result, { headers: noStore });
-      }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500 }))),
+        if (outcome._tag === "refused") return answer(400);
+        return yield* HttpServerResponse.json(outcome.result, {
+          headers: { "cache-control": "no-store" },
+        });
+      }).pipe(Effect.orElseSucceed(() => answer(500))),
     );
   }),
 );

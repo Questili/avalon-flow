@@ -26,6 +26,7 @@
     ".github/workflows/kin.yml",
     ".github/workflows/kin-pr-reminders.yml",
     ".github/workflows/kin-security.yml",
+    ".github/workflows/kin-desktop-release.yml",
     "KIN.md",
     "docs/operations/kin-*",
     "docs/user/kin*",

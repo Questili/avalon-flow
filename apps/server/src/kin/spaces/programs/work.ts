@@ -1,10 +1,12 @@
 import {
   kinCharacterSeat,
   KinRecordState,
+  KinSpaceId,
   type KinAgentId,
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -15,8 +17,9 @@ import type { OperationCaller } from "../../operations/Operations.ts";
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
-import { dueMillis } from "../../work/ownerWork.ts";
-import { type RecordRow } from "../../work/recordRows.ts";
+import { dueMillis, tellMoved } from "../../work/ownerWork.ts";
+import { dayIn } from "../../work/money.ts";
+import { ownerZone, startOfDay, type RecordRow } from "../../work/recordRows.ts";
 import { isFieldDate, listDef, typedText, type ListDef } from "../../work/registers.ts";
 import { KIN_OWNER_LEVEL, teamLists } from "../../work/teamView.ts";
 import { isSpaceRegister, resolveCustomRegister } from "../customRegisterSource.ts";
@@ -43,10 +46,25 @@ export interface WorkInput {
   readonly agentId: KinAgentId;
   /** The run step's stable idempotency key: a retried step finds its own write. */
   readonly token: string;
+  /** Which workflow and Space ran this step; kept on the record's origin key. */
+  readonly processId?: string;
+  readonly space?: KinSpaceId;
   readonly effect: PendingAction;
 }
 
 const TOKEN = /^[A-Za-z0-9:._-]{1,160}$/;
+const PROCESS_ID = /^[A-Za-z0-9._-]{1,80}$/;
+const SPACE_ID = /^[a-z][a-z0-9-]{0,39}$/;
+const WORKFLOW_ORIGIN = /^process:wf:([A-Za-z0-9._-]{1,80}):([a-z][a-z0-9-]{0,39}):/;
+
+/** Extracts workflow and Space ids stored in a task's `origin_key`; null for pre-change or hand-made tasks. */
+export function parseWorkflowOrigin(
+  originKey: string,
+): { readonly processId: string; readonly spaceId: KinSpaceId } | null {
+  const match = WORKFLOW_ORIGIN.exec(originKey);
+  if (!match) return null;
+  return { processId: match[1]!, spaceId: KinSpaceId.make(match[2]!) };
+}
 const KEY = /^[A-Za-z0-9-]{1,40}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TITLE_MAX = 200;
@@ -221,34 +239,84 @@ const stepOf = (input: WorkInput) => {
     via: `process:${token}`,
     opId: `process:${token}`,
   };
-  return { writer, caller, originKey: `process:${token}` };
+  const originKey =
+    input.processId !== undefined &&
+    input.space !== undefined &&
+    PROCESS_ID.test(input.processId) &&
+    SPACE_ID.test(input.space)
+      ? `process:wf:${input.processId}:${input.space}:${token}`
+      : `process:${token}`;
+  return { writer, caller, originKey };
 };
 
+const LEFT = "The person this task was for has left the company, so it went to you.";
+const TEAMMATE_TASKS_PER_DAY = 20;
+const FULL = `This workflow already gave ${TEAMMATE_TASKS_PER_DAY} tasks to teammates today, so this one went to you.`;
 const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInput) {
   const { values } = input.effect;
-  yield* only(values, ["title", "notes"]);
+  yield* only(values, ["title", "notes", "assignee"]);
   const title = yield* required(values, "title", TITLE_MAX);
   const notes = yield* optional(values, "notes", NOTES_MAX);
+  const meant = typeof values.assignee === "string" ? values.assignee : undefined;
   const { writer, caller, originKey } = stepOf(input);
+  // Every task a workflow makes is keyed under it, so today's count for teammates is one range.
+  const given = `process:wf:${input.processId}:`;
+  if (meant !== undefined && (input.processId === undefined || !originKey.startsWith(given)))
+    return yield* refuse("scope", "Only a workflow run can give a task to a teammate.");
   const ops = yield* Operations.resolve();
   const outcome = yield* ops.run(OPERATION_REGISTRY["record.add"].name, caller, {
-    args: { action: "createTask", list: "work", fields: Object.keys(values).toSorted() },
+    args: {
+      action: "createTask",
+      list: "work",
+      fields: Object.keys(values).toSorted(),
+      ...(input.processId !== undefined && input.space !== undefined
+        ? { processId: input.processId, space: input.space }
+        : {}),
+    },
     execute: Effect.fn("ProcessWork.createTaskWrite")(function* () {
       yield* liveIdentity(input);
+      const sql = yield* SqlClient.SqlClient;
+      // The stored id, never the name again: someone else can take a departed person's name.
+      const [kept] =
+        meant === undefined
+          ? []
+          : yield* sql<{ id: KinPersonId }>`SELECT person_id AS id FROM kin_people
+              WHERE org_id = ${input.orgId} AND person_id = ${meant} AND removed_at IS NULL`;
+      let note = meant !== undefined && kept === undefined ? LEFT : undefined;
+      if (kept !== undefined && kept.id !== input.personId) {
+        const zone = yield* ownerZone(input.orgId);
+        const since = startOfDay(dayIn(yield* Clock.currentTimeMillis, zone), zone);
+        // The (org_id, origin_key) unique index bounds this to the workflow's own tasks.
+        const [today] = yield* sql<{ n: number }>`SELECT count(*) AS n FROM kin_records
+          WHERE org_id = ${input.orgId} AND origin_key >= ${given}
+            AND origin_key < ${given.slice(0, -1) + ";"} AND created_at >= ${since}
+            AND NOT (owner_kind = 'person' AND owner_id = ${input.personId})`;
+        if ((today?.n ?? 0) >= TEAMMATE_TASKS_PER_DAY) note = FULL;
+      }
+      const holder = kept !== undefined && note === undefined ? kept.id : input.personId;
       const records = yield* KinRecords;
       const { row } = yield* records.create(input.orgId, writer, {
         originKey,
         list: "work",
         title,
-        owner: { _tag: "person", personId: input.personId },
+        owner: { _tag: "person", personId: holder },
         ...(notes === undefined || notes === "" ? {} : { notes }),
       });
       if (row.registerId !== "work" || row.sensitive !== 0)
         return yield* refuse("scope", "That step's task isn't ordinary team work.");
-      return row.key;
+      return { key: row.key, holder, ...(note === undefined ? {} : { note }) };
     }),
   });
-  return outcome.value;
+  const { key, holder, note } = outcome.value;
+  if (holder !== input.personId) {
+    const made = yield* (yield* KinRecords).get(input.orgId, key);
+    yield* tellMoved(
+      { _tag: "person", orgId: input.orgId, personId: input.personId },
+      undefined,
+      made,
+    );
+  }
+  return { value: key, ...(note === undefined ? {} : { note }) };
 });
 
 const createEntry = Effect.fn("ProcessWork.createEntry")(function* (input: WorkInput) {
@@ -322,6 +390,16 @@ const updateRecord = Effect.fn("ProcessWork.updateRecord")(function* (input: Wor
       yield* liveIdentity(input);
       if (yield* alreadyDone(input.orgId, opId)) return key;
       const row: RecordRow = yield* ordinaryRecord(input.orgId, input.personId, key);
+      if (
+        title !== undefined &&
+        input.effect.computedTitle &&
+        row.registerId === "work" &&
+        !(row.ownerKind === "person" && row.ownerId === input.personId)
+      )
+        return yield* refuse(
+          "scope",
+          `${row.key} is a teammate’s task, so a workflow can retitle it only with plain words: they may not see the record that started it.`,
+        );
       if (state !== undefined && state !== row.state) {
         const def = yield* listDef(input.orgId, row.registerId);
         if (def === undefined || !def.states.includes(state))
@@ -386,26 +464,26 @@ const isRefused = Schema.is(ProcessWorkRefused);
 /**
  * A process step's work through the same guarded writers an agent's tools use: as the company's
  * Chief of staff for the process's owner, with no turn of its own, on ordinary team work only.
- * Returns the entry's key. `requestApproval` and `sendMessage` are not work and are refused here.
+ * Returns the entry's key, and a note when a task's assignee has left. `requestApproval` and `sendMessage` are not work and are refused here.
  */
-export const runWork = Effect.fn("ProcessWork.run")(function* (input: WorkInput) {
+export const runStep = Effect.fn("ProcessWork.run")(function* (input: WorkInput) {
   if (!TOKEN.test(input.token)) return yield* refuse("input", "The step's token isn't usable.");
   const run = (() => {
     switch (input.effect.action) {
       case "createTask":
         return createTask(input);
       case "createEntry":
-        return createEntry(input);
+        return Effect.map(createEntry(input), (value) => ({ value }));
       case "updateRecord":
-        return updateRecord(input);
+        return Effect.map(updateRecord(input), (value) => ({ value }));
       case "linkRecords":
-        return linkRecords(input);
+        return Effect.map(linkRecords(input), (value) => ({ value }));
       case "requestApproval":
       case "sendMessage":
         return Effect.fail(refuse("scope", "That step isn't work on an entry."));
     }
   })();
-  const value: Value = yield* run.pipe(
+  const done: { readonly value: Value; readonly note?: string } = yield* run.pipe(
     Effect.mapError((error) =>
       isRefused(error)
         ? error
@@ -417,5 +495,6 @@ export const runWork = Effect.fn("ProcessWork.run")(function* (input: WorkInput)
           ),
     ),
   );
-  return value;
+  return done;
 });
+export const runWork = (input: WorkInput) => Effect.map(runStep(input), (done) => done.value);

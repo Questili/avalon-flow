@@ -8718,7 +8718,6 @@
   "fd8c46477b95644c": "Replies to mail we sent",
   "7735d0f379314109": "Mail that names one of our invoices or quotes",
   "a55cfee327f0a57e": "Mail from a known contact",
-  "b937355fc3666915": "Mail from a sender whose bill was filed before",
   "2a507ebca43260cd": "Automated notices",
   "3f337917c434eb9b": "Automated mail with a file",
   "994146b33c6b245f": "Newsletters and other automated mail",
@@ -16183,5 +16182,14 @@
     ["projects"],
     " visas här. Det finns inga än."
   ],
-  "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."]
+  "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."],
+  "0ad9235df250bfc5": "Skapad av ett arbetsflöde",
+  "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]],
+  "fd11d2b11236decf": "Få hjälp",
+  "11069e5870f8cc3e": "Kopiera detaljerna och lägg till dem i ditt meddelande.",
+  "189f361bd61303aa": "Kopiera detaljerna och skicka dem till den som satte upp Avalon Flow för ditt företag.",
+  "2a25d4c2e2692f29": "Öppna hjälpsidan",
+  "2964c187d48cd6e9": "Det gick inte att kopiera detaljerna. Låt den här appen använda urklipp och kopiera dem sedan igen.",
+  "236089fd38075728": "Den här regeln kan inte köras",
+  "c36edd4ab93edc3a": "Redigera regeln för att välja ett annat villkor, eller ta bort den."
 }

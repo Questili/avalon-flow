@@ -1,9 +1,20 @@
-import { AuthSessionId, AuthStandardClientScopes, EnvironmentId } from "@t3tools/contracts";
+import { RegistryProvider } from "@effect/atom-react";
+import { kinTeamAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
+import { kinDirectoryOrgsAtom } from "@t3tools/client-runtime/kin/kinRefresh";
+import {
+  AuthSessionId,
+  AuthStandardClientScopes,
+  EnvironmentId,
+  KinOrgId,
+  KinPersonId,
+} from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { connectionAtomRuntime } from "../../connection/runtime";
 import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 
@@ -52,6 +63,43 @@ describe("Sharing & access says what it offers", () => {
 
   it("says nothing of the kind once other devices can connect", async () => {
     await using screen = await renderHeader(false);
+    await screen.getByRole("button", { name: "Create link" }).click();
+
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    expect(page.getByText(/works only in a browser or app on this machine/).query()).toBeNull();
+  });
+
+  it("hides the local-only note when the host reports a public address", async () => {
+    const publicEnv = EnvironmentId.make("public-host");
+    const orgId = KinOrgId.make("org-1");
+    const me = {
+      orgId,
+      personId: KinPersonId.make("owner-1"),
+      access: "owner" as const,
+      publicUrl: "https://h01.example.org",
+    };
+    await using screen = await render(
+      <RegistryProvider
+        initialValues={[
+          Atom.initialValue(kinDirectoryOrgsAtom(publicEnv), [orgId]),
+          Atom.initialValue(
+            kinTeamAccessAtom(connectionAtomRuntime, publicEnv, orgId),
+            AsyncResult.success(me),
+            { skipInitialRun: true },
+          ),
+        ]}
+      >
+        <AuthorizedClientsHeaderAction
+          environmentId={publicEnv}
+          onPairingLinkCreated={() => {}}
+          clientSessions={null}
+          isRevokingOtherClients={false}
+          onRevokeOtherClients={() => {}}
+          delegatableScopes={[...AuthStandardClientScopes]}
+          localOnly
+        />
+      </RegistryProvider>,
+    );
     await screen.getByRole("button", { name: "Create link" }).click();
 
     await expect.element(page.getByRole("dialog")).toBeVisible();

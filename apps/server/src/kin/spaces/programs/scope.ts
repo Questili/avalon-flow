@@ -2,6 +2,7 @@ import { KinChatError, type KinOrgId, type KinPersonId } from "@t3tools/contract
 import * as Effect from "effect/Effect";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import { describe, escape } from "./describe.ts";
+import { namedAssignees } from "./assignee.ts";
 import { clientEquality, type Process, type Term } from "./model.ts";
 import { workflowRecord } from "./recordAccess.ts";
 import { workflowWords } from "./words.ts";
@@ -38,9 +39,10 @@ export const availableClient = Effect.fn("SpaceProcesses.availableClient")(funct
 
 export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(function* (
   person: { orgId: KinOrgId; personId: KinPersonId },
-  process: Process,
+  saved: Process,
   mode: "check" | "display",
 ) {
+  const process = yield* namedAssignees(person.orgId, saved);
   const words = yield* workflowWords(person.orgId, process);
   const { start } = process;
   if (!("list" in start)) return describe(process, words);
