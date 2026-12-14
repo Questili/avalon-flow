@@ -31,6 +31,7 @@ const shape = (item: {
 const offset = Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
 export const ListInput = Schema.Struct({
   folderId: Schema.optional(KinFileId),
+  view: Schema.optional(Schema.Literal("trash")),
   query: Schema.optional(KinFilesSearchInput.fields.query),
   offset,
 });
@@ -102,6 +103,11 @@ export const list = leadTool(
         );
       return rendered;
     });
+    if (input.view && (input.query !== undefined || input.folderId !== undefined))
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: "List Trash without a folder or query.",
+      });
     if (input.query !== undefined) {
       if (input.folderId !== undefined || input.offset !== undefined)
         return yield* new KinChatError({

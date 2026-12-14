@@ -23,6 +23,7 @@ import { KinDeveloperScreen } from "./KinDeveloperScreen";
 import { KinDealEditScreen } from "./KinDealEditScreen";
 import { KinDealNewScreen } from "./KinDealNewScreen";
 import { KinDealScreen } from "./KinDealScreen";
+import { KinRecordLandingScreen } from "./KinRecordLanding";
 import { KinDealsConcernScreen } from "./KinDealsConcernScreen";
 import { KinDealStagesScreen } from "./KinDealsSettings";
 import { KinScheduledItemScreen, KinScheduledScreen } from "./KinScheduledScreen";
@@ -366,6 +367,11 @@ export const KIN_SCREENS = {
     screen: KinProjectScreen,
     linking: "kin/:environmentId/:orgId/projects/:project",
     options: pageRoute({ title: "Project" }),
+  }),
+  KinRecordLanding: createNativeStackScreen({
+    screen: KinRecordLandingScreen,
+    linking: "kin/:environmentId/:orgId/records/:kind/:key",
+    options: pageRoute(),
   }),
   KinDeal: createNativeStackScreen({
     screen: KinDealScreen,

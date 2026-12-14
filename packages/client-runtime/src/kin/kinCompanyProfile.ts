@@ -70,15 +70,14 @@ export const KIN_COMPANY = {
       ),
       msg("It includes teammates, roles and access."),
       msg("The ZIP includes chats you can read and their attachments."),
-      msg("It also includes current agent memory you can read."),
+      msg("Agent memory includes only titles and previews."),
       msg(
         "Import restores clients, contacts, projects and entries. Keep the other files for reference.",
       ),
     ],
     leaves: msg(
-      "This is a partial copy. Credentials, sessions and bank details stay out. See README.txt for details.",
+      "It is not a full backup. Credentials, sessions and bank details stay out. See README.txt for details.",
     ),
-    onComputer: msg("On your computer, open Settings › Company details › Download everything."),
     action: "Download everything",
     preparing: "Preparing…",
     started: "Your download has started.",

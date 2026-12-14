@@ -23,6 +23,8 @@ import type { RecommendPlan } from "../widgets/cardPlans.ts";
 import { candidateGate } from "../work/statements/bankAlertCandidates.ts";
 import {
   BANK_SENDER_RULE,
+  companyAlertMailbox,
+  HELD_ALERT_WINDOW,
   liveHeldMail,
   list as listSenders,
 } from "../work/statements/bankSenderRows.ts";
@@ -496,11 +498,72 @@ const bankSender = Effect.fn("KinRecommendRules.bankSender")(function* (
   });
 });
 
+const bankEnding = Effect.fn("KinRecommendRules.bankEnding")(function* (ctx: RuleContext) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    address: string;
+    bank: string;
+    ending: string;
+    mailbox: string;
+    connection: string;
+    count: number;
+    first: number;
+  }>`SELECT a.sender_address AS address, a.bank, a.account AS ending,
+      COALESCE(c.account_label, c.label) AS mailbox, c.connection_id AS connection,
+      COUNT(*) AS count, MIN(a.sent_at) AS first
+    FROM kin_bank_alerts a JOIN kin_connections c
+      ON c.org_id = a.org_id AND c.connection_id = a.connection_id
+    WHERE a.org_id = ${ctx.orgId} AND a.outcome = 'other_account'
+      AND a.account IS NOT NULL AND a.reference IS NULL AND ${companyAlertMailbox(sql)}
+      AND a.sent_at BETWEEN ${ctx.at - HELD_ALERT_WINDOW} AND ${ctx.at}
+    GROUP BY a.sender_address, a.bank, a.account, c.connection_id ORDER BY c.connection_id`;
+  if (rows.length === 0) return [];
+  const senders = yield* listSenders(ctx.orgId);
+  const groups = Map.groupBy(rows, (r) => JSON.stringify([r.address, r.bank, r.ending]));
+  const verdicts: Array<Verdict> = [];
+  for (const group of groups.values()) {
+    const { address, bank, ending } = group[0]!;
+    const sender = senders.find((s) => s.address === address);
+    if (
+      sender?.state !== "approved" ||
+      sender.bankName !== bank ||
+      sender.accounts.includes(ending)
+    )
+      continue;
+    const count = group.reduce((n, row) => n + row.count, 0);
+    const since = formatDay(ctx, Math.min(...group.map((r) => r.first)));
+    const noticed = `${bank} · ${address} · ${group.map((r) => r.mailbox).join(", ")}. ${count} ${count === 1 ? "message" : "messages"} waiting since ${since}.`;
+    const gives = `${sender.accounts.map((a) => `••${a}`).join(", ")} will stay on.`;
+    if (noticed.length + gives.length > 1300) continue;
+    verdicts.push({
+      _tag: "fires",
+      candidate: {
+        rule: "bank_ending",
+        subject: `${address}:${ending}`,
+        weight: count,
+        urgent: true,
+        ask: `Count alerts for ••${ending} too?`,
+        noticed,
+        gives,
+        change: {
+          kind: "bank_ending",
+          address,
+          bankName: bank,
+          ending,
+          accounts: sender.accounts,
+          mailboxes: group.map((r) => JSON.stringify([r.connection, r.mailbox])),
+        },
+      },
+    });
+  }
+  return verdicts;
+});
+
 /**
  * Rules in rank order: the first that fires speaks. The limit that holds every agent back comes
  * first, then a connection, then one paused agent.
  */
-export const RULES = [dailyLimit, connectionPaused, agentPaused, bankSender] as const;
+export const RULES = [dailyLimit, connectionPaused, agentPaused, bankSender, bankEnding] as const;
 
 /** The rule a change came from, asked again for that change's one subject, as the tap does. */
 export const ruleFor = (ctx: RuleContext, change: RecommendChange) => {
@@ -513,6 +576,8 @@ export const ruleFor = (ctx: RuleContext, change: RecommendChange) => {
       return { rule: CONNECTION_PAUSED, verdicts: connectionPaused(ctx, change) };
     case "agent_resume":
       return { rule: AGENT_PAUSED, verdicts: agentPaused(ctx, change) };
+    case "bank_ending":
+      return { rule: "bank_ending", verdicts: bankEnding(ctx) };
     case "bank_sender":
       return { rule: BANK_SENDER_RULE, verdicts: bankSender(ctx, change) };
   }

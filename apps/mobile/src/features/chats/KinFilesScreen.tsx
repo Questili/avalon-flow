@@ -15,6 +15,7 @@ import {
   KIN_FILES,
   KIN_FILES_SORTS,
   kinFileActions,
+  kinFileOwnersOnlySwitch,
   kinFileMoreLabel,
   kinFileRow,
   kinFilesBrowse,
@@ -222,7 +223,7 @@ export function KinFilesPage(
   const host = useKinHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
   const changes = useKinFilesChanges(props, m);
-  const { canChange, canEmpty } = changes;
+  const { canChange, canEmpty, canLabel } = changes;
   const found = useKinFilesSearch(props, m, { focused, viewer: names.me });
   const getFile = useAtomCommand(kinFiles.get, quiet);
   const done = useAtomValue(kinFilesDoneAtom);
@@ -415,7 +416,29 @@ export function KinFilesPage(
         return report(await changes.trash([item.id]));
       case "restore":
         return report(await changes.restore([item.id]));
+      case "ownersOnly": {
+        const sight = kinFileOwnersOnlySwitch(item, m);
+        if (sight !== null && sight.off === null) return ownersOnly(item, !sight.checked);
+      }
     }
+  };
+
+  // Sharing back with the team asks first when it would let people see it, as on the web.
+  const ownersOnly = async (item: KinFileItem, on: boolean, plan?: KinFilePlanId) => {
+    const outcome = await changes.ownersOnly(item, on, plan);
+    if (outcome._tag !== "wider") return report(outcome);
+    Dialog.alert(
+      kinFilesWiderTitle(outcome.gains, m),
+      outcome.text,
+      [
+        { text: m(KIN_FILES.cancel), style: "cancel" },
+        {
+          text: kinFilesWidenLabel(outcome.gains, m),
+          onPress: () => void ownersOnly(item, on, outcome.planId),
+        },
+      ],
+      { cancelable: true },
+    );
   };
 
   const undo = async (change: NonNullable<typeof toast>, plan?: KinFilePlanId) => {
@@ -509,6 +532,7 @@ export function KinFilesPage(
         names={names}
         now={now}
         canChange={canChange}
+        canLabel={canLabel}
         busy={busy !== null}
         onAct={(action) =>
           item === "recent" ? push({ view: "recent" }) : void act(action, item, path)
@@ -679,7 +703,16 @@ export function KinFilesPage(
           data={rows}
           keyExtractor={(row) => row.key}
           getItemType={(row) => ("tiles" in row ? "grid" : "item")}
-          extraData={[names, canChange, busy, now.getTime(), display.sort, display.view, columns]}
+          extraData={[
+            names,
+            canChange,
+            canLabel,
+            busy,
+            now.getTime(),
+            display.sort,
+            display.view,
+            columns,
+          ]}
           estimatedItemSize={72}
           recycleItems
           ListHeaderComponent={
@@ -832,6 +865,7 @@ function KinFileRow(props: {
   readonly names: Parameters<typeof kinFileRow>[1];
   readonly now: Date;
   readonly canChange: boolean;
+  readonly canLabel: boolean;
   readonly busy: boolean;
   readonly onAct: (action: string) => void;
 }) {
@@ -861,7 +895,11 @@ function KinFileRow(props: {
   const actions =
     item === "recent" || inTrash || props.openOnly
       ? []
-      : kinFileMenuActions(item, { change: props.canChange, busy: props.busy }, m);
+      : kinFileMenuActions(
+          item,
+          { change: props.canChange, label: props.canLabel, busy: props.busy },
+          m,
+        );
   const menu =
     actions.length === 0 ? null : (
       <Menu

@@ -206,6 +206,11 @@ describe("kinSpaceHome", () => {
       ],
     });
     const selected = kinSpaceHome(view, m, "setup");
+    expect(selected.choices).not.toHaveLength(0);
+    expect(
+      kinSpaceHome({ ...view, space: "mine-inventedrota00001", privateArchived: true }, m, "setup")
+        .choices,
+    ).toEqual([]);
     expect(selected.tabs.map((tab) => tab.title)).toEqual(["Tasks", "Accounts"]);
     expect(selected.page?.blocks.map((block) => block.id)).toEqual(["setup-alerts"]);
     const empty = kinSpaceHome(view, m, "removed");
