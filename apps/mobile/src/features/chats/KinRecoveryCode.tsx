@@ -116,7 +116,7 @@ function KinRecoveryCodeRows(props: Target) {
           <Button
             tone="outline"
             size="compact"
-            label={m(KIN_RECOVERY_COPY.save)}
+            label={m(KIN_RECOVERY_COPY.share)}
             onPress={() => void Share.share({ message: made.code })}
           />
           <Button

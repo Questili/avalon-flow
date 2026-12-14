@@ -81,15 +81,17 @@ can remove any other device of yours. The owner can see and remove a teammate's 
 ### If you lose your devices
 
 The owner and co-owners can keep a recovery code. In **Your devices**, choose **Make a recovery code**.
-Copy it or save it somewhere safe that isn't the device you're on: you see it only once. Making a new
-one stops the old one working, and **Remove** deletes it.
+Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share** sends it to
+another app): you see it only once. Making a new one stops the old one working, and **Remove** deletes it.
 
 On a new device, choose **Use a recovery code** on the sign-in page (on a phone, in **Join your team**)
 and enter the code; on a phone, enter your team's Avalon Flow address too. It signs that device in as you,
-once. Your other devices stay signed in: remove a lost one from **Your devices**. The owner and
-co-owners hear about every sign-in with a recovery code in the lead's chat, and **Your devices** shows
-that your code was used, so make a new one. After ten wrong codes, signing in with a code pauses for
-15 minutes.
+once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
+Your other devices stay signed in: remove a lost one from **Your devices**. The owner and each co-owner
+are told about every sign-in with a recovery code in their own chat with the Team agent (with no Team
+agent, only the owner is told, in the lead's chat), and
+**Your devices** shows that your code was used, so make a new one. A wrong code is never counted
+against you, but too many tries from one place are slowed for a moment.
 
 ### Your profile
 

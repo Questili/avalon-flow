@@ -1,4 +1,8 @@
 {
+  "bc82a4cb6c395b4b": "Trop d'essais. Patientez un instant, puis réessayez.",
+  "e1b5caaaf3d1c308": "Utilisez l'adresse https:// de votre Avalon Flow.",
+  "d7a7db2f0bf9715f": "Cette connexion reste ouverte pendant 10 minutes. Appuyez sur Continuer pour l'utiliser.",
+  "6a46665bf291e113": "Partager",
   "7b7f23c2e2b78d65": "Code de récupération",
   "8b3b1c8d5eb89070": "Vous connecte si vous perdez vos appareils. Gardez-le en lieu sûr, hors de cet appareil.",
   "3a4f834900990cbc": "Créer un code de récupération",
@@ -15,7 +19,6 @@
   "541f87189ef62a0b": "Appareils perdus ? Votre code de récupération connecte cet appareil en votre nom. Il ne sert qu'une fois.",
   "4d02ecdf17d79789": "Adresse Avalon Flow",
   "fe3c4184ba7b83b7": "Ce code n'a pas fonctionné. Vérifiez qu'il ne contient pas de faute.",
-  "e1fc47338dc60bae": "Trop de codes erronés. La connexion par code est suspendue pendant 15 minutes.",
   "2b833989e6734e15": "Impossible de joindre Avalon Flow à cette adresse.",
   "05ed65ee4d8ecdf6": "Code accepté. Il est maintenant utilisé : créez-en un nouveau dans Vos appareils une fois connecté.",
   "b6b475c5172c6aea": ["Créé ", ["when"], "."],

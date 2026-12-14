@@ -1,4 +1,8 @@
 {
+  "bc82a4cb6c395b4b": "Zbyt wiele prób. Odczekaj chwilę i spróbuj ponownie.",
+  "e1b5caaaf3d1c308": "Użyj adresu https:// swojego Avalon Flow.",
+  "d7a7db2f0bf9715f": "To logowanie pozostaje otwarte przez 10 minut. Naciśnij Dalej, aby z niego skorzystać.",
+  "6a46665bf291e113": "Udostępnij",
   "7b7f23c2e2b78d65": "Kod odzyskiwania",
   "8b3b1c8d5eb89070": "Pozwala się zalogować, jeśli stracisz swoje urządzenia. Trzymaj go w bezpiecznym miejscu, poza tym urządzeniem.",
   "3a4f834900990cbc": "Utwórz kod odzyskiwania",
@@ -15,7 +19,6 @@
   "541f87189ef62a0b": "Straciłeś urządzenia? Kod odzyskiwania zaloguje to urządzenie jako Ty. Działa raz.",
   "4d02ecdf17d79789": "Adres Avalon Flow",
   "fe3c4184ba7b83b7": "Ten kod nie zadziałał. Sprawdź, czy nie ma literówek.",
-  "e1fc47338dc60bae": "Zbyt wiele błędnych kodów. Logowanie kodem jest wstrzymane na 15 minut.",
   "2b833989e6734e15": "Nie udało się połączyć z Avalon Flow pod tym adresem.",
   "05ed65ee4d8ecdf6": "Kod przyjęty. Jest już zużyty, więc po zalogowaniu utwórz nowy w Twoich urządzeniach.",
   "b6b475c5172c6aea": ["Utworzono ", ["when"], "."],

@@ -1,4 +1,7 @@
 {
+  "bc82a4cb6c395b4b": "Tentativas demais. Aguarde um momento e tente novamente.",
+  "e1b5caaaf3d1c308": "Use o endereço https:// do seu Avalon Flow.",
+  "d7a7db2f0bf9715f": "Este acesso fica aberto por 10 minutos. Toque em Continuar para usá-lo.",
   "7b7f23c2e2b78d65": "Código de recuperação",
   "8b3b1c8d5eb89070": "Faz seu login se você perder seus dispositivos. Guarde em um lugar seguro, fora deste dispositivo.",
   "3a4f834900990cbc": "Criar um código de recuperação",
@@ -15,7 +18,6 @@
   "541f87189ef62a0b": "Perdeu seus dispositivos? Seu código de recuperação faz login neste dispositivo como você. Funciona uma vez.",
   "4d02ecdf17d79789": "Endereço do Avalon Flow",
   "fe3c4184ba7b83b7": "Esse código não funcionou. Confira se não há erros de digitação.",
-  "e1fc47338dc60bae": "Códigos errados demais. O login com código fica pausado por 15 minutos.",
   "2b833989e6734e15": "Não foi possível acessar o Avalon Flow nesse endereço.",
   "05ed65ee4d8ecdf6": "Código aceito. Ele já foi usado, então crie um novo em Seus dispositivos depois de entrar.",
   "b6b475c5172c6aea": ["Criado ", ["when"], "."],

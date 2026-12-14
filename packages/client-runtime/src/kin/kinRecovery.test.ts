@@ -1,7 +1,12 @@
 import { KIN_RECOVERY_REDEEM_ROUTE } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { KIN_RECOVERY_COPY, kinRecoverySignInLink, redeemKinRecoveryCode } from "./kinRecovery.ts";
+import {
+  continueKinRecovery,
+  KIN_RECOVERY_COPY,
+  kinRecoverySignInLink,
+  redeemKinRecoveryCode,
+} from "./kinRecovery.ts";
 
 const answering = (status: number, body?: unknown) => {
   const asked: Array<{ url: string; init: RequestInit | undefined }> = [];
@@ -56,5 +61,68 @@ describe("kinRecoverySignInLink", () => {
         credential: "org.invite.INVENTED",
       }),
     ).toBe("https://team.example/kin/invite#org.invite.INVENTED");
+  });
+});
+
+describe("redeemKinRecoveryCode's address", () => {
+  it("sends a code only over https, or plain http on a private network", async () => {
+    for (const address of ["http://team.example.org", "ftp://team.example.org", "file:///x"]) {
+      const host = answering(200);
+      expect(await redeemKinRecoveryCode(address, "x", host.fetchFn)).toEqual({
+        ok: false,
+        problem: KIN_RECOVERY_COPY.insecure,
+      });
+      expect(host.asked).toEqual([]);
+    }
+    for (const address of [
+      "http://192.168.1.20:3773",
+      "http://studio.local",
+      "https://team.example.org",
+    ]) {
+      const host = answering(400);
+      await redeemKinRecoveryCode(address, "x", host.fetchFn);
+      expect(host.asked).toHaveLength(1);
+    }
+  });
+});
+
+describe("continueKinRecovery", () => {
+  const steps = (pairing: Array<{ ok: boolean; error: string | null }>) => {
+    const paired: Array<string> = [];
+    const joined: Array<string> = [];
+    return {
+      paired,
+      joined,
+      pair: async (url: string) => {
+        paired.push(url);
+        return pairing.shift() ?? { ok: true, error: null };
+      },
+      join: (link: string) => void joined.push(link),
+    };
+  };
+  const owner = {
+    origin: "https://team.example",
+    result: { signIn: "pair", credential: "pairing-INVENTED" },
+  } as const;
+
+  it("pairs the owner's phone in place, so a store build never drops the link", async () => {
+    const phone = steps([{ ok: false, error: "Couldn't pair." }]);
+    // Refused once: the sign-in stays open, so Continue pairs again with the same link.
+    expect(await continueKinRecovery(owner, phone)).toEqual({ ok: false, error: "Couldn't pair." });
+    expect(await continueKinRecovery(owner, phone)).toEqual({ ok: true });
+    const link = "https://team.example/pair#token=pairing-INVENTED";
+    expect(phone.paired).toEqual([link, link]);
+    expect(phone.joined).toEqual([]);
+  });
+
+  it("sends a teammate's join link to the join screen", async () => {
+    const phone = steps([]);
+    const teammate = {
+      origin: "https://team.example",
+      result: { signIn: "invite", credential: "org.invite.INVENTED" },
+    } as const;
+    expect(await continueKinRecovery(teammate, phone)).toEqual({ ok: true });
+    expect(phone.joined).toEqual(["https://team.example/kin/invite#org.invite.INVENTED"]);
+    expect(phone.paired).toEqual([]);
   });
 });

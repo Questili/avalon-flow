@@ -1,4 +1,7 @@
 {
+  "bc82a4cb6c395b4b": "För många försök. Vänta en stund och försök igen.",
+  "e1b5caaaf3d1c308": "Använd https://-adressen till ditt Avalon Flow.",
+  "d7a7db2f0bf9715f": "Den här inloggningen är öppen i 10 minuter. Tryck på Fortsätt för att använda den.",
   "7b7f23c2e2b78d65": "Återställningskod",
   "8b3b1c8d5eb89070": "Loggar in dig om du förlorar dina enheter. Förvara den säkert, inte på den här enheten.",
   "3a4f834900990cbc": "Skapa en återställningskod",
@@ -15,7 +18,6 @@
   "541f87189ef62a0b": "Har du förlorat dina enheter? Din återställningskod loggar in den här enheten som du. Den fungerar en gång.",
   "4d02ecdf17d79789": "Avalon Flow-adress",
   "fe3c4184ba7b83b7": "Koden fungerade inte. Kontrollera att den är rätt skriven.",
-  "e1fc47338dc60bae": "För många felaktiga koder. Inloggning med kod är pausad i 15 minuter.",
   "2b833989e6734e15": "Det gick inte att nå Avalon Flow på den adressen.",
   "05ed65ee4d8ecdf6": "Koden godkändes. Den är förbrukad nu, så skapa en ny under Dina enheter när du är inloggad.",
   "b6b475c5172c6aea": ["Skapad ", ["when"], "."],

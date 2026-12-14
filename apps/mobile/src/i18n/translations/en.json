@@ -1,4 +1,7 @@
 {
+  "bc82a4cb6c395b4b": "Too many tries. Wait a moment and try again.",
+  "e1b5caaaf3d1c308": "Use the https:// address of your Avalon Flow.",
+  "d7a7db2f0bf9715f": "This sign-in stays open for 10 minutes. Press Continue to use it.",
   "7b7f23c2e2b78d65": "Recovery code",
   "8b3b1c8d5eb89070": "Signs you in if you lose your devices. Keep it somewhere safe, off this device.",
   "3a4f834900990cbc": "Make a recovery code",
@@ -15,7 +18,6 @@
   "541f87189ef62a0b": "Lost your devices? Your recovery code signs this device in as you. It works once.",
   "4d02ecdf17d79789": "Avalon Flow address",
   "fe3c4184ba7b83b7": "That code didn't work. Check it for typos.",
-  "e1fc47338dc60bae": "Too many wrong codes. Signing in with a code is paused for 15 minutes.",
   "2b833989e6734e15": "Couldn't reach Avalon Flow at that address.",
   "05ed65ee4d8ecdf6": "Code accepted. It's used up now, so make a new one in Your devices once you're in.",
   "b6b475c5172c6aea": ["Made ", ["when"], "."],
