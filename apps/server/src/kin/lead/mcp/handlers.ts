@@ -1,7 +1,13 @@
+import * as SqlClient from "effect/sql/SqlClient";
+import type { McpInvocationScope } from "../../../mcp/McpInvocationContext.ts";
+import { ownTypedTurn } from "../awaySet.ts";
+import { chooseWork, workReceipt, type WorkControl } from "../workControl.ts";
+import * as CheckIns from "../../pulse/checkIns.ts";
+import { KinScheduled } from "../../scheduled/KinScheduled.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { UPDATE_REFUSALS } from "../../reply/turnVoice.ts";
-import { KinChatError, KinWakeupId } from "@t3tools/contracts";
+import { KinChatError, KinMemoryItemId, KinWakeupId } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -63,6 +69,43 @@ const admitted = (
         : Effect.fail(new KinChatError({ reason: "not_allowed", message })),
     ),
   );
+
+export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(function* (
+  scope: McpInvocationScope,
+  input: typeof WorkControl.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const lead = yield* resolveLead(scope);
+      yield* admitted(lead, "kin_schedule_control", input);
+      const typed = yield* ownTypedTurn(lead);
+      if (!typed)
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "Ask me in your own chat to change a schedule.",
+        });
+      const { orgId } = lead;
+      const person = { _tag: "person" as const, orgId, personId: typed.personId };
+      const service = yield* KinScheduled;
+      const choices = yield* service.targets(person);
+      const target = choices.find(({ itemId }) => itemId === input.target)?.id ?? input.target;
+      const item = yield* chooseWork(target, choices);
+      const { action } = input;
+      if (item.checkIn) {
+        const actions = { pause: "turn_off", resume: "turn_on", runNow: "run_now" } as const;
+        yield* CheckIns.act([person], {
+          orgId,
+          scheduleId: KinMemoryItemId.make(item.itemId),
+          action: actions[action],
+        });
+      } else {
+        yield* service[action](person, { orgId, id: item.id });
+      }
+      return { receipt: workReceipt(action, item.name) };
+    }),
+  );
+}, Effect.mapError(failure));
 
 /** What a figure call did and what the person sees, so the reply needs nothing in its place. */
 const shownLine = (what: "chart" | "page", inReply: boolean) =>
@@ -368,6 +411,11 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
   kin_schedule: McpToolAccess.actsAsCaller(
     Effect.fn("KinLeadToolkit.schedule")(function* (input) {
       return yield* (yield* LeadMemory).schedule(yield* McpInvocationContext, input);
+    }),
+  ),
+  kin_schedule_control: McpToolAccess.actsAsCaller(
+    Effect.fn("KinLeadToolkit.scheduleControl")(function* (input) {
+      return yield* controlSchedule(yield* McpInvocationContext, input);
     }),
   ),
   kin_cancel: McpToolAccess.actsAsCaller(

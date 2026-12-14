@@ -3314,6 +3314,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           at: "09:00",
           days: [0, 1, 2, 3, 4, 5, 6],
         };
+        expect
+          .soft(yield* call("kin_schedule_control", { target: "daily", action: "pause" }))
+          .toContain(OUTSIDE_REFUSAL);
         expect.soft(yield* call("kin_schedule", laterRun)).toContain('"itemId":"sch-');
         expect
           .soft(yield* call("kin_cancel", { itemId: "earlier-routine", sourceEventId }))

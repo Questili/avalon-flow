@@ -180,6 +180,7 @@ export const OUTSIDE_TOOLS = {
   kin_defer: defersHere,
   // Stored with `snapshotSource`; every wake it triggers starts marked (`inheritOutside`).
   kin_schedule: "allowed",
+  kin_schedule_control: "refused",
   kin_cancel: "allowed",
   memory_search: "allowed",
   memory_read: "allowed",

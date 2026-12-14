@@ -325,7 +325,7 @@ features:
     web: [chat]
     phone: [tab:chats, KinChat]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    tools: [kin_defer, kin_schedule, kin_cancel]
+    tools: [kin_defer, kin_schedule, kin_schedule_control, kin_cancel]
     note: >-
       Teammates set personal reminders and recurring work in their own direct chat with an agent,
       and the results go there.

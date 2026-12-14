@@ -209,6 +209,7 @@ export const SHARED_TOOLS = {
   memory_label: "refused",
   kin_defer: chatReminder,
   kin_schedule: chatRoutine,
+  kin_schedule_control: ownDirectTurn,
   kin_cancel: ownReminderCancel,
   // Only the review someone asked for, on its pull request: `postReview` checks where it posts.
   kin_github_review: askedReview,

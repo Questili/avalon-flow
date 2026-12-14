@@ -137,6 +137,7 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "kin_relay",
     "kin_defer",
     "kin_schedule",
+    "kin_schedule_control",
     "kin_cancel",
     "kin_github_review",
     "kin_github_comment",

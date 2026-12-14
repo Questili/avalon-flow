@@ -1,3 +1,4 @@
+import * as ToolkitHandlers from "../lead/mcp/handlers.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1023,8 +1024,24 @@ it.effect("agent follow-ups are agent runs and never post a reminder card to a p
   }).pipe(Effect.provide(layer)),
 );
 
+const scheduleIdentity = (agentId: KinAgentId, threadId: ThreadId) =>
+  Layer.mock(KinIdentity)({
+    owner,
+    isAgentThread: () => true,
+    isLeadThread: () => true,
+    resolveAgent: () =>
+      Effect.succeed({
+        _tag: "agent",
+        orgId,
+        agentId,
+        ownerPersonId: owner.personId,
+        threadId,
+      }),
+  });
+
 it.effect.each([
   "runs both there",
+  "pauses, resumes and finally cancels the schedule in chat",
   "stops both when their setup records are missing",
   "gives up and notices only the setter",
   "skips when the company is paused and notices only the setter",
@@ -1048,19 +1065,7 @@ it.effect.each([
       client: undefined,
       thread: undefined,
     };
-    const identity = Layer.mock(KinIdentity)({
-      owner,
-      isAgentThread: () => true,
-      isLeadThread: () => true,
-      resolveAgent: () =>
-        Effect.succeed({
-          _tag: "agent",
-          orgId,
-          agentId,
-          ownerPersonId: owner.personId,
-          threadId,
-        }),
-    });
+    const identity = scheduleIdentity(agentId, threadId);
     const staged: string[] = [];
     const leadLayer = Lead.layer.pipe(
       Layer.provide(Lead.authority.pipe(Layer.provide(MemoryCache.layer))),
@@ -1119,6 +1124,25 @@ it.effect.each([
       } as const;
       const schedule = yield* lead.schedule(invocation, scheduleInput);
       const scheduleId = scheduledId("native", schedule.itemId);
+      if (scenario === "pauses, resumes and finally cancels the schedule in chat") {
+        const control = (action: "pause" | "resume", target: string) =>
+          ToolkitHandlers.controlSchedule(invocation, { action, target }).pipe(
+            Effect.provide(identity),
+          );
+        const read = service.get(member, key(scheduleId));
+        const next = (yield* read).item.nextAt;
+        assert.isNotNull(next);
+        yield* Effect.flip(control("pause", nativeId));
+        assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
+        const paused = yield* control("pause", schedule.itemId);
+        assert.include(paused.receipt, "start it again");
+        assert.isNull((yield* read).item.nextAt);
+        yield* control("resume", schedule.itemId);
+        assert.strictEqual((yield* read).item.nextAt, next);
+        yield* lead.cancel(invocation, { itemId: schedule.itemId, sourceEventId: source });
+        assert.strictEqual((yield* Effect.flip(read)).reason, "not_found");
+        return;
+      }
       const fixed = yield* lead.defer(invocation, {
         chatId: office,
         sourceEventId: source,
@@ -1987,4 +2011,91 @@ it.effect(
         [{ body: "Reminder: Call the shop." }],
       );
     }).pipe(Effect.provide(Layer.merge(layer, FollowUps.itemsLayer))),
+);
+
+it.effect(
+  "chat schedule controls resolve one visible item and use Check-ins for company routines",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const agentId = KinAgentId.make("lead-a");
+      const chatId = KinChatId.make("chat-a");
+      const threadId = ThreadId.make("controls");
+      const scheduleId = KinMemoryItemId.make("checkin-am");
+      yield* (yield* Native.KinSchedules).save({
+        orgId,
+        agentId,
+        scheduleId,
+        existing: false,
+        chatId,
+        sourceEvent: "kin-settings:check-ins:a",
+        saidBy: owner.personId,
+        title: "Daily brief",
+        prompt: "Review the work.",
+        every: hostTime(ownerTime),
+        ownerTime,
+        checkIn: true,
+        now: at,
+      });
+      const message = yield* (yield* KinChatService).send(owner, {
+        chatId,
+        body: "Pause the daily note",
+        clientMessageId: "request",
+      });
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, event_ids, model, status, started_at, audience)
+      VALUES (${orgId}, 'control', ${agentId}, ${threadId}, '["ask"]', 'fixture', 'running', ${at}, 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+      VALUES (${orgId}, 'ask', ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
+        _tag: "chat.message",
+        orgId,
+        agentId,
+        eventId: "ask",
+        receivedAt: timestamp,
+        dedupeKey: null,
+        provenance: message.author,
+        chatId,
+        messageId: message.messageId,
+      })}, ${at}, ${at}, 'claimed', 'control')`;
+      const act = (action: "pause" | "resume" | "runNow", target: string) =>
+        ToolkitHandlers.controlSchedule(
+          {
+            environmentId: EnvironmentId.make("fixture"),
+            requestNamespace: "fixture",
+            issuedAt: 0,
+            capabilities: new Set(),
+            client: undefined,
+            thread: undefined,
+          },
+          { action, target },
+        ).pipe(Effect.provide(scheduleIdentity(agentId, threadId)));
+      const ambiguous = yield* Effect.flip(act("pause", "daily"));
+      assert.include(ambiguous.message, "Daily note");
+      assert.include(ambiguous.message, "Daily brief");
+      assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
+      yield* Effect.flip(act("pause", "unknown"));
+      const before = (yield* service.get(owner, key(nativeId))).item.nextAt;
+      assert.isNotNull(before);
+      assert.include((yield* act("pause", "Daily note")).receipt, "start it again");
+      assert.isNull((yield* service.get(owner, key(nativeId))).item.nextAt);
+      assert.isNotNull((yield* service.get(owner, key(nativeId))).item.pause);
+      yield* Effect.flip(act("runNow", nativeId));
+      yield* act("resume", nativeId);
+      assert.strictEqual((yield* service.get(owner, key(nativeId))).item.nextAt, before);
+      yield* act("runNow", nativeId);
+      assert.strictEqual((yield* service.get(owner, key(nativeId))).item.runState, "starting");
+      yield* act("pause", "Daily brief");
+      assert.isNotNull(
+        (yield* service.get(owner, key(scheduledId("native", scheduleId)))).item.pause,
+      );
+      yield* act("resume", scheduleId);
+      yield* act("runNow", scheduleId);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_schedules WHERE schedule_id=${scheduleId} AND pending_enabled=1 AND run_now_at IS NOT NULL`,
+        1,
+      );
+      yield* sql`UPDATE kin_messages SET author_person_id=${member.personId} WHERE message_id=${message.messageId}`;
+      yield* Effect.flip(act("pause", nativeId));
+      assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
+    }).pipe(Effect.provide(layer)),
 );

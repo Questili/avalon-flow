@@ -137,6 +137,16 @@ export class KinScheduled extends Context.Service<
       actor: PersonIdentity,
       input: KinScheduledListInput,
     ) => Effect.Effect<KinScheduledList, KinChatError>;
+    readonly targets: (actor: PersonIdentity) => Effect.Effect<
+      ReadonlyArray<{
+        id: SourceRow["id"];
+        itemId: string;
+        name: string;
+        by: string;
+        checkIn: boolean;
+      }>,
+      KinChatError
+    >;
     readonly get: (
       actor: PersonIdentity,
       input: KinScheduledKey,
@@ -187,18 +197,33 @@ const make = Effect.gen(function* () {
     return { ...person, personId: actor.personId };
   });
 
+  const visibleRows = (viewer: Viewer, orgId: PersonIdentity["orgId"], id?: string) =>
+    scheduleRows(sql, orgId, {
+      ...(id === undefined ? {} : { id }),
+      reader: viewer.personId,
+      ...(kinOwnerLevel(viewer.access) ? { includeCheckIns: true } : { owner: viewer.personId }),
+    });
+
+  const targets = Effect.fn("KinScheduled.targets")(function* (actor: PersonIdentity) {
+    const viewer = yield* viewerOf(actor, actor.orgId);
+    const rows = yield* visibleRows(viewer, actor.orgId);
+    return rows
+      .filter((row) => !row.completed)
+      .map((row) => ({
+        id: row.id,
+        itemId: row.itemId,
+        name: row.title,
+        by: row.ownerName,
+        checkIn: row.checkIn === 1,
+      }));
+  }, Effect.catch(asChatError));
+
   const lookup = Effect.fn("KinScheduled.lookup")(function* (
     actor: PersonIdentity,
     input: KinScheduledKey,
   ) {
     const viewer = yield* viewerOf(actor, input.orgId);
-    const [row] = yield* scheduleRows(
-      sql,
-      input.orgId,
-      kinOwnerLevel(viewer.access)
-        ? { id: input.id, reader: viewer.personId, includeCheckIns: true }
-        : { id: input.id, owner: viewer.personId, reader: viewer.personId },
-    );
+    const [row] = yield* visibleRows(viewer, input.orgId, input.id);
     if (row === undefined) return yield* absent;
     return { row, viewer, can: permissions(viewer, row, sealed) };
   });
@@ -566,7 +591,17 @@ const make = Effect.gen(function* () {
         }),
     );
   });
-  return KinScheduled.of({ attach, list, get, pause, resume, delete: remove, runNow, edit });
+  return KinScheduled.of({
+    attach,
+    list,
+    targets,
+    get,
+    pause,
+    resume,
+    delete: remove,
+    runNow,
+    edit,
+  });
 });
 
 export const layer = Layer.effect(KinScheduled, make);

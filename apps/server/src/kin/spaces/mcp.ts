@@ -221,7 +221,7 @@ const runCatalogue = Effect.fnUntraced(function* (
       ? {
           ...available,
           workflows:
-            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. For changes use {id,rev,pause:true}, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. " +
+            "Use space_shape with space and workflow only. {preview:details,example?:sampleFields} tests without saving. {draft:details} saves for the owner to review and turn on in the Space. Use {action:pause|resume|runNow,target:name or id} for one workflow. Ask which if several match. For changes pause first, then {id,rev,draft:details} or {id,rev,restore:version}. Use space_read with workflow:id for details and recent runs. " +
             (yield* workflowGuide(
               orgId,
               available.sources.map(({ list }) => list),

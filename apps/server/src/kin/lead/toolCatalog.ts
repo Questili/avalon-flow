@@ -4,6 +4,7 @@ import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 export const KIN_CORE = [
   "kin_send",
   "kin_skip",
+  "kin_schedule_control",
   "kin_ask",
   "record_get",
   "records_query",
