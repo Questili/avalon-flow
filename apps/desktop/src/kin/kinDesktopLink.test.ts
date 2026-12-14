@@ -9,6 +9,7 @@ import {
   kinShellAllowsPermission,
   kinShellAllowsReveal,
   kinShellCrashReload,
+  kinShellDownloadName,
   kinShellNavigation,
   kinShellOutsideOpen,
   kinShellRedeemResult,
@@ -282,6 +283,57 @@ describe("kinShellNavigation", () => {
         expected,
         `${permission} from ${requestingUrl}`,
       );
+    }
+  });
+});
+
+describe("Kin shell downloads", () => {
+  const file = `${HOST}/api/kin/files/7`;
+  const response = {
+    getInitiatorOrigin: () => HOST,
+    getURLChain: () => [file],
+    getFilename: () => "Café invoice.pdf",
+  };
+
+  it("suggests the response filename, not the link's opaque ID", () => {
+    assert.strictEqual(kinShellDownloadName(HOST, HOST, response), "Café invoice.pdf");
+    assert.strictEqual(
+      kinShellDownloadName(HOST, HOST, { ...response, getURLChain: () => [`blob:${HOST}/id`] }),
+      "Café invoice.pdf",
+    );
+    assert.isNull(kinShellDownloadName(HOST, HOST, { ...response, getFilename: () => "../file" }));
+  });
+
+  it("requires the connected team and the app's own initiating origin on every hop", () => {
+    const app = `${APP_SCHEME}://app`;
+    assert.strictEqual(
+      kinShellDownloadName(HOST, app, { ...response, getInitiatorOrigin: () => app }),
+      "Café invoice.pdf",
+    );
+    assert.isNull(kinShellDownloadName(null, HOST, response));
+    assert.isNull(
+      kinShellDownloadName(HOST, "https://other.example", {
+        ...response,
+        getInitiatorOrigin: () => "https://other.example",
+      }),
+    );
+    assert.isNull(kinShellDownloadName(HOST, "https://other.example", response));
+    for (const origin of ["null", "", "https://other.example"]) {
+      assert.isNull(
+        kinShellDownloadName(HOST, HOST, { ...response, getInitiatorOrigin: () => origin }),
+      );
+    }
+    for (const chain of [
+      [],
+      [OTHER],
+      [file, OTHER, file],
+      [`${HOST}:444/file`],
+      ["blob:https://other.example/id"],
+      ["data:text/plain,test"],
+      ["file:///tmp/test"],
+      ["not a url"],
+    ]) {
+      assert.isNull(kinShellDownloadName(HOST, HOST, { ...response, getURLChain: () => chain }));
     }
   });
 });
