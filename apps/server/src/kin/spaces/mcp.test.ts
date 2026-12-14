@@ -2116,7 +2116,7 @@ it.effect("the Chief offers the Won start only when the same workflow can be tur
     yield* chiefRequest;
     const on = yield* guide;
     assert.include(on ?? "", "Won");
-    const definition = parseProcess(JSON.parse(on!.split("\nExample:\n")[1]!));
+    const definition = parseProcess(JSON.parse(on!.split("\nWon example:\n")[1]!.split("\n")[0]!));
     assert.deepStrictEqual(definition.start, {
       when: "changed",
       list: "deals",
