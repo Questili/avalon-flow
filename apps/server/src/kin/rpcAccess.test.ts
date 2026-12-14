@@ -74,6 +74,8 @@ const session = (person: string): AuthenticatedSession => ({
 // them only their places.
 const MEMBER = [
   "kin.access.me",
+  // Get help: the host's support contact and build, for anyone who hits a problem.
+  "kin.app.help",
   // Whether this phone app is new enough: never refused, or an old phone couldn't learn it must update.
   "kin.app.requirement",
   "kin.asks.dismissAll",

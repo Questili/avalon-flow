@@ -16160,5 +16160,10 @@
   ],
   "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."],
   "0ad9235df250bfc5": "Skapad av ett arbetsflöde",
-  "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]]
+  "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]],
+  "fd11d2b11236decf": "Få hjälp",
+  "11069e5870f8cc3e": "Kopiera detaljerna och lägg till dem i ditt meddelande.",
+  "189f361bd61303aa": "Kopiera detaljerna och skicka dem till den som satte upp Avalon Flow för ditt företag.",
+  "2a25d4c2e2692f29": "Öppna hjälpsidan",
+  "2964c187d48cd6e9": "Det gick inte att kopiera detaljerna. Låt den här appen använda urklipp och kopiera dem sedan igen."
 }

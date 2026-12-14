@@ -693,7 +693,8 @@ main() {
   check_opt_runner_drift "$BUILD"
   # Brand the served web app and host diagnostics without moving service or data identities.
   mise exec "node@$node_version" -- node scripts/kin-brand.ts --scope web --scope host --in-place
-  mise exec "node@$node_version" -- vp run build:desktop
+  # Settings › Get help copies the commit the served web app was built from.
+  VITE_KIN_BUILD_COMMIT="$SHA" mise exec "node@$node_version" -- vp run build:desktop
   [ -f apps/server/dist/bin.mjs ] || { say "the build wrote no apps/server/dist/bin.mjs."; false; }
   for lib in echarts mermaid d3; do
     [ -f "apps/server/dist/visual-lib/$lib.js" ] || { say "the build wrote no apps/server/dist/visual-lib/$lib.js, so visuals would draw without it."; false; }

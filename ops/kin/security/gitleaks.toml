@@ -75,6 +75,7 @@ regexes = [
   '''Invented-Pa55-7731''',
   '''sk-test-SECRET123''',
   '''sk-private-123''',
+  '''sk-live-9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c''',
   '''dGhlIHNhbXBsZSBub25jZQ==''',
   '''whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw''',
   '''0123456789abcdef''',
