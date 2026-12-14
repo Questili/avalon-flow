@@ -47,11 +47,12 @@ import {
   kinListShownAt,
 } from "./kinListSwitch";
 import {
-  kinNavSpaceOrder,
+  kinNavRowOf,
   useKinNavDirectory,
   useKinNewSpaceAsk,
   type KinNavSpace,
 } from "./kinNavSpaces";
+import { KinNavPinMenu, useKinNavPins } from "./KinNavPins";
 import { kinSpaceLucide } from "./kinSpaceIcon";
 import { useKinTasksNeedsYou } from "./useKinAttention";
 import { kinScheduled } from "./useKinScheduled";
@@ -80,11 +81,13 @@ interface KinNavRow {
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
   readonly team?: boolean;
   readonly quiet?: boolean;
+  readonly menu?: ReactElement;
 }
 
 /**
- * Avalon Flow's sidebar: Chats and Files, then every Space the person may open under one heading,
- * then the utilities. T3's coding threads are not offered in Avalon Flow.
+ * Avalon Flow's sidebar: Chats and Files, then the Spaces the person pinned (their phone's bar),
+ * every other Space they may open one click away, then the utilities. T3's coding threads are not
+ * offered in Avalon Flow.
  */
 export function KinNav() {
   const target = kinHostKeptTarget(useKinHost());
@@ -209,18 +212,29 @@ function KinNavList(props: KinWorkTarget) {
   const clientsAs = destinations.includes("clients")
     ? kinPlaceSpace(spaces, "clients", seesClients)?.space
     : undefined;
-  const spaceRows = kinNavSpaceOrder([...primary, ...others], bar, clientsAs);
+  const pins = useKinNavPins(props, { destinations, shell, seesClients, spaces, bar });
+  const rowOf = (tab: string) => kinNavRowOf(tab, clientsAs);
+  const rows = [...primary, ...others];
+  const titleOf = (tab: string) =>
+    rows.find((row) => row.id === rowOf(tab))?.name ??
+    pins.choices.find((choice) => choice.id === tab)?.title ??
+    tab;
+  const withMenu = (row: KinNavRow): KinNavRow => {
+    const tab = pins.choices.find((choice) => rowOf(choice.id) === row.id)?.id;
+    if (tab === undefined) return row;
+    return {
+      ...row,
+      menu: <KinNavPinMenu name={row.name} tab={tab} pins={pins} titleOf={titleOf} />,
+    };
+  };
+  const pinnedIds = pins.pinned.map(rowOf);
+  const pinnedRows = rows
+    .filter((row) => pinnedIds.includes(row.id))
+    .toSorted((a, b) => pinnedIds.indexOf(a.id) - pinnedIds.indexOf(b.id))
+    .map(withMenu);
+  const moreRows = rows.filter((row) => !pinnedIds.includes(row.id)).map(withMenu);
   const archived = spaces.filter((space) => space.archived && ownRow(space)).map(listed);
   const top = (["chats", "files"] as const).filter((one) => destinations.includes(one)).map(place);
-
-  const archivedActive = archived.some((row) => row.active);
-  // A click holds only while the page stays on the same side of Archived; moving across follows it.
-  const [override, setOverride] = useState<{
-    readonly active: boolean;
-    readonly open: boolean;
-  } | null>(null);
-  if (override !== null && override.active !== archivedActive) setOverride(null);
-  const archivedOpen = override?.open ?? archivedActive;
 
   const close = () => {
     if (isMobile) setOpenMobile(false);
@@ -234,7 +248,7 @@ function KinNavList(props: KinWorkTarget) {
             <KinNavLink key={row.id} row={row} onClick={close} />
           ))}
         </SidebarMenu>
-        {spaceRows.length === 0 && archived.length === 0 ? null : (
+        {rows.length === 0 && archived.length === 0 ? null : (
           <div role="group" aria-labelledby={spacesHeading} className="flex flex-col gap-1">
             <div className="flex h-7 items-center gap-1 ps-2 pe-0.5">
               <h2
@@ -246,28 +260,21 @@ function KinNavList(props: KinWorkTarget) {
               <KinNewSpaceButton {...props} onOpen={close} />
             </div>
             <SidebarMenu>
-              {spaceRows.map((row) => (
+              {pinnedRows.map((row) => (
                 <KinNavLink key={row.id} row={row} onClick={close} />
               ))}
-              {archived.length === 0 ? null : (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    aria-expanded={archivedOpen}
-                    data-kin-nav-archived=""
-                    onClick={() => setOverride({ active: archivedActive, open: !archivedOpen })}
-                  >
-                    {archivedOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                    <span className="min-w-0 flex-1 truncate font-normal">
-                      {m(SPACE_MANAGE.archived)}
-                    </span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-              {archivedOpen
-                ? archived.map((row) => (
-                    <KinNavLink key={`archived:${row.id}`} row={row} onClick={close} />
-                  ))
-                : null}
+              <KinNavFold
+                name={gt({ context: "sidebar, the Spaces the person hasn't pinned" })`More spaces`}
+                kind="more"
+                rows={moreRows}
+                onClick={close}
+              />
+              <KinNavFold
+                name={m(SPACE_MANAGE.archived)}
+                kind="archived"
+                rows={archived}
+                onClick={close}
+              />
             </SidebarMenu>
           </div>
         )}
@@ -283,6 +290,43 @@ function KinNavList(props: KinWorkTarget) {
         )}
       </nav>
     </SidebarGroup>
+  );
+}
+
+/** A quiet row that opens to more rows, and stays open while one of them is on screen. */
+function KinNavFold(props: {
+  readonly name: string;
+  readonly kind: "more" | "archived";
+  readonly rows: ReadonlyArray<KinNavRow>;
+  readonly onClick: () => void;
+}) {
+  const active = props.rows.some((row) => row.active);
+  // A click holds only while the page stays on the same side of the fold; moving across follows it.
+  const [override, setOverride] = useState<{
+    readonly active: boolean;
+    readonly open: boolean;
+  } | null>(null);
+  if (override !== null && override.active !== active) setOverride(null);
+  const open = override?.open ?? active;
+  if (props.rows.length === 0) return null;
+  return (
+    <>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          aria-expanded={open}
+          data-kin-nav-fold={props.kind}
+          onClick={() => setOverride({ active, open: !open })}
+        >
+          {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
+          <span className="min-w-0 flex-1 truncate font-normal">{props.name}</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      {open
+        ? props.rows.map((row) => (
+            <KinNavLink key={`${props.kind}:${row.id}`} row={row} onClick={props.onClick} />
+          ))
+        : null}
+    </>
   );
 }
 
@@ -310,15 +354,24 @@ function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => vo
           </span>
         ) : null}
         {row.badge === undefined ? null : (
-          <Badge
-            size="sm"
-            variant={row.badge.urgent ? "error" : "default"}
-            aria-label={row.badge.label}
+          <span
+            className={cn(
+              "flex shrink-0",
+              row.menu &&
+                "group-hover/menu-item:invisible group-has-[[data-popup-open]]/menu-item:invisible group-has-[[data-kin-space-menu]:focus-visible]/menu-item:invisible any-pointer-coarse:visible! any-pointer-coarse:me-6",
+            )}
           >
-            {row.badge.text}
-          </Badge>
+            <Badge
+              size="sm"
+              variant={row.badge.urgent ? "error" : "default"}
+              aria-label={row.badge.label}
+            >
+              {row.badge.text}
+            </Badge>
+          </span>
         )}
       </SidebarMenuButton>
+      {row.menu}
     </SidebarMenuItem>
   );
 }
