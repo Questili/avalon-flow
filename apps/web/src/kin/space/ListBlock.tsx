@@ -1,5 +1,6 @@
 import {
   KIN_SPACE_COPY,
+  kinSpaceEmptyLine,
   kinSpaceListView,
   kinSpaceBlockTitle,
 } from "@t3tools/client-runtime/kin/kinSpace";
@@ -43,6 +44,7 @@ import { ListRows } from "./ListRows";
 import { ListTable } from "./ListTable";
 import { ListTaskRows, taskShape } from "./ListTaskRows";
 import { ListTools } from "./ListTools";
+import { SpaceAddsInline } from "./SpaceAdds";
 import { SpaceNote } from "./surfaces";
 
 const SPACE_PAGE_SIZE = 50;
@@ -405,6 +407,11 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   };
   const tasks = shown === "rows" ? taskShape(drawn) : null;
   const compact = kit.listTools;
+  const emptyLine = kinSpaceEmptyLine(
+    kit.view.space,
+    block.id,
+    narrowedTo !== "" || focused !== "",
+  );
   const page = kinSpacePageOf(kit.view.body, block.id);
   const pageFigures = kinSpacePageControls(page?.blocks ?? [], kit.view.lists).figures;
   const filter = JSON.stringify(block.source.where ?? []);
@@ -469,8 +476,14 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
         />
       )}
       {totalCount === 0 && kept.length === 0 ? (
-        compact && !compact.single && compact.query.trim() ? null : (
-          <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote>
+        compact && !compact.single && compact.query.trim() ? null : emptyLine ===
+          KIN_SPACE_COPY.nothing ? (
+          <SpaceNote>{kit.m(emptyLine)}</SpaceNote>
+        ) : (
+          <SpaceNote className="flex-col gap-3">
+            {kit.m(emptyLine)}
+            <SpaceAddsInline />
+          </SpaceNote>
         )
       ) : shown === "board" ? (
         // A new choice of whose deals is other lanes: the board starts again, never keeps a page.

@@ -9,7 +9,12 @@ import {
 } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
-import { kinSpaceOwnerOf, kinSpaceOwnerParam, validatedSearch } from "../kin/kinPlaces";
+import {
+  KIN_PROSPECTS_SPACE,
+  kinSpaceOwnerOf,
+  kinSpaceOwnerParam,
+  validatedSearch,
+} from "../kin/kinPlaces";
 import { KinSpacePage } from "../kin/KinSpacePage";
 
 const isKey = Schema.is(KinRecordKey);
@@ -39,6 +44,15 @@ export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/space/$sp
     }),
   // A `who` that names no one, malformed or cut short, is no choice: the address drops it.
   beforeLoad: ({ location, params, search }) => {
+    // Deals is no Space of its own; its pipeline is Prospects', as the old Deals tab forwards.
+    if (params.space === "deals")
+      throw redirect({
+        to: "/kin/$environmentId/$orgId/space/$space",
+        params: { ...params, space: KIN_PROSPECTS_SPACE },
+        search,
+        replace: true,
+        state: location.state,
+      });
     if (search.who !== undefined || !/[?&]who=/.test(location.searchStr)) return;
     throw redirect({
       to: "/kin/$environmentId/$orgId/space/$space",
