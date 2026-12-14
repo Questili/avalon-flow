@@ -408,7 +408,7 @@ describe("Prospects with thousands of invented records (numbers kept with KIN_PE
   );
 
   it.effect(
-    "a company of plain clients finds no Prospects quickly, and Clients lists them all",
+    "a company of plain clients keeps Prospects out of the dock quickly, and Clients lists them all",
     () =>
       Effect.gen(function* () {
         const size = yield* SIZE;
@@ -416,7 +416,10 @@ describe("Prospects with thousands of invented records (numbers kept with KIN_PE
         const report: Record<string, string> = { size: `${size} clients, no prospect, no deal` };
         for (const name of ["rhea", "zoya"]) {
           const list = yield* timed(KinSpaces.list(who(name), orgId));
-          assert.isFalse(list.value.spaces.some((one) => one.id === "prospects"));
+          assert.deepInclude(
+            list.value.spaces.find((one) => one.id === "prospects"),
+            { dock: false },
+          );
           const clientsPage = yield* timed(
             Clients.parties(who(name), { orgId, withoutProspects: true }),
           );
@@ -424,7 +427,7 @@ describe("Prospects with thousands of invented records (numbers kept with KIN_PE
           // The same page as it was asked for before this change, prospects included.
           const before = yield* timed(Clients.parties(who(name), { orgId }));
           report[name] =
-            `spaces list (Prospects left out) ${list.ms.toFixed(1)} ms; ` +
+            `spaces list (Prospects out of the dock) ${list.ms.toFixed(1)} ms; ` +
             `Clients' default page ${clientsPage.ms.toFixed(1)} ms ` +
             `(asked as before, prospects included: ${before.ms.toFixed(1)} ms)`;
         }

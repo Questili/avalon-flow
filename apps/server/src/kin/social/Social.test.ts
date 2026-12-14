@@ -66,6 +66,7 @@ import { KinSocial, layer as socialLayer } from "./SocialService.ts";
 import { postsOfCard } from "./rows.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { socialSeatThread } from "./seat.ts";
+import { socialRules } from "./instructions.ts";
 import { KinSealed } from "../replay/sealed.ts";
 
 // An invented agency on a local fake Zernio: nothing leaves the process, time is the TestClock.
@@ -690,6 +691,12 @@ it.effect(
     );
   },
 );
+
+it("tells Social what the card and reads do: the owner's Confirm alone approves a client's week", () => {
+  assert.notMatch(socialRules, /client's OK|kept for \d+ hours/);
+  assert.include(socialRules, "On a client's card the owner's Confirm is the one approval");
+  assert.include(socialRules, "Every read is fresh");
+});
 
 it.effect("a refused handover can be retried by the owner without reposting an unknown one", () => {
   const { fake, run, beforeFetch } = harness();

@@ -8542,7 +8542,7 @@
   "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
-  "71ee2239a2ea8eb0": "Turn them on in that computer's settings file.",
+  "b679486bad73767b": "To turn them on, ask whoever set up Avalon Flow's computer.",
   "67d60b5a28d6623a": "New list",
   "bd00c756e373fda6": "Keep track of anything with a name and a few details. It shows here under Lists, and agents can add to it.",
   "bb3fb21e1082762a": "Create list",
@@ -8802,6 +8802,7 @@
   "401c73a6f27db756": "Couldn't load how deals are going",
   "27b90497293caf28": "Couldn't load what we hear",
   "feb78818de3e0a2c": "No deals to count for this choice. Clear it to see everyone's.",
+  "bd1e86ae1481587b": "Track the people you hope to win and the deals you're working on.",
   "c3f3e8be67d68cf9": "Try again",
   "3f26df4c4183171b": "Trying again…",
   "c2ad0a7fa1f605a6": [
@@ -16057,5 +16058,7 @@
     ["projects"],
     " shows here. There is none yet."
   ],
-  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."]
+  "fbe236c89d9bafd3": ["Money filed under ", ["projects"], " shows here. There is none yet."],
+  "0ad9235df250bfc5": "Made by a workflow",
+  "01668d2f3d2961e4": ["Made by the workflow ", ["name"]]
 }

@@ -97,6 +97,11 @@ const SpaceMoneyActions = kinLazy(() =>
     default: SpaceMoneyActions,
   })),
 );
+const SpaceMoneyRefused = kinLazy(() =>
+  import("./space/SpaceMoneyHome").then(({ SpaceMoneyRefused }) => ({
+    default: SpaceMoneyRefused,
+  })),
+);
 const SpaceFormIntent = kinLazy(() =>
   import("./space/SpaceCommand").then(({ SpaceFormIntent }) => ({ default: SpaceFormIntent })),
 );
@@ -189,6 +194,9 @@ function ViewerSpace(props: KinWorkTarget & Opening & { readonly space: string }
         </RenderErrorBoundary>
       </SpaceFocusContext.Provider>
     );
+  const noAccess = (
+    <KinWorkNotice title={m(KIN_SPACE_COPY.noAccessTitle)} detail={m(KIN_SPACE_COPY.goneDetail)} />
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
       <SpaceHeader target={target} space={props.space} name="" loading={state._tag === "loading"} />
@@ -211,10 +219,13 @@ function ViewerSpace(props: KinWorkTarget & Opening & { readonly space: string }
           />
         </div>
       ) : state._tag === "refused" || state._tag === "gone" ? (
-        <KinWorkNotice
-          title={m(KIN_SPACE_COPY.noAccessTitle)}
-          detail={m(KIN_SPACE_COPY.goneDetail)}
-        />
+        kinPrimarySpace(props.space) === "money" ? (
+          <KinLazy fallback={null}>
+            <SpaceMoneyRefused target={target} fallback={noAccess} />
+          </KinLazy>
+        ) : (
+          noAccess
+        )
       ) : state._tag === "failed" ? (
         <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
           <KinLoadFailed
@@ -853,7 +864,13 @@ function SpaceLayoutMenu(props: {
       .finally(() => setSaving(false));
   };
   const manageLabel = spaceManagementLabel(view);
-  const label = m(view.from === "mine" ? KIN_SPACE_COPY.yours : KIN_SPACE_COPY.starter);
+  const label = m(
+    view.from === "mine"
+      ? KIN_SPACE_COPY.yours
+      : view.team?.shown
+        ? KIN_SPACE_COPY.teamLayout
+        : KIN_SPACE_COPY.starter,
+  );
   return (
     <>
       <Menu>

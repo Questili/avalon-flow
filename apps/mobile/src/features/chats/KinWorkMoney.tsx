@@ -9,7 +9,6 @@ import {
   KIN_WORK_LOAD_FAILED,
   kinWorkFailuresOf,
   kinWorkOffline,
-  kinWorkOnlyOwner,
   kinWorkRefused,
 } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -787,7 +786,7 @@ export function useKinMoneyHome(input: {
         refreshing: false,
         menusAllowed: false,
       },
-      body: <EmptyState variant="plain" {...kinWorkOnlyOwner("money")} />,
+      body: <EmptyState variant="plain" {...KIN_MONEY.onlyOwner} />,
     };
   }
   if (access._tag === "sectionOff") {

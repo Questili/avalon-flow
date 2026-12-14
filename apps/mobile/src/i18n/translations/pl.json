@@ -9457,7 +9457,7 @@
   "c78f941fb7ddf58d": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała ten telefon. Poproś ją o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
   "a99a18b3c434a921": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała tę przeglądarkę. Poproś ją o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
   "7b7b7987fa461b91": "Limity są wyłączone na komputerze Avalon Flow.",
-  "71ee2239a2ea8eb0": "Włącz je w pliku ustawień tego komputera.",
+  "b679486bad73767b": "Aby je włączyć, poproś osobę, która skonfigurowała komputer Avalon Flow.",
   "67d60b5a28d6623a": "Nowa lista",
   "bd00c756e373fda6": "Śledź wszystko, co ma nazwę i kilka szczegółów. Lista pojawi się tutaj w sekcji Listy, a agenci mogą do niej dodawać.",
   "bb3fb21e1082762a": "Utwórz listę",
@@ -9723,6 +9723,7 @@
   "401c73a6f27db756": "Nie udało się wczytać, jak idą deale",
   "27b90497293caf28": "Nie udało się wczytać tego, co słyszymy",
   "feb78818de3e0a2c": "Dla tego wyboru nie ma deali do policzenia. Wyczyść go, aby zobaczyć deale wszystkich.",
+  "bd1e86ae1481587b": "Śledź osoby, które chcesz pozyskać, i deale, nad którymi pracujesz.",
   "c3f3e8be67d68cf9": "Spróbuj ponownie",
   "3f26df4c4183171b": "Ponawianie…",
   "c2ad0a7fa1f605a6": [
@@ -17438,5 +17439,7 @@
     "Pieniądze przypisane do ",
     ["projects"],
     " pojawiają się tutaj. Na razie ich nie ma."
-  ]
+  ],
+  "0ad9235df250bfc5": "Utworzono przez przepływ pracy",
+  "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]]
 }

@@ -5,6 +5,7 @@ import { KinSpaceWorkHome, type KinSpaceWorkHomeProps } from "./KinSpaceWorkHome
 import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
 import {
   KinSpaceFrame,
+  KinSpaceMoneyRefused,
   KinSpaceMoneySlot,
   KinSpaceMoneySearchFrame,
   useKinSpaceMoneyHome,
@@ -15,6 +16,7 @@ import {
   visibleParts,
 } from "@t3tools/client-runtime/kin/react/kinProspectSearch";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinPrimarySpace } from "@t3tools/client-runtime/kin/kinNavigation";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
@@ -244,6 +246,13 @@ function ViewerSpace(props: SpaceProps) {
   // UIKit needs its search controller when the page is pushed, before the host returns
   // the layout. Free text already searches every list; no field filter is set here.
   const prepareSearch = Platform.OS === "ios" && !dock && !openKey && state._tag === "loading";
+  const noAccess = (
+    <EmptyState
+      variant="plain"
+      title={m(copy.noAccessTitle)}
+      detail={gt`Go back to Chats to open another space.`}
+    />
+  );
   return (
     <SpaceFocusContext.Provider value={{ ...controls, focus, pending: fresh === null }}>
       <KinSpaceDraftProvider target={target} state={state}>
@@ -278,12 +287,10 @@ function ViewerSpace(props: SpaceProps) {
                   />
                 ) : state._tag === "failed" ? (
                   <KinLoadFailed title={m(copy.loadFailed)} cause={state.cause} onRetry={refresh} />
+                ) : kinPrimarySpace(params.space) === "money" ? (
+                  <KinSpaceMoneyRefused target={target} fallback={noAccess} />
                 ) : (
-                  <EmptyState
-                    variant="plain"
-                    title={m(copy.noAccessTitle)}
-                    detail={gt`Go back to Chats to open another space.`}
-                  />
+                  noAccess
                 )}
                 {narrowed ? (
                   <Button

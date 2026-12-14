@@ -12,7 +12,6 @@ import { kinSectionOffNotice, kinSectionOn } from "@t3tools/client-runtime/kin/k
 import {
   KIN_WORK_LOAD_FAILED,
   kinWorkFailuresOf,
-  kinWorkOnlyOwner,
   kinWorkRefused,
 } from "@t3tools/client-runtime/kin/kinWork";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
@@ -241,7 +240,7 @@ export function KinWorkMoney(props: MoneyProps) {
 export function KinMoneyHome(props: HomeProps) {
   const access = useKinMoneyAccess(props, { waitForMe: props.block !== undefined });
   if (access._tag === "workRefused")
-    return <KinMoneyNotice notice={kinWorkOnlyOwner("money")}>{props.children}</KinMoneyNotice>;
+    return <KinMoneyNotice notice={KIN_MONEY.onlyOwner}>{props.children}</KinMoneyNotice>;
   if (access._tag === "sectionOff")
     return <KinMoneyNotice notice={access.notice}>{props.children}</KinMoneyNotice>;
   if (access._tag === "refused")

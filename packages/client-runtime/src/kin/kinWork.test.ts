@@ -399,7 +399,8 @@ describe("kinWorkOnlyOwner", () => {
     ["clients", "Clients come"],
     ["files", "Files are"],
   ] as const)("names %s, the page it is on", (place, starts) => {
-    if (place !== "clients") expect(kinWorkOnlyOwner(place).detail.startsWith(starts)).toBe(true);
+    if (place !== "clients" && place !== "money")
+      expect(kinWorkOnlyOwner(place).detail.startsWith(starts)).toBe(true);
     expect(kinWorkOffline(place).detail.startsWith(starts.split(" ")[0]!)).toBe(true);
   });
 
@@ -786,6 +787,21 @@ describe("kinWorkItemView", () => {
     expect(remarks({ made: true, source })).toEqual([`Made after reading: ${source}`]);
     expect(remarks({ made: false, source })).toEqual([`Changed after reading: ${source}`]);
     expect(remarks()).toEqual([]);
+  });
+
+  it("formats workflow origin with its Space link when openable, bare without access, and null otherwise", () => {
+    const viewOf = (workflow?: KinRecordDetail["workflow"]) =>
+      kinWorkItemView(detail(workflow ? { workflow } : {}), names, now, 50, place).workflow;
+    expect(
+      viewOf({
+        name: "Deal won kickoff",
+        space: "prospects",
+        spaceName: "Prospects",
+        status: "active",
+      }),
+    ).toEqual({ label: "Made by the workflow Deal won kickoff", space: "prospects" });
+    expect(viewOf({})).toEqual({ label: "Made by a workflow", space: null });
+    expect(viewOf()).toBeNull();
   });
 
   it("puts who sees a task as one answer, and a pick changes only what it must", () => {

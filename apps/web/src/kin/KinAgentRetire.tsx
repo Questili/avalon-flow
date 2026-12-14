@@ -199,7 +199,7 @@ export function KinRetireAgent(props: {
                     }
                   >
                     {nextChoices.map((lead) => (
-                      <MenuRadioItem key={lead.agentId} value={lead.agentId}>
+                      <MenuRadioItem key={lead.agentId} value={lead.agentId} closeOnClick>
                         {lead.name}
                       </MenuRadioItem>
                     ))}

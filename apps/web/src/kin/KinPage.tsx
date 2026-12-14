@@ -132,9 +132,11 @@ const noChat = (
   </Empty>
 );
 
+const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
+
 /**
- * Kin with no chat open. A narrow window has no sidebar beside the page, so the list is the page;
- * a wide one already shows it in the sidebar, so the page shows what needs you.
+ * Kin with no chat open: what needs you. A narrow window has no sidebar beside the page, so the
+ * chat list follows it here; a wide one already shows the list in the sidebar.
  */
 export function KinNoChat() {
   const host = useKinHost();
@@ -156,20 +158,23 @@ export function KinNoChat() {
           <KinNewLeadButton />
         </div>
       </WorkspacePageHeader>
-      <nav
-        aria-label="Avalon Flow chats"
-        className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 md:hidden"
-      >
-        <KinChatList />
-      </nav>
-      <div className="hidden min-h-0 flex-1 overflow-y-auto md:flex">
+      <div className="min-h-0 flex-1 overflow-y-auto md:flex">
         {host._tag === "none" ? (
-          <KinConnectServer />
+          <div className="contents max-md:hidden">
+            <KinConnectServer />
+          </div>
         ) : target === null ? (
-          noChat
+          wideOnlyNoChat
         ) : (
-          <KinToday environmentId={target.environmentId} orgId={target.orgId} fallback={noChat} />
+          <KinToday
+            environmentId={target.environmentId}
+            orgId={target.orgId}
+            fallback={wideOnlyNoChat}
+          />
         )}
+        <nav aria-label="Avalon Flow chats" className="px-2 pb-2 md:hidden">
+          <KinChatList />
+        </nav>
       </div>
     </>
   );

@@ -1,6 +1,7 @@
 import {
   kinCharacterSeat,
   KinRecordState,
+  KinSpaceId,
   type KinAgentId,
   type KinOrgId,
   type KinPersonId,
@@ -45,12 +46,25 @@ export interface WorkInput {
   readonly agentId: KinAgentId;
   /** The run step's stable idempotency key: a retried step finds its own write. */
   readonly token: string;
-  /** The workflow, so the tasks it gives teammates can be counted by their origin key. */
-  readonly processId: string;
+  /** Which workflow and Space ran this step; kept on the record's origin key. */
+  readonly processId?: string;
+  readonly space?: KinSpaceId;
   readonly effect: PendingAction;
 }
 
 const TOKEN = /^[A-Za-z0-9:._-]{1,160}$/;
+const PROCESS_ID = /^[A-Za-z0-9._-]{1,80}$/;
+const SPACE_ID = /^[a-z][a-z0-9-]{0,39}$/;
+const WORKFLOW_ORIGIN = /^process:wf:([A-Za-z0-9._-]{1,80}):([a-z][a-z0-9-]{0,39}):/;
+
+/** Extracts workflow and Space ids stored in a task's `origin_key`; null for pre-change or hand-made tasks. */
+export function parseWorkflowOrigin(
+  originKey: string,
+): { readonly processId: string; readonly spaceId: KinSpaceId } | null {
+  const match = WORKFLOW_ORIGIN.exec(originKey);
+  if (!match) return null;
+  return { processId: match[1]!, spaceId: KinSpaceId.make(match[2]!) };
+}
 const KEY = /^[A-Za-z0-9-]{1,40}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TITLE_MAX = 200;
@@ -225,7 +239,14 @@ const stepOf = (input: WorkInput) => {
     via: `process:${token}`,
     opId: `process:${token}`,
   };
-  return { writer, caller, originKey: `process:${token}` };
+  const originKey =
+    input.processId !== undefined &&
+    input.space !== undefined &&
+    PROCESS_ID.test(input.processId) &&
+    SPACE_ID.test(input.space)
+      ? `process:wf:${input.processId}:${input.space}:${token}`
+      : `process:${token}`;
+  return { writer, caller, originKey };
 };
 
 const LEFT = "The person this task was for has left the company, so it went to you.";
@@ -238,11 +259,20 @@ const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInp
   const notes = yield* optional(values, "notes", NOTES_MAX);
   const meant = typeof values.assignee === "string" ? values.assignee : undefined;
   const { writer, caller, originKey } = stepOf(input);
-  // A task meant for a teammate is keyed under its workflow, so today's count is one range.
-  const given = `process:${input.processId}:`;
+  // Every task a workflow makes is keyed under it, so today's count for teammates is one range.
+  const given = `process:wf:${input.processId}:`;
+  if (meant !== undefined && (input.processId === undefined || !originKey.startsWith(given)))
+    return yield* refuse("scope", "Only a workflow run can give a task to a teammate.");
   const ops = yield* Operations.resolve();
   const outcome = yield* ops.run(OPERATION_REGISTRY["record.add"].name, caller, {
-    args: { action: "createTask", list: "work", fields: Object.keys(values).toSorted() },
+    args: {
+      action: "createTask",
+      list: "work",
+      fields: Object.keys(values).toSorted(),
+      ...(input.processId !== undefined && input.space !== undefined
+        ? { processId: input.processId, space: input.space }
+        : {}),
+    },
     execute: Effect.fn("ProcessWork.createTaskWrite")(function* () {
       yield* liveIdentity(input);
       const sql = yield* SqlClient.SqlClient;
@@ -266,7 +296,7 @@ const createTask = Effect.fn("ProcessWork.createTask")(function* (input: WorkInp
       const holder = kept !== undefined && note === undefined ? kept.id : input.personId;
       const records = yield* KinRecords;
       const { row } = yield* records.create(input.orgId, writer, {
-        originKey: meant === undefined ? originKey : given + input.token,
+        originKey,
         list: "work",
         title,
         owner: { _tag: "person", personId: holder },

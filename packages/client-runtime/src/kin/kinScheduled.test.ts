@@ -5,12 +5,16 @@ import {
   KinOrgId,
   KinPersonId,
   KinScheduledId,
+  type KinCheckIn,
+  type KinScheduledDetail,
   type KinScheduledRow,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   kinScheduledAllowance,
+  kinScheduledCheckInId,
+  kinScheduledWithCheckIn,
   kinScheduledDraft,
   kinScheduledDraftProblem,
   kinScheduledEditInput,
@@ -258,5 +262,39 @@ describe("Scheduled on web and phone", () => {
       words,
     );
     expect(kinScheduledRefusal(new Error("socket closed"))).toMatch(/^That didn't change\. /);
+  });
+});
+
+const noControls = { pause: false, resume: false, delete: false, runNow: false, edit: false };
+const checkInDetail = (completed = false) =>
+  ({
+    item: { id: "native:checkin-afternoon", completed, can: noControls },
+    words: "",
+    runs: [],
+  }) as unknown as KinScheduledDetail;
+const checkInOn = (on: boolean) =>
+  ({ scheduleId: "checkin-afternoon", on }) as unknown as KinCheckIn;
+
+describe("kinScheduledWithCheckIn", () => {
+  it("offers Resume on a paused check-in and Pause on a running one", () => {
+    expect(kinScheduledWithCheckIn(checkInDetail(), checkInOn(false)).item.can).toEqual({
+      ...noControls,
+      resume: true,
+    });
+    expect(kinScheduledWithCheckIn(checkInDetail(), checkInOn(true)).item.can).toEqual({
+      ...noControls,
+      pause: true,
+    });
+  });
+
+  it("offers nothing to someone who can't use the check-in's switch", () => {
+    expect(kinScheduledWithCheckIn(checkInDetail(), null).item.can).toEqual(noControls);
+  });
+
+  it("finds the check-in behind a Scheduled item, and none behind any other", () => {
+    expect(kinScheduledCheckInId("native:checkin-morning" as KinScheduledId)).toBe(
+      "checkin-morning",
+    );
+    expect(kinScheduledCheckInId("mem-1" as KinScheduledId)).toBeNull();
   });
 });

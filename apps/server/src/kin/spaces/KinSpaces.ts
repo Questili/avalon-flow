@@ -135,6 +135,7 @@ import {
 import { applyOps, describeOps } from "./patch.ts";
 import { planWorkFocus } from "./workFocusPaging.ts";
 import { openWorkRecord, workFields, workRows, workLists, type WorkPage } from "./workSources.ts";
+import { registerFields, spaceHomeOpenTo } from "./spaceOpen.ts";
 import { KIN_SPACE_PRESETS, registerStarter } from "./presets.ts";
 
 /**
@@ -856,21 +857,6 @@ const addsEntries = (viewer: KinViewer) =>
   !viewer.keyed && (viewer._tag === "ownerLevel" || viewer.people.length === 1);
 
 /**
- * The fields a company team list offers this viewer, or null while it isn't one they may read:
- * open to the team now (never built in, the bank or sensitive), live, and read as Work reads it.
- */
-const registerFields = Effect.fn("KinSpaces.registerFields")(function* (
-  orgId: KinOrgId,
-  viewer: KinViewer,
-  list: KinSpaceList,
-) {
-  const id = kinSpaceRegisterId(list);
-  if (!isSpaceRegister(list) || id === null || viewer.keyed || !(yield* teamLists(orgId)).has(id))
-    return null;
-  return yield* workFields(orgId, viewer, list);
-});
-
-/**
  * The lists `viewer` may read, each with its fields and their rows, cached per `(viewer, seq)`.
  * A list refused to them anywhere else is left out here too.
  */
@@ -1114,28 +1100,10 @@ const homeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   viewer: KinViewer,
   space: string,
 ) {
-  let kind = space;
-  if (space.startsWith("team-")) {
-    const starter = (yield* parsedAt(orgId, space, TEAM, 1))?.body;
-    if (!starter) return false;
-    const details = starter.pages
-      .find((page) => page.id === "entry")
-      ?.blocks.find((block) => block.id === "details");
-    if (details?.type === "record" && isSpaceRegister(details.list))
-      return (yield* registerFields(orgId, viewer, details.list)) !== null;
-    if (details?.type === "record") kind = details.list === "invoices" ? "money" : details.list;
-    else if (!starter.composed && kinSpaceListsRead(starter).includes("clients")) kind = "clients";
-  }
-  if (kind === "projects") return (yield* workFields(orgId, viewer, "projects")) !== null;
-  if (kind !== "clients" && kind !== "money") return true;
-  if (!(yield* sectionOnFor(orgId, kind))) return false;
-  if (viewer._tag === "ownerLevel") return true;
-  if (!viewer.people.length) return false;
-  for (const reader of viewer.people) {
-    // As Money's and Clients' own gates: a project they lead opens the home, its rows stay scoped.
-    if (!(yield* placesOf(orgId, reader)).reaches[kind]) return false;
-  }
-  return true;
+  const starter = space.startsWith("team-")
+    ? ((yield* parsedAt(orgId, space, TEAM, 1))?.body ?? undefined)
+    : undefined;
+  return yield* spaceHomeOpenTo(orgId, viewer, space, starter);
 });
 
 /** Who is asking, as a person: their own session, or the person an agent's turn works for. */
@@ -1853,7 +1821,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           : next.json ===
             (now.stored?.body != null ? now.stored.json : yield* encodeBody(now.body));
       // Bringing a starter in that waits for its first record (`starterWaits`) keeps it the
-      // starter, and is a change: it is what makes the space theirs to see.
+      // starter, and is a change: it is what puts the space in their dock.
       const bringsIn =
         unchanged &&
         now.stored === null &&
@@ -2584,6 +2552,9 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
         ? {
             team: {
               rev: now$.teamRev,
+              ...(from === "starter" && now$.effective?.body != null
+                ? { shown: true as const }
+                : {}),
               ...(now$.archived ? { archived: true as const } : {}),
               ...(now$.custom.length
                 ? {
@@ -2889,9 +2860,9 @@ const starterWaits = (
       );
 
 /**
- * The spaces this person has, by the name their definition gives each. The starter Prospects is
- * left out while it would be empty and they never changed it; `all` keeps it, out of the dock,
- * for their agent, whose `dock` change (or any other) brings it in.
+ * The spaces this person has, by the name their definition gives each. The starter Prospects
+ * stays out of the dock while it would be empty and they never changed it, but is listed, so a
+ * new company can find it and add its first prospect or deal.
  */
 const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -2935,7 +2906,6 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
     const { space: id, body, effective, custom, archived } = held;
     if (!(yield* spaceOpenTo(person, viewer, held, parts && { parts, reach }))) continue;
     const waiting = yield* starterWaits(people, orgId, id, held.rev);
-    if (waiting && options.all !== true) continue;
     const fieldPages: { list: KinSpaceList; page: string }[] = [];
     if (!options.all && !archived && custom.length) {
       const pending = new Set(custom.filter((field) => !field.retired).map((field) => field.list));

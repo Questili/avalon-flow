@@ -68,7 +68,7 @@ export const KIN_DEVELOPER_COPY = {
   title: "Developer",
   setting: "Developer mode",
   settingDetail:
-    "On this device only: a corner marker counts blocks and opens a panel that explains what didn't happen.",
+    "For whoever set up Avalon Flow, on this device only: more settings under This computer, and a corner marker that shows what agents were stopped from doing and why.",
   turnOn: "Turn on developer mode",
   turnOff: "Turn off developer mode",
   marker: (count: number) =>
