@@ -1104,7 +1104,7 @@ export class ClaudeAppendSystemPromptFileError extends Schema.TaggedError<Claude
   },
 ) {
   override get message(): string {
-    return `Claude could not read the --append-system-prompt-file launch argument at ${this.path}. Fix the path in the Claude launch arguments, then send the message again.`;
+    return "Check the prompt file path in Settings → Providers → Claude → Launch arguments, then send your message again.";
   }
 }
 
@@ -1113,7 +1113,7 @@ export class ClaudeAppendSystemPromptMissingValueError extends Schema.TaggedErro
   { flag: Schema.Literals(["--append-system-prompt", "--append-system-prompt-file"]) },
 ) {
   override get message(): string {
-    return `The ${this.flag} launch argument has no ${this.flag === "--append-system-prompt" ? "text" : "file path"}. Add it after the flag in the Claude launch arguments, then send the message again.`;
+    return `In Settings → Providers → Claude → Launch arguments, add the missing ${this.flag === "--append-system-prompt" ? "prompt text" : "prompt file path"} and send your message again.`;
   }
 }
 
@@ -1125,7 +1125,7 @@ export class ClaudeSettingsLaunchArgError extends Schema.TaggedError<ClaudeSetti
   },
 ) {
   override get message(): string {
-    return `Claude could not read the --settings launch argument${this.path === undefined ? "" : ` at ${this.path}`} as a JSON object. Fix it in the Claude launch arguments, then send the message again.`;
+    return "Check the settings file or JSON in Settings → Providers → Claude → Launch arguments, then send your message again.";
   }
 }
 
