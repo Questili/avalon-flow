@@ -38,7 +38,10 @@ import {
   formatKinMoney,
   KIN_DEFAULT_HOME_CURRENCY,
   KIN_LISTS_NEVER_TEAM,
+  kinBuiltInFieldLabel,
+  kinBuiltInInternalField,
   kinCurrency,
+  kinListTitleLabel,
   parseKinMoney,
   kinWhenFormat,
 } from "@t3tools/contracts";
@@ -1283,12 +1286,13 @@ export const kinListOffersClients = (
 
 /** Internal receipt ties written by Kin (`invoice` key and `payment` id); never shown to people. */
 const KIN_RECEIPT_INTERNAL_FIELDS: ReadonlySet<string> = new Set(["invoice", "payment"]);
-const kinReceiptInternalField = (list: string | undefined, key: string) =>
-  list === "receipts" && KIN_RECEIPT_INTERNAL_FIELDS.has(key);
+const kinInternalField = (list: string | undefined, key: string) =>
+  (list === "receipts" && KIN_RECEIPT_INTERNAL_FIELDS.has(key)) ||
+  kinBuiltInInternalField(list, key);
 const kinFieldLabel = (list: string | undefined, field: Pick<KinListField, "key" | "label">) =>
   list === "receipts" && field.key === "reference" && field.label === "Reference"
     ? "Payment reference"
-    : field.label;
+    : kinBuiltInFieldLabel(list, field);
 
 export function kinListColumns(
   def: KinListDefinition,
@@ -1296,7 +1300,7 @@ export function kinListColumns(
 ): ReadonlyArray<KinListColumn> {
   const text = (id: string, label: string): KinListColumn => ({ id, label, numeric: false });
   return [
-    text("title", "Entry"),
+    text("title", kinListTitleLabel(def)),
     text("state", KIN_LISTS.entry.status),
     ...(def.categories.length > 0 ? [text("category", KIN_LISTS.entry.category)] : []),
     ...(def.dateLabel === undefined
@@ -1307,7 +1311,7 @@ export function kinListColumns(
       ? [text("party", KIN_LISTS.entry.client)]
       : []),
     ...def.fields
-      .filter((field) => field.retired !== true && !kinReceiptInternalField(def.list, field.key))
+      .filter((field) => field.retired !== true && !kinInternalField(def.list, field.key))
       .map((field) => ({
         id: `field:${field.key}`,
         label: kinFieldLabel(def.list, field),
@@ -1400,7 +1404,7 @@ export function kinListRow(
     ...(owedBalance === null ? {} : { owed: kinMoneyText(owedBalance, true) }),
   };
   for (const field of def?.fields ?? []) {
-    if (kinReceiptInternalField(def?.list, field.key)) continue;
+    if (kinInternalField(def?.list, field.key)) continue;
     const shown = kinFieldText(field, record.fields?.[field.key], context);
     if (shown !== null) cells[`field:${field.key}`] = shown;
   }
@@ -1563,7 +1567,7 @@ export function kinListEntryView(
   const filesById = new Map((item.files ?? []).map((file) => [file.attachmentId, file]));
   const held = new Set<string>();
   const allFields = (def?.fields ?? []).flatMap((field): ReadonlyArray<KinListFieldView> => {
-    if (kinReceiptInternalField(item.list, field.key)) return [];
+    if (kinInternalField(item.list, field.key)) return [];
     const type = shownFieldType(field);
     const value = item.fields?.[field.key];
     const ids = type === "file" && value !== undefined && isList(value) ? value : [];

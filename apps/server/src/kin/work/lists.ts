@@ -34,7 +34,7 @@ type List = {
   readonly fields: ReadonlyArray<string>;
 };
 
-export const WATCHED_NUMBER_FIELDS: ReadonlyArray<string> = [
+const WATCHED_NUMBER_FIELDS: ReadonlyArray<string> = [
   "direction",
   "above",
   "below",

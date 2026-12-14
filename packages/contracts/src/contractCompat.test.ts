@@ -229,8 +229,8 @@ it("reads downgraded list definitions but rejects a raw number field on old clie
   expect(decodeCurrentLists(raw)).toEqual(raw);
   expect(() => decodePreviousLists(raw)).toThrow();
   expect(decodePreviousLists(legacy)).toEqual(legacy);
-  // The bank register's mark is new: an older client reads the list without it.
-  const bank = { lists: [{ ...legacy.lists[0], bankRegister: true }] };
+  // The bank register's mark and singular noun are new: an older client reads the list without them.
+  const bank = { lists: [{ ...legacy.lists[0], bankRegister: true, noun: "bank transaction" }] };
   expect(decodeCurrentLists(bank)).toEqual(bank);
   expect(decodePreviousLists(bank)).toEqual(legacy);
 });

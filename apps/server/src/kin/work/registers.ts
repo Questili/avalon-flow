@@ -15,6 +15,8 @@ import {
   KinRecordState,
   KinWidgetId,
   isCalendarDay,
+  kinBuiltInFieldLabel,
+  kinBuiltInInternalField,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -31,7 +33,6 @@ import {
   type FieldValue,
   isMoney,
   LISTS,
-  WATCHED_NUMBER_FIELDS,
   TEAM_LIST_RESERVED,
   type ListName,
   parseFields,
@@ -825,9 +826,11 @@ export const toDefinition = (
   bank = false,
 ): KinListDefinition => {
   const numbering = numberingOf(def);
+  const noun = (def.id === "work" ? "task" : def.noun).trim().slice(0, 60);
   return {
     list: def.id,
     name: def.name,
+    ...(noun === "" ? {} : { noun }),
     prefix: def.prefix,
     builtIn: def.builtIn !== null,
     states: def.states,
@@ -835,11 +838,12 @@ export const toDefinition = (
     defaultState: def.defaultState,
     categories: def.categories,
     fields: def.fields.flatMap((field): ReadonlyArray<FieldDef> => {
-      if (def.id === "goals" && WATCHED_NUMBER_FIELDS.includes(field.key)) return [];
+      if (kinBuiltInInternalField(def.id, field.key)) return [];
       if (field.type === "link" && field.link === "list")
         return accept?.includes("list") ? [field] : [];
       const type = accept?.includes(field.type) ? field.type : legacyFieldType(field);
-      return [field.type === type ? field : { ...field, type }];
+      const label = kinBuiltInFieldLabel(def.id, field);
+      return [field.type === type && field.label === label ? field : { ...field, type, label }];
     }),
     ...(def.remindOn !== undefined && accept?.includes("remindOn")
       ? { remindOn: def.remindOn }
