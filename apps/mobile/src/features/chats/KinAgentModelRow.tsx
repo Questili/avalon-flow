@@ -6,10 +6,7 @@ import {
   kinHasEffort,
   kinWithMediumEffort,
 } from "@t3tools/client-runtime/kin/kinAgentPage";
-import {
-  kinAgentDriverAllowed,
-  kinLeadModelName,
-} from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import { kinLeadAccounts, kinLeadModelName } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { kinModelCostAdvice } from "@t3tools/client-runtime/kin/kinModelCost";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 import { useMessages } from "gt-react-native";
@@ -22,14 +19,17 @@ import { buildModelOptions, type ModelOption } from "../../lib/modelOptions";
 import { useEnvironmentServerConfig } from "../../state/entities";
 
 /** The models this server offers that agents may run on, as T3's own model menu lists them. */
-export function useKinAgentModelOptions(environmentId: EnvironmentId): ReadonlyArray<ModelOption> {
+export function useKinAgentModelOptions(environmentId: EnvironmentId) {
   const config = useEnvironmentServerConfig(environmentId);
-  return buildModelOptions(config, null, undefined, null).filter(
-    (option) =>
-      kinAgentDriverAllowed(option.providerDriver, config?.settings.kinNonClaudeAgents === true) &&
-      !option.isUnavailable &&
-      !option.isHidden,
+  const { signedIn, checking } = kinLeadAccounts(
+    config?.providers ?? null,
+    config?.settings.kinNonClaudeAgents === true,
   );
+  const modelOptions = buildModelOptions(config, null, undefined, null).filter(
+    (option) =>
+      signedIn.has(option.selection.instanceId) && !option.isUnavailable && !option.isHidden,
+  );
+  return { modelOptions, checking };
 }
 
 const modelsOn = (options: ReadonlyArray<ModelOption>, selection: ModelSelection) =>

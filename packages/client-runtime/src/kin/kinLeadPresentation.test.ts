@@ -3,6 +3,7 @@ import {
   DEFAULT_KIN_BACKGROUND_MODEL_SELECTION,
   KinAgentId,
   KinPersonId,
+  ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -13,6 +14,8 @@ import {
   kinChatReadOnlyLine,
   kinDomainLabel,
   kinDomainSlug,
+  kinLeadAccounts,
+  kinLeadFormModel,
   kinLeadChanges,
   kinLeadDraftCheck,
   kinLeadDraftOf,
@@ -193,6 +196,50 @@ describe("lead model", () => {
 describe("a first agent's model", () => {
   const claude = ProviderInstanceId.make("claudeAgent");
   const model = (slug: string) => ({ instanceId: claude, model: slug });
+
+  const account = {
+    instanceId: claude,
+    driver: ProviderDriverKind.make(claude),
+    installed: true,
+    enabled: true,
+    status: "ready",
+    auth: { status: "authenticated" },
+  } as const;
+
+  it("offers only signed-in instances, even for two accounts on one provider", () => {
+    const out = { ...account, auth: { status: "unauthenticated" } } as const;
+    const other = { ...account, instanceId: ProviderInstanceId.make("other") };
+    expect(kinLeadAccounts([account], false)).toEqual({
+      signedIn: new Set([claude]),
+      checking: false,
+    });
+    expect(kinLeadAccounts([out], false)).toEqual({ signedIn: new Set(), checking: false });
+    expect(kinLeadAccounts([out, other], false).signedIn).toEqual(new Set([other.instanceId]));
+  });
+
+  it("waits for the snapshot and the first check, but not a provider that is off", () => {
+    const unknown = { ...account, auth: { status: "unknown" } } as const;
+    const waiting = { signedIn: new Set(), checking: true };
+    expect(kinLeadAccounts(null, false)).toEqual(waiting);
+    expect(kinLeadAccounts([unknown], false)).toEqual(waiting);
+    expect(kinLeadAccounts([{ ...unknown, installed: false, status: "warning" }], false)).toEqual(
+      waiting,
+    );
+    const none = { signedIn: new Set(), checking: false };
+    expect(kinLeadAccounts([], false)).toEqual(none);
+    expect(kinLeadAccounts([{ ...account, enabled: false }], false)).toEqual(none);
+    expect(kinLeadAccounts([{ ...unknown, enabled: false }], false)).toEqual(none);
+    expect(kinLeadAccounts([{ ...account, availability: "unavailable" }], false)).toEqual(none);
+  });
+
+  it("drops a signed-out default or pick, even if a signed-in account offers the same model", () => {
+    const pick = model("shared");
+    const other = { ...pick, instanceId: ProviderInstanceId.make("other") };
+    const unchanged = (selection: typeof pick) => selection;
+    expect(kinLeadFormModel([], pick, unchanged)).toBeNull();
+    expect(kinLeadFormModel([other], pick, unchanged)).toEqual(other);
+    expect(kinLeadFormModel([other, pick], pick, unchanged)).toEqual(pick);
+  });
 
   it("starts on the strongest offered", () => {
     expect(
